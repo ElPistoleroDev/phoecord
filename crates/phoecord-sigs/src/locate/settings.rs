@@ -600,7 +600,28 @@ pub fn settings_sidebar_group(ix: &Index<'_>, rows: &SidebarRows) -> Found<Sideb
                     })
             })
             .flatten();
-        separator = direct.or(inlined);
+        // macOS arm64 2.0.101652 builds the entry in its frame first, grows the Vec only when
+        // it is full, and then copies the entry out with vector loads (`ldr q0, [sp, #slot]`):
+        // the separator is what the frame slot's first word holds.
+        let vector =
+            (direct.is_none() && inlined.is_none() && ix.isa == crate::index::Isa::Aarch64)
+                .then(|| {
+                    steps[idx + 1..(idx + 24).min(at)].iter().find_map(|step2| {
+                        let word = u32::from_le_bytes(ix.image.read(step2.at, 4)?.try_into().ok()?);
+                        // `ldr q<t>, [sp, #imm]`, the immediate in 16-byte units.
+                        let on_sp = word & 0xFFC0_03E0 == 0x3DC0_03E0;
+                        let slot = (word >> 10 & 0xFFF) as isize * 16;
+                        let sp = match regs[idx][usize::from(ix.isa.sp())] {
+                            Val::Stack(base) => base,
+                            _ => 0,
+                        };
+                        on_sp
+                            .then(|| stores.get(&(sp + slot)).copied().flatten())
+                            .flatten()
+                    })
+                })
+                .flatten();
+        separator = direct.or(inlined).or(vector);
     }
     let separator = separator
         .filter(|value| *value < 32)
