@@ -172,7 +172,7 @@ fn arm64_branches(steps: &[Step], render: &Func<'_>, appear: usize) -> Found<(us
                 .iter()
                 .position(|step| step.at == target)
                 .is_some_and(|at| {
-                    steps[at..steps.len().min(at + 3)]
+                    steps[at..steps.len().min(at + 6)]
                         .iter()
                         .any(|step| calls.contains(&step.at))
                 })
@@ -181,7 +181,11 @@ fn arm64_branches(steps: &[Step], render: &Func<'_>, appear: usize) -> Found<(us
     let &&(flag, open, _) = one_of(&opens, "layer open branch")?;
     let closes = tests
         .iter()
-        .filter(|&&(place, at, target)| place == flag && at != open && removes_at(steps, target))
+        .filter(|&&(place, at, target)| {
+            // The removal is the branch's target (taken when the byte is set), or on
+            // 2.0.101652 its fall-through, past a `tbz` taken when the byte is clear.
+            place == flag && at != open && (removes_at(steps, target) || removes_at(steps, at + 4))
+        })
         .collect::<Vec<_>>();
     let &&(_, close, _) = one_of(&closes, "layer close branch")?;
     Ok((open, close))
@@ -259,18 +263,28 @@ fn arm64_patches(ix: &Index<'_>, found: &SettingsFade) -> Found<[CodePatch; 3]> 
     if kind(word(found.open)?) != Some(false) {
         return Err("the open branch is not taken when the byte is clear".to_owned());
     }
-    if kind(word(found.close)?) != Some(true) {
+    // Taken when the byte is set, the close branch becomes a `b`; when it is the removal's
+    // fall-through that the byte being set reaches, the branch is made a `nop`.
+    let close_falls = kind(word(found.close)?) == Some(false)
+        && steps
+            .iter()
+            .any(|step| step.at == found.close + 4 && removes_at(&steps, step.at));
+    if kind(word(found.close)?) != Some(true) && !close_falls {
         return Err("the close branch is not taken when the byte is set".to_owned());
     }
     if kind(word(found.sidebar)?) != Some(false) {
         return Err("the sidebar branch is not taken on a zero".to_owned());
     }
     let open = CodePatch::at(ix, found.open, &NOP_ARM64)?;
-    let close = CodePatch::at(
-        ix,
-        found.close,
-        &jump_arm64(found.close, target_of(found.close)?)?,
-    )?;
+    let close = if close_falls {
+        CodePatch::at(ix, found.close, &NOP_ARM64)?
+    } else {
+        CodePatch::at(
+            ix,
+            found.close,
+            &jump_arm64(found.close, target_of(found.close)?)?,
+        )?
+    };
     let sidebar = CodePatch::at(
         ix,
         found.sidebar,
@@ -415,6 +429,22 @@ fn far_gate(steps: &[Step], at: usize) -> Found<usize> {
     if found.is_empty() {
         found = (0..steps.len())
             .filter(|&n| skips(n, false))
+            .map(|n| steps[n].at)
+            .collect();
+    }
+    if found.is_empty() {
+        // macOS arm64 2.0.101652 branches forward over the fade (`cbz w0, past`) right after
+        // the gate's call, to a block that falls through instead of jumping: the one such
+        // branch whose target is just past the id.
+        found = (at.saturating_sub(FAR_GATE + 24)..at)
+            .filter(|&n| {
+                matches!(steps[n].op, Op::Branch(target) if target > id && target - id < 0x100)
+            })
+            .filter(|&n| {
+                steps[n.saturating_sub(GATE - 1)..n]
+                    .iter()
+                    .any(|step| matches!(step.op, Op::Call(_)))
+            })
             .map(|n| steps[n].at)
             .collect();
     }
