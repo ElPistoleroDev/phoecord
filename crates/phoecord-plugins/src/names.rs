@@ -169,6 +169,10 @@ struct State {
     me: Option<u64>,
     /// The nicknames ShowMeYourName wrote into the traffic, by [`ours`]: not the users' own.
     ours: Bounded<u64, ()>,
+    /// The server of the voice channel each user is in (`VOICE_STATE_UPDATE`, a server's
+    /// `voice_states`), for the channel list's voice users (RoleColorEverywhere's `voiceUsers`,
+    /// P.97).
+    voice: Bounded<u64, u64>,
 }
 
 impl Default for State {
@@ -183,6 +187,7 @@ impl Default for State {
             channels: HashMap::new(),
             me: None,
             ours: Bounded::new(USERS),
+            voice: Bounded::new(USERS),
         }
     }
 }
@@ -275,6 +280,9 @@ impl State {
                 }
             }
         }
+        for v in g.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
+            self.voice_state(Some(id), v);
+        }
         let server = self.servers.entry(id).or_default();
         server.owner = owner.or(server.owner);
         if let Some(roles) = g.get("roles") {
@@ -292,6 +300,7 @@ impl State {
 
     fn forget_server(&mut self, id: u64) {
         self.servers.remove(&id);
+        // A voice entry of this server stays: it finds no roles and colours nothing.
         self.members.retain(|&(guild, _)| guild != id);
         self.channels.retain(|_, guild| *guild != id);
     }
@@ -367,6 +376,20 @@ impl State {
                 if let Some(hash) = avatar.as_ref().filter(|h| plausible_hash(h)) {
                     self.avatars.insert(*id, hash.clone());
                 }
+            }
+        }
+    }
+
+    /// One voice state: `user_id` is in a channel of `guild` (the state's own `guild_id` first),
+    /// or left voice when its `channel_id` is null. A state of a call (no server) clears it.
+    fn voice_state(&mut self, guild: Option<u64>, v: &Val) {
+        let Some(user) = v.id_at(&["user_id"]) else {
+            return;
+        };
+        match (v.id_at(&["guild_id"]).or(guild), v.id_at(&["channel_id"])) {
+            (Some(guild), Some(_)) => self.voice.insert(user, guild),
+            _ => {
+                self.voice.remove(&user);
             }
         }
     }
@@ -458,6 +481,7 @@ impl State {
                     }
                 }
             }
+            "VOICE_STATE_UPDATE" => self.voice_state(None, d),
             "PRESENCE_UPDATE" | "RELATIONSHIP_ADD" => {
                 // A presence's user is often only an id; `user` learns nothing then.
                 if let Some(u) = d.get("user") {
@@ -589,6 +613,12 @@ impl Names {
             // Highest position first; equal positions: the lower id is higher, as Discord sorts.
             .max_by_key(|&(position, id, _)| (position, std::cmp::Reverse(id)))
             .map(|(_, _, color)| color)
+    }
+
+    /// The server of the voice channel `user` is in; `None` when they are in none, in a call, or
+    /// were never seen in voice (P.97).
+    pub fn voice_guild(&self, user: u64) -> Option<u64> {
+        self.lock().voice.get(&user).copied()
     }
 
     /// The colour of role `role` on server `guild`, as `0xRRGGBB`; `None` for a role with no
