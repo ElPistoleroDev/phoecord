@@ -89,6 +89,7 @@ pub mod message_link_embeds;
 pub mod message_logger;
 pub mod more_quick_reactions;
 pub mod music_rich_presence;
+pub mod muted_servers_activity_badge;
 pub mod mutual_group_dms;
 pub mod names;
 pub mod new_guild_settings;
@@ -2720,6 +2721,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
         Box::new(color_sighted::ColorSighted::new()),
+        Box::new(muted_servers_activity_badge::MutedServersActivityBadge::new()),
         Box::new(dont_round_my_timestamps::DontRoundMyTimestamps::new()),
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),
