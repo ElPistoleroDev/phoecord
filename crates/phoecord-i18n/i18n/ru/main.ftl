@@ -246,6 +246,7 @@ plugin-desc-hide_nitro_clutter = Скрывает карточку задани�
 plugin-desc-no_accidental_calls = Скрывает кнопки звонка в шапке ЛС; звонок — через меню «+» или правый клик (Phoenix)
 plugin-desc-send_and_forget = Остаётесь в текущем канале после пересылки сообщения в один канал (Phoenix)
 plugin-desc-color_sighted = Рисует все значки статуса круглыми, как «в сети», с их собственным цветом (Phoenix)
+plugin-desc-muted_servers_activity_badge = Значок активности (голос, стримы, трибуны, активности) остаётся и на заглушённых серверах (Phoenix)
 plugin-desc-no_onboarding_delay = Убирает 3-секундные ожидания в онбординге сервера (Phoenix)
 plugin-desc-dont_round_my_timestamps = Округляет относительное время вниз: 7,6 года показывается как 7 (Phoenix)
 plugin-desc-better_activities = Иконки активностей в списке участников и все активности в профиле (Phoenix)
