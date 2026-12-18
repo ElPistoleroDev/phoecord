@@ -11,6 +11,7 @@
 //! | AlwaysExpandRoles | (enabled) | the profile popout's role list draws every role, with no "View All Roles" button (two patches, written together) |
 //! | DisableCallIdle | `dmCall` | the solo DM call's 3-minute disconnect timer ends its future at once |
 //! | DisableCallIdle | `guildAfk` | the server AFK move and disconnect timers end their futures at once (two patches) |
+//! | MutedServersActivityBadge | (enabled) | a muted server's activity summary no longer answers empty: its icon keeps the voice, stream, stage and activity badge (the `test al, al` behind the mute check becomes `xor al, al`, two bytes) |
 //! | NoPendingCount | `hideFriendRequestsCount` | the friend requests count answers 0: the DM list's Friends row and badge, the inbox's Friends tab and the Home button's count and badge |
 //! | NoOnboardingDelay | (enabled) | the onboarding page's two 3-second waits are zero (two patches, written together) |
 //! | DontRoundMyTimestamps | (enabled) | relative timestamps round down: `relativeTime`'s six rounds and the next-change one call `floor`, whose `+ 0.5` becomes `+ 1.0` (eight patches, written together) |
@@ -47,6 +48,8 @@ pub const COMPOSER_ID: &str = "hide_composer_buttons";
 pub const ROLES_ID: &str = "always_expand_roles";
 /// DisableCallIdle's table in `config.toml`.
 pub const CALL_IDLE_ID: &str = "disable_call_idle";
+/// MutedServersActivityBadge's table in `config.toml` (P.62).
+pub const MUTED_BADGE_ID: &str = "muted_servers_activity_badge";
 /// NoPendingCount's table in `config.toml`.
 pub const PENDING_ID: &str = "no_pending_count";
 /// NoAnimations' table in `config.toml`.
@@ -119,13 +122,16 @@ pub enum Switch {
     SettingsFade,
     /// ColorSighted, which has no switch but `enabled`: every status mark has the online shape.
     StatusShape,
+    /// MutedServersActivityBadge, which has no switch but `enabled`: a muted server keeps its
+    /// activity badge.
+    MutedBadge,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 19] = [
+    pub const SWITCHES: [Switch; 20] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -145,6 +151,7 @@ impl Switch {
         Switch::AnimateHover,
         Switch::SettingsFade,
         Switch::StatusShape,
+        Switch::MutedBadge,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -160,6 +167,7 @@ impl Switch {
             Switch::NoMessageFade => ANIMATIONS_ID,
             Switch::NoOnboardingDelay => ONBOARDING_ID,
             Switch::StatusShape => COLOR_SIGHTED_ID,
+            Switch::MutedBadge => MUTED_BADGE_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji
@@ -181,6 +189,7 @@ impl Switch {
             | Switch::ExpandRoles
             | Switch::NoOnboardingDelay
             | Switch::StatusShape
+            | Switch::MutedBadge
             | Switch::RoundDown
             | Switch::AnimateEmoji
             | Switch::AnimateGifs
@@ -274,6 +283,7 @@ impl Switch {
                 return Err("a switch of many patches".into());
             }
             Switch::StreamHd => &tweaks.stream_hd,
+            Switch::MutedBadge => &tweaks.muted_badge,
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
