@@ -264,9 +264,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live confirmation (2.5.1): restart the client in a server's channel, then switch servers and come back; if Phoenix does not come back, the plugin is reopened.
 
-### P.62. MutedServersActivityBadge (owner: not assigned; 1.x)
+### P.62. MutedServersActivityBadge (owner: meeeooooowwwwwww, ruling 2026-12-19; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done:** `muted_servers_activity_badge`, Vencord's port (the badge of voice, streams, stages and activities, not unread or mention badges). On Stable 2.0.101989 one function sums up a server's activity and returns an empty answer for a muted server; `locate::muted_media` finds it from the mute check the server tooltip uses, and the loader turns the `test al, al` behind that call into `xor al, al`. Stand-in tests and the locator on the installed build.
+
+**Left:** the live check (a muted server with someone in voice). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.63. NoOnboardingDelay (owner: ken; 1.x)
 
