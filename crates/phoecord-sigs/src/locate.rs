@@ -86,6 +86,8 @@ pub mod modal;
 #[cfg(desktop_locators)]
 pub mod mosaic;
 #[cfg(desktop_locators)]
+pub mod muted_media;
+#[cfg(desktop_locators)]
 pub mod onboarding;
 #[cfg(desktop_locators)]
 pub mod paint;
