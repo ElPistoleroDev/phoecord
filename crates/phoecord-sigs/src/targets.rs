@@ -320,6 +320,10 @@ fn settings_page_not_run() -> Found<SettingsPageFns> {
     Err("not located by this locator code".to_owned())
 }
 
+fn muted_badge_not_run() -> Found<Patch> {
+    Err("not run on this cached result".into())
+}
+
 fn stream_gates_not_run() -> Found<Vec<Patch>> {
     Err("not run on this cached result".into())
 }
@@ -486,6 +490,10 @@ pub struct Tweaks {
     /// six rounds of `relativeTime` and the next-change one made `floor`, then its `0.5` read at
     /// a `1.0`, in that order.
     pub round_down: Found<[Patch; 8]>,
+    /// MutedServersActivityBadge: the server activity summary made to treat a muted server as any
+    /// other (`locate::muted_media`).
+    #[serde(default = "muted_badge_not_run")]
+    pub muted_badge: Found<Patch>,
     /// StreamerModeOnStream: the client's own `set_streamer_mode(enabled, automatic, cx)`
     /// (`locate::streamer_mode`), which `Host::set_streamer_mode` calls. Not a patch.
     pub streamer_mode: Found<usize>,
@@ -567,6 +575,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "onboarding_delay",
     "status_shape",
     "round_down",
+    "muted_badge",
     "streamer_mode",
     "stream_gates",
     "stream_hd",
@@ -600,6 +609,7 @@ impl Tweaks {
             onboarding_delay: Err(why.to_owned()),
             status_shape: Err(why.to_owned()),
             round_down: Err(why.to_owned()),
+            muted_badge: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
@@ -620,8 +630,9 @@ impl Tweaks {
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
-            animate, call_idle, color_sighted, composer, counts, forward, message_fade, onboarding,
-            profile_roles, reactions, relative_time, settings_fade, spotify, streamer_mode,
+            animate, call_idle, color_sighted, composer, counts, forward, message_fade,
+            muted_media, onboarding, profile_roles, reactions, relative_time, settings_fade,
+            spotify, streamer_mode,
         };
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
@@ -645,6 +656,7 @@ impl Tweaks {
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             status_shape: color_sighted::shape_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             round_down: relative_time::floor_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
@@ -757,6 +769,7 @@ impl Tweaks {
                     })
                     .map_err(Clone::clone),
             ),
+            ("muted_badge", patch(&self.muted_badge)),
             (
                 "streamer_mode",
                 self.streamer_mode
