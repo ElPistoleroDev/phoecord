@@ -616,7 +616,9 @@ pub enum View {
     /// in the chat (P.16; media probe v11 on Development 2.0.100825). Found structurally only.
     VoiceMessage,
     /// `discord_desktop_features_ui::features_ui::discord_video_player::DiscordVideoPlayer`, the
-    /// player of a video in the chat (P.83; media probe v11). Found structurally only.
+    /// player of a video in the chat (P.83; media probe v11). Found structurally only: a view's
+    /// render up to 2.0.100825, the component's own render `(out, player, window, cx)` from
+    /// 2.0.101652 on (#1154, `phoecord_sigs::locate::video_player`).
     VideoPlayer,
     /// `discord_desktop_quests::nav::quest_bar::QuestBar`, the quest card above the account panel
     /// (HideNitroClutter). Found structurally only.

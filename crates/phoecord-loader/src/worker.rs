@@ -1534,7 +1534,7 @@ pub fn role_button_surface(
 /// (P.16, P.83; Discord 2.0.x): registered only when one of the two plugins is on at start and the
 /// element, text, style and click functions are found; each hooks its player's view render
 /// ([`crate::found::View::VoiceMessage`], [`crate::found::View::VideoPlayer`]), which only 2.0.x
-/// builds have. A click opens a voice message's link in the browser, or plays a video in
+/// builds have (the video player's is its component's render from 2.0.101652 on). A click opens a voice message's link in the browser, or plays a video in
 /// PictureInPicture's window.
 pub fn media_buttons_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,

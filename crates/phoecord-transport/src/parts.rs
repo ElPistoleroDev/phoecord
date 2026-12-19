@@ -28,7 +28,9 @@ pub const MEMBER_NODES: &str = "member_nodes";
 /// The member list's role group header builder (`hooks::member_header`, structural target
 /// `member_header`), RoleColorEverywhere's `memberList` on every build.
 pub const MEMBER_HEADER: &str = "member_header";
-/// The video player view's wrap.
+/// The video player's wrap: on its view's render up to 2.0.100825, on the component's own render
+/// from 2.0.101652 on (`phoecord_sigs::locate::video_player`), under this one name: the loader
+/// writes it off only when neither was found.
 pub const VIDEO_PLAYER: &str = "video_player_render";
 
 /// One part a plugin needs from the client.

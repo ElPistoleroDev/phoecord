@@ -7,7 +7,12 @@
 //! ([`View::VoiceMessage`]) and
 //! `discord_desktop_features_ui::features_ui::discord_video_player::DiscordVideoPlayer`
 //! ([`View::VideoPlayer`]). Their renders are found from those type names
-//! (`phoecord_sigs::locate::views::VIEW_TYPES`), on any 2.0.x build that keeps them.
+//! (`phoecord_sigs::locate::views::VIEW_TYPES`), on any 2.0.x build that keeps them. From
+//! 2.0.101652 on the video player is a component, no view (#1154): its own render,
+//! `(out, player, window, cx)`, is found through the closures of GPUI's component path
+//! (`phoecord_sigs::locate::video_player`) and wrapped the same way. Its `player` is the frame
+//! copy the render consumes: the link is looked for **before** the render runs
+//! ([`ViewHook::before`]), kept for that call, and the button drawn after it.
 //!
 //! **Which file.** Neither view's layout is known, so the file's link is looked for among the
 //! view's own words and, through pointers, up to two levels down ([`LinkFinder`]): a string on
@@ -36,9 +41,10 @@ use crate::hooks::element::{
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Edges, Hsla, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The click keys of the buttons: past the other surfaces' bases.
 pub const MEDIA_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (15 << 20);
@@ -55,12 +61,18 @@ const LINK_MIN: usize = 48;
 const LINK_MAX: usize = 1024;
 /// The bytes of the view searched, and of what a pointer of it (then of that) points at.
 const ROOT_BYTES: usize = 0x400;
+/// The bytes of a video player searched first: the whole component (0x660 on Stable
+/// 2.0.101989, which its render closures copy). Where they cannot all be read, [`ROOT_BYTES`].
+const PLAYER_BYTES: usize = 0x660;
 const NESTED_BYTES: usize = 0x100;
 const DEEP_BYTES: usize = 0x80;
 /// The most memory reads one search makes.
 const READS: usize = 2048;
 /// How many views whose search found nothing are remembered (then forgotten all at once).
 const MISSES: usize = 1024;
+/// How long a view whose search found nothing is not searched again. The video player's render
+/// gets its component at a frame slot, the same address for every player: a miss must not stay.
+const MISS_FOR: Duration = Duration::from_secs(2);
 
 /// What a button is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -210,7 +222,7 @@ fn pointer(word: usize) -> bool {
 #[derive(Default)]
 pub struct LinkFinder {
     learned: Mutex<[Option<LinkPath>; 2]>,
-    misses: Mutex<HashSet<(Kind, usize)>>,
+    misses: Mutex<HashMap<(Kind, usize), Instant>>,
 }
 
 impl LinkFinder {
@@ -228,7 +240,10 @@ impl LinkFinder {
         }
         {
             let misses = self.misses.lock().unwrap_or_else(PoisonError::into_inner);
-            if misses.contains(&(kind, view)) {
+            if misses
+                .get(&(kind, view))
+                .is_some_and(|at| at.elapsed() < MISS_FOR)
+            {
                 return None;
             }
         }
@@ -243,7 +258,7 @@ impl LinkFinder {
                 if misses.len() >= MISSES {
                     misses.clear();
                 }
-                misses.insert((kind, view));
+                misses.insert((kind, view), Instant::now());
                 None
             }
         }
@@ -272,7 +287,11 @@ fn follow(mem: &dyn Memory, kind: Kind, view: usize, path: LinkPath) -> Option<S
 /// The first link of `kind` among the view's words, then through its pointers, two levels down.
 fn search(mem: &dyn Memory, kind: Kind, view: usize) -> Option<(String, LinkPath)> {
     let mut budget = Budget { mem, left: READS };
-    let root = budget.words(view, ROOT_BYTES)?;
+    let root = match kind {
+        Kind::Video => budget.words(view, PLAYER_BYTES),
+        Kind::Voice => None,
+    }
+    .or_else(|| budget.words(view, ROOT_BYTES))?;
     let scan = |budget: &mut Budget<'_>, words: &[usize], hops: [usize; 2], depth: usize| {
         for i in 0..words.len().saturating_sub(1) {
             for form in FORMS {
@@ -411,6 +430,8 @@ pub struct MediaButton<M: Memory + Send + Sync + 'static> {
     log: LogFn,
     off: AtomicBool,
     found_once: AtomicBool,
+    /// The link found before each render still running, innermost last.
+    pending: Mutex<Vec<Option<String>>>,
 }
 
 impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
@@ -478,11 +499,30 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
 }
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for MediaButton<M> {
+    /// Looks for the link while the player is whole: a component's render consumes it.
+    fn before(&self, call: &RenderCall) {
+        let url = if self.off.load(Ordering::Acquire) {
+            None
+        } else {
+            self.finder.find(&self.memory, self.kind, call.state)
+        };
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(url);
+    }
+
     fn after(&self, call: &RenderCall) {
+        let url = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop()
+            .flatten();
         if self.off.load(Ordering::Acquire) || !holds_element(&self.memory, call.out) {
             return;
         }
-        let Some(url) = self.finder.find(&self.memory, self.kind, call.state) else {
+        let Some(url) = url else {
             return;
         };
         if !self.found_once.swap(true, Ordering::AcqRel) {
@@ -529,6 +569,7 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
                 log: log.clone(),
                 off: AtomicBool::new(false),
                 found_once: AtomicBool::new(false),
+                pending: Mutex::new(Vec::new()),
             },
         );
     }
@@ -642,13 +683,34 @@ mod tests {
         );
     }
 
+    /// 2.0.101652+: the player is a 0x660-byte component, its link past the view's first 0x400.
+    #[test]
+    fn a_link_late_in_a_video_player_component_is_found() {
+        let mut mem = Blocks::default();
+        mem.put(TEXT, VIDEO.as_bytes().to_vec());
+        let mut player = vec![7usize; PLAYER_BYTES / 8];
+        player[0x500 / 8] = TEXT;
+        player[0x500 / 8 + 1] = VIDEO.len();
+        mem.words(VIEW, &player);
+        let finder = LinkFinder::new();
+        assert_eq!(finder.find(&mem, Kind::Video, VIEW).as_deref(), Some(VIDEO));
+        let path = finder.learned(Kind::Video).unwrap();
+        assert_eq!((path.depth, path.at, path.form), (0, 0x500, Form::PtrLen));
+    }
+
     #[test]
     fn a_view_with_no_link_is_not_searched_again() {
         let mut mem = Blocks::default();
         mem.words(VIEW, &view_words(&[]));
         let finder = LinkFinder::new();
         assert_eq!(finder.find(&mem, Kind::Voice, VIEW), None);
-        assert!(finder.misses.lock().unwrap().contains(&(Kind::Voice, VIEW)));
+        assert!(
+            finder
+                .misses
+                .lock()
+                .unwrap()
+                .contains_key(&(Kind::Voice, VIEW))
+        );
         assert_eq!(finder.find(&mem, Kind::Voice, VIEW), None);
     }
 
