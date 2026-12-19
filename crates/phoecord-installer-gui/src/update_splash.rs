@@ -225,7 +225,7 @@ fn close_button(ui: &mut egui::Ui, area: Rect) -> bool {
         color::MUTED
     };
     let c = r.center();
-    let s = egui::Stroke::new(1.5, col);
+    let s = egui::Stroke::new(1.5_f32, col);
     ui.painter()
         .line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], s);
     ui.painter()
