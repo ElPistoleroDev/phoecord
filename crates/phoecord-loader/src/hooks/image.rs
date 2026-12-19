@@ -70,6 +70,12 @@ pub struct ImgPicture {
 /// Room for an `Img`.
 pub const IMG_ROOM: usize = 0x1000;
 
+/// Whether `word` can be a pointer of this process: not null, not in the first 64 KiB, aligned
+/// to 8. `img` is only called with an app that is one.
+pub fn is_pointer(word: usize) -> bool {
+    word >= 0x10000 && word.is_multiple_of(8)
+}
+
 /// Where an `Img` keeps its `ImageStyle`'s `ObjectFit`, counted back from its end: `img(&str)`
 /// on Windows Stable 2.0.101989 (`Img` of `0x568` bytes) writes the word `0x0001` at `+0x538`
 /// (`object_fit` `Contain`, then `grayscale` `false`) after the `loading` and `fallback` boxes at
@@ -150,7 +156,7 @@ impl ImgPicture {
     /// As [`Images::image`]; the functions are the client's `Img` builders.
     unsafe fn build(&self, url: &str, size: Size, cx: usize, fill: bool) -> Option<Image> {
         use crate::hooks::style::{Length, Style, write};
-        if self.size > IMG_ROOM || self.style_box + 8 > self.size || cx == 0 {
+        if self.size > IMG_ROOM || self.style_box + 8 > self.size || !is_pointer(cx) {
             return None;
         }
         let (width, height) = match size {
@@ -278,7 +284,10 @@ impl Images {
     /// picture (contain).
     ///
     /// # Safety
-    /// As [`Images::image`]; `cx` is the client's `&mut App` of this draw.
+    /// As [`Images::image`]; `cx` is the client's `&mut App` of this draw: the first word of a
+    /// render's `&mut Context<T>`, never the context itself (`img` looks a global up in it, and
+    /// read a hash map out of the stack when given the context: Discord crashed, 0xc000041d, on
+    /// Windows Stable 2.0.101989). 0 skips `img`.
     pub unsafe fn served_image_at(
         &self,
         url: &str,
@@ -572,5 +581,86 @@ mod tests {
         let built = stand_in::take().built;
         assert_eq!(built[0].2, [PIXELS, 0xffff_fffe]);
         assert_eq!(built[0].3[0], 7.0);
+    }
+
+    thread_local! {
+        /// The app each stand-in `img` call was given.
+        static IMG_APPS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+        /// The style box the stand-in `img` points its `Img` at.
+        static STYLE: std::cell::RefCell<Box<[u64; 0x80]>> = std::cell::RefCell::new(Box::new([0; 0x80]));
+    }
+
+    /// `img(out, ptr, len, cx)` as on Windows Stable 2.0.101989: an `Img` of `0x568` bytes, its
+    /// style box at `0x448` and its tail as [`img_tail`]; the app it is given is written down.
+    unsafe extern "C-unwind" fn img_new(out: usize, _: usize, _: usize, cx: usize) {
+        IMG_APPS.with(|a| a.borrow_mut().push(cx));
+        let tail = img_tail();
+        let style = STYLE.with(|s| s.borrow_mut().as_mut_ptr() as usize);
+        // SAFETY: `out` is an `ImgSlot`, larger than the `Img`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(tail.as_ptr(), out as *mut u8, tail.len());
+            ((out + 0x448) as *mut usize).write(style);
+        }
+    }
+
+    unsafe extern "C-unwind" fn img_any(out: usize, img: usize) {
+        // SAFETY: `out` is four words.
+        unsafe { (out as *mut [usize; 4]).write([0x1a6, img, 0, 0]) };
+    }
+
+    const IMG: ImgPicture = ImgPicture {
+        new: img_new,
+        into_any: img_any,
+        size: 0x568,
+        style_box: 0x448,
+    };
+
+    #[test]
+    fn img_is_given_the_app_and_never_called_without_one() {
+        let both = IMAGES.with_img(IMG);
+        let app = 0x7ff6_1234_0000;
+        stand_in::take();
+        IMG_APPS.with(|a| a.borrow_mut().clear());
+        // SAFETY: the stand-ins.
+        let image = unsafe { both.served_image_at(URL, Size::Fill, app, true) }.unwrap();
+        assert_eq!(image.fit, Fit::Cover);
+        assert_eq!(IMG_APPS.with(|a| a.borrow().clone()), [app]);
+        assert_eq!(
+            stand_in::take(),
+            Seen::default(),
+            "the client's element is not built"
+        );
+
+        // No app (unreadable, or not a pointer): `img` is not called, the client's own image
+        // element builds the picture, fitted as it makes it.
+        for no_app in [0, 0x40, app + 4] {
+            IMG_APPS.with(|a| a.borrow_mut().clear());
+            // SAFETY: the stand-ins.
+            let image = unsafe { both.served_image_at(URL, Size::Fill, no_app, true) }.unwrap();
+            assert_eq!(image.fit, Fit::AsMade);
+            assert!(
+                IMG_APPS.with(|a| a.borrow().is_empty()),
+                "img called with {no_app:#x}"
+            );
+            assert_eq!(stand_in::take().urls, [URL]);
+        }
+
+        // `img` alone (arm64) and no app: nothing is built.
+        let alone = Images::from_img(IMG);
+        // SAFETY: the stand-ins.
+        assert_eq!(
+            unsafe { alone.served_image_at(URL, Size::Fill, 0, true) },
+            None
+        );
+        assert!(IMG_APPS.with(|a| a.borrow().is_empty()));
+    }
+
+    #[test]
+    fn contain_leaves_the_fit_img_made() {
+        let both = IMAGES.with_img(IMG);
+        // SAFETY: the stand-ins.
+        let image = unsafe { both.served_image_at(URL, Size::Fill, 0x7ff6_1234_0000, false) };
+        assert_eq!(image.unwrap().fit, Fit::AsMade);
+        stand_in::take();
     }
 }

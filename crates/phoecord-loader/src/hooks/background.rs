@@ -221,6 +221,16 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
     }
 }
 
+/// The `&mut App` of a render call: the first word of its `&mut Context<T>`
+/// ([`crate::hooks::frames::CX_APP`]). 0 when it cannot be read or is no pointer: GPUI's `img` is
+/// then not called, and the client's own image element builds the picture (fitted whole).
+fn app_of<M: Memory>(memory: &M, call: &RenderCall) -> usize {
+    memory
+        .word(call.cx.wrapping_add(crate::hooks::frames::CX_APP))
+        .filter(|&app| crate::hooks::image::is_pointer(app))
+        .unwrap_or(0)
+}
+
 impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
     fn draw(&self, call: &RenderCall, url: &str) {
         let at = call.out + APP_CONTENT;
@@ -232,10 +242,14 @@ impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
         let Some(images) = self.builders.images else {
             return self.refuse("no image builders");
         };
+        // `img` takes the `&mut App`, which it looks a global up in: the render's last argument
+        // is its `&mut Context<T>`, whose first word that is. Given the context itself, `img`
+        // read a hash map out of the stack and Discord crashed (Windows Stable 2.0.101989).
+        let app = app_of(&self.memory, call);
         // SAFETY: the contract of `new`: this is the root view's render that just returned, on
         // the UI thread; the picture is used once, right here.
         let Some(image) = (unsafe {
-            images.served_image_at(url, Size::Fill, call.cx, COVER.load(Ordering::Relaxed))
+            images.served_image_at(url, Size::Fill, app, COVER.load(Ordering::Relaxed))
         }) else {
             return self.refuse("not a URL of the loader's own server or an https link");
         };
@@ -312,6 +326,42 @@ mod tests {
         assert!(colour_theme_line(Some(true)).contains("painted over the picture"));
         assert!(colour_theme_line(Some(false)).contains("the picture shows"));
         assert!(colour_theme_line(None).contains("not read back yet"));
+    }
+
+    /// Fake memory: one region of words.
+    struct Words(usize, Vec<usize>);
+
+    impl Memory for Words {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let bytes: Vec<u8> = self.1.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let Some(off) = addr.checked_sub(self.0) else {
+                return false;
+            };
+            match bytes.get(off..off + buf.len()) {
+                Some(src) => {
+                    buf.copy_from_slice(src);
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    /// `img` is given the `&mut App` the render's `&mut Context` holds, never the context: the
+    /// crash of 2.0.101989 (`img` read the app's globals out of the stack).
+    #[test]
+    fn img_gets_the_app_out_of_the_renders_context() {
+        let call = call();
+        let app = 0x7ff6_0000_1000;
+        // The context: the app, then the entity's id.
+        let memory = Words(call.cx, vec![app, 0x0000_0001_0000_002a]);
+        assert_eq!(app_of(&memory, &call), app);
+        assert_ne!(app_of(&memory, &call), call.cx);
+        // Unreadable, null or not a pointer: no app, `img` is skipped.
+        assert_eq!(app_of(&Words(0x9000, vec![app]), &call), 0);
+        assert_eq!(app_of(&Words(call.cx, vec![0]), &call), 0);
+        assert_eq!(app_of(&Words(call.cx, vec![0x1234]), &call), 0);
+        assert_eq!(app_of(&Words(call.cx, vec![app + 3]), &call), 0);
     }
 
     /// One test: the URL is process-wide.
