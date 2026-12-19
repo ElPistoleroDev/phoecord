@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Built-in theme **Cyberpunk**, inspired by bielak's "Cyberpunk 2077" BetterDiscord theme (written from scratch for Phoenix, nothing of it copied): neon red lines under the bars and around the panels, cyan names and links, yellow mentions and selection, red buttons, black and wine-dark panels, thin red scrollbars, square boxes with a cut bottom-right corner, and the Rajdhani font (SIL OFL 1.1). `themes/cyberpunk.toml`, `docs/themes/cyberpunk.md`. Not checked live.
 - GameActivityToggle is back (#1159, P.105): while `game_activity_toggle` is on, your status does not show the game you are playing (Playing activities are dropped from the identify and from presence updates; Spotify and the custom status stay). Switch it on the Plugins page, with `phoecord toggle game_activity_toggle`, or put it on the account panel's quick toggles (`[plugins.quick_toggles]`); the change applies at once. Not checked live.
 - Account panel buttons (#1159): GameActivityToggle's controller sits left of the mute button. Struck with a red line while your game is hidden; a click switches the plugin, as its switch on the Plugins page does. `showButton = false` under `[plugins.game_activity_toggle]` hides it. Windows and Linux; where the panel's hooks are not found, `loader.log` says `panel buttons: off (...)` and the quick toggles stay. Other plugins can add buttons there (`hooks::panel_buttons`). Not compiled or checked live yet.
 
