@@ -5121,6 +5121,10 @@ pub fn panel_buttons_surface(
         return log.log("panel buttons: off (the clicks are not routed)");
     }
     crate::hooks::user_stack::add_pin(buttons.clone());
+    // The mute button's place is read live, and the name beside it makes room; without them the
+    // buttons keep the fixed place of the default layout.
+    #[cfg(native_hooks)]
+    crate::hooks::element_ids::want_anchors(panel_buttons::ROOM);
     hooks.add(
         crate::found::View::AccountPanel,
         panel_buttons::Entity(buttons),

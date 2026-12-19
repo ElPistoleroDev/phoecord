@@ -33,13 +33,14 @@
 //! [`MAX_BUTTONS`] are drawn; they grow leftwards from the mute button in the order listed.
 //! A plugin's `showButton = false` (`[plugins.<id>]`) leaves its button out.
 
+use crate::element_ids::Bounds;
 use crate::hooks::element::{Builders, Child, Placement};
 use crate::hooks::guard::LogFn;
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::user_stack::StackPin;
 use crate::ui::kit::{Axis, Node, Press, Surface, Tone};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -104,6 +105,42 @@ pub fn placement() -> Placement {
     }
 }
 
+/// The left margin given to the mute button's pair (`account-input-pair`) while a button is
+/// shown, in pixels at 100 % zoom: room for one button and a little gap, so the name and status
+/// beside it end before the button instead of running under it.
+pub const ROOM: f32 = ICON_BUTTON + 4.0;
+
+/// The zooms a measured place is believed at (the client's own range is 50 % to 200 %).
+const ZOOMS: std::ops::RangeInclusive<f32> = 0.4..=3.0;
+
+/// Where the row is pinned when the client's own boxes were measured: `stack`, the panel stack
+/// the row is pinned onto (`user-panels-host`), and `mute`, the account row's mute button, as
+/// laid out in the window. The first button's centre is one client button and the client's 6 px
+/// gap (at the zoom the mute button's width tells) left of the mute button's centre, vertically
+/// on the mute button's middle, whatever a theme or the zoom did to the row. `None` when the two
+/// do not make sense together (the mute button not inside the stack, an odd size): the fixed
+/// place is used then.
+pub fn placement_from(stack: Bounds, mute: Bounds) -> Option<Placement> {
+    let zoom = mute.width / CLIENT_BUTTON;
+    let inside = mute.x >= stack.x - 1.0
+        && mute.y >= stack.y - 1.0
+        && mute.x + mute.width <= stack.x + stack.width + 1.0
+        && mute.y + mute.height <= stack.y + stack.height + 1.0;
+    if !inside || !ZOOMS.contains(&zoom) || !ZOOMS.contains(&(mute.height / CLIENT_BUTTON)) {
+        return None;
+    }
+    let centre = mute.x + mute.width / 2.0 - PAIR * zoom;
+    let middle = mute.y + mute.height / 2.0;
+    let right = stack.x + stack.width - centre - ICON_BUTTON / 2.0;
+    let bottom = stack.y + stack.height - middle - ICON_BUTTON / 2.0;
+    (right >= 0.0 && right + ICON_BUTTON <= stack.width && bottom >= 0.0).then_some(Placement {
+        top: bottom,
+        right,
+        from_bottom: true,
+        from_left: false,
+    })
+}
+
 /// Whether `[plugins.<id>] showButton = false` leaves the button of `b` out.
 pub fn hidden(config: &phoecord_transport::config::Config, b: &PanelButton) -> bool {
     config
@@ -148,6 +185,7 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
     }
     Node::stack(Axis::Row, 0.0, vec![Node::stack(Axis::Row, 0.0, layers)])
         .surface(Surface::IconButton)
+        .occlude()
         .press(Press {
             id: format!("phoecord-panel-{}", b.plugin),
             key: index,
@@ -250,7 +288,8 @@ pub struct PanelButtons<T> {
     entity: AtomicU64,
     log: LogFn,
     failed: AtomicBool,
-    drew: AtomicBool,
+    /// How the row was last placed ([`Placed`] as a byte, 0 for not yet), to log each change.
+    placed: AtomicU8,
 }
 
 impl<T: Toggles> PanelButtons<T> {
@@ -271,7 +310,7 @@ impl<T: Toggles> PanelButtons<T> {
             entity: AtomicU64::new(0),
             log,
             failed: AtomicBool::new(false),
-            drew: AtomicBool::new(false),
+            placed: AtomicU8::new(0),
         })
     }
 
@@ -409,23 +448,85 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
             return self.fail("the row could not be built".into());
         };
         let elements: [Child; 1] = [element];
-        // SAFETY: as above.
-        match unsafe { self.builders.pin_into(stack, &elements, placement()) } {
+        let anchors = anchors();
+        let measured = anchors.and_then(|[stack, mute]| placement_from(stack, mute));
+        let at = measured.unwrap_or_else(placement);
+        // SAFETY: as above. The fixed place is written in rems, so it follows the zoom.
+        let pinned = unsafe {
+            match measured {
+                Some(_) => self.builders.pin_into(stack, &elements, at),
+                None => self.builders.pin_into_zoomed(stack, &elements, at),
+            }
+        };
+        match pinned {
             Ok(true) => {
-                if !self.drew.swap(true, Ordering::AcqRel) {
-                    let at = placement();
-                    (self.log)(&format!(
-                        "panel buttons: {} pinned in the panel stack at bottom {} right {}",
-                        states.len(),
-                        at.top,
-                        at.right
-                    ));
+                let how = if measured.is_some() {
+                    Placed::Measured
+                } else {
+                    Placed::Fixed
+                };
+                if self.placed.swap(how as u8, Ordering::AcqRel) != how as u8 {
+                    (self.log)(&match (how, anchors) {
+                        (Placed::Measured, Some([stack, mute])) => format!(
+                            "panel buttons: {} pinned left of the mute button at bottom {:.2} right {:.2} (stack {stack:?}, mute {mute:?})",
+                            states.len(),
+                            at.top,
+                            at.right
+                        ),
+                        _ => format!(
+                            "panel buttons: {} pinned at the fixed place, bottom {} right {} at 100 % zoom ({})",
+                            states.len(),
+                            at.top,
+                            at.right,
+                            match anchors {
+                                Some([stack, mute]) => format!(
+                                    "the measured boxes do not fit: stack {stack:?}, mute {mute:?}"
+                                ),
+                                None =>
+                                    anchors_off().unwrap_or_else(|| {
+                                        "the client's boxes not measured yet".into()
+                                    }),
+                            }
+                        ),
+                    });
                 }
             }
             Ok(false) => self.fail("the stack cannot be pinned onto in this client".into()),
             Err(e) => self.fail(format!("nothing added: {e:?}")),
         }
     }
+}
+
+/// The panel stack's and the mute button's laid-out bounds, once measured
+/// ([`crate::hooks::element_ids::want_anchors`]).
+#[cfg(native_hooks)]
+fn anchors() -> Option<[Bounds; 2]> {
+    crate::hooks::element_ids::anchors()
+}
+
+#[cfg(not(native_hooks))]
+fn anchors() -> Option<[Bounds; 2]> {
+    None
+}
+
+#[cfg(native_hooks)]
+fn anchors_off() -> Option<String> {
+    crate::hooks::element_ids::anchors_off()
+}
+
+#[cfg(not(native_hooks))]
+fn anchors_off() -> Option<String> {
+    Some("no native hooks".into())
+}
+
+/// How the row was placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Placed {
+    /// Left of the mute button as measured ([`placement_from`]).
+    Measured = 1,
+    /// At the fixed place of the default layout ([`placement`]), in rems.
+    Fixed = 2,
 }
 
 /// Keeps the account panel's entity for [`PanelButtons::redraw`]: `PanelView`'s render.
@@ -479,6 +580,117 @@ mod tests {
         assert!((middle - (MUTE_BOTTOM + CLIENT_BUTTON / 2.0)).abs() < 0.01);
         // Clear of the mute button: its right edge left of the mute button's left edge.
         assert!(at.right > MUTE_LEFT);
+    }
+
+    /// The default layout of Stable 2.0.101989 at 100 % (the recorder's dump): the stack ends at
+    /// x 337.75, y 178.04; the mute button is 25.3 px square at x 209.45, y 142.25.
+    fn bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds {
+        Bounds {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    const STACK: (f32, f32) = (337.75, 178.04);
+
+    fn stack_ending_at(right: f32, bottom: f32, width: f32) -> Bounds {
+        bounds(right - width, bottom - 120.0, width, 120.0)
+    }
+
+    /// The button's centre and middle in the window for `at` pinned on `stack`.
+    fn centre(stack: Bounds, at: Placement) -> (f32, f32) {
+        (
+            stack.x + stack.width - at.right - ICON_BUTTON / 2.0,
+            stack.y + stack.height - at.top - ICON_BUTTON / 2.0,
+        )
+    }
+
+    #[test]
+    fn measured_in_the_default_layout_it_is_the_fixed_place() {
+        let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
+        let mute = bounds(209.45, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let at = placement_from(stack, mute).expect("fits");
+        let fixed = placement();
+        assert!((at.right - fixed.right).abs() < 0.01, "{at:?} {fixed:?}");
+        // The fixed place rounds the dump to 10.5 px.
+        assert!((at.top - fixed.top).abs() < 0.02, "{at:?} {fixed:?}");
+        assert!(at.from_bottom && !at.from_left);
+    }
+
+    /// Midnight: the stack is padded (46 px on the right), so the card is narrower and the
+    /// mute button sits 46 px further left than in the default layout. The fixed place lands on
+    /// the mute button there; the measured one stays one pair left of it.
+    #[test]
+    fn measured_with_a_narrower_card_it_follows_the_mute_button() {
+        let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
+        let mute = bounds(209.45 - 46.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let at = placement_from(stack, mute).expect("fits");
+        let (x, y) = centre(stack, at);
+        assert!((x - (mute.x + CLIENT_BUTTON / 2.0 - PAIR)).abs() < 0.01);
+        assert!((y - (mute.y + CLIENT_BUTTON / 2.0)).abs() < 0.01);
+        // Clear of the mute button.
+        assert!(x + ICON_BUTTON / 2.0 <= mute.x);
+        // The fixed place would cover it.
+        let (fixed, _) = centre(stack, placement());
+        assert!(fixed + ICON_BUTTON / 2.0 > mute.x);
+    }
+
+    /// 125 % zoom: the client's buttons and gaps grow by a quarter; the button keeps one pair
+    /// (grown too) left of the mute button, on its middle.
+    #[test]
+    fn measured_at_125_percent_the_pair_grows_with_the_zoom() {
+        let zoom = 1.25;
+        let stack = stack_ending_at(420.0, 220.0, 410.0);
+        let side = CLIENT_BUTTON * zoom;
+        let mute = bounds(260.0, 175.0, side, side);
+        let at = placement_from(stack, mute).expect("fits");
+        let (x, y) = centre(stack, at);
+        assert!(
+            (x - (mute.x + side / 2.0 - PAIR * zoom)).abs() < 0.01,
+            "{x}"
+        );
+        assert!((y - (mute.y + side / 2.0)).abs() < 0.01, "{y}");
+        assert!(x + ICON_BUTTON / 2.0 <= mute.x, "clear of the mute button");
+    }
+
+    #[test]
+    fn boxes_that_do_not_fit_together_give_no_place() {
+        let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
+        // The mute button outside the stack.
+        let outside = bounds(500.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        assert_eq!(placement_from(stack, outside), None);
+        // An odd size.
+        let tiny = bounds(209.45, 142.25, 2.0, 2.0);
+        assert_eq!(placement_from(stack, tiny), None);
+        // No room left of it for a button.
+        let leftmost = bounds(stack.x + 2.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        assert_eq!(placement_from(stack, leftmost), None);
+    }
+
+    #[test]
+    fn without_measured_boxes_the_fixed_place_is_written_in_rems() {
+        use crate::hooks::element::{ABSOLUTE, REMS};
+        stand_in::take();
+        stand_in::take_looks();
+        let (buttons, _) = buttons(Some(false));
+        let stack = Box::leak(Box::new([0u64; 0x90 / 8]));
+        let location = [0u64; 4];
+        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
+        unsafe {
+            (stand_in::BUILDERS.div)(stack.as_mut_ptr() as usize, location.as_ptr() as usize)
+        };
+        // SAFETY: the stand-in builders over a stand-in stack.
+        unsafe { buttons.pin(stack.as_ptr() as usize) };
+        let looks = stand_in::take_looks();
+        let pinned = looks
+            .iter()
+            .find(|l| l.layout.position == ABSOLUTE)
+            .expect("the row is pinned");
+        let at = placement();
+        assert_eq!(pinned.layout.bottom, (REMS, at.top / 16.0));
+        assert_eq!(pinned.layout.right, (REMS, at.right / 16.0));
     }
 
     #[test]
