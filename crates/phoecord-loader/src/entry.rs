@@ -404,6 +404,15 @@ fn analyze(log: &Logger) -> Option<Report> {
         == version::ClientKind::Phoenix
         && !crate::hooks::skip::skipped("patches")
         && install_no_system_badge(log);
+    // The theme's palette goes in as soon as the structural result names `ManaTheme` (#1160): it
+    // needs nothing the signature table, the view wraps or the settings page find, and installed
+    // after them (seconds later on 2.0.x) the client's own colours showed first. Its colour remap
+    // and background picture follow at the old place ([`install_theme_late`]).
+    let early_theme = (version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
+        == version::ClientKind::Phoenix
+        && !crate::hooks::skip::skipped("patches"))
+    .then(|| install_theme_early(log))
+    .flatten();
     let text = pristine.as_deref().unwrap_or(text);
     log.log(&format!("using signature table {key}"));
     let mut missed = 0;
@@ -483,7 +492,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_view_wraps(log, sigs, text, &v);
         if patches {
             patched |= install_settings_page(log, sigs, text, &v);
-            patched |= install_theme(log);
+            patched |= install_theme_late(log, early_theme);
             patched |= install_tweaks(log);
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
@@ -4282,20 +4291,35 @@ fn open_server_surface(
     }
 }
 
-/// The theme hook (2.3.1, from the client's start since 2.4.20): [`install_palette`] themes the
-/// client with `theme.toml` next to `config.toml` (the file the themes picker writes, 2.3.22),
-/// and a thread that reads the file again every `theme::POLL_INTERVAL`, so an edit or a
-/// pick applies without a restart (an emptied or removed file gives the client its own colours
-/// back). The detour goes on even when there is no `theme.toml` at start
+/// What [`install_theme_early`] leaves for [`install_theme_late`].
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+struct EarlyTheme {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    path: std::path::PathBuf,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    config: std::path::PathBuf,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    theme: crate::theme::Theme,
+    /// The palette hook is in.
+    palette: bool,
+}
+
+/// The theme hook (2.3.1, from the client's start since 2.4.20), first half: [`install_palette`]
+/// themes the client with `theme.toml` next to `config.toml` (the file the themes picker writes,
+/// 2.3.22). Run straight after the structural locators (#1160), before the signature table, the
+/// view wraps and the settings page: the palette hook needs only the structural `ManaTheme` (or,
+/// on 0.1.0.2208, the palette accessor's own locator), so a theme picked before the start is in
+/// before the client's first frame instead of after the view wraps (about 4 s later on 2.0.x
+/// without a table). The detour goes on even when there is no `theme.toml` at start
 /// ([`crate::theme::Theme::at_start`]): with nothing to paint a call costs one lock and one
 /// check, and the very first pick then applies live too. A locator miss or a refused target
-/// turns off only this hook. Not run on Phoenix yet (2.5.1); its first call logs the live tag and the first default
-/// colours.
-fn install_theme(log: &Logger) -> bool {
+/// turns off only this hook. `None` when the theme is off altogether (logged).
+fn install_theme_early(log: &Logger) -> Option<EarlyTheme> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         use crate::hooks::theme::ID;
         use phoecord_transport::config::Paths;
+        let started = Instant::now();
         let paths = Paths::resolve();
         // The release has no `themes/` folder: the loader writes its own copies on a first run
         // (ruling, 2026-12-01).
@@ -4321,7 +4345,7 @@ fn install_theme(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{ID}: off ({}: {e})", path.display()));
-                return false;
+                return None;
             }
         };
         theme.tint = crate::worker::client_tint(&paths.config, log);
@@ -4336,44 +4360,90 @@ fn install_theme(log: &Logger) -> bool {
                 path.display()
             ));
         }
-        // SAFETY: a null module name returns the host exe's base, mapped for `image_len()` bytes
-        // for the life of the process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let len = image_len() as usize;
-        if base == 0 || len == 0 {
-            log.log(&format!("{ID}: off (cannot read the client image)"));
-            return false;
-        }
-        // SAFETY: as above; the image is only read.
-        let bytes = unsafe { std::slice::from_raw_parts(base as *const u8, len) };
-        let image = match crate::pe::Pe::parse_mapped(bytes)
-            .map_err(|e| e.to_string())
-            .and_then(|pe| {
-                crate::locators::Image::from_pe(&pe).ok_or_else(|| "no .text section".to_string())
-            }) {
-            Ok(image) => image,
+        let palette = match theme_image() {
+            Ok((base, image)) => install_palette(log, &image, base, &theme),
             Err(e) => {
                 log.log(&format!("{ID}: off ({e})"));
-                return false;
+                return None;
             }
         };
-        let palette = install_palette(log, &image, base, &theme);
-        let remap = install_colour_remap(log, &image, base, &theme);
+        log.log(&format!(
+            "{ID}: palette {} early, in {} ms (before the view wraps)",
+            if palette { "on" } else { "off" },
+            started.elapsed().as_millis()
+        ));
+        Some(EarlyTheme {
+            path,
+            config: paths.config,
+            theme,
+            palette,
+        })
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        None
+    }
+}
+
+/// The client's base and its [`crate::locators::Image`], for the theme's locators.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn theme_image() -> Result<(usize, crate::locators::Image<'static>), String> {
+    // SAFETY: a null module name returns the host exe's base, mapped for `image_len()` bytes
+    // for the life of the process.
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+    let len = image_len() as usize;
+    if base == 0 || len == 0 {
+        return Err("cannot read the client image".into());
+    }
+    // SAFETY: as above; the image is only read, and stays mapped for the life of the process.
+    let bytes: &'static [u8] = unsafe { std::slice::from_raw_parts(base as *const u8, len) };
+    let pe = crate::pe::Pe::parse_mapped(bytes).map_err(|e| e.to_string())?;
+    let image =
+        crate::locators::Image::from_pe(&pe).ok_or_else(|| "no .text section".to_string())?;
+    Ok((base, image))
+}
+
+/// The theme hook's second half, at its place after the view wraps: the `[remap]` hook
+/// ([`install_colour_remap`]), the background picture (whose surface the view wraps add) and a
+/// thread that reads `theme.toml` again every `theme::POLL_INTERVAL`, so an edit or a pick
+/// applies without a restart (an emptied or removed file gives the client its own colours back).
+/// `early` is what [`install_theme_early`] did; `None` keeps the theme off.
+fn install_theme_late(log: &Logger, early: Option<EarlyTheme>) -> bool {
+    let Some(early) = early else {
+        return false;
+    };
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::theme::ID;
+        let EarlyTheme {
+            path,
+            config,
+            theme,
+            palette,
+        } = early;
+        let remap = match theme_image() {
+            Ok((base, image)) => install_colour_remap(log, &image, base, &theme),
+            Err(e) => {
+                log.log(&format!("{ID}: remap off ({e})"));
+                false
+            }
+        };
         crate::worker::apply_background(&theme, log);
         let background = crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed);
         if palette || remap || background {
-            crate::worker::watch_theme(path, paths.config.clone(), theme);
+            crate::worker::watch_theme(path, config, theme);
         }
         palette || remap
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
-        false
+        early.palette
     }
 }
 
-/// The palette hook of [`install_theme`]: the theme from the client's start (2.4.20), a detour on
+/// The palette hook of [`install_theme_early`]: the theme from the client's start (2.4.20), a detour on
 /// `App::set_global::<ManaTheme>` and a flush in the overlay render, found by the structural
 /// locators; when they miss or their targets refuse, the palette accessor's detour of 2.3.1,
 /// found by its AOB (0.1.0.2208 only).
@@ -4446,7 +4516,7 @@ fn install_palette_accessor(
     }
 }
 
-/// The `[remap]` hook of [`install_theme`] (3.1.4): a detour on every copy of the client's colour
+/// The `[remap]` hook of [`install_theme_late`] (3.1.4): a detour on every copy of the client's colour
 /// builder. Goes on with an empty table too (one atomic load per colour), so a `[remap]` added
 /// later applies live. A locator miss or a refused target turns off only this hook.
 #[cfg(all(windows, target_arch = "x86_64"))]
