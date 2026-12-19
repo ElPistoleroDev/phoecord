@@ -98,6 +98,7 @@ pub mod no_animations;
 pub mod no_blocked_messages;
 pub mod no_f1;
 pub mod no_masked_url_paste;
+pub mod no_middle_click_paste;
 pub mod no_mosaic;
 pub mod no_onboarding_delay;
 pub mod no_pending_count;
@@ -926,6 +927,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "es",
         include_str!("../i18n/es/voice_chat_utilities.ftl"),
+    ),
+    (
+        "no_middle_click_paste",
+        "en",
+        include_str!("../i18n/en/no_middle_click_paste.ftl"),
+    ),
+    (
+        "no_middle_click_paste",
+        "ru",
+        include_str!("../i18n/ru/no_middle_click_paste.ftl"),
+    ),
+    (
+        "no_middle_click_paste",
+        "pl",
+        include_str!("../i18n/pl/no_middle_click_paste.ftl"),
+    ),
+    (
+        "no_middle_click_paste",
+        "es",
+        include_str!("../i18n/es/no_middle_click_paste.ftl"),
     ),
     (
         "message_click_actions",
@@ -2720,6 +2741,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
+        Box::new(no_middle_click_paste::NoMiddleClickPaste::new()),
         Box::new(color_sighted::ColorSighted::new()),
         Box::new(muted_servers_activity_badge::MutedServersActivityBadge::new()),
         Box::new(dont_round_my_timestamps::DontRoundMyTimestamps::new()),

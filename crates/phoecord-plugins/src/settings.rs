@@ -73,6 +73,7 @@ pub const KNOWN: &[&str] = &[
     "voice_download",
     "call_timer",
     "message_click_actions",
+    "no_middle_click_paste",
     "shiki_codeblocks",
     "show_hidden_things",
     "show_timeout_duration",
@@ -860,6 +861,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             vec![Val::Int(0), Val::Int(1)],
             Val::Int(0),
             "setting-call-timer-format",
+        )],
+        "no_middle_click_paste" => vec![SettingSpec::choice(
+            "pasteScope",
+            vec![Val::Str("always".into()), Val::Str("focus".into())],
+            Val::Str("always".into()),
+            "setting-paste-scope",
         )],
         // The loader's key (2.3.16): the plugin itself caps what is synced.
         "message_click_actions" => vec![
