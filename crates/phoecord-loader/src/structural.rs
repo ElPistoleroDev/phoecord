@@ -5,7 +5,11 @@
 //! Building the function index takes seconds on a 300 MB exe, so what it finds is kept per build
 //! in `%LOCALAPPDATA%\PhoeCord\locators.json` ([`Cache`]), keyed by the build (version and `.text`
 //! hash) and by [`phoecord_sigs::SOURCE`], the hash of the locators' own code: an entry found by
-//! other locator code is never trusted. The rule stays "exactly one match or off": a target whose
+//! other locator code is never trusted. Since #1160 an entry also names the PhoeCord release that
+//! wrote it (another release runs the locators again) and keeps a fingerprint of its code: the
+//! bytes a little way into each hooked function ([`Probe`]), compared before the entry is used, so
+//! an entry that does not describe the running code is dropped instead of trusted. The worker
+//! logs `structural cache: hit`, `miss (reason)` or `stale (reason)` at every start. The rule stays "exactly one match or off": a target whose
 //! locator misses here is looked up in the AOB table, and a miss in both turns off only the
 //! feature that needs it.
 
@@ -150,58 +154,7 @@ impl Structural {
     /// `Some(Ok)` found, `Some(Err)` missed (the caller falls back to the AOB table), `None` a
     /// name they do not cover.
     pub fn rva(&self, name: &str) -> Option<Result<u32, String>> {
-        use crate::found as f;
-        let t = &self.targets;
-        let found: Result<usize, String> = match name {
-            f::HTTP_SEND => t.http.as_ref().map(|h| h.send).map_err(Clone::clone),
-            f::HTTP_POLL => t.http.as_ref().map(|h| h.poll_vtable).map_err(Clone::clone),
-            f::RUST_ALLOC => t.allocator.as_ref().map(|a| a.alloc).map_err(Clone::clone),
-            f::RUST_DEALLOC => t
-                .allocator
-                .as_ref()
-                .map(|a| a.dealloc)
-                .map_err(Clone::clone),
-            f::GATEWAY_INFLATE => t
-                .gateway_frames
-                .as_ref()
-                .map(|g| g.inflate)
-                .map_err(Clone::clone),
-            f::GATEWAY_FRAME => t
-                .gateway_frames
-                .as_ref()
-                .map(|g| g.frame)
-                .map_err(Clone::clone),
-            f::GATEWAY_SEND => t.gateway_send.clone(),
-            f::GATEWAY_SEND_TEXT => t.gateway_send_text.clone(),
-            f::FRAME_SCHEDULE => t.frames.as_ref().map(|f| f.schedule).map_err(Clone::clone),
-            f::APP_NOTIFY => t.frames.as_ref().map(|f| f.notify).map_err(Clone::clone),
-            f::BYTES_STATIC => t.bytes_static.clone(),
-            f::CLIENT_STATE => t
-                .client_state
-                .as_ref()
-                .map(|c| c.func)
-                .map_err(Clone::clone),
-            f::USER_BUILDER => t.user_menu.clone(),
-            // 2.4.30: a view render found from its type name; a miss falls back to the table.
-            // A render that is no view of `VIEW_TYPES` (`avatar_render`) is a table name.
-            render if render.ends_with("_render") => {
-                match t.view_renders.iter().find(|(n, _)| n == render) {
-                    Some((_, found)) => found.clone(),
-                    None => t.table.iter().find(|(n, _)| n == render)?.1.clone(),
-                }
-            }
-            // #438: no per-build signature on 0.1.0.2498.
-            f::ELEMENT_IMAGE_INTO_ANY => {
-                t.image_into_any.clone().and_then(|(rva, size)| match size {
-                    IMAGE_ELEMENT_SIZE => Ok(rva),
-                    _ => Err(format!("the image element is {size:#x} bytes")),
-                })
-            }
-            other => t.table.iter().find(|(n, _)| n == other)?.1.clone(),
-        };
-        Some(found.and_then(|rva| {
-            u32::try_from(rva).map_err(|_| format!("{name}: rva {rva:#x} does not fit"))
-        }))
+        rva_in(&self.targets, name)
     }
 
     /// The HTTP layout decoded from `send` and `poll`, or why not.
@@ -234,12 +187,234 @@ impl Structural {
     }
 }
 
-/// One cached result: the build it was found on, the locator code that found it, and what.
+/// [`Structural::rva`] on a bare [`Targets`] (the cache's fingerprint reads it too).
+fn rva_in(t: &Targets, name: &str) -> Option<Result<u32, String>> {
+    use crate::found as f;
+    let found: Result<usize, String> = match name {
+        f::HTTP_SEND => t.http.as_ref().map(|h| h.send).map_err(Clone::clone),
+        f::HTTP_POLL => t.http.as_ref().map(|h| h.poll_vtable).map_err(Clone::clone),
+        f::RUST_ALLOC => t.allocator.as_ref().map(|a| a.alloc).map_err(Clone::clone),
+        f::RUST_DEALLOC => t
+            .allocator
+            .as_ref()
+            .map(|a| a.dealloc)
+            .map_err(Clone::clone),
+        f::GATEWAY_INFLATE => t
+            .gateway_frames
+            .as_ref()
+            .map(|g| g.inflate)
+            .map_err(Clone::clone),
+        f::GATEWAY_FRAME => t
+            .gateway_frames
+            .as_ref()
+            .map(|g| g.frame)
+            .map_err(Clone::clone),
+        f::GATEWAY_SEND => t.gateway_send.clone(),
+        f::GATEWAY_SEND_TEXT => t.gateway_send_text.clone(),
+        f::FRAME_SCHEDULE => t.frames.as_ref().map(|f| f.schedule).map_err(Clone::clone),
+        f::APP_NOTIFY => t.frames.as_ref().map(|f| f.notify).map_err(Clone::clone),
+        f::BYTES_STATIC => t.bytes_static.clone(),
+        f::CLIENT_STATE => t
+            .client_state
+            .as_ref()
+            .map(|c| c.func)
+            .map_err(Clone::clone),
+        f::USER_BUILDER => t.user_menu.clone(),
+        // 2.4.30: a view render found from its type name; a miss falls back to the table.
+        // A render that is no view of `VIEW_TYPES` (`avatar_render`) is a table name.
+        render if render.ends_with("_render") => {
+            match t.view_renders.iter().find(|(n, _)| n == render) {
+                Some((_, found)) => found.clone(),
+                None => t.table.iter().find(|(n, _)| n == render)?.1.clone(),
+            }
+        }
+        // #438: no per-build signature on 0.1.0.2498.
+        f::ELEMENT_IMAGE_INTO_ANY => t.image_into_any.clone().and_then(|(rva, size)| match size {
+            IMAGE_ELEMENT_SIZE => Ok(rva),
+            _ => Err(format!("the image element is {size:#x} bytes")),
+        }),
+        other => t.table.iter().find(|(n, _)| n == other)?.1.clone(),
+    };
+    Some(found.and_then(|rva| {
+        u32::try_from(rva).map_err(|_| format!("{name}: rva {rva:#x} does not fit"))
+    }))
+}
+
+/// The PhoeCord release that wrote a cache entry: an entry of another release is stale (#1160),
+/// so a PhoeCord update runs the locators once more even when their code hash stayed the same.
+pub const PHOECORD: &str = env!("CARGO_PKG_VERSION");
+
+/// Bytes of a probe ([`Probe`]).
+pub const PROBE_LEN: usize = 16;
+/// Where a probe starts, from the function's first byte: past the bytes a detour overwrites
+/// (`hook::PATCH_SPAN`), so a hook PhoeCord put in from `DllMain` (from this very cache) does not
+/// turn its own entry stale.
+pub const PROBE_SKIP: u32 = 16;
+
+/// The code names whose bytes the fingerprint keeps (functions only: data may change at run time).
+const PROBED: &[&str] = &[
+    crate::found::HTTP_SEND,
+    crate::found::RUST_ALLOC,
+    crate::found::GATEWAY_SEND,
+    crate::found::GATEWAY_SEND_TEXT,
+    crate::found::FRAME_SCHEDULE,
+    crate::found::CLIENT_STATE,
+    crate::found::USER_BUILDER,
+];
+
+/// A cheap check that a cached entry still describes the code it is used on (#1160): `bytes` (hex)
+/// are the [`PROBE_LEN`] bytes at `rva + PROBE_SKIP` when the locators ran.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Probe {
+    pub rva: u32,
+    pub bytes: String,
+}
+
+/// Reads the [`PROBE_LEN`] bytes at `rva + PROBE_SKIP` of the image the cache is used on; `None`
+/// when they are outside it.
+pub type ReadProbe<'a> = dyn Fn(u32) -> Option<[u8; PROBE_LEN]> + 'a;
+
+/// A reader that reads nothing, for images that are not a PE (macOS): no fingerprint is taken,
+/// so the entries it writes are checked by build key, locator code and release only. An entry that
+/// has probes is stale through it.
+pub fn no_probes(_: u32) -> Option<[u8; PROBE_LEN]> {
+    None
+}
+
+/// [`ReadProbe`] over a PE (mapped or file), `.text` read from `text` when given (the file's
+/// bytes when another DLL patched the running code).
+pub fn pe_probes<'a>(
+    pe: &'a Pe<'a>,
+    text: Option<&'a [u8]>,
+) -> impl Fn(u32) -> Option<[u8; PROBE_LEN]> + 'a {
+    move |rva: u32| {
+        let at = rva.checked_add(PROBE_SKIP)?;
+        let s = pe.sections.iter().find(|s| {
+            at >= s.virtual_address && at - s.virtual_address < s.virtual_size.max(s.raw_size)
+        })?;
+        let bytes = match text {
+            Some(t) if s.name == ".text" => t,
+            _ => pe.section_data(s)?,
+        };
+        let off = (at - s.virtual_address) as usize;
+        bytes.get(off..off.checked_add(PROBE_LEN)?)?.try_into().ok()
+    }
+}
+
+/// The code RVAs of `t` the fingerprint keeps, sorted, each once.
+pub fn probe_rvas(t: &Targets) -> Vec<u32> {
+    let mut rvas: Vec<u32> = PROBED
+        .iter()
+        .filter_map(|name| rva_in(t, name)?.ok())
+        .collect();
+    let more = [
+        t.mana_theme.as_ref().ok().map(|m| m.set_global),
+        t.mana_theme.as_ref().ok().map(|m| m.get_mut),
+        t.access_gate.as_ref().ok().copied(),
+    ];
+    rvas.extend(
+        more.into_iter()
+            .flatten()
+            .filter_map(|r| u32::try_from(r).ok()),
+    );
+    rvas.sort_unstable();
+    rvas.dedup();
+    rvas
+}
+
+/// The fingerprint of `t` on the image `read` reads: one probe per readable code RVA.
+pub fn fingerprint(t: &Targets, read: &ReadProbe<'_>) -> Vec<Probe> {
+    probe_rvas(t)
+        .into_iter()
+        .filter_map(|rva| {
+            Some(Probe {
+                rva,
+                bytes: hex(&read(rva)?),
+            })
+        })
+        .collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// One cached result: the build it was found on, the locator code and the PhoeCord release that
+/// found it, the fingerprint of its code ([`Probe`]), and what.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Entry {
     build: String,
     source: String,
+    /// Empty in an entry written before #1160: such an entry is stale.
+    #[serde(default)]
+    phoecord: String,
+    #[serde(default)]
+    fingerprint: Vec<Probe>,
     targets: Targets,
+}
+
+impl Entry {
+    /// Why this entry cannot be used for `source` on this release and image, or `Ok`.
+    fn check(&self, source: &str, phoecord: &str, read: &ReadProbe<'_>) -> Result<(), String> {
+        self.check_release(source, phoecord)?;
+        self.check_code(read)
+    }
+
+    /// Why this entry was not written by locator code `source` of release `phoecord`, or `Ok`.
+    fn check_release(&self, source: &str, phoecord: &str) -> Result<(), String> {
+        if self.source != source {
+            return Err(format!(
+                "found by other locator code ({} here {source})",
+                self.source
+            ));
+        }
+        if self.phoecord != phoecord {
+            return Err(format!(
+                "written by PhoeCord {}, this is {phoecord}",
+                if self.phoecord.is_empty() {
+                    "of an older release"
+                } else {
+                    self.phoecord.as_str()
+                }
+            ));
+        }
+        Ok(())
+    }
+
+    /// Why the code under this entry's probes is not what it was, or `Ok`.
+    fn check_code(&self, read: &ReadProbe<'_>) -> Result<(), String> {
+        for p in &self.fingerprint {
+            match read(p.rva) {
+                Some(b) if hex(&b) == p.bytes => {}
+                Some(_) => return Err(format!("the code at {:#x} changed", p.rva)),
+                None => return Err(format!("the code at {:#x} is not readable", p.rva)),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the cache holds for a build ([`Cache::lookup`]), with the reason for a miss or a stale
+/// entry, for the `structural cache:` log line.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Lookup<'a> {
+    Hit(&'a Targets),
+    /// No entry for this build (a first start, or a Discord update).
+    Miss(String),
+    /// An entry for this build that cannot be used (other locator code, a PhoeCord update, a
+    /// fingerprint that does not match).
+    Stale(String),
+}
+
+impl Lookup<'_> {
+    /// `hit`, `miss (reason)` or `stale (reason)`.
+    pub fn describe(&self) -> String {
+        match self {
+            Lookup::Hit(_) => "hit".into(),
+            Lookup::Miss(why) => format!("miss ({why})"),
+            Lookup::Stale(why) => format!("stale ({why})"),
+        }
+    }
 }
 
 /// The per-build cache, `%LOCALAPPDATA%\PhoeCord\locators.json`.
@@ -279,32 +454,92 @@ impl Cache {
         std::fs::rename(&tmp, path)
     }
 
-    /// What `source` (a locator source hash) found on `build`; nothing for another source.
+    /// What `source` (a locator source hash) found on `build`, written by this release; nothing
+    /// otherwise. The fingerprint is not checked here ([`Cache::lookup`] does).
     pub fn get(&self, build: &str, source: &str) -> Option<&Targets> {
         self.entries
             .iter()
-            .find(|e| e.build == build && e.source == source)
+            .find(|e| e.build == build && e.check_release(source, PHOECORD).is_ok())
             .map(|e| &e.targets)
     }
 
+    /// Whether the entry of `build` can be used, and why not ([`Lookup`]).
+    pub fn lookup(&self, build: &str, source: &str, read: &ReadProbe<'_>) -> Lookup<'_> {
+        self.lookup_as(build, source, PHOECORD, read)
+    }
+
+    /// [`Cache::lookup`] as release `phoecord` (tests).
+    fn lookup_as(
+        &self,
+        build: &str,
+        source: &str,
+        phoecord: &str,
+        read: &ReadProbe<'_>,
+    ) -> Lookup<'_> {
+        let Some(e) = self.entries.iter().find(|e| e.build == build) else {
+            return Lookup::Miss(match self.entries.last() {
+                Some(last) => format!(
+                    "no entry for build {build}: a new Discord build, last cached {}",
+                    last.build
+                ),
+                None => "the cache is empty".into(),
+            });
+        };
+        match e.check(source, phoecord, read) {
+            Ok(()) => Lookup::Hit(&e.targets),
+            Err(why) => Lookup::Stale(why),
+        }
+    }
+
     /// What `source` found on a build of file version `version` (any `.text` hash), when exactly
-    /// one cached build has it: what the `DllMain` hooks use before the hash is known.
+    /// one cached build of it was found by this locator code and this release: what the `DllMain`
+    /// hooks use before the hash is known. No fingerprint check (macOS, whose entries have none).
     pub fn get_by_version(&self, version: &str, source: &str) -> Option<&Targets> {
+        self.one_of_version(version, source).map(|e| &e.targets)
+    }
+
+    /// [`Cache::get_by_version`], and the entry's fingerprint must match the code `read` reads
+    /// (#1160): a hot-fix build of the same version with other code is not used.
+    pub fn get_by_version_checked(
+        &self,
+        version: &str,
+        source: &str,
+        read: &ReadProbe<'_>,
+    ) -> Option<&Targets> {
+        let e = self.one_of_version(version, source)?;
+        e.check_code(read).ok().map(|()| &e.targets)
+    }
+
+    fn one_of_version(&self, version: &str, source: &str) -> Option<&Entry> {
         let prefix = format!("{version}+");
         let mut hits = self
             .entries
             .iter()
-            .filter(|e| e.source == source && e.build.starts_with(&prefix));
+            .filter(|e| e.build.starts_with(&prefix) && e.check_release(source, PHOECORD).is_ok());
         let first = hits.next()?;
-        hits.next().is_none().then_some(&first.targets)
+        hits.next().is_none().then_some(first)
     }
 
-    /// Remembers `targets` for `build` and `source`, replacing that build's older entry.
+    /// Remembers `targets` for `build` and `source`, replacing that build's older entry; no
+    /// fingerprint.
     pub fn put(&mut self, build: &str, source: &str, targets: Targets) {
+        self.put_with(build, source, targets, Vec::new());
+    }
+
+    /// [`Cache::put`] with the fingerprint taken where the locators ran.
+    pub fn put_with(
+        &mut self,
+        build: &str,
+        source: &str,
+        targets: Targets,
+        fingerprint: Vec<Probe>,
+    ) {
         self.entries.retain(|e| e.build != build);
         self.entries.push(Entry {
             build: build.to_string(),
             source: source.to_string(),
+            phoecord: PHOECORD.to_string(),
+            fingerprint,
             targets,
         });
         let extra = self.entries.len().saturating_sub(KEEP);
@@ -315,17 +550,19 @@ impl Cache {
 /// What the `DllMain` hooks resolve with, before the `.text` hash is known: the signature table
 /// of the version `v` names (the whole table, hot-fix entries laid over the compiled-in ones), and
 /// what the structural locators found on this version at an earlier start, when this locator code
-/// found it (reading the cache is cheap, running the locators is not; the worker confirms the
-/// placement later with the hashed build). The structural result is asked first only for the names
-/// it covers; every other name comes from the table. A build with neither is an error.
+/// and this release found it and its fingerprint matches the running code (`read`; reading the
+/// cache is cheap, running the locators is not; the worker confirms the placement later with the
+/// hashed build). The structural result is asked first only for the names it covers; every other
+/// name comes from the table. A build with neither is an error.
 pub fn early_tables<'a>(
     set: &'a crate::signatures::SignatureSet,
     v: &crate::version::ClientVersion,
     cache: Option<&Cache>,
+    read: &ReadProbe<'_>,
 ) -> Result<(&'a [crate::signatures::Signature], Option<Structural>), String> {
     let version = v.file_version.as_deref().unwrap_or("unknown");
     let structural = cache
-        .and_then(|c| c.get_by_version(version, phoecord_sigs::SOURCE))
+        .and_then(|c| c.get_by_version_checked(version, phoecord_sigs::SOURCE, read))
         .cloned()
         .map(|targets| Structural { targets });
     match (set.select(v), structural) {
@@ -346,24 +583,47 @@ pub fn build_key(v: &crate::version::ClientVersion) -> String {
     )
 }
 
-/// The targets of `build`: from the cache when its entry was found by this locator code, else
-/// located now (`run`) and remembered. `cache` is `None` without a place to keep it.
+/// How [`cached_checked`] got its targets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// From the cache.
+    Cached,
+    /// Located now: `lookup` is the cache's answer ([`Lookup::describe`]) that made them run.
+    Located { lookup: String },
+}
+
+/// The targets of `build`: from the cache when its entry was found by this locator code and this
+/// release and its fingerprint matches the image `read` reads, else located now (`run`) and
+/// remembered with a fresh fingerprint. `cache` is `None` without a place to keep it.
+pub fn cached_checked(
+    cache: Option<&Path>,
+    build: &str,
+    read: &ReadProbe<'_>,
+    run: impl FnOnce() -> Option<Targets>,
+) -> Option<(Targets, Source)> {
+    let source = phoecord_sigs::SOURCE;
+    let mut stored = cache.map(Cache::load).unwrap_or_default();
+    let lookup = match stored.lookup(build, source, read) {
+        Lookup::Hit(t) => return Some((t.clone(), Source::Cached)),
+        other if cache.is_none() => format!("{} (no place to keep it)", other.describe()),
+        other => other.describe(),
+    };
+    let targets = run()?;
+    if let Some(path) = cache {
+        let fingerprint = fingerprint(&targets, read);
+        stored.put_with(build, source, targets.clone(), fingerprint);
+        let _ = stored.save(path);
+    }
+    Some((targets, Source::Located { lookup }))
+}
+
+/// [`cached_checked`] without a fingerprint (images that are not a PE): `true` when cached.
 pub fn cached_or(
     cache: Option<&Path>,
     build: &str,
     run: impl FnOnce() -> Option<Targets>,
 ) -> Option<(Targets, bool)> {
-    let source = phoecord_sigs::SOURCE;
-    let mut stored = cache.map(Cache::load).unwrap_or_default();
-    if let Some(t) = stored.get(build, source) {
-        return Some((t.clone(), true));
-    }
-    let targets = run()?;
-    if let Some(path) = cache {
-        stored.put(build, source, targets.clone());
-        let _ = stored.save(path);
-    }
-    Some((targets, false))
+    cached_checked(cache, build, &no_probes, run).map(|(t, s)| (t, s == Source::Cached))
 }
 
 #[cfg(test)]
@@ -531,7 +791,7 @@ mod tests {
         let v = hashless("0.1.0.2208");
         let has =
             |sigs: &[crate::signatures::Signature], name: &str| sigs.iter().any(|s| s.name == name);
-        let (sigs, structural) = early_tables(&set, &v, None).unwrap();
+        let (sigs, structural) = early_tables(&set, &v, None, &no_probes).unwrap();
         assert!(structural.is_none());
         for name in [crate::found::CLIENT_STATE, crate::found::GATEWAY_SEND_TEXT] {
             assert!(has(sigs, name), "{name}");
@@ -542,7 +802,7 @@ mod tests {
             phoecord_sigs::SOURCE,
             targets(0x1000),
         );
-        let (sigs, structural) = early_tables(&set, &v, Some(&warm)).unwrap();
+        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
         assert!(structural.is_some());
         assert!(has(sigs, crate::found::CLIENT_STATE) && sigs.len() > 80);
         // The table's own entries resolve whatever the structural result covers.
@@ -554,18 +814,18 @@ mod tests {
         // No table: only the cache places anything. (0.1.0.2498 has one since 2.4.21, with the
         // owners' entries as they come in; a build that has none is a future one.)
         let v = hashless("0.1.0.9999");
-        assert!(early_tables(&set, &v, None).is_err());
+        assert!(early_tables(&set, &v, None, &no_probes).is_err());
         let mut warm = Cache::default();
         warm.put(
             "0.1.0.9999+150b5198",
             phoecord_sigs::SOURCE,
             targets(0x1000),
         );
-        let (sigs, structural) = early_tables(&set, &v, Some(&warm)).unwrap();
+        let (sigs, structural) = early_tables(&set, &v, Some(&warm), &no_probes).unwrap();
         assert!(sigs.is_empty() && structural.is_some());
         // 0.1.0.2498 has a table, cold cache or warm.
         let v = hashless("0.1.0.2498");
-        let (sigs, structural) = early_tables(&set, &v, None).unwrap();
+        let (sigs, structural) = early_tables(&set, &v, None, &no_probes).unwrap();
         assert!(structural.is_none() && has(sigs, "message_menu_push"));
     }
 
@@ -610,5 +870,129 @@ mod tests {
         assert_eq!(c.entries.len(), KEEP);
         assert!(c.get("b0", "s").is_none());
         assert!(c.get(&format!("b{}", KEEP + 2), "s").is_some());
+    }
+
+    /// A fake image for the fingerprint: the bytes at `rva + PROBE_SKIP` are `rva`'s low byte,
+    /// except at the RVAs in `changed`; nothing past `end`.
+    fn image(changed: &'static [u32], end: u32) -> impl Fn(u32) -> Option<[u8; PROBE_LEN]> {
+        move |rva| {
+            (rva < end).then(|| {
+                let fill = if changed.contains(&rva) {
+                    0xcc
+                } else {
+                    rva as u8
+                };
+                [fill; PROBE_LEN]
+            })
+        }
+    }
+
+    fn with_theme(send: usize) -> Targets {
+        let mut t = targets(send);
+        t.access_gate = Ok(0x7000);
+        t
+    }
+
+    /// #1160: the fingerprint keeps the code RVAs only (not `bytes_static`'s data).
+    #[test]
+    fn the_fingerprint_probes_code_only() {
+        let t = with_theme(0x1000);
+        assert_eq!(probe_rvas(&t), vec![0x1000, 0x4000, 0x7000]);
+        let fp = fingerprint(&t, &image(&[], u32::MAX));
+        assert_eq!(fp.len(), 3);
+        assert_eq!(fp[0].rva, 0x1000);
+        assert_eq!(fp[0].bytes, "00".repeat(PROBE_LEN));
+        // An unreadable RVA is left out, not guessed.
+        assert_eq!(fingerprint(&t, &image(&[], 0x5000)).len(), 2);
+    }
+
+    /// #1160: hit, miss (new build), stale (locator code, PhoeCord update, changed code).
+    #[test]
+    fn the_cache_lookup_says_hit_miss_or_stale() {
+        let read = image(&[], u32::MAX);
+        let mut c = Cache::default();
+        assert_eq!(
+            c.lookup("2.0.1+aa", "s", &read),
+            Lookup::Miss("the cache is empty".into())
+        );
+        let t = with_theme(0x1000);
+        c.put_with("2.0.1+aa", "s", t.clone(), fingerprint(&t, &read));
+        assert_eq!(c.lookup("2.0.1+aa", "s", &read), Lookup::Hit(&t));
+        // A Discord update: another `.text` hash, no entry.
+        assert!(
+            matches!(c.lookup("2.0.2+bb", "s", &read), Lookup::Miss(why) if why.contains("2.0.1+aa"))
+        );
+        // Other locator code.
+        assert!(
+            matches!(c.lookup("2.0.1+aa", "other", &read), Lookup::Stale(why) if why.contains("locator code"))
+        );
+        // A PhoeCord update.
+        assert!(matches!(
+            c.lookup_as("2.0.1+aa", "s", "99.0.0", &read),
+            Lookup::Stale(why) if why.contains(PHOECORD) && why.contains("99.0.0")
+        ));
+        // The code under one cached RVA changed: stale, and so is an unreadable one.
+        assert!(matches!(
+            c.lookup("2.0.1+aa", "s", &image(&[0x4000], u32::MAX)),
+            Lookup::Stale(why) if why.contains("0x4000")
+        ));
+        assert!(matches!(
+            c.lookup("2.0.1+aa", "s", &image(&[], 0x5000)),
+            Lookup::Stale(why) if why.contains("not readable")
+        ));
+        // A reader that reads nothing still checks every stored probe.
+        assert!(matches!(
+            c.lookup("2.0.1+aa", "s", &no_probes),
+            Lookup::Stale(_)
+        ));
+        // The early lookup by version drops a stale entry too.
+        assert_eq!(c.get_by_version_checked("2.0.1", "s", &read), Some(&t));
+        assert_eq!(
+            c.get_by_version_checked("2.0.1", "s", &image(&[0x1000], u32::MAX)),
+            None
+        );
+    }
+
+    /// An entry written before #1160 (no release, no fingerprint) is stale, and is replaced.
+    #[test]
+    fn an_entry_of_an_older_release_is_stale() {
+        let t = with_theme(0x1000);
+        let old = serde_json::json!({ "entries": [{
+            "build": "2.0.1+aa",
+            "source": phoecord_sigs::SOURCE,
+            "targets": serde_json::to_value(&t).unwrap(),
+        }]});
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locators.json");
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let read = image(&[], u32::MAX);
+        assert!(matches!(
+            Cache::load(&path).lookup("2.0.1+aa", phoecord_sigs::SOURCE, &read),
+            Lookup::Stale(why) if why.contains("older release")
+        ));
+        let mut ran = 0;
+        let (_, source) = cached_checked(Some(&path), "2.0.1+aa", &read, || {
+            ran += 1;
+            Some(t.clone())
+        })
+        .unwrap();
+        assert!(matches!(source, Source::Located { lookup } if lookup.starts_with("stale")));
+        // Written again by this release with a fingerprint: the next start hits.
+        let (_, source) = cached_checked(Some(&path), "2.0.1+aa", &read, || {
+            ran += 1;
+            None
+        })
+        .unwrap();
+        assert_eq!(source, Source::Cached);
+        assert_eq!(ran, 1);
+        // Changed code at the next start: located again.
+        let (_, source) =
+            cached_checked(Some(&path), "2.0.1+aa", &image(&[0x7000], u32::MAX), || {
+                ran += 1;
+                Some(t.clone())
+            })
+            .unwrap();
+        assert!(matches!(source, Source::Located { lookup } if lookup.contains("0x7000")));
+        assert_eq!(ran, 2);
     }
 }

@@ -203,9 +203,12 @@ impl Report {
 pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
     let pe = Pe::parse(exe).ok()?;
     let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data());
-    crate::structural::cached_or(
+    // The fingerprint is read from the file: the same bytes the loader reads in memory (#1160).
+    let probes = crate::structural::pe_probes(&pe, None);
+    crate::structural::cached_checked(
         cache.as_deref(),
         &crate::structural::build_key(version),
+        &probes,
         || crate::structural::locate(&pe, pe.image_base as usize, None),
     )
     .map(|(t, _)| t)

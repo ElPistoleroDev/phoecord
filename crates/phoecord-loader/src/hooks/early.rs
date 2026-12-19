@@ -41,7 +41,10 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
     };
     let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data())
         .map(|path| crate::structural::Cache::load(&path));
-    let (sigs, structural) = crate::structural::early_tables(&set, &v, cache.as_ref())?;
+    // A cached entry whose code fingerprint no longer matches the running code is not used
+    // (#1160): the hooks then go by the table, or stay off.
+    let probes = crate::structural::pe_probes(&pe, None);
+    let (sigs, structural) = crate::structural::early_tables(&set, &v, cache.as_ref(), &probes)?;
     f(
         base,
         &Scan {

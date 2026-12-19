@@ -4856,19 +4856,30 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
         return log.log("structural locators: cannot parse the mapped exe");
     };
     let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data());
-    let found =
-        crate::structural::cached_or(cache.as_deref(), &crate::structural::build_key(v), || {
-            crate::structural::locate(&pe, image.as_ptr() as usize, pristine)
-        });
-    let Some((targets, cached)) = found else {
+    // The fingerprint is read where the locators read (#1160): the file's `.text` when another
+    // DLL patched the running code, else the mapped image.
+    let probes = crate::structural::pe_probes(&pe, pristine);
+    let found = crate::structural::cached_checked(
+        cache.as_deref(),
+        &crate::structural::build_key(v),
+        &probes,
+        || crate::structural::locate(&pe, image.as_ptr() as usize, pristine),
+    );
+    let Some((targets, source)) = found else {
         return log
             .log("structural locators: not an x86-64 exe with a function table; signatures only");
     };
+    let cached = source == crate::structural::Source::Cached;
+    log.log(&match &source {
+        crate::structural::Source::Cached => "structural cache: hit".to_string(),
+        crate::structural::Source::Located { lookup } => format!("structural cache: {lookup}"),
+    });
     log.log(&format!(
-        "structural locators: {} in {} ms (source {})",
+        "structural locators: {} in {} ms (source {}, PhoeCord {})",
         if cached { "read from the cache" } else { "ran" },
         started.elapsed().as_millis(),
-        phoecord_sigs::SOURCE
+        phoecord_sigs::SOURCE,
+        crate::structural::PHOECORD
     ));
     let s = crate::structural::Structural { targets };
     for line in s.report() {
