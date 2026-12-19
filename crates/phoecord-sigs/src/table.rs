@@ -28,6 +28,11 @@ pub const NAMES: &[&str] = &[
     "element_input_into_any",
     "dismiss_build",
     "dismiss_register",
+    "profile_popout_open",
+    "profile_popout_workspace_type",
+    "press_hitbox_is_hovered",
+    "press_mouse_down_listeners",
+    "press_propagate_event",
     "layer_host_render",
     "member_row_build",
     "message_menu_push",
@@ -168,6 +173,32 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .map(|p| p.workspace_type)
             .map_err(Clone::clone),
     );
+
+    // How a press on a `Div` is listened for, as the native modal's backdrop does: offsets, not
+    // addresses, but for `Hitbox::is_hovered`.
+    let press = gpui.as_ref().map_err(Clone::clone).and_then(|g| {
+        let layouts = locate::gpui_layout::gpui_layouts(ix, g)
+            .map_err(|e| format!("needs the layouts ({e})"))?;
+        locate::modal::modal(ix, g.div_into_any, &layouts.div).map(|m| m.dismiss)
+    });
+    put(
+        "press_hitbox_is_hovered",
+        press
+            .as_ref()
+            .map(|d| d.hitbox_is_hovered)
+            .map_err(Clone::clone),
+    );
+    found.push((
+        "press_mouse_down_listeners".to_owned(),
+        press
+            .as_ref()
+            .map(|d| d.mouse_down_listeners)
+            .map_err(Clone::clone),
+    ));
+    found.push((
+        "press_propagate_event".to_owned(),
+        press.map(|d| d.propagate_event),
+    ));
 
     put("layer_host_render", locate::settings::settings_layer(ix));
     // Only the row builder of 0.1.0.2498's shape, `(out, &item, _, &view, ..)`: on Discord 2.0.x the
