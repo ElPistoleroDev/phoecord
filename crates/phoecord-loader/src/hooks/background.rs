@@ -16,17 +16,24 @@
 //! The hook is registered before the overlay's and the modals', so their layers stay over the
 //! picture and the content.
 //!
-//! **Not run on Phoenix yet:** whether the client's image loader takes the loopback URL and how
-//! the picture fits (the element's default) are the first live probe of 3.1.4.
+//! A picture built with GPUI's `img` covers the window (`ObjectFit::Cover`, CSS
+//! `background-size: cover`): no bars where its shape is not the window's.
+//!
+//! The loader log says what was built (`background: underlay built ...`: the URL, where it comes
+//! from, the builder, size and fit), when it is first in a frame and how many frames later it
+//! still is, and whether Discord's own Nitro colour theme is on: its gradient is painted over the
+//! picture, which then does not show anywhere (`background: ... Nitro colour theme is on`).
+//!
+//! **Not run on Phoenix yet:** whether the client's image loader takes the loopback URL.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, holds_element};
 use crate::hooks::guard::LogFn;
-use crate::hooks::image::Size;
+use crate::hooks::image::{Fit, Image, Size};
 use crate::hooks::overlay::APP_CONTENT;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The URL of the picture drawn now; `None`: nothing is drawn.
@@ -35,9 +42,14 @@ fn current() -> &'static Mutex<Option<Arc<str>>> {
     &CURRENT
 }
 
+/// Counts [`set_url`]'s calls: a picture set again (a theme switched away and back) is logged
+/// again.
+static SETS: AtomicU64 = AtomicU64::new(0);
+
 /// Draws the picture at `url` from the next frame on; `None` stops drawing it.
 pub fn set_url(url: Option<&str>) {
     *current().lock().unwrap_or_else(PoisonError::into_inner) = url.map(Arc::from);
+    SETS.fetch_add(1, Ordering::Relaxed);
 }
 
 /// What the hook asks of the running client, on its UI thread during the root view's render.
@@ -75,6 +87,61 @@ pub struct WrapClient<M> {
     log: LogFn,
     /// One line per kind of refusal, not one per frame.
     refused: AtomicBool,
+    /// What was last logged of the picture drawn, so a line comes once, not once per frame.
+    seen: Mutex<Option<Seen>>,
+}
+
+/// The picture the log last spoke of.
+struct Seen {
+    url: Arc<str>,
+    /// [`SETS`] when it was first logged.
+    set: u64,
+    /// Frames it has been in so far.
+    frames: u64,
+    /// Discord's Nitro colour theme, on or off (`None`: not read yet), when last logged.
+    colour_theme: Option<Option<bool>>,
+}
+
+/// The frame counts at which the log says the picture is still drawn.
+const STILL_DRAWN: [u64; 2] = [60, 600];
+
+/// The line logged when the underlay holding `image` is built for `url`.
+fn built_line(url: &str, image: &Image, with_img: bool) -> String {
+    let source = if crate::theme::serve::is_served_url(url) {
+        "a file the loader serves"
+    } else {
+        "an https link"
+    };
+    let builder = if with_img {
+        "GPUI's img(&str)"
+    } else {
+        "the client's image element"
+    };
+    let size = if image.sized {
+        "100% x 100% of the window"
+    } else {
+        "as the client made it (its size was not unset)"
+    };
+    let fit = match image.fit {
+        Fit::Cover => "cover (fills the window, no bars)",
+        Fit::AsMade => "as the client made it (contain: bars where its shape is not the window's)",
+    };
+    format!(
+        "background: underlay built for {url} ({source}), picture by {builder}, size {size}, fit {fit}, pinned behind the app content"
+    )
+}
+
+/// The line logged for the state of Discord's own colour theme while the picture is drawn.
+fn colour_theme_line(on: Option<bool>) -> &'static str {
+    match on {
+        Some(true) => {
+            "background: Discord's Nitro colour theme is on: its gradient is painted over the picture, which does not show (Settings > Appearance: Dark)"
+        }
+        Some(false) => {
+            "background: Discord's Nitro colour theme is off: the picture shows where the theme's panels are translucent"
+        }
+        None => "background: Discord's colour theme not read back yet",
+    }
 }
 
 impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
@@ -88,6 +155,51 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
             memory,
             log,
             refused: AtomicBool::new(false),
+            seen: Mutex::new(None),
+        }
+    }
+
+    /// Logs what is new of the picture at `url`: `image` when it was just built for a URL not
+    /// logged before, and `drawn` when it is in this frame.
+    fn note(&self, url: &str, image: Option<&Image>, drawn: bool) {
+        let set = SETS.load(Ordering::Relaxed);
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen
+            .as_ref()
+            .is_none_or(|seen| &*seen.url != url || seen.set != set)
+        {
+            if let Some(image) = image {
+                let with_img = self.builders.images.is_some_and(|i| i.img.is_some());
+                (self.log)(&built_line(url, image, with_img));
+            }
+            *seen = Some(Seen {
+                url: Arc::from(url),
+                set,
+                frames: 0,
+                colour_theme: None,
+            });
+        }
+        let Some(seen) = seen.as_mut() else {
+            return;
+        };
+        if !drawn {
+            return;
+        }
+        seen.frames += 1;
+        if seen.frames == 1 {
+            (self.log)(
+                "background: underlay in the frame for the first time, behind the app content",
+            );
+        } else if STILL_DRAWN.contains(&seen.frames) {
+            (self.log)(&format!(
+                "background: underlay still in the frame after {} frames",
+                seen.frames
+            ));
+        }
+        let on = crate::ui::theme_hint::client_colour_theme();
+        if seen.colour_theme != Some(on) {
+            seen.colour_theme = Some(on);
+            (self.log)(colour_theme_line(on));
         }
     }
 
@@ -115,7 +227,9 @@ impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
             return self.refuse("not a URL of the loader's own server or an https link");
         };
         // SAFETY: as above.
-        match unsafe { self.builders.underlay(&self.memory, at, &[image.element]) } {
+        let drawn = unsafe { self.builders.underlay(&self.memory, at, &[image.element]) };
+        self.note(url, Some(&image), matches!(drawn, Ok(true)));
+        match drawn {
             Ok(true) => {}
             Ok(false) => self.refuse("no styling"),
             Err(e) => self.refuse(&format!("{e:?}")),
@@ -144,6 +258,47 @@ mod tests {
             window: 0x300,
             cx: 0x400,
         }
+    }
+
+    #[test]
+    fn the_built_line_names_url_source_builder_size_and_fit() {
+        let image = Image {
+            element: crate::hooks::element::Child::EmptyDiv,
+            sized: true,
+            fit: Fit::Cover,
+        };
+        let line = built_line(
+            "https://clearvision.github.io/images/sapphire.jpg",
+            &image,
+            true,
+        );
+        assert_eq!(
+            line,
+            "background: underlay built for https://clearvision.github.io/images/sapphire.jpg (an https link), picture by GPUI's img(&str), size 100% x 100% of the window, fit cover (fills the window, no bars), pinned behind the app content"
+        );
+        let as_made = Image {
+            fit: Fit::AsMade,
+            sized: false,
+            ..image
+        };
+        let line = built_line(
+            "http://127.0.0.1:5000/phoecord/background/ab.png",
+            &as_made,
+            false,
+        );
+        assert!(line.contains("(a file the loader serves)"), "{line}");
+        assert!(line.contains("the client's image element"), "{line}");
+        assert!(
+            line.contains("fit as the client made it (contain"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn the_colour_theme_line_says_whether_the_gradient_covers_the_picture() {
+        assert!(colour_theme_line(Some(true)).contains("painted over the picture"));
+        assert!(colour_theme_line(Some(false)).contains("the picture shows"));
+        assert!(colour_theme_line(None).contains("not read back yet"));
     }
 
     /// One test: the URL is process-wide.

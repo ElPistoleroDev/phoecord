@@ -4,7 +4,7 @@ PhoeCord's built-in ClearVision (`themes/clearvision.toml`) ports ClearVision v7
 
 The default picture is ClearVision's own, "Sapphire" (art by Kuldar Leement, "Stellar collision"), as a link to ClearVision's site (`https://clearvision.github.io/images/sapphire.jpg`), the way ClearVision itself loads it: PhoeCord does not ship the picture. The client's own image element fetches it from that site at start, as it fetches avatars (so GitHub Pages sees the request). Change it in the theme file (any `https` link, or a picture file next to it or by absolute path), or delete `[background]` for none.
 
-Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Nitro colour theme paints its own surfaces.
+Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Nitro colour theme paints its own surfaces, its gradient over the picture too, so the picture does not show anywhere (the loader log says `background: Discord's Nitro colour theme is on`).
 
 ## The same as ClearVision
 
@@ -26,7 +26,7 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 
 | ClearVision | Here | Why |
 |:---|:---|:---|
-| Picture fills the window (`--background-size: cover`) | fitted whole and centred | the client's image element is placed as it is (contain); setting GPUI's `object_fit` on it needs the field's place in the client's image element (not located yet) |
+| Picture fills the window (`--background-size: cover`) | the same where the picture is built with GPUI's `img` (Windows Stable 2.0.101989): its `object_fit` is set to cover; elsewhere fitted whole and centred | `object_fit`'s place is taken from what `img` writes at the end of its `Img` and checked before it is written; the client's own image element has no known place for it (the log's `background: underlay built ... fit ...` line says which) |
 | `--background-filter` (saturation), blur | none | Phoenix cannot filter or blur at render time; a blurred or dimmed picture is a file that is already so |
 | `--background-position`, `--background-attachment` | centred, fixed | no setting for them |
 | User popout and user modal with the picture behind them (`--user-popout-image`, `--user-modal-image`) | on the popout and modal colours | only one picture, behind the whole client |
