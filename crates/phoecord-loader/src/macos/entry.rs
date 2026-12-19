@@ -178,6 +178,31 @@ fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
             &NO_GATE,
         ),
     }
+    // Stable 2.0.101652 inlines `enforced` into its callers: each copy reads the flag and
+    // inverts it, so the flag's read becomes `mov w, #1` and the copy answers false.
+    if targets.access_enforced.is_err()
+        && let Ok(sites) = &targets.access_enforced_inlined
+    {
+        for &rva in sites {
+            let mut word = [0u8; 4];
+            let patch = crate::macos::memory::ProcessMemory
+                .read(base + rva, &mut word)
+                .then(|| phoecord_sigs::locate::flag_set(u32::from_le_bytes(word)))
+                .flatten();
+            match patch {
+                Some(bytes) => patch_const(
+                    log,
+                    "access_enforced",
+                    "not enforced (an inlined copy's flag always set)",
+                    base,
+                    &Ok(rva),
+                    &bytes,
+                ),
+                None => log.log(&format!("access_enforced: rva {rva:#x} is no flag read")),
+            }
+        }
+        return;
+    }
     patch_const(
         log,
         "access_enforced",

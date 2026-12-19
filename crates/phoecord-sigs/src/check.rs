@@ -108,7 +108,13 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
     );
     report(
         "access enforced",
-        locate::access_enforced(ix).map(|func| at(func.start)),
+        locate::access_enforced(ix)
+            .map(|func| at(func.start))
+            .or_else(|e| {
+                locate::access_enforced_inlined(ix)
+                    .map(|sites| format!("{} inlined copies", sites.len()))
+                    .map_err(|_| e)
+            }),
     );
     if abi == x86::Abi::SysV && !macho {
         report(

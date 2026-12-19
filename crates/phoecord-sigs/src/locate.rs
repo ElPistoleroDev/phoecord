@@ -2268,6 +2268,92 @@ pub fn access_enforced<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
         .one("client_access::enforced")
 }
 
+/// arm64 Stable 2.0.101652 inlines `client_access::enforced` into each caller: `bl read; ldrb w,
+/// [x0, #flag]; mov o, #1; bic w0, o, w`. There is no function to stand in for, so this returns
+/// the `ldrb` of every copy, which the loader rewrites with [`flag_set`] so the flag always reads
+/// as set, the same answer [`RETURN_FALSE`] gives the function. The copies are the several that
+/// share one read and one flag offset; a single such shape is no proof, and a read called from
+/// elsewhere with other offsets is left alone.
+pub fn access_enforced_inlined(ix: &Index<'_>) -> Found<Vec<usize>> {
+    const LDRB: (u32, u32) = (0xFFC0_03E0, 0x3940_0000);
+    const BIC_MASK: u32 = 0xFFE0_FC1F;
+    const BIC: u32 = 0x0A20_0000;
+    const MOV1: (u32, u32) = (0xFFFF_FFE0, 0x5280_0020);
+    const FLAG_MIN: u32 = 0x80;
+    if ix.isa != crate::index::Isa::Aarch64 {
+        return Err("inlined access reads are an arm64 shape".to_owned());
+    }
+    let mut copies: std::collections::HashMap<(usize, u32), Vec<usize>> = Default::default();
+    for segment in ix
+        .image
+        .segments
+        .iter()
+        .filter(|segment| segment.executable)
+    {
+        let words = segment
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
+            .collect::<Vec<_>>();
+        for at in 3..words.len() {
+            let bic = words[at];
+            if bic & BIC_MASK != BIC {
+                continue;
+            }
+            let (one, flag) = ((bic >> 5) & 0x1F, (bic >> 16) & 0x1F);
+            // `ldrb w_flag, [x0, #off]` then `mov w_one, #1`, or the other way round.
+            let Some(load) = [at - 1, at - 2].into_iter().find(|&n| {
+                let word = words[n];
+                word & LDRB.0 == LDRB.1 && word & 0x1F == flag && (word >> 5) & 0x1F == 0
+            }) else {
+                continue;
+            };
+            let other = if load == at - 1 { at - 2 } else { at - 1 };
+            if words[other] & MOV1.0 != MOV1.1 || words[other] & 0x1F != one {
+                continue;
+            }
+            let offset = (words[load] >> 10) & 0xFFF;
+            if offset < FLAG_MIN {
+                continue;
+            }
+            // The read's call comes right before the load.
+            let Some(call) = (load.saturating_sub(2)..load).find_map(|n| {
+                let word = words[n];
+                (word & 0xFC00_0000 == 0x9400_0000).then(|| {
+                    let delta = ((word & 0x03FF_FFFF) << 6) as i32 >> 6;
+                    (segment.addr + n * 4).wrapping_add_signed(delta as isize * 4)
+                })
+            }) else {
+                continue;
+            };
+            copies
+                .entry((call, offset))
+                .or_default()
+                .push(segment.addr + load * 4);
+        }
+    }
+    let mut groups = copies
+        .into_values()
+        .filter(|sites| sites.len() >= 2)
+        .collect::<Vec<_>>();
+    let [sites] = &mut groups[..] else {
+        return Err(format!(
+            "{} groups of inlined `client_access::enforced` copies",
+            groups.len()
+        ));
+    };
+    sites.sort_unstable();
+    Ok(std::mem::take(sites))
+}
+
+/// `mov w<t>, #1` over `word`, an arm64 `ldrb w<t>, [x0, #imm]`; `None` for any other word.
+#[must_use]
+pub fn flag_set(word: u32) -> Option<[u8; 4]> {
+    (word & 0xFFC0_03E0 == 0x3940_0000).then(|| (0x5280_0020 | (word & 0x1F)).to_le_bytes())
+}
+
 /// Whether `steps` answer the inverse of a flag of the state `this` leads to.
 fn enforced_shape(ix: &Index<'_>, steps: &[Step], this: Reg) -> bool {
     const STUB: usize = 3;
