@@ -10,6 +10,7 @@
 //! The locator ([`phoecord_sigs::locate::hover_bar`]) finds the functions and the message id
 //! offset from the client's own call graph; nothing here is a fixed address.
 
+#[cfg(windows)]
 use super::abi::Memory;
 use super::{
     ProcessMemory,
