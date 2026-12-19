@@ -5,9 +5,10 @@ use super::{chat::closure_table, matches_arity};
 use crate::index::{Func, Index, Op, Value};
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
-const ELEMENT: isize = 0x330;
-const LIST: isize = 0x1c8;
-pub const CHILDREN: usize = (ELEMENT + LIST) as usize;
+// Clickable embeds a Div. GPUI added fields to the Div and changed the
+// containing arena element on 2.0.101989. Verify both sizes and offsets.
+const LAYOUTS: [(isize, isize, u64, usize); 2] =
+    [(0x330, 0x1c8, 0x290, 0x668), (0x338, 0x210, 0x2d8, 0x6b0)];
 const CLICKABLE: &[u8] = b"mana_gpui::components::clickable::Clickable";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -16,6 +17,7 @@ pub struct Wrapper {
     /// Vtables for the returned Clickable and its image-bearing Div.
     pub clickable: usize,
     pub child: usize,
+    pub children: usize,
 }
 
 pub(super) fn locate(ix: &Index<'_>, render: usize) -> Option<Wrapper> {
@@ -25,26 +27,29 @@ pub(super) fn locate(ix: &Index<'_>, render: usize) -> Option<Wrapper> {
         .and(&ix.source("media/live.rs"))
         .one("live emoji")
         .ok()?;
-    let finish = ix
+    let mut finishes = Vec::new();
+    for f in ix
         .literal(CLICKABLE)
-        .filter(|f| {
-            f.calls().len() == 1
-                && f.head(10).windows(2).any(|w| {
-                    w[0].op
-                        == (Op::Offset {
-                            reg: 7,
-                            base: 4,
-                            offset: ELEMENT,
-                        })
-                        && w[1].op
-                            == (Op::Imm {
-                                reg: 2,
-                                value: 0x290,
-                            })
-                })
-        })
-        .one("Clickable into AnyElement")
-        .ok()?;
+        .iter()
+        .filter(|f| f.calls().len() == 1)
+    {
+        for (element, list, div, arena) in LAYOUTS {
+            if f.head(10).windows(2).any(|w| {
+                w[0].op
+                    == (Op::Offset {
+                        reg: 7,
+                        base: 4,
+                        offset: element,
+                    })
+                    && w[1].op == (Op::Imm { reg: 2, value: div })
+            }) {
+                finishes.push((f.start, element, list, div, arena));
+            }
+        }
+    }
+    let (finish, element, list, div, arena) =
+        crate::only(finishes, "Clickable into AnyElement").ok()?;
+    let finish = ix.func(finish).ok()?;
     let body = live
         .callers()
         .and(&ix.source("chat/row_body.rs"))
@@ -58,7 +63,7 @@ pub(super) fn locate(ix: &Index<'_>, render: usize) -> Option<Wrapper> {
     let i = calls.iter().position(|&f| f == finish.start)?;
     // Attach the image, then the two mouse handlers, then move into the arena.
     let add = ix.func(*calls.get(i.checked_sub(3)?)?).ok()?;
-    if !adds_child(&add) {
+    if !adds_child(&add, list, div) {
         return None;
     }
     // Both image branches convert the Div through the same helper, immediately
@@ -77,7 +82,8 @@ pub(super) fn locate(ix: &Index<'_>, render: usize) -> Option<Wrapper> {
     }
     Some(Wrapper {
         build: body.start,
-        clickable: arena_table(ix, &finish, 0x668)?,
+        clickable: arena_table(ix, &finish, arena)?,
+        children: (element + list) as usize,
         child: crate::only(divs, "emoji div").ok()?,
     })
 }
@@ -96,7 +102,7 @@ fn takes_side(ix: &Index<'_>, body: &Func<'_>) -> bool {
     })
 }
 
-fn adds_child(add: &Func<'_>) -> bool {
+fn adds_child(add: &Func<'_>, list: isize, div: u64) -> bool {
     let Ok(push) = add.call(1) else {
         return false;
     };
@@ -107,15 +113,11 @@ fn adds_child(add: &Func<'_>) -> bool {
             w[0].op,
             Op::Offset {
                 reg: 7,
-                offset: LIST,
+                offset,
                 ..
-            }
+            } if offset == list
         ) && w[2].op == Op::Call(push.start)
-            && w[3].op
-                == (Op::Imm {
-                    reg: 2,
-                    value: 0x290,
-                })
+            && w[3].op == (Op::Imm { reg: 2, value: div })
     }) && push.steps().windows(3).any(|w| {
         matches!(
             w[0].op,

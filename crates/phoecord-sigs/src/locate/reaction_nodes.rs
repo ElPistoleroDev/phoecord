@@ -23,13 +23,47 @@ pub struct NodeImage {
     pub push: usize,
 }
 
-pub const IMAGE_BYTES: usize = 160;
+/// Maximum checked leaf size, used for the loader’s aligned buffer.
+pub const IMAGE_BYTES: usize = 168;
+
+/// Verified capture/parts/leaf layouts for the two native reaction shapes.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum Layout {
+    Original,
+    Expanded,
+}
+
+impl Layout {
+    pub const fn key(self) -> usize {
+        match self {
+            Self::Original => 0x270,
+            Self::Expanded => 0x2a0,
+        }
+    }
+
+    pub const fn message(self) -> usize {
+        self.key() + 0x68
+    }
+
+    pub const fn parts_state(self) -> usize {
+        2 * match self {
+            Self::Original => 0x160,
+            Self::Expanded => 0x168,
+        }
+    }
+
+    const fn image_bytes(self) -> usize {
+        match self {
+            Self::Original => 160,
+            Self::Expanded => IMAGE_BYTES,
+        }
+    }
+}
+
 /// Offsets into the cached view and its boxed `Fn` (after the two Rc counts).
 pub const DRAW: usize = 24;
-pub const KEY: usize = 0x270;
-pub const MESSAGE: usize = 0x2d8;
-/// The first two fields of the row parts are the emoji and count leaves.
-pub const PARTS_STATE: usize = 2 * 0x160;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ReactionNodes {
@@ -37,6 +71,7 @@ pub struct ReactionNodes {
     pub render: usize,
     /// Only the normal chat renderer's closure is supported, never other buttons.
     pub vtable: usize,
+    pub layout: Layout,
     /// `contents(row, &parts) -> row`.
     pub contents: usize,
     pub image: NodeImage,
@@ -57,20 +92,20 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<ReactionNod
         .source("burst.rs")
         .filter(|f| hosted(ix, f))
         .one("hosted reaction button")?;
-    let (vtable, contents) = only(
+    let (vtable, contents, layout) = only(
         bar.loads()
             .into_iter()
             .filter_map(|table| {
-                let callback = closure(ix, table)?;
+                let (callback, layout) = closure(ix, table)?;
                 let inner = callback
                     .calls()
                     .into_iter()
                     .filter_map(|target| {
                         let f = ix.func(target).ok()?;
-                        contents(ix, &f, header.child_node)
+                        contents(ix, &f, header.child_node, layout)
                     })
                     .collect();
-                Some((table, only(inner, "reaction contents").ok()?))
+                Some((table, only(inner, "reaction contents").ok()?, layout))
             })
             .collect(),
         "chat reaction closure",
@@ -79,7 +114,8 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<ReactionNod
         render: rva(render.start),
         vtable: rva(vtable),
         contents: rva(contents),
-        image: node_image(ix, &svg, rva)?,
+        layout,
+        image: node_image(ix, &svg, layout, rva)?,
     })
 }
 
@@ -119,10 +155,15 @@ fn hosted(ix: &Index<'_>, f: &Func<'_>) -> bool {
         })
 }
 
-fn closure<'a>(ix: &'a Index<'a>, table: usize) -> Option<Func<'a>> {
+fn closure<'a>(ix: &'a Index<'a>, table: usize) -> Option<(Func<'a>, Layout)> {
     // The vtable holds drop, size, alignment, call_once, call_mut and call.
     let word = |n| ix.image.read_usize(table.checked_add(n)?);
-    if word(8)? != 0x2f0 || word(16)? != 8 || word(32)? != word(40)? {
+    let layout = match word(8)? {
+        0x2f0 => Layout::Original,
+        0x320 => Layout::Expanded,
+        _ => return None,
+    };
+    if word(16)? != 8 || word(32)? != word(40)? {
         return None;
     }
     let f = ix.func(word(40)?).ok()?;
@@ -141,13 +182,16 @@ fn closure<'a>(ix: &'a Index<'a>, table: usize) -> Option<Func<'a>> {
     };
     let message = steps.iter().any(|s| {
         matches!(s.op,
-        Op::Load { base, offset, size: 8, .. } if base == saved && offset == MESSAGE as isize)
+        Op::Load { base, offset, size: 8, .. } if base == saved && offset == layout.message() as isize)
     });
-    (reads(KEY as isize) && reads((KEY + 24) as isize) && message && matches_arity(ix, &f, 4))
-        .then_some(f)
+    (reads(layout.key() as isize)
+        && reads((layout.key() + 24) as isize)
+        && message
+        && matches_arity(ix, &f, 4))
+    .then_some((f, layout))
 }
 
-fn contents(ix: &Index<'_>, f: &Func<'_>, child: usize) -> Option<usize> {
+fn contents(ix: &Index<'_>, f: &Func<'_>, child: usize, layout: Layout) -> Option<usize> {
     let calls = f.calls();
     // A run of decorations, emoji and count, another run, the outer wrapper,
     // then a final run. The same vector consumer handles all three runs.
@@ -168,16 +212,17 @@ fn contents(ix: &Index<'_>, f: &Func<'_>, child: usize) -> Option<usize> {
     let state = row
         .head(16)
         .iter()
-        .any(|s| matches!(s.op,Op::Load{base:6,offset,size:8,..} if offset==PARTS_STATE as isize));
+        .any(|s| matches!(s.op,Op::Load{base:6,offset,size:8,..} if offset==layout.parts_state() as isize));
     (state && matches_arity(ix, &row, 2) && matches_arity(ix, f, 3)).then_some(*inner)
 }
 
 /// Find the image node through the same push used by reaction emoji. A different
 /// widget supplies the square, roundable constructor. Verify the whole leaf size
 /// again in its boxing helper; matching a shape setter alone is not sufficient.
-pub fn node_image(
+fn node_image(
     ix: &Index<'_>,
     svg: &header::NodeSvg,
+    layout: Layout,
     rva: &dyn Fn(usize) -> usize,
 ) -> Found<NodeImage> {
     let calls = ix.func(svg.new)?.calls();
@@ -214,7 +259,7 @@ pub fn node_image(
                 continue;
             };
             if boxed.size() > 256
-                || !boxes_image(&boxed.steps())
+                || !boxes_image(&boxed.steps(), layout.image_bytes())
                 || head[..first].iter().any(|s| s.writes & (1 << 6) != 0)
                 || !matches!(head[first].op, Op::Call(target) if target == boxed.start)
                 || !head[..first]
@@ -225,7 +270,11 @@ pub fn node_image(
             }
             for caller in p.callers().iter() {
                 for w in caller.calls().windows(2) {
-                    if w[1] == push && ix.func(w[0]).is_ok_and(|new| square_image(ix, &new)) {
+                    if w[1] == push
+                        && ix
+                            .func(w[0])
+                            .is_ok_and(|new| square_image(ix, &new, layout))
+                    {
                         pairs.push((w[0], push));
                     }
                 }
@@ -240,14 +289,14 @@ pub fn node_image(
     })
 }
 
-fn boxes_image(steps: &[Step]) -> bool {
+fn boxes_image(steps: &[Step], bytes: usize) -> bool {
     let imm = |n| {
         steps
             .iter()
             .any(|s| matches!(s.op,Op::Imm{reg:2,value} if value==n))
     };
-    imm(IMAGE_BYTES as u64)
-        && imm((IMAGE_BYTES + 16) as u64)
+    imm(bytes as u64)
+        && imm((bytes + 16) as u64)
         && steps.iter().any(|s| {
             matches!(
                 s.op,
@@ -261,20 +310,24 @@ fn boxes_image(steps: &[Step]) -> bool {
         })
 }
 
-fn square_image(ix: &Index<'_>, f: &Func<'_>) -> bool {
+fn square_image(ix: &Index<'_>, f: &Func<'_>, layout: Layout) -> bool {
     if f.size() > 192 {
         return false;
     }
     let steps = f.steps();
+    let (round, tail, tail_size) = match layout {
+        Layout::Original => (0x97, 0x9c, 4),
+        Layout::Expanded => (0x99, 0x9c, 8),
+    };
     let flag = steps.iter().any(|s| {
         matches!(
             s.op,
             Op::Store {
                 value: Value::Reg(2),
                 base: 7,
-                offset: 0x97,
+                offset,
                 size: 1
-            }
+            } if offset == round
         )
     });
     let end = steps.iter().any(|s| {
@@ -283,9 +336,9 @@ fn square_image(ix: &Index<'_>, f: &Func<'_>) -> bool {
             Op::Store {
                 value: Value::Imm(0),
                 base: 7,
-                offset: 0x9c,
-                size: 4
-            }
+                offset,
+                size
+            } if offset == tail && size == tail_size
         )
     });
     if !flag || !end || !matches_arity(ix, f, 3) || !f.calls().is_empty() {
@@ -294,10 +347,10 @@ fn square_image(ix: &Index<'_>, f: &Func<'_>) -> bool {
     let Some(bytes) = ix.image.read(f.start, f.size()) else {
         return false;
     };
-    square_fields(bytes)
+    square_fields(bytes, layout.image_bytes())
 }
 
-fn square_fields(bytes: &[u8]) -> bool {
+fn square_fields(bytes: &[u8], capacity: usize) -> bool {
     let mut decoder = Decoder::new(64, bytes, DecoderOptions::NONE);
     let mut sides = Vec::new();
     for i in decoder.iter() {
@@ -314,7 +367,7 @@ fn square_fields(bytes: &[u8]) -> bool {
             .checked_add(i.memory_size().size() as u64);
         if i.memory_base() != Register::RDI
             || i.memory_index() != Register::None
-            || end.is_none_or(|end| end > IMAGE_BYTES as u64)
+            || end.is_none_or(|end| end > capacity as u64)
         {
             return false;
         }
@@ -337,11 +390,14 @@ mod tests {
             bytes.extend(at.to_le_bytes());
             bytes
         };
-        let width = store(0, 0x88);
-        let mut square = [width.clone(), store(0, 0x8c)].concat();
-        assert!(square_fields(&square));
-        assert!(!square_fields(&[width, store(1, 0x8c)].concat()));
-        square.extend(store(1, IMAGE_BYTES as u32 - 2));
-        assert!(!square_fields(&square));
+        for layout in [Layout::Original, Layout::Expanded] {
+            let cap = layout.image_bytes();
+            let width = store(0, 0x88);
+            let mut square = [width.clone(), store(0, 0x8c)].concat();
+            assert!(square_fields(&square, cap));
+            assert!(!square_fields(&[width, store(1, 0x8c)].concat(), cap));
+            square.extend(store(1, cap as u32 - 2));
+            assert!(!square_fields(&square, cap));
+        }
     }
 }

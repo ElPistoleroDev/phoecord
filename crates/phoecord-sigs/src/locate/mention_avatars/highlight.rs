@@ -2,7 +2,7 @@
 //! first rectangle becomes both the background and the hitbox. A change to any
 //! of these layouts must leave avatar rounding independent of the highlight.
 
-pub use super::wrapper::{CHILDREN, Wrapper};
+pub use super::wrapper::Wrapper;
 use super::{ChatImage, matches_arity};
 use crate::index::{Func, Index, Op, Step, Value};
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
@@ -99,42 +99,75 @@ fn prepaint(pre: &Func<'_>, method: usize) -> bool {
 fn collectors(steps: &[Step]) -> impl Iterator<Item = usize> + '_ {
     // The iterator passed in rsi consists of begin, end and span. Immediately
     // after collection the caller copies the SmallVec, including its last word.
-    steps.windows(8).filter_map(|w| {
-        let Op::Call(at) = w[6].op else { return None; };
-        let Op::Offset {reg: 6, base: 4, offset} = w[5].op else { return None; };
-        let iterator = w[..3].iter().enumerate().all(|(i, s)| {
-            matches!(s.op, Op::Store {base: 4, offset: o, size: 8, ..} if o == offset + 8 * i as isize)
-        });
-        let empty = matches!(w[3].op, Op::Store {value: Value::Imm(0), base: 4, size: 8, ..});
-        let copied = w[7].op == (Op::Imm {reg: 2, value: (LENGTH + 8) as u64});
-        (iterator && empty && copied).then_some(at)
+    steps.iter().enumerate().filter_map(|(call, step)| {
+        let Op::Call(at) = step.op else { return None; };
+        let Op::Offset { reg: 6, base: 4, offset } = steps.get(call.checked_sub(1)?)?.op else {
+            return None;
+        };
+        if steps.get(call + 1)?.op != (Op::Imm { reg: 2, value: (LENGTH + 8) as u64 }) {
+            return None;
+        }
+        // The result pointer may be loaded into a saved register before rdi.
+        [6, 7].into_iter().any(|back| {
+            let Some(start) = call.checked_sub(back) else { return false; };
+            let w = &steps[start..call];
+            let stores = w[..3].iter().enumerate().all(|(i, s)| {
+                matches!(s.op, Op::Store { base: 4, offset: o, size: 8, .. } if o == offset + 8 * i as isize)
+            });
+            stores && matches!(w[3].op, Op::Store { value: Value::Imm(0), base: 4, size: 8, .. })
+                && (back == 6 || matches!((w[4].op, w[5].op), (
+                    Op::Offset {reg, base: 4, ..}, Op::Move { dst: 7, src }
+                ) if reg == src))
+        }).then_some(at)
     })
 }
 
-// The client prefixes each collected fragment with its span index. The
-// hitbox loop reads the adjacent f32 left/right edges together, after
-// selecting the normal or alternate Y and height from the same fragment.
+// The first word is the span index. Confirm both adjacent horizontal
+// edges after selection of the normal or alternate vertical metrics.
 fn reads_edges(ix: &Index<'_>, steps: &[Step]) -> bool {
-    steps.windows(34).any(|w| {
-        let offsets = [16, 60, 20, 64];
-        if !w
-            .iter()
-            .zip(offsets)
-            .all(|(s, field)| matches!(s.op, Op::Offset {base: 3, offset, ..} if offset == field))
-        {
+    steps.windows(68).any(|w| {
+        let Op::Offset {
+            base, offset: 16, ..
+        } = w[0].op
+        else {
+            return false;
+        };
+        if !w.iter().zip([16, 60, 20, 64]).all(|(s, field)| {
+            matches!(s.op, Op::Offset { base: b, offset, .. } if b == base && offset == field)
+        }) {
             return false;
         }
-        w[4..].iter().any(|s| {
+        let register = match base {
+            3 => Register::RBX,
+            12 => Register::R12,
+            _ => return false,
+        };
+        let mut edges = [false; 2];
+        for s in &w[4..] {
             let Some(bytes) = ix.image.read(s.at, s.len as usize) else {
-                return false;
+                continue;
             };
             let op = Decoder::new(64, bytes, DecoderOptions::NONE).decode();
-            op.mnemonic() == Mnemonic::Movq
-                && op.op1_kind() == OpKind::Memory
-                && op.memory_base() == Register::RBX
-                && op.memory_index() == Register::None
-                && op.memory_displacement64() == (8 + LEFT) as u64
-        })
+            if op.op1_kind() != OpKind::Memory
+                || op.memory_base() != register
+                || op.memory_index() != Register::None
+            {
+                continue;
+            }
+            let left = (8 + LEFT) as u64;
+            if op.mnemonic() == Mnemonic::Movq && op.memory_displacement64() == left {
+                return true;
+            }
+            if op.mnemonic() == Mnemonic::Movss {
+                if op.memory_displacement64() == left {
+                    edges[0] = true;
+                }
+                if op.memory_displacement64() == left + 4 {
+                    edges[1] = true;
+                }
+            }
+        }
+        edges == [true; 2]
     })
 }
 

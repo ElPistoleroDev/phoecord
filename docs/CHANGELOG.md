@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Midnight (a user's screenshot, 1.4.0, Windows, 112.5% zoom): the member list of servers and group DMs shows again (1.4.0's `height: auto` made it zero high); its island ends 12px above the window's bottom (`#member-list-aside` keeps Phoenix's height, takes the gap as padding, island in `::before`). The server list island and the user panel card follow Discord's zoom as Phoenix's rail does (`64px`, `15.2px`, `48.8px` instead of `dpx`): at 112.5% the island was 8px narrower than the rail and the card touched the channel island's left border. Phoenix's frame line at the column's edge and the rail's scrollbar (its third child on 2.0.101652 and 101989) are hidden: `#app-body > ::box { border-width: 0 }`, the server list island moved to `#workspace::before`. The rail runs to the island's foot if its column is shortened by bottom padding (`#app-body > div:not([id]) { padding-bottom: 0 }`). `themes/midnight.toml`, `docs/themes/midnight.md`. Not checked live.
+- Linux Stable 2.0.101989: MentionAvatars uses the shared native mention highlight again, and WhoReacted shows avatars inside the original reaction button.
 
 ## [1.4.0] - 2026-12-19
 

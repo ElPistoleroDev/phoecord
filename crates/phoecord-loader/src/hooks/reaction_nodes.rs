@@ -15,7 +15,7 @@ use phoecord_plugins::{
     state::Bounded,
     who_reacted::{MAX_NAME, PLUGIN_ID, Shown, avatar_url},
 };
-use phoecord_sigs::locate::reaction_nodes::{DRAW, KEY, MESSAGE, PARTS_STATE};
+use phoecord_sigs::locate::reaction_nodes::{DRAW, Layout};
 use phoecord_transport::config::{Config, Paths};
 use std::{
     cell::Cell,
@@ -31,6 +31,7 @@ struct State {
     render: Render,
     contents: Contents,
     vtable: usize,
+    layout: Layout,
     images: Images,
     frames: Frames,
     scheduled: Mutex<Bounded<u64, Instant>>,
@@ -73,9 +74,9 @@ fn group<'a>(emoji: &str, shown: &'a [Shown]) -> Option<&'a Shown> {
     matches.next().is_none().then_some(first)
 }
 
-fn key(capture: usize) -> Option<String> {
+fn key(capture: usize, layout: Layout) -> Option<String> {
     let mut text = [0u8; 24];
-    if !ProcessMemory.read(capture.checked_add(KEY)?, &mut text) {
+    if !ProcessMemory.read(capture.checked_add(layout.key())?, &mut text) {
         return None;
     }
     // SAFETY: decode only the local copy. Read any referenced bytes through the
@@ -102,11 +103,11 @@ impl State {
         let capture = ProcessMemory
             .word(cell.checked_add(DRAW)?)?
             .checked_add(16)?;
-        let message = ProcessMemory.word(capture.checked_add(MESSAGE)?)? as u64;
+        let message = ProcessMemory.word(capture.checked_add(self.layout.message())?)? as u64;
         if !plausible_snowflake(message) {
             return None;
         }
-        let key = key(capture)?;
+        let key = key(capture, self.layout)?;
         let emoji = emoji_key(&key, message)?;
         let (shown, waiting) = self.remote.show(message, Instant::now())?;
         let avatars = group(emoji, &shown)
@@ -152,10 +153,10 @@ unsafe extern "C-unwind" fn render(out: usize, view: usize, window: usize, cx: u
     result
 }
 
-fn take_button(parts: usize) -> Option<Button> {
+fn take_button(parts: usize, layout: Layout) -> Option<Button> {
     let button = BUTTON.take()?;
     if parts
-        .checked_add(PARTS_STATE)
+        .checked_add(layout.parts_state())
         .and_then(|p| ProcessMemory.word(p))
         != Some(button.capture)
     {
@@ -167,7 +168,7 @@ fn take_button(parts: usize) -> Option<Button> {
 
 unsafe extern "C-unwind" fn contents(row: usize, parts: usize) -> usize {
     let state = STATE.get().expect("prepared before install");
-    let button = BREAKER.guard(&state.log, || None, || take_button(parts));
+    let button = BREAKER.guard(&state.log, || None, || take_button(parts, state.layout));
     // SAFETY: the client consumes its own parts and returns the row to continue building.
     let mut node = unsafe { (state.contents)(row, parts) };
     if let Some(button) = button {
@@ -228,6 +229,7 @@ pub unsafe fn prepare(
                 contents: std::mem::transmute::<usize, Contents>(inner.original() as usize),
                 images: Images::at(base, target.image),
                 vtable: base + target.vtable,
+                layout: target.layout,
                 frames: Frames::at(
                     base + f.rva as usize,
                     base + f.target.notify_rva as usize,
@@ -297,20 +299,23 @@ mod tests {
                 avatars: vec![],
             })))
         };
-        let mut parts = [0usize; PARTS_STATE / 8 + 1];
-        let at = parts.as_ptr() as usize;
-        let outer = scope(1);
-        let nested = scope(2);
-        parts[PARTS_STATE / 8] = 1;
-        assert!(take_button(at).is_none());
-        parts[PARTS_STATE / 8] = 2;
-        assert_eq!(take_button(at).unwrap().capture, 2);
-        assert!(take_button(at).is_none());
-        drop(nested);
-        parts[PARTS_STATE / 8] = 1;
-        assert_eq!(take_button(at).unwrap().capture, 1);
-        drop(outer);
-        assert!(BUTTON.take().is_none());
-        std::hint::black_box(parts);
+        for layout in [Layout::Original, Layout::Expanded] {
+            let state = layout.parts_state() / 8;
+            let mut parts = [0usize; Layout::Expanded.parts_state() / 8 + 1];
+            let at = parts.as_ptr() as usize;
+            let outer = scope(1);
+            let nested = scope(2);
+            parts[state] = 1;
+            assert!(take_button(at, layout).is_none());
+            parts[state] = 2;
+            assert_eq!(take_button(at, layout).unwrap().capture, 2);
+            assert!(take_button(at, layout).is_none());
+            drop(nested);
+            parts[state] = 1;
+            assert_eq!(take_button(at, layout).unwrap().capture, 1);
+            drop(outer);
+            assert!(BUTTON.take().is_none());
+            std::hint::black_box(parts);
+        }
     }
 }
