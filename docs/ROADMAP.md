@@ -46,7 +46,7 @@ Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2
 - `no_track`
 - `silent_typing`
 - `unindent`
-- `game_activity_toggle` (built in 1.2, removed on 2026-12-13)
+- `game_activity_toggle` (built in 1.2, removed on 2026-12-13, back on 2026-12-19, P.105)
 - `relationship_notifier`
 - `fake_nitro` (emoji; stickers and stream quality separately)
 - `message_logger` (cache, deleted and edited, `phoecord log`)

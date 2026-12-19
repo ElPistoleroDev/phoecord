@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- GameActivityToggle is back (#1159, P.105): while `game_activity_toggle` is on, your status does not show the game you are playing (Playing activities are dropped from the identify and from presence updates; Spotify and the custom status stay). Switch it on the Plugins page, with `phoecord toggle game_activity_toggle`, or put it on the account panel's quick toggles (`[plugins.quick_toggles]`); the change applies at once. Not checked live.
+
 ### Fixed
 
 - Discord's start-up entry switched off in Task Manager stays off (#1156): setup's swap of Discord's `Run` value for `PhoeCord Discord` now copies Discord's `StartupApproved\Run` state when it is disabled (`03...`) to PhoeCord's entry (`install.log`: `discord_run_key_disabled_kept`), and removes Discord's orphan state. Turning "Open Discord with PhoeCord at sign-in" off or uninstalling puts Discord's value back with its own state and drops PhoeCord's; switching it on by hand (Settings, `phoecord autostart discord on`) enables the entry. The Settings switch shows off while PhoeCord's entry is disabled in Task Manager. Not checked live.
