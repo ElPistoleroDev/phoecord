@@ -278,7 +278,7 @@ where
                 let msg = match send_codec.decode(&data) {
                     Ok(mut v) => {
                         match v.get("op").and_then(Val::as_i64) {
-                            Some(3) => last_presence = Some(v.clone()),
+                            Some(2 | 3) => last_presence = replayable_presence(&v).or(last_presence),
                             Some(4) => live.mark_voice(),
                             _ => {}
                         }
@@ -336,9 +336,25 @@ where
     Ok(())
 }
 
+/// The presence frame to replay when the set of plugins changes: a presence update as is, an
+/// identify's `d.presence` as an update (it stands for the client's presence until the first
+/// update, so a plugin switched on before that still applies). `None` for any other frame.
+fn replayable_presence(frame: &Val) -> Option<Val> {
+    match frame.get("op").and_then(Val::as_i64)? {
+        3 => Some(frame.clone()),
+        2 => {
+            let mut update = Val::map();
+            update.set("op", Val::Int(3));
+            update.set("d", frame.get("d")?.get("presence")?.clone());
+            Some(update)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::to_client;
+    use super::{replayable_presence, to_client};
     use phoecord_core::Val;
 
     fn v(text: &str) -> Val {
@@ -368,5 +384,26 @@ mod tests {
             to_client(false, true, v("frame"), Vec::new()),
             Some(vec![v("frame")])
         );
+    }
+
+    #[test]
+    fn the_replayed_presence_is_the_clients_own_as_an_update() {
+        let j = |t: &str| Val::from_json(serde_json::from_str(t).unwrap());
+        let update = j(r#"{"op":3,"d":{"status":"online","activities":[{"type":0,"name":"g"}]}}"#);
+        assert_eq!(replayable_presence(&update), Some(update.clone()));
+        let identify = j(
+            r#"{"op":2,"d":{"token":"t","presence":{"status":"dnd","activities":[{"type":0,"name":"g"}]}}}"#,
+        );
+        assert_eq!(
+            replayable_presence(&identify),
+            Some(j(
+                r#"{"op":3,"d":{"status":"dnd","activities":[{"type":0,"name":"g"}]}}"#
+            ))
+        );
+        assert_eq!(
+            replayable_presence(&j(r#"{"op":2,"d":{"token":"t"}}"#)),
+            None
+        );
+        assert_eq!(replayable_presence(&j(r#"{"op":1,"d":5}"#)), None);
     }
 }

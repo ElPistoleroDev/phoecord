@@ -59,6 +59,7 @@ pub mod follow_user;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod full_search_context;
+pub mod game_activity_toggle;
 pub mod gif_names;
 pub mod gif_paste;
 pub mod gif_provider_switcher;
@@ -2026,6 +2027,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(clear_urls::ClearUrls::new()),
         Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(unindent::Unindent::new()),
+        Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(gif_paste::GifPaste::new()),
         Box::new(better_upload_button::BetterUploadButton::new()),
