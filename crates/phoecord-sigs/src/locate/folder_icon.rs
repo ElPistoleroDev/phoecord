@@ -287,8 +287,9 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
                 .then(|| id_layout(ix, ctor))
                 .transpose()?,
         ),
-        // Canary 2.0.101441 inlines the constructor into the folder.
-        Err(err) if matches!(ix.isa, Isa::X86_64 { .. }) => {
+        // Canary 2.0.101441 inlines the constructor into the folder, and so does macOS arm64
+        // 2.0.101652.
+        Err(err) if matches!(ix.isa, Isa::X86_64 { .. } | Isa::Aarch64) => {
             let (load, id) = inlined_id(ix, folders, grid).map_err(|_| err)?;
             (load, Some(id))
         }
@@ -816,6 +817,23 @@ fn inlined_id(ix: &Index<'_>, folders: usize, grid: usize) -> Found<(usize, IdLa
                         },
                         site: step.at,
                     });
+                }
+            }
+            Op::StorePair {
+                values,
+                base,
+                offset,
+                size,
+            } => {
+                if let Val::Stack(at) = val(base) {
+                    for (n, reg) in values.into_iter().enumerate() {
+                        stores.push(Stored {
+                            slot: at + offset + n as isize * isize::from(size),
+                            size,
+                            value: val(reg),
+                            site: step.at,
+                        });
+                    }
                 }
             }
             Op::Call(callee) if callee == grid => {
