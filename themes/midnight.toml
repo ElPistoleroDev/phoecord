@@ -457,9 +457,12 @@ css = '''
    width; only the 12px gap moves it (the channel list takes its own gap, below). Phoenix also ends the rail
    above its user panel, at the panel's height, which a rule cannot follow, so the island is drawn
    by #app-body::before, from the top bar to a gap above the window's bottom, and the rail is
-   see-through on it. Phoenix's rail is 64 logical pixels at any zoom, while a theme's px follow
-   Discord's zoom (80px was 64 logical only at the zoom it was tuned on; at 100% the island ran
-   16px past the rail, under the channel list's island), so the island is 64dpx wide. */
+   see-through on it. The island is 64px wide, the rail's width: Phoenix's rail follows Discord's
+   zoom as a theme's px do. At 100% the old 80px island ran 16px past the rail (a user's
+   screenshot, 2.0.101652); at 112.5% (a user's screenshot, 1.4.0: the gaps 13.5px, the top bar
+   36) the rail, its fade and its scrollbar span 72 screen pixels and the column after it starts
+   at 72, and a 64dpx island (64 at any zoom) left the rail's right 8, its scrollbar with them,
+   outside it. */
 #rail-nav { margin: 0 0 0 12px; background-tint: #00000000; border-width: 0; }
 #rail, #rail-list { background-tint: #00000000; }
 #rail-list { padding-bottom: 12px; }
@@ -481,7 +484,7 @@ css = '''
     top: 0;
     left: 12px;
     bottom: 12px;
-    width: 64dpx;
+    width: 64px;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
@@ -546,21 +549,21 @@ css = '''
 /* User panel (--small-user-panel: on): a card in the channel list island's foot, 8px from its
    sides and bottom. Phoenix places the panel's host (#user-panels-host) itself: absolute, 8
    logical pixels from the window's left and the bottom, the channel list's width (W) and 48.8
-   logical pixels wide, following the list's width when that is dragged. Phoenix's sizes (the
-   rail's 64, W, the 48.8) are logical pixels at any zoom (dpx), the theme's gaps follow the zoom
-   (px), so the card's edges are set as a sum of both:
-     the island's left: the rail's 64dpx, the 6px gap, the island's 12px inset;
-       the card's: 64dpx + 26px = left 15.2dpx + margin 26px + padding 48.8dpx;
-     the island's right: 64dpx + W + 6px - 18px (the list's margin, the island's inset);
-       the card's: 64dpx + W - 20px = 15.2dpx + 26px + (W + 48.8dpx) - padding 46px.
-   (A single px value fit one zoom only: at 100% the card sat 24px in on the left and 1px out
-   past the island's right border; its right side had also kept the 12px rail gap's place.)
+   wide, following the list's width when that is dragged. Phoenix's sizes (the rail's 64, W, the
+   48.8) follow Discord's zoom as the theme's px do (measured at 112.5%, see the server list), so
+   the card's edges are all px:
+     the island's left: the rail's 64px, the 6px gap, the island's 12px inset;
+       the card's: 64px + 26px = left 15.2px + margin 26px + padding 48.8px;
+     the island's right: 64px + W + 6px - 18px (the list's margin, the island's inset);
+       the card's: 64px + W - 20px = 15.2px + 26px + (W + 48.8px) - padding 46px.
+   (With 15.2dpx and 48.8dpx, at 112.5% the card touched the island's left border and sat 11px
+   in on the right; an older single value had kept the 12px rail gap's place on the right.)
    Bottom 23px is the window gap and the card's 8px, as tuned live. */
 #user-panels-host {
-    left: 15.2dpx;
+    left: 15.2px;
     bottom: 23px;
     margin: 0 0 0 26px;
-    padding: 0 46px 0 48.8dpx;
+    padding: 0 46px 0 48.8px;
     background-tint: #00000000;
     border-width: 0;
 }

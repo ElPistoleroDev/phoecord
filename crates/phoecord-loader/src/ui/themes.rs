@@ -425,7 +425,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "fe4b8167794176dbf49c3c74013e84b48872266c3a31139821abb31518486f57",
             "82ac4269b76ed4f47a7014aef8e97d768117c2815d3598bcf7f71ae24ed1eb86",
             "99d1ea1c2b237f9f5c002e5763814d03adbdbbaebe1aefbdd9b9dd6b9fb16d68",
-            "c2fca13ec20841e43379caec644dc0f0286dd17aa156897abf7ddefbcbf934d5",
+            "36bbcab19e33592f42d5e68dbda8ca591539d516d5d0fcafd137e77604e253fc",
         ],
     ),
     // Catppuccin, new in the release after 1.3.8.
