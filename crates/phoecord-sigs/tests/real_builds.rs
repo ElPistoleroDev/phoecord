@@ -707,6 +707,16 @@ fn the_context_menus_hook_sites_are_found_on_the_given_builds() {
                 .unwrap_or_else(|| panic!("{name}: {wanted} not reported"));
             assert!(found.is_ok(), "{name}: {wanted}: {found:?}");
         }
+        // A DM row's own menu builder (2.0.101989, #1136): found once the records are 0x220
+        // bytes (older builds build DM rows' menus with the user builder).
+        let (_, dm) = names
+            .iter()
+            .find(|(n, _)| n == "dm_menu_builder")
+            .unwrap_or_else(|| panic!("{name}: dm_menu_builder not reported"));
+        eprintln!("{name}: dm_menu_builder {dm:x?}");
+        if menu.layout.size >= 0x220 {
+            assert!(dm.is_ok(), "{name}: dm_menu_builder: {dm:?}");
+        }
     }
 }
 
