@@ -1614,6 +1614,13 @@ fn view_renders(ix: &Index<'_>, rva: impl Fn(usize) -> usize) -> Vec<(String, Fo
                 Err(_) if name == "app_render" && ix.isa == crate::index::Isa::Aarch64 => {
                     crate::locate::app::app_render(ix).map(&rva)
                 }
+                // 2.0.101652+: the video player is a component, no view; its own render has the
+                // shape of a view's (#1154).
+                Err(view) if name == "video_player_render" => {
+                    crate::locate::video_player::video_player_render(ix)
+                        .map(&rva)
+                        .map_err(|element| format!("{view}; as a component: {element}"))
+                }
                 found => found,
             };
             (name.to_owned(), found)

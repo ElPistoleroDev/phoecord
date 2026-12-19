@@ -150,6 +150,8 @@ pub mod user_panel;
 #[cfg(desktop_locators)]
 pub mod video;
 #[cfg(desktop_locators)]
+pub mod video_player;
+#[cfg(desktop_locators)]
 pub mod views;
 pub mod voice_join;
 #[cfg(desktop_locators)]
