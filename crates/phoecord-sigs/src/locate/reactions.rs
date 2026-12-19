@@ -421,34 +421,86 @@ const TOGGLE: &[u8] = b"super_reaction_toggle_education";
 /// Where the reaction picker builds its Super Reaction toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BurstToggle {
-    /// `fn(out, picker, cx) -> out`, run by each render of the toggle.
+    /// `fn(out, picker, ..) -> out`, run by each render of the toggle.
     pub model: usize,
     /// The picker's byte: whether the toggle is on.
     pub on: usize,
-    /// The picker's own id, a `u64`.
-    pub id: usize,
-    /// The byte of `out` holding `on`; the next one says the user has Nitro.
+    /// The byte of `out` holding `on`.
     pub shown: usize,
+    /// Another byte of `out` holding `on`, on builds that copy it twice.
+    #[serde(default)]
+    pub shown_too: Option<usize>,
+    /// How `out` says the user has Nitro.
+    pub nitro: BurstNitro,
+    /// How the hook tells a new picker from one it already met.
+    pub picker: BurstPicker,
+}
+
+/// Where the toggle's model says the user has Nitro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BurstNitro {
+    /// The byte right after [`BurstToggle::shown`] is 1 (2.0.101652 and earlier).
+    Next,
+    /// The `u32` of `out` at `offset` is `value`: the upsell's tag, which the model sets to a
+    /// constant of its own for Nitro and copies from the picker otherwise (2.0.101989).
+    Tag {
+        /// Where `out` keeps the tag.
+        offset: usize,
+        /// The tag for Nitro.
+        value: u32,
+    },
+}
+
+/// How the hook tells a new picker apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BurstPicker {
+    /// The picker's own `u64` at this offset, which the model copies into `out`
+    /// (2.0.101652 and earlier).
+    Id(usize),
+    /// `fn(out, ..) -> out`, the picker's constructor: the next toggle render after it is the
+    /// new picker's first (2.0.101989).
+    New(usize),
 }
 
 /// The [`BurstToggle`] of the reaction picker.
 ///
 /// Its model is the one function loading [`TOGGLE`]. It takes the picker as
-/// its second argument, copies one byte of it into the result, next to the
-/// Nitro byte, and copies one `u64` of it into the same result, the picker's id.
+/// its second argument and copies the picker's toggle byte into the result.
+/// Older builds copy the Nitro byte right after it and the picker's id into
+/// the same result. Since 2.0.101989 neither is copied: Nitro decides the
+/// result's upsell tag, and a new picker is told by its constructor.
 pub fn burst_toggle(ix: &Index<'_>) -> Found<BurstToggle> {
     let func = ix.literal(TOGGLE).one("super reaction toggle")?;
     let picker = ix
         .isa
         .arg(1)
         .ok_or("no second argument register on this ISA")?;
-    let (on, shown, id) = toggle_fields(&through_future(ix, func.flat_steps(), picker))?;
+    let fields = toggle_fields(&through_future(ix, func.flat_steps(), picker))?;
     crate::locate::entry_hookable(ix, func.start)?;
+    let offset = |at: isize| usize::try_from(at).map_err(|_| "a negative offset".to_owned());
+    if let Ok((on, shown, id)) = fields.legacy() {
+        return Ok(BurstToggle {
+            model: func.start,
+            on: offset(on)?,
+            shown: offset(shown)?,
+            shown_too: None,
+            nitro: BurstNitro::Next,
+            picker: BurstPicker::Id(offset(id)?),
+        });
+    }
+    let (on, shown, shown_too, tag, value) = fields.tagged()?;
+    let new = picker_new(ix, &func, on)?;
+    crate::locate::entry_hookable(ix, new)?;
     Ok(BurstToggle {
         model: func.start,
-        on,
-        id,
-        shown,
+        on: offset(on)?,
+        shown: offset(shown)?,
+        shown_too: shown_too.map(offset).transpose()?,
+        nitro: BurstNitro::Tag {
+            offset: offset(tag)?,
+            value,
+        },
+        picker: BurstPicker::New(new),
     })
 }
 
@@ -461,51 +513,63 @@ enum Held {
     Constant,
     /// The picker's `u64` at this offset.
     Word(isize),
+    /// The picker's `u32` at this offset.
+    Dword(isize),
 }
 
-/// The picker's `on` byte, where the result takes it, and the picker's id, from
-/// the model's ops with the picker as [`FUTURE`].
-///
-/// Since 2.0.101989 the model copies `on` twice into its result: once next to a
-/// byte it read (Nitro on 2.0.101652 and earlier) and once next to a flag it
-/// sets itself (whether its education shows). The copy the loader writes is the
-/// one whose neighbour is read, as it reads that neighbour as Nitro.
-fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
+/// What the toggle's model copies from the picker into its result.
+struct ToggleFields {
+    /// `(on, result base, result offset)`: each copy of the picker's toggle byte.
+    copies: Vec<(isize, Reg, isize)>,
+    /// What each byte of the result took, by `(base, offset)`.
+    stored: HashMap<(Reg, isize), Option<Held>>,
+    /// `(result base, picker offset)`: each picker `u64` copied into a result.
+    words: Vec<(Reg, isize)>,
+    /// `(result base, result offset, constant, picker offset)`: each `u32` of a result that
+    /// takes a picker `u32` on one path and a constant on another.
+    tags: Vec<(Reg, isize, u64, isize)>,
+}
+
+/// The ops of the toggle's model with the picker as [`FUTURE`], read once.
+fn toggle_fields(ops: &[Op]) -> Found<ToggleFields> {
     let mut held = HashMap::<Reg, Held>::new();
+    // The last constant each register took, kept past later loads: the model
+    // joins its Nitro and non-Nitro paths in one register before the store.
+    let mut constant = HashMap::<Reg, u64>::new();
     let mut bytes = Vec::new();
-    let mut copies = Vec::new();
-    let mut stored = HashMap::<(Reg, isize), Option<Held>>::new();
-    let mut words = Vec::new();
+    let mut fields = ToggleFields {
+        copies: Vec::new(),
+        stored: HashMap::new(),
+        words: Vec::new(),
+        tags: Vec::new(),
+    };
     for op in ops {
         match *op {
             Op::Load {
                 reg,
                 base,
                 offset,
-                size: 1,
-            } => {
-                if base == FUTURE {
-                    bytes.push((reg, offset));
+                size,
+            } => match (size, base == FUTURE) {
+                (1, from_picker) => {
+                    if from_picker {
+                        bytes.push((reg, offset));
+                    }
+                    held.insert(reg, Held::Byte);
                 }
-                held.insert(reg, Held::Byte);
-            }
-            Op::Load {
-                reg,
-                base,
-                offset,
-                size: 8,
-            } => {
-                if base == FUTURE {
+                (8, true) => {
                     held.insert(reg, Held::Word(offset));
-                } else {
+                }
+                (4, true) => {
+                    held.insert(reg, Held::Dword(offset));
+                }
+                _ => {
                     held.remove(&reg);
                 }
-            }
-            Op::Load { reg, .. } => {
-                held.remove(&reg);
-            }
-            Op::Imm { reg, .. } => {
+            },
+            Op::Imm { reg, value } => {
                 held.insert(reg, Held::Constant);
+                constant.insert(reg, value);
             }
             Op::Move { dst, src } => match held.get(&src).copied() {
                 Some(value) => {
@@ -521,8 +585,10 @@ fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
                 offset,
                 size: 1,
             } if base != FUTURE => {
-                stored.insert((base, offset), held.get(&value).copied());
-                copies.extend(
+                fields
+                    .stored
+                    .insert((base, offset), held.get(&value).copied());
+                fields.copies.extend(
                     bytes
                         .iter()
                         .filter(|&&(reg, _)| reg == value)
@@ -532,32 +598,139 @@ fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
             Op::Store {
                 value: Value::Reg(value),
                 base,
-                offset: _,
-                size: 8,
-            } if base != FUTURE => {
-                if let Some(Held::Word(id)) = held.get(&value).copied() {
-                    words.push((base, id));
+                offset,
+                size,
+            } if base != FUTURE => match (size, held.get(&value).copied()) {
+                (8, Some(Held::Word(id))) => fields.words.push((base, id)),
+                (4, Some(Held::Dword(from))) => {
+                    if let Some(&tag) = constant.get(&value) {
+                        fields.tags.push((base, offset, tag, from));
+                    }
                 }
-            }
+                _ => {}
+            },
             _ => {}
         }
     }
-    // The result also takes the Nitro byte, one the model read, right after the toggle's.
-    copies.retain(|&(_, base, offset)| stored.get(&(base, offset + 1)) == Some(&Some(Held::Byte)));
-    let mut fields = copies.clone();
-    fields.sort_unstable();
-    fields.dedup();
-    let (on, base, shown) = crate::one("super reaction toggle byte", &fields)?;
-    let mut ids = words
-        .into_iter()
-        .filter(|&(into, _)| into == base)
-        .map(|(_, id)| id)
-        .collect::<Vec<_>>();
-    ids.sort_unstable();
-    ids.dedup();
-    let id = crate::one("picker id copied into the toggle's result", &ids)?;
-    let offset = |at: isize| usize::try_from(at).map_err(|_| "a negative offset".to_owned());
-    Ok((offset(on)?, offset(shown)?, offset(id)?))
+    Ok(fields)
+}
+
+impl ToggleFields {
+    /// `(on, shown, id)` on 2.0.101652 and earlier: the copy of `on` whose
+    /// neighbour is a byte the model read (Nitro), and the picker id copied into
+    /// the same result.
+    fn legacy(&self) -> Found<(isize, isize, isize)> {
+        let mut fields = self
+            .copies
+            .iter()
+            .copied()
+            .filter(|&(_, base, offset)| {
+                self.stored.get(&(base, offset + 1)) == Some(&Some(Held::Byte))
+            })
+            .collect::<Vec<_>>();
+        fields.sort_unstable();
+        fields.dedup();
+        let (on, base, shown) = crate::one("super reaction toggle byte", &fields)?;
+        let mut ids = self
+            .words
+            .iter()
+            .filter(|&&(into, _)| into == base)
+            .map(|&(_, id)| id)
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        let id = crate::one("picker id copied into the toggle's result", &ids)?;
+        Ok((on, shown, id))
+    }
+
+    /// `(on, shown, shown_too, tag, value)` on 2.0.101989: every copy of `on`,
+    /// all into one result, and the result's upsell tag, a `u32` that takes the
+    /// picker's own tag (0 or 1) without Nitro and a constant past those with it.
+    fn tagged(&self) -> Found<(isize, isize, Option<isize>, isize, u32)> {
+        let mut ons = self
+            .copies
+            .iter()
+            .map(|&(on, base, _)| (on, base))
+            .collect::<Vec<_>>();
+        ons.sort_unstable();
+        ons.dedup();
+        let (on, base) = crate::one("super reaction toggle byte", &ons)?;
+        let mut shown = self
+            .copies
+            .iter()
+            .map(|&(_, _, offset)| offset)
+            .collect::<Vec<_>>();
+        shown.sort_unstable();
+        shown.dedup();
+        let (first, too) = match shown[..] {
+            [one] => (one, None),
+            [one, two] => (one, Some(two)),
+            _ => {
+                return Err(format!(
+                    "super reaction toggle byte copied {} times",
+                    shown.len()
+                ));
+            }
+        };
+        let mut tags = self
+            .tags
+            .iter()
+            .filter(|&&(into, _, value, _)| into == base && value > 1)
+            .map(|&(_, offset, value, _)| (offset, value))
+            .collect::<Vec<_>>();
+        tags.sort_unstable();
+        tags.dedup();
+        let (tag, value) = crate::one("upsell tag set for Nitro", &tags)?;
+        let value = u32::try_from(value).map_err(|_| "a tag past u32".to_owned())?;
+        Ok((on, first, too, tag, value))
+    }
+}
+
+/// The picker's constructor: the one function sharing a callee with the
+/// toggle's model that ends by copying a whole picker into its result, a block
+/// copy just past the toggle byte (the picker's last fields).
+fn picker_new(ix: &Index<'_>, model: &Func<'_>, on: isize) -> Found<usize> {
+    /// A callee with more callers is a shared helper, not the picker's.
+    const CALLERS_MOST: usize = 300;
+    let size = ix
+        .isa
+        .arg(2)
+        .ok_or("no third argument register on this ISA")?;
+    let on = usize::try_from(on).map_err(|_| "a negative offset".to_owned())?;
+    let mut callees = model.calls();
+    callees.sort_unstable();
+    callees.dedup();
+    let mut news = Vec::new();
+    for callee in callees {
+        let sites = ix.call_sites(callee);
+        if sites.len() > CALLERS_MOST || ix.is_block_copy(callee) {
+            continue;
+        }
+        for func in ix.funcs(sites).iter() {
+            if func.start == model.start {
+                continue;
+            }
+            let mut length = None;
+            let copies_picker = func.flat_steps().iter().any(|step| match step.op {
+                Op::Imm { reg, value } if reg == size => {
+                    length = usize::try_from(value).ok();
+                    false
+                }
+                Op::Call(target) => {
+                    let whole = length.is_some_and(|n| on < n && n <= on + 0x10);
+                    length = None;
+                    whole && ix.is_block_copy(target)
+                }
+                _ => false,
+            });
+            if copies_picker {
+                news.push(func.start);
+            }
+        }
+    }
+    news.sort_unstable();
+    news.dedup();
+    crate::one("reaction picker constructor", &news)
 }
 
 /// The chat pane's source, whose reaction entry starts Discord's own super

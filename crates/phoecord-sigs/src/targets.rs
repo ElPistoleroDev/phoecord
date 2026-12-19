@@ -26,7 +26,7 @@ use crate::{
         member_header::MemberHeader,
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
-        reactions::BurstToggle,
+        reactions::{BurstPicker, BurstToggle},
         settings_page::SettingsPageFns,
         system_badge::TrayIcon,
         text_selection::TextSelection,
@@ -123,7 +123,7 @@ pub struct Targets {
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
     /// The reaction picker's Super Reaction toggle (`locate::reactions::burst_toggle`), `model`
-    /// as an RVA; SuperReactionTweaks (P.45) turns it on. Kept apart from [`Targets::report`]
+    /// and a `New` picker constructor as RVAs; SuperReactionTweaks (P.45) turns it on. Kept apart from [`Targets::report`]
     /// like `tweaks`.
     #[serde(default = "burst_toggle_not_run")]
     pub burst_toggle: Found<BurstToggle>,
@@ -995,6 +995,10 @@ impl Targets {
             gif_send: crate::locate::gif_send::send(ix).map(rva),
             burst_toggle: crate::locate::reactions::burst_toggle(ix).map(|t| BurstToggle {
                 model: rva(t.model),
+                picker: match t.picker {
+                    BurstPicker::New(new) => BurstPicker::New(rva(new)),
+                    id @ BurstPicker::Id(_) => id,
+                },
                 ..t
             }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
