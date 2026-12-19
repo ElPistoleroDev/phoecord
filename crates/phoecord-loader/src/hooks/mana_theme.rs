@@ -13,8 +13,9 @@
 //! 2. When the client installs a theme, [`Engine::on_set_global`] paints the colour tables its
 //!    value refers to (its colours and its pre-filter colours) in place, keeping each original,
 //!    and lets the value go in as it came.
-//! 3. The hook goes in after the client already installed its startup theme (the worker hooks
-//!    after about a second). [`Engine::flush`] runs on the UI thread with the client's `&mut App`
+//! 3. The hook may go in after the client already installed its startup theme (the worker puts
+//!    it in right after the structural locators since #1160, about a second in; before, after the
+//!    view wraps). [`Engine::flush`] runs on the UI thread with the client's `&mut App`
 //!    (at the start of its overlay render, and after every frame of the overlay's watch): it paints
 //!    the tables of the installed global, then runs the two functions the client itself runs after
 //!    a theme switch (its component theme, its per-window copies). The live reload of
