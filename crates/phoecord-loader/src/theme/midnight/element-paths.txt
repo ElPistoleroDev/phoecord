@@ -70,3 +70,6 @@ page-language > root > workspace > app-body > div > rail-nav > mana_gpui::gradie
 page-language > root > workspace > app-body > div > user-panels-host > user-panels > mana_gpui::gradient_theme::SurfaceFill > div
 # Added by hand for the nameplate fix (2026-12-16), from the recording of 16:20.
 page-language > root > workspace > app-body > div > user-panels-host > user-panels > account-row > el > el
+# Added by hand for the 1.4.0 screenshot fixes (2026-12-19), from the recording on Stable
+# 2.0.101989 (element-ids.json, serial 18): the rail's scrollbar strip is its third child.
+page-language > root > workspace > app-body > div > rail-nav > div:nth-child(3)

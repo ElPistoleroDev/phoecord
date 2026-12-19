@@ -399,6 +399,13 @@ css = '''
    At any place among its siblings: on 2.0.101652 a user still saw the line, at the rail's 64
    logical pixels and the whole height of the window, with the rule held to the first child. */
 #app-body > div:not([id]) > div:not([id]) > SurfaceFill > div { display: none; }
+/* Still seen after that (a user's screenshot, 1.4.0, 112.5%): a line at the column's left edge
+   (72 screen pixels there, the rail's width), the whole height of the window, with a rounded top
+   corner and a top edge running right, drawn over the server list island. Phoenix draws that
+   frame where #app-body is the nearest element with an ID (system24's port names it a border
+   painted by #app-body itself), so every border painted there goes; the server list island,
+   which #app-body::before drew at the same place, is #workspace::before now (below). */
+#app-body > ::box { border-width: 0; }
 
 /* Top bar: 32px, Phoenix's own title bar height, not Midnight's 12px (--top-bar-height:
    var(--gap)): Phoenix's window controls must stay where Phoenix puts them, in the window's top
@@ -456,8 +463,9 @@ css = '''
    icons and the moon off centre and cut by the channel list's island. So the rail keeps Phoenix's
    width; only the 12px gap moves it (the channel list takes its own gap, below). Phoenix also ends the rail
    above its user panel, at the panel's height, which a rule cannot follow, so the island is drawn
-   by #app-body::before, from the top bar to a gap above the window's bottom, and the rail is
-   see-through on it. The island is 64px wide, the rail's width: Phoenix's rail follows Discord's
+   by #workspace::before, from under the 32px top bar to a gap above the window's bottom, and the
+   rail is see-through on it (not #app-body::before: borders #app-body paints are taken away,
+   above). The island is 64px wide, the rail's width: Phoenix's rail follows Discord's
    zoom as a theme's px do. At 100% the old 80px island ran 16px past the rail (a user's
    screenshot, 2.0.101652); at 112.5% (a user's screenshot, 1.4.0: the gaps 13.5px, the top bar
    36) the rail, its fade and its scrollbar span 72 screen pixels and the column after it starts
@@ -478,10 +486,10 @@ css = '''
    over the island down to the panel's top, so the island's foot under it, as tall as the panel
    (a voice call's panel makes it tall), looked like an empty box of its own. */
 #rail-nav > SurfaceFill > div { display: none; }
-#app-body::before {
+#workspace::before {
     content: "";
     position: absolute;
-    top: 0;
+    top: 32px;
     left: 12px;
     bottom: 12px;
     width: 64px;
@@ -530,8 +538,12 @@ css = '''
    content too), which leaves the chat island the same 12px gap on its left as on its right. */
 #sidebar-nav { margin: 0 0 0 6px; padding: 0 18px 20px 12px; background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
-/* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line in the island. */
-#rail-nav > div:nth-child(2) { display: none; }
+/* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line
+   in the island. The second child on 2.0.101321, the third on 2.0.101652 and 2.0.101989 (the
+   recording, and system24's port), where its thumb showed as a light bar right of the island (a
+   user's screenshot, 1.4.0). */
+#rail-nav > div:nth-child(2),
+#rail-nav > div:nth-child(3) { display: none; }
 /* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
    placed from the column's start, so the list's margin does not move it: at the column's edge it
    sat on the chat island's left border; 6px back, it is in the gap between the two islands. */
