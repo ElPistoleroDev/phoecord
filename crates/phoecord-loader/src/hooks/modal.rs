@@ -79,6 +79,9 @@ pub struct ModalHook<C> {
     surface: Surface<C>,
     escape_down: AtomicBool,
     refused: AtomicBool,
+    /// The first render and the first drawn modal were logged (a live check on a new build).
+    ran: AtomicBool,
+    drew: AtomicBool,
     log: LogFn,
 }
 
@@ -139,6 +142,8 @@ impl<C: ModalClient> ModalHook<C> {
             surface,
             escape_down: AtomicBool::new(false),
             refused: AtomicBool::new(false),
+            ran: AtomicBool::new(false),
+            drew: AtomicBool::new(false),
             log,
         }
     }
@@ -157,8 +162,16 @@ impl<C: ModalClient> ViewHook for ModalHook<C> {
 
     fn after(&self, call: &RenderCall) {
         LAYER_WINDOW.store(call.window, Ordering::Relaxed);
-        if let Some(entity) = self.surface.client.entity(call) {
+        let entity = self.surface.client.entity(call);
+        if let Some(entity) = entity {
             LAYER_ENTITY.store(entity, Ordering::Relaxed);
+        }
+        if !self.ran.swap(true, Ordering::Relaxed) {
+            (self.log)(&format!(
+                "modal: the root view's render ran (window {}, entity {})",
+                if call.window == 0 { "none" } else { "known" },
+                entity.map_or_else(|| "none".to_owned(), |e| format!("{e:#x}"))
+            ));
         }
         let (view, said) = {
             let mut modals = self.surface.modals();
@@ -171,10 +184,14 @@ impl<C: ModalClient> ViewHook for ModalHook<C> {
             return;
         };
         let mut typed = Vec::new();
-        if let Err(e) = self.surface.client.draw(call, &view, &mut typed)
-            && !self.refused.swap(true, Ordering::Relaxed)
-        {
-            (self.log)(&format!("modal: the root view is left as it is ({e})"));
+        match self.surface.client.draw(call, &view, &mut typed) {
+            Err(e) if !self.refused.swap(true, Ordering::Relaxed) => {
+                (self.log)(&format!("modal: the root view is left as it is ({e})"));
+            }
+            Ok(()) if !self.drew.swap(true, Ordering::Relaxed) => {
+                (self.log)("modal: a modal was drawn on the root view (first)");
+            }
+            _ => {}
         }
         if !typed.is_empty() {
             let mut modals = self.surface.modals();
@@ -209,6 +226,17 @@ pub fn redraw_if_wanted(app: usize) -> bool {
         return false;
     }
     let entity = LAYER_ENTITY.load(Ordering::Relaxed);
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(&format!(
+            "modal: a plugin's modal asks for a redraw (root view entity {})",
+            if entity == 0 {
+                "not known yet: the root view has not rendered".to_owned()
+            } else {
+                format!("{entity:#x}")
+            }
+        ));
+    }
     if entity != 0 {
         // SAFETY: the poll runs on the client's UI thread after its draw, with its own app; the
         // id is the one the root view's render was given.
