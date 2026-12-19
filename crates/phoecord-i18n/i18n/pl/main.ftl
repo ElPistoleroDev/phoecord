@@ -244,6 +244,7 @@ plugin-desc-no_accidental_calls = Ukryj przyciski połączeń w nagłówku wiado
 plugin-desc-send_and_forget = Zostań na bieżącym kanale po przekazaniu wiadomości na jeden kanał (Phoenix)
 plugin-desc-color_sighted = Rysuje każdy znacznik statusu jako okrągły znacznik „dostępny”, każdy we własnym kolorze (Phoenix)
 plugin-desc-no_onboarding_delay = Pomija 3-sekundowe oczekiwania podczas wdrażania na serwerze (Phoenix)
+plugin-desc-no_middle_click_paste = Środkowy przycisk myszy nie wkleja tekstu w Linuksie (jeszcze nie działa)
 plugin-desc-dont_round_my_timestamps = Zaokrągla względne znaczniki czasu w dół, więc 7,6 roku to 7 (Phoenix)
 plugin-desc-better_activities = Ikony aktywności na liście członków i wszystkie aktywności w profilu (Phoenix)
 plugin-desc-oneko = Kot, który goni kursor po kliencie (Phoenix)

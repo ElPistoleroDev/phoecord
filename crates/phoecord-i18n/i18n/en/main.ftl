@@ -243,6 +243,7 @@ plugin-desc-send_and_forget = Stay in the current channel after forwarding a mes
 plugin-desc-color_sighted = Draw every status mark as the round online one, with its own colour (Phoenix)
 plugin-desc-muted_servers_activity_badge = Keep the activity badge (voice, streams, stages, activities) on muted servers (Phoenix)
 plugin-desc-no_onboarding_delay = Skip the 3-second waits of a server's onboarding (Phoenix)
+plugin-desc-no_middle_click_paste = Stop middle click from pasting on Linux (not working yet)
 plugin-desc-dont_round_my_timestamps = Round relative timestamps down, so 7.6 years shows as 7 (Phoenix)
 plugin-desc-better_activities = Activity icons in the member list and every activity on a profile (Phoenix)
 plugin-desc-oneko = A cat that follows the mouse over the client (Phoenix)
