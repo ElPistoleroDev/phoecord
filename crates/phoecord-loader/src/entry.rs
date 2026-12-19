@@ -4603,7 +4603,7 @@ fn install_view_wraps(
                 crate::worker::member_row_surface(&mut hooks, &scan, base, log);
                 crate::worker::name_icons_surface(&mut hooks, &scan, base, log);
             } else {
-                log.log("view wrap: member rows off (no member row view on this build)");
+                log.log("view wrap: member rows off (no member row view on this build; 2.0.x: see `member nodes`)");
             }
             crate::worker::voice_row_surface(&mut hooks, &scan, base, log);
             crate::worker::member_count_surface(&mut hooks, &scan, base, log);

@@ -71,7 +71,7 @@ pub enum Pan {
 /// The view wraps' layout; never `Err` itself, each field says why it missed.
 pub fn view_layout(ix: &Index<'_>) -> Found<ViewLayoutFound> {
     let member = if ix.text(MEMBER_ROW).is_empty() {
-        "MemberRowView is not in this build (2.0.x renders members without it)"
+        "MemberRowView is not in this build (2.0.x: dom_list rows, drawn on through `member nodes`)"
     } else {
         "not decoded: MemberRowView's render copies the view whole"
     };

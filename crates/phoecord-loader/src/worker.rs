@@ -436,7 +436,7 @@ pub fn prepare_linux_views(
         member_row_surface(&mut hooks, scan, base, log);
         name_icons_surface(&mut hooks, scan, base, log);
     } else {
-        log.log("view wrap: member rows off (no member row view on this build)");
+        log.log("view wrap: member rows off (no member row view on this build; 2.0.x: see `member nodes`)");
     }
     voice_row_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
