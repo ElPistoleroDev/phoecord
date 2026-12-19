@@ -92,6 +92,7 @@ pub mod paint;
 #[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
+pub mod profile_popout;
 pub mod profile_roles;
 #[cfg(desktop_locators)]
 pub mod rail;
@@ -728,6 +729,12 @@ pub const LOCATORS: &[Locator] = &[
         name: "dismiss stack",
         families: DESKTOP,
         run: |ix| dismiss_stack::dismiss_stack(ix).map(|found| format!("{found:x?}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "profile popout",
+        families: DESKTOP,
+        run: |ix| profile_popout::profile_popout(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {
