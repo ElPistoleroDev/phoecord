@@ -301,6 +301,7 @@ pub struct RenderCaptures {
 /// alone.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     const HEAD: usize = 96;
+    const LONGER: usize = 160;
 
     // Canary 2.0.101584 dropped `notifications-loading`, and 2.0.101828 `privacy-loading`;
     // Accessibility's id is loaded by the same function on every build that has either.
@@ -344,10 +345,21 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
         }
     });
     let after = |at: usize| head.iter().position(|step| step.at == at).map(|i| i + 1);
-    let (page_offset, this) = loads
+    let Some((page_offset, this)) = loads
         .iter()
         .find_map(|&(at, reg, offset)| Some((page_byte(ix, &head[after(at)?..], reg)?, offset)))
-        .ok_or("settings section active page load not found")?;
+    else {
+        // Canary 2.0.102028 asks whether the page is ready before it reads the byte, past
+        // the first 96 steps.
+        let longer = &steps[..steps.len().min(LONGER)];
+        let page_offset =
+            page_byte(ix, longer, this).ok_or("settings section active page load not found")?;
+        return Ok(Section {
+            func: func.start,
+            page_offset,
+            captures: None,
+        });
+    };
     // The context is the capture whose own first word is read next (the `&mut App`,
     // `mov r14, [r13]`); the window is the word before it.
     let cx = loads
