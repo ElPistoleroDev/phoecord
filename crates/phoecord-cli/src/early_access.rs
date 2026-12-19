@@ -114,7 +114,7 @@ fn shortcut_icons(env: &Env, cfg: &Config) {
     let files = early_access::repair_shortcut_icons(
         env,
         &RealSystem,
-        dirs::desktop_dir().as_deref(),
+        early_access::desktop_dir_if_enabled(&cfg.extra).as_deref(),
         &clients,
     );
     if !files.is_empty() {
@@ -132,9 +132,7 @@ fn shortcuts(env: &Env, cfg: &Config) {
         .map(|c| c.root.clone());
     // #845: with the settings window's "Desktop shortcut" switched off, never put the desktop
     // one back, so deleting it by hand actually sticks instead of the next start recreating it.
-    let desktop = early_access::desktop_shortcut_enabled(&cfg.extra)
-        .then(dirs::desktop_dir)
-        .flatten();
+    let desktop = early_access::desktop_dir_if_enabled(&cfg.extra);
     match early_access::ensure_shortcuts(env, &RealSystem, desktop.as_deref(), own.as_deref()) {
         Ok(files) if !files.is_empty() => {
             tracing::info!("Phoenix shortcuts for early access: {files:?}");

@@ -754,7 +754,23 @@ impl<'a> Updater<'a> {
             });
             self.save(&s)?;
         }
+        self.sweep(s.pending.as_ref().map(|p| p.file.as_str()));
         Ok(s.applied.filter(|a| !a.shown))
+    }
+
+    /// Deletes the installers an earlier update left in `<data>/updates/` (`PhoeCord_*` setups,
+    /// disk images, packages and their `.part` files), except `keep`, the download still waiting
+    /// to be applied. `state.json` and the relaunch file stay. Best effort.
+    pub fn sweep(&self, keep: Option<&str>) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("PhoeCord_") && Some(name.as_str()) != keep && e.path().is_file() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
 
     /// Count one try to install the pending update; call it right before [`execute`].
@@ -1595,6 +1611,31 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), b"new setup");
         // The prerelease 0.7.0-rc.1 was never downloaded.
         assert!(f.asked.borrow().iter().all(|u| !u.contains("rc")));
+    }
+
+    #[test]
+    fn settling_sweeps_old_installers_but_keeps_state_and_the_pending_one() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"new setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1_000, false).unwrap();
+        let dir = t.path().join(DIR);
+        for old in [
+            "PhoeCord_0.4.0_x64-setup.exe",
+            "PhoeCord_0.4.1_x64-setup.exe.part",
+            "PhoeCord_0.4.2_aarch64.dmg",
+        ] {
+            std::fs::write(dir.join(old), b"old").unwrap();
+        }
+        u.settle().unwrap();
+        assert!(
+            dir.join("PhoeCord_0.6.0_x64-setup.exe").exists(),
+            "pending kept"
+        );
+        assert!(dir.join(STATE_FILE).exists());
+        assert!(!dir.join("PhoeCord_0.4.0_x64-setup.exe").exists());
+        assert!(!dir.join("PhoeCord_0.4.1_x64-setup.exe.part").exists());
+        assert!(!dir.join("PhoeCord_0.4.2_aarch64.dmg").exists());
     }
 
     #[test]

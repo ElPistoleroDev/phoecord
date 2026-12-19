@@ -372,8 +372,8 @@ fn install_phoenix(
     }
     let env = mode.env().map_err(other)?;
     if cfg!(windows) || mode.is_dry() {
-        rules::create_shortcuts(&env, mode.system().as_ref(), dirs::desktop_dir().as_deref())
-            .map_err(other)?;
+        let desktop = phoecord_installer::early_access::desktop_dir_if_enabled(&cfg.extra);
+        rules::create_shortcuts(&env, mode.system().as_ref(), desktop.as_deref()).map_err(other)?;
     } else {
         // Linux: the `.desktop` entries for every Phoenix found, ours included.
         let clients = phoecord_installer::discover::discover_with(&cfg.clients);

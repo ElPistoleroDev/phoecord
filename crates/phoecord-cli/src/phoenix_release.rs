@@ -400,7 +400,7 @@ pub(crate) fn install_command(
         rules::create_shortcuts(
             &env,
             &phoecord_installer::system::RealSystem,
-            dirs::desktop_dir().as_deref(),
+            phoecord_installer::early_access::desktop_dir_if_enabled(&chosen.extra).as_deref(),
         )?;
     } else {
         linux_shortcuts(paths, &chosen);

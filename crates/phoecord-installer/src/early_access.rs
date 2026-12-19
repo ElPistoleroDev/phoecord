@@ -134,6 +134,14 @@ pub fn desktop_shortcut_enabled(extra: &toml::Table) -> bool {
         .unwrap_or(true)
 }
 
+/// The desktop folder for a desktop shortcut: `None` when the switch is off (#1137: every place
+/// that makes or touches a desktop shortcut takes its folder from here), or without a desktop.
+pub fn desktop_dir_if_enabled(extra: &toml::Table) -> Option<std::path::PathBuf> {
+    desktop_shortcut_enabled(extra)
+        .then(dirs::desktop_dir)
+        .flatten()
+}
+
 /// Set `[shortcuts] desktop` in the config's extra keys.
 pub fn set_desktop_shortcut_enabled(extra: &mut toml::Table, on: bool) {
     let t = extra
@@ -403,6 +411,13 @@ pub fn linux_shortcuts(env: &Env, clients: &[discover::Client]) -> Result<Vec<Pa
 mod tests {
     use super::*;
     use crate::system::fake::{FakeSystem, env};
+
+    #[test]
+    fn the_desktop_folder_is_withheld_when_the_switch_is_off() {
+        let mut extra = toml::Table::new();
+        set_desktop_shortcut_enabled(&mut extra, false);
+        assert_eq!(desktop_dir_if_enabled(&extra), None);
+    }
 
     #[test]
     fn desktop_shortcut_defaults_on_and_the_switch_sticks() {
