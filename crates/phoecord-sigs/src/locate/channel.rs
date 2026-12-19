@@ -299,7 +299,7 @@ fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found
     let after = steps.iter().position(|step| step.at == publish_at)? + 1;
     // Builds with a `covered` call make it before any branch.
     let window = steps
-        .get(after..after + 4)?
+        .get(after..after + if x86 { 4 } else { 6 })?
         .iter()
         .take_while(|step| !flow::calls(step))
         .collect::<Vec<_>>();
