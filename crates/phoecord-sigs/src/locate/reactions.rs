@@ -435,7 +435,7 @@ pub struct BurstToggle {
 ///
 /// Its model is the one function loading [`TOGGLE`]. It takes the picker as
 /// its second argument, copies one byte of it into the result, next to the
-/// Nitro byte, and reads one `u64` of it, the picker's id.
+/// Nitro byte, and copies one `u64` of it into the same result, the picker's id.
 pub fn burst_toggle(ix: &Index<'_>) -> Found<BurstToggle> {
     let func = ix.literal(TOGGLE).one("super reaction toggle")?;
     let picker = ix
@@ -452,34 +452,76 @@ pub fn burst_toggle(ix: &Index<'_>) -> Found<BurstToggle> {
     })
 }
 
+/// What a register last took, as the model's ops run in order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// A byte read from memory: the picker's, or state such as Nitro.
+    Byte,
+    /// A constant the model set itself, such as a flag it worked out.
+    Constant,
+    /// The picker's `u64` at this offset.
+    Word(isize),
+}
+
 /// The picker's `on` byte, where the result takes it, and the picker's id, from
 /// the model's ops with the picker as [`FUTURE`].
+///
+/// Since 2.0.101989 the model copies `on` twice into its result: once next to a
+/// byte it read (Nitro on 2.0.101652 and earlier) and once next to a flag it
+/// sets itself (whether its education shows). The copy the loader writes is the
+/// one whose neighbour is read, as it reads that neighbour as Nitro.
 fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
+    let mut held = HashMap::<Reg, Held>::new();
     let mut bytes = Vec::new();
-    let mut ids = Vec::new();
     let mut copies = Vec::new();
-    let mut stored = Vec::new();
+    let mut stored = HashMap::<(Reg, isize), Option<Held>>::new();
+    let mut words = Vec::new();
     for op in ops {
         match *op {
             Op::Load {
                 reg,
-                base: FUTURE,
+                base,
                 offset,
                 size: 1,
-            } => bytes.push((reg, offset)),
+            } => {
+                if base == FUTURE {
+                    bytes.push((reg, offset));
+                }
+                held.insert(reg, Held::Byte);
+            }
             Op::Load {
-                base: FUTURE,
+                reg,
+                base,
                 offset,
                 size: 8,
-                ..
-            } => ids.push(offset),
+            } => {
+                if base == FUTURE {
+                    held.insert(reg, Held::Word(offset));
+                } else {
+                    held.remove(&reg);
+                }
+            }
+            Op::Load { reg, .. } => {
+                held.remove(&reg);
+            }
+            Op::Imm { reg, .. } => {
+                held.insert(reg, Held::Constant);
+            }
+            Op::Move { dst, src } => match held.get(&src).copied() {
+                Some(value) => {
+                    held.insert(dst, value);
+                }
+                None => {
+                    held.remove(&dst);
+                }
+            },
             Op::Store {
                 value: Value::Reg(value),
                 base,
                 offset,
                 size: 1,
             } if base != FUTURE => {
-                stored.push((base, offset));
+                stored.insert((base, offset), held.get(&value).copied());
                 copies.extend(
                     bytes
                         .iter()
@@ -487,21 +529,33 @@ fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
                         .map(|&(_, on)| (on, base, offset)),
                 );
             }
+            Op::Store {
+                value: Value::Reg(value),
+                base,
+                offset: _,
+                size: 8,
+            } if base != FUTURE => {
+                if let Some(Held::Word(id)) = held.get(&value).copied() {
+                    words.push((base, id));
+                }
+            }
             _ => {}
         }
     }
-    // The result also takes the Nitro byte right after the toggle's.
-    copies.retain(|&(_, base, offset)| stored.contains(&(base, offset + 1)));
-    let mut fields = copies
-        .into_iter()
-        .map(|(on, _, shown)| (on, shown))
-        .collect::<Vec<_>>();
+    // The result also takes the Nitro byte, one the model read, right after the toggle's.
+    copies.retain(|&(_, base, offset)| stored.get(&(base, offset + 1)) == Some(&Some(Held::Byte)));
+    let mut fields = copies.clone();
     fields.sort_unstable();
     fields.dedup();
+    let (on, base, shown) = crate::one("super reaction toggle byte", &fields)?;
+    let mut ids = words
+        .into_iter()
+        .filter(|&(into, _)| into == base)
+        .map(|(_, id)| id)
+        .collect::<Vec<_>>();
     ids.sort_unstable();
     ids.dedup();
-    let (on, shown) = crate::one("super reaction toggle byte", &fields)?;
-    let id = crate::one("picker id", &ids)?;
+    let id = crate::one("picker id copied into the toggle's result", &ids)?;
     let offset = |at: isize| usize::try_from(at).map_err(|_| "a negative offset".to_owned());
     Ok((offset(on)?, offset(shown)?, offset(id)?))
 }
