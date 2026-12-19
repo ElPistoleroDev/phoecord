@@ -519,6 +519,11 @@ const RENAMED: &[(&str, &str)] = &[
         "discord_desktop_guild_rail::rail::tile_view::RailTileView",
         "discord_desktop_guild_rail_view::rail::tile_view::RailTileView",
     ),
+    // Canary 2.0.102028 moved the server header into the channel list's view crate.
+    (
+        "discord_desktop::ui::sidebar::banner::GuildHeaderView",
+        "discord_desktop_channel_list_view::ui::sidebar::banner::GuildHeaderView",
+    ),
 ];
 
 fn render_candidates(
