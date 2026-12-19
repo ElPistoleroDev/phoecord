@@ -257,9 +257,9 @@ pub mod no_system_badge;
 pub mod open_server;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
 pub mod overlay;
+pub mod owner_crown;
 /// Buttons of the plugins on the account panel, beside mute and deafen (#1159).
 pub mod panel_buttons;
-pub mod owner_crown;
 /// What stands at a function's entry beside a mod that patched it (task 2.3.24).
 pub mod patched_entry;
 /// MessageLogger keeps your own deleted message in place: Phoenix's pending delete.
