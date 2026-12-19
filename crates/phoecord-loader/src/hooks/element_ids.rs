@@ -203,9 +203,9 @@ fn anchor_of<'a>(
         MUTE_NAME
             if in_box
                 && names
-                .rev()
-                .take(PAIR_ABOVE)
-                .any(|name| name == Some(PAIR_NAME)) =>
+                    .rev()
+                    .take(PAIR_ABOVE)
+                    .any(|name| name == Some(PAIR_NAME)) =>
         {
             Some(Anchor::At(MUTE))
         }
@@ -1443,7 +1443,10 @@ mod tests {
             Some("mute-button".as_bytes()),
         ];
         assert_eq!(anchor_of(mute.iter().copied(), false), None);
-        assert_eq!(anchor_of(mute.iter().copied(), true), Some(Anchor::At(MUTE)));
+        assert_eq!(
+            anchor_of(mute.iter().copied(), true),
+            Some(Anchor::At(MUTE))
+        );
     }
 
     #[test]
@@ -1454,7 +1457,10 @@ mod tests {
             width: 10.0,
             height: 10.0,
         };
-        assert_eq!(pair(&[Some((b(1.0), 3)), Some((b(2.0), 3))]), Some([b(1.0), b(2.0)]));
+        assert_eq!(
+            pair(&[Some((b(1.0), 3)), Some((b(2.0), 3))]),
+            Some([b(1.0), b(2.0)])
+        );
         // A mute button from an older layout than the stack: not a pair.
         assert_eq!(pair(&[Some((b(1.0), 4)), Some((b(2.0), 3))]), None);
         assert_eq!(pair(&[Some((b(1.0), 4)), None]), None);

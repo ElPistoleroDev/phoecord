@@ -19,15 +19,19 @@
 //! **Themes and zoom.** That fixed place is the default layout's at 100 %: a theme that moves the
 //! row (Midnight pads the stack, so the mute button sits further left) or another zoom put the
 //! button on the mute button. So the place is measured: while a button is shown, the container
-//! layout and (Windows) the layout bounds are hooked for two boxes, the stack `user-panels-host`
-//! and the account row's `mute-button` ([`crate::hooks::element_ids::want_anchors`]), and each
-//! render pins the row one pair (at the zoom the mute button's width tells) left of the mute
-//! button as last laid out ([`placement_from`]). Until both were seen, or where bounds are not
-//! read (Linux), the fixed place is used, written in rems so it follows the zoom. The mute
+//! layout and (Windows) the layout bounds are hooked for two boxes, the very stack the row is
+//! pinned onto and the account row's `mute-button` laid out inside it
+//! ([`crate::hooks::element_ids::want_anchors`], [`crate::hooks::element_ids::mark_pin_box`]):
+//! both from the same layout, so in the same space (GPUI's layout bounds are relative to the
+//! root of their layout tree, and a `LayoutId` names another node the next frame). Each render
+//! pins the row one pair (at the zoom the mute button's width tells) left of the mute button as
+//! last laid out ([`placement_from`]); boxes of odd sizes are not believed, and the last good
+//! place is kept instead ([`choose`]). Until a good pair was seen, or where bounds are not read
+//! (Linux), the fixed place is used, written in rems so it follows the zoom. The mute
 //! button's pair (`account-input-pair`) gets [`ROOM`] of left margin, so the name and status
 //! beside it end (ellipsized by the client) before the button; a theme's own rule for the pair
 //! wins. The button stops the pointer: a click on it never reaches the profile under it.
-//! `loader.log` says which place is used, with the measured boxes, each time that changes.
+//! `loader.log` says which place is used, with the measured boxes, each time the place changes.
 //!
 //! **What a click does.** Each button stands for a plugin's on/off switch, the settings page's
 //! own (`Toggles`, the settings host): a click flips it, so it goes through the same edit as
@@ -54,7 +58,7 @@ use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::user_stack::StackPin;
 use crate::ui::kit::{Axis, Node, Press, Surface, Tone};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -132,15 +136,25 @@ const ZOOMS: std::ops::RangeInclusive<f32> = 0.4..=3.0;
 /// laid out in the window. The first button's centre is one client button and the client's 6 px
 /// gap (at the zoom the mute button's width tells) left of the mute button's centre, vertically
 /// on the mute button's middle, whatever a theme or the zoom did to the row. `None` when the two
-/// do not make sense together (the mute button not inside the stack, an odd size): the fixed
-/// place is used then.
+/// do not make sense together (the mute button not inside the stack, not a button's size and
+/// shape, a stack that is not a panel's size beside it): the last good place is kept then.
 pub fn placement_from(stack: Bounds, mute: Bounds) -> Option<Placement> {
     let zoom = mute.width / CLIENT_BUTTON;
     let inside = mute.x >= stack.x - 1.0
         && mute.y >= stack.y - 1.0
         && mute.x + mute.width <= stack.x + stack.width + 1.0
         && mute.y + mute.height <= stack.y + stack.height + 1.0;
-    if !inside || !ZOOMS.contains(&zoom) || !ZOOMS.contains(&(mute.height / CLIENT_BUTTON)) {
+    let button = ZOOMS.contains(&zoom)
+        && ZOOMS.contains(&(mute.height / CLIENT_BUTTON))
+        && (mute.width - mute.height).abs() <= 0.25 * mute.width;
+    // The panel: a few buttons wide at least (the account row is 13 of them at 100 %), never
+    // the window's width (the channel list can be dragged wider, not that wide), and as tall as
+    // a row up to a voice panel's and an activity's above it.
+    let panel = stack.width >= PANEL_WIDTHS.start() * mute.width
+        && stack.width <= PANEL_WIDTHS.end() * mute.width
+        && stack.height >= mute.height
+        && stack.height <= PANEL_HEIGHTS * mute.height;
+    if !inside || !button || !panel {
         return None;
     }
     let centre = mute.x + mute.width / 2.0 - PAIR * zoom;
@@ -153,6 +167,50 @@ pub fn placement_from(stack: Bounds, mute: Bounds) -> Option<Placement> {
         from_bottom: true,
         from_left: false,
     })
+}
+
+/// The panel stack's width, in mute buttons' widths, believed.
+const PANEL_WIDTHS: std::ops::RangeInclusive<f32> = 6.0..=30.0;
+/// The panel stack's most height, in mute buttons' heights, believed.
+const PANEL_HEIGHTS: f32 = 25.0;
+
+/// Where the row goes, given what was `measured` this time (the place and the boxes it is from,
+/// `None` when nothing new or nothing good was measured) and the `last` good place, which it
+/// updates: the new measure, else the last good one (no jump back to the fixed place on a frame
+/// that measured nothing good), else the fixed place.
+fn choose(measured: Option<Measured>, last: &mut Option<Measured>) -> (Placed, Measured) {
+    if let Some(m) = measured {
+        *last = Some(m);
+    }
+    match *last {
+        Some(m) => (Placed::Measured, m),
+        None => (
+            Placed::Fixed,
+            Measured {
+                at: placement(),
+                boxes: None,
+            },
+        ),
+    }
+}
+
+/// A place and the boxes it was measured from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Measured {
+    at: Placement,
+    boxes: Option<[Bounds; 2]>,
+}
+
+/// Whether the row moved from `before` to `now` (what is logged).
+fn moved(before: Option<(Placed, Placement)>, now: (Placed, Placement)) -> bool {
+    match before {
+        None => true,
+        Some((how, at)) => {
+            how != now.0
+                || (at.top - now.1.top).abs() >= 0.01
+                || (at.right - now.1.right).abs() >= 0.01
+        }
+    }
 }
 
 /// Whether `[plugins.<id>] showButton = false` leaves the button of `b` out.
@@ -302,8 +360,12 @@ pub struct PanelButtons<T> {
     entity: AtomicU64,
     log: LogFn,
     failed: AtomicBool,
-    /// How the row was last placed ([`Placed`] as a byte, 0 for not yet), to log each change.
-    placed: AtomicU8,
+    /// The last good measured place ([`choose`]).
+    last: Mutex<Option<Measured>>,
+    /// How and where the row was last placed, to log each change.
+    placed: Mutex<Option<(Placed, Placement)>>,
+    /// The boxes measured last did not fit, and that was said (said again after a good pair).
+    rejected: AtomicBool,
 }
 
 impl<T: Toggles> PanelButtons<T> {
@@ -324,7 +386,9 @@ impl<T: Toggles> PanelButtons<T> {
             entity: AtomicU64::new(0),
             log,
             failed: AtomicBool::new(false),
-            placed: AtomicU8::new(0),
+            last: Mutex::new(None),
+            placed: Mutex::new(None),
+            rejected: AtomicBool::new(false),
         })
     }
 
@@ -462,25 +526,41 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
             return self.fail("the row could not be built".into());
         };
         let elements: [Child; 1] = [element];
+        // SAFETY: the trait's contract: the live stack `Div` of the running render.
+        unsafe { mark_pin_box(stack) };
         let anchors = anchors();
-        let measured = anchors.and_then(|[stack, mute]| placement_from(stack, mute));
-        let at = measured.unwrap_or_else(placement);
+        let measured = anchors.and_then(|boxes @ [stack, mute]| {
+            placement_from(stack, mute).map(|at| Measured {
+                at,
+                boxes: Some(boxes),
+            })
+        });
+        if let (Some([stack, mute]), None) = (anchors, measured) {
+            if !self.rejected.swap(true, Ordering::AcqRel) {
+                (self.log)(&format!(
+                    "panel buttons: measured boxes that do not fit kept out (stack {stack:?}, mute {mute:?}); the last good place stays"
+                ));
+            }
+        } else if measured.is_some() {
+            self.rejected.store(false, Ordering::Release);
+        }
+        let (how, Measured { at, boxes }) = choose(
+            measured,
+            &mut self.last.lock().unwrap_or_else(PoisonError::into_inner),
+        );
         // SAFETY: as above. The fixed place is written in rems, so it follows the zoom.
         let pinned = unsafe {
-            match measured {
-                Some(_) => self.builders.pin_into(stack, &elements, at),
-                None => self.builders.pin_into_zoomed(stack, &elements, at),
+            match how {
+                Placed::Measured => self.builders.pin_into(stack, &elements, at),
+                Placed::Fixed => self.builders.pin_into_zoomed(stack, &elements, at),
             }
         };
         match pinned {
             Ok(true) => {
-                let how = if measured.is_some() {
-                    Placed::Measured
-                } else {
-                    Placed::Fixed
-                };
-                if self.placed.swap(how as u8, Ordering::AcqRel) != how as u8 {
-                    (self.log)(&match (how, anchors) {
+                let mut placed = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
+                if moved(*placed, (how, at)) {
+                    *placed = Some((how, at));
+                    (self.log)(&match (how, boxes) {
                         (Placed::Measured, Some([stack, mute])) => format!(
                             "panel buttons: {} pinned left of the mute button at bottom {:.2} right {:.2} (stack {stack:?}, mute {mute:?})",
                             states.len(),
@@ -521,6 +601,19 @@ fn anchors() -> Option<[Bounds; 2]> {
 fn anchors() -> Option<[Bounds; 2]> {
     None
 }
+
+/// Marks `stack` as the stack the row is pinned onto in this render.
+///
+/// # Safety
+/// As [`StackPin::pin`].
+#[cfg(native_hooks)]
+unsafe fn mark_pin_box(stack: usize) {
+    // SAFETY: forwarded.
+    unsafe { crate::hooks::element_ids::mark_pin_box(stack) }
+}
+
+#[cfg(not(native_hooks))]
+unsafe fn mark_pin_box(_stack: usize) {}
 
 #[cfg(native_hooks)]
 fn anchors_off() -> Option<String> {
@@ -680,6 +773,116 @@ mod tests {
         // No room left of it for a button.
         let leftmost = bounds(stack.x + 2.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
         assert_eq!(placement_from(stack, leftmost), None);
+    }
+
+    /// The live log of the default layout on Windows Stable 2.0.101989 (100 %): the pinned stack
+    /// and the mute button from one layout, relative to its root.
+    const DEFAULT_STACK: Bounds = Bounds {
+        x: 7.85,
+        y: 0.0,
+        width: 329.89,
+        height: 46.25,
+    };
+    const DEFAULT_MUTE: Bounds = Bounds {
+        x: 209.45,
+        y: 10.47,
+        width: 25.31,
+        height: 25.31,
+    };
+    /// The live log with Midnight (`themes/midnight.toml`): the stack padded and moved, the mute
+    /// button at its layout root's top. On screen the mute button's left edge is at x 223.
+    const MIDNIGHT_STACK: Bounds = Bounds {
+        x: 33.16,
+        y: -10.47,
+        width: 329.89,
+        height: 46.25,
+    };
+    const MIDNIGHT_MUTE: Bounds = Bounds {
+        x: 198.11,
+        y: 0.0,
+        width: 25.31,
+        height: 25.31,
+    };
+    const MIDNIGHT_MUTE_ON_SCREEN: f32 = 223.0;
+
+    #[test]
+    fn the_live_default_boxes_put_it_left_of_the_mute_button() {
+        let at = placement_from(DEFAULT_STACK, DEFAULT_MUTE).expect("fits");
+        // The log said bottom 7.13 right 130.95 (from the unrounded boxes).
+        assert!(
+            (at.top - 7.13).abs() < 0.01 && (at.right - 130.95).abs() < 0.01,
+            "{at:?}"
+        );
+        let (x, y) = centre(DEFAULT_STACK, at);
+        assert!(
+            x + ICON_BUTTON / 2.0 <= DEFAULT_MUTE.x,
+            "clear of the mute button: {x}"
+        );
+        assert!((y - (DEFAULT_MUTE.y + DEFAULT_MUTE.height / 2.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_live_midnight_boxes_put_it_left_of_the_mic_on_screen() {
+        let at = placement_from(MIDNIGHT_STACK, MIDNIGHT_MUTE).expect("fits");
+        // The log said bottom 7.13 right 167.60 (from the unrounded boxes).
+        assert!(
+            (at.top - 7.13).abs() < 0.01 && (at.right - 167.60).abs() < 0.01,
+            "{at:?}"
+        );
+        // Both boxes are in one space; the screen is that space moved by the root's offset.
+        let offset = MIDNIGHT_MUTE_ON_SCREEN - MIDNIGHT_MUTE.x;
+        let (x, y) = centre(MIDNIGHT_STACK, at);
+        let (left, right) = (
+            x - ICON_BUTTON / 2.0 + offset,
+            x + ICON_BUTTON / 2.0 + offset,
+        );
+        // Left of the mic (its left edge at 223), where one more client button would sit: 6 px
+        // and a button's width left of it (223 - 6 - 25).
+        assert!(right <= MIDNIGHT_MUTE_ON_SCREEN, "{left}..{right}");
+        let client = MIDNIGHT_MUTE_ON_SCREEN - 6.0 - CLIENT_BUTTON;
+        assert!(
+            ((left + right) / 2.0 - (client + CLIENT_BUTTON / 2.0)).abs() < 1.0,
+            "{left}..{right}"
+        );
+        assert!((y - (MIDNIGHT_MUTE.y + MIDNIGHT_MUTE.height / 2.0)).abs() < 0.01);
+    }
+
+    /// The boxes the live log flapped to: another element under the stack's old `LayoutId`, and
+    /// window-sized ones. Not believed; the last good place is kept.
+    #[test]
+    fn odd_boxes_are_not_believed_and_the_last_good_place_stays() {
+        let small = bounds(54.1, 26.18, 48.0, 13.96);
+        assert_eq!(placement_from(small, DEFAULT_MUTE), None);
+        let window = bounds(345.6, 25.3, 981.8, 699.9);
+        assert_eq!(
+            placement_from(window, bounds(0.0, 0.0, 1327.4, 725.2)),
+            None
+        );
+        assert_eq!(placement_from(window, DEFAULT_MUTE), None);
+        // A mute "button" that is not square.
+        assert_eq!(
+            placement_from(DEFAULT_STACK, bounds(209.45, 10.47, 25.31, 12.0)),
+            None
+        );
+
+        let mut last = None;
+        let (how, first) = choose(None, &mut last);
+        assert_eq!((how, first.at), (Placed::Fixed, placement()));
+        let good = Measured {
+            at: placement_from(DEFAULT_STACK, DEFAULT_MUTE).unwrap(),
+            boxes: Some([DEFAULT_STACK, DEFAULT_MUTE]),
+        };
+        assert_eq!(choose(Some(good), &mut last), (Placed::Measured, good));
+        // A frame whose boxes do not fit (or that measured nothing): the same place.
+        let rejected = placement_from(small, DEFAULT_MUTE).map(|at| Measured { at, boxes: None });
+        let (how, kept) = choose(rejected, &mut last);
+        assert_eq!((how, kept), (Placed::Measured, good));
+        assert!(
+            !moved(Some((Placed::Measured, good.at)), (how, kept.at)),
+            "nothing logged"
+        );
+        assert!(moved(Some((Placed::Fixed, placement())), (how, kept.at)));
+        assert!(moved(None, (how, kept.at)));
     }
 
     #[test]
