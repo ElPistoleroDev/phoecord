@@ -10,6 +10,7 @@ pub mod modal;
 pub mod plugin;
 pub mod portable;
 pub mod route;
+pub mod stall;
 mod val;
 pub mod verbose;
 
