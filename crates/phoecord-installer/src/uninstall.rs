@@ -92,11 +92,23 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
         Step::File { path } => remove_file(path),
         Step::CaTrusted { .. } => sys.untrust_ca().map(|()| Outcome::Removed),
         Step::RunKey { name, .. } => sys.run_key_delete(name).map(|()| Outcome::Removed),
-        Step::DiscordRunKey { name, .. } => sys.run_key_delete(name).map(|()| Outcome::Removed),
-        // Discord's own entries go back the way they were.
-        Step::DiscordRunKeyRemoved { name, value } => {
-            sys.run_key_set(name, value).map(|()| Outcome::Removed)
+        Step::DiscordRunKey { name, .. } => {
+            let r = sys.run_key_delete(name);
+            // Its Task Manager state goes with it (best effort).
+            let _ = sys.startup_approved_delete(name);
+            r.map(|()| Outcome::Removed)
         }
+        Step::DiscordRunKeyDisabledKept { name, .. } => {
+            let _ = sys.startup_approved_delete(name);
+            Ok(Outcome::Removed)
+        }
+        // Discord's own entries go back the way they were, Task Manager state included.
+        Step::DiscordRunKeyRemoved {
+            name,
+            value,
+            approved,
+        } => crate::discord_autostart::restore_run_value(sys, name, value, approved.as_deref())
+            .map(|()| Outcome::Removed),
         Step::DiscordOpenOnStartup { path } => {
             crate::discord_autostart::restore_setting(path).map(|()| Outcome::Removed)
         }

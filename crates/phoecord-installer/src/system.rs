@@ -93,6 +93,12 @@ pub trait System {
     /// Windows: every string (`REG_SZ`) value of that Run key as (name, value). Values of other
     /// kinds are left out: they cannot be put back exactly the way a string can.
     fn run_key_list(&self) -> Result<Vec<(String, String)>>;
+    /// Windows: the binary values of `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\
+    /// StartupApproved\Run` as (name, bytes): Task Manager's enabled (`02...`) / disabled (`03...`)
+    /// state of each Run value.
+    fn startup_approved_list(&self) -> Result<Vec<(String, Vec<u8>)>>;
+    fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()>;
+    fn startup_approved_delete(&self, name: &str) -> Result<()>;
     /// macOS: `launchctl load -w <plist>`.
     fn launchctl_load(&self, plist: &Path) -> Result<()>;
     fn launchctl_unload(&self, plist: &Path) -> Result<()>;
@@ -178,7 +184,36 @@ pub fn parse_run_listing(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Lower-case hex of `bytes`.
+pub fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The bytes of a hex string; `None` when it is not even-length hex.
+pub fn bytes_of(hex: &str) -> Option<Vec<u8>> {
+    let h = hex.trim();
+    if !h.len().is_multiple_of(2) || !h.is_ascii() {
+        return None;
+    }
+    (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok())
+        .collect()
+}
+
+/// The (name, bytes) lines of [`System::startup_approved_list`]'s PowerShell output: name, a tab, hex.
+pub fn parse_approved_listing(text: &str) -> Vec<(String, Vec<u8>)> {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|l| l.trim_end_matches('\r').split_once('\t'))
+        .filter(|(n, _)| !n.is_empty())
+        .filter_map(|(n, h)| Some((n.to_string(), bytes_of(h)?)))
+        .collect()
+}
+
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_KEY: &str =
+    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
 fn run(cmd: &mut Command) -> Result<()> {
     let what = format!("{cmd:?}");
@@ -252,6 +287,54 @@ impl System for RealSystem {
             );
         }
         Ok(parse_run_listing(&String::from_utf8_lossy(&out.stdout)))
+    }
+
+    fn startup_approved_list(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+            $k = Get-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run' \
+              -ErrorAction SilentlyContinue; \
+            if ($k) { foreach ($n in $k.GetValueNames()) { \
+              if ($k.GetValueKind($n) -eq 'Binary') { \
+                \"$n`t$(($k.GetValue($n) | ForEach-Object { $_.ToString('x2') }) -join '')\" } } }";
+        let out = phoecord_proxy::process::command("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+            .context("reading StartupApproved\\Run")?;
+        if !out.status.success() {
+            bail!(
+                "reading StartupApproved\\Run failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+        Ok(parse_approved_listing(&String::from_utf8_lossy(
+            &out.stdout,
+        )))
+    }
+
+    fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        host_write_now("StartupApproved")?;
+        run(phoecord_proxy::process::command("reg").args([
+            "add",
+            APPROVED_KEY,
+            "/v",
+            name,
+            "/t",
+            "REG_BINARY",
+            "/d",
+            &hex_of(bytes),
+            "/f",
+        ]))
+    }
+
+    fn startup_approved_delete(&self, name: &str) -> Result<()> {
+        host_write_now("StartupApproved")?;
+        run(phoecord_proxy::process::command("reg").args([
+            "delete",
+            APPROVED_KEY,
+            "/v",
+            name,
+            "/f",
+        ]))
     }
 
     fn launchctl_load(&self, plist: &Path) -> Result<()> {
@@ -354,6 +437,8 @@ pub mod fake {
         pub check_fails: RefCell<bool>,
         /// The Run key "in the registry": `run_key_set` and `run_key_delete` change it.
         pub run_values: RefCell<Vec<(String, String)>>,
+        /// `StartupApproved\Run` "in the registry".
+        pub approved: RefCell<Vec<(String, Vec<u8>)>>,
     }
 
     impl FakeSystem {
@@ -405,6 +490,24 @@ pub mod fake {
         fn run_key_list(&self) -> Result<Vec<(String, String)>> {
             self.hit("run_key_list".into())?;
             Ok(self.run_values.borrow().clone())
+        }
+        fn startup_approved_list(&self) -> Result<Vec<(String, Vec<u8>)>> {
+            self.hit("startup_approved_list".into())?;
+            Ok(self.approved.borrow().clone())
+        }
+        fn startup_approved_set(&self, name: &str, bytes: &[u8]) -> Result<()> {
+            self.hit(format!("startup_approved_set {name} {}", hex_of(bytes)))?;
+            let mut v = self.approved.borrow_mut();
+            v.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
+            v.push((name.to_string(), bytes.to_vec()));
+            Ok(())
+        }
+        fn startup_approved_delete(&self, name: &str) -> Result<()> {
+            self.hit(format!("startup_approved_delete {name}"))?;
+            self.approved
+                .borrow_mut()
+                .retain(|(n, _)| !n.eq_ignore_ascii_case(name));
+            Ok(())
         }
         fn launchctl_load(&self, plist: &Path) -> Result<()> {
             self.hit(format!("launchctl_load {}", plist.display()))

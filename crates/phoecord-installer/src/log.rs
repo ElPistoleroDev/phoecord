@@ -46,7 +46,17 @@ pub enum Step {
     DiscordRunKey { name: String, value: String },
     /// Windows: one of Discord's own Run values, taken away so that plain Discord does not start at
     /// sign-in. Undoing the step (uninstall, or turning the option off) writes it back exactly.
-    DiscordRunKeyRemoved { name: String, value: String },
+    /// `approved` is the hex of Discord's own `StartupApproved\Run` value (the Task Manager
+    /// enabled/disabled state, 12 bytes) as it was, so that undoing puts it back too.
+    DiscordRunKeyRemoved {
+        name: String,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approved: Option<String>,
+    },
+    /// Windows: Discord's start-up entry was disabled in Task Manager (`StartupApproved\Run`), so
+    /// PhoeCord's own `name` got the same disabled state (`approved`, hex). Undoing deletes it.
+    DiscordRunKeyDisabledKept { name: String, approved: String },
     /// Windows: Discord's own `OPEN_ON_STARTUP` in the `settings.json` at `path` was `true` and was
     /// set to `false`, so Discord stops adding its Run value again. Undoing sets it back to `true`.
     DiscordOpenOnStartup { path: PathBuf },
@@ -69,6 +79,9 @@ impl Step {
             Step::DiscordRunKey { name, .. } => format!("Run key value {name} (Discord)"),
             Step::DiscordRunKeyRemoved { name, .. } => {
                 format!("Discord's own Run key value {name}")
+            }
+            Step::DiscordRunKeyDisabledKept { name, .. } => {
+                format!("Task Manager 'disabled' state of {name} (kept from Discord's entry)")
             }
             Step::DiscordOpenOnStartup { path } => {
                 format!("Discord's open-at-sign-in setting in {}", path.display())

@@ -2403,7 +2403,7 @@ fn autostart_discord(
         .map_err(|e| anyhow::anyhow!(describe_error(&e, l10n)))?;
     let target = phoecord_installer::shortcut::Target::of(&clients, &chosen);
     da::set_opted_out(&env, false)?;
-    let outcome = da::enable(&env, &sys, &log, &target)?;
+    let outcome = da::enable_explicit(&env, &sys, &log, &target)?;
     if let Some(line) = discord_autostart_line(l10n, Some(&outcome)) {
         println!("{line}");
     }
@@ -2443,6 +2443,7 @@ fn describe_step(l10n: &Localizer, step: &Step) -> String {
         Step::DiscordRunKeyRemoved { name, .. } => {
             tf(l10n, "cli-step-discord-run-key-removed", &[("name", name)])
         }
+        Step::DiscordRunKeyDisabledKept { .. } => step.describe(),
         Step::DiscordOpenOnStartup { path } => tf(
             l10n,
             "cli-step-discord-open-on-startup",

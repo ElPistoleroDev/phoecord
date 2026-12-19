@@ -9,7 +9,11 @@
 //! * Discord's own Run values are removed, each one logged as a [`Step::DiscordRunKeyRemoved`], and
 //!   Discord's `OPEN_ON_STARTUP` in its `settings.json` is set to `false` (logged too), because
 //!   Discord writes its Run value again whenever that setting is on;
-//! * turning the option off, and `uninstall`, put every removed value and setting back exactly;
+//! * Task Manager's "disabled" state of Discord's entry (`...\Explorer\StartupApproved\Run`, first
+//!   byte `03`) is carried over: PhoeCord's value gets the same 12 bytes (logged as a
+//!   [`Step::DiscordRunKeyDisabledKept`]), so a start-up entry the user switched off stays off;
+//! * turning the option off, and `uninstall`, put every removed value and setting back exactly
+//!   (Discord's `StartupApproved` state too) and drop PhoeCord's own state;
 //! * `phoecord run` and `phoecord launch` call [`enforce`], which takes a value that came back away
 //!   again.
 //!
@@ -19,10 +23,11 @@
 //! Linux (`~/.config/autostart`) and macOS are not covered yet: everything here answers
 //! [`Outcome::Unsupported`] there.
 
+use crate::Channel;
 use crate::discover::Client;
 use crate::log::{Entry, InstallLog, Step};
 use crate::shortcut::{self, Target};
-use crate::system::{Env, Os, System};
+use crate::system::{Env, Os, System, bytes_of, hex_of};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -91,13 +96,76 @@ pub fn values_to_remove(run: &[(String, String)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Is this `StartupApproved\Run` value "disabled"? Task Manager writes 12 bytes whose first byte is
+/// `02` (or `06`) for enabled and `03` for disabled; any odd first byte means disabled.
+#[must_use]
+pub fn is_disabled_state(bytes: &[u8]) -> bool {
+    bytes.first().is_some_and(|b| b & 1 == 1)
+}
+
+/// The Run value of Discord's own that `channel`'s PhoeCord entry replaces. Phoenix has none of its
+/// own: the plain Discord's entry is what it replaces.
+#[must_use]
+pub fn own_value_of(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Stable | Channel::Phoenix => "Discord",
+        Channel::Ptb => "DiscordPTB",
+        Channel::Canary => "DiscordCanary",
+    }
+}
+
+/// The state PhoeCord's entry for `channel` inherits: the disabled state of the Discord value it
+/// replaces, among `removed` (name, its `StartupApproved` bytes). `None` when that entry was
+/// enabled or had no state.
+#[must_use]
+pub fn state_to_keep(channel: Channel, removed: &[(String, Option<Vec<u8>>)]) -> Option<Vec<u8>> {
+    removed
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(own_value_of(channel)))
+        .and_then(|(_, b)| b.clone())
+        .filter(|b| is_disabled_state(b))
+}
+
+/// The state of `name` in a `StartupApproved\Run` listing (the registry ignores case).
+fn approved_of(list: &[(String, Vec<u8>)], name: &str) -> Option<Vec<u8>> {
+    list.iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, b)| b.clone())
+}
+
+/// Did the user switch PhoeCord's entry off in Task Manager? A failed read says no.
+#[must_use]
+pub fn disabled_in_task_manager(env: &Env, sys: &dyn System) -> bool {
+    env.os == Os::Windows
+        && !env.portable
+        && sys
+            .startup_approved_list()
+            .ok()
+            .and_then(|l| approved_of(&l, VALUE_NAME))
+            .is_some_and(|b| is_disabled_state(&b))
+}
+
+/// Put a removed Discord Run value back, with the `StartupApproved` state it had.
+pub(crate) fn restore_run_value(
+    sys: &dyn System,
+    name: &str,
+    value: &str,
+    approved: Option<&str>,
+) -> Result<()> {
+    sys.run_key_set(name, value)?;
+    if let Some(bytes) = approved.and_then(bytes_of) {
+        sys.startup_approved_set(name, &bytes)?;
+    }
+    Ok(())
+}
+
 /// What turning the option off puts back: the removed Run values, in the order they were removed.
 #[must_use]
 pub fn restore_list(entries: &[Entry]) -> Vec<(String, String)> {
     entries
         .iter()
         .filter_map(|e| match &e.step {
-            Step::DiscordRunKeyRemoved { name, value } => Some((name.clone(), value.clone())),
+            Step::DiscordRunKeyRemoved { name, value, .. } => Some((name.clone(), value.clone())),
             _ => None,
         })
         .collect()
@@ -209,6 +277,28 @@ pub fn default_target(listed: &[Client]) -> Option<Target> {
 /// Turn the option on for `t`: write PhoeCord's Run value and take Discord's own away. Safe to
 /// repeat. Does nothing (and says so) when the user turned the option off.
 pub fn enable(env: &Env, sys: &dyn System, log: &InstallLog, t: &Target) -> Result<Outcome> {
+    enable_with(env, sys, log, t, true)
+}
+
+/// Like [`enable`], for the user asking for it just now (the Settings switch, `phoecord autostart
+/// discord on`): a "disabled" state in Task Manager is not carried over, and PhoeCord's own one is
+/// cleared, so the entry really is on.
+pub fn enable_explicit(
+    env: &Env,
+    sys: &dyn System,
+    log: &InstallLog,
+    t: &Target,
+) -> Result<Outcome> {
+    enable_with(env, sys, log, t, false)
+}
+
+fn enable_with(
+    env: &Env,
+    sys: &dyn System,
+    log: &InstallLog,
+    t: &Target,
+    keep_disabled: bool,
+) -> Result<Outcome> {
     if env.skip_host_write("opening Discord at sign-in (Run key, Discord's settings)") {
         return Ok(Outcome::Portable);
     }
@@ -238,22 +328,76 @@ pub fn enable(env: &Env, sys: &dyn System, log: &InstallLog, t: &Target) -> Resu
         sys.run_key_set(name, value)?;
     }
     log.record(step)?;
-    let removed = suppress(env, sys, log)?;
-    Ok(Outcome::Enabled { removed })
+    let taken = suppress_states(env, sys, log)?;
+    if keep_disabled {
+        let states: Vec<_> = taken.iter().map(|(n, b)| (n.clone(), b.clone())).collect();
+        if let Some(bytes) = state_to_keep(t.channel, &states) {
+            let approved = hex_of(&bytes);
+            let step = Step::DiscordRunKeyDisabledKept {
+                name: VALUE_NAME.into(),
+                approved,
+            };
+            // Log first, so that a crash in between is still undone.
+            if !log.read()?.iter().any(|e| e.step == step) {
+                log.record(step)?;
+            }
+            sys.startup_approved_set(VALUE_NAME, &bytes)?;
+        }
+    } else {
+        // Explicit "on": whatever Task Manager state PhoeCord's entry has is cleared.
+        let _ = sys.startup_approved_delete(VALUE_NAME);
+        let rest: Vec<Entry> = log
+            .read()?
+            .into_iter()
+            .filter(|e| !matches!(e.step, Step::DiscordRunKeyDisabledKept { .. }))
+            .collect();
+        log.rewrite(&rest)?;
+    }
+    Ok(Outcome::Enabled {
+        removed: taken.into_iter().map(|(n, _)| n).collect(),
+    })
 }
 
 /// Take Discord's own Run values away (logging each first, so a crash in between still lets
 /// `uninstall` put it back) and set Discord's own `OPEN_ON_STARTUP` to `false`. Returns the names
 /// of the Run values removed now.
 fn suppress(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<Vec<String>> {
+    Ok(suppress_states(env, sys, log)?
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect())
+}
+
+/// [`suppress`], with the Task Manager state each removed Discord value had. That state is logged
+/// with the removal (undoing puts it back) and its orphan is deleted with the value.
+fn suppress_states(
+    env: &Env,
+    sys: &dyn System,
+    log: &InstallLog,
+) -> Result<Vec<(String, Option<Vec<u8>>)>> {
     let mut removed = Vec::new();
-    for (name, value) in values_to_remove(&sys.run_key_list()?) {
+    let list = values_to_remove(&sys.run_key_list()?);
+    let approved = if list.is_empty() {
+        Vec::new()
+    } else {
+        sys.startup_approved_list().unwrap_or_else(|e| {
+            tracing::warn!("reading Task Manager's start-up states: {e:#}");
+            Vec::new()
+        })
+    };
+    for (name, value) in list {
+        let state = approved_of(&approved, &name);
         log.record(Step::DiscordRunKeyRemoved {
             name: name.clone(),
             value,
+            approved: state.as_deref().map(hex_of),
         })?;
         sys.run_key_delete(&name)?;
-        removed.push(name);
+        if state.is_some() {
+            // The orphan would only mislead; undoing writes it back from the log.
+            let _ = sys.startup_approved_delete(&name);
+        }
+        removed.push((name, state));
     }
     for path in settings_files(env) {
         if let Err(e) = switch_off_setting(log, &path) {
@@ -325,8 +469,20 @@ pub fn disable(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
     let mut failed = false;
     for e in entries.into_iter().rev() {
         let done = match &e.step {
-            Step::DiscordRunKey { name, .. } => sys.run_key_delete(name).is_ok(),
-            Step::DiscordRunKeyRemoved { name, value } => sys.run_key_set(name, value).is_ok(),
+            Step::DiscordRunKey { name, .. } => {
+                let ok = sys.run_key_delete(name).is_ok();
+                let _ = sys.startup_approved_delete(name);
+                ok
+            }
+            Step::DiscordRunKeyDisabledKept { name, .. } => {
+                let _ = sys.startup_approved_delete(name);
+                true
+            }
+            Step::DiscordRunKeyRemoved {
+                name,
+                value,
+                approved,
+            } => restore_run_value(sys, name, value, approved.as_deref()).is_ok(),
             Step::DiscordOpenOnStartup { path } => restore_setting(path).is_ok(),
             _ => {
                 keep.push(e);
@@ -565,6 +721,141 @@ mod tests {
         *sys.fail_on.borrow_mut() = Some("run_key_set".into());
         assert!(disable(&e, &sys, &log).is_err());
         assert_eq!(restore_list(&log.read().unwrap()).len(), 2);
+    }
+
+    const OFF: [u8; 12] = [3, 0, 0, 0, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x11, 0x22];
+    const ON: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    fn approved(sys: &FakeSystem, name: &str) -> Option<Vec<u8>> {
+        sys.approved
+            .borrow()
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, b)| b.clone())
+    }
+
+    #[test]
+    fn disabled_state_is_the_odd_first_byte() {
+        assert!(is_disabled_state(&OFF));
+        assert!(!is_disabled_state(&ON));
+        assert!(!is_disabled_state(&[6, 0]));
+        assert!(!is_disabled_state(&[]));
+    }
+
+    #[test]
+    fn state_to_keep_looks_at_the_targets_own_value() {
+        let removed = vec![
+            ("Discord".to_string(), Some(ON.to_vec())),
+            ("DiscordCanary".to_string(), Some(OFF.to_vec())),
+        ];
+        assert_eq!(state_to_keep(Channel::Canary, &removed), Some(OFF.to_vec()));
+        assert_eq!(state_to_keep(Channel::Stable, &removed), None);
+        assert_eq!(state_to_keep(Channel::Phoenix, &removed), None);
+        assert_eq!(state_to_keep(Channel::Ptb, &removed), None);
+        let phoenix = vec![("discord".to_string(), Some(OFF.to_vec()))];
+        assert_eq!(
+            state_to_keep(Channel::Phoenix, &phoenix),
+            Some(OFF.to_vec())
+        );
+    }
+
+    #[test]
+    fn a_disabled_discord_entry_stays_disabled_after_the_swap() {
+        let (_t, e, sys, log) = setup();
+        sys.approved
+            .borrow_mut()
+            .push(("Discord".into(), OFF.to_vec()));
+        sys.approved
+            .borrow_mut()
+            .push(("DiscordCanary".into(), ON.to_vec()));
+        let stable = Target {
+            channel: Channel::Stable,
+            root: None,
+        };
+        enable(&e, &sys, &log, &stable).unwrap();
+        // PhoeCord's entry is disabled the same way; Discord's orphan is gone; logged.
+        assert_eq!(approved(&sys, VALUE_NAME), Some(OFF.to_vec()));
+        assert_eq!(approved(&sys, "Discord"), None);
+        assert!(disabled_in_task_manager(&e, &sys));
+        assert!(log.read().unwrap().iter().any(|x| matches!(
+            &x.step,
+            Step::DiscordRunKeyDisabledKept { name, approved } if name == VALUE_NAME && approved == &hex_of(&OFF)
+        )));
+        // A repair does not log it twice and keeps the state.
+        enable(&e, &sys, &log, &stable).unwrap();
+        let n = log
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|x| matches!(x.step, Step::DiscordRunKeyDisabledKept { .. }))
+            .count();
+        assert_eq!(n, 1);
+        assert_eq!(approved(&sys, VALUE_NAME), Some(OFF.to_vec()));
+
+        // Off: Discord's value comes back with its own state, PhoeCord's state is gone.
+        disable(&e, &sys, &log).unwrap();
+        assert_eq!(approved(&sys, VALUE_NAME), None);
+        assert_eq!(approved(&sys, "Discord"), Some(OFF.to_vec()));
+        assert_eq!(approved(&sys, "DiscordCanary"), Some(ON.to_vec()));
+        assert!(sys.run_values.borrow().iter().any(|(n, _)| n == "Discord"));
+        assert!(log.read().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_enabled_discord_entry_carries_nothing_over() {
+        let (_t, e, sys, log) = setup();
+        sys.approved
+            .borrow_mut()
+            .push(("Discord".into(), ON.to_vec()));
+        enable(&e, &sys, &log, &target(None)).unwrap();
+        assert_eq!(approved(&sys, VALUE_NAME), None);
+        assert!(!disabled_in_task_manager(&e, &sys));
+        assert!(
+            !log.read()
+                .unwrap()
+                .iter()
+                .any(|x| matches!(x.step, Step::DiscordRunKeyDisabledKept { .. }))
+        );
+    }
+
+    #[test]
+    fn explicit_on_clears_the_disabled_state() {
+        let (_t, e, sys, log) = setup();
+        sys.approved
+            .borrow_mut()
+            .push(("DiscordCanary".into(), OFF.to_vec()));
+        enable(&e, &sys, &log, &target(None)).unwrap();
+        assert!(disabled_in_task_manager(&e, &sys));
+        enable_explicit(&e, &sys, &log, &target(None)).unwrap();
+        assert!(!disabled_in_task_manager(&e, &sys));
+        assert!(
+            !log.read()
+                .unwrap()
+                .iter()
+                .any(|x| matches!(x.step, Step::DiscordRunKeyDisabledKept { .. }))
+        );
+    }
+
+    #[test]
+    fn uninstall_puts_discords_state_back_and_drops_phoecords() {
+        let (_t, e, sys, log) = setup();
+        sys.approved
+            .borrow_mut()
+            .push(("DiscordCanary".into(), OFF.to_vec()));
+        enable(&e, &sys, &log, &target(None)).unwrap();
+        crate::uninstall::uninstall_all(&e, &sys).unwrap();
+        assert_eq!(approved(&sys, VALUE_NAME), None);
+        assert_eq!(approved(&sys, "DiscordCanary"), Some(OFF.to_vec()));
+    }
+
+    #[test]
+    fn old_log_lines_without_a_state_still_read() {
+        let line = r#"{"ts":1,"step":"discord_run_key_removed","name":"Discord","value":"x"}"#;
+        let e: Entry = serde_json::from_str(line).unwrap();
+        assert!(matches!(
+            e.step,
+            Step::DiscordRunKeyRemoved { approved: None, .. }
+        ));
     }
 
     #[test]
