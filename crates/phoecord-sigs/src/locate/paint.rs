@@ -112,7 +112,10 @@ pub fn paints(ix: &Index<'_>) -> Found<Paints> {
         .collect::<Vec<_>>();
     match found.len() {
         1 => Ok(found.remove(0)),
-        count => Err(format!("paint_image matched {} times, {count} give paints", named.len())),
+        count => Err(format!(
+            "paint_image matched {} times, {count} give paints",
+            named.len()
+        )),
     }
 }
 
