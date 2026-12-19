@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Translate on Stable 2.0.101989 (Linux): the translation card draws under the message inside its own box and answers arrive fast (the proxy and the loader push them over a `translate.sub` connection instead of a connection per translation). Mentions show as `@nick` instead of `<@id>` (unknown mentions stay literal), and a `Copy` link puts the translated text on the clipboard (`wl-copy`, `xclip` or `xsel`). The floating `Translate` button shows again: the group and hover fields come from the build's structural layout (`+0x3f0`, `+0x408`, element id `+0x3c8`), not fixed offsets. The native hover-bar `文A` button stays off by default because it crashes the client (SIGSEGV); `PHOECORD_HOVER_BAR=1` turns it on for debugging. Seen live on Linux Stable 2.0.101989; the native hover-bar button is not checked live.
+
 ## [1.3.9] - 2026-12-19
 
 Stable 2.0.101989 works again (PhoeCord's settings pages, its title-bar windows, theme element rules); new built-in themes ClearVision, system24 and Catppuccin; MessageLogger removes kept deleted messages; RoleColorEverywhere colours mentions; SuperReactionTweaks; FollowUser follows with one account only; Collect logs on Windows.
