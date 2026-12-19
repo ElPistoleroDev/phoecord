@@ -16,12 +16,26 @@
 //! here is [`ICON_BUTTON`] px square, its icon centred, one more pair's width ([`PAIR`]) left of
 //! the mute button's centre.
 //!
+//! **Themes and zoom.** That fixed place is the default layout's at 100 %: a theme that moves the
+//! row (Midnight pads the stack, so the mute button sits further left) or another zoom put the
+//! button on the mute button. So the place is measured: while a button is shown, the container
+//! layout and (Windows) the layout bounds are hooked for two boxes, the stack `user-panels-host`
+//! and the account row's `mute-button` ([`crate::hooks::element_ids::want_anchors`]), and each
+//! render pins the row one pair (at the zoom the mute button's width tells) left of the mute
+//! button as last laid out ([`placement_from`]). Until both were seen, or where bounds are not
+//! read (Linux), the fixed place is used, written in rems so it follows the zoom. The mute
+//! button's pair (`account-input-pair`) gets [`ROOM`] of left margin, so the name and status
+//! beside it end (ellipsized by the client) before the button; a theme's own rule for the pair
+//! wins. The button stops the pointer: a click on it never reaches the profile under it.
+//! `loader.log` says which place is used, with the measured boxes, each time that changes.
+//!
 //! **What a click does.** Each button stands for a plugin's on/off switch, the settings page's
 //! own (`Toggles`, the settings host): a click flips it, so it goes through the same edit as
 //! the switch there and `phoecord toggle <id>` (the proxy, or the engine in-process, applies the
 //! new set of plugins at once; GameActivityToggle's presence is sent again with it). While the
 //! plugin is on, the icon is struck through with a red line, as the client draws a muted
-//! microphone.
+//! microphone. Every click flips the state drawn, at once, and is sent; clicks less than
+//! [`COALESCE`] after a send are sent once, as the last one's state, when that time is up.
 //!
 //! **Fallback.** Without the panel stack hooks (the locators missed, a hook refused) or the
 //! element, style, icon or click functions, nothing is drawn and `loader.log` says why once
@@ -482,10 +496,9 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
                                 Some([stack, mute]) => format!(
                                     "the measured boxes do not fit: stack {stack:?}, mute {mute:?}"
                                 ),
-                                None =>
-                                    anchors_off().unwrap_or_else(|| {
-                                        "the client's boxes not measured yet".into()
-                                    }),
+                                None => anchors_off().unwrap_or_else(|| {
+                                    "the client's boxes not measured yet".into()
+                                }),
                             }
                         ),
                     });
