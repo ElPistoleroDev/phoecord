@@ -46,6 +46,17 @@ fn current() -> &'static Mutex<Option<Arc<str>>> {
 /// again.
 static SETS: AtomicU64 = AtomicU64::new(0);
 
+/// Whether the picture covers the window (`true`, the default) or is fitted whole (`false`).
+static COVER: AtomicBool = AtomicBool::new(true);
+
+/// How the picture fits the window from the next frame on: `true` covers it, `false` fits the
+/// picture whole with bars where its shape is not the window's.
+pub fn set_cover(cover: bool) {
+    if COVER.swap(cover, Ordering::Relaxed) != cover {
+        SETS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Draws the picture at `url` from the next frame on; `None` stops drawing it.
 pub fn set_url(url: Option<&str>) {
     *current().lock().unwrap_or_else(PoisonError::into_inner) = url.map(Arc::from);
@@ -223,7 +234,9 @@ impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
         };
         // SAFETY: the contract of `new`: this is the root view's render that just returned, on
         // the UI thread; the picture is used once, right here.
-        let Some(image) = (unsafe { images.served_image_at(url, Size::Fill, call.cx) }) else {
+        let Some(image) = (unsafe {
+            images.served_image_at(url, Size::Fill, call.cx, COVER.load(Ordering::Relaxed))
+        }) else {
             return self.refuse("not a URL of the loader's own server or an https link");
         };
         // SAFETY: as above.

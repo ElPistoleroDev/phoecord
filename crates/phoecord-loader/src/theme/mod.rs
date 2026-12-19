@@ -257,6 +257,7 @@ fn css_first_line(text: &str) -> usize {
 /// [background]
 /// image = "midnight.png"   # next to theme.toml, or an absolute path
 /// image = "https://example.com/picture.jpg"   # or an https link
+/// fit = "cover"   # or "contain": bars where its shape is not the window's
 /// ```
 ///
 /// The picture is drawn as it is: the setup's "Save to PhoeCord" bakes the theme's blur and
@@ -266,6 +267,18 @@ fn css_first_line(text: &str) -> usize {
 pub struct Background {
     /// The picture: a file, or an `https` link.
     pub image: Picture,
+    /// How it fits the window (`fit`, default [`BackgroundFit::Cover`]).
+    pub fit: BackgroundFit,
+}
+
+/// How a [`Background`] picture fits the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundFit {
+    /// Fills the window, cut where its shape is not the window's (CSS `background-size: cover`).
+    #[default]
+    Cover,
+    /// Shown whole, with bars where its shape is not the window's (CSS `contain`).
+    Contain,
 }
 
 /// Where a [`Background`] picture comes from.
@@ -312,9 +325,22 @@ impl Background {
                 reason: reason.into(),
             })
         };
-        for key in table.keys().filter(|k| *k != "image") {
-            problem(key, "unknown key (only `image`)");
+        for key in table.keys().filter(|k| *k != "image" && *k != "fit") {
+            problem(key, "unknown key (only `image` and `fit`)");
         }
+        let fit = match table.get("fit") {
+            None => BackgroundFit::Cover,
+            Some(toml::Value::String(s)) if s.trim().eq_ignore_ascii_case("cover") => {
+                BackgroundFit::Cover
+            }
+            Some(toml::Value::String(s)) if s.trim().eq_ignore_ascii_case("contain") => {
+                BackgroundFit::Contain
+            }
+            Some(_) => {
+                problem("fit", "\"cover\" or \"contain\"");
+                BackgroundFit::Cover
+            }
+        };
         let image = match table.get("image") {
             None => return None,
             Some(toml::Value::String(s)) if s.trim().starts_with("https://") => {
@@ -325,6 +351,7 @@ impl Background {
                 }
                 return Some(Background {
                     image: Picture::Url(url.to_string()),
+                    fit,
                 });
             }
             Some(toml::Value::String(s)) if !s.trim().is_empty() => PathBuf::from(s.trim()),
@@ -350,6 +377,7 @@ impl Background {
         };
         Some(Background {
             image: Picture::File(image),
+            fit,
         })
     }
 }
@@ -531,6 +559,7 @@ pub struct ThemeWatcher {
 
 /// What [`ThemeWatcher::poll`] found.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum Change {
     /// The file is new or changed: the theme, or why it could not be read.
     Loaded(Result<(Theme, Vec<Problem>), String>),
@@ -812,7 +841,8 @@ mod tests {
         assert_eq!(
             theme.background,
             Some(Background {
-                image: Picture::File(base.join("night.webp"))
+                image: Picture::File(base.join("night.webp")),
+                fit: BackgroundFit::Cover,
             })
         );
     }
@@ -836,6 +866,25 @@ mod tests {
             assert_eq!(problems[0].key, "background.image", "{bad}");
             assert!(theme.background.is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn fit_is_cover_or_contain_and_a_bad_one_is_reported() {
+        let fit = |text: &str| {
+            let (theme, problems) = Theme::from_toml(text, "t").unwrap();
+            (theme.background.unwrap().fit, problems)
+        };
+        let (f, p) = fit("[background]\nimage = \"a.png\"\n");
+        assert_eq!((f, p.len()), (BackgroundFit::Cover, 0));
+        let (f, p) = fit("[background]\nimage = \"a.png\"\nfit = \"contain\"\n");
+        assert_eq!((f, p.len()), (BackgroundFit::Contain, 0));
+        let (f, p) = fit("[background]\nimage = \"a.png\"\nfit = \"Cover\"\n");
+        assert_eq!((f, p.len()), (BackgroundFit::Cover, 0));
+        let (f, p) = fit("[background]\nimage = \"a.png\"\nfit = \"stretch\"\n");
+        assert_eq!(
+            (f, p[0].key.as_str()),
+            (BackgroundFit::Cover, "background.fit")
+        );
     }
 
     #[test]

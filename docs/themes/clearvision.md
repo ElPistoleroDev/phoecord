@@ -26,7 +26,7 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 
 | ClearVision | Here | Why |
 |:---|:---|:---|
-| Picture fills the window (`--background-size: cover`) | the same where the picture is built with GPUI's `img` (Windows Stable 2.0.101989): its `object_fit` is set to cover; elsewhere fitted whole and centred | `object_fit`'s place is taken from what `img` writes at the end of its `Img` and checked before it is written; the client's own image element has no known place for it (the log's `background: underlay built ... fit ...` line says which) |
+| Picture fills the window (`--background-size: cover`) | the same where the picture is built with GPUI's `img` (Windows, macOS and Linux where it is located): its `object_fit` is set to cover (`fit = "contain"` in `[background]` shows it whole); else fitted whole and centred | `object_fit`'s place is taken from what `img` writes at the end of its `Img` and checked before it is written; the client's own image element has no known place for it (the log's `background: underlay built ... fit ...` line says which) |
 | `--background-filter` (saturation), blur | none | Phoenix cannot filter or blur at render time; a blurred or dimmed picture is a file that is already so |
 | `--background-position`, `--background-attachment` | centred, fixed | no setting for them |
 | User popout and user modal with the picture behind them (`--user-popout-image`, `--user-modal-image`) | on the popout and modal colours | only one picture, behind the whole client |

@@ -190,6 +190,14 @@ pub fn compare(installed: &str, supported: &str) -> Option<Ordering> {
 /// nothing is listed for this OS). English, like the rest of the loader's log.
 pub fn mismatch_line(installed: Option<&str>, m: &Manifest) -> Option<String> {
     let supported = m.supported()?;
+    // Phoenix 2.0.x builds (`2.0.101989`) are numbered by the app, not by the desktop module the
+    // manifest names (`0.1.0.2498`): the two cannot be ordered, and the structural locators cover
+    // those builds, so there is nothing to warn of (#1151).
+    if let (Some(i), Some(s)) = (installed.and_then(parts), parts(supported))
+        && i.first() != s.first()
+    {
+        return None;
+    }
     let how = match installed.and_then(|i| compare(i, supported)) {
         Some(Ordering::Equal) => return None,
         Some(Ordering::Less) => "older than",
@@ -198,7 +206,8 @@ pub fn mismatch_line(installed: Option<&str>, m: &Manifest) -> Option<String> {
     };
     Some(format!(
         "warning: Discord build {} is {how} the build this PhoeCord supports ({supported}); \
-         hooks whose signatures miss stay off. The PhoeCord app can download the supported build.",
+         hooks whose signatures miss stay off (the structural locators still apply). The PhoeCord \
+         app can download the supported build.",
         installed.unwrap_or("unknown"),
     ))
 }
@@ -323,6 +332,8 @@ mod tests {
                 .contains("newer than")
         );
         assert!(mismatch_line(None, &m).unwrap().contains("unknown is not"));
+        // A Phoenix 2.0.x build is numbered by the app, not the module: no warning (#1151).
+        assert_eq!(mismatch_line(Some("2.0.101989"), &m), None);
         assert_eq!(mismatch_line(Some("1.0"), &Manifest::default()), None);
     }
 

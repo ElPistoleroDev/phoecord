@@ -1967,8 +1967,13 @@ pub fn located_images(
 /// GPUI's `img(&str)` as the picture builder, where the client's own image element is not located
 /// (arm64): it loads a URL through the client's HTTP client.
 fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String> {
+    located_img_picture(base).map(crate::hooks::image::Images::from_img)
+}
+
+/// GPUI's `img(&str)` and `Img::into_any_element` as the structural locators found them.
+fn located_img_picture(base: usize) -> Result<crate::hooks::image::ImgPicture, String> {
     use crate::hooks::element::{Two, returns_through_slot};
-    use crate::hooks::image::{Images, ImgPicture};
+    use crate::hooks::image::ImgPicture;
     let found = crate::structural::current()
         .ok_or("no structural locators")?
         .targets
@@ -1979,7 +1984,7 @@ fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String
     // SAFETY: each address is the structural locator's match for that function in this image;
     // both return through a slot, called through the x86-shaped thunk.
     Ok(unsafe {
-        Images::from_img(ImgPicture {
+        ImgPicture {
             new: std::mem::transmute::<
                 usize,
                 unsafe extern "C-unwind" fn(usize, usize, usize, usize),
@@ -1989,7 +1994,7 @@ fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String
             )),
             size: found.size,
             style_box: found.style_box,
-        })
+        }
     })
 }
 
@@ -4379,7 +4384,18 @@ pub fn background_surface(
         let builders = scan.element_builders().map_err(|e| e.to_string())?;
         let styling = scan.element_styling().map_err(|e| e.to_string())?;
         scan.element_layout().map_err(|e| e.to_string())?;
-        let images = located_images(scan, base)?;
+        let mut images = located_images(scan, base)?;
+        // The picture is built with GPUI's `img` where that is located too: its `object_fit` can
+        // be set to cover (the client's image element, which built it alone on Windows Stable
+        // 2.0.101989, always fits whole), #1151.
+        if images.img.is_none() {
+            match located_img_picture(base) {
+                Ok(img) => images = images.with_img(img),
+                Err(e) => log.log(&format!(
+                    "background: no GPUI img, the picture is fitted whole ({e})"
+                )),
+            }
+        }
         Ok::<_, String>((builders, styling, images))
     })();
     let (found, styling, images) = match found {
@@ -6291,6 +6307,12 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
+    crate::hooks::background::set_cover(
+        theme
+            .background
+            .as_ref()
+            .is_none_or(|b| b.fit == crate::theme::BackgroundFit::Cover),
+    );
     let file = match theme.background.as_ref().map(|b| &b.image) {
         Some(crate::theme::Picture::File(path)) => Some(path),
         Some(crate::theme::Picture::Url(url)) => {

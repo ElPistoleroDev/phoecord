@@ -81,13 +81,19 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 [background]
 image = "midnight.png"   # next to theme.toml, or an absolute path
 # image = "https://example.com/picture.jpg"   # or an https link
+fit = "cover"            # optional: "cover" (default) fills the window, "contain" shows it whole
 ```
 
 An `https` link is loaded by the client's own image element, the way it loads avatars and
 banners (no loopback server; the picture's host sees the request).
 
 The loader serves the picture on `127.0.0.1` and draws it behind the whole client (task 3.1.4),
-title bar included, with its aspect kept and centred (it is not cropped to fill the window).
+title bar included. `fit = "cover"` (the default) fills the window and cuts the picture where its
+shape is not the window's (CSS `background-size: cover`); `fit = "contain"` shows it whole and
+centred, with bars where its shape is not the window's. The cover is set on GPUI's `img`, which
+PhoeCord uses for the picture wherever the loader finds it (the loader log's
+`background: underlay built ... fit ...` line says which was used); if it is not found the
+client's own image element draws the picture whole whatever `fit` says.
 The client's surfaces are opaque, so the picture shows only where the theme makes them
 translucent. On 0.1.0.2208 two colours cover the whole window, and both have to go:
 

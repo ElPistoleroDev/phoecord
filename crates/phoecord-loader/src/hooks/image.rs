@@ -48,6 +48,9 @@ pub struct Images {
     /// GPUI's `img(&str)` in place of the client's own image element, where that is not located
     /// (arm64): it takes the URL and loads it through the client's HTTP client.
     pub img: Option<ImgPicture>,
+    /// The client's own image element is located (`source`, `new` and `into_any` are real). Not
+    /// so for [`Images::from_img`].
+    pub element: bool,
 }
 
 /// GPUI's `Img` builders, as functions of this process, called the x86-64 way
@@ -215,8 +218,16 @@ impl Images {
                 new: std::mem::transmute::<usize, NewFn>(new),
                 into_any: std::mem::transmute::<usize, Two>(into_any),
                 img: None,
+                element: true,
             }
         }
+    }
+
+    /// These builders with GPUI's `img(&str)` as well: a picture that is to cover its box
+    /// ([`Fit::Cover`]) is built with it, the client's own image element being the fallback.
+    pub fn with_img(mut self, img: ImgPicture) -> Images {
+        self.img = Some(img);
+        self
     }
 
     /// Builders made of `img` alone: the client's image element is not used.
@@ -231,6 +242,7 @@ impl Images {
             new: no_new,
             into_any: no_any,
             img: Some(img),
+            element: false,
         }
     }
 
@@ -256,22 +268,33 @@ impl Images {
     /// As [`Images::image`].
     pub unsafe fn served_image(&self, url: &str, size: Size) -> Option<Image> {
         // SAFETY: forwarded.
-        unsafe { self.served_image_at(url, size, 0) }
+        unsafe { self.served_image_at(url, size, 0, true) }
     }
 
     /// [`Images::served_image`] with the app (`cx`) `img` takes after the URL. A picture of
-    /// [`Size::Fill`] built with `img` covers its box ([`Fit::Cover`]): a background fills the
-    /// window with no bars.
+    /// [`Size::Fill`] built with `img` covers its box ([`Fit::Cover`]) when `cover` is set (a
+    /// background fills the window with no bars); not set, it is fitted whole (contain). Where
+    /// `img` builds nothing the client's own image element is the fallback, as it made the
+    /// picture (contain).
     ///
     /// # Safety
     /// As [`Images::image`]; `cx` is the client's `&mut App` of this draw.
-    pub unsafe fn served_image_at(&self, url: &str, size: Size, cx: usize) -> Option<Image> {
-        if !crate::theme::serve::is_served_url(url) && !takes(url) {
+    pub unsafe fn served_image_at(
+        &self,
+        url: &str,
+        size: Size,
+        cx: usize,
+        cover: bool,
+    ) -> Option<Image> {
+        if !takes(url) && !crate::theme::serve::is_served_url(url) {
             return None;
         }
         if let Some(img) = self.img {
             // SAFETY: forwarded.
-            return unsafe { img.build(url, size, cx, size == Size::Fill) };
+            let built = unsafe { img.build(url, size, cx, cover && size == Size::Fill) };
+            if built.is_some() || !self.element {
+                return built;
+            }
         }
         // SAFETY: forwarded.
         unsafe { self.build(url, size) }
@@ -402,6 +425,7 @@ pub(crate) mod stand_in {
         new,
         into_any,
         img: None,
+        element: true,
     };
 }
 
