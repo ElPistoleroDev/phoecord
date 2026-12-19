@@ -129,8 +129,8 @@ pub trait Toggles: Send + Sync + 'static {
     /// Whether `plugin` is on now; `None` when it is not known (not loaded, the proxy not asked
     /// yet). Called on the UI thread for every draw: it must not block for long.
     fn enabled(&self, plugin: &str) -> Option<bool>;
-    /// Switches `plugin` on or off, as the settings page's switch does. On the UI thread, in the
-    /// click's dispatch.
+    /// Switches `plugin` on or off, as the settings page's switch does: on the UI thread in the
+    /// click's dispatch, or on a thread of PhoeCord's for clicks coalesced after it.
     fn set_enabled(&self, plugin: &str, on: bool);
 }
 
@@ -176,6 +176,66 @@ pub fn row(buttons: &[(PanelButton, Option<bool>)]) -> Option<Node> {
 /// How long a click's flipped state is shown at most while the plugin's own has not caught up
 /// (the proxy answers with the next refresh of the settings items).
 const CATCH_UP: Duration = Duration::from_secs(12);
+/// How long a click's state is shown whatever the plugin's own says: a read in this time may
+/// still be the state from before an earlier click (the proxy applies edits in order, a refresh
+/// later), and a click must never seem to be undone by it.
+const SETTLE: Duration = Duration::from_secs(2);
+/// Clicks this close after a change was sent are coalesced: the last one's state is sent once
+/// the time is up, and only if it differs from what was sent.
+const COALESCE: Duration = Duration::from_millis(400);
+
+/// What a button has sent and still has to send.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sending {
+    /// The state the last click asked for.
+    wanted: Option<bool>,
+    /// The last state handed to [`Toggles::set_enabled`], and when.
+    sent: Option<(bool, Instant)>,
+    /// A later send of `wanted` is waiting for [`COALESCE`] to pass.
+    scheduled: bool,
+}
+
+/// What to do with a click's state now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dispatch {
+    /// Send it at once.
+    Now(bool),
+    /// Send what is wanted after this long (a send was made lately).
+    After(Duration),
+    /// A later send is already waiting; it will send this click's state.
+    Waiting,
+}
+
+impl Sending {
+    /// A click asking for `on` at `now`.
+    fn click(&mut self, on: bool, now: Instant) -> Dispatch {
+        self.wanted = Some(on);
+        if self.scheduled {
+            return Dispatch::Waiting;
+        }
+        match self.sent {
+            Some((_, at)) if now.saturating_duration_since(at) < COALESCE => {
+                self.scheduled = true;
+                Dispatch::After(COALESCE - now.saturating_duration_since(at))
+            }
+            _ => {
+                self.sent = Some((on, now));
+                Dispatch::Now(on)
+            }
+        }
+    }
+
+    /// The waiting send is due at `now`: what is to be sent, if anything differs from the last.
+    fn due(&mut self, now: Instant) -> Option<bool> {
+        self.scheduled = false;
+        let wanted = self.wanted?;
+        if self.sent.is_some_and(|(sent, _)| sent == wanted) {
+            return None;
+        }
+        self.sent = Some((wanted, now));
+        Some(wanted)
+    }
+}
 
 /// The buttons, what they read and what they draw with.
 pub struct PanelButtons<T> {
@@ -184,6 +244,8 @@ pub struct PanelButtons<T> {
     buttons: Vec<PanelButton>,
     /// The flipped state of each button clicked lately, by its index.
     shown: Mutex<HashMap<usize, (bool, Instant)>>,
+    /// What each button has sent, by its index.
+    sending: Mutex<HashMap<usize, Sending>>,
     /// The entity of the account panel's view, to draw it again after a click (0: not known).
     entity: AtomicU64,
     log: LogFn,
@@ -205,6 +267,7 @@ impl<T: Toggles> PanelButtons<T> {
             toggles,
             buttons,
             shown: Mutex::new(HashMap::new()),
+            sending: Mutex::new(HashMap::new()),
             entity: AtomicU64::new(0),
             log,
             failed: AtomicBool::new(false),
@@ -212,13 +275,14 @@ impl<T: Toggles> PanelButtons<T> {
         })
     }
 
-    /// The state button `index` is drawn in: a recent click's until the plugin's own agrees with
-    /// it (or [`CATCH_UP`] passed), else the plugin's own.
+    /// The state button `index` is drawn in: the last click's for [`SETTLE`], then until the
+    /// plugin's own agrees with it (or [`CATCH_UP`] passed), else the plugin's own.
     fn state(&self, index: usize) -> Option<bool> {
         let b = self.buttons.get(index)?;
         let read = self.toggles.enabled(b.plugin);
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
         match shown.get(&index).copied() {
+            Some((on, at)) if at.elapsed() < SETTLE => Some(on),
             Some((on, at)) if read != Some(on) && at.elapsed() < CATCH_UP => Some(on),
             Some(_) => {
                 shown.remove(&index);
@@ -228,23 +292,75 @@ impl<T: Toggles> PanelButtons<T> {
         }
     }
 
-    /// A click on button `index`: flips its plugin. On the UI thread, in the click's dispatch.
-    pub fn click(&self, index: usize, app: usize) {
-        let Some(b) = self.buttons.get(index) else {
+    /// A click on button `index`: flips it from the state it is drawn in, at once, and sends the
+    /// change; clicks in quick succession send only the last one's state ([`COALESCE`]). No click
+    /// is ever dropped. On the UI thread, in the click's dispatch.
+    pub fn click(self: &Arc<Self>, index: usize, app: usize) {
+        let Some(b) = self.buttons.get(index).copied() else {
             return;
         };
         let on = !self.state(index).unwrap_or(false);
+        let now = Instant::now();
         self.shown
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(index, (on, Instant::now()));
+            .insert(index, (on, now));
+        let send = self
+            .sending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(index)
+            .or_default()
+            .click(on, now);
+        match send {
+            Dispatch::Now(on) => self.send(&b, on),
+            Dispatch::After(wait) => {
+                let me = self.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("phoecord-panel-button".into())
+                    .spawn(move || {
+                        std::thread::sleep(wait);
+                        me.send_due(index);
+                    });
+                if spawned.is_err() {
+                    // No thread: send it now rather than lose it.
+                    self.send_due(index);
+                }
+            }
+            Dispatch::Waiting => {}
+        }
+        (self.log)(&format!(
+            "panel buttons: {} clicked {}",
+            b.plugin,
+            if on { "on" } else { "off" }
+        ));
+        self.redraw(app);
+    }
+
+    /// Sends what button `index` waits to send, if it differs from what was sent.
+    fn send_due(&self, index: usize) {
+        let Some(b) = self.buttons.get(index).copied() else {
+            return;
+        };
+        let due = self
+            .sending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(index)
+            .or_default()
+            .due(Instant::now());
+        if let Some(on) = due {
+            self.send(&b, on);
+        }
+    }
+
+    fn send(&self, b: &PanelButton, on: bool) {
         self.toggles.set_enabled(b.plugin, on);
         (self.log)(&format!(
             "panel buttons: {} {}",
             b.plugin,
             if on { "on" } else { "off" }
         ));
-        self.redraw(app);
     }
 
     /// Asks the client to draw the account panel again (GPUI may already do it after a click;
@@ -423,11 +539,84 @@ mod tests {
         );
         // The plugin still reads off: the click's state is shown.
         assert_eq!(buttons.state(0), Some(true));
-        // It caught up: its own state from now on.
+        // A stale read right after the click does not undo it.
+        *switch.on.lock().unwrap() = Some(false);
+        assert_eq!(buttons.state(0), Some(true));
+        // Past the settling time, once it caught up: its own state from then on.
+        let past = Instant::now() - SETTLE;
+        buttons.shown.lock().unwrap().insert(0, (true, past));
         *switch.on.lock().unwrap() = Some(true);
         assert_eq!(buttons.state(0), Some(true));
         *switch.on.lock().unwrap() = Some(false);
         assert_eq!(buttons.state(0), Some(false));
+    }
+
+    /// The live report: a second click 8 s after the first, while the plugin's state had not
+    /// caught up, must still switch it back.
+    #[test]
+    fn a_second_click_before_the_state_caught_up_is_not_lost() {
+        let (buttons, switch) = buttons(Some(false));
+        buttons.click(0, 0);
+        // 8 s later, the proxy still reads the old state.
+        let earlier = Instant::now() - Duration::from_secs(8);
+        buttons.shown.lock().unwrap().insert(0, (true, earlier));
+        buttons.sending.lock().unwrap().get_mut(&0).unwrap().sent = Some((true, earlier));
+        buttons.click(0, 0);
+        assert_eq!(
+            *switch.set.lock().unwrap(),
+            [
+                ("game_activity_toggle".to_string(), true),
+                ("game_activity_toggle".to_string(), false)
+            ]
+        );
+        assert_eq!(buttons.state(0), Some(false));
+    }
+
+    #[test]
+    fn rapid_clicks_send_the_first_at_once_and_the_last_after() {
+        let t = Instant::now();
+        let mut s = Sending::default();
+        assert_eq!(s.click(true, t), Dispatch::Now(true));
+        let ms = Duration::from_millis;
+        assert_eq!(
+            s.click(false, t + ms(100)),
+            Dispatch::After(COALESCE - ms(100))
+        );
+        assert_eq!(s.click(true, t + ms(150)), Dispatch::Waiting);
+        assert_eq!(s.click(false, t + ms(200)), Dispatch::Waiting);
+        // The last click wanted off, which differs from the on sent: sent.
+        assert_eq!(s.due(t + COALESCE), Some(false));
+        // Clicks that come back to what was sent send nothing more.
+        let t = t + COALESCE;
+        assert_eq!(
+            s.click(true, t + ms(10)),
+            Dispatch::After(COALESCE - ms(10))
+        );
+        assert_eq!(s.click(false, t + ms(20)), Dispatch::Waiting);
+        assert_eq!(s.due(t + COALESCE), None);
+        // A click well after is sent at once.
+        assert_eq!(s.click(true, t + COALESCE * 3), Dispatch::Now(true));
+    }
+
+    #[test]
+    fn coalesced_clicks_reach_the_plugin_in_the_end() {
+        let (buttons, switch) = buttons(Some(false));
+        buttons.click(0, 0);
+        buttons.click(0, 0);
+        buttons.click(0, 0);
+        // Shown at once: on, off, on.
+        assert_eq!(buttons.state(0), Some(true));
+        assert_eq!(switch.set.lock().unwrap().len(), 1, "the first, at once");
+        std::thread::sleep(COALESCE + Duration::from_millis(300));
+        // The last state (on) was already sent: nothing more.
+        assert_eq!(switch.set.lock().unwrap().len(), 1);
+        buttons.click(0, 0);
+        std::thread::sleep(COALESCE + Duration::from_millis(300));
+        let set = switch.set.lock().unwrap();
+        assert_eq!(
+            set.last(),
+            Some(&("game_activity_toggle".to_string(), false))
+        );
     }
 
     #[test]
