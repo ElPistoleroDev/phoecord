@@ -391,6 +391,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
             }
+            if views.contains(&"hover_bar") {
+                crate::ui::row_ui::set_native_translate(true);
+                log.log("hover bar: Translate button on");
+            }
             // A plugin may open a window only once the root view's render is wrapped.
             if views.contains(&crate::found::View::App.signature()) {
                 crate::ui::modal::set_available(true);
@@ -418,6 +422,15 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                     .is_ok_and(|cfg| cfg.is_enabled("message_logger"))
                 {
                     crate::hooks::logger_marks::start();
+                }
+                if crate::worker::in_process().is_none()
+                    && crate::hooks::message_row::rows_known()
+                    && phoecord_transport::config::Config::load(
+                        &phoecord_transport::config::Paths::resolve().config,
+                    )
+                    .is_ok_and(|cfg| cfg.is_enabled("translate"))
+                {
+                    crate::hooks::translations::start();
                 }
                 phoecord_plugins::message_logger::shared_marks().show_in_rows();
                 phoecord_plugins::translate::shared_translations().show_in_rows();

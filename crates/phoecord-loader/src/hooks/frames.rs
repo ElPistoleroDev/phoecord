@@ -569,6 +569,40 @@ impl Frames {
         unsafe { self.push(mem, window, entity, &VTABLE) }.map(drop)
     }
 
+    /// As [`Frames::request_entity`], but the view is rendered again only about `delay` from
+    /// now: for a click that starts work whose result arrives a moment later, the row is woken
+    /// when the result is likely in, and the waiting frames cost a callback per frame.
+    ///
+    /// # Safety
+    /// As [`Frames::request_entity`].
+    pub unsafe fn request_entity_in(
+        &self,
+        mem: &dyn Memory,
+        window: usize,
+        entity: u64,
+        delay: Duration,
+    ) -> Result<(), FrameError> {
+        if entity >> 32 == 0 {
+            return Err(FrameError::NoEntity);
+        }
+        #[cfg(native_hooks)]
+        {
+            // SAFETY: forwarded from the caller's contract.
+            let data = unsafe { self.push(mem, window, entity, &DELAY_VTABLE) }?;
+            let due =
+                now_ms().wrapping_add(delay.as_millis().min(u128::from(u32::MAX >> 1)) as u32);
+            // SAFETY: the box the client has just made, as in [`Frames::request_in`].
+            unsafe { ((data + 8) as *mut u32).write(due) };
+            Ok(())
+        }
+        #[cfg(not(native_hooks))]
+        {
+            let _ = delay;
+            // SAFETY: forwarded from the caller's contract.
+            unsafe { self.request_entity(mem, window, entity) }
+        }
+    }
+
     /// As [`Frames::request`], but the view is rendered again only about `delay` from now. In
     /// between the window is not made to render it: a request for the next second costs a
     /// callback per frame, not a render per frame. Where the process memory reader is not (not

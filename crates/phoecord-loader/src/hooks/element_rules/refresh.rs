@@ -140,6 +140,23 @@ pub fn want() {
     REQUESTS.want();
 }
 
+/// The client's `Window::refresh` pieces, once [`start`] found them.
+static REFRESH: std::sync::OnceLock<Refresh> = std::sync::OnceLock::new();
+
+/// Refreshes `window` now (sets `refreshing` and makes the invalidator dirty), so the next draw
+/// renders every view again, cached ones too. `false` when the refresh pieces were not found or
+/// the invalidator is busy (try again at the next frame).
+///
+/// # Safety
+/// `window` is the client's live `Window`, on its UI thread, outside a draw.
+pub unsafe fn refresh_window(window: usize) -> bool {
+    let Some(refresh) = REFRESH.get() else {
+        return false;
+    };
+    // SAFETY: the caller's contract.
+    unsafe { refresh.window(&crate::hooks::ProcessMemory, window) == Refreshed::Done }
+}
+
 /// Once a frame: refreshes `window` when `requests` holds one not done. A borrowed invalidator
 /// waits for the next frame; an unreadable window gives that request up, with one line in the log.
 ///
@@ -201,6 +218,7 @@ pub fn start(log: &Logger, base: usize) {
                 found.refreshing,
             )
         };
+        let _ = REFRESH.set(refresh);
         log.log(&format!(
             "element rules: a rule change redraws cached views (invalidator +{:#x}, refreshing \
              +{:#x})",

@@ -633,6 +633,10 @@ impl<K: Copy + Eq + std::hash::Hash, V> Bounded<K, V> {
         self.items.keys()
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.items.iter().map(|(k, (_, v))| (k, v))
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }

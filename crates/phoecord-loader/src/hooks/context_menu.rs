@@ -2633,7 +2633,7 @@ extern "C" fn noop_drop(_value: usize) {}
 
 /// The handler's call slots: `Fn(&ClickEvent, &mut Window, &mut App)` with `self` (the value in
 /// PhoeCord's `RcBox`: the slot index) first.
-extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: usize) {
+extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usize) {
     let Some(state) = STATE.get() else { return };
     state.breaker.guard(
         &state.log,
@@ -2673,6 +2673,15 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
                 pin_dms::shared_pins().click_now(&slot.entry, user_id, guild_id, channel_id);
             }
             let sink = state.sink.clone();
+            if slot.plugin == "translate"
+                && slot.entry == "translate"
+                && let MenuClick::Message { message_id, .. } = click
+            {
+                // The translation is drawn under this row: wake it now and while the answer is
+                // on its way (P.96).
+                // SAFETY: a click runs on the UI thread with the client's own app, outside a draw.
+                unsafe { crate::hooks::row_ui::wake_row(app, message_id) };
+            }
             let _ = std::thread::Builder::new()
                 .name("phoecord-menu-click".into())
                 .spawn(move || sink.click(&slot.plugin, &slot.entry, click));

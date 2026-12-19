@@ -1143,6 +1143,7 @@ phoenix-translate-translating = Translating…
 phoenix-translate-from = Translated from { $language }
 phoenix-translate-failed = Could not translate: { $error }
 phoenix-translate-dismiss = Dismiss
+phoenix-translate-copy = Copy
 phoenix-translate-button = Translate
 phoenix-remove-deleted-button = Remove
 phoenix-chatbar-silent-enable = Enable Silent Message

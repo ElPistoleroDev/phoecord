@@ -245,6 +245,9 @@ pub fn text_style(tone: Tone, size: Size) -> Style {
     Style {
         text_size: Some(size.px()),
         text_color: ink(tone),
+        // Lets a flex item narrower than its text wrap instead of pushing past the card.
+        min_width: Some(Length::Px(0.0)),
+        shrink: Some(1.0),
         ..Style::default()
     }
 }
@@ -302,6 +305,8 @@ impl KitDraw<'_> {
             }
             Node::Box(b) => {
                 let mut children = Vec::with_capacity(b.children.len() + 1);
+                let mut content = Vec::with_capacity(b.children.len());
+                let quote = matches!(b.surface, Surface::Quote(_));
                 if let Surface::Quote(tone) = b.surface {
                     let bar = Block {
                         style: Style {
@@ -342,7 +347,36 @@ impl KitDraw<'_> {
                 for child in &b.children {
                     // SAFETY: forwarded from the caller's contract.
                     if let Some(made) = unsafe { self.draw(child) } {
-                        children.push(made);
+                        if quote {
+                            content.push(made);
+                        } else {
+                            children.push(made);
+                        }
+                    }
+                }
+                if quote {
+                    // A quote's bar sits beside one column holding all its content: the box's own
+                    // axis and gap, grown to the width left of the bar, so text wraps inside it.
+                    let inner = Style {
+                        flex: Some(match b.axis {
+                            Axis::Row => Direction::Row,
+                            Axis::Column => Direction::Column,
+                        }),
+                        gap: (b.gap > 0.0).then_some(b.gap),
+                        grow: Some(1.0),
+                        shrink: Some(1.0),
+                        min_width: Some(Length::Px(0.0)),
+                        align: Some(Align::Stretch),
+                        ..Style::default()
+                    };
+                    let block = Block {
+                        style: inner,
+                        children: &content,
+                        ..Block::default()
+                    };
+                    // SAFETY: forwarded from the caller's contract; each child is used once.
+                    if let Ok(made) = unsafe { self.builders.block(&block) } {
+                        children.push(made.element);
                     }
                 }
                 let click = b.press.as_ref().and_then(|press| {

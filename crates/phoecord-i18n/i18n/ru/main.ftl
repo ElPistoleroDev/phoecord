@@ -1151,6 +1151,7 @@ phoenix-translate-translating = Перевод…
 phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }
 phoenix-translate-dismiss = Скрыть
+phoenix-translate-copy = Копировать
 phoenix-translate-button = Перевести
 phoenix-remove-deleted-button = Убрать
 phoenix-chatbar-silent-enable = Включить тихое сообщение

@@ -463,12 +463,17 @@ pub fn prepare_linux_views(
     role_dots_surface(&mut hooks, scan, base, log);
     media_buttons_surface(&mut hooks, scan, base, log);
     quest_card_surface(&mut hooks, scan, base, log);
+    // SAFETY: `scan` and `base` describe this running ELF image.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let hover_bar = unsafe { crate::hooks::hover_bar::prepare(log, set, scan, base) };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let hover_bar = false;
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
     }
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
-    if hooks.is_empty() {
+    if hooks.is_empty() && !hover_bar {
         log.log("view wrap: off (no surface on this build)");
         return Vec::new();
     }
@@ -487,6 +492,9 @@ pub fn prepare_linux_views(
     // SAFETY: each address is the unique match of that view's render locator in this image.
     let results = unsafe { view_wrap::prepare(set, hooks, locate, &hook_log) };
     let mut on = Vec::new();
+    if hover_bar {
+        on.push("hover_bar");
+    }
     for (view, result) in results {
         match result {
             Ok(()) => on.push(view.signature()),
@@ -5117,7 +5125,10 @@ pub fn row_ui_surface(
                     LazyMenu.click("translate", "translate", click);
                 });
             },
-            |message| phoecord_plugins::translate::shared_translations().dismiss(message),
+            |message| {
+                phoecord_plugins::translate::shared_translations().dismiss(message);
+                crate::hooks::translations::dismiss_remote(message);
+            },
         )
         .with_frames(frames)
         .with_rickroll(|channel, message| {

@@ -38,10 +38,25 @@ use phoecord_plugins::fake_nitro_view::Transformed;
 use phoecord_plugins::message_logger::{Mark, rfc3339};
 use phoecord_plugins::translate::MessageTranslation;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The hover group of a row PhoeCord composed.
 pub const ROW_GROUP: &str = "phoecord-row";
+
+/// Whether Translate's button is in the client's native hover bar (P.96). When it is, the row
+/// does not draw its own floating button.
+static NATIVE_TRANSLATE: AtomicBool = AtomicBool::new(false);
+
+/// Says whether Translate's button is in the client's native hover bar.
+pub fn set_native_translate(on: bool) {
+    NATIVE_TRANSLATE.store(on, Ordering::Release);
+}
+
+/// Whether the native hover bar button is installed.
+pub fn native_translate() -> bool {
+    NATIVE_TRANSLATE.load(Ordering::Acquire)
+}
 
 /// The keys of the row's strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
@@ -57,6 +72,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-show",
     "phoenix-row-hide",
     "phoenix-translate-dismiss",
+    "phoenix-translate-copy",
     "phoenix-translate-button",
     "phoenix-row-rickroll-known",
     "phoenix-row-rickroll-custom",
@@ -183,6 +199,11 @@ pub enum RowAction {
         message: u64,
         channel: u64,
     },
+    /// Put the translated text on the clipboard.
+    CopyTranslation {
+        message: u64,
+        text: String,
+    },
 }
 
 /// What the user opened, by message.
@@ -264,6 +285,9 @@ pub struct RowPlan {
     pub content: Option<String>,
     /// The names the author's header may show.
     pub names: Vec<String>,
+    /// Translate's card (translating, translation or error): right under the message's body
+    /// (the source message), else under the row.
+    pub translation: Option<Node>,
     pub below: Vec<Node>,
     /// Pixels what is under the message is moved right: the message text's column.
     pub indent: f32,
@@ -281,6 +305,7 @@ impl RowPlan {
         self.around.is_none()
             && !self.hide
             && self.edits.is_none()
+            && self.translation.is_none()
             && self.below.is_empty()
             && self.pinned.is_none()
     }
@@ -364,9 +389,11 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
         out.below.push(rickroll(row.id, hit, ctx));
     }
     match row.translation {
-        Some(shown) => out.below.push(translated(row.id, shown, ctx)),
+        Some(shown) => out.translation = Some(translated(row.id, shown, ctx)),
         None => {
-            if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel) {
+            if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel)
+                && !native_translate()
+            {
                 let press = ctx.press(
                     "translate",
                     row.id,
@@ -695,8 +722,9 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     ),
                 ],
             );
-            let quote =
-                Node::stack(Axis::Column, 2.0, vec![line]).surface(Surface::Quote(Tone::Accent));
+            let quote = Node::stack(Axis::Column, 2.0, vec![line])
+                .surface(Surface::Quote(Tone::Accent))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 0))
         }
         MessageTranslation::Translated {
@@ -712,9 +740,26 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                 Tone::Muted,
                 Size::Caption,
             )];
+            if ctx.clickable {
+                let press = ctx.press(
+                    "copy",
+                    id,
+                    RowAction::CopyTranslation {
+                        message: id,
+                        text: text.clone(),
+                    },
+                );
+                foot.push(Node::link(
+                    ctx.t("phoenix-translate-copy"),
+                    Tone::Muted,
+                    press,
+                ));
+            }
             foot.extend(dismiss(ctx));
             lines.push(Node::row(8.0, foot));
-            let quote = Node::column(4.0, lines).surface(Surface::Quote(Tone::Accent));
+            let quote = Node::column(4.0, lines)
+                .surface(Surface::Quote(Tone::Accent))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 1))
         }
         MessageTranslation::Sent {
@@ -735,7 +780,9 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     .map(|line| Node::text(line, Tone::Danger, Size::Small))
                     .collect();
             lines.extend(dismiss(ctx));
-            let quote = Node::column(4.0, lines).surface(Surface::Quote(Tone::Danger));
+            let quote = Node::column(4.0, lines)
+                .surface(Surface::Quote(Tone::Danger))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 3))
         }
     }
@@ -973,10 +1020,11 @@ mod tests {
         }
     }
 
-    /// The earlier versions, then what is under the message.
+    /// The earlier versions, then the translation and what is under the message.
     fn texts(plan: &RowPlan) -> Vec<String> {
         plan.edits
             .iter()
+            .chain(&plan.translation)
             .chain(&plan.below)
             .flat_map(|n| n.texts())
             .map(str::to_string)
@@ -1332,12 +1380,28 @@ mod tests {
             &RowState::default(),
             t0,
         );
-        assert_eq!(texts(&plan), ["Hello", "Translated from French", "Dismiss"]);
-        let quote = plan.below[0].boxed().unwrap();
+        assert_eq!(
+            texts(&plan),
+            ["Hello", "Translated from French", "Copy", "Dismiss"]
+        );
+        assert!(plan.below.is_empty());
+        let tr = plan.translation.as_ref().unwrap();
+        let quote = tr.boxed().unwrap();
         assert_eq!(quote.surface, Surface::Quote(Tone::Accent));
         assert_eq!(quote.motion.opacity, 0.0, "it starts entering");
-        let key = plan.below[0].presses()[0].key;
-        assert_eq!(f.actions.get(key), Some(&RowAction::Dismiss(ID)));
+        assert!(
+            tr.presses()
+                .iter()
+                .any(|p| f.actions.get(p.key) == Some(&RowAction::Dismiss(ID))),
+            "Dismiss link"
+        );
+        assert!(
+            tr.presses().iter().any(|p| matches!(
+                f.actions.get(p.key),
+                Some(RowAction::CopyTranslation { text, .. }) if text == "Hello"
+            )),
+            "Copy link"
+        );
         assert!(
             plan.pinned.is_none(),
             "no translate button over a translation"
@@ -1353,7 +1417,7 @@ mod tests {
         let s = RowSettings::default();
         let dim_at = |f: &mut Fixture, at| {
             let plan = f.plan_at(&r, &s, &RowState::default(), at);
-            let quote = plan.below[0].boxed().unwrap();
+            let quote = plan.translation.as_ref().unwrap().boxed().unwrap();
             let line = quote.children[0].boxed().unwrap();
             line.children[0].boxed().unwrap().dim
         };
@@ -1375,7 +1439,7 @@ mod tests {
             &RowState::default(),
         );
         assert_eq!(texts(&plan), ["Could not translate: offline", "Dismiss"]);
-        let quote = plan.below[0].boxed().unwrap();
+        let quote = plan.translation.as_ref().unwrap().boxed().unwrap();
         assert_eq!(quote.surface, Surface::Quote(Tone::Danger));
     }
 

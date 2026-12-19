@@ -193,6 +193,12 @@ pub struct Targets {
     /// `builder`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "member_header_not_run")]
     pub member_header: Found<MemberHeader>,
+    /// The message hover bar's builder, wrapper, native button builder and append
+    /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
+    /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
+    /// from [`Targets::report`] like `tweaks`.
+    #[serde(default = "hover_bar_not_run")]
+    pub hover_bar: Found<crate::locate::hover_bar::HoverBar>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -316,6 +322,10 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 }
 
 fn member_header_not_run() -> Found<MemberHeader> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn hover_bar_not_run() -> Found<crate::locate::hover_bar::HoverBar> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -868,6 +878,7 @@ impl Targets {
             avatar_viewer: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
+            hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
             table: Vec::new(),
@@ -1067,6 +1078,17 @@ impl Targets {
                 builder: rva(h.builder),
                 theme: rva(h.theme),
                 ..h
+            }),
+            hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
+                crate::locate::hover_bar::HoverBar {
+                    build: rva(h.build),
+                    wrap: rva(h.wrap),
+                    button: rva(h.button),
+                    interactivity: rva(h.interactivity),
+                    append: rva(h.append),
+                    message_id: h.message_id,
+                    icon: h.icon,
+                }
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
@@ -1301,6 +1323,24 @@ impl Targets {
                         format!(
                             "header builder {:#010x} ({} args, theme lookup {:#010x}), item builder {:#010x}",
                             h.builder, h.args, h.theme, h.items
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "hover_bar",
+                self.hover_bar
+                    .as_ref()
+                    .map(|h| {
+                        format!(
+                            "build {:#010x}, wrap {:#010x}, button {:#010x}, append {:#010x}, interactivity {:#010x}, message id +{:#x}, icon {:#x}",
+                            h.build,
+                            h.wrap,
+                            h.button,
+                            h.append,
+                            h.interactivity,
+                            h.message_id,
+                            h.icon
                         )
                     })
                     .map_err(Clone::clone),

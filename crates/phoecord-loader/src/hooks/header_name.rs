@@ -20,7 +20,7 @@
 
 use super::abi::Memory;
 use super::element::{ANY_ELEMENT_WORDS, Block, Builders, Child, ElementError};
-use super::style::{Align, Direction, Hsla, Style};
+use super::style::{Align, Direction, Hsla, Length, Style};
 use std::collections::HashSet;
 
 /// The most elements looked at in one row.
@@ -365,6 +365,22 @@ pub unsafe fn place_beside(
     }
 }
 
+/// Moves the element in `found`'s slot into a column `div` between `before` and `after`, and
+/// writes that `div` into the slot: as [`place`] otherwise.
+///
+/// # Safety
+/// As [`place`]; each [`Child::Ready`] in `before` and `after` is used here and nowhere else.
+pub unsafe fn place_around(
+    builders: &Builders,
+    mem: &dyn Memory,
+    found: Found,
+    before: &[Child],
+    after: &[Child],
+) -> Result<bool, ElementError> {
+    // SAFETY: forwarded.
+    unsafe { wrap(builders, mem, found, before, after, above_style()) }
+}
+
 /// The row `div` the name is moved into.
 pub fn beside_style() -> Style {
     Style {
@@ -419,6 +435,11 @@ pub fn above_style() -> Style {
     Style {
         flex: Some(Direction::Column),
         gap: Some(GAP),
+        // The column takes the width of the slot it replaces, so a card under the body
+        // (Translate, P.96) wraps to it instead of growing past the row.
+        width: Some(Length::Fraction(1.0)),
+        min_width: Some(Length::Px(0.0)),
+        align: Some(Align::Stretch),
         ..Style::default()
     }
 }

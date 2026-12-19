@@ -4649,6 +4649,11 @@ fn install_view_wraps(
                 Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
             }
         }
+        // SAFETY: `scan` and `base` describe this running image.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if unsafe { crate::hooks::hover_bar::prepare(log, &mut set, &scan, base) } {
+            on.push("hover_bar");
+        }
         // Before the detours go live: the chat bar is drawn beside the client's button row from
         // the first frame, and over the composer only on a build where that row is not hooked.
         if on.contains(&View::ComposerButtons.signature()) {
@@ -4672,6 +4677,10 @@ fn install_view_wraps(
         match set.install_all() {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
+                if on.contains(&"hover_bar") {
+                    crate::ui::row_ui::set_native_translate(true);
+                    log.log("hover bar: Translate button on");
+                }
                 // The rows now say what was deleted or edited, so the plugin running in this
                 // process stops writing it into the messages' text; and they show
                 // translations, so Translate stops answering its menu entry in the chat.
@@ -4698,6 +4707,15 @@ fn install_view_wraps(
                         .is_ok_and(|cfg| cfg.is_enabled("message_logger"))
                     {
                         crate::hooks::logger_marks::start();
+                    }
+                    if crate::worker::in_process().is_none()
+                        && crate::hooks::message_row::rows_known()
+                        && phoecord_transport::config::Config::load(
+                            &phoecord_transport::config::Paths::resolve().config,
+                        )
+                        .is_ok_and(|cfg| cfg.is_enabled("translate"))
+                    {
+                        crate::hooks::translations::start();
                     }
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     // In this process the plugin learns here that the client keeps your own

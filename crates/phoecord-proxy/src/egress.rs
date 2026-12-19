@@ -2,7 +2,9 @@
 //! `http://host:port`), every connection PhoeCord opens to the internet, intercepted or tunnelled,
 //! goes through that proxy; unset means a direct connection. Meant for VPN and zapret users.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -42,13 +44,46 @@ impl Upstream {
     }
 }
 
+/// Connects to the first address that answers, trying every resolved address at once so a dead
+/// route (a broken IPv6 default, for example) does not hold up a working one until the timeout.
+async fn connect_any(addrs: Vec<SocketAddr>, what: &str) -> Result<TcpStream> {
+    if addrs.is_empty() {
+        bail!("{what} has no addresses");
+    }
+    if addrs.len() == 1 {
+        return Ok(TcpStream::connect(addrs[0]).await?);
+    }
+    let mut tries = FuturesUnordered::new();
+    for addr in addrs {
+        tries.push(async move { TcpStream::connect(addr).await });
+    }
+    let mut last = None;
+    while let Some(result) = tries.next().await {
+        match result {
+            Ok(s) => return Ok(s),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last
+        .map(anyhow::Error::from)
+        .unwrap_or_else(|| anyhow!("cannot connect to {what}")))
+}
+
 /// Open a TCP connection to `host:port`, through `upstream` when there is one.
 pub async fn connect(upstream: Option<&Upstream>, host: &str, port: u16) -> Result<TcpStream> {
     let Some(up) = upstream else {
-        return Ok(TcpStream::connect((host, port)).await?);
+        let addrs = tokio::net::lookup_host((host, port))
+            .await
+            .with_context(|| format!("resolving {host}"))?
+            .collect();
+        return connect_any(addrs, &format!("{host}:{port}")).await;
     };
     let (Upstream::Socks5 { addr } | Upstream::Http { addr }) = up;
-    let mut s = tokio::time::timeout(TIMEOUT, TcpStream::connect(addr.as_str()))
+    let addrs = tokio::net::lookup_host(addr.as_str())
+        .await
+        .with_context(|| format!("resolving upstream proxy {addr}"))?
+        .collect();
+    let mut s = tokio::time::timeout(TIMEOUT, connect_any(addrs, addr))
         .await
         .map_err(|_| anyhow::anyhow!("upstream proxy {addr} did not answer in time"))?
         .with_context(|| {

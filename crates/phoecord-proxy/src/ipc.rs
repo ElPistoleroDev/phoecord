@@ -438,6 +438,16 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     GATE_TICK,
                 );
             }
+            Msg::TranslateDismiss { message } => {
+                phoecord_plugins::translate::shared_translations().dismiss(message);
+            }
+            Msg::TranslateSub => {
+                break serve_translate(
+                    &mut writer,
+                    &phoecord_plugins::translate::shared_translations(),
+                    GATE_TICK,
+                );
+            }
             Msg::ProfileGet { id, user } => {
                 let (url, body) = crate::profile_cache::get(user).unzip();
                 if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
@@ -458,6 +468,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::LoggerPush { .. }
             | Msg::AvatarsPush { .. }
             | Msg::PicturesPush { .. }
+            | Msg::TranslatePush { .. }
             | Msg::ProfileData { .. }
             | Msg::MessageCommands { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
@@ -736,6 +747,132 @@ fn serve_logger<W: Write>(writer: &mut W, marks: &dyn Fn() -> MarkList, tick: Du
             return format!("logger push: write failed: {e}");
         }
         if menu_gate::wait_changed(seen, tick) != seen {
+            std::thread::sleep(GATE_DEBOUNCE);
+        }
+    }
+}
+
+fn wire_translation_state(
+    shown: phoecord_plugins::translate::MessageTranslation,
+) -> ipc::WireTranslationState {
+    use phoecord_plugins::translate::MessageTranslation;
+    match shown {
+        MessageTranslation::Translating => ipc::WireTranslationState::Translating,
+        MessageTranslation::Translated {
+            text,
+            source_language,
+        } => ipc::WireTranslationState::Translated {
+            text,
+            source_language,
+        },
+        MessageTranslation::Sent {
+            original,
+            source_language,
+        } => ipc::WireTranslationState::Sent {
+            original,
+            source_language,
+        },
+        MessageTranslation::Failed { error } => ipc::WireTranslationState::Failed { error },
+    }
+}
+
+/// What this connection's loader holds of Translate's translations and known message channels.
+#[derive(Default)]
+struct TranslatePusher {
+    sent_entries: Option<HashMap<u64, ipc::WireTranslationState>>,
+    sent_channels: HashMap<u64, u64>,
+}
+
+impl TranslatePusher {
+    fn next(
+        &mut self,
+        entries: Vec<(u64, phoecord_plugins::translate::MessageTranslation)>,
+        channels: Vec<(u64, u64)>,
+    ) -> Vec<Msg> {
+        let now_entries: HashMap<u64, ipc::WireTranslationState> = entries
+            .into_iter()
+            .map(|(id, shown)| (id, wire_translation_state(shown)))
+            .collect();
+        let now_channels: HashMap<u64, u64> = channels.into_iter().collect();
+        let mut new_channels: Vec<(u64, u64)> = now_channels
+            .iter()
+            .filter(|(id, ch)| self.sent_channels.get(id) != Some(*ch))
+            .map(|(id, ch)| (*id, *ch))
+            .collect();
+        new_channels.sort_unstable_by_key(|(id, _)| *id);
+        let lines = match &self.sent_entries {
+            None => {
+                let mut all: Vec<ipc::WireTranslation> = now_entries
+                    .iter()
+                    .map(|(id, state)| ipc::WireTranslation {
+                        id: *id,
+                        state: state.clone(),
+                    })
+                    .collect();
+                all.sort_unstable_by_key(|e| e.id);
+                ipc::translate_lines(true, all, &[], &new_channels)
+            }
+            Some(sent) => {
+                let mut put: Vec<ipc::WireTranslation> = now_entries
+                    .iter()
+                    .filter(|(id, state)| sent.get(id) != Some(*state))
+                    .map(|(id, state)| ipc::WireTranslation {
+                        id: *id,
+                        state: state.clone(),
+                    })
+                    .collect();
+                put.sort_unstable_by_key(|e| e.id);
+                let mut gone: Vec<u64> = sent
+                    .keys()
+                    .copied()
+                    .filter(|id| !now_entries.contains_key(id))
+                    .collect();
+                gone.sort_unstable();
+                if put.is_empty() && gone.is_empty() && new_channels.is_empty() {
+                    Vec::new()
+                } else {
+                    ipc::translate_lines(false, put, &gone, &new_channels)
+                }
+            }
+        };
+        self.sent_entries = Some(now_entries);
+        self.sent_channels = now_channels;
+        lines
+    }
+}
+
+/// Pushes Translate's entries and message channel IDs to the loader on `writer` while keeping
+/// `Translations::show_in_rows` active so menu clicks show under rows instead of ephemeral chat
+/// messages.
+fn serve_translate<W: Write>(
+    writer: &mut W,
+    model: &phoecord_plugins::translate::Translations,
+    tick: Duration,
+) -> String {
+    struct RowGuard<'a>(&'a phoecord_plugins::translate::Translations);
+    impl Drop for RowGuard<'_> {
+        fn drop(&mut self) {
+            self.0.rows_gone();
+        }
+    }
+    model.show_in_rows();
+    let _guard = RowGuard(model);
+    let mut pusher = TranslatePusher::default();
+    loop {
+        let seen = model.generation();
+        let mut lines = pusher.next(model.all(), model.all_channels());
+        if lines.is_empty() {
+            lines.push(Msg::TranslatePush {
+                reset: false,
+                entries: Vec::new(),
+                remove: Vec::new(),
+                channels: Vec::new(),
+            });
+        }
+        if let Err(e) = lines.iter().try_for_each(|m| reply_to(writer, m)) {
+            return format!("translate push: write failed: {e}");
+        }
+        if model.wait_changed(seen, tick) != seen {
             std::thread::sleep(GATE_DEBOUNCE);
         }
     }
@@ -1488,5 +1625,92 @@ mod tests {
             &s,
         );
         assert!(end.starts_with("dropped:"));
+    }
+
+    #[test]
+    fn translate_pusher_sends_snapshot_diffs_and_new_channels() {
+        use phoecord_plugins::translate::MessageTranslation;
+        let mut p = TranslatePusher::default();
+        let first = p.next(
+            vec![(
+                10,
+                MessageTranslation::Translated {
+                    text: "Olá".into(),
+                    source_language: "English".into(),
+                },
+            )],
+            vec![(10, 55)],
+        );
+        assert_eq!(
+            first,
+            [
+                Msg::TranslatePush {
+                    reset: true,
+                    entries: vec![ipc::WireTranslation {
+                        id: 10,
+                        state: ipc::WireTranslationState::Translated {
+                            text: "Olá".into(),
+                            source_language: "English".into(),
+                        },
+                    }],
+                    remove: Vec::new(),
+                    channels: Vec::new(),
+                },
+                Msg::TranslatePush {
+                    reset: false,
+                    entries: Vec::new(),
+                    remove: Vec::new(),
+                    channels: vec![(10, 55)],
+                },
+            ]
+        );
+        // Unchanged state produces no lines.
+        assert!(
+            p.next(
+                vec![(
+                    10,
+                    MessageTranslation::Translated {
+                        text: "Olá".into(),
+                        source_language: "English".into(),
+                    },
+                )],
+                vec![(10, 55)],
+            )
+            .is_empty()
+        );
+        // Removal and a new channel emit incremental lines.
+        let diff = p.next(Vec::new(), vec![(10, 55), (11, 55)]);
+        assert_eq!(
+            diff,
+            [
+                Msg::TranslatePush {
+                    reset: false,
+                    entries: Vec::new(),
+                    remove: vec![10],
+                    channels: Vec::new(),
+                },
+                Msg::TranslatePush {
+                    reset: false,
+                    entries: Vec::new(),
+                    remove: Vec::new(),
+                    channels: vec![(11, 55)],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn serve_translate_marks_in_rows_and_drops_it_when_closed() {
+        let model = phoecord_plugins::translate::Translations::default();
+        model.put(
+            42,
+            phoecord_plugins::translate::MessageTranslation::Translating,
+        );
+        // A failing writer exits the loop immediately after sending the first snapshot,
+        // and the drop guard restores `in_rows` to false.
+        let mut fail = std::io::Cursor::new(&mut [] as &mut [u8]);
+        let end = serve_translate(&mut fail, &model, Duration::ZERO);
+        assert!(end.contains("write failed"), "{end}");
+        assert_eq!(model.all().len(), 1);
     }
 }

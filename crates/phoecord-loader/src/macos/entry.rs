@@ -617,6 +617,15 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             {
                 crate::hooks::logger_marks::start();
             }
+            if views.contains(&crate::hooks::found::View::MessageRow.signature())
+                && crate::hooks::message_row::rows_known()
+                && phoecord_transport::config::Config::load(
+                    &phoecord_transport::config::Paths::resolve().config,
+                )
+                .is_ok_and(|cfg| cfg.is_enabled("translate"))
+            {
+                crate::hooks::translations::start();
+            }
             if let Some((line, path, config, theme)) = theme {
                 log.log(&line);
                 crate::worker::apply_background(&theme, log);

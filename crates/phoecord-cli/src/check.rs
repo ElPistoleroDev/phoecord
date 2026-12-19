@@ -290,6 +290,7 @@ mod tests {
             tray_icon: Err("x".into()),
             mention_avatars: Err("x".into()),
             member_header: Err("x".into()),
+            hover_bar: Err("x".into()),
             avatar_viewer: Err("x".into()),
             image_into_any: Err("x".into()),
             view_renders: Vec::new(),

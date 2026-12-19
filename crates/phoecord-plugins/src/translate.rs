@@ -58,8 +58,9 @@ use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
     ModalItem, Plugin, UiEvent, Val, Verdict,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 const PLUGIN_ID: &str = "translate";
 const HOST: &str = "translate-pa.googleapis.com";
@@ -90,6 +91,10 @@ const PENDING: usize = 64;
 /// Messages whose channel is kept, for a row's "Translate" button (2.4.9): a few screens of
 /// history in every channel visited.
 const CHANNELS: usize = 20_000;
+/// Messages whose text is kept, so Translate can skip the REST round trip on a click.
+const CONTENTS: usize = 4_000;
+/// How many users' nicks are kept for resolving mentions.
+const USERS: usize = 20_000;
 
 /// What goes under a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,13 +137,21 @@ struct Messages {
     pending: Bounded<u64, Pending>,
     /// The channel of each message seen, by its id.
     channels: Bounded<u64, u64>,
+    /// The text of each message seen (created, edited, or in history), by its id: what
+    /// Translate translates without asking the REST API for the message again.
+    contents: Bounded<u64, String>,
+    /// Each user seen in a message's mentions or author, by id: the nick that replaces a
+    /// `<@id>` mention in the translated text.
+    users: Bounded<u64, String>,
 }
 
 /// The translations by message id: the model a UI reads.
 pub struct Translations {
     messages: Mutex<Messages>,
-    /// A UI in this process shows them under the messages.
-    in_rows: AtomicBool,
+    /// How many UIs (in-process or subscribed loaders over IPC) show them under the messages.
+    in_rows: AtomicUsize,
+    generation: Mutex<u64>,
+    changed: Condvar,
 }
 
 impl Default for Translations {
@@ -148,8 +161,12 @@ impl Default for Translations {
                 entries: Bounded::new(MESSAGES),
                 pending: Bounded::new(PENDING),
                 channels: Bounded::new(CHANNELS),
+                contents: Bounded::new(CONTENTS),
+                users: Bounded::new(USERS),
             }),
-            in_rows: AtomicBool::new(false),
+            in_rows: AtomicUsize::new(0),
+            generation: Mutex::new(0),
+            changed: Condvar::new(),
         }
     }
 }
@@ -175,31 +192,155 @@ impl Translations {
         self.lock().channels.get(&message).copied()
     }
 
-    /// Notes the channel of `message`.
+    /// The text of `message`, when it is among the last [`CONTENTS`] seen.
+    pub fn content_of(&self, message: u64) -> Option<String> {
+        self.lock().contents.get(&message).cloned()
+    }
+
+    /// Keeps the text of `message` for a later click without a REST round trip.
+    fn remember_content(&self, message: u64, content: &str) {
+        self.lock().contents.insert(message, content.to_string());
+    }
+
+    /// Notes the channel and text of `message`, and the names of its mentions.
     fn seen(&self, message: &Val) {
         if let (Some(id), Some(channel)) = (message.id_at(&["id"]), message.id_at(&["channel_id"]))
         {
-            self.lock().channels.insert(id, channel);
+            let content = message_content(message);
+            let changed = {
+                let mut messages = self.lock();
+                if let Some(text) = content {
+                    messages.contents.insert(id, text);
+                }
+                for user in message
+                    .get("mentions")
+                    .map(Val::as_list)
+                    .unwrap_or_default()
+                {
+                    remember_user(&mut messages.users, user);
+                }
+                if let Some(author) = message.get("author") {
+                    remember_user(&mut messages.users, author);
+                }
+                if messages.channels.get(&id) == Some(&channel) {
+                    false
+                } else {
+                    messages.channels.insert(id, channel);
+                    true
+                }
+            };
+            if changed {
+                self.bump();
+            }
         }
+    }
+
+    /// `text` with each known `<@id>` / `<@!id>` mention replaced by `@nick`. Unknown
+    /// mentions stay as they are.
+    fn display_text(&self, text: &str) -> String {
+        let messages = self.lock();
+        resolve_mentions(text, |id| messages.users.get(&id).cloned())
     }
 
     /// Takes what is under `message` away.
     pub fn dismiss(&self, message: u64) {
-        self.lock().entries.remove(&message);
+        let removed = self.lock().entries.remove(&message).is_some();
+        if removed {
+            self.bump();
+        }
     }
 
-    /// Says that a UI in this process now shows these under the messages.
+    /// Says that a UI (in this process, or a loader subscribed over IPC) now shows these under
+    /// the messages.
     pub fn show_in_rows(&self) {
-        self.in_rows.store(true, Ordering::Release);
+        self.in_rows.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A subscribed UI that showed the translations is gone.
+    pub fn rows_gone(&self) {
+        let mut now = self.in_rows.load(Ordering::Acquire);
+        while now > 0 {
+            match self.in_rows.compare_exchange_weak(
+                now,
+                now - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(seen) => now = seen,
+            }
+        }
     }
 
     fn in_rows(&self) -> bool {
-        self.in_rows.load(Ordering::Acquire)
+        self.in_rows.load(Ordering::Acquire) > 0
+    }
+
+    fn bump(&self) {
+        *self.generation.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.changed.notify_all();
+    }
+
+    /// How many changes there were so far.
+    pub fn generation(&self) -> u64 {
+        *self.generation.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits up to `limit` for a change after generation `seen`; returns the generation then.
+    pub fn wait_changed(&self, seen: u64, limit: Duration) -> u64 {
+        let guard = self.generation.lock().unwrap_or_else(|e| e.into_inner());
+        let (guard, _) = self
+            .changed
+            .wait_timeout_while(guard, limit, |g| *g == seen)
+            .unwrap_or_else(|e| e.into_inner());
+        *guard
+    }
+
+    /// Snapshot of all current translations, for syncing to a subscribed loader.
+    pub fn all(&self) -> Vec<(u64, MessageTranslation)> {
+        self.lock()
+            .entries
+            .iter()
+            .map(|(id, e)| (*id, e.shown.clone()))
+            .collect()
+    }
+
+    /// Snapshot of all known message channel IDs, for syncing to a subscribed loader.
+    pub fn all_channels(&self) -> Vec<(u64, u64)> {
+        self.lock()
+            .channels
+            .iter()
+            .map(|(id, ch)| (*id, *ch))
+            .collect()
+    }
+
+    /// Inserts or replaces a translation pushed from the proxy.
+    pub fn put(&self, message: u64, shown: MessageTranslation) {
+        self.set(message, None, shown);
+    }
+
+    /// Records a message's channel ID pushed from the proxy.
+    pub fn put_channel(&self, message: u64, channel: u64) {
+        let mut messages = self.lock();
+        if messages.channels.get(&message) != Some(&channel) {
+            messages.channels.insert(message, channel);
+        }
+    }
+
+    /// Clears all translations pushed from the proxy (before a `reset` snapshot).
+    pub fn clear(&self) {
+        let mut messages = self.lock();
+        if !messages.entries.is_empty() {
+            messages.entries.clear();
+            drop(messages);
+            self.bump();
+        }
     }
 
     fn set(&self, message: u64, about: Option<&str>, shown: MessageTranslation) {
         let about = about.map(str::to_string);
         self.lock().entries.insert(message, Entry { about, shown });
+        self.bump();
     }
 
     fn sending(&self, nonce: u64, pending: Pending) {
@@ -211,18 +352,26 @@ impl Translations {
         let (Some(nonce), Some(id)) = (message.id_at(&["nonce"]), message.id_at(&["id"])) else {
             return;
         };
-        let mut messages = self.lock();
-        let ours = messages.pending.get(&nonce).is_some_and(|p| {
-            message.id_at(&["channel_id"]) == Some(p.channel)
-                && message.str_at(&["content"]) == Some(&p.sent)
-        });
-        if ours && let Some(p) = messages.pending.remove(&nonce) {
-            let shown = MessageTranslation::Sent {
-                original: p.original,
-                source_language: p.source_language,
-            };
-            let about = Some(p.sent);
-            messages.entries.insert(id, Entry { about, shown });
+        let inserted = {
+            let mut messages = self.lock();
+            let ours = messages.pending.get(&nonce).is_some_and(|p| {
+                message.id_at(&["channel_id"]) == Some(p.channel)
+                    && message.str_at(&["content"]) == Some(&p.sent)
+            });
+            if ours && let Some(p) = messages.pending.remove(&nonce) {
+                let shown = MessageTranslation::Sent {
+                    original: p.original,
+                    source_language: p.source_language,
+                };
+                let about = Some(p.sent);
+                messages.entries.insert(id, Entry { about, shown });
+                true
+            } else {
+                false
+            }
+        };
+        if inserted {
+            self.bump();
         }
     }
 
@@ -232,13 +381,21 @@ impl Translations {
         let (Some(id), Some(now)) = (message.id_at(&["id"]), message_content(message)) else {
             return;
         };
-        let mut messages = self.lock();
-        let stale = messages
-            .entries
-            .get(&id)
-            .is_some_and(|e| e.about.as_deref() != Some(&now));
-        if stale {
-            messages.entries.remove(&id);
+        self.lock().contents.insert(id, now.clone());
+        let removed = {
+            let mut messages = self.lock();
+            let stale = messages
+                .entries
+                .get(&id)
+                .is_some_and(|e| e.about.as_deref() != Some(&now));
+            if stale {
+                messages.entries.remove(&id).is_some()
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.bump();
         }
     }
 }
@@ -430,6 +587,51 @@ fn message_content(m: &Val) -> Option<String> {
         })
 }
 
+/// The name to show for a user object: global name, else username.
+fn mention_name(user: &Val) -> Option<String> {
+    user.str_at(&["global_name"])
+        .filter(|s| !s.is_empty())
+        .or_else(|| user.str_at(&["username"]).filter(|s| !s.is_empty()))
+        .map(str::to_string)
+}
+
+/// Keeps a user's name for later mention resolution.
+fn remember_user(users: &mut Bounded<u64, String>, user: &Val) {
+    if let (Some(id), Some(name)) = (user.id_at(&["id"]), mention_name(user)) {
+        users.insert(id, name);
+    }
+}
+
+/// Replaces each known `<@id>` or `<@!id>` mention in `text` with `@name`. Unknown mentions
+/// stay as they are.
+fn resolve_mentions(text: &str, lookup: impl Fn(u64) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("<@") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let digits = after.strip_prefix('!').unwrap_or(after);
+        let len = digits.bytes().take_while(u8::is_ascii_digit).count();
+        if len > 0 && digits[len..].starts_with('>') {
+            let token = &rest[at..rest.len() - digits.len() + len + 1];
+            let id = digits[..len].parse::<u64>().ok();
+            match id.and_then(&lookup) {
+                Some(name) => {
+                    out.push('@');
+                    out.push_str(&name);
+                }
+                None => out.push_str(token),
+            }
+            rest = &digits[len + 1..];
+            continue;
+        }
+        out.push('<');
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The command's answer: the translation with "Translated from …", or why there is none.
 fn answer(host: &dyn Host, result: Result<Translation, String>) -> String {
     match result {
@@ -578,31 +780,44 @@ impl Translate {
         from: &str,
         to: &str,
     ) -> Option<Result<Translation, String>> {
+        let channel = if channel != 0 {
+            channel
+        } else {
+            self.translations.channel_of(id).unwrap_or(0)
+        };
         self.translations
             .set(id, None, MessageTranslation::Translating);
-        let page = host.rest(
-            "GET",
-            &format!("/channels/{channel}/messages?limit=1&around={id}"),
-            None,
-        );
-        let found = match page {
-            Ok(HostResponse {
-                status: 200..=299,
-                body: Some(b),
-                ..
-            }) => b
-                .as_list()
-                .iter()
-                .find(|m| m.id_at(&["id"]) == Some(id))
-                .and_then(message_content),
-            _ => None,
+        let raw = match self.translations.content_of(id) {
+            Some(text) => text,
+            None => {
+                let page = host.rest(
+                    "GET",
+                    &format!("/channels/{channel}/messages?limit=1&around={id}"),
+                    None,
+                );
+                let found = match page {
+                    Ok(HostResponse {
+                        status: 200..=299,
+                        body: Some(b),
+                        ..
+                    }) => b
+                        .as_list()
+                        .iter()
+                        .find(|m| m.id_at(&["id"]) == Some(id))
+                        .and_then(message_content),
+                    _ => None,
+                };
+                let Some(text) = found else {
+                    let error = host.t("translate-no-text", &[]);
+                    let failed = MessageTranslation::Failed { error };
+                    self.translations.set(id, None, failed);
+                    return None;
+                };
+                self.translations.remember_content(id, &text);
+                text
+            }
         };
-        let Some(text) = found else {
-            let error = host.t("translate-no-text", &[]);
-            let failed = MessageTranslation::Failed { error };
-            self.translations.set(id, None, failed);
-            return None;
-        };
+        let text = self.translations.display_text(&raw);
         let result = google(host, &text, from, to);
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
@@ -613,7 +828,7 @@ impl Translate {
                 error: error.clone(),
             },
         };
-        self.translations.set(id, Some(&text), shown);
+        self.translations.set(id, Some(&raw), shown);
         Some(result)
     }
 
@@ -1431,5 +1646,21 @@ mod tests {
         assert!(p.wants(&EventKind::Ui {
             name: "menu_action"
         }));
+    }
+
+    #[test]
+    fn mentions_in_a_message_show_the_nick_not_the_id() {
+        let model = Translations::default();
+        let message = j(r#"{
+            "id":"10","channel_id":"9","content":"oi <@123> e <@!456>, ve <@999>",
+            "author":{"id":"1","username":"autor","global_name":"Autor"},
+            "mentions":[
+                {"id":"123","username":"pk","global_name":"pk"},
+                {"id":"456","username":"moko","global_name":null}
+            ]
+        }"#);
+        model.seen(&message);
+        let text = model.content_of(10).unwrap();
+        assert_eq!(model.display_text(&text), "oi @pk e @moko, ve <@999>");
     }
 }
