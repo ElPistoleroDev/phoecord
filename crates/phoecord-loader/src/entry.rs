@@ -498,6 +498,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
             patched |= install_super_reaction(log);
+            patched |= install_no_server_emojis(log);
             patched |= install_gif_picker_start(log);
             patched |= install_upload_button(log);
             patched |= install_stream_codecs(log);
@@ -1905,6 +1906,91 @@ fn install_super_reaction(log: &Logger) -> bool {
             Ok(()) => {
                 log.log(&format!(
                     "{id}: the reaction picker opens with Super Reaction on"
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// NoServerEmojis, if the user switched it on, from the structural `autocomplete` target.
+/// Returns whether it is in place.
+fn install_no_server_emojis(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::no_server_emojis::{self as hook, Shown};
+        use phoecord_transport::config::{Config, Paths, same_setting};
+        let id = hook::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) {
+            return false;
+        }
+        let shown = Shown::parse(cfg.plugins.get(id).and_then(|table| {
+            table
+                .iter()
+                .find(|(key, _)| same_setting(key, hook::SHOWN))
+                .and_then(|(_, value)| value.as_str())
+        }));
+        match shown {
+            Shown::OnlyUnicode => {}
+            Shown::All => {
+                log.log(&format!("{id}: off (shownEmojis = all keeps every emoji)"));
+                return false;
+            }
+            Shown::CurrentServer => {
+                log.log(&format!(
+                    "{id}: off (shownEmojis = currentServer needs the composer's server, not located yet)"
+                ));
+                return false;
+            }
+        }
+        let found = match structural().map(|s| &s.targets.autocomplete) {
+            Some(Ok(v)) => v.clone(),
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        let at = hook::Offsets {
+            none: found.none,
+            items: found.items,
+            item_size: found.item_size,
+            kind: found.kind,
+            emoji: found.emoji,
+            id: found.id,
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image, which checked
+            // its twelve words, and the offsets come from the same function and item serializer.
+            Ok(mut set) => unsafe { hook::prepare(&mut set, base + found.build, at) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: server emoji are left out of the emoji autocomplete"
                 ));
                 true
             }

@@ -313,6 +313,8 @@ pub mod streamer_mode;
 pub mod style;
 /// SuperReactionTweaks (P.45): the reaction picker opens with Super Reaction on.
 pub mod super_reaction;
+/// NoServerEmojis (P.39): server emoji are left out of the composer's `:` autocomplete.
+pub mod no_server_emojis;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;
