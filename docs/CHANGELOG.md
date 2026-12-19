@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.3.9] - 2026-12-19
+
+Stable 2.0.101989 works again (PhoeCord's settings pages, its title-bar windows, theme element rules); new built-in themes ClearVision, system24 and Catppuccin; MessageLogger removes kept deleted messages; RoleColorEverywhere colours mentions; SuperReactionTweaks; FollowUser follows with one account only; Collect logs on Windows.
+
 ### Added
 
 - MessageLogger: remove kept deleted messages as Vencord does (P.101). A "Remove" button shows on a deleted message while the pointer is over it, and a new "Clear Deleted Messages" entry in a user's menu removes every deleted message kept of that user in the channel the menu was opened from (where the user menu names none, as on 2.0.x, the channel of the last message row drawn; a note says so when there is nothing to clear). The message menu's "Remove Deleted Message" was already there. Not checked live.
