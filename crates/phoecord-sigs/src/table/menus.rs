@@ -219,6 +219,13 @@ pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String
             rows.as_ref().map_err(Clone::clone).and_then(pick).map(rva),
         ));
     }
+    names.push((
+        "dm_menu_builder".to_owned(),
+        menu.as_ref()
+            .map_err(Clone::clone)
+            .and_then(|m| dm_menu_builder(ix, m.vec_push))
+            .map(rva),
+    ));
     // Taken from the server builder alone: on a build whose message menu inlines its push
     // (Canary 2.0.101441) the menus' push sites miss, but the server menu is hooked without one.
     let parts = server_parts(ix);
@@ -237,6 +244,39 @@ pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String
     }
     names
 }
+
+/// The builder of a DM row's menu in the DM list (Stable 2.0.101989, #1136): its rows are those of
+/// the user menu plus Close DM, Pin and Favorites, built by a builder of its own beside the user
+/// menu's. The user builder's caller runs one or the other: the DM builder for a DM channel and no
+/// server, `fn(out, user, channel, flag, ..)` (the user's id in `rdx` and the channel's in `r8`,
+/// by value), the user builder otherwise. Found as the one callee of the user builder's callers,
+/// other than the user builder, that pushes `MenuItem`s itself: it calls `push` (the message menu's
+/// `vec_push`, the grow where the builders inline their push) at least [`DM_PUSHES`] times. Builds
+/// whose DM rows use the user builder (2.0.101652 and before) have none.
+pub fn dm_menu_builder(ix: &Index<'_>, push: usize) -> Found<usize> {
+    let user = locate::menu::user_menu_builder(ix)?;
+    let mut found = Vec::new();
+    for caller in ix.func(user)?.callers().iter() {
+        let mut callees = caller.calls();
+        callees.sort_unstable();
+        callees.dedup();
+        for callee in callees {
+            if callee == user || found.contains(&callee) {
+                continue;
+            }
+            let Ok(func) = ix.func(callee) else { continue };
+            let pushes = func.calls().into_iter().filter(|&c| c == push).count();
+            if pushes >= DM_PUSHES && locate::hookable(ix, callee).is_ok() {
+                found.push(callee);
+            }
+        }
+    }
+    crate::one("the DM row menu builder", &found).map_err(|e| format!("{e} {found:x?}"))
+}
+
+/// The fewest `MenuItem` pushes taken for a menu builder ([`dm_menu_builder`]; 2.0.101989's DM
+/// builder has 13).
+const DM_PUSHES: usize = 4;
 
 /// The user and channel menus' rows passes and the channel menu's anchor, which the loader hooks
 /// where the builders inline `Vec<MenuItem>::push` (2.0.101652): PhoeCord's records go into the
