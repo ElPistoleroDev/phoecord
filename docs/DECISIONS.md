@@ -223,7 +223,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 151.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 54.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 55.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -279,6 +279,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 54.
 - Ruling: bug #1096 (no notifications under PhoeCord) becomes task P.100 for meeeooooowwwwwww, with two more new tasks for him: P.101 MessageLogger remove deleted messages (shamstermc's request) and P.102 RoleColorEverywhere chatMentions (moranroman's request) (owner Nanda, 2026-12-18, "1096 меов отдай. И еще 2 таски" (translated: "give 1096 to meow, and 2 more tasks")) - why: he has no open task after P.45; message rows and menus are his area - risk: #1096 is not reproduced yet; the mention element and the deleted cover are drawn by the client, a locator per build
 - Ruling: NotificationVolume comes back as task P.103 for buslan, reversing its removal of 2026-12-13 (owner Nanda, 2026-12-18, "да заводи NotificationVolume" (translated: "yes, open NotificationVolume"), then "buslan") - why: a user asks for it in #1116 and Vencord/Equicord have it - risk: the sound player locator misses on Stable 2.0.101652, new RE per build
 - Ruling: P.62 MutedServersActivityBadge and P.69 AccountPanelServerProfile, both unassigned, go to meeeooooowwwwwww (owner Nanda, 2026-12-19, "накинь пинки еще" (translated: "give Pinky more")) - why: P.101 and P.102 are merged and P.100 waits on the reporter; the rail is his area - risk: both draw in the client's native views, a locator per build
+- Ruling: WebScreenShare (issue #1130) becomes task P.104 for meeeooooowwwwwww (owner Nanda, 2026-12-19, "1130 на меов" (translated: "1130 to meow")) - why: a user asks for it; Pinky has free capacity - risk: Go Live parameters are in the client's native code, a locator per build
 
 ## Phase 3. After v1.0
 
