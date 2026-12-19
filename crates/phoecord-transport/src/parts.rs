@@ -108,8 +108,7 @@ pub fn state(plugin: &str, status: &Status) -> Option<State> {
         .iter()
         .filter(|p| {
             p.plugin == plugin
-                && p
-                    .views
+                && p.views
                     .iter()
                     .all(|view| status.off.iter().any(|v| v == view))
         })
@@ -213,7 +212,11 @@ mod tests {
     #[test]
     fn one_way_of_drawing_the_member_list_is_enough() {
         for off in [&[MEMBER_ROW][..], &[MEMBER_NODES][..]] {
-            for plugin in ["platform_indicators", "user_voice_show", "role_color_everywhere"] {
+            for plugin in [
+                "platform_indicators",
+                "user_voice_show",
+                "role_color_everywhere",
+            ] {
                 assert_eq!(state(plugin, &status(off)), None, "{plugin} {off:?}");
             }
         }
@@ -222,10 +225,16 @@ mod tests {
     #[test]
     fn the_role_headers_do_not_hang_on_the_member_row() {
         assert_eq!(
-            state("role_color_everywhere", &status(&[MEMBER_ROW, MEMBER_NODES])),
+            state(
+                "role_color_everywhere",
+                &status(&[MEMBER_ROW, MEMBER_NODES])
+            ),
             None
         );
-        assert_eq!(state("platform_indicators", &status(&[MEMBER_HEADER])), None);
+        assert_eq!(
+            state("platform_indicators", &status(&[MEMBER_HEADER])),
+            None
+        );
     }
 
     #[test]
