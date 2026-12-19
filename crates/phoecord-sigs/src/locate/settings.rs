@@ -320,16 +320,37 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     let this = ix.isa.slot_arg(0).ok_or("no self register")?;
     // 2.0.100825 Linux spills `self` and reloads it before the read.
     let steps = func.flat_steps();
-    let head = &steps[..steps.len().min(HEAD)];
-    if let Some(page_offset) = page_byte(ix, head, this) {
-        return Ok(Section {
-            func: func.start,
-            page_offset,
-            captures: None,
-        });
+    // Canary 2.0.102028 asks whether the page is ready before it reads the byte, past the
+    // first 96 steps: the longer head is read only where the short one finds nothing.
+    let mut missed = String::new();
+    for len in [HEAD, LONGER] {
+        let head = &steps[..steps.len().min(len)];
+        if let Some(page_offset) = page_byte(ix, head, this) {
+            return Ok(Section {
+                func: func.start,
+                page_offset,
+                captures: None,
+            });
+        }
+        match section_captures(ix, head) {
+            Ok(Some((page_offset, captures))) => {
+                return Ok(Section {
+                    func: func.start,
+                    page_offset,
+                    captures: Some(captures),
+                });
+            }
+            Ok(None) => missed = "settings section active page load not found".to_owned(),
+            Err(err) => missed = err,
+        }
     }
-    // Linux 2.0.101652 takes a `u16` second and its captures third: the render's state is the
-    // captures' first word (`mov r12, [rbx]` after `mov rbx, rdx`).
+    Err(missed)
+}
+
+/// Linux 2.0.101652 takes a `u16` second and its captures third: the render's state is the
+/// captures' first word (`mov r12, [rbx]` after `mov rbx, rdx`). The page byte it reads off
+/// that word and where the captures hold the window and the context, if `head` reads one.
+fn section_captures(ix: &Index<'_>, head: &[Step]) -> Found<Option<(usize, RenderCaptures)>> {
     let outer = ix.isa.slot_arg(1).ok_or("no third argument register")?;
     let mut loads = Vec::new();
     flow::follow(ix.isa, head, outer, |step, holds| {
@@ -349,16 +370,7 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
         .iter()
         .find_map(|&(at, reg, offset)| Some((page_byte(ix, &head[after(at)?..], reg)?, offset)))
     else {
-        // Canary 2.0.102028 asks whether the page is ready before it reads the byte, past
-        // the first 96 steps.
-        let longer = &steps[..steps.len().min(LONGER)];
-        let page_offset =
-            page_byte(ix, longer, this).ok_or("settings section active page load not found")?;
-        return Ok(Section {
-            func: func.start,
-            page_offset,
-            captures: None,
-        });
+        return Ok(None);
     };
     // The context is the capture whose own first word is read next (the `&mut App`,
     // `mov r14, [r13]`); the window is the word before it.
@@ -377,15 +389,14 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
         ));
     }
     let word = |offset: isize| usize::try_from(offset).map_err(|err| err.to_string());
-    Ok(Section {
-        func: func.start,
+    Ok(Some((
         page_offset,
-        captures: Some(RenderCaptures {
+        RenderCaptures {
             this: word(this)?,
             window: word(window)?,
             cx: word(cx)?,
-        }),
-    })
+        },
+    )))
 }
 
 /// The first page byte `steps` read off `this` or a copy of it.
