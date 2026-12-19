@@ -196,22 +196,41 @@ const fn arg_after_return_slot(isa: Isa, index: usize) -> Option<Reg> {
 }
 
 /// Whether `func` reads the state's `idle` tag (a byte on x86-64, a word on
-/// arm64) and loads its `idle_since` before `site`.
+/// arm64) and loads its `idle_since` before `site`, off the state register or
+/// a copy of it (Canary 2.0.102028 moves it to `rdi` first).
 fn reads_idle_state(func: &Func<'_>, site: usize, state: Reg) -> bool {
     const IDLE: isize = 0;
     const SINCE: isize = 8;
-    let steps = func.steps();
-    let before = steps.iter().take_while(|step| step.at < site);
-    let reads_idle = before.clone().any(|step| {
-        matches!(
-           step.op,
-           Op::CmpMem { base, offset: IDLE, size: 1 | 4, value: 0 }
-              | Op::Load { base, offset: IDLE, size: 1 | 4, .. } if base == state
-        )
-    });
-    let loads_since = before.clone().any(
-        |step| matches!(step.op, Op::Load { base, offset: SINCE, size: 8, .. } if base == state),
-    );
+    let mut holds = 1_u32 << state;
+    let (mut reads_idle, mut loads_since) = (false, false);
+    for step in func.steps().iter().take_while(|step| step.at < site) {
+        let held = |base: Reg| holds & 1 << base != 0;
+        match step.op {
+            Op::CmpMem {
+                base,
+                offset: IDLE,
+                size: 1 | 4,
+                value: 0,
+            }
+            | Op::Load {
+                base,
+                offset: IDLE,
+                size: 1 | 4,
+                ..
+            } if held(base) => reads_idle = true,
+            Op::Load {
+                base,
+                offset: SINCE,
+                size: 8,
+                ..
+            } if held(base) => loads_since = true,
+            _ => {}
+        }
+        match step.op {
+            Op::Move { dst, src } if held(src) => holds |= 1 << dst,
+            _ => holds &= !step.writes,
+        }
+    }
     reads_idle && loads_since
 }
 
@@ -344,12 +363,21 @@ mod x86 {
             return false;
         }
         if win64 {
+            // Off `rsp`, or off the frame pointer `lea rbp, [rsp + n]` sets up (Canary
+            // 2.0.102028).
             and.op1_kind() == OpKind::Memory
-                && and.memory_base() == Register::RSP
                 && and.memory_index() == Register::None
                 && ix.function(site).is_some_and(|func| {
-                    frame_below_return(ix, func.start)
-                        .is_some_and(|frame| and.memory_displacement64() == frame + WIN64_SIXTH)
+                    frame_below_return(ix, func.start).is_some_and(|(frame, rbp)| {
+                        let sixth = frame + WIN64_SIXTH;
+                        match and.memory_base() {
+                            Register::RSP => and.memory_displacement64() == sixth,
+                            Register::RBP => rbp.is_some_and(|rbp| {
+                                and.memory_displacement64() == sixth.wrapping_sub(rbp)
+                            }),
+                            _ => false,
+                        }
+                    })
                 })
         } else {
             and.op1_kind() == OpKind::Register
@@ -358,9 +386,12 @@ mod x86 {
         }
     }
 
-    fn frame_below_return(ix: &Index<'_>, start: usize) -> Option<u64> {
+    /// The frame below the return address, and where `lea rbp, [rsp + n]` right after the
+    /// prologue's `sub rsp` puts the frame pointer above `rsp`, if it does.
+    fn frame_below_return(ix: &Index<'_>, start: usize) -> Option<(u64, Option<u64>)> {
         let mut pushed = 0;
-        for insn in decode::<12>(ix, start)? {
+        let insns = decode::<13>(ix, start)?;
+        for (at, insn) in insns.iter().enumerate() {
             match (insn.mnemonic(), insn.op0_kind(), insn.op1_kind()) {
                 (Mnemonic::Push, OpKind::Register, _) => pushed += 8,
                 (
@@ -368,7 +399,16 @@ mod x86 {
                     OpKind::Register,
                     OpKind::Immediate8to64 | OpKind::Immediate32to64,
                 ) if insn.op0_register() == Register::RSP => {
-                    return Some(pushed + insn.immediate(1));
+                    let lea = insns.get(at + 1).filter(|lea| {
+                        lea.mnemonic() == Mnemonic::Lea
+                            && lea.op0_register() == Register::RBP
+                            && lea.memory_base() == Register::RSP
+                            && lea.memory_index() == Register::None
+                    });
+                    return Some((
+                        pushed + insn.immediate(1),
+                        lea.map(Instruction::memory_displacement64),
+                    ));
                 }
                 _ => return None,
             }
