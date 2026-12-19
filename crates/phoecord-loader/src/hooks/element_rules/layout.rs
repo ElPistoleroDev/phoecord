@@ -354,6 +354,45 @@ unsafe fn enter(call: &Call) -> Leave {
     leave
 }
 
+/// Writes `props` into the base style of the `Div` at `div`, as a rule that matched it would, before
+/// its layout reads it (the account panel buttons' room, [`crate::hooks::panel_buttons`]), with or
+/// without a theme's rules in effect; a theme's own rules for the `Div` are written after and win.
+/// `false` when element rules were not located on this build or the `Div`'s style does not look
+/// like one.
+///
+/// # Safety
+/// `div` is the live `Div` whose layout is beginning, on the UI thread, its style not read yet.
+pub(crate) unsafe fn write_div(div: usize, props: &[Prop]) -> bool {
+    let Some(found) = FOUND.get() else {
+        return false;
+    };
+    if div == 0 || !div.is_multiple_of(8) {
+        return false;
+    }
+    let rules = &found.rules;
+    // SAFETY: as `style` reads them: a laid-out `Div` boxes its `Interactivity`, which boxes its
+    // base style.
+    let base = unsafe {
+        let interactivity = (div as *const u8)
+            .add(rules.div.interactivity)
+            .cast::<*mut u8>()
+            .read_unaligned();
+        if interactivity.is_null() {
+            return false;
+        }
+        interactivity
+            .add(rules.styles.style)
+            .cast::<*mut u8>()
+            .read_unaligned()
+    };
+    // SAFETY: the `Div`'s base style, as its `Interactivity` has it.
+    let Some(boxed) = (unsafe { Boxed::open(base, found) }) else {
+        return false;
+    };
+    write(&boxed.style, boxed.under, props.iter());
+    true
+}
+
 /// For the element ID recorder: the place of the `Div` at `div` among the children of its parent
 /// `Div` at `parent`, as `:nth-child` counts it, an added `::before` and `::after` left out. None
 /// for a `Div` a component renders, which no `Div` holds, and when this build's `Div` was not

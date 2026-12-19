@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -99,6 +99,132 @@ static BOUNDS: crate::hooks::element_rules::Hook =
 /// How many `LayoutId`s are kept before the oldest are forgotten: a frame lays out a few
 /// thousand containers, and each layout gives new IDs.
 const MOST_IDS: usize = 1 << 16;
+
+/// The account panel's anchors, read live for its buttons ([`crate::hooks::panel_buttons`]): the
+/// container layout and (on Windows) the layout bounds are hooked while they are wanted, the
+/// recorder or not. [`HOST`] is the panel stack, [`MUTE`] the account row's mute button.
+static ANCHORS_WANT: AtomicBool = AtomicBool::new(false);
+pub const HOST: usize = 0;
+pub const MUTE: usize = 1;
+/// The anchors' names, as the window's ID stack has them, and the name one of the mute button's
+/// last few ancestors has (the voice panel has buttons of its own).
+const HOST_NAME: &[u8] = b"user-panels-host";
+const MUTE_NAME: &[u8] = b"mute-button";
+const PAIR_NAME: &[u8] = b"account-input-pair";
+/// How many names above its own the mute button's pair is looked for.
+const PAIR_ABOVE: usize = 3;
+/// The `LayoutId` each anchor's layout last returned (`u64::MAX`: none yet).
+static ANCHOR_IDS: [AtomicU64; 2] = [AtomicU64::new(u64::MAX), AtomicU64::new(u64::MAX)];
+/// Each anchor's bounds, as its last prepaint asked for them.
+static ANCHOR_BOUNDS: Mutex<[Option<rec::Bounds>; 2]> = Mutex::new([None, None]);
+/// The left margin given to the mute button's pair (`account-input-pair`), so the name and
+/// status beside it end before the buttons: its `f32` bits, 0 for none.
+static ROOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Whether [`ROOM`] was written, and whether it could not be, once each (for the log).
+static ROOM_SAID: AtomicBool = AtomicBool::new(false);
+
+/// Asks for the account panel's anchors from now on, and for `room` pixels (at 100 % zoom) of
+/// left margin on the mute button's pair (0 for none). The watcher puts the hooks in at its next
+/// poll (it runs when this build's container layout was located; otherwise nothing is read and
+/// the buttons keep their fixed place).
+pub fn want_anchors(room: f32) {
+    ROOM.store(room.max(0.0).to_bits(), Ordering::Release);
+    ANCHORS_WANT.store(true, Ordering::Release);
+}
+
+/// The panel stack's and the mute button's laid-out bounds, in window pixels, once both were seen.
+pub fn anchors() -> Option<[rec::Bounds; 2]> {
+    let bounds = ANCHOR_BOUNDS.lock().unwrap_or_else(PoisonError::into_inner);
+    Some([bounds[HOST]?, bounds[MUTE]?])
+}
+
+/// Why no bounds are read, when they are not (the anchors then stay unknown).
+pub fn anchors_off() -> Option<String> {
+    if TARGET.load(Ordering::Acquire) == 0 {
+        return Some("the container layout was not located (or element_ids is skipped)".into());
+    }
+    if BOUNDS_TARGET.load(Ordering::Acquire) == 0 {
+        return Some(bounds_off().unwrap_or_else(|| "no layout bounds".into()));
+    }
+    bounds_off()
+}
+
+/// The anchor a container named `names` (the window's ID stack, the container's own name last)
+/// is, if any.
+fn anchor_of<'a>(mut names: impl DoubleEndedIterator<Item = Option<&'a [u8]>>) -> Option<Anchor> {
+    match names.next_back()?? {
+        HOST_NAME => Some(Anchor::At(HOST)),
+        MUTE_NAME
+            if names
+                .rev()
+                .take(PAIR_ABOVE)
+                .any(|name| name == Some(PAIR_NAME)) =>
+        {
+            Some(Anchor::At(MUTE))
+        }
+        PAIR_NAME => Some(Anchor::Room),
+        _ => None,
+    }
+}
+
+/// What [`anchor_of`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Anchor {
+    /// The anchor of that index, whose `LayoutId` is kept.
+    At(usize),
+    /// The mute button's pair, which gets [`ROOM`].
+    Room,
+}
+
+/// The anchor the container of `call` is, if it is one; gives the pair its room.
+///
+/// # Safety
+/// `call` is Discord's, of the container layout, before the original runs.
+unsafe fn probe(call: &Call) -> Option<usize> {
+    let found = FOUND.get()?;
+    let [window, _, env, ..] = call.x;
+    // SAFETY: as `enter` reads them.
+    let div = unsafe { read_ptr(env) }?;
+    // SAFETY: as `enter` reads them.
+    let named = unsafe {
+        read_ptr(div + found.ids.interactivity)
+            .is_some_and(|i| *((i + found.ids.layout.element_id) as *const u8) != NO_ID)
+    };
+    if !named {
+        return None;
+    }
+    // SAFETY: the window Discord is laying out in.
+    let stack = unsafe { Stack::of(window, &found.ids.layout.id_stack, found) }?;
+    match anchor_of((0..stack.len()).map(|i| stack.name(i)))? {
+        Anchor::At(at) => Some(at),
+        Anchor::Room => {
+            let room = f32::from_bits(ROOM.load(Ordering::Acquire));
+            if room > 0.0 {
+                use crate::theme::elements::props::{Edges, Len, Prop};
+                let margin = [Prop::Edge(Edges::Margin, 3, Len::Px(room))];
+                // SAFETY: the `Div` whose layout begins now, its style not read yet.
+                let wrote = unsafe { crate::hooks::element_rules::layout::write_div(div, &margin) };
+                if !ROOM_SAID.swap(true, Ordering::AcqRel) {
+                    Logger::from_env().log(&if wrote {
+                        format!("panel buttons: {room}px of room left of the mute button")
+                    } else {
+                        "panel buttons: no room made beside the mute button (element rules not located)".to_owned()
+                    });
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Stops reading the anchors for the rest of the run after a panic.
+fn anchors_failed(what: &str) {
+    if ANCHORS_WANT.swap(false, Ordering::AcqRel) {
+        Logger::from_env().log(&format!(
+            "panel buttons: anchors off for this run (a panic while {what}); the buttons keep their fixed place"
+        ));
+    }
+}
 
 thread_local! {
     /// The containers being laid out on this thread, outermost first.
@@ -233,6 +359,17 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
             write_dump(&data, control.dump, &build, &log);
             wrote = Instant::now();
         }
+        if ANCHORS_WANT.load(Ordering::Acquire) && !hooked() {
+            match sync_hook(target, true) {
+                Ok(()) => log.log("element ids: container layout hooked for the panel buttons"),
+                Err(why) => {
+                    ANCHORS_WANT.store(false, Ordering::Release);
+                    log.log(&format!(
+                        "panel buttons: anchors off (the container layout did not hook: {why})"
+                    ));
+                }
+            }
+        }
         let recording = RECORDING.load(Ordering::Acquire);
         sync_bounds(&log, recording);
         if control.dump != dumped || (recording && wrote.elapsed() >= DUMP_EVERY) {
@@ -252,7 +389,7 @@ fn sync_bounds(log: &Logger, recording: bool) {
     if target == 0 {
         return;
     }
-    let on = recording && bounds_off().is_none();
+    let on = (recording || ANCHORS_WANT.load(Ordering::Acquire)) && bounds_off().is_none();
     if !on {
         BOUNDS_ACTIVE.store(false, Ordering::Release);
     }
@@ -296,7 +433,10 @@ fn turn_bounds_off(log: &Logger, why: String) {
 /// when neither wants it.
 fn sync_hook(target: usize, wanted: bool) -> Result<(), String> {
     let mut hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
-    let wanted = wanted || RULES_WANT.load(Ordering::Acquire) || ACTIVE.load(Ordering::Acquire);
+    let wanted = wanted
+        || RULES_WANT.load(Ordering::Acquire)
+        || ACTIVE.load(Ordering::Acquire)
+        || ANCHORS_WANT.load(Ordering::Acquire);
     let hooked = hook.as_ref().is_some_and(|(_, h)| h.is_enabled());
     match (wanted, hooked) {
         (true, false) => put_in(&mut hook, target),
@@ -322,6 +462,14 @@ pub(crate) fn want_for_rules(on: bool) -> Result<bool, String> {
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .is_some_and(|(_, h)| h.is_enabled()))
+}
+
+/// Whether the shared detour is in.
+fn hooked() -> bool {
+    HOOK.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|(_, h)| h.is_enabled())
 }
 
 /// Makes the detour once and puts it in.
@@ -549,6 +697,15 @@ unsafe fn run(call: Call) -> usize {
         }
     }
     let _leave = Leave(entered.map(|e| e.depth));
+    // The panel buttons' anchors, before the rules: a theme's rule for the pair wins.
+    let mut anchor = None;
+    if ANCHORS_WANT.load(Ordering::Relaxed) {
+        // SAFETY: the caller's call.
+        match panic::catch_unwind(AssertUnwindSafe(|| unsafe { probe(&call) })) {
+            Ok(found) => anchor = found,
+            Err(_) => anchors_failed("reading a container's name"),
+        }
+    }
     // The element rules write the container's style here, before the original reads it.
     // SAFETY: the caller's call.
     let _rules = unsafe { crate::hooks::element_rules::layout::enter_div(&call) };
@@ -556,6 +713,9 @@ unsafe fn run(call: Call) -> usize {
     let layout_id = unsafe { call.pass() };
     if let Some(entry) = entered.and_then(|e| e.entry) {
         keep(layout_id as u64, entry);
+    }
+    if let Some(at) = anchor {
+        ANCHOR_IDS[at].store(layout_id as u64, Ordering::Relaxed);
     }
     layout_id
 }
@@ -666,6 +826,21 @@ unsafe fn enter(call: &Call) -> Option<Entered> {
 unsafe fn bounds_of(call: Call) -> usize {
     // SAFETY: the caller's call, its places passed on unchanged.
     let out = unsafe { BOUNDS.pass(&call) };
+    if ANCHORS_WANT.load(Ordering::Relaxed) {
+        let id = call.x[2] as u64;
+        if let Some(at) = ANCHOR_IDS
+            .iter()
+            .position(|kept| kept.load(Ordering::Relaxed) == id)
+        {
+            // SAFETY: `out` is the `Bounds<Pixels>` the original wrote and returned.
+            let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+                note_anchor(at, out as *const [f32; 4])
+            }));
+            if read.is_err() {
+                anchors_failed("reading an anchor's bounds");
+            }
+        }
+    }
     if BOUNDS_ACTIVE.load(Ordering::Acquire) && RECORDING.load(Ordering::Acquire) {
         // SAFETY: `out` is the `Bounds<Pixels>` the original wrote and returned.
         let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
@@ -679,6 +854,34 @@ unsafe fn bounds_of(call: Call) -> usize {
         }
     }
     out
+}
+
+/// Keeps `bounds`, four floats, as those of anchor `at`.
+///
+/// # Safety
+/// `bounds` is null or readable for four floats.
+#[cfg(windows)]
+unsafe fn note_anchor(at: usize, bounds: *const [f32; 4]) {
+    if bounds.is_null() {
+        return;
+    }
+    // SAFETY: the caller's readable four floats.
+    let [x, y, width, height] = unsafe { bounds.read_unaligned() };
+    if ![x, y, width, height].iter().all(|v| v.is_finite()) || width <= 0.0 || height <= 0.0 {
+        return;
+    }
+    if let Some(slot) = ANCHOR_BOUNDS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(at)
+    {
+        *slot = Some(rec::Bounds {
+            x,
+            y,
+            width,
+            height,
+        });
+    }
 }
 
 /// Keeps `bounds`, four floats, as those of the entry whose container's layout returned
@@ -1119,6 +1322,34 @@ mod tests {
                 height: 50.0
             })
         );
+    }
+
+    #[test]
+    fn the_anchors_are_told_by_their_names() {
+        let of =
+            |names: &[Option<&'static str>]| anchor_of(names.iter().map(|n| n.map(str::as_bytes)));
+        assert_eq!(
+            of(&[Some("app"), Some("user-panels-host")]),
+            Some(Anchor::At(HOST))
+        );
+        assert_eq!(
+            of(&[
+                Some("user-panels-host"),
+                Some("account-row"),
+                Some("account-input-pair"),
+                None,
+                Some("mute-button")
+            ]),
+            Some(Anchor::At(MUTE))
+        );
+        // The voice panel's mute button is not the account row's.
+        assert_eq!(of(&[Some("voice-panel"), Some("mute-button")]), None);
+        assert_eq!(
+            of(&[Some("account-row"), Some("account-input-pair")]),
+            Some(Anchor::Room)
+        );
+        assert_eq!(of(&[Some("account-row"), None]), None);
+        assert_eq!(of(&[]), None);
     }
 
     #[test]
