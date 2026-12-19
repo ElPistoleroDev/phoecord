@@ -169,20 +169,69 @@ mod imp {
                     found.value.rva
                 }
             };
-            let target = base + rva as usize;
-            let mut set = crate::hook::global()
-                .lock()
-                .map_err(|_| "the hook set is poisoned")?;
-            // SAFETY: `target` is the entry of the `ClientAccessGate` reader the locator found
-            // (or the cached rva it found the same way on an earlier launch of this version).
-            // `entry` reads no argument and, enabled, writes only `al` before returning; disabled,
-            // it reads and writes nothing and jumps straight to the relocated original, so it is a
-            // safe stand-in for any calling convention the real reader actually uses.
-            let hook = unsafe { set.add(target as *const (), entry as *const ()) }
-                .map_err(|e| e.to_string())?;
-            ORIGINAL.store(hook.original() as usize, Ordering::Release);
-            set.install_all().map_err(|e| e.to_string())?;
+            hook_at(base, rva)?;
             Ok(rva)
+        })
+    }
+
+    /// Puts [`entry`] over the reader at `base + rva` and turns it on (the other threads held
+    /// meanwhile, none inside the patch site: `HookSet::install_all`).
+    fn hook_at(base: usize, rva: u32) -> Result<(), String> {
+        let target = base + rva as usize;
+        let mut set = crate::hook::global()
+            .lock()
+            .map_err(|_| "the hook set is poisoned")?;
+        // SAFETY: `target` is the entry of the `ClientAccessGate` reader a locator found (the
+        // live one here, the structural one for `late_install`, or the cached rva either found
+        // on an earlier launch of this version). `entry` reads no argument and, enabled, writes
+        // only `al` before returning; disabled, it reads and writes nothing and jumps straight
+        // to the relocated original, so it is a safe stand-in for any calling convention the
+        // real reader actually uses.
+        let hook = unsafe { set.add(target as *const (), entry as *const ()) }
+            .map_err(|e| e.to_string())?;
+        ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        set.install_all().map_err(|e| e.to_string())
+    }
+
+    /// The worker's second chance (#1135), for when [`early_install`] stayed off: hooks the reader
+    /// at the rva the structural locator found (`phoecord_sigs::locate::access_gate`), a few
+    /// seconds into the run rather than before it. That is still in time: the sign-in path asks
+    /// the reader again on every render, so the access screen goes as soon as the hook is in.
+    /// The rva is also cached for `version`, so the next launch of this build hooks it early.
+    /// Does nothing when the early hook is already in or `[phoenix] access_gate` is off.
+    pub fn late_install(
+        base: usize,
+        version: &str,
+        structural: Result<u32, String>,
+    ) -> Option<String> {
+        if installed() {
+            return None;
+        }
+        if !ENABLED.load(Ordering::Acquire) {
+            return Some("access_gate: left as it is ([phoenix] access_gate = false)".into());
+        }
+        let rva = match structural {
+            Ok(rva) => rva,
+            Err(e) => {
+                return Some(format!(
+                    "access_gate: off (the early hook is off and the structural locator missed: {e})"
+                ));
+            }
+        };
+        let started = Instant::now();
+        Some(match hook_at(base, rva) {
+            Ok(()) => {
+                INSTALLED_RVA.store(rva, Ordering::Release);
+                if !version.is_empty() {
+                    save_rva(version, rva);
+                }
+                format!(
+                    "access_gate: hook in at rva {rva:#x} from the structural locator, late \
+                     ({} ms; the early hook was off), cached for the next launch",
+                    started.elapsed().as_millis()
+                )
+            }
+            Err(e) => format!("access_gate: off (late hook at rva {rva:#x} failed: {e})"),
         })
     }
 

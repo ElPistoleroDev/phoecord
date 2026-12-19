@@ -391,6 +391,11 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
     });
     locate_structural(log, &v, pristine.as_deref());
+    // The early access_gate hook's second chance (#1135): straight after the structural scan,
+    // before anything else this worker installs, so a client stuck on the access screen leaves
+    // it as early as the worker can make it.
+    #[cfg(target_arch = "x86_64")]
+    late_access_gate(log, &v);
     // NoSystemBadge goes in first, before the signatures and the UI hooks (over a second on
     // 2.0.x, longer when the locators run): the client draws its unread badge as soon as it knows
     // the count and draws it again only when the count changes, so a later detour left the badge
@@ -628,6 +633,30 @@ fn report_access_gate(log: &Logger) {
         return;
     };
     log.log(&format!("access_gate: {status}"));
+}
+
+/// When the early `access_gate` hook stayed off (its live search missed, #1135), hooks the
+/// reader at the rva the structural locator found instead (`hooks::access_gate::late_install`)
+/// and logs which path did it. Nothing is logged when the early hook is already in: its own
+/// line ([`report_access_gate`]) already said so.
+#[cfg(target_arch = "x86_64")]
+fn late_access_gate(log: &Logger, v: &version::ClientVersion) {
+    let structural =
+        match structural() {
+            Some(s) => s.targets.access_gate.clone().and_then(|rva| {
+                u32::try_from(rva).map_err(|_| format!("rva {rva:#x} does not fit"))
+            }),
+            None => Err("the structural locators did not run".into()),
+        };
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+    if base == 0 {
+        return log.log("access_gate: late hook off (cannot get the host module)");
+    }
+    let version = v.file_version.as_deref().unwrap_or("");
+    if let Some(line) = crate::hooks::access_gate::late_install(base, version, structural) {
+        log.log(&line);
+    }
 }
 
 /// How long the worker waits to report the first emptied `IDENTIFY`.
