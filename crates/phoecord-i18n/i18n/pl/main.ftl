@@ -1594,3 +1594,11 @@ gui-plist-apply = Zastosuj
 gui-plist-done = Zastosowano zmiany we wtyczkach: { $count }.
 cmd-plugins-export = Zapisz do pliku, które wtyczki są włączone, i ich ustawienia (phoecord-plugins.toml)
 cmd-plugins-import = Wczytaj plik z listą wtyczek: pokaż zmiany, zapytaj, zastosuj
+
+# Plugins whose part is off on this build (#1154)
+cli-plugin-inactive = nieaktywna na { $build }: { $parts }
+cli-plugin-partly = częściowo: { $parts } wył.
+phoenix-parts-inactive = Nic nie robi w tym wydaniu:
+phoenix-parts-partly = Częściowo wyłączona w tym wydaniu:
+phoenix-parts-member-list = lista członków
+phoenix-parts-video-player = odtwarzacz wideo

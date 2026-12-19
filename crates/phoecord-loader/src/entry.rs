@@ -4672,12 +4672,30 @@ fn install_view_wraps(
         // SAFETY: each address is the unique match of that view's render locator in this image.
         let results = unsafe { view_wrap::prepare(&mut set, hooks, locate, &hook_log) };
         let mut on = Vec::new();
+        let mut off: Vec<String> = Vec::new();
         for (view, result) in results {
             match result {
                 Ok(()) => on.push(view.signature()),
-                Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
+                Err(e) => {
+                    log.log(&format!("view wrap: {} off ({e})", view.signature()));
+                    off.push(view.signature().to_string());
+                }
             }
         }
+        if !views.is_some_and(|l| l.member_known()) {
+            off.push(View::MemberRow.signature().to_string());
+        }
+        // For the plugin list: `phoecord plugins` and the Plugins page say which plugins are on
+        // with a part off here (#1154).
+        let status = phoecord_transport::parts::Status {
+            build: v.file_version.clone().unwrap_or_default(),
+            off,
+        };
+        phoecord_transport::parts::write(
+            &phoecord_transport::config::Paths::resolve().data,
+            &status,
+        );
+        phoecord_transport::parts::set_current(status);
         // SAFETY: `scan` and `base` describe this running image.
         #[cfg(all(windows, target_arch = "x86_64"))]
         if unsafe { crate::hooks::hover_bar::prepare(log, &mut set, &scan, base) } {

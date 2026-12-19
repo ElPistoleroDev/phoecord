@@ -2516,17 +2516,41 @@ fn plugin_description(l10n: &Localizer, id: &str, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+/// "inactive on 2.0.101989: member list" / "partly: video player off".
+fn parts_note(l10n: &Localizer, state: &phoecord_transport::parts::State) -> String {
+    use phoecord_transport::parts::State;
+    let labels = state
+        .labels()
+        .iter()
+        .map(|l| l10n.t(&format!("phoenix-parts-{l}")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match state {
+        State::Inactive { build, .. } => tf(
+            l10n,
+            "cli-plugin-inactive",
+            &[("build", build), ("parts", &labels)],
+        ),
+        State::Partly { .. } => tf(l10n, "cli-plugin-partly", &[("parts", &labels)]),
+    }
+}
+
 fn plugins(paths: &Paths, l10n: &Localizer) -> Result<()> {
     let cfg = Config::load_or_init(&paths.config)?;
     let (on_text, off_text) = (l10n.t("cli-plugin-on"), l10n.t("cli-plugin-off"));
     let width = on_text.chars().count().max(off_text.chars().count());
+    // What the loader could not put on the Discord build it last started on (#1154).
+    let parts = phoecord_transport::parts::read(&paths.data);
     for m in chain().manifests() {
-        let state = if cfg.is_enabled(&m.id) {
-            &on_text
-        } else {
-            &off_text
-        };
-        let state = format!("{state:<width$}");
+        let enabled = cfg.is_enabled(&m.id);
+        let state = if enabled { &on_text } else { &off_text };
+        let note = parts
+            .as_ref()
+            .filter(|_| enabled)
+            .and_then(|s| phoecord_transport::parts::state(&m.id, s))
+            .map(|st| format!(" ({})", parts_note(l10n, &st)))
+            .unwrap_or_default();
+        let state = format!("{:<width$}{note}", state);
         let vencord = m
             .vencord
             .as_deref()

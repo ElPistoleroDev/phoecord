@@ -17,6 +17,7 @@ phoecord-catalog = { path = "../phoecord-catalog" }
 phoecord-core.workspace = true
 phoecord-i18n = { path = "../phoecord-i18n" }
 phoecord-proxy.workspace = true
+phoecord-transport.workspace = true
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 serde_json.workspace = true

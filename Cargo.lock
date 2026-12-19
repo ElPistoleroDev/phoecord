@@ -3689,6 +3689,7 @@ dependencies = [
  "phoecord-plugins",
  "phoecord-proxy",
  "phoecord-sigs",
+ "phoecord-transport",
  "rustls",
  "serde_json",
  "tempfile",

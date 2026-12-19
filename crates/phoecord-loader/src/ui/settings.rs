@@ -105,6 +105,33 @@ pub struct Source<'a> {
     pub plugin_t: &'a dyn Fn(&str, &str) -> String,
 }
 
+/// The warning of a plugin that is on while a part of it is off on this build (#1154), from what
+/// the loader found at start ([`phoecord_transport::parts`]); it takes the crash line's place.
+fn inactive_parts(ui: &dyn Fn(&str) -> String, id: &str) -> Option<String> {
+    let status = phoecord_transport::parts::current()?;
+    Some(parts_text(
+        ui,
+        &phoecord_transport::parts::state(id, status)?,
+    ))
+}
+
+/// The line for a [`phoecord_transport::parts::State`].
+fn parts_text(ui: &dyn Fn(&str) -> String, state: &phoecord_transport::parts::State) -> String {
+    use phoecord_transport::parts::State;
+    let labels = state
+        .labels()
+        .iter()
+        .map(|l| ui(&format!("phoenix-parts-{l}")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match state {
+        State::Inactive { build, .. } => {
+            format!("{} {labels} ({build})", ui("phoenix-parts-inactive"))
+        }
+        State::Partly { .. } => format!("{} {labels}", ui("phoenix-parts-partly")),
+    }
+}
+
 /// The keys of the tab's own strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
     "phoenix-settings-title",
@@ -114,6 +141,10 @@ pub const KEYS: &[&str] = &[
     "phoenix-settings-no-match",
     "phoenix-settings-by",
     "phoenix-settings-crashed",
+    "phoenix-parts-inactive",
+    "phoenix-parts-partly",
+    "phoenix-parts-member-list",
+    "phoenix-parts-video-player",
     "phoenix-settings-invalid",
     "phoenix-settings-reset",
     "phoenix-settings-min",
@@ -214,7 +245,8 @@ fn row(src: &Source<'_>, m: &Manifest, is_package: bool) -> Row {
         crashed: src
             .crashed
             .contains(&m.id)
-            .then(|| (src.ui)("phoenix-settings-crashed")),
+            .then(|| (src.ui)("phoenix-settings-crashed"))
+            .or_else(|| inactive_parts(src.ui, &m.id)),
         rights,
         controls: m
             .settings
@@ -1138,6 +1170,27 @@ mod tests {
             "<phoenix-settings-err-number>"
         );
         assert_eq!(EditError::Config("io".into()).text(&ui), "io");
+    }
+
+    #[test]
+    fn the_warning_names_the_missing_part_and_the_build() {
+        use phoecord_transport::parts::State;
+        let ui = |k: &str| k.to_string();
+        let inactive = State::Inactive {
+            build: "2.0.1".into(),
+            labels: vec!["member-list".into()],
+        };
+        assert_eq!(
+            parts_text(&ui, &inactive),
+            "phoenix-parts-inactive phoenix-parts-member-list (2.0.1)"
+        );
+        let partly = State::Partly {
+            labels: vec!["video-player".into()],
+        };
+        assert_eq!(
+            parts_text(&ui, &partly),
+            "phoenix-parts-partly phoenix-parts-video-player"
+        );
     }
 
     #[test]

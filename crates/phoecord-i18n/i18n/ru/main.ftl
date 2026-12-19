@@ -1601,3 +1601,11 @@ gui-plist-apply = Применить
 gui-plist-done = Изменения применены к плагинам: { $count }.
 cmd-plugins-export = Записать в файл, какие плагины включены, и их настройки (phoecord-plugins.toml)
 cmd-plugins-import = Прочитать файл со списком плагинов: показать изменения, спросить, применить
+
+# Plugins whose part is off on this build (#1154)
+cli-plugin-inactive = не работает на { $build }: { $parts }
+cli-plugin-partly = частично: { $parts } выкл
+phoenix-parts-inactive = Ничего не делает на этой сборке:
+phoenix-parts-partly = Частично выключен на этой сборке:
+phoenix-parts-member-list = список участников
+phoenix-parts-video-player = видеоплеер
