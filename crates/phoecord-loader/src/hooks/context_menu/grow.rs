@@ -170,16 +170,85 @@ impl Skip {
 /// anchor: they are appended as copies of it (the same as at a push helper, [`super::append_from`])
 /// and then moved there. Nothing when the Vec holds no anchor or PhoeCord's records already.
 pub(super) fn insert_finished(state: &State, menu: &Menu, vec: usize) -> Result<(), Skip> {
-    let Some(grow) = &menu.grow else {
-        return Err(Skip::NotGrow);
-    };
     // The user menu's ids are the ones its builder was entered with (`on_user`): a pass another
     // builder hands a Vec with the same anchor gets no entries, which would act on a stale user.
     if menu.kind == phoecord_core::MenuKind::User
+        && menu.grow.is_some()
         && !super::USER_PENDING.swap(false, Ordering::Relaxed)
     {
         return Err(Skip::NoUserBuild);
     }
+    insert_at_anchor(state, menu, vec)
+}
+
+/// The element ids only a DM row's menu holds (Stable 2.0.101989, #1136): its Vec is told by them
+/// at any rows pass. The DM builder hands its Vec to the user menu's pass itself
+/// (`0x14125fb01` calls `user_menu_rows`), which is taken without them.
+pub const DM_ROW_IDS: &[&str] = &["close-dm", "pin-dm"];
+
+/// Whether `ids` (a finished Vec's element ids, in order) are a DM row's menu ([`DM_ROW_IDS`]).
+pub fn is_dm_row(ids: impl IntoIterator<Item = Option<String>>) -> bool {
+    ids.into_iter()
+        .flatten()
+        .any(|id| DM_ROW_IDS.contains(&id.as_str()))
+}
+
+/// A DM row's menu (Stable 2.0.101989, #1136) was built ([`super::DM_PENDING`]) and the finished
+/// Vec at `vec`, handed to rows pass `index`, is it (the user menu's pass, or a Vec with
+/// [`DM_ROW_IDS`]): the user menu's entries go in after its anchor (Add Note), with the ids the DM
+/// builder was entered with. `false` when no DM row menu is pending or `vec` is not one.
+fn insert_dm(state: &State, index: usize, vec: usize) -> bool {
+    if !super::DM_PENDING.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(menu) = state
+        .menus
+        .iter()
+        .find(|m| m.kind == phoecord_core::MenuKind::User && m.grow.is_some())
+    else {
+        return false;
+    };
+    let mem = ProcessMemory;
+    let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
+        return false;
+    };
+    let size = menu.shape.size;
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..size];
+    let ids = (0..len.min(super::SCAN_MAX)).map(|i| {
+        mem.read(ptr + i * size, record)
+            .then(|| menu.shape.id_of(record).map(str::to_owned))
+            .flatten()
+    });
+    let user_pass = menu.grow.as_ref().and_then(|g| g.pass) == Some(index);
+    if !user_pass && !is_dm_row(ids.collect::<Vec<_>>()) {
+        return false;
+    }
+    super::DM_PENDING.store(false, Ordering::Relaxed);
+    super::USER_PENDING.store(false, Ordering::Relaxed);
+    match insert_at_anchor(state, menu, vec) {
+        Ok(()) => {
+            if DM_SAID.fetch_add(1, Ordering::Relaxed) < 3 {
+                (state.log)(&format!(
+                    "context menu: DM row menu: PhoeCord's user menu entries put in at rows pass {index} (length {len} -> {})",
+                    mem.word(vec + 0x10)
+                        .map_or("?".to_owned(), |l| l.to_string())
+                ));
+            }
+        }
+        Err(why) => say_skip(state, menu, vec, why),
+    }
+    true
+}
+
+/// How many DM row menu inserts were logged.
+static DM_SAID: AtomicUsize = AtomicUsize::new(0);
+
+/// [`insert_finished`] past the user menu's build check.
+fn insert_at_anchor(state: &State, menu: &Menu, vec: usize) -> Result<(), Skip> {
+    let Some(grow) = &menu.grow else {
+        return Err(Skip::NotGrow);
+    };
     let mem = ProcessMemory;
     let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
         return Err(Skip::Unreadable);
@@ -354,6 +423,11 @@ extern "C" fn on_rows(index: usize, vec: usize) {
                         .word(vec + 0x10)
                         .map_or("?".to_owned(), |l| l.to_string())
                 ));
+            }
+            // A DM row's menu (2.0.101989) gets the user menu's entries at whichever pass it
+            // reaches.
+            if insert_dm(state, index, vec) {
+                return;
             }
             for menu in &state.menus {
                 if menu.grow.as_ref().and_then(|g| g.pass) != Some(index) {
@@ -666,6 +740,45 @@ mod tests {
             r[0x30..0x40].copy_from_slice(&inline_id(id).unwrap());
         }
         r
+    }
+
+    #[test]
+    fn a_dm_row_menu_is_told_by_close_dm_or_pin_dm() {
+        // 2.0.101989's DM row menu (#1136), as the live check read it.
+        let dm = [
+            None,
+            None,
+            Some("pin-dm"),
+            Some("favorites-add"),
+            Some("user-profile"),
+            Some("note"),
+            Some("close-dm"),
+            Some("ignore"),
+            Some("block"),
+        ];
+        assert!(is_dm_row(dm.map(|id| id.map(str::to_owned))));
+        assert!(is_dm_row([Some("close-dm".to_owned())]));
+        // A user menu elsewhere (the member list) has neither.
+        let user = [
+            Some("user-profile"),
+            Some("note"),
+            Some("message-user"),
+            None,
+        ];
+        assert!(!is_dm_row(user.map(|id| id.map(str::to_owned))));
+        assert!(!is_dm_row(Vec::<Option<String>>::new()));
+        // And the DM row menu's records get the user menu's entries after Add Note.
+        let records = dm.map(|id| record(id, 0));
+        let at = anchor_index(
+            &shape(),
+            records.len(),
+            Anchor::Ids(crate::ui::context_menu::USER_GROW_ANCHORS),
+            |i, buf| {
+                buf.copy_from_slice(&records[i]);
+                true
+            },
+        );
+        assert_eq!(at, Some(5));
     }
 
     /// A client `Vec` header over a buffer of the global allocator, as the stand-in grow frees it.
