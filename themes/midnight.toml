@@ -458,25 +458,33 @@ css = '''
 #win-minimize:hover, #win-maximize:hover, #win-close:hover { opacity: 0.7; }
 
 /* Server list: an island the height of the window (--small-user-panel: on), a gap from the
-   window's left and bottom edges. Phoenix's rail is 64px (logical) wide, 80px in theme pixels,
-   and lays its 40px icons out in rows of that width: a narrower rail (Midnight's 66px) left the
-   icons and the moon off centre and cut by the channel list's island. So the rail keeps Phoenix's
-   width; only the 12px gap moves it (the channel list takes its own gap, below). Phoenix also ends the rail
-   above its user panel, at the panel's height, which a rule cannot follow, so the island is drawn
-   by #workspace::before, from under the 32px top bar to a gap above the window's bottom, and the
-   rail is see-through on it (not #app-body::before: borders #app-body paints are taken away,
-   above). The island is 64px wide, the rail's width: Phoenix's rail follows Discord's
-   zoom as a theme's px do. At 100% the old 80px island ran 16px past the rail (a user's
-   screenshot, 2.0.101652); at 112.5% (a user's screenshot, 1.4.0: the gaps 13.5px, the top bar
-   36) the rail, its fade and its scrollbar span 72 screen pixels and the column after it starts
-   at 72, and a 64dpx island (64 at any zoom) left the rail's right 8, its scrollbar with them,
-   outside it. */
-#rail-nav { margin: 0 0 0 12px; background-tint: #00000000; border-width: 0; }
+   window's left and bottom edges. Phoenix's rail lays its 40px icons out in rows of its own
+   width, 64px: a narrower rail (Midnight's 66px) left the icons and the moon off centre and cut
+   by the channel list's island. So the rail keeps Phoenix's width; only the 12px gap moves it
+   (the channel list takes its own gap, below). The island is drawn by #workspace::before, from
+   under the 32px top bar to a gap above the window's bottom, and the rail is see-through on it
+   (not #app-body::before: borders #app-body paints are taken away, above). The island is 64px
+   wide, the rail's width: Phoenix's rail follows Discord's zoom as a theme's px do. At 100% the
+   old 80px island ran 16px past the rail (a user's screenshot, 2.0.101652); at 112.5% (a user's
+   screenshot, 1.4.0: the gaps 13.5px, the top bar 36) the rail, its fade and its scrollbar span
+   72 screen pixels and the column after it starts at 72, and a 64dpx island (64 at any zoom)
+   left the rail's right 8, its scrollbar with them, outside it.
+   Phoenix ends the rail above its user panel: on that screenshot its icons and its fade stop
+   about 90px above the island's foot. The rail's own height is 100% of its column, a container
+   without an ID straight under #app-body that comes out shorter than the channel list's by the
+   panel's height (a recording on 2.0.101989: 524 against 697); Phoenix pads the channel list by
+   the panel's height (#channels' bottom padding), so the rail's column is taken to be padded the
+   same way, and those containers lose any bottom padding. The rail then runs to the window's
+   bottom: its own 12px bottom padding ends it at the island's foot, and its absolute layers (the
+   fade at its bottom, the scrollbar) keep 12px off the bottom with it. Not checked live: if the
+   column is shortened another way, the rail still ends above the panel. */
+#app-body > div:not([id]) { padding-bottom: 0; }
+#rail-nav { margin: 0 0 0 12px; padding-bottom: 12px; background-tint: #00000000; border-width: 0; }
 #rail, #rail-list { background-tint: #00000000; }
 #rail-list { padding-bottom: 12px; }
 /* The rail's own decorations: the line at its right edge (Phoenix's separator from the channel
    list, which ran down the gap) and the backing of its bottom fade. */
-#rail-nav > div:not([id]) { background-tint: #00000000; border-width: 0; }
+#rail-nav > div:not([id]) { margin-bottom: 12px; background-tint: #00000000; border-width: 0; }
 /* The bottom fade's backing is painted by its own surface fill (a component's div, which the rule
    above does not reach): a band 12.8px (logical) high at the rail's foot, as wide as the island,
    that covered both of the island's side borders there. */
