@@ -27,6 +27,13 @@ pub struct Autocomplete {
     pub item_size: usize,
     pub label: usize,
     pub insert: usize,
+    /// The item's `kind` byte.
+    pub kind: usize,
+    /// The `kind` an emoji suggestion has, by its serde name `emoji`.
+    pub emoji: u8,
+    /// The item's `id`, an `Option<u64>` whose `u32` tag is 1 for `Some`: a custom (server)
+    /// emoji has one, a Unicode emoji none.
+    pub id: usize,
     /// First words set to the absent niche, including a nested server avatar
     /// when present.
     pub absent: Vec<usize>,
@@ -125,7 +132,14 @@ pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
         state_size,
         &mut [(0, 4), (trigger, 4), (query, STRING), (items, STRING)],
     )?;
-    let (label, insert, absent) = mention(ix, item_size)?;
+    let Item {
+        label,
+        insert,
+        kind,
+        emoji,
+        id,
+        absent,
+    } = mention(ix, item_size)?;
     if !rewrites_mention(ix, &steps, insert) {
         return Err("zero item is not a mention suggestion".into());
     }
@@ -139,8 +153,21 @@ pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
         item_size,
         label,
         insert,
+        kind,
+        emoji,
+        id,
         absent,
     })
+}
+
+/// What [`mention`] reads of `AutocompleteItem`.
+struct Item {
+    label: usize,
+    insert: usize,
+    kind: usize,
+    emoji: u8,
+    id: usize,
+    absent: Vec<usize>,
 }
 
 fn builder<'a>(ix: &'a Index<'a>) -> Found<Func<'a>> {
@@ -227,7 +254,7 @@ fn selection(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, usize, us
     None
 }
 
-fn mention(ix: &Index<'_>, size: usize) -> Found<(usize, usize, Vec<usize>)> {
+fn mention(ix: &Index<'_>, size: usize) -> Found<Item> {
     const OPTIONS: [&[u8]; 8] = [
         b"secondary",
         b"avatar",
@@ -263,16 +290,21 @@ fn mention(ix: &Index<'_>, size: usize) -> Found<(usize, usize, Vec<usize>)> {
     compared(ser(b"id")?, 0, 4, 1)?;
     compared(ser(b"color")?, 0, 4, 1)?;
     compared(ser(b"bot")?, 0, 1, 2)?;
-    let kind = ix
+    let kinds = ix
         .func(ser(b"kind")?)?
         .calls()
         .into_iter()
         .filter_map(|at| ix.func(at).ok())
-        .any(|kind| serde_layout::variant(ix, kind, b"user") == Ok(0));
-    if !kind {
+        .filter(|kind| serde_layout::variant(ix, *kind, b"user") == Ok(0))
+        .collect::<Vec<_>>();
+    let [kinds] = kinds[..] else {
         return Err("autocomplete user kind changed".into());
-    }
+    };
+    let emoji = serde_layout::variant(ix, kinds, b"emoji")
+        .and_then(|v| u8::try_from(v).map_err(|e| e.to_string()))
+        .map_err(|e| format!("autocomplete emoji kind: {e}"))?;
     let id = offset(b"id")?;
+    let kind = offset(b"kind")?;
     let mut fields = vec![
         (id, 16),
         (label, STRING),
@@ -280,7 +312,7 @@ fn mention(ix: &Index<'_>, size: usize) -> Found<(usize, usize, Vec<usize>)> {
         (offset(b"color")?, 8),
         (offset(b"animated")?, 1),
         (offset(b"bot")?, 1),
-        (offset(b"kind")?, 1),
+        (kind, 1),
     ];
     let mut absent = Vec::new();
     for key in OPTIONS {
@@ -316,7 +348,14 @@ fn mention(ix: &Index<'_>, size: usize) -> Found<(usize, usize, Vec<usize>)> {
     {
         return Err("autocomplete item contains unaccounted storage".into());
     }
-    Ok((label, insert, absent))
+    Ok(Item {
+        label,
+        insert,
+        kind,
+        emoji,
+        id,
+        absent,
+    })
 }
 
 /// The builder refreshes a mention's insert String. Its loop maps both

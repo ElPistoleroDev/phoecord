@@ -785,6 +785,15 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "autocomplete builder",
+        families: DESKTOP,
+        run: |ix| {
+            let found = autocomplete::autocomplete(ix)?;
+            Ok(format!("build {}, {found:x?}", hookable(ix, found.build)?))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "call buttons",
         families: DESKTOP,
         run: |ix| calls::call_buttons(ix).map(|found| format!("{found:x?}")),

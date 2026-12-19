@@ -13,6 +13,7 @@ use crate::{
     index::{Index, Isa},
     locate::{
         CodePatch,
+        autocomplete::Autocomplete,
         calls::CallButtons,
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
@@ -127,6 +128,11 @@ pub struct Targets {
     /// like `tweaks`.
     #[serde(default = "burst_toggle_not_run")]
     pub burst_toggle: Found<BurstToggle>,
+    /// The composer's autocomplete builder and its item layout (`locate::autocomplete`), `build`
+    /// as an RVA; NoServerEmojis (P.39) drops custom emoji from what it returns. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    #[serde(default = "autocomplete_not_run")]
+    pub autocomplete: Found<Autocomplete>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
@@ -291,6 +297,10 @@ fn text_selection_not_run() -> Found<TextSelection> {
 }
 
 fn burst_toggle_not_run() -> Found<BurstToggle> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn autocomplete_not_run() -> Found<Autocomplete> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -871,6 +881,7 @@ impl Targets {
             sound_play: Err(not_x86()),
             gif_send: Err(not_x86()),
             burst_toggle: Err(not_x86()),
+            autocomplete: Err(not_x86()),
             voice_join: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
@@ -1000,6 +1011,10 @@ impl Targets {
                     id @ BurstPicker::Id(_) => id,
                 },
                 ..t
+            }),
+            autocomplete: crate::locate::autocomplete::autocomplete(ix).map(|a| Autocomplete {
+                build: rva(a.build),
+                ..a
             }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
@@ -1208,6 +1223,13 @@ impl Targets {
                 self.burst_toggle
                     .as_ref()
                     .map(|t| format!("{t:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "autocomplete",
+                self.autocomplete
+                    .as_ref()
+                    .map(|a| format!("{a:x?}"))
                     .map_err(Clone::clone),
             ),
             (
