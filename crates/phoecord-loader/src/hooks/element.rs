@@ -77,6 +77,8 @@ pub(crate) const STYLE_WIDTH: usize = 0x1e8;
 pub(crate) const STYLE_HEIGHT: usize = 0x1f0;
 /// A length in pixels.
 pub(crate) const PIXELS: u32 = 0;
+/// A length in rems: Discord's zoom changes the rem (16 px at 100 %).
+pub(crate) const REMS: u32 = 1;
 /// A length as a part of the parent's (`1.0` is all of it).
 pub(crate) const RELATIVE: u32 = 2;
 const NO_LENGTH: u32 = 0xffff_fffe;
@@ -356,6 +358,21 @@ impl Styling {
     /// # Safety
     /// `div` is a `Div` `div()` has just made.
     unsafe fn pin(&self, div: usize, at: Placement) -> bool {
+        // SAFETY: forwarded.
+        unsafe { self.pin_as(div, at, false) }
+    }
+
+    /// As [`Styling::pin`]; with `rems`, the insets are written as rems (`px / 16`), which
+    /// follow Discord's zoom as its own lengths do: at 100 % they are the same pixels.
+    ///
+    /// # Safety
+    /// As [`Styling::pin`].
+    unsafe fn pin_as(&self, div: usize, at: Placement, rems: bool) -> bool {
+        let (tag, scale) = if rems {
+            (REMS, 1.0 / 16.0)
+        } else {
+            (PIXELS, 1.0)
+        };
         // SAFETY: the caller's contract; the pointer is the `Div`'s own style, and every field
         // is inside it.
         unsafe {
@@ -377,8 +394,8 @@ impl Styling {
                 return false;
             }
             style.add(STYLE_POSITION).write(ABSOLUTE);
-            set_length(style, vertical, PIXELS, at.top);
-            set_length(style, horizontal, PIXELS, at.right);
+            set_length(style, vertical, tag, at.top * scale);
+            set_length(style, horizontal, tag, at.right * scale);
         }
         true
     }
@@ -1161,7 +1178,22 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pin_children(div, children, at, false) }
+        unsafe { self.pin_children(div, children, at, false, false) }
+    }
+
+    /// As [`Builders::pin_into`], the place given in pixels at Discord's 100 % zoom and written
+    /// as rems, so it follows the zoom as the client's own lengths do.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn pin_into_zoomed(
+        &self,
+        div: usize,
+        children: &[Child],
+        at: Placement,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.pin_children(div, children, at, false, true) }
     }
 
     /// As [`Builders::pin_into`], with the pinned `div` as wide as `div` (a card that fills the
@@ -1176,7 +1208,7 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pin_children(div, children, at, true) }
+        unsafe { self.pin_children(div, children, at, true, false) }
     }
 
     /// # Safety
@@ -1187,6 +1219,7 @@ impl Builders {
         children: &[Child],
         at: Placement,
         wide: bool,
+        rems: bool,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling else {
             return Ok(false);
@@ -1203,7 +1236,7 @@ impl Builders {
         // holder that cannot be pinned is given up unused (it stays in the frame's arena).
         unsafe {
             (self.div)(address(&mut holder), location);
-            if !styling.pin(address(&mut holder), at) {
+            if !styling.pin_as(address(&mut holder), at, rems) {
                 return Ok(false);
             }
             if wide {

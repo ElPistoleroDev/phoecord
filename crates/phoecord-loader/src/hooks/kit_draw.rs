@@ -237,6 +237,7 @@ pub fn boxed_style(b: &Boxed) -> Style {
         style.width = Some(Length::Fraction(1.0));
     }
     style.wrap |= b.wrap;
+    style.blocks_hits |= b.occlude;
     style
 }
 

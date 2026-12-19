@@ -221,6 +221,9 @@ pub struct Boxed {
     pub fill: bool,
     /// Children that do not fit go on the next line.
     pub wrap: bool,
+    /// Stops the pointer here: what lies under the box (a client element it is drawn over) gets
+    /// neither its hover nor its clicks.
+    pub occlude: bool,
     pub children: Vec<Node>,
 }
 
@@ -245,6 +248,7 @@ impl Node {
             hover: Hover::None,
             fill: false,
             wrap: false,
+            occlude: false,
             children,
         })
     }
@@ -334,6 +338,12 @@ impl Node {
 
     pub fn fill(self) -> Node {
         self.map(|b| b.fill = true)
+    }
+
+    /// The pointer stops here: a box drawn over a client element keeps that element from being
+    /// hovered or clicked through it.
+    pub fn occlude(self) -> Node {
+        self.map(|b| b.occlude = true)
     }
 
     /// Children that do not fit go on the next line (chips, pills).
