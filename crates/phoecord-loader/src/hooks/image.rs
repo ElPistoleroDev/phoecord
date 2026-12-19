@@ -67,6 +67,46 @@ pub struct ImgPicture {
 /// Room for an `Img`.
 pub const IMG_ROOM: usize = 0x1000;
 
+/// Where an `Img` keeps its `ImageStyle`'s `ObjectFit`, counted back from its end: `img(&str)`
+/// on Windows Stable 2.0.101989 (`Img` of `0x568` bytes) writes the word `0x0001` at `+0x538`
+/// (`object_fit` `Contain`, then `grayscale` `false`) after the `loading` and `fallback` boxes at
+/// `+0x518` and `+0x528` (`None`: a null pointer), and the image cache after it.
+const OBJECT_FIT_FROM_END: usize = 0x30;
+/// `loading` and `fallback`, `Option<Box<dyn Fn>>`, counted back from the end as
+/// [`OBJECT_FIT_FROM_END`].
+const LOADING_FROM_END: usize = 0x50;
+const FALLBACK_FROM_END: usize = 0x40;
+/// GPUI's `ObjectFit::Contain`, `img`'s default, and `ObjectFit::Cover`.
+const CONTAIN: u8 = 1;
+const COVER: u8 = 2;
+
+/// Sets an `Img`'s `object_fit` to `Cover`, the picture filling its box with no bars (CSS
+/// `background-size: cover`): `img` is the `Img` as `img(&str)` left it, all of its bytes.
+/// `false`, nothing written, unless its tail holds what `img` writes there
+/// ([`OBJECT_FIT_FROM_END`]): `Contain`, `grayscale` off, no `loading` and no `fallback`.
+fn cover(img: &mut [u8]) -> bool {
+    let size = img.len();
+    if size < LOADING_FROM_END + 8 {
+        return false;
+    }
+    let word = |from_end: usize| {
+        let at = size - from_end;
+        img[at..at + 8]
+            .try_into()
+            .map(usize::from_ne_bytes)
+            .unwrap_or(usize::MAX)
+    };
+    let fit = size - OBJECT_FIT_FROM_END;
+    let as_made = img[fit] == CONTAIN
+        && img[fit + 1] == 0
+        && word(LOADING_FROM_END) == 0
+        && word(FALLBACK_FROM_END) == 0;
+    if as_made {
+        img[fit] = COVER;
+    }
+    as_made
+}
+
 #[repr(C, align(16))]
 struct ImgSlot([u8; IMG_ROOM]);
 
@@ -79,6 +119,16 @@ pub enum Size {
     Pixels { width: f32, height: f32 },
 }
 
+/// How a built picture fits its box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// As the client made it: GPUI's `Img` and the client's image element fit the picture whole
+    /// (`Contain`), with bars where its shape is not the box's.
+    AsMade,
+    /// `ObjectFit::Cover`: the picture fills the box, cut where its shape is not the box's.
+    Cover,
+}
+
 /// A built picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -87,14 +137,15 @@ pub struct Image {
     /// The asked size is on it. `false`: the element's size was not unset, so it was left as
     /// the client made it.
     pub sized: bool,
+    pub fit: Fit,
 }
 
 impl ImgPicture {
-    /// The picture at `url`, `size` big.
+    /// The picture at `url`, `size` big; `fill` covers its box ([`cover`]).
     ///
     /// # Safety
     /// As [`Images::image`]; the functions are the client's `Img` builders.
-    unsafe fn build(&self, url: &str, size: Size, cx: usize) -> Option<Image> {
+    unsafe fn build(&self, url: &str, size: Size, cx: usize, fill: bool) -> Option<Image> {
         use crate::hooks::style::{Length, Style, write};
         if self.size > IMG_ROOM || self.style_box + 8 > self.size || cx == 0 {
             return None;
@@ -120,11 +171,18 @@ impl ImgPicture {
                 ..Style::default()
             };
             write(boxed as *mut u8, &style);
-            (self.into_any)(out.as_mut_ptr() as usize, at);
         }
+        let fit = if fill && cover(&mut img.0[..self.size]) {
+            Fit::Cover
+        } else {
+            Fit::AsMade
+        };
+        // SAFETY: as above; the `Img` is moved once.
+        unsafe { (self.into_any)(out.as_mut_ptr() as usize, at) };
         Some(Image {
             element: Child::Ready(out),
             sized: true,
+            fit,
         })
     }
 }
@@ -201,7 +259,9 @@ impl Images {
         unsafe { self.served_image_at(url, size, 0) }
     }
 
-    /// [`Images::served_image`] with the app (`cx`) `img` takes after the URL.
+    /// [`Images::served_image`] with the app (`cx`) `img` takes after the URL. A picture of
+    /// [`Size::Fill`] built with `img` covers its box ([`Fit::Cover`]): a background fills the
+    /// window with no bars.
     ///
     /// # Safety
     /// As [`Images::image`]; `cx` is the client's `&mut App` of this draw.
@@ -211,7 +271,7 @@ impl Images {
         }
         if let Some(img) = self.img {
             // SAFETY: forwarded.
-            return unsafe { img.build(url, size, cx) };
+            return unsafe { img.build(url, size, cx, size == Size::Fill) };
         }
         // SAFETY: forwarded.
         unsafe { self.build(url, size) }
@@ -252,6 +312,7 @@ impl Images {
         Some(Image {
             element: Child::Ready(out),
             sized,
+            fit: Fit::AsMade,
         })
     }
 }
@@ -394,6 +455,42 @@ mod tests {
                 [1.0, 1.0]
             )]
         );
+    }
+
+    /// An `Img`'s tail as `img(&str)` leaves it on Windows Stable 2.0.101989 (`0x568` bytes).
+    fn img_tail() -> Vec<u8> {
+        let mut img = vec![0xaa; 0x568];
+        img[0x518..0x538].fill(0);
+        img[0x538] = CONTAIN;
+        img[0x539] = 0;
+        img
+    }
+
+    #[test]
+    fn cover_writes_the_object_fit_img_leaves_as_contain() {
+        let mut img = img_tail();
+        assert!(cover(&mut img));
+        assert_eq!(img[0x538], COVER);
+        let mut expected = img_tail();
+        expected[0x538] = COVER;
+        assert_eq!(img, expected, "nothing else is written");
+    }
+
+    #[test]
+    fn cover_leaves_a_tail_it_does_not_know() {
+        for change in [
+            |img: &mut Vec<u8>| img[0x538] = 0,
+            |img: &mut Vec<u8>| img[0x539] = 1,
+            |img: &mut Vec<u8>| img[0x518] = 1,
+            |img: &mut Vec<u8>| img[0x52f] = 1,
+            |img: &mut Vec<u8>| img.truncate(0x40),
+        ] {
+            let mut img = img_tail();
+            change(&mut img);
+            let before = img.clone();
+            assert!(!cover(&mut img));
+            assert_eq!(img, before);
+        }
     }
 
     #[test]
