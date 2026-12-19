@@ -120,11 +120,24 @@ pub const LAYOUT_101652: MenuLayout = MenuLayout {
     ..LAYOUT_2498
 };
 
+/// Stable 2.0.101989 (issue #1136): records of 0x220 bytes, 8 bytes more props than 2.0.101652
+/// past the element id (the icon at `+0x1f8`, decoded with the size). Read in its code: the
+/// `MenuItem::Action` constructor keeps the props at `+0x20` and the handler at `+0x10`,
+/// `MenuItemProps::new` writes the label at props `+0x90` (record `+0xb0`), `with_id` the element
+/// id at props `+0xa8` (record `+0xc8`), and the channel menu's Copy Link handler reads the
+/// channel at closure `+0x38`. Without it the user, channel and message menus were off on that
+/// build, PinDMs' "Pin DMs" entries with them.
+pub const LAYOUT_101989: MenuLayout = MenuLayout {
+    item_size: 0x220,
+    ..LAYOUT_2498
+};
+
 /// The layout of a build whose structural record size is `size`: 0.1.0.2498's for 0x210
-/// (2.0.101321, 2.0.101329: the same props at +0x20), [`LAYOUT_101652`] for 0x218. The closures'
-/// ids are read the same way; a menu whose own targets miss stays off.
+/// (2.0.101321, 2.0.101329: the same props at +0x20), [`LAYOUT_101652`] for 0x218,
+/// [`LAYOUT_101989`] for 0x220. The closures' ids are read the same way; a menu whose own targets
+/// miss stays off.
 pub fn layout_of_size(size: usize) -> Option<MenuLayout> {
-    [LAYOUT_2498, LAYOUT_101652]
+    [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989]
         .into_iter()
         .find(|l| l.item_size == size)
 }
@@ -1190,7 +1203,7 @@ mod tests {
         // 0x218 bytes on Stable 2.0.101652 (task 2.4.34), 0x210 on 2.0.101321.
         assert_eq!(layout_of_size(0x218), Some(LAYOUT_101652));
         assert_eq!(layout_of_size(0x210), Some(LAYOUT_2498));
-        assert_eq!(layout_of_size(0x220), None, "a size nobody read");
+        assert_eq!(layout_of_size(0x228), None, "a size nobody read");
         assert_eq!(LAYOUT_101652.channel.channel, Some(0x38));
         let shape = RecordShape::ITEM.sized(LAYOUT_101652.item_size);
         let template = vec![0x5a; 0x218];
@@ -1207,5 +1220,31 @@ mod tests {
             "the bytes past 2.0.101321's record are the template's"
         );
         assert_eq!(USER_GROW_ANCHORS[0], USER_SECTION_ANCHOR_ID);
+    }
+
+    #[test]
+    fn a_record_of_2_0_101989_keeps_its_handler_label_and_id_where_they_were() {
+        // 0x220 bytes on Stable 2.0.101989 (issue #1136): PinDMs' menu needs this layout.
+        assert_eq!(layout_of_size(0x220), Some(LAYOUT_101989));
+        assert_eq!(LAYOUT_101989.channel.channel, Some(0x38));
+        assert!(
+            LAYOUT_101989.user.is_none(),
+            "the user menu's ids come from the builder"
+        );
+        const { assert!(LAYOUT_101989.item_size <= ITEM_MAX) };
+        let shape = RecordShape::ITEM.sized(LAYOUT_101989.item_size);
+        let template = vec![0x5a; 0x220];
+        let id = inline_id("pc-1").unwrap();
+        let r = shape.build(&template, (0x1111, 0x2222), 0x3333, 4, &id);
+        assert_eq!(r.len(), 0x220);
+        let word = |at: usize| u64::from_le_bytes(r[at..at + 8].try_into().unwrap());
+        assert_eq!((word(0x10), word(0x18)), (0x1111, 0x2222));
+        assert_eq!((word(0xb8), word(0xc0)), (0x3333, 4));
+        assert_eq!(shape.id_of(&r), Some("pc-1"));
+        assert_eq!(
+            r[0x218..],
+            [0x5a; 8],
+            "the bytes past 2.0.101652's record are the template's"
+        );
     }
 }
