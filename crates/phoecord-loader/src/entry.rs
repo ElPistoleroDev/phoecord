@@ -1848,13 +1848,13 @@ fn install_super_reaction(log: &Logger) -> bool {
             }
         };
         use phoecord_sigs::locate::reactions::{BurstNitro, BurstPicker};
-        let (id, new_at) = match toggle.picker {
-            BurstPicker::Id(id) => (Some(id), None),
+        let (picker_id, new_at) = match toggle.picker {
+            BurstPicker::Id(at) => (Some(at), None),
             BurstPicker::New(new) => (None, Some(new)),
         };
         let at = super_reaction::Offsets {
             on: toggle.on,
-            id,
+            id: picker_id,
             shown: toggle.shown,
             shown_too: toggle.shown_too,
             nitro: match toggle.nitro {
