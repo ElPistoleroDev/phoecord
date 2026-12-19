@@ -156,6 +156,19 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
         dismiss.as_ref().map(|d| d.register).map_err(Clone::clone),
     );
 
+    let popout = locate::profile_popout::profile_popout(ix);
+    put(
+        "profile_popout_open",
+        popout.as_ref().map(|p| p.open).map_err(Clone::clone),
+    );
+    put(
+        "profile_popout_workspace_type",
+        popout
+            .as_ref()
+            .map(|p| p.workspace_type)
+            .map_err(Clone::clone),
+    );
+
     put("layer_host_render", locate::settings::settings_layer(ix));
     // Only the row builder of 0.1.0.2498's shape, `(out, &item, _, &view, ..)`: on Discord 2.0.x the
     // member row locator finds the name builder instead, `(user_id, ..) -> node`
