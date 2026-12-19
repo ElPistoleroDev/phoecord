@@ -603,6 +603,37 @@ fn copies_from(ix: &Index<'_>, steps: &[Step], src: Reg) -> Vec<usize> {
         };
         sizes.extend(size);
     });
+    // arm64 2.0.101652 moves the value out with vector pairs and a last word (`ldp q0, q1,
+    // [src, #n]` ...) after the function's last call: its size is how far those loads reach.
+    if sizes.is_empty() && ix.isa == Isa::Aarch64 {
+        // The cleanup blocks after the `ret` have calls of their own.
+        let end = steps
+            .iter()
+            .position(|step| step.op == Op::Ret)
+            .unwrap_or(steps.len());
+        let last_call = steps[..end]
+            .iter()
+            .rposition(|step| matches!(step.op, Op::Call(_)));
+        let reach = steps
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index < end && last_call.is_none_or(|call| index > call))
+            .filter_map(|(index, step)| match step.op {
+                Op::Load {
+                    base, offset, size, ..
+                } if held[index] & 1 << base != 0 => {
+                    usize::try_from(offset).ok().map(|o| o + usize::from(size))
+                }
+                Op::LoadPair {
+                    base, offset, size, ..
+                } if held[index] & 1 << base != 0 => usize::try_from(offset)
+                    .ok()
+                    .map(|o| o + 2 * usize::from(size)),
+                _ => None,
+            })
+            .max();
+        sizes.extend(reach.filter(|&bytes| bytes >= 0x20));
+    }
     sizes.sort_unstable();
     sizes.dedup();
     sizes
