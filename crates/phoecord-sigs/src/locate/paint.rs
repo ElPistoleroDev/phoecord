@@ -98,9 +98,26 @@ const ATLAS: &[u8] = b"the atlas built no tile";
 /// pointer argument. What a hook replaces is decoded in each: the color or
 /// corners where the function reads 16 bytes ([`subject`]), and the quad.
 pub fn paints(ix: &Index<'_>) -> Found<Paints> {
-    const HEAD: usize = 24;
     let window = ix.source("src/window.rs");
-    let image = ix.literal(ATLAS).and(&window).one("paint_image")?;
+    let named = ix.literal(ATLAS).and(&window);
+    if named.len() < 2 {
+        let image = named.one("paint_image")?;
+        return paints_from(ix, &window, image);
+    }
+    // macOS arm64 2.0.101652 has a second function in `window.rs` naming the message (a sibling
+    // sprite painter): the one whose own calls make a full set of paints is `paint_image`.
+    let mut found = named
+        .iter()
+        .filter_map(|image| paints_from(ix, &window, *image).ok())
+        .collect::<Vec<_>>();
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        count => Err(format!("paint_image matched {} times, {count} give paints", named.len())),
+    }
+}
+
+fn paints_from<'ix>(ix: &'ix Index<'ix>, window: &Funcs<'ix>, image: Func<'ix>) -> Found<Paints> {
+    const HEAD: usize = 24;
     let mut calls = image.calls();
     calls.sort_unstable();
     calls.dedup();
