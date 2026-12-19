@@ -3715,15 +3715,23 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
 /// crown only where the client's own crown hook is not found) and the element functions (with
 /// their layout, to pin) are found. After PlatformIndicators' pills, which it keeps clear of.
 /// UserVoiceShow's voice badge (`showInMemberList`, the reference mod voice-indicator) goes first.
+///
+/// Returns whether the member list's marks can be drawn this way on this build (#1154): the
+/// locator found the rows' name builder and, when a plugin needing it is on, its calls were
+/// pointed at the hook. `false` puts `member_nodes` in `parts-off.json`.
 #[cfg(target_arch = "x86_64")]
-fn member_nodes_surface(base: usize, log: &Logger) {
+fn member_nodes_surface(base: usize, log: &Logger) -> bool {
     use crate::hooks::member_nodes;
     use phoecord_transport::config::{Config, Paths};
     // Only where the member list's rows are UI nodes (Discord 2.0.x): 0.1.0.2498's rows are GPUI
     // views, drawn on by the member-row and name-icon surfaces.
-    let Some(nodes) = crate::structural::layouts().and_then(|l| l.member_nodes.as_ref().ok())
-    else {
-        return;
+    let nodes = match crate::structural::layouts().map(|l| &l.member_nodes) {
+        Some(Ok(nodes)) => nodes,
+        Some(Err(e)) => {
+            log.log(&format!("member nodes: not on this build ({e})"));
+            return false;
+        }
+        None => return false,
     };
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let on = crate::ui::name::On {
@@ -3735,7 +3743,8 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     let voice_on = config.is_enabled("user_voice_show")
         && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
     if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on {
-        return;
+        // Located, so a plugin switched on (after a restart) draws.
+        return true;
     }
     let names = phoecord_plugins::names::shared_names();
     let hidden = phoecord_plugins::show_hidden_things::shared_hidden();
@@ -3820,11 +3829,17 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         )
     };
     match done {
-        Ok(n) => log.log(&format!(
-            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, icons: {icons})",
-            on.force_owner_crown, on.show_hidden_things
-        )),
-        Err(e) => log.log(&format!("member nodes: off ({e})")),
+        Ok(n) => {
+            log.log(&format!(
+                "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, icons: {icons})",
+                on.force_owner_crown, on.show_hidden_things
+            ));
+            true
+        }
+        Err(e) => {
+            log.log(&format!("member nodes: off ({e})"));
+            false
+        }
     }
 }
 
@@ -4599,7 +4614,7 @@ fn install_view_wraps(
             crate::worker::typing_row_surface(&mut hooks, &scan, base, log);
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);
         }
-        member_nodes_surface(base, log);
+        let member_nodes_on = member_nodes_surface(base, log);
         dm_name_surface(&scan, base, log);
         image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
@@ -4682,8 +4697,18 @@ fn install_view_wraps(
                 }
             }
         }
+        // The member list is drawn on through the member row view (0.1.0.x) or the member name
+        // builder's node hooks (2.0.x); the plugin list warns only when both are off, and about
+        // RoleColorEverywhere's role headers when their builder is not located
+        // (`phoecord_transport::parts::REQUIRES`).
         if !views.is_some_and(|l| l.member_known()) {
             off.push(View::MemberRow.signature().to_string());
+        }
+        if !member_nodes_on {
+            off.push(phoecord_transport::parts::MEMBER_NODES.to_string());
+        }
+        if !structural().is_some_and(|s| s.targets.member_header.is_ok()) {
+            off.push(phoecord_transport::parts::MEMBER_HEADER.to_string());
         }
         // For the plugin list: `phoecord plugins` and the Plugins page say which plugins are on
         // with a part off here (#1154).
