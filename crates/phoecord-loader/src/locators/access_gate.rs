@@ -3,7 +3,8 @@
 //! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! The function that loads the blocked
-//! sign-in page's string, `"desktop_access_gate_blocked"`, calls a short chain two calls deep — a
+//! sign-in page's string, `"desktop_access_gate_blocked"` (`"access gate shown blocked"` from
+//! 2.0.101917 on, [`BLOCKED_PAGE`]), calls a short chain two calls deep — a
 //! stub of at most 64 bytes whose own first call is the reader itself.
 //!
 //! Unlike every other locator in this module, this one is not a masked AOB entry in
@@ -30,8 +31,29 @@
 
 use super::{CallIndex, Found, Image, LocatorError, exactly_one};
 
-/// Anchor string on Phoenix's blocked sign-in page.
-const BLOCKED_PAGE: &str = "desktop_access_gate_blocked";
+/// What the blocked sign-in page names, in the order tried: the event it tracked up to
+/// 2.0.101828, then the log line it writes from Canary 2.0.101917 (and Stable 2.0.101989, #1135),
+/// which dropped the event. Same pair as `phoecord_sigs::locate::access_gate`'s `GATE_PAGE`.
+const BLOCKED_PAGE: [&str; 2] = ["desktop_access_gate_blocked", "access gate shown blocked"];
+
+/// The first of [`BLOCKED_PAGE`] this image has exactly once. With neither, the first error that
+/// is not a plain miss (a string seen twice says more than "not found"), else `Missing` naming
+/// both strings.
+fn blocked_page_string(image: &Image<'_>) -> Result<u32, LocatorError> {
+    let mut errors = Vec::new();
+    for anchor in BLOCKED_PAGE {
+        match image.find_str(anchor) {
+            Ok(rva) => return Ok(rva),
+            Err(e) => errors.push(e),
+        }
+    }
+    Err(errors
+        .into_iter()
+        .find(|e| !matches!(e, LocatorError::Missing { .. }))
+        .unwrap_or_else(|| LocatorError::Missing {
+            what: format!("strings {:?} and {:?}", BLOCKED_PAGE[0], BLOCKED_PAGE[1]),
+        }))
+}
 
 /// A stub this small is a thin wrapper, not logic of its own (the reference mod's own threshold).
 const STUB_MAX: u32 = 64;
@@ -103,20 +125,32 @@ const CMP_EAX_2: [u8; 3] = [0x83, 0xF8, 0x02];
 /// only the call next to the page's own `!= 2` compare is picked. No general decoder is added for
 /// this (module doc): both patterns are checked by their exact bytes, which only a compare of the
 /// call's own return register (`al`/`eax`, not some other value merely read nearby) can produce.
+///
+/// From Canary 2.0.101917 (Stable 2.0.101989, #1135) the page also compares another function's
+/// answer with 2, the state it writes to the log. The page asks that one once and the gate's
+/// reader twice (`!= 2`, then `test al, 1`), which tells them apart: with more than one
+/// candidate, only those the page calls more than once stay.
 fn inlined_reads(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
-    calls_with_tail(image, begin, end)
-        .into_iter()
+    let calls = calls_with_tail(image, begin, end);
+    let mut reads: Vec<u32> = calls
+        .iter()
         .filter(|(_, tail)| tail.starts_with(&CMP_AL_2) || tail.starts_with(&CMP_EAX_2))
-        .map(|(t, _)| t)
-        .collect()
+        .map(|(t, _)| *t)
+        .collect();
+    reads.sort_unstable();
+    reads.dedup();
+    if reads.len() > 1 {
+        reads.retain(|read| calls.iter().filter(|(t, _)| t == read).count() > 1);
+    }
+    reads
 }
 
 /// Locates `ClientAccessGate`'s reader by the reference mod's own shape (module doc): the function loading
-/// `"desktop_access_gate_blocked"`'s calls, taken two at a time, where the first of a pair is a
+/// [`BLOCKED_PAGE`]'s calls, taken two at a time, where the first of a pair is a
 /// stub of at most 64 bytes whose own first call is the second of the pair. A build whose compiler
 /// inlines that stub away ([`inlined_reads`]) takes over when the shape above finds nothing.
 pub fn find(image: &Image<'_>) -> Result<Found<AccessGateRead>, LocatorError> {
-    let string_rva = image.find_str(BLOCKED_PAGE)?;
+    let string_rva = blocked_page_string(image)?;
     let index = CallIndex::build(image);
     let page = exactly_one(
         "function loading the blocked-page string",
@@ -258,5 +292,96 @@ mod tests {
     fn an_inlined_stub_is_found_by_the_call_a_compare_with_two_follows() {
         let found = find(&inlined_image()).unwrap();
         assert_eq!(found.value.rva, 0x1060);
+    }
+
+    /// Stable 2.0.101989's page (#1135): the old event string is gone, the log line names it
+    /// instead, and a second function's answer (`state` @0x1080, asked once) is also compared
+    /// with 2 right after its call. The reader is the one asked twice.
+    fn logged_image() -> Image<'static> {
+        let mut text = vec![0x90u8; 0x100];
+        // page @0x1000: call reader ; cmp al, 2 ; call reader ; test al, 1 ;
+        // call state ; cmp al, 2 ; lea rdx, [rip + string] ; ret
+        text[0x00] = 0xE8;
+        text[0x01..0x05].copy_from_slice(&((0x1060i64 - 0x1005) as i32).to_le_bytes());
+        text[0x05..0x07].copy_from_slice(&[0x3C, 0x02]);
+        text[0x07] = 0xE8;
+        text[0x08..0x0C].copy_from_slice(&((0x1060i64 - 0x100C) as i32).to_le_bytes());
+        text[0x0C..0x0E].copy_from_slice(&[0xA8, 0x01]);
+        text[0x0E] = 0xE8;
+        text[0x0F..0x13].copy_from_slice(&((0x1080i64 - 0x1013) as i32).to_le_bytes());
+        text[0x13..0x15].copy_from_slice(&[0x3C, 0x02]);
+        text[0x15..0x18].copy_from_slice(&[0x48, 0x8D, 0x15]);
+        text[0x18..0x1C].copy_from_slice(&((0x8002i64 - 0x101C) as i32).to_le_bytes());
+        text[0x1C] = 0xC3;
+        text[0x60] = 0xC3;
+        text[0x80] = 0xC3;
+        let rdata = b"..access gate shown blocked..";
+        Image {
+            text: Region {
+                rva: 0x1000,
+                bytes: Box::leak(text.into_boxed_slice()),
+            },
+            rdata: Region {
+                rva: 0x8000,
+                bytes: Box::leak(rdata.to_vec().into_boxed_slice()),
+            },
+            functions: vec![(0x1000, 0x1020), (0x1060, 0x1061), (0x1080, 0x1081)],
+            image_base: 0,
+        }
+    }
+
+    #[test]
+    fn the_log_line_anchors_the_page_and_the_reader_is_the_call_asked_twice() {
+        let found = find(&logged_image()).unwrap();
+        assert_eq!(found.value.rva, 0x1060);
+    }
+
+    #[test]
+    fn neither_page_string_is_a_miss_naming_both() {
+        let mut img = logged_image();
+        img.rdata = Region {
+            rva: 0x8000,
+            bytes: b"",
+        };
+        let err = find(&img).unwrap_err();
+        assert!(matches!(err, LocatorError::Missing { .. }));
+        assert!(
+            err.to_string().contains("access gate shown blocked"),
+            "{err}"
+        );
+    }
+
+    /// The reader this search finds on real builds, next to what the structural locator
+    /// (`phoecord_sigs::locate::access_gate`, the one the worker runs later) finds on the same
+    /// file: the two must agree, or the early hook would patch something else. Runs only when
+    /// `PHOECORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`): client
+    /// binaries never go into the repository.
+    #[test]
+    fn finds_the_structural_read_on_the_given_builds() {
+        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+            eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+            return;
+        };
+        for path in std::env::split_paths(&paths) {
+            let name = path.display().to_string();
+            let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pe = crate::pe::Pe::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let image = Image::from_pe(&pe).unwrap_or_else(|| panic!("{name}: no .text"));
+            let started = std::time::Instant::now();
+            let found = find(&image).unwrap_or_else(|e| panic!("{name}: {e}"));
+            eprintln!(
+                "{name}: early read at {:#x} in {} ms",
+                found.value.rva,
+                started.elapsed().as_millis()
+            );
+            let targets = crate::structural::locate(&pe, pe.image_base as usize, None)
+                .unwrap_or_else(|| panic!("{name}: no function table"));
+            assert_eq!(
+                targets.access_gate.as_ref().ok().copied(),
+                Some(found.value.rva as usize),
+                "{name}: the structural read is {:?}",
+                targets.access_gate
+            );
+        }
     }
 }
