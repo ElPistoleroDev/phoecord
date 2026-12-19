@@ -272,6 +272,10 @@ pub const SHIPPED: &[(&str, &str)] = &[
         include_str!("../../../../themes/clearvision.toml"),
     ),
     ("system24", include_str!("../../../../themes/system24.toml")),
+    (
+        "cyberpunk",
+        include_str!("../../../../themes/cyberpunk.toml"),
+    ),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -350,6 +354,23 @@ pub const SHIPPED_FILES: &[(&str, &[u8])] = &[
     (
         "fonts/DMMono-Medium.ttf",
         include_bytes!("../../../../themes/fonts/DMMono-Medium.ttf"),
+    ),
+    // Cyberpunk's font: Rajdhani, SIL OFL 1.1, `LICENSES/OFL-rajdhani.txt`.
+    (
+        "fonts/Rajdhani-Regular.ttf",
+        include_bytes!("../../../../themes/fonts/Rajdhani-Regular.ttf"),
+    ),
+    (
+        "fonts/Rajdhani-Medium.ttf",
+        include_bytes!("../../../../themes/fonts/Rajdhani-Medium.ttf"),
+    ),
+    (
+        "fonts/Rajdhani-SemiBold.ttf",
+        include_bytes!("../../../../themes/fonts/Rajdhani-SemiBold.ttf"),
+    ),
+    (
+        "fonts/Rajdhani-Bold.ttf",
+        include_bytes!("../../../../themes/fonts/Rajdhani-Bold.ttf"),
     ),
 ];
 
@@ -460,6 +481,11 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804",
             "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
         ],
+    ),
+    // Cyberpunk, new in the release after 1.4.0.
+    (
+        "cyberpunk",
+        &["7b86c631636a37f337a52e3bba2e7bbd0de78685ba1cb1697fba28956382dbda"],
     ),
 ];
 

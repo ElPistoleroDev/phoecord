@@ -58,7 +58,8 @@ pub struct Card {
 /// Credit line of a shipped theme. The `.toml` has no author field (its comments carry the
 /// attribution), so the setup knows them by id: PhoeCord's own, Midnight and system24 by refact0r (MIT,
 /// `LICENSES/MIT-midnight-discord.txt`, `LICENSES/MIT-system24.txt`) and ClearVision by the ClearVision Team (Apache-2.0,
-/// `LICENSES/Apache-2.0-clearvision.txt`).
+/// `LICENSES/Apache-2.0-clearvision.txt`). Cyberpunk is PhoeCord's own, after bielak's look (its
+/// docs say so; nothing of that theme is copied).
 pub fn credit(id: &str) -> Option<&'static str> {
     match id {
         "midnight" | "system24" => Some("refact0r (MIT)"),
@@ -67,6 +68,7 @@ pub fn credit(id: &str) -> Option<&'static str> {
         }
         "clearvision" => Some("ClearVision Team (Apache-2.0)"),
         "default" | "light" | "high-contrast" => Some("PhoeCord"),
+        "cyberpunk" => Some("PhoeCord, after bielak's Cyberpunk 2077"),
         _ => None,
     }
 }
