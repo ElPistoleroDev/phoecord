@@ -102,21 +102,43 @@ const MOST_IDS: usize = 1 << 16;
 
 /// The account panel's anchors, read live for its buttons ([`crate::hooks::panel_buttons`]): the
 /// container layout and (on Windows) the layout bounds are hooked while they are wanted, the
-/// recorder or not. [`HOST`] is the panel stack, [`MUTE`] the account row's mute button.
+/// recorder or not. [`HOST`] is the very stack the buttons are pinned onto ([`mark_pin_box`]),
+/// [`MUTE`] the account row's mute button laid out inside it.
+///
+/// `TaffyLayoutEngine::layout_bounds` gives a box relative to the root of the layout tree it is
+/// in (GPUI's window adds the element offset after it), and a `LayoutId` lives one frame: the
+/// next frame's tree hands the same ids to other nodes. So the two boxes are only read as a pair:
+/// the mute button only while the pinned stack's own layout runs (its subtree, the same tree),
+/// each id read once, in the prepaint of the frame whose layout returned it, and both tagged with
+/// that layout's generation ([`pair`]). A frame whose panel was not laid out again (GPUI reused
+/// the view's cached frame) reads nothing, rather than another node's box under an old id.
 static ANCHORS_WANT: AtomicBool = AtomicBool::new(false);
 pub const HOST: usize = 0;
 pub const MUTE: usize = 1;
-/// The anchors' names, as the window's ID stack has them, and the name one of the mute button's
-/// last few ancestors has (the voice panel has buttons of its own).
-const HOST_NAME: &[u8] = b"user-panels-host";
+/// The mute button's name, as the window's ID stack has it, and the name one of its last few
+/// ancestors has (the voice panel has buttons of its own).
 const MUTE_NAME: &[u8] = b"mute-button";
 const PAIR_NAME: &[u8] = b"account-input-pair";
 /// How many names above its own the mute button's pair is looked for.
 const PAIR_ABOVE: usize = 3;
-/// The `LayoutId` each anchor's layout last returned (`u64::MAX`: none yet).
+/// The `LayoutId` each anchor's layout returned in the current frame, until its bounds are read
+/// (`u64::MAX`: none).
 static ANCHOR_IDS: [AtomicU64; 2] = [AtomicU64::new(u64::MAX), AtomicU64::new(u64::MAX)];
-/// Each anchor's bounds, as its last prepaint asked for them.
-static ANCHOR_BOUNDS: Mutex<[Option<rec::Bounds>; 2]> = Mutex::new([None, None]);
+/// The generation of the pinned stack's layout each anchor's id is from.
+static ANCHOR_GENS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+/// Bumped each time the pinned stack is laid out.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Each anchor's bounds, as the prepaint of its last layout asked for them, with that layout's
+/// generation.
+static ANCHOR_BOUNDS: Mutex<[Option<(rec::Bounds, u64)>; 2]> = Mutex::new([None, None]);
+/// The `Interactivity` box of the stack `Div` the buttons were last pinned onto, until its
+/// layout runs (0: none). The box stays where it is when the `Div` is moved into an element.
+static PIN_BOX: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// How many layouts of the pinned stack are running on this thread (its subtree).
+    static IN_BOX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 /// The left margin given to the mute button's pair (`account-input-pair`), so the name and
 /// status beside it end before the buttons: its `f32` bits, 0 for none.
 static ROOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -132,10 +154,32 @@ pub fn want_anchors(room: f32) {
     ANCHORS_WANT.store(true, Ordering::Release);
 }
 
-/// The panel stack's and the mute button's laid-out bounds, in window pixels, once both were seen.
+/// The pinned stack's and the mute button's laid-out bounds, from the same layout (so in the same
+/// space: relative to their layout tree's root), once both were seen.
 pub fn anchors() -> Option<[rec::Bounds; 2]> {
-    let bounds = ANCHOR_BOUNDS.lock().unwrap_or_else(PoisonError::into_inner);
-    Some([bounds[HOST]?, bounds[MUTE]?])
+    pair(&ANCHOR_BOUNDS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// The two anchors' bounds when both are from the same layout of the pinned stack.
+fn pair(slots: &[Option<(rec::Bounds, u64)>; 2]) -> Option<[rec::Bounds; 2]> {
+    let (host, at) = slots[HOST]?;
+    let (mute, of) = slots[MUTE]?;
+    (at == of).then_some([host, mute])
+}
+
+/// Marks the stack `Div` at `div` as the one the buttons are pinned onto in this render: its
+/// layout gives the [`HOST`] box, and the mute button is looked for inside it.
+///
+/// # Safety
+/// `div` is a live `Div` of the running render, on the UI thread, not yet an element.
+pub unsafe fn mark_pin_box(div: usize) {
+    let Some(found) = FOUND.get() else {
+        return;
+    };
+    // SAFETY: the caller's live `Div`, which boxes its `Interactivity`.
+    if let Some(interactivity) = unsafe { read_ptr(div.wrapping_add(found.ids.interactivity)) } {
+        PIN_BOX.store(interactivity, Ordering::Release);
+    }
 }
 
 /// Why no bounds are read, when they are not (the anchors then stay unknown).
@@ -150,12 +194,15 @@ pub fn anchors_off() -> Option<String> {
 }
 
 /// The anchor a container named `names` (the window's ID stack, the container's own name last)
-/// is, if any.
-fn anchor_of<'a>(mut names: impl DoubleEndedIterator<Item = Option<&'a [u8]>>) -> Option<Anchor> {
+/// is, if any; `in_box`: it is laid out inside the pinned stack.
+fn anchor_of<'a>(
+    mut names: impl DoubleEndedIterator<Item = Option<&'a [u8]>>,
+    in_box: bool,
+) -> Option<Anchor> {
     match names.next_back()?? {
-        HOST_NAME => Some(Anchor::At(HOST)),
         MUTE_NAME
-            if names
+            if in_box
+                && names
                 .rev()
                 .take(PAIR_ABOVE)
                 .any(|name| name == Some(PAIR_NAME)) =>
@@ -186,16 +233,25 @@ unsafe fn probe(call: &Call) -> Option<usize> {
     // SAFETY: as `enter` reads them.
     let div = unsafe { read_ptr(env) }?;
     // SAFETY: as `enter` reads them.
-    let named = unsafe {
-        read_ptr(div + found.ids.interactivity)
-            .is_some_and(|i| *((i + found.ids.layout.element_id) as *const u8) != NO_ID)
-    };
+    let interactivity = unsafe { read_ptr(div + found.ids.interactivity) }?;
+    let pinned = PIN_BOX.load(Ordering::Acquire);
+    if pinned != 0
+        && interactivity == pinned
+        && PIN_BOX
+            .compare_exchange(pinned, 0, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    {
+        return Some(HOST);
+    }
+    // SAFETY: as `enter` reads them.
+    let named = unsafe { *((interactivity + found.ids.layout.element_id) as *const u8) != NO_ID };
     if !named {
         return None;
     }
     // SAFETY: the window Discord is laying out in.
     let stack = unsafe { Stack::of(window, &found.ids.layout.id_stack, found) }?;
-    match anchor_of((0..stack.len()).map(|i| stack.name(i)))? {
+    let in_box = IN_BOX.try_with(|n| n.get() > 0).unwrap_or(false);
+    match anchor_of((0..stack.len()).map(|i| stack.name(i)), in_box)? {
         Anchor::At(at) => Some(at),
         Anchor::Room => {
             let room = f32::from_bits(ROOM.load(Ordering::Acquire));
@@ -706,6 +762,13 @@ unsafe fn run(call: Call) -> usize {
             Err(_) => anchors_failed("reading a container's name"),
         }
     }
+    // The pinned stack's layout: a new generation, and its subtree is where the mute button is.
+    let generation = match anchor {
+        Some(HOST) => GENERATION.fetch_add(1, Ordering::AcqRel) + 1,
+        Some(_) => GENERATION.load(Ordering::Acquire),
+        None => 0,
+    };
+    let _in_box = (anchor == Some(HOST)).then(InBox::enter);
     // The element rules write the container's style here, before the original reads it.
     // SAFETY: the caller's call.
     let _rules = unsafe { crate::hooks::element_rules::layout::enter_div(&call) };
@@ -715,9 +778,26 @@ unsafe fn run(call: Call) -> usize {
         keep(layout_id as u64, entry);
     }
     if let Some(at) = anchor {
-        ANCHOR_IDS[at].store(layout_id as u64, Ordering::Relaxed);
+        ANCHOR_GENS[at].store(generation, Ordering::Release);
+        ANCHOR_IDS[at].store(layout_id as u64, Ordering::Release);
     }
     layout_id
+}
+
+/// Counts a layout of the pinned stack running on this thread, until dropped (or unwound).
+struct InBox;
+
+impl InBox {
+    fn enter() -> InBox {
+        let _ = IN_BOX.try_with(|n| n.set(n.get() + 1));
+        InBox
+    }
+}
+
+impl Drop for InBox {
+    fn drop(&mut self) {
+        let _ = IN_BOX.try_with(|n| n.set(n.get().saturating_sub(1)));
+    }
 }
 
 /// What [`enter`] did: the frame it pushed and the entry it counted, with [`SEEN`]'s generation.
@@ -828,13 +908,18 @@ unsafe fn bounds_of(call: Call) -> usize {
     let out = unsafe { BOUNDS.pass(&call) };
     if ANCHORS_WANT.load(Ordering::Relaxed) {
         let id = call.x[2] as u64;
-        if let Some(at) = ANCHOR_IDS
-            .iter()
-            .position(|kept| kept.load(Ordering::Relaxed) == id)
-        {
+        // Each id is read once: the first ask in the frame of its layout (all of that frame's
+        // asks give the same box); a later frame's node under the same id is another element.
+        if let Some(at) = ANCHOR_IDS.iter().position(|kept| {
+            kept.load(Ordering::Relaxed) == id
+                && kept
+                    .compare_exchange(id, u64::MAX, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+        }) {
+            let generation = ANCHOR_GENS[at].load(Ordering::Acquire);
             // SAFETY: `out` is the `Bounds<Pixels>` the original wrote and returned.
             let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
-                note_anchor(at, out as *const [f32; 4])
+                note_anchor(at, out as *const [f32; 4], generation)
             }));
             if read.is_err() {
                 anchors_failed("reading an anchor's bounds");
@@ -856,12 +941,12 @@ unsafe fn bounds_of(call: Call) -> usize {
     out
 }
 
-/// Keeps `bounds`, four floats, as those of anchor `at`.
+/// Keeps `bounds`, four floats, as those of anchor `at` from the layout of `generation`.
 ///
 /// # Safety
 /// `bounds` is null or readable for four floats.
 #[cfg(windows)]
-unsafe fn note_anchor(at: usize, bounds: *const [f32; 4]) {
+unsafe fn note_anchor(at: usize, bounds: *const [f32; 4], generation: u64) {
     if bounds.is_null() {
         return;
     }
@@ -875,12 +960,15 @@ unsafe fn note_anchor(at: usize, bounds: *const [f32; 4]) {
         .unwrap_or_else(PoisonError::into_inner)
         .get_mut(at)
     {
-        *slot = Some(rec::Bounds {
-            x,
-            y,
-            width,
-            height,
-        });
+        *slot = Some((
+            rec::Bounds {
+                x,
+                y,
+                width,
+                height,
+            },
+            generation,
+        ));
     }
 }
 
@@ -1326,12 +1414,11 @@ mod tests {
 
     #[test]
     fn the_anchors_are_told_by_their_names() {
-        let of =
-            |names: &[Option<&'static str>]| anchor_of(names.iter().map(|n| n.map(str::as_bytes)));
-        assert_eq!(
-            of(&[Some("app"), Some("user-panels-host")]),
-            Some(Anchor::At(HOST))
-        );
+        let of = |names: &[Option<&'static str>]| {
+            anchor_of(names.iter().map(|n| n.map(str::as_bytes)), true)
+        };
+        // The stack is the one the buttons are pinned onto, not a name.
+        assert_eq!(of(&[Some("app"), Some("user-panels-host")]), None);
         assert_eq!(
             of(&[
                 Some("user-panels-host"),
@@ -1350,6 +1437,41 @@ mod tests {
         );
         assert_eq!(of(&[Some("account-row"), None]), None);
         assert_eq!(of(&[]), None);
+        // Outside the pinned stack's layout, no mute button counts.
+        let mute = [
+            Some("account-input-pair".as_bytes()),
+            Some("mute-button".as_bytes()),
+        ];
+        assert_eq!(anchor_of(mute.iter().copied(), false), None);
+        assert_eq!(anchor_of(mute.iter().copied(), true), Some(Anchor::At(MUTE)));
+    }
+
+    #[test]
+    fn the_two_boxes_count_only_from_the_same_layout() {
+        let b = |x: f32| rec::Bounds {
+            x,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        };
+        assert_eq!(pair(&[Some((b(1.0), 3)), Some((b(2.0), 3))]), Some([b(1.0), b(2.0)]));
+        // A mute button from an older layout than the stack: not a pair.
+        assert_eq!(pair(&[Some((b(1.0), 4)), Some((b(2.0), 3))]), None);
+        assert_eq!(pair(&[Some((b(1.0), 4)), None]), None);
+        assert_eq!(pair(&[None, Some((b(2.0), 3))]), None);
+    }
+
+    #[test]
+    fn the_pinned_stack_counts_its_subtree() {
+        let inside = || IN_BOX.with(std::cell::Cell::get);
+        assert_eq!(inside(), 0);
+        {
+            let _outer = InBox::enter();
+            assert_eq!(inside(), 1);
+            let _inner = InBox::enter();
+            assert_eq!(inside(), 2);
+        }
+        assert_eq!(inside(), 0);
     }
 
     #[test]
