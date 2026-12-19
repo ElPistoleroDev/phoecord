@@ -5,6 +5,12 @@
 //! wraps it could not put ([`Status`], `parts-off.json` of the data folder) and this module maps
 //! them to plugins: [`REQUIRES`] is the one table, next to nothing else to keep in step. The
 //! plugin list of the command line and the Plugins page both read it.
+//!
+//! A part can be drawn in more than one way: the member list's marks go through the member row
+//! view's wrap on 0.1.0.x ([`MEMBER_ROW`]) and through the member name builder's node hooks on
+//! Discord 2.0.x ([`MEMBER_NODES`]), whose rows are UI nodes. The part is off only when every way
+//! the loader tried is off. Besides view signatures, `off` holds the names of the non-view hooks
+//! the loader could not put ([`MEMBER_NODES`], [`MEMBER_HEADER`]).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -13,12 +19,25 @@ use std::sync::OnceLock;
 /// The file in the data folder.
 pub const FILE: &str = "parts-off.json";
 
+/// The member row view's wrap (`View::MemberRow`), 0.1.0.x only.
+pub const MEMBER_ROW: &str = "member_row_render";
+/// The member list's node hooks on Discord 2.0.x (`hooks::member_nodes`): the member name
+/// builder of `discord_desktop_channel_members_view::dom_list`'s rows (`member-{}-{}`) and the
+/// calls adding the name to the row (`phoecord_sigs::table::views::member_nodes`).
+pub const MEMBER_NODES: &str = "member_nodes";
+/// The member list's role group header builder (`hooks::member_header`, structural target
+/// `member_header`), RoleColorEverywhere's `memberList` on every build.
+pub const MEMBER_HEADER: &str = "member_header";
+/// The video player view's wrap.
+pub const VIDEO_PLAYER: &str = "video_player_render";
+
 /// One part a plugin needs from the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
     pub plugin: &'static str,
-    /// The signature of the view wrap (`View::signature`) the part needs.
-    pub view: &'static str,
+    /// The hooks that each draw the part (view wrap signatures, `View::signature`, or the hook
+    /// names above): the part is off only when all of them are off.
+    pub views: &'static [&'static str],
     /// The name of the part for the user: the suffix of `phoenix-parts-*` in the bundles.
     pub label: &'static str,
     /// The plugin does nothing without it (otherwise only a part of the plugin goes missing).
@@ -30,25 +49,27 @@ pub struct Part {
 pub const REQUIRES: &[Part] = &[
     Part {
         plugin: "platform_indicators",
-        view: "member_row_render",
+        views: &[MEMBER_ROW, MEMBER_NODES],
         label: "member-list",
         whole: true,
     },
     Part {
         plugin: "user_voice_show",
-        view: "member_row_render",
+        views: &[MEMBER_ROW, MEMBER_NODES],
         label: "member-list",
         whole: false,
     },
+    // `memberList` colours the role groups' headers, which only the header builder's hook does
+    // (no build draws them through the member row).
     Part {
         plugin: "role_color_everywhere",
-        view: "member_row_render",
+        views: &[MEMBER_HEADER],
         label: "member-list",
         whole: false,
     },
     Part {
         plugin: "picture_in_picture",
-        view: "video_player_render",
+        views: &[VIDEO_PLAYER],
         label: "video-player",
         whole: false,
     },
@@ -85,7 +106,13 @@ impl State {
 pub fn state(plugin: &str, status: &Status) -> Option<State> {
     let off: Vec<&Part> = REQUIRES
         .iter()
-        .filter(|p| p.plugin == plugin && status.off.iter().any(|v| v == p.view))
+        .filter(|p| {
+            p.plugin == plugin
+                && p
+                    .views
+                    .iter()
+                    .all(|view| status.off.iter().any(|v| v == view))
+        })
         .collect();
     if off.is_empty() {
         return None;
@@ -149,13 +176,13 @@ mod tests {
     #[test]
     fn nothing_off_says_nothing() {
         assert_eq!(state("platform_indicators", &status(&[])), None);
-        assert_eq!(state("clear_urls", &status(&["member_row_render"])), None);
+        assert_eq!(state("clear_urls", &status(&[MEMBER_ROW])), None);
     }
 
     #[test]
     fn a_plugin_that_is_only_that_part_is_inactive() {
         assert_eq!(
-            state("platform_indicators", &status(&["member_row_render"])),
+            state("platform_indicators", &status(&[MEMBER_ROW, MEMBER_NODES])),
             Some(State::Inactive {
                 build: "2.0.101989".into(),
                 labels: vec!["member-list".into()]
@@ -166,21 +193,45 @@ mod tests {
     #[test]
     fn a_plugin_with_other_parts_is_partly_off() {
         assert_eq!(
-            state("picture_in_picture", &status(&["video_player_render"])),
+            state("picture_in_picture", &status(&[VIDEO_PLAYER])),
             Some(State::Partly {
                 labels: vec!["video-player".into()]
             })
         );
         assert!(matches!(
-            state("user_voice_show", &status(&["member_row_render"])),
+            state("user_voice_show", &status(&[MEMBER_NODES, MEMBER_ROW])),
             Some(State::Partly { .. })
         ));
+        assert!(matches!(
+            state("role_color_everywhere", &status(&[MEMBER_HEADER])),
+            Some(State::Partly { .. })
+        ));
+    }
+
+    /// Discord 2.0.x has no member row view, but its member list is drawn by the node hooks
+    /// (#1154): no warning while they are in. 0.1.0.x the other way round.
+    #[test]
+    fn one_way_of_drawing_the_member_list_is_enough() {
+        for off in [&[MEMBER_ROW][..], &[MEMBER_NODES][..]] {
+            for plugin in ["platform_indicators", "user_voice_show", "role_color_everywhere"] {
+                assert_eq!(state(plugin, &status(off)), None, "{plugin} {off:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_role_headers_do_not_hang_on_the_member_row() {
+        assert_eq!(
+            state("role_color_everywhere", &status(&[MEMBER_ROW, MEMBER_NODES])),
+            None
+        );
+        assert_eq!(state("platform_indicators", &status(&[MEMBER_HEADER])), None);
     }
 
     #[test]
     fn the_file_round_trips() {
         let dir = std::env::temp_dir().join(format!("phoecord-parts-{}", std::process::id()));
-        let s = status(&["video_player_render"]);
+        let s = status(&[VIDEO_PLAYER]);
         write(&dir, &s);
         assert_eq!(read(&dir), Some(s));
         let _ = std::fs::remove_dir_all(&dir);
