@@ -132,11 +132,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Which Discord Phoenix builds are supported?",
-          a: "**Stable 2.0.101652** (the default; it is also Discord's early-access Phoenix, opened with the **Discord Phoenix (PhoeCord)** shortcut), and 2.0.101321 still works. Canary **2.0.101828** is not fully supported yet: it starts gate-only for now, and a newer Canary may start gate-only (Discord opens, without plugins) until a PhoeCord update supports it. Development builds are not supported.",
+          a: "**Stable 2.0.101989** (the default; it is also Discord's early-access Phoenix, opened with the **Discord Phoenix (PhoeCord)** shortcut), and 2.0.101652 and 2.0.101321 still work. **Canary** 2.0.102020 and 2.0.102028 are supported too. A newer build may start gate-only (Discord opens, without plugins) until a PhoeCord update supports it. Development builds are not supported.",
         },
         {
           q: "How do I start Discord with PhoeCord?",
-          a: "With the **Discord Phoenix (PhoeCord)** shortcut (PhoeCord makes it again if it is gone), or with **Open Discord** in the PhoeCord window. From a terminal: `phoecord launch --channel phoenix` (`--release stable|canary`, Stable is the default; `--build latest` downloads the newest build first). The ordinary Discord starts with `phoecord launch --channel stable` (also `ptb`, `canary`). With several clients installed and no `--channel`, `launch` lists them and stops instead of guessing.",
+          a: "With the **Discord Phoenix (PhoeCord)** shortcut (PhoeCord makes it again if it is gone; to keep the desktop one gone, turn off **Desktop shortcut** in the PhoeCord window's Settings, which updates and Phoenix installs honour since 1.4.0), or with **Open Discord** in the PhoeCord window. From a terminal: `phoecord launch --channel phoenix` (`--release stable|canary`, Stable is the default; `--build latest` downloads the newest build first). The ordinary Discord starts with `phoecord launch --channel stable` (also `ptb`, `canary`). With several clients installed and no `--channel`, `launch` lists them and stops instead of guessing.",
         },
         {
           q: "What works on Phoenix?",
@@ -148,7 +148,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does PhoeCord run in Discord Phoenix on Linux?",
-          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): 2.0.101652, and 2.0.101321 too. Install the `.deb` or `.rpm`, open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. PhoeCord's settings pages, plugin entries in the right-click menus, profile sections, plugin windows, themes and most of the plugins' parts in the chat work there (on 2.0.101652 menus, settings and most on-screen plugins; some locators are still missing, issue #873, and thanks to mKonic and VitzS7 for the port work); it runs through the proxy, so the certificate must be trusted (NSS `certutil`). Not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch and CharacterCounter. Phoenix itself needs `libxkbcommon-x11`.",
+          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): 2.0.101989, 2.0.101652 and 2.0.101321. Install the `.deb` or `.rpm`, open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. PhoeCord's settings pages, plugin entries in the right-click menus, profile sections, plugin windows, themes and most of the plugins' parts in the chat work there (on 2.0.101652 menus, settings and most on-screen plugins; some locators are still missing, issue #873, and thanks to mKonic and VitzS7 for the port work); it runs through the proxy, so the certificate must be trusted (NSS `certutil`). Not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch and CharacterCounter. Phoenix itself needs `libxkbcommon-x11`.",
         },
         {
           q: "How do I turn plugins on and off?",
@@ -220,7 +220,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Do themes update themselves?",
-          a: "The shipped themes (Default, High Contrast, Light, Midnight) do, since 1.0.5: when PhoeCord ships a newer version and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is; delete `high-contrast.toml` or `light.toml` in your themes folder to get the new one. A shipped theme that is new (Midnight) appears on the Themes page by itself, unless you deleted it before. Since 1.2.0 Midnight brings Midnight's layout too (rounded islands, the small user panel, window control dots): pick it in PhoeCord's Themes with Discord's **Settings → Appearance** on **Dark**.",
+          a: "The shipped themes (Default, High Contrast, Light, Midnight, and since 1.3.9 ClearVision, system24 and the four Catppuccin flavours) do, since 1.0.5: when PhoeCord ships a newer version and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is; delete `high-contrast.toml` or `light.toml` in your themes folder to get the new one. A shipped theme that is new (Midnight, ClearVision, system24, Catppuccin) appears on the Themes page by itself, unless you deleted it before. Since 1.2.0 Midnight brings Midnight's layout too (rounded islands, the small user panel, window control dots): pick it in PhoeCord's Themes with Discord's **Settings → Appearance** on **Dark**.",
         },
         {
           q: "Does PhoeCord work in Discord Phoenix on macOS?",
@@ -252,7 +252,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Is there a portable version?",
-          a: "Not yet. PhoeCord Portable (Windows only: Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) is being made in its own [repository](https://github.com/Nanda070/phoecord-portable) and has not been released. The [Download](/download) page will carry it when it is.",
+          a: "Yes, on Windows. PhoeCord Portable (Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) has its own [repository](https://github.com/Nanda070/phoecord-portable); the latest release is 0.1.1. Unzip it anywhere and run `PhoeCord Portable.exe`: it downloads PhoeCord and Discord Phoenix on first start, updates itself and keeps everything in its `data` folder. It writes `data\\phoecord\\portable.log` if something stalls. The [Download](/download) page links the zip.",
         },
         {
           q: "What languages does it speak?",
@@ -285,6 +285,10 @@ export const FAQ: Bi<Category[]> = {
           a: "Start Discord with the **Discord Phoenix (PhoeCord)** shortcut first. If Discord opens without plugins, the new build is not supported yet and started gate-only: it is expected, and a PhoeCord update brings support. Network plugins rarely break; `phoecord selftest` checks REST and Gateway against the real Discord with no login.",
         },
         {
+          q: "Discord opens on a \"No Access\" screen.",
+          a: "On Stable 2.0.101989 this was a PhoeCord bug, fixed in 1.4.0: update PhoeCord (it updates itself, or install the new file over the old one) and start Discord with the **Discord Phoenix (PhoeCord)** shortcut. If you still see it, send `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
+        },
+        {
           q: "Phoenix shows \"This app isn't available for your account\".",
           a: "Phoenix was started without PhoeCord. Close it and start it from the PhoeCord window or the **Discord Phoenix (PhoeCord)** shortcut (Discord's own shortcut starts Phoenix without PhoeCord).",
         },
@@ -298,7 +302,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Where do I find the logs?",
-          a: "`phoecord log` shows the recent log; `phoecord paths` shows where the files are. For more detail run with `PHOECORD_LOG=phoecord=debug phoecord run`. On Windows the loader writes `%LOCALAPPDATA%\\PhoeCord\\loader.log`, and `launch.log` sits in the data folder. Never post logs that contain private data without checking them first.",
+          a: "`phoecord log` shows the recent log; `phoecord paths` shows where the files are. For more detail run with `PHOECORD_LOG=phoecord=debug phoecord run`. On Windows the loader writes `%LOCALAPPDATA%\\PhoeCord\\loader.log`, and `launch.log` sits in the data folder. Never post logs that contain private data without checking them first. To send logs for a bug report, press **Collect logs** on the installer's main screen (Windows and macOS): the zip holds PhoeCord's logs and Discord Phoenix's own, with tokens, cookies, e-mails and phone numbers hidden.",
         },
         {
           q: "How do I report a bug?",
@@ -458,11 +462,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Какие сборки Discord Phoenix поддерживаются?",
-          a: "**Stable 2.0.101652** (по умолчанию; это и Phoenix раннего доступа от Discord, его открывают ярлыком **Discord Phoenix (PhoeCord)**), 2.0.101321 тоже работает. Canary **2.0.101828** пока поддерживается не полностью: сейчас он запускается только с обходом, и более новый Canary может запускаться только с обходом (gate-only): Discord открывается, но без плагинов, пока его не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
+          a: "**Stable 2.0.101989** (по умолчанию; это и Phoenix раннего доступа от Discord, его открывают ярлыком **Discord Phoenix (PhoeCord)**), 2.0.101652 и 2.0.101321 тоже работают. **Canary** 2.0.102020 и 2.0.102028 тоже поддерживаются. Более новая сборка может запускаться только с обходом (gate-only): Discord открывается, но без плагинов, пока её не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
         },
         {
           q: "Как запустить Discord с PhoeCord?",
-          a: "Ярлыком **Discord Phoenix (PhoeCord)** (PhoeCord создаст его заново, если он пропал) или кнопкой **Открыть Discord** в окне PhoeCord. Из терминала: `phoecord launch --channel phoenix` (`--release stable|canary`, по умолчанию Stable; `--build latest` сначала скачает новейшую сборку). Обычный Discord запускается командой `phoecord launch --channel stable` (также `ptb`, `canary`). Если установлено несколько клиентов и `--channel` не указан, `launch` покажет список и остановится, а не будет угадывать.",
+          a: "Ярлыком **Discord Phoenix (PhoeCord)** (PhoeCord создаст его заново, если он пропал; чтобы ярлык на рабочем столе не возвращался, выключите **Desktop shortcut** в настройках окна PhoeCord: с 1.4.0 это учитывают обновления и установка Phoenix) или кнопкой **Открыть Discord** в окне PhoeCord. Из терминала: `phoecord launch --channel phoenix` (`--release stable|canary`, по умолчанию Stable; `--build latest` сначала скачает новейшую сборку). Обычный Discord запускается командой `phoecord launch --channel stable` (также `ptb`, `canary`). Если установлено несколько клиентов и `--channel` не указан, `launch` покажет список и остановится, а не будет угадывать.",
         },
         {
           q: "Что работает в Phoenix?",
@@ -474,7 +478,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на Linux?",
-          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): 2.0.101652, а также 2.0.101321. Поставьте `.deb` или `.rpm`, откройте **PhoeCord** из меню приложений, нажмите **Install PhoeCord** и запускайте Discord через пункт **Discord Phoenix (PhoeCord)**. Страницы настроек PhoeCord, пункты плагинов в контекстных меню, разделы профиля, окна плагинов, темы и большая часть плагинов в чате там работают (в 2.0.101652 есть меню, настройки и большинство экранных плагинов; часть локаторов ещё не найдена, задача #873; спасибо mKonic и VitzS7 за порт); всё идёт через прокси, так что сертификат должен быть доверенным (NSS `certutil`). В Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера и CharacterCounter. Самому Phoenix нужна `libxkbcommon-x11`.",
+          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): 2.0.101989, 2.0.101652 и 2.0.101321. Поставьте `.deb` или `.rpm`, откройте **PhoeCord** из меню приложений, нажмите **Install PhoeCord** и запускайте Discord через пункт **Discord Phoenix (PhoeCord)**. Страницы настроек PhoeCord, пункты плагинов в контекстных меню, разделы профиля, окна плагинов, темы и большая часть плагинов в чате там работают (в 2.0.101652 есть меню, настройки и большинство экранных плагинов; часть локаторов ещё не найдена, задача #873; спасибо mKonic и VitzS7 за порт); всё идёт через прокси, так что сертификат должен быть доверенным (NSS `certutil`). В Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера и CharacterCounter. Самому Phoenix нужна `libxkbcommon-x11`.",
         },
         {
           q: "Как включать и выключать плагины?",
@@ -546,7 +550,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Обновляются ли темы сами?",
-          a: "Встроенные темы (Default, High Contrast, Light, Midnight) с 1.0.5 да: если вышла новая версия и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть; чтобы получить новую, удалите `high-contrast.toml` или `light.toml` в папке тем. Новая встроенная тема (Midnight) появляется на странице тем сама, если вы не удаляли её раньше. С 1.2.0 Midnight переносит и раскладку Midnight (скруглённые острова, маленькая панель пользователя, точки кнопок окна): выберите её в темах PhoeCord, а в Discord поставьте **Настройки → Внешний вид** на **Тёмную**.",
+          a: "Встроенные темы (Default, High Contrast, Light, Midnight, а с 1.3.9 ClearVision, system24 и четыре вкуса Catppuccin) с 1.0.5 да: если вышла новая версия и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть; чтобы получить новую, удалите `high-contrast.toml` или `light.toml` в папке тем. Новая встроенная тема (Midnight, ClearVision, system24, Catppuccin) появляется на странице тем сама, если вы не удаляли её раньше. С 1.2.0 Midnight переносит и раскладку Midnight (скруглённые острова, маленькая панель пользователя, точки кнопок окна): выберите её в темах PhoeCord, а в Discord поставьте **Настройки → Внешний вид** на **Тёмную**.",
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на macOS?",
@@ -574,7 +578,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Есть ли портативная версия?",
-          a: "Пока нет. PhoeCord Portable (только Windows: Discord Phoenix с PhoeCord в одной папке, без установщика и прав администратора) делается в отдельном [репозитории](https://github.com/Nanda070/phoecord-portable) и ещё не вышла. Когда выйдет, она появится на странице [Скачать](/ru/download).",
+          a: "Да, на Windows. У PhoeCord Portable (Discord Phoenix с PhoeCord в одной папке, без установщика и прав администратора) свой [репозиторий](https://github.com/Nanda070/phoecord-portable); последний релиз 0.1.1. Распакуйте архив куда угодно и запустите `PhoeCord Portable.exe`: при первом запуске он скачает PhoeCord и Discord Phoenix, сам обновляется и держит всё в своей папке `data`. Если что-то зависло, он пишет `data\\phoecord\\portable.log`. Ссылка на архив есть на странице [Скачать](/ru/download).",
         },
         {
           q: "На каких языках он работает?",
@@ -607,6 +611,10 @@ export const FAQ: Bi<Category[]> = {
           a: "Сначала запустите Discord ярлыком **Discord Phoenix (PhoeCord)**. Если Discord открылся без плагинов, новая сборка пока не поддерживается и запущена только с обходом: так и задумано, поддержку принесёт обновление PhoeCord. Сетевые плагины ломаются редко; `phoecord selftest` проверит REST и Gateway на настоящем Discord без входа в аккаунт.",
         },
         {
+          q: "Discord открывается с экраном «No Access».",
+          a: "На Stable 2.0.101989 это была ошибка PhoeCord, исправлена в 1.4.0: обновите PhoeCord (он обновляется сам, либо поставьте новый файл поверх старого) и запускайте Discord ярлыком **Discord Phoenix (PhoeCord)**. Если экран остался, пришлите `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
+        },
+        {
           q: "Phoenix показывает «This app isn't available for your account».",
           a: "Phoenix запущен без PhoeCord. Закройте его и запустите из окна PhoeCord или ярлыком **Discord Phoenix (PhoeCord)** (собственный ярлык Discord запускает Phoenix без PhoeCord).",
         },
@@ -620,7 +628,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Где логи?",
-          a: "`phoecord log` показывает последние строки лога; `phoecord paths` покажет, где лежат файлы. Подробнее: `PHOECORD_LOG=phoecord=debug phoecord run`. В Windows загрузчик пишет `%LOCALAPPDATA%\\PhoeCord\\loader.log`, а `launch.log` лежит в папке данных. Не публикуйте логи с личными данными, не проверив их.",
+          a: "`phoecord log` показывает последние строки лога; `phoecord paths` покажет, где лежат файлы. Подробнее: `PHOECORD_LOG=phoecord=debug phoecord run`. В Windows загрузчик пишет `%LOCALAPPDATA%\\PhoeCord\\loader.log`, а `launch.log` лежит в папке данных. Не публикуйте логи с личными данными, не проверив их. Чтобы отправить логи с отчётом об ошибке, нажмите **Collect logs** на главном экране установщика (Windows и macOS): в zip лежат логи PhoeCord и самого Discord Phoenix, токены, куки, почты и телефоны скрыты.",
         },
         {
           q: "Как сообщить об ошибке?",
