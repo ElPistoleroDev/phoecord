@@ -1847,10 +1847,20 @@ fn install_super_reaction(log: &Logger) -> bool {
                 return false;
             }
         };
+        use phoecord_sigs::locate::reactions::{BurstNitro, BurstPicker};
+        let (id, new_at) = match toggle.picker {
+            BurstPicker::Id(id) => (Some(id), None),
+            BurstPicker::New(new) => (None, Some(new)),
+        };
         let at = super_reaction::Offsets {
             on: toggle.on,
-            id: toggle.id,
+            id,
             shown: toggle.shown,
+            shown_too: toggle.shown_too,
+            nitro: match toggle.nitro {
+                BurstNitro::Next => super_reaction::Nitro::Next,
+                BurstNitro::Tag { offset, value } => super_reaction::Nitro::Tag { offset, value },
+            },
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -1858,8 +1868,10 @@ fn install_super_reaction(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image, and the
             // offsets come from the same function.
-            Ok(mut set) => unsafe { super_reaction::prepare(&mut set, base + toggle.model, at) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => unsafe {
+                super_reaction::prepare(&mut set, base + toggle.model, new_at.map(|n| base + n), at)
+            }
+            .and_then(|()| set.install_all()),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
