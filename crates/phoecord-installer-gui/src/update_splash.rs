@@ -7,8 +7,9 @@
 //!
 //! The look is the logo's: the flame in its orange gradient on the window's near-black, a soft
 //! orange light behind it, the line under it and a bar that slides in the same gradient. It
-//! fades in over [`FADE`] and out the same way, rounded, centred on the primary screen, no
-//! taskbar button. No web view, no network.
+//! fades in over [`FADE`] and out the same way, centred on the primary screen. It can be dragged
+//! by its body, closed with the cross or Esc (the start goes on), minimised from the taskbar, and
+//! it never stays above other windows. No web view, no network.
 
 use crate::motion::{in_out_cubic, out_cubic};
 use crate::text::Tr;
@@ -20,9 +21,6 @@ use std::time::Instant;
 
 /// The window of its own (no PhoeCord window open), points: compact.
 const SIZE: [f32; 2] = [380.0, 300.0];
-/// After the client has started, the first-start splash stays this long (seconds), so Discord's
-/// own start-up (sign-in, friends list, statuses) settles behind it instead of jumping.
-const SETTLE: f32 = 6.0;
 /// Fade in and out, seconds.
 const FADE: f32 = 0.3;
 /// How long the "did not install" line stays, seconds.
@@ -64,8 +62,7 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
         viewport: viewport
             .with_transparent(false)
             .with_resizable(false)
-            .with_always_on_top()
-            .with_taskbar(false)
+            .with_taskbar(true)
             .with_icon(theme::icon_data()),
         centered: true,
         persist_window: false,
@@ -89,6 +86,8 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
                 born: Instant::now(),
                 last_poll: None,
                 closing: None,
+                fade_from: None,
+                window_seen: None,
             }))
         }),
     ))
@@ -102,19 +101,48 @@ struct Splash {
     last_poll: Option<Instant>,
     /// When the fade out starts and whether the line says it failed.
     closing: Option<(Instant, bool)>,
+    /// When the fade out starts (set once the hold after `closing` is over).
+    fade_from: Option<Instant>,
+    /// Since when the client's window has been visible.
+    window_seen: Option<Instant>,
 }
 
 impl Splash {
     fn poll(&mut self) {
-        if self.closing.is_some()
-            || self
-                .last_poll
-                .is_some_and(|t| t.elapsed().as_secs_f32() < POLL)
+        if self
+            .last_poll
+            .is_some_and(|t| t.elapsed().as_secs_f32() < POLL)
         {
             return;
         }
         self.last_poll = Some(Instant::now());
+        if client_window_visible() {
+            self.window_seen.get_or_insert_with(Instant::now);
+        }
+        if let Some((at, failed)) = self.closing {
+            if self.fade_from.is_none() {
+                let over = if failed {
+                    at.elapsed().as_secs_f32() >= FAILED_HOLD
+                } else if self.version == proto::PREPARING {
+                    proto::settle_over(
+                        at.elapsed().as_secs_f32(),
+                        self.window_seen.map(|t| t.elapsed().as_secs_f32()),
+                    )
+                } else {
+                    true
+                };
+                if over {
+                    self.fade_from = Some(Instant::now());
+                }
+            }
+            return;
+        }
         let end = proto::read_end(&self.data);
+        // The client's window is up: the preparation is over for the user, whatever the file says.
+        let end = end.or_else(|| {
+            (self.version == proto::PREPARING && self.window_seen.is_some())
+                .then_some(proto::Outcome::Started)
+        });
         match proto::next(&self.version, end.as_ref(), self.born.elapsed().as_secs()) {
             Next::Wait => {}
             Next::Close => self.closing = Some((Instant::now(), false)),
@@ -125,17 +153,10 @@ impl Splash {
     /// Opacity of everything now, and whether the window should close.
     fn alpha(&self) -> (f32, bool) {
         let a_in = out_cubic((self.born.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0));
-        match self.closing {
+        match self.fade_from {
             None => (a_in, false),
-            Some((at, failed)) => {
-                let hold = if failed {
-                    FAILED_HOLD
-                } else if self.version == proto::PREPARING {
-                    SETTLE
-                } else {
-                    0.0
-                };
-                let out = ((at.elapsed().as_secs_f32() - hold) / FADE).clamp(0.0, 1.0);
+            Some(at) => {
+                let out = (at.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0);
                 (a_in * (1.0 - out), out >= 1.0)
             }
         }
@@ -149,7 +170,14 @@ impl eframe::App for Splash {
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
+        // Closing the splash never stops the start: it only hides this window.
+        let quit = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let (a, done) = self.alpha();
+        if quit {
+            proto::clear(&self.data);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
         if done {
             proto::clear(&self.data);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -169,9 +197,76 @@ impl eframe::App for Splash {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                paint(ui.painter(), ui.max_rect(), &line, t, a, failed);
+                let area = ui.max_rect();
+                paint(ui.painter(), area, &line, t, a, failed);
+                // The whole body drags the window.
+                let body = ui.interact(area, egui::Id::new("splash-drag"), egui::Sense::drag());
+                if body.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if close_button(ui, area) {
+                    proto::clear(&self.data);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             });
     }
+}
+
+/// A small cross in the top right corner; true when it is clicked.
+fn close_button(ui: &mut egui::Ui, area: Rect) -> bool {
+    let r = Rect::from_min_size(
+        pos2(area.right() - 34.0, area.top() + 6.0),
+        vec2(28.0, 28.0),
+    );
+    let resp = ui.interact(r, egui::Id::new("splash-close"), egui::Sense::click());
+    let col = if resp.hovered() {
+        color::TEXT
+    } else {
+        color::MUTED
+    };
+    let c = r.center();
+    let s = egui::Stroke::new(1.5, col);
+    ui.painter()
+        .line_segment([c + vec2(-5.0, -5.0), c + vec2(5.0, 5.0)], s);
+    ui.painter()
+        .line_segment([c + vec2(-5.0, 5.0), c + vec2(5.0, -5.0)], s);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Whether the client's own window is on screen (Discord 2.0.x draws a `Zed::Window`). Only
+/// Windows; elsewhere the hold after the start runs out by itself.
+#[cfg(windows)]
+fn client_window_visible() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumWindows(f: unsafe extern "system" fn(*mut c_void, isize) -> i32, l: isize) -> i32;
+        fn IsWindowVisible(h: *mut c_void) -> i32;
+        fn GetClassNameW(h: *mut c_void, buf: *mut u16, max: i32) -> i32;
+    }
+    unsafe extern "system" fn each(h: *mut c_void, found: isize) -> i32 {
+        let mut buf = [0u16; 64];
+        // SAFETY: `h` comes from EnumWindows, `buf` is 64 wide, `found` is our `bool`.
+        let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), 64) };
+        if n > 0 && unsafe { IsWindowVisible(h) } != 0 {
+            let name = String::from_utf16_lossy(&buf[..n as usize]);
+            if name == "Zed::Window" {
+                unsafe { *(found as *mut bool) = true };
+                return 0;
+            }
+        }
+        1
+    }
+    let mut found = false;
+    // SAFETY: the callback only runs during this call and writes through the pointer to `found`.
+    unsafe { EnumWindows(each, &mut found as *mut bool as isize) };
+    found
+}
+
+#[cfg(not(windows))]
+fn client_window_visible() -> bool {
+    false
 }
 
 /// The app's own launch screen, held: the installer window's near-black with its garnet light,
@@ -187,6 +282,8 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
         last_poll: Instant,
         up: bool,
         closing: Option<Instant>,
+        seen: Option<Instant>,
+        fade: Option<Instant>,
     }
     let id = egui::Id::new("first-start-overlay");
     let now = Instant::now();
@@ -195,6 +292,8 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
         last_poll: now - std::time::Duration::from_secs(10),
         up: false,
         closing: None,
+        seen: None,
+        fade: None,
     });
     if now.duration_since(st.last_poll).as_secs_f32() >= POLL {
         st.last_poll = now;
@@ -207,11 +306,17 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
                 last_poll: now,
                 up: true,
                 closing: None,
+                seen: None,
+                fade: None,
             };
+        }
+        if st.up && client_window_visible() {
+            st.seen.get_or_insert(now);
         }
         if st.up && st.closing.is_none() {
             // The window's own clock, so the limit holds even if the file is written again.
             let over = proto::read_end(data).is_some()
+                || st.seen.is_some()
                 || !on
                 || st.since.elapsed().as_secs() >= proto::PREPARING_MAX_SECS;
             if over {
@@ -227,17 +332,37 @@ pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
         return;
     }
+    // Esc hides the cover at once; the start goes on behind it.
+    if st.closing.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        st.closing = Some(now);
+        st.fade = Some(now);
+        proto::clear(data);
+    }
     let fade_in = out_cubic((st.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0));
     let (alpha, done) = match st.closing {
         None => (fade_in, false),
         Some(at) => {
-            let out = ((at.elapsed().as_secs_f32() - SETTLE) / FADE).clamp(0.0, 1.0);
-            (fade_in * (1.0 - out), out >= 1.0)
+            if st.fade.is_none()
+                && proto::settle_over(
+                    at.elapsed().as_secs_f32(),
+                    st.seen.map(|t| t.elapsed().as_secs_f32()),
+                )
+            {
+                st.fade = Some(now);
+            }
+            match st.fade {
+                None => (fade_in, false),
+                Some(f) => {
+                    let out = (f.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0);
+                    (fade_in * (1.0 - out), out >= 1.0)
+                }
+            }
         }
     };
     if done {
         st.up = false;
         st.closing = None;
+        st.fade = None;
         ctx.data_mut(|d| d.insert_temp(id, st));
         return;
     }

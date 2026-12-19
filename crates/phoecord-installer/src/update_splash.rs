@@ -47,6 +47,20 @@ pub fn max_secs(version: &str) -> u64 {
         MAX_SECS
     }
 }
+/// After the client has started, the first-start splash waits for the client's own window, then
+/// stays this long (seconds) so the first frame settles behind it.
+pub const WINDOW_GRACE_SECS: f32 = 0.8;
+/// The most the first-start splash stays after the client started when no window of it is seen
+/// (seconds): it must not outlive Discord's window by long.
+pub const SETTLE_MAX_SECS: f32 = 8.0;
+
+/// Whether the first-start splash that was told the client started `since_started` seconds ago
+/// should fade out now: the client's window has been visible for [`WINDOW_GRACE_SECS`]
+/// (`window_seen_for`), or [`SETTLE_MAX_SECS`] passed without one.
+pub fn settle_over(since_started: f32, window_seen_for: Option<f32>) -> bool {
+    window_seen_for.is_some_and(|s| s >= WINDOW_GRACE_SECS) || since_started >= SETTLE_MAX_SECS
+}
+
 /// A [`START_FILE`] older than this is stale: [`finish`] ignores it.
 pub const FRESH_SECS: u64 = MAX_SECS;
 
@@ -246,6 +260,14 @@ mod tests {
         assert_eq!(next("1.2.3", Some(&Outcome::Started), 3), Next::Close);
         let failed = Outcome::Failed { why: "x".into() };
         assert_eq!(next("1.2.3", Some(&failed), 3), Next::Failed);
+    }
+
+    #[test]
+    fn the_first_start_splash_leaves_soon_after_the_client_window() {
+        assert!(!settle_over(1.0, None), "no window yet: keep waiting");
+        assert!(!settle_over(2.0, Some(0.3)), "window just appeared");
+        assert!(settle_over(2.0, Some(WINDOW_GRACE_SECS)));
+        assert!(settle_over(SETTLE_MAX_SECS, None), "no window: hard stop");
     }
 
     #[test]
