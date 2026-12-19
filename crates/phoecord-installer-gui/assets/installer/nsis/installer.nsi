@@ -632,7 +632,13 @@ Section Install
   check_ns_flag:
     ${GetOptions} $CMDLINE "/NS" $R0
     IfErrors 0 shortcuts_done
-      Call CreateDesktopShortcut
+      ; PhoeCord: the automatic update passes `/NODESKTOP` so a desktop shortcut the user
+      ; switched off (#1137) is not put back; the start menu one is still refreshed.
+      ClearErrors
+      ${GetOptions} $CMDLINE "/NODESKTOP" $R0
+      IfErrors 0 +2
+        Call CreateDesktopShortcut
+      ClearErrors
       Call CreateStartMenuShortcut
   shortcuts_done:
 

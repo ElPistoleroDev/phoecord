@@ -840,6 +840,8 @@ pub const NSIS_RUN_PROXY: &str = "/LAUNCHPROXY";
 /// Start `phoecord resume-launch` afterwards (and after a failed install too): the launch that
 /// handed over to the setup, with the arguments [`save_relaunch`] kept.
 pub const NSIS_RUN_CLIENT: &str = "/LAUNCHCLIENT";
+/// Do not create the desktop shortcut (#1137): an update never puts back one the user removed.
+pub const NSIS_NO_DESKTOP: &str = "/NODESKTOP";
 
 /// The `/D=<folder>` switch of the setup: the folder of the running install, which `window` (the
 /// installer window binary) sits in, next to `phoecord`. `None` when it has no folder.
@@ -867,6 +869,7 @@ pub fn plan(
         args: args
             .iter()
             .map(|a| a.to_string())
+            .chain(std::iter::once(NSIS_NO_DESKTOP.to_string()))
             .chain(nsis_install_dir(window))
             .collect(),
     };
@@ -1926,11 +1929,14 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let w = plan(&Kind::Nsis, file, Who::Window, win, true).unwrap();
-        assert_eq!(args(&w), ["/S", "/R", "/LAUNCHPROXY", "/D=/app"]);
+        assert_eq!(
+            args(&w),
+            ["/S", "/R", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]
+        );
         let w = plan(&Kind::Nsis, file, Who::Window, win, false).unwrap();
-        assert_eq!(args(&w), ["/S", "/R", "/D=/app"]);
+        assert_eq!(args(&w), ["/S", "/R", "/NODESKTOP", "/D=/app"]);
         let p = plan(&Kind::Nsis, file, Who::Proxy, win, true).unwrap();
-        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/D=/app"]);
+        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]);
 
         let app = Kind::MacApp {
             app: PathBuf::from("/Applications/PhoeCord.app"),
@@ -1960,9 +1966,18 @@ mod tests {
 
         // A launch: the setup starts the proxy (login autostart) first, then the client again.
         let l = plan(&Kind::Nsis, file, Who::Launch, win, true).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHPROXY", "/LAUNCHCLIENT", "/D=/app"]);
+        assert_eq!(
+            args(&l),
+            [
+                "/S",
+                "/LAUNCHPROXY",
+                "/LAUNCHCLIENT",
+                "/NODESKTOP",
+                "/D=/app"
+            ]
+        );
         let l = plan(&Kind::Nsis, file, Who::Launch, win, false).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/D=/app"]);
+        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]);
         // /D= is last, and the folder is not quoted (a space stays inside the one argument).
         let spaced = Path::new("/My Apps/PhoeCord/phoecord-installer");
         let l = plan(&Kind::Nsis, file, Who::Launch, spaced, false).unwrap();
@@ -1976,7 +1991,13 @@ mod tests {
     #[test]
     fn no_nsis_switch_is_a_prefix_of_another() {
         // NSIS `GetOptions` matches the start of a switch.
-        let all = [NSIS_SILENT, NSIS_RELAUNCH, NSIS_RUN_PROXY, NSIS_RUN_CLIENT];
+        let all = [
+            NSIS_SILENT,
+            NSIS_RELAUNCH,
+            NSIS_RUN_PROXY,
+            NSIS_RUN_CLIENT,
+            NSIS_NO_DESKTOP,
+        ];
         for a in all {
             for b in all {
                 assert!(a == b || !b.starts_with(a), "{a} matches {b}");
@@ -1987,7 +2008,12 @@ mod tests {
     #[test]
     fn the_setup_template_reads_every_switch() {
         let nsi = include_str!("../../phoecord-installer-gui/assets/installer/nsis/installer.nsi");
-        for switch in [NSIS_RELAUNCH, NSIS_RUN_PROXY, NSIS_RUN_CLIENT] {
+        for switch in [
+            NSIS_RELAUNCH,
+            NSIS_RUN_PROXY,
+            NSIS_RUN_CLIENT,
+            NSIS_NO_DESKTOP,
+        ] {
             assert!(
                 nsi.contains(&format!("${{GetOptions}} $CMDLINE \"{switch}\"")),
                 "{switch}"
