@@ -39,6 +39,7 @@ pub const KNOWN: &[&str] = &[
     "sticker_paste",
     "gif_names",
     "server_list_indicators",
+    "no_server_emojis",
     "implicit_relationships",
     "message_latency",
     "message_link_embeds",
@@ -482,6 +483,16 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-gif-names-replace",
+        )],
+        "no_server_emojis" => vec![SettingSpec::choice(
+            crate::no_server_emojis::SHOWN,
+            vec![
+                Val::Str("onlyUnicode".into()),
+                Val::Str("currentServer".into()),
+                Val::Str("all".into()),
+            ],
+            Val::Str("onlyUnicode".into()),
+            "setting-no-server-emojis-shown",
         )],
         "server_list_indicators" => vec![SettingSpec::choice(
             "mode",

@@ -101,6 +101,7 @@ pub mod no_onboarding_delay;
 pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
+pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
@@ -1517,6 +1518,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("gif_names", "pl", include_str!("../i18n/pl/gif_names.ftl")),
     ("gif_names", "es", include_str!("../i18n/es/gif_names.ftl")),
     (
+        "no_server_emojis",
+        "en",
+        include_str!("../i18n/en/no_server_emojis.ftl"),
+    ),
+    (
+        "no_server_emojis",
+        "ru",
+        include_str!("../i18n/ru/no_server_emojis.ftl"),
+    ),
+    (
         "server_list_indicators",
         "en",
         include_str!("../i18n/en/server_list_indicators.ftl"),
@@ -2557,6 +2568,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(greet_sticker_picker::GreetStickerPicker::new()),
         Box::new(sticker_paste::StickerPaste::new()),
         Box::new(super_reaction_tweaks::SuperReactionTweaks::new()),
+        Box::new(no_server_emojis::NoServerEmojis::new()),
         Box::new(silent_typing::SilentTyping::with_on(
             silent_typing::shared_on(),
         )),
