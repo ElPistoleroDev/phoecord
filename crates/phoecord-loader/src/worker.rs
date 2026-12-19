@@ -457,6 +457,7 @@ pub fn prepare_linux_views(
     call_timer_surface(&mut hooks, scan, base, log);
     gif_provider_surface(&mut hooks, scan, base, log);
     spotify_player_surface(&mut hooks, scan, base, log);
+    panel_buttons_surface(&mut hooks, scan, base, log);
     avatar_surface(&mut hooks, scan, base, log);
     radial_status_surface(&mut hooks, scan, base, log);
     role_button_surface(&mut hooks, scan, base, log);
@@ -4746,6 +4747,7 @@ fn prepare_linux_panel_stack(
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     if !crate::ui::spotify_player::wanted(&config)
         && crate::ui::call_timer::wanted(&config).is_none()
+        && crate::hooks::panel_buttons::wanted(&config).is_empty()
     {
         return;
     }
@@ -5040,6 +5042,108 @@ pub fn spotify_player_surface(
     let hook = std::sync::Arc::new(hook);
     crate::hooks::user_stack::set_top(hook.clone());
     hooks.add(crate::found::View::AccountPanel, hook);
+}
+
+/// The plugins' buttons on the account panel, beside mute and deafen (#1159): pinned onto the
+/// panel stack from its wrapper hook ([`crate::hooks::panel_buttons`]). Registered when a button
+/// is wanted (`showButton` is not `false`) and the element, style, click and stack functions are
+/// found; otherwise `loader.log` says why and the quick toggles stay the way to flip the plugin.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub fn panel_buttons_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{element, panel_buttons};
+    use phoecord_transport::config::{Config, Paths};
+    if crate::hooks::skip::skipped("panel_buttons") {
+        return log.log("panel buttons: off (PHOECORD_SKIP)");
+    }
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let wanted = panel_buttons::wanted(&config);
+    if wanted.is_empty() {
+        return;
+    }
+    let text = |e: crate::hooks::found::LocatorError| e.to_string();
+    let found = (|| {
+        let builders = scan.element_builders().map_err(text)?;
+        let label = scan.element_text().map_err(text)?;
+        let styling = scan.element_styling().map_err(text)?;
+        scan.element_layout().map_err(text)?;
+        let clicks = scan.element_clicks().map_err(text)?;
+        let host = settings_host_of_process()?;
+        Ok::<_, String>((builders, label, styling, clicks, host))
+    })();
+    let (found, label, styling, clicks, host) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("panel buttons: off ({e})")),
+    };
+    let abs = |rva: u32| base + rva as usize;
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            abs(found.rva),
+            abs(found.target.push_child_rva),
+            abs(found.target.into_any_rva),
+        )
+        .with_text(abs(label.rva))
+        .with_styling(element::Styling::at(
+            abs(styling.rva),
+            abs(styling.target.interactivity_rva),
+            abs(styling.target.default_style_rva),
+            abs(styling.target.alloc_rva),
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            abs(clicks.target.interactivity_rva),
+            abs(clicks.target.alloc_rva),
+        ))
+    };
+    // The controller is the client's own icon; without it, its glyph.
+    let builders = match located_icons(base) {
+        Ok(icons) => builders.with_icons(icons),
+        Err(e) => {
+            log.log(&format!("panel buttons: no icons, glyphs only ({e})"));
+            builders
+        }
+    };
+    if !user_stack_hooks(scan, base, log) {
+        return log.log("panel buttons: off (no panel stack hook)");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let names: Vec<&str> = wanted.iter().map(|b| b.plugin).collect();
+    // SAFETY: the builders are the client's own, with their styling, layout, icons and clicks.
+    let buttons = unsafe { panel_buttons::PanelButtons::new(builders, host, wanted, out) };
+    if !buttons.route() {
+        return log.log("panel buttons: off (the clicks are not routed)");
+    }
+    crate::hooks::user_stack::add_pin(buttons.clone());
+    hooks.add(
+        crate::found::View::AccountPanel,
+        panel_buttons::Entity(buttons),
+    );
+    log.log(&format!("panel buttons: on ({})", names.join(", ")));
+}
+
+/// Everywhere else there is no panel stack hook for the buttons (the structural hooks are
+/// x86-64's, Windows and Linux): they stay off.
+#[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+pub fn panel_buttons_surface(
+    _hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    _scan: &crate::hooks::found::Scan<'_>,
+    _base: usize,
+    log: &Logger,
+) {
+    let config = phoecord_transport::config::Config::load(
+        &phoecord_transport::config::Paths::resolve().config,
+    )
+    .unwrap_or_default();
+    if !crate::hooks::panel_buttons::wanted(&config).is_empty() {
+        log.log("panel buttons: off (no panel stack hook on this platform)");
+    }
 }
 
 /// Everywhere else the card has no panel stack hook to ride on (the structural hooks are

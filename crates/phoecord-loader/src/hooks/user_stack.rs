@@ -221,11 +221,24 @@ pub trait StackTop: Send + Sync {
     unsafe fn end(&self, slot: usize);
 }
 
+/// Something pinned onto the stack after the call time and the top card (the account panel's
+/// buttons, [`crate::hooks::panel_buttons`]): asked once per render, on the finished stack `Div`
+/// while it is still one, so what it pins is laid out against the stack, over the client's own
+/// children.
+pub trait StackPin: Send + Sync {
+    /// Pins what it draws onto the stack `stack`.
+    ///
+    /// # Safety
+    /// `stack` is the live `Div` of the user panel render that is running, on its thread, not yet
+    /// turned into an element.
+    unsafe fn pin(&self, stack: usize);
+}
+
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
 ))]
-pub use install::{prepare, set_drawing, set_top};
+pub use install::{add_pin, prepare, set_drawing, set_top};
 
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
@@ -271,6 +284,18 @@ mod install {
     /// What goes above the stack; set once.
     pub fn set_top(top: std::sync::Arc<dyn StackTop>) {
         let _ = TOP.set(top);
+    }
+
+    /// What else is pinned onto the stack, in the order added; read on every render, so only a
+    /// few, added at start.
+    static PINS: std::sync::RwLock<Vec<std::sync::Arc<dyn StackPin>>> =
+        std::sync::RwLock::new(Vec::new());
+
+    /// Adds `pin`, asked on every render after the call time and the top card.
+    pub fn add_pin(pin: std::sync::Arc<dyn StackPin>) {
+        PINS.write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(pin);
     }
 
     thread_local! {
@@ -422,6 +447,16 @@ mod install {
             // SAFETY: forwarded from the caller's contract; the builders are the client's own.
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
                 drawing.on_wrap(stack, room)
+            }));
+        }
+        for pin in PINS
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+        {
+            // SAFETY: as above.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                pin.pin(stack)
             }));
         }
         let placed = TOP.get()?;

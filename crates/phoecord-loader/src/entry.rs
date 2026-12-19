@@ -4655,6 +4655,9 @@ fn install_view_wraps(
         // panel's fields, only what the render leaves in `out`, so it needs no settings page
         // (Stable 2.0.101989 started without one, and without the time on the voice panel).
         crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
+        // The plugins' buttons beside mute and deafen (#1159): pinned onto the panel stack, which
+        // needs no settings page either.
+        crate::worker::panel_buttons_surface(&mut hooks, &scan, base, log);
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
         let rail_wanted = crate::worker::rail_wanted();

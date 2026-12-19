@@ -811,6 +811,29 @@ impl crate::hooks::account::Source for Arc<Host> {
     }
 }
 
+impl crate::hooks::panel_buttons::Toggles for Arc<Host> {
+    fn enabled(&self, plugin: &str) -> Option<bool> {
+        Host::items(self).iter().find_map(|item| match item {
+            Item::Switch {
+                on,
+                action: Action::Enable { plugin: p },
+                ..
+            } if p == plugin => Some(*on),
+            _ => None,
+        })
+    }
+
+    fn set_enabled(&self, plugin: &str, on: bool) {
+        // The settings page's own switch: the same edit, written the same way, so the proxy
+        // (or the engine) applies it as it applies a switch there.
+        self.save(Ok(Some(settings::Edit::Enable {
+            plugin: plugin.to_owned(),
+            on,
+        })));
+        lock(&self.cache).items = None;
+    }
+}
+
 impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
     fn toolbox_open(&self) -> bool {
         self.toolbox.load(Ordering::Acquire)
