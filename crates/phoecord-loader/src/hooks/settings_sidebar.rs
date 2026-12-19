@@ -43,27 +43,46 @@ pub const CARRIER_VAR: &str = "PHOECORD_SETTINGS_CARRIER";
 /// The highest client page value an override may name (Stable 2.0.101989 lists 30).
 const CARRIER_MAX: u8 = 30;
 
-/// The client page PhoeCord's rows navigate to: [`CARRIER`], unless [`CARRIER_VAR`] or
-/// `settings_carrier` under `[phoenix]` in `config.toml` names another one (a live test of a
-/// carrier; Stable 2.0.101989 no longer renders page 16 through the hooked section render). Read
-/// once.
+/// The client page PhoeCord's rows navigate to: [`CARRIER`] on the builds whose section render
+/// draws it, the page the locator picks from the render's page table elsewhere (Stable
+/// 2.0.101989: 28, System, checked live), unless [`CARRIER_VAR`] or `settings_carrier` under
+/// `[phoenix]` in `config.toml` names another one (a live test). Read once.
 pub fn carrier() -> u8 {
+    // The tests never depend on the machine's variable, config or build.
+    if cfg!(test) {
+        return CARRIER;
+    }
     static AT: OnceLock<u8> = OnceLock::new();
     *AT.get_or_init(|| {
         carrier_from(
             std::env::var(CARRIER_VAR).ok().as_deref(),
             configured_carrier,
+            located_carrier,
         )
     })
 }
 
-/// [`carrier`] from the variable's value, else `configured`, else [`CARRIER`].
-fn carrier_from(var: Option<&str>, configured: impl FnOnce() -> Option<i64>) -> u8 {
+/// [`carrier`] from the variable's value, else `configured`, else `located`, else [`CARRIER`].
+fn carrier_from(
+    var: Option<&str>,
+    configured: impl FnOnce() -> Option<i64>,
+    located: impl FnOnce() -> Option<u8>,
+) -> u8 {
     let valid = |page: i64| u8::try_from(page).ok().filter(|&page| page <= CARRIER_MAX);
     var.and_then(|var| var.trim().parse::<i64>().ok())
         .and_then(valid)
         .or_else(|| configured().and_then(valid))
+        .or_else(|| located().filter(|&page| page <= CARRIER_MAX))
         .unwrap_or(CARRIER)
+}
+
+/// The carrier the structural locator read from the section render's page table.
+fn located_carrier() -> Option<u8> {
+    crate::structural::layouts()?
+        .settings_carrier
+        .as_ref()
+        .ok()
+        .copied()
 }
 
 /// `settings_carrier` under `[phoenix]` in `config.toml`, read from the file as it is.

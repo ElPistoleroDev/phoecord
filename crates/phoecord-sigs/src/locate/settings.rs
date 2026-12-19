@@ -402,6 +402,80 @@ fn page_byte(ix: &Index<'_>, steps: &[Step], this: Reg) -> Option<usize> {
     page_offset
 }
 
+/// The developer page, which a mod's page has been shown on: it loads nothing.
+pub const DEVELOPER_PAGE: u8 = 16;
+/// The page shown instead where the section render no longer draws the
+/// developer page (Stable 2.0.101989, checked live): "System".
+pub const SYSTEM_PAGE: u8 = 28;
+/// The highest page value the carrier is picked among.
+const CARRIER_LAST: usize = 30;
+
+/// The client page a mod's settings page is shown on: one [`settings_section`]
+/// draws itself, so a hook on it sees the page. Read from the render's jump
+/// table on the page byte: the entry most pages share is the default (pages
+/// the render leaves to views of their own); [`DEVELOPER_PAGE`] where it has
+/// its own entry, else [`SYSTEM_PAGE`] where that has.
+pub fn settings_carrier(ix: &Index<'_>, section: &Section) -> Found<u8> {
+    if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
+        return Err("the page table is read on x86-64 only".to_owned());
+    }
+    let func = ix.func(section.func)?;
+    let steps = func.flat_steps();
+    let offset = isize::try_from(section.page_offset).map_err(|e| e.to_string())?;
+    let mut tables = Vec::new();
+    for (at, step) in steps.iter().enumerate() {
+        let Op::Load {
+            reg: page,
+            offset: read,
+            size: 1,
+            ..
+        } = step.op
+        else {
+            continue;
+        };
+        if read != offset {
+            continue;
+        }
+        let near = &steps[at + 1..steps.len().min(at + 5)];
+        let Some((table_reg, table)) = near.iter().find_map(|step| match step.op {
+            Op::Addr { reg, target } => Some((reg, target)),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if near.iter().any(|step| {
+            matches!(step.op, Op::LoadIndexed { base, index, scale: 4, size: 4, .. }
+                if base == table_reg && index == page)
+        }) {
+            tables.push(table);
+        }
+    }
+    let table = only(tables, "settings page jump table")?;
+    let targets = (0..=CARRIER_LAST)
+        .map(|page| {
+            let bytes = ix
+                .image
+                .read(table + 4 * page, 4)
+                .ok_or("the page table is out of the image")?;
+            let rel = i32::from_le_bytes(bytes.try_into().map_err(|_| "a short entry")?);
+            Ok(table.wrapping_add_signed(rel as isize))
+        })
+        .collect::<Found<Vec<usize>>>()?;
+    let mut counts = HashMap::<usize, usize>::new();
+    for &target in &targets {
+        *counts.entry(target).or_default() += 1;
+    }
+    let default = counts
+        .iter()
+        .max_by_key(|&(target, count)| (*count, std::cmp::Reverse(*target)))
+        .map(|(&target, _)| target)
+        .ok_or("an empty page table")?;
+    [DEVELOPER_PAGE, SYSTEM_PAGE]
+        .into_iter()
+        .find(|&page| targets[usize::from(page)] != default)
+        .ok_or_else(|| "neither the developer nor the system page has its own entry".to_owned())
+}
+
 /// The User Settings sidebar's entry list, which a mod's row joins.
 ///
 /// The sidebar render (the one loader of Log Out's `us-logout` id) moves each

@@ -497,18 +497,23 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
 
 #[test]
 fn the_carrier_is_16_unless_a_valid_override_names_another() {
-    assert_eq!(carrier_from(None, || None), CARRIER);
-    assert_eq!(carrier_from(Some("21"), || Some(9)), 21);
-    assert_eq!(carrier_from(None, || Some(9)), 9);
+    assert_eq!(carrier_from(None, || None, || None), CARRIER);
     assert_eq!(
-        carrier_from(Some("x"), || Some(9)),
+        carrier_from(None, || None, || Some(28)),
+        28,
+        "the located one"
+    );
+    assert_eq!(carrier_from(Some("21"), || Some(9), || Some(28)), 21);
+    assert_eq!(carrier_from(None, || Some(9), || Some(28)), 9);
+    assert_eq!(
+        carrier_from(Some("x"), || Some(9), || None),
         9,
         "an unreadable variable"
     );
     assert_eq!(
-        carrier_from(Some("31"), || None),
+        carrier_from(Some("31"), || None, || None),
         CARRIER,
         "past the client's pages"
     );
-    assert_eq!(carrier_from(Some("-1"), || Some(300)), CARRIER);
+    assert_eq!(carrier_from(Some("-1"), || Some(300), || Some(99)), CARRIER);
 }
