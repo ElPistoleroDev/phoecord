@@ -76,6 +76,9 @@ pub const AT_START: &[&str] = &[
     "read_all_notifications_button",
     "server_list_indicators",
     "member_count",
+    // Registered on the composer when the loader starts, and not at all while the plugin is off
+    // (`hooks::character_counter`, #1154).
+    "character_counter",
     // Frame scripts, read when the loader starts (`hooks::frame_scripts`).
     "fix_spotify_embeds",
     // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).
@@ -120,5 +123,14 @@ mod tests {
         for id in ["fake_deafen", "clear_urls", "no_track"] {
             assert!(!needs_restart(id), "{id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod counter_tests {
+    #[test]
+    fn the_character_counter_asks_for_a_restart() {
+        // #1154: it is registered at start only, so switching it on at run time did nothing.
+        assert!(super::needs_restart("character_counter"));
     }
 }
