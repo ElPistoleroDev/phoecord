@@ -604,10 +604,9 @@ css = '''
     border-radius: 16px 0 0 16px;
 }
 
-/* Chat, member list, DM profile, friends: panels a gap apart and a gap from the window's
-   right and bottom edges. */
+/* Chat, DM profile, friends: panels a gap apart and a gap from the window's right and bottom
+   edges. */
 #chat-pane,
-#member-list-aside,
 #dm-profile-aside,
 #friends-tab-panel,
 #friends-active-now {
@@ -616,18 +615,27 @@ css = '''
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
 }
-/* Member list: Phoenix gives the aside height: 100% of its column (a box that is not a flex
-   column's stretching item), so the 12px bottom margin pushed its island 12px past the window's
-   bottom: no bottom border or gap, the last rows drawn to the window's edge (a user's screenshot,
-   Stable 2.0.101652, 100% zoom). height: auto lets the row stretch it to the column's height
-   minus the margin, the same 12px gap under it as under the chat; overflow: hidden keeps the
-   rows inside the island whatever its height. */
-#member-list-aside { height: auto; overflow: hidden; }
+/* Member list: Phoenix gives the aside height: 100% of its column, a block box (no flex column
+   that would stretch it), so a 12px bottom margin pushed its island 12px past the window's
+   bottom (a user's screenshot, Stable 2.0.101652), and height: auto left it as tall as its
+   content, which is a scrolling list as tall as the aside: nothing, the member list gone (a
+   user's screenshot, 1.4.0). The aside keeps Phoenix's height and takes the gap as padding
+   (inside its height), so the rows end 12px above the window's bottom, and the island is drawn
+   by ::before over the rest, like the channel list's. No hover border: the island is not a
+   container with an ID. */
+#member-list-aside { margin: 0 12px 0 0; padding-bottom: 12px; }
+#member-list-aside::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 12px 0;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
 #chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
 
 /* Panel borders on hover (--border-hover). */
 #chat-pane:hover,
-#member-list-aside:hover,
 #dm-profile-aside:hover,
 #friends-tab-panel:hover,
 #friends-active-now:hover { border-color: var(--border-hover); }
