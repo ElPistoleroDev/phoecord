@@ -286,13 +286,17 @@ pub struct HttpFetch;
 
 impl Fetch for HttpFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        http_get(url, limit, std::time::Duration::from_secs(300))
+        if limit >= ASSET_LIMIT {
+            http_download(url, limit)
+        } else {
+            http_get(url, limit, std::time::Duration::from_secs(300))
+        }
     }
 }
 
 /// The network for the check `phoecord launch` makes before the client starts: looking for a
 /// release (the list, `SHA256SUMS` and its signature) shares one short budget, so a slow or dead
-/// network cannot hold Discord's start; the installer itself gets [`LaunchFetch::DOWNLOAD`].
+/// network cannot hold Discord's start; the installer itself is downloaded as by [`HttpFetch`] (it runs on a thread of its own).
 pub struct LaunchFetch {
     started: std::time::Instant,
 }
@@ -300,9 +304,6 @@ pub struct LaunchFetch {
 impl LaunchFetch {
     /// All the lookups of one check together.
     pub const LOOKUP: std::time::Duration = std::time::Duration::from_secs(5);
-    /// The installer download (the lookups before it are already over).
-    pub const DOWNLOAD: std::time::Duration = std::time::Duration::from_secs(120);
-
     pub fn new() -> Self {
         LaunchFetch {
             started: std::time::Instant::now(),
@@ -318,14 +319,13 @@ impl Default for LaunchFetch {
 
 impl Fetch for LaunchFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let timeout = if limit >= ASSET_LIMIT {
-            Self::DOWNLOAD
-        } else {
-            // What is left of the budget, but never so little that a request cannot start.
-            Self::LOOKUP
-                .saturating_sub(self.started.elapsed())
-                .max(std::time::Duration::from_secs(1))
-        };
+        if limit >= ASSET_LIMIT {
+            return http_download(url, limit);
+        }
+        // What is left of the budget, but never so little that a request cannot start.
+        let timeout = Self::LOOKUP
+            .saturating_sub(self.started.elapsed())
+            .max(std::time::Duration::from_secs(1));
         http_get(url, limit, timeout)
     }
 }
@@ -346,12 +346,90 @@ fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u
         .get(url)
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| anyhow!("{url}: {e}"))?;
+        .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
     resp.body_mut()
         .with_config()
         .limit(limit)
         .read_to_vec()
         .map_err(|e| anyhow!("{url}: {e}"))
+}
+
+/// No byte for this long fails a big download (it is then tried once more, from where it was).
+pub const STALL: std::time::Duration = std::time::Duration::from_secs(30);
+/// Requests made for one big download.
+const DOWNLOAD_ATTEMPTS: u32 = 2;
+
+/// Text for a failed request: a timeout says which one, other errors say themselves.
+pub(crate) fn describe(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve) => {
+            "timed out connecting (no answer from the server)".into()
+        }
+        ureq::Error::Timeout(ureq::Timeout::RecvResponse) => {
+            "timed out waiting for the server's answer".into()
+        }
+        ureq::Error::Timeout(ureq::Timeout::Global | ureq::Timeout::PerCall) => {
+            "timed out (the transfer was too slow)".into()
+        }
+        ureq::Error::Timeout(t) => format!("timed out: {t}"),
+        other => other.to_string(),
+    }
+}
+
+/// A big file (the installer): no whole-request timeout. The connection and the answer have
+/// their own short limits, then the body may take as long as bytes keep coming (no byte for
+/// [`STALL`] fails it), with one more try that continues from the bytes already received.
+fn http_download(url: &str, limit: u64) -> Result<Vec<u8>> {
+    http_download_with(url, limit, STALL, std::time::Duration::from_secs(2))
+}
+
+fn http_download_with(
+    url: &str,
+    limit: u64,
+    stall: std::time::Duration,
+    pause: std::time::Duration,
+) -> Result<Vec<u8>> {
+    use phoecord_core::stall::{self, Opened};
+    let local = is_loopback_http(url);
+    if !local && !url.starts_with("https://") {
+        bail!("not an https:// link: {url}");
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(!local)
+        .max_redirects(if local { 0 } else { 5 })
+        .timeout_resolve(Some(std::time::Duration::from_secs(10)))
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+        // Only so a connection left behind by a stall ends some day.
+        .timeout_global(Some(std::time::Duration::from_secs(2 * 60 * 60)))
+        .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut bytes = Vec::new();
+    stall::download(
+        |from| {
+            let mut req = agent.get(url).header("Accept", "application/octet-stream");
+            if from > 0 {
+                req = req.header("Range", format!("bytes={from}-"));
+            }
+            let resp = req.call().map_err(|e| describe(&e))?;
+            let resumed = resp.status().as_u16() == 206;
+            Ok(Opened {
+                reader: Box::new(resp.into_body().into_with_config().limit(limit).reader()),
+                resumed,
+            })
+        },
+        limit,
+        stall,
+        DOWNLOAD_ATTEMPTS,
+        |_| std::thread::sleep(pause),
+        |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        },
+    )
+    .map_err(|e| anyhow!("{url}: {e}"))?;
+    Ok(bytes)
 }
 
 fn is_loopback_http(url: &str) -> bool {
@@ -1165,6 +1243,130 @@ pub fn discord_running() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// One local server: `parts` of `body` with `pause` between them, then `tail` of silence.
+    /// A request with `Range: bytes=N-` gets the rest as a 206. Returns the URL.
+    fn serve(
+        body: Vec<u8>,
+        parts: usize,
+        pause: std::time::Duration,
+        tail: std::time::Duration,
+        first_only: bool,
+    ) -> String {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.zip", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                n += 1;
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let Ok(k) = stream.read(&mut buf) else { break };
+                    if k == 0 {
+                        break;
+                    }
+                    head.extend_from_slice(&buf[..k]);
+                }
+                let head = String::from_utf8_lossy(&head).to_lowercase();
+                let from = head
+                    .split("range: bytes=")
+                    .nth(1)
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|r| r.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let rest = &body[from..];
+                let status = if from > 0 {
+                    "206 Partial Content"
+                } else {
+                    "200 OK"
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    rest.len()
+                );
+                // The first request of a flaky server stops half way and hangs.
+                let cut = if first_only && n == 1 {
+                    rest.len() / 2
+                } else {
+                    rest.len()
+                };
+                for piece in rest[..cut].chunks(rest.len().div_ceil(parts).max(1)) {
+                    std::thread::sleep(pause);
+                    if stream.write_all(piece).is_err() {
+                        break;
+                    }
+                }
+                std::thread::sleep(tail);
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_slow_download_that_keeps_moving_is_never_cut_by_the_clock() {
+        let body: Vec<u8> = (0..600_000u32).map(|i| (i % 251) as u8).collect();
+        // Eight pauses of 200 ms outlast the 1 s a whole-request limit would have given.
+        let url = serve(
+            body.clone(),
+            8,
+            std::time::Duration::from_millis(200),
+            std::time::Duration::ZERO,
+            false,
+        );
+        let got = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(900),
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(got, body);
+    }
+
+    #[test]
+    fn a_download_that_hangs_half_way_continues_from_there() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let url = serve(
+            body.clone(),
+            4,
+            std::time::Duration::ZERO,
+            std::time::Duration::from_secs(3),
+            true,
+        );
+        let got = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(400),
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(got, body);
+    }
+
+    #[test]
+    fn a_dead_server_says_stalled_not_timeout_global() {
+        let url = serve(
+            vec![1; 1000],
+            1,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::ZERO,
+            false,
+        );
+        let e = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(300),
+            std::time::Duration::ZERO,
+        )
+        .unwrap_err();
+        let text = format!("{e:#}");
+        assert!(text.contains("stalled: no data for"), "{text}");
+        assert!(!text.contains("global"), "{text}");
+    }
+
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;

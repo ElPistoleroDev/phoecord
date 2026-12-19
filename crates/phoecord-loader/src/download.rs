@@ -20,8 +20,9 @@ use std::time::Duration;
 pub const HOSTS: [&str; 2] = ["cdn.discordapp.com", "media.discordapp.net"];
 /// The largest file saved (Discord's own upload limit is lower).
 pub const MAX_FILE: u64 = 2 << 30;
-/// How long one download may take.
-const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// No byte for this long fails a download (there is no limit on the whole of it: a big video on a
+/// slow line may take as long as it keeps moving). It is tried once more, from where it stopped.
+const STALL: Duration = Duration::from_secs(30);
 
 /// Whether `url` may be downloaded: `https`, one of [`HOSTS`], no spaces or control characters.
 pub fn allowed(url: &str) -> bool {
@@ -112,15 +113,40 @@ pub fn downloads() -> PathBuf {
 }
 
 fn fetch_to(url: &str, mut file: File) -> Result<(), String> {
+    use phoecord_core::stall::{self, Opened};
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        // Only so a connection left behind by a stall ends some day.
+        .timeout_global(Some(Duration::from_secs(2 * 60 * 60)))
         .max_redirects(0)
         .proxy(None)
         .build()
         .into();
-    let mut resp = agent.get(url).call().map_err(|e| e.to_string())?;
-    let mut reader = resp.body_mut().with_config().limit(MAX_FILE).reader();
-    std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+    stall::download(
+        |from| {
+            let mut req = agent.get(url);
+            if from > 0 {
+                req = req.header("Range", format!("bytes={from}-"));
+            }
+            let resp = req.call().map_err(|e| match e {
+                ureq::Error::Timeout(t) => format!("timed out: {t}"),
+                e => e.to_string(),
+            })?;
+            let resumed = resp.status().as_u16() == 206;
+            Ok(Opened {
+                reader: Box::new(resp.into_body().into_with_config().limit(MAX_FILE).reader()),
+                resumed,
+            })
+        },
+        MAX_FILE,
+        STALL,
+        2,
+        |_| std::thread::sleep(Duration::from_secs(2)),
+        |chunk| file.write_all(chunk),
+    )
+    .map_err(|e| e.to_string())?;
     file.flush().map_err(|e| e.to_string())
 }
 
