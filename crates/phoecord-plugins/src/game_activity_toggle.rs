@@ -6,9 +6,10 @@
 //! presence update (`op 3`, `d`), see [`crate::presence`]. Both lose their `type 0` ("Playing")
 //! activities here. The proxy keeps the newest presence the client sent, as the client made it,
 //! and sends it again through the chain whenever the set of enabled plugins changes, so
-//! `phoecord toggle game_activity_toggle`, the settings page's switch and the account panel's
-//! quick toggle (`[plugins.quick_toggles]`, task 2.3.17) hide the game, and show it again, at
-//! once.
+//! `phoecord toggle game_activity_toggle`, the settings page's switch, the controller button left
+//! of the account panel's mute button (the loader's `hooks::panel_buttons`, #1159; hidden by
+//! `showButton = false`) and the account panel's quick toggle (`[plugins.quick_toggles]`, task
+//! 2.3.17) hide the game, and show it again, at once.
 
 use crate::presence::{self, PLAYING, carries_presence};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
