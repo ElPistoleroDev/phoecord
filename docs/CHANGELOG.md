@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- NoServerEmojis (built-in plugin `no_server_emojis`, off by default, Windows x64, P.39): server emoji are left out of the `:` emoji autocomplete, as Vencord's NoServerEmojis; Unicode emoji, mentions, the emoji picker and reactions stay as they are. Setting `shownEmojis` with Vencord's values: `onlyUnicode` (the default), `all` (Discord's own list), `currentServer` (not available yet: it leaves the list alone and says so in the log). Needs a client restart. Tested on stand-ins; the autocomplete locator is not checked on a Phoenix build and the plugin is not run live.
+
 ## [1.4.2] - 2026-12-20
 
 Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
