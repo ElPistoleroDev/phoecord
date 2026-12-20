@@ -3088,11 +3088,19 @@ mod tests {
         dm[8..].copy_from_slice(&channel.to_le_bytes());
         let mem = Info(dm);
         assert_eq!(inline_dm_channel(0, 0x1000, &mem), Some(channel));
-        assert_eq!(inline_dm_channel(42, 0x1000, &mem), None, "a server's user menu");
+        assert_eq!(
+            inline_dm_channel(42, 0x1000, &mem),
+            None,
+            "a server's user menu"
+        );
         assert_eq!(inline_dm_channel(0, 0, &mem), None);
         let mut none = dm;
         none[0] = 0;
-        assert_eq!(inline_dm_channel(0, 0x1000, &Info(none)), None, "no DM channel");
+        assert_eq!(
+            inline_dm_channel(0, 0x1000, &Info(none)),
+            None,
+            "no DM channel"
+        );
     }
 
     #[test]

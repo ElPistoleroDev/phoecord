@@ -317,7 +317,14 @@ mod tests {
 
     fn refresh() -> Refresh {
         // SAFETY: a stand-in with `set_dirty`'s signature.
-        unsafe { Refresh::at(set_dirty as SetDirty as usize, INVALIDATOR, REFRESHING, false) }
+        unsafe {
+            Refresh::at(
+                set_dirty as SetDirty as usize,
+                INVALIDATOR,
+                REFRESHING,
+                false,
+            )
+        }
     }
 
     static DIRTIED_BY_REF: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());

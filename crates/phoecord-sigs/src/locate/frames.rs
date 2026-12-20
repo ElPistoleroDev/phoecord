@@ -140,9 +140,8 @@ pub fn window_refresh(ix: &Index<'_>) -> Found<WindowRefresh> {
                     borrows_mutably(&head, conv.this)
                 }
             });
-            let draws_it = |draws: &[Vec<Step>]| {
-                draws.iter().any(|draw| clears_refreshing(draw, refresh))
-            };
+            let draws_it =
+                |draws: &[Vec<Step>]| draws.iter().any(|draw| clears_refreshing(draw, refresh));
             if takes_borrow && (draws_it(&draws) || draws_it(&deeper())) {
                 found.push(refresh);
             }
@@ -531,10 +530,9 @@ fn presents(
         .heads(HEAD, shaped)
         .iter()
         .filter_map(|func| {
-            let needs_present =
-                cleared_cell(&func.steps(), slots, conv, cleared, |step| {
-                    slot_call(ix, step)
-                })?;
+            let needs_present = cleared_cell(&func.steps(), slots, conv, cleared, |step| {
+                slot_call(ix, step)
+            })?;
             Some((func.start, needs_present))
         })
         .collect::<Vec<_>>();
@@ -725,7 +723,13 @@ mod tests {
             Some(0x2F0)
         );
         assert_eq!(
-            cleared_cell(&steps, &[PRESENT_SLOT + 8], win64, Cleared::False, loaded_slot),
+            cleared_cell(
+                &steps,
+                &[PRESENT_SLOT + 8],
+                win64,
+                Cleared::False,
+                loaded_slot
+            ),
             None
         );
     }
@@ -935,13 +939,25 @@ mod tests {
         let mut uncalled = present_steps();
         uncalled.remove(3);
         assert_eq!(
-            cleared_cell(&uncalled, &[PRESENT_SLOT], win64, Cleared::False, loaded_slot),
+            cleared_cell(
+                &uncalled,
+                &[PRESENT_SLOT],
+                win64,
+                Cleared::False,
+                loaded_slot
+            ),
             None
         );
         let mut overwritten = present_steps();
         overwritten.insert(3, load(RDX, R8, 0));
         assert_eq!(
-            cleared_cell(&overwritten, &[PRESENT_SLOT], win64, Cleared::False, loaded_slot),
+            cleared_cell(
+                &overwritten,
+                &[PRESENT_SLOT],
+                win64,
+                Cleared::False,
+                loaded_slot
+            ),
             None
         );
     }

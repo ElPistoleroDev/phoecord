@@ -363,7 +363,11 @@ fn rows_step(ix: &Index<'_>, builder: usize, item_size: usize) -> Found<usize> {
     /// Canary 2.0.102037 inlines the wrapper into the menu's 0x2695-byte caller, which calls the
     /// builder, the step collecting its records and then the pass.
     const AFTER: usize = 3;
-    let caller = ix.func(builder)?.callers().one("the menu builder's caller").ok();
+    let caller = ix
+        .func(builder)?
+        .callers()
+        .one("the menu builder's caller")
+        .ok();
     let found = match caller {
         Some(wrapper) if wrapper.size() <= WRAPPER_MAX => {
             rows_steps_called(ix, wrapper.start, item_size)?
