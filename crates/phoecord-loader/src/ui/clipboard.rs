@@ -1,6 +1,6 @@
 //! The Windows clipboard, for the texts plugins' menu entries copy (task 2.4.14: CopyUserURLs,
-//! BetterRoleContext), and the paste into the client's message box (GifPaste; QuickMention,
-//! P.42). `user32` is already imported by the loader; nothing is loaded for it.
+//! BetterRoleContext), the paste into the client's message box (GifPaste; QuickMention,
+//! P.42), and a look at what a paste would insert (NoMaskedUrlPaste, P.37). `user32` is already imported by the loader; nothing is loaded for it.
 
 /// Puts `text` on the clipboard as Unicode text. `false` when the clipboard is held by another
 /// window or the copy failed (on macOS and Linux: when no clipboard tool could take it).
@@ -88,6 +88,21 @@ pub fn paste_text(text: &str) -> bool {
     }
 }
 
+/// The clipboard's text, when it holds Unicode text of at most `max` UTF-16 units; `None` when it
+/// holds none, more than that, or is held by another window. One try, no wait: it is called on
+/// the client's UI thread. Elsewhere than on Windows, always `None`.
+pub fn read_text(max: usize) -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::read(max)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = max;
+        None
+    }
+}
+
 /// Whether a window of the client is in front (see [`paste_text`]). Elsewhere than on Windows,
 /// always `false`.
 pub fn client_in_front() -> bool {
@@ -169,10 +184,11 @@ mod windows {
 
     use windows_sys::Win32::Foundation::{GlobalFree, HANDLE};
     use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+        CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable,
+        OpenClipboard, SetClipboardData,
     };
     use windows_sys::Win32::System::Memory::{
-        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
     };
 
     /// `CF_UNICODETEXT`.
@@ -180,6 +196,37 @@ mod windows {
     /// How many times [`copy`] tries to open the clipboard, and the pause between tries.
     const OPEN_ATTEMPTS: u32 = 10;
     const OPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(15);
+
+    pub fn read(max: usize) -> Option<String> {
+        // SAFETY: the clipboard is opened without an owner window and closed on every path; the
+        // block it returns stays the clipboard's, is read only while locked and within its size,
+        // and is unlocked before the clipboard is closed.
+        unsafe {
+            if IsClipboardFormatAvailable(UNICODE_TEXT) == 0
+                || OpenClipboard(std::ptr::null_mut()) == 0
+            {
+                return None;
+            }
+            let text = 'read: {
+                let block = GetClipboardData(UNICODE_TEXT);
+                if block.is_null() {
+                    break 'read None;
+                }
+                let at = GlobalLock(block as _) as *const u16;
+                if at.is_null() {
+                    break 'read None;
+                }
+                let units = GlobalSize(block as _) / 2;
+                let wide = std::slice::from_raw_parts(at, units);
+                let len = wide.iter().position(|&u| u == 0).unwrap_or(units);
+                let text = (len <= max).then(|| String::from_utf16(&wide[..len]).ok());
+                GlobalUnlock(block as _);
+                text.flatten()
+            };
+            CloseClipboard();
+            text
+        }
+    }
 
     pub fn copy(text: &str) -> bool {
         let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
