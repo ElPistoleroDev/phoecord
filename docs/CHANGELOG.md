@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- NoServerEmojis (built-in plugin `no_server_emojis`, off by default, Windows x64, P.39): server emoji are left out of the `:` emoji autocomplete, as Vencord's NoServerEmojis; Unicode emoji, mentions, the emoji picker and reactions stay as they are. Setting `shownEmojis` with Vencord's values: `onlyUnicode` (the default), `all` (Discord's own list), `currentServer` (not available yet: it leaves the list alone and says so in the log). Needs a client restart. Tested on stand-ins; the autocomplete locator is not checked on a Phoenix build and the plugin is not run live.
+- NoServerEmojis (built-in plugin `no_server_emojis`, off by default, Windows x64, P.39): server emoji are left out of the `:` emoji autocomplete, as Vencord's NoServerEmojis; Unicode emoji, mentions, the emoji picker and reactions stay as they are. Setting `shownEmojis` with Vencord's values: `onlyUnicode` (the default), `all` (Discord's own list), `currentServer` (not supported yet: an emoji match carries no server, so it leaves the list alone and says so in the log). The loader takes custom emoji out of the emoji search's matches just before the chat autocomplete collects them, so its list, sections and selected row are all made from the shorter list. Needs a client restart. The locator finds its target on Windows Stable 2.0.101989 (checked offline); the plugin is not run live.
 
 ## [1.4.2] - 2026-12-20
 

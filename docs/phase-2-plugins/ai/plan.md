@@ -168,7 +168,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.39. NoServerEmojis (owner: ibryew (ruling 2026-12-15); 1.x)
 
-**Left:** `phoecord sigs` on Stable 2.0.101652 and 2.0.101989 must list "autocomplete builder" (the item's `kind` variant named `emoji`); the live check (typing `:` in a server shows no server emoji, Unicode ones and `@` mentions stay, no crash when the list is cut, the selection still moves); `currentServer`, which needs the composer's channel or server among the builder's arguments and each suggestion's server. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check (typing `:` in a server shows no server emoji, Unicode ones and `@` mentions stay, the section headers and the selection follow the shorter list); `currentServer`, which needs each emoji match's server: a match carries only a section label, and the composer's channel is likely the builder's third argument, which it hands to every search. `phoecord sigs` finds "autocomplete builder" on Windows Stable 2.0.101989 (offline, 2026-12-20). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.40. NoTypingAnimation (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 

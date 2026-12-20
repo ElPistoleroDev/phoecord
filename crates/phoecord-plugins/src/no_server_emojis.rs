@@ -9,8 +9,8 @@
 //! key and values are Vencord's, so `phoecord import-vencord` maps them.
 //!
 //! Phoenix's autocomplete is native code: the loader does the work
-//! (`phoecord_loader::hooks::no_server_emojis`, Windows x64), dropping the custom emoji
-//! suggestions from the list the composer's autocomplete builder returns, before it is drawn.
+//! (`phoecord_loader::hooks::no_server_emojis`, Windows x64), taking the custom emoji out of the
+//! emoji search's matches just before the chat autocomplete collects them into suggestions.
 //! The emoji picker, reactions and typed `:name:` text are left as they are, as in Vencord. The
 //! plugin is only the switch and its setting and reacts to no traffic; a change needs a client
 //! restart.
