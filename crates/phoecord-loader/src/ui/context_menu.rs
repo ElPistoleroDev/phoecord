@@ -14,9 +14,9 @@
 //! on plain bytes.
 
 /// The largest entry record of any build and menu ([`RecordShape::size`]), for the buffers that
-/// hold one: Discord 2.0.x's server menu records are 0x488 bytes (2.0.101321) or 0x498 bytes
-/// (2.0.101441).
-pub const ITEM_MAX: usize = 0x498;
+/// hold one: Discord 2.0.x's server menu records are 0x488 bytes (2.0.101321), 0x498 bytes
+/// (2.0.101441) or 0x4b0 bytes (Stable 2.0.101989).
+pub const ITEM_MAX: usize = 0x4b0;
 /// The handler: `Rc<dyn Fn>` data pointer (to the `RcBox`) and vtable.
 pub const HANDLER_RC: usize = 0x10;
 pub const HANDLER_VTABLE: usize = 0x18;
@@ -322,6 +322,17 @@ impl RecordShape {
         ..RecordShape::SERVER_2_0
     };
 
+    /// Stable 2.0.101989's server menu record: the id and label where they were, 0x4b0 bytes. The
+    /// submenu record constructor sets `+0x49f`, the server builder stores `+0x4a4` right after
+    /// it ("Notification Settings"), and `xor al, 1; mov [record + 0x49e], al` follows "Mark As
+    /// Read" (its server's unread test).
+    pub const SERVER_2_0_4B0: RecordShape = RecordShape {
+        size: 0x4b0,
+        submenu: Some((0x49f, 0x4a4)),
+        disabled: Some(0x49e),
+        ..RecordShape::SERVER_2_0
+    };
+
     /// The 2.0.x server menu's shape for records of `size` bytes, the size the menu's
     /// record-to-item pass multiplies by; `None` for a size no build was read with.
     #[must_use]
@@ -329,6 +340,7 @@ impl RecordShape {
         match size {
             0x488 => Some(RecordShape::SERVER_2_0),
             0x498 => Some(RecordShape::SERVER_2_0_498),
+            0x4b0 => Some(RecordShape::SERVER_2_0_4B0),
             _ => None,
         }
     }
@@ -902,6 +914,18 @@ mod tests {
         assert_eq!(canary.element_id, shape.element_id);
         assert_eq!(RecordShape::server(0x488), Some(shape));
         assert_eq!(RecordShape::server(0x490), None);
+        // Stable 2.0.101989's 0x4b0-byte records: the same id and label, the submenu byte at
+        // +0x49f and the clickable one at +0x4a4.
+        let stable = RecordShape::server(0x4b0).unwrap();
+        let mut record = vec![0u8; stable.size];
+        record[0x4a4] = 1;
+        assert!(stable.set_submenu(&mut record, true));
+        assert_eq!((record[0x49f], record[0x4a4]), (1, 0));
+        assert_eq!(
+            (stable.element_id, stable.label_ptr),
+            (shape.element_id, shape.label_ptr)
+        );
+        const { assert!(RecordShape::SERVER_2_0_4B0.size <= ITEM_MAX) };
         // Not a dispatcher entry: a click on the submenu itself sends nothing.
         assert_eq!(
             phoecord_entry(SUBMENU_ID.as_bytes(), &[inline_id("phoecord-0").unwrap()]),
@@ -1051,7 +1075,11 @@ mod tests {
     #[test]
     fn a_server_record_copied_from_a_disabled_anchor_is_enabled() {
         // "Mark As Read" on a server with nothing unread: its disabled byte set.
-        for shape in [RecordShape::SERVER_2_0, RecordShape::SERVER_2_0_498] {
+        for shape in [
+            RecordShape::SERVER_2_0,
+            RecordShape::SERVER_2_0_498,
+            RecordShape::SERVER_2_0_4B0,
+        ] {
             let mut template = vec![0u8; shape.size];
             let at = shape.disabled.unwrap();
             template[at] = 1;
