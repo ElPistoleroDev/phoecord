@@ -2297,6 +2297,20 @@ impl Builders {
     /// As [`Builders::mark`]: the functions are the client's own, and the call is made on its UI
     /// thread during a draw. Each [`Child::Ready`] is used here and nowhere else.
     pub unsafe fn block(&self, block: &Block<'_>) -> Result<Built, ElementError> {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.block_with(block, |_| {}) }
+    }
+
+    /// As [`Builders::block`], with `adorn` given the finished `Div` before it becomes an
+    /// element: for listeners a [`Block`] has no field for.
+    ///
+    /// # Safety
+    /// As [`Builders::block`]; `adorn` may only write into the `Div` it is given.
+    pub unsafe fn block_with(
+        &self,
+        block: &Block<'_>,
+        adorn: impl FnOnce(usize),
+    ) -> Result<Built, ElementError> {
         if self.text.is_none() && block.children.iter().any(|c| matches!(c, Child::Text(_))) {
             return Err(ElementError::NoText);
         }
@@ -2354,6 +2368,7 @@ impl Builders {
             for child in &mut children {
                 (self.push_child)(address(&mut div) + CHILDREN, address(child));
             }
+            adorn(address(&mut div));
             (self.into_any)(address(&mut element), address(&mut div));
             (styled, clickable, hovers)
         };
