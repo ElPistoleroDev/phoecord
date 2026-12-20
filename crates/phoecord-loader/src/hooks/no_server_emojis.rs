@@ -241,7 +241,13 @@ mod tests {
         // SAFETY: `state` holds a list of `items.len()` whole items laid out as `AT` says.
         let taken = unsafe { drop_custom_emoji(state.as_mut_ptr(), AT) };
         let len = usize::from_le_bytes(state[24..32].try_into().unwrap());
-        let marks = |n: usize| buffer.chunks(SIZE).take(n).map(|i| i[5]).collect::<Vec<_>>();
+        let marks = |n: usize| {
+            buffer
+                .chunks(SIZE)
+                .take(n)
+                .map(|i| i[5])
+                .collect::<Vec<_>>()
+        };
         (taken, marks(len), marks(items.len()))
     }
 

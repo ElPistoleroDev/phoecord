@@ -253,6 +253,8 @@ pub mod name_marks;
 pub mod no_masked_url_paste;
 /// NoMosaic: a message's media one under another instead of the grid (task 2.4.15).
 pub mod no_mosaic;
+/// NoServerEmojis (P.39): server emoji are left out of the composer's `:` autocomplete.
+pub mod no_server_emojis;
 /// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.
 pub mod no_system_badge;
 /// The server that is open, read off the server list for the member list's marks.
@@ -313,8 +315,6 @@ pub mod streamer_mode;
 pub mod style;
 /// SuperReactionTweaks (P.45): the reaction picker opens with Super Reaction on.
 pub mod super_reaction;
-/// NoServerEmojis (P.39): server emoji are left out of the composer's `:` autocomplete.
-pub mod no_server_emojis;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;
