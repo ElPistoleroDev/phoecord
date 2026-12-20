@@ -67,15 +67,28 @@ pub fn friend_requests_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     match ix.isa {
         #[cfg(desktop_locators)]
         Isa::X86_64 { .. } => {
+            let mut patches = vec![CodePatch::at(ix, found.friend_requests, &ZERO_X86)?];
             for (what, home) in homes {
-                if home.friend_requests != FriendRequests::Called {
-                    return Err(format!(
-                        "the {what} does not call the friend requests count; patching it would \
-                         leave it"
-                    ));
+                if home.friend_requests == FriendRequests::Called {
+                    continue;
                 }
+                // Stable 2.0.101989 adds the tallies' incoming words in the Home count and badge
+                // themselves, as the counter does: their own saturating sum answers 0 too.
+                let func = ix.func(home.func)?;
+                let code = ix
+                    .image
+                    .read(func.start, func.size())
+                    .ok_or_else(|| format!("the {what} at {:#x} is unmapped", func.start))?;
+                let (site, zero) = saturation_x86(code, func.start).ok_or_else(|| {
+                    format!(
+                        "the {what} does not call the friend requests count and ends it in no \
+                         single saturating sum of two stack words; patching the count would \
+                         leave it"
+                    )
+                })?;
+                patches.push(CodePatch::at(ix, site, &zero)?);
             }
-            Ok(vec![CodePatch::at(ix, found.friend_requests, &ZERO_X86)?])
+            Ok(patches)
         }
         Isa::Aarch64 => {
             let mut copies = vec![("friend requests count", found.friend_requests)];
@@ -102,6 +115,89 @@ pub fn friend_requests_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
         }
         Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
     }
+}
+
+/// The friend requests count's last step in an x86-64 copy of it (Stable 2.0.101989's Home
+/// count and badge): the two tallies' incoming words read from the stack and added, kept under
+/// `u32::MAX`:
+///
+/// ```text
+/// mov    rA, [rsp + word]
+/// add    rA, [rsp + word]
+/// mov    eK, 0xffffffff
+/// cmp    rA, rK
+/// cmovae rA, rK
+/// ```
+///
+/// `(site of the cmovae, xor eA, eA padded with nops to its length)` when the code at `ip` holds
+/// exactly one, and nothing reads the flags the `xor` sets before they are written again.
+#[cfg(desktop_locators)]
+fn saturation_x86(code: &[u8], ip: usize) -> Option<(usize, Vec<u8>)> {
+    use iced_x86::{Code, Decoder, DecoderOptions, FlowControl, Instruction, OpKind, Register};
+    let mut decoder = Decoder::with_ip(64, code, ip as u64, DecoderOptions::NONE);
+    let insns: Vec<Instruction> =
+        std::iter::from_fn(|| decoder.can_decode().then(|| decoder.decode())).collect();
+    let stack_word = |insn: &Instruction| {
+        insn.op_count() == 2
+            && insn.op0_kind() == OpKind::Register
+            && insn.op1_kind() == OpKind::Memory
+            && insn.memory_base() == Register::RSP
+            && insn.memory_index() == Register::None
+    };
+    let found = insns.windows(5).enumerate().filter_map(|(at, w)| {
+        let [load, add, max, cmp, cmov] = w else {
+            return None;
+        };
+        let sum = load.op0_register();
+        let ok = load.code() == Code::Mov_r64_rm64
+            && stack_word(load)
+            && add.code() == Code::Add_r64_rm64
+            && stack_word(add)
+            && add.op0_register() == sum
+            && max.code() == Code::Mov_r32_imm32
+            && max.immediate32() == u32::MAX
+            && matches!(cmp.code(), Code::Cmp_rm64_r64 | Code::Cmp_r64_rm64)
+            && cmp.op0_kind() == OpKind::Register
+            && cmp.op1_kind() == OpKind::Register
+            && cmov.code() == Code::Cmovae_r64_rm64
+            && cmov.op1_kind() == OpKind::Register
+            && cmov.op0_register() == sum
+            && cmov.op1_register() == max.op0_register().full_register()
+            && [cmp.op0_register(), cmp.op1_register()]
+                == [sum, max.op0_register().full_register()];
+        ok.then_some((at + 4, sum))
+    });
+    let found = found.collect::<Vec<_>>();
+    let [(at, sum)] = found[..] else {
+        return None;
+    };
+    let cmov = insns[at];
+    // No one reads the flags `xor` leaves until a call, a return or a write of them.
+    for insn in &insns[at + 1..] {
+        if insn.rflags_read() != 0 {
+            return None;
+        }
+        if insn.rflags_written() != 0
+            || matches!(
+                insn.flow_control(),
+                FlowControl::Call | FlowControl::Return | FlowControl::IndirectCall
+            )
+        {
+            break;
+        }
+    }
+    let n = sum.number() as u8;
+    let mut zero = if n >= 8 {
+        vec![0x45, 0x31, 0xC0 | (n - 8) << 3 | (n - 8)]
+    } else {
+        vec![0x31, 0xC0 | n << 3 | n]
+    };
+    let len = cmov.len();
+    if zero.len() > len {
+        return None;
+    }
+    zero.resize(len, 0x90);
+    Some((cmov.ip() as usize, zero))
 }
 
 /// `movz xD, #0`.
@@ -876,5 +972,53 @@ mod tests {
         let mut uncapped = HOME_END;
         uncapped[1] = 0x5280_0009; // mov w9, #0
         assert_eq!(saturation_at(&uncapped), None);
+    }
+}
+
+#[cfg(all(test, desktop_locators))]
+mod x86_tests {
+    use super::saturation_x86;
+
+    /// Stable 2.0.101989's Home badge, from the second tally call to the message requests call.
+    const HOME_BADGE: [u8; 31] = [
+        0x48, 0x8b, 0x5c, 0x24, 0x30, // mov rbx, [rsp + 0x30]
+        0x48, 0x03, 0x5c, 0x24, 0x70, // add rbx, [rsp + 0x70]
+        0xb8, 0xff, 0xff, 0xff, 0xff, // mov eax, 0xffffffff
+        0x48, 0x39, 0xc3, // cmp rbx, rax
+        0x48, 0x0f, 0x43, 0xd8, // cmovae rbx, rax
+        0x48, 0x89, 0xf9, // mov rcx, rdi
+        0x48, 0x89, 0xf2, // mov rdx, rsi
+        0xe8, 0xec, 0x5b, // call (cut)
+    ];
+
+    #[test]
+    fn the_saturating_sum_of_two_stack_words_answers_zero() {
+        let (site, zero) = saturation_x86(&HOME_BADGE, 0x1000).unwrap();
+        assert_eq!(site, 0x1000 + 18);
+        // xor ebx, ebx; nop; nop
+        assert_eq!(zero, [0x31, 0xdb, 0x90, 0x90]);
+    }
+
+    #[test]
+    fn a_sum_whose_flags_are_read_after_is_left_alone() {
+        let mut code = HOME_BADGE[..22].to_vec();
+        // jb +0: reads the carry the cmp set.
+        code.extend([0x72, 0x00]);
+        assert_eq!(saturation_x86(&code, 0x1000), None);
+    }
+
+    #[test]
+    fn a_high_register_gets_a_rex_xor() {
+        let code = [
+            0x4c, 0x8b, 0x44, 0x24, 0x30, // mov r8, [rsp + 0x30]
+            0x4c, 0x03, 0x44, 0x24, 0x70, // add r8, [rsp + 0x70]
+            0xb9, 0xff, 0xff, 0xff, 0xff, // mov ecx, 0xffffffff
+            0x49, 0x39, 0xc8, // cmp r8, rcx
+            0x4c, 0x0f, 0x43, 0xc1, // cmovae r8, rcx
+            0xc3, // ret
+        ];
+        let (_, zero) = saturation_x86(&code, 0).unwrap();
+        // xor r8d, r8d; nop
+        assert_eq!(zero, [0x45, 0x31, 0xc0, 0x90]);
     }
 }
