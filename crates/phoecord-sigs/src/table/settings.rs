@@ -129,26 +129,41 @@ fn list(ix: &Index<'_>) -> Found<usize> {
         .ok_or("the render pushes no row")?;
     // The one direct call after Log Out's push that takes the `dyn` and passes the list on
     // through a vtable call of its own.
-    let mut found = calls[last_push + 1..]
-        .iter()
-        .map(|&(_, callee)| callee)
-        .filter(|&callee| {
-            ix.func(callee)
-                .is_ok_and(|func| func.size() <= 0x200 && dyn_call(ix, &func))
-        })
-        .collect::<Vec<_>>();
-    found.sort_unstable();
-    found.dedup();
+    let wrappers = |min_slot: isize| {
+        let mut found = calls[last_push + 1..]
+            .iter()
+            .map(|&(_, callee)| callee)
+            .filter(|&callee| {
+                ix.func(callee)
+                    .is_ok_and(|func| func.size() <= 0x200 && dyn_call(ix, &func, min_slot))
+            })
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    let mut found = wrappers(METHOD_SLOT);
+    if found.is_empty() {
+        // Canary 2.0.102037's trait has fewer methods before it: `mov rax, [rax + 0xc8]`.
+        found = wrappers(NEAR_METHOD_SLOT);
+    }
     match found[..] {
         [] => Err(list_inlined(ix, &render, calls[last_push].0)),
         _ => crate::one("the settings sidebar list", &found),
     }
 }
 
+/// The least vtable offset of the list's method: `0x168` on 0.1.0.2498, `0x118` on Stable
+/// 2.0.101989.
+const METHOD_SLOT: isize = 0x100;
+/// [`METHOD_SLOT`] where nothing reaches it: `0xc8` on Canary 2.0.102037.
+const NEAR_METHOD_SLOT: isize = 0x80;
+
 /// Whether `func` is the list's wrapper: its head reads the `Option<Rc<dyn _>>` it is handed in
 /// its second argument (the pointer at `+0`, the vtable at `+0x10`), and it calls a method of
-/// that vtable far into it (`mov rax, [rax + 0x168]` on 0.1.0.2498) through a register.
-fn dyn_call(ix: &Index<'_>, func: &Func<'_>) -> bool {
+/// that vtable far into it (from `min_slot` on: `mov rax, [rax + 0x168]` on 0.1.0.2498) through a
+/// register.
+fn dyn_call(ix: &Index<'_>, func: &Func<'_>, min_slot: isize) -> bool {
     const HEAD: usize = 24;
     let Some(arg) = ix.isa.arg(1) else {
         return false;
@@ -161,7 +176,7 @@ fn dyn_call(ix: &Index<'_>, func: &Func<'_>) -> bool {
         })
     };
     let method = steps.iter().any(|step| {
-        matches!(step.op, Op::Load { reg, base, offset, size: 8 } if reg == base && offset >= 0x100)
+        matches!(step.op, Op::Load { reg, base, offset, size: 8 } if reg == base && offset >= min_slot)
     });
     reads(0) && reads(0x10) && method && !indirect_calls(ix, &steps).is_empty()
 }
