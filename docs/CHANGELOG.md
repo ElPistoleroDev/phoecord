@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - `phoecord plugins` and the Plugins page now also mark a part a plugin turns off at runtime: ImageZoom's viewer on a build not checked yet, HideNitroClutter's Nitro rows (Linux only for now, said in its description too), and the profile plugins where the viewed user's offset is not known. `parts-off.json` lists each hook once. Thanks JuanVelasco-tsx on GitHub! (#1205)
 - Discord Phoenix Canary 2.0.102037 (Windows) is supported: every structural locator is found again (302 of 302 in `phoecord sigs`, was 292), so NoPendingCount, the element rules' redraw of cached views, the settings sidebar's PhoeCord page and the user and DM row menus' entries work there; Stable 2.0.101989 stays 302 of 302. Linux Canary 2.0.102037 goes from 265 to 269 of 300, the same as Linux Stable 2.0.101989. Checked offline only.
+- TimezoneDB (`[plugins.timezone_db]`, off by default, P.106): the author's local time (`◷ 14:05`) after their name in a message header, from the TimezoneDB service or from your own list (`/phoecord timezone user:<id> zone:Europe/Berlin`). Settings: `showInMessages`, `use24Hour`, `lookUp`. The header clock shows in-process on Phoenix only.
 
 ## [1.4.2] - 2026-12-20
 
