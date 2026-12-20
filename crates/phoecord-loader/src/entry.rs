@@ -4940,7 +4940,6 @@ fn install_view_wraps(
         // For the plugin list: `phoecord plugins` and the Plugins page say which plugins are on
         // with a part off here (#1154).
         // Plus the parts a plugin turned off at runtime (`parts::mark_off`, #1205).
-        let mut off = off;
         off.extend(phoecord_transport::parts::runtime_off());
         let status =
             phoecord_transport::parts::Status::new(v.file_version.clone().unwrap_or_default(), off);
