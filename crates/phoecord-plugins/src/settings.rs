@@ -42,6 +42,7 @@ pub const KNOWN: &[&str] = &[
     "no_server_emojis",
     "implicit_relationships",
     "message_latency",
+    "timezone_db",
     "message_link_embeds",
     "message_logger",
     "music_rich_presence",
@@ -565,6 +566,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-show-in-messages",
+            ),
+        ],
+        "timezone_db" => vec![
+            SettingSpec::new(
+                "showInMessages",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-in-messages",
+            ),
+            SettingSpec::new(
+                "use24Hour",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-use-24-hour",
+            ),
+            SettingSpec::new(
+                "lookUp",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-look-up",
             ),
         ],
         "message_latency" => vec![

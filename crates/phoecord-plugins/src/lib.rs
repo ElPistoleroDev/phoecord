@@ -157,6 +157,7 @@ pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
 pub mod super_reaction_tweaks;
 pub mod text_replace;
+pub mod timezone_db;
 pub mod translate;
 pub mod typing_indicator;
 pub mod typing_tweaks;
@@ -1653,6 +1654,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/user_voice_show.ftl"),
     ),
     (
+        "timezone_db",
+        "en",
+        include_str!("../i18n/en/timezone_db.ftl"),
+    ),
+    (
+        "timezone_db",
+        "ru",
+        include_str!("../i18n/ru/timezone_db.ftl"),
+    ),
+    (
         "message_latency",
         "en",
         include_str!("../i18n/en/message_latency.ftl"),
@@ -2510,6 +2521,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let who_reacted_command = who_reacted.command();
     let message_latency = message_latency::MessageLatency::builtin();
     let message_latency_command = message_latency.command();
+    let timezone_db = timezone_db::TimezoneDb::builtin();
+    let timezone_db_command = timezone_db.command();
     let show_hidden_things =
         show_hidden_things::ShowHiddenThings::with_model(show_hidden_things::shared_hidden());
     let show_hidden_things_command = show_hidden_things.command();
@@ -2656,6 +2669,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(mutual_group_dms),
         Box::new(who_reacted),
         Box::new(message_latency),
+        Box::new(timezone_db),
         Box::new(show_hidden_things),
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
@@ -2788,6 +2802,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         .with(mutual_group_dms_command)
         .with(who_reacted_command)
         .with(message_latency_command)
+        .with(timezone_db_command)
         .with(show_hidden_things_command)
         .with(experiments_command)
         .with(fake_deafen_command)
