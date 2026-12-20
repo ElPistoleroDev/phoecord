@@ -95,6 +95,7 @@ pub mod no_accidental_calls;
 pub mod no_animations;
 pub mod no_blocked_messages;
 pub mod no_f1;
+pub mod no_masked_url_paste;
 pub mod no_mosaic;
 pub mod no_onboarding_delay;
 pub mod no_pending_count;
@@ -2568,6 +2569,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_upload_button::BetterUploadButton::new()),
         Box::new(ctrl_enter_send::CtrlEnterSend::new()),
         Box::new(composer_select::ComposerSelect::new()),
+        Box::new(no_masked_url_paste::NoMaskedUrlPaste::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
             fake_nitro_view::shared_view(),
         )),
