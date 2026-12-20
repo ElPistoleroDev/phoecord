@@ -118,6 +118,7 @@ plugin-desc-relationship_notifier = Сообщает, когда вас убра
 plugin-desc-ctrl_enter_send = Enter переносит строку в поле сообщения, а Ctrl+Enter отправляет
 plugin-desc-composer_select = Ctrl+Shift+Up/Down выделяют текст выше или ниже курсора в поле сообщения, Ctrl+Up/Down переносят курсор по абзацам
 plugin-desc-no_masked_url_paste = Ссылка, вставленная поверх выделенного текста в поле сообщения, вставляется как есть, а не как замаскированная ссылка (Windows, нужен перезапуск)
+plugin-desc-timezone_db = Показывает местное время автора после имени в заголовке сообщения (часы в заголовке только в Phoenix, без прокси)
 plugin-desc-gif_paste = Вставляет выбранный GIF в поле сообщения вместо отправки
 plugin-desc-better_upload_button = Клик по «+» открывает выбор файла, Shift+клик — меню
 plugin-desc-silent_typing = Индикатор набора текста никогда не отправляется
