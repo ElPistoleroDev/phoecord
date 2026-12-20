@@ -64,15 +64,12 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
     );
 
     let fields = locate::fields::text_fields(ix);
-    let value = fields
+    let input = fields
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|f| input_value(ix, f));
-    put("element_input_value", value.clone().map(|(value, _)| value));
-    put(
-        "element_input_read",
-        value.and_then(|(value, reads)| input_read(ix, value, &reads)),
-    );
+        .and_then(|f| input_value_read(ix, f));
+    put("element_input_value", input.clone().map(|(value, _)| value));
+    put("element_input_read", input.map(|(_, read)| read));
     put(
         "element_input_new",
         fields
@@ -1002,25 +999,65 @@ fn id_reads_arm64(steps: &[Step]) -> Vec<(usize, isize)> {
 }
 
 /// The copies of `Entity<FieldState>::read`: the small functions naming `FieldState` in their
-/// panic that look the entity up in the app's entity map.
-fn field_reads<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Vec<Func<'ix>> {
+/// panic that look the entity up in the app's entity map; with `any_map`, every small function
+/// naming it, whatever it calls.
+fn field_reads<'ix>(ix: &'ix Index<'ix>, fields: &TextFields, any_map: bool) -> Vec<Func<'ix>> {
     ix.literal(FIELD_STATE)
         .iter()
-        .filter(|func| func.size() <= SMALL && func.calls().contains(&fields.entity_map_get))
+        .filter(|func| {
+            func.size() <= SMALL && (any_map || func.calls().contains(&fields.entity_map_get))
+        })
         .copied()
         .collect()
 }
 
-/// `FieldState::value` (`element_input_value`), the callee most often called right after a
-/// `FieldState` read, which copies the `SharedString` it last committed: its opening compares
-/// that string's tag, through its second argument, with [`ARC_STRING`]. With the read copies.
+/// `FieldState::value` (`element_input_value`) and the read copy handed to it
+/// (`element_input_read`), as one pair: a `value` no read copy is handed to is no `value`.
+///
+/// [`input_value`]'s candidates are tried in its order, each kept only when [`input_read`] finds
+/// a read copy whose result goes straight into it; when none is, the same again over every small
+/// function naming `FieldState`, not only those calling the `EntityMap::get` [`TextFields`]
+/// found. A PhoeCord 1.4.0 start on Stable 2.0.101989 took a plain `SharedString` clone (its tag
+/// compared at `+0`, called from 7600 places) for `value`, and then found no read handed to it:
+/// "Entity<FieldState>::read matched 0 times", and every text field was off. Now the clone fails
+/// the read, and the real `value` (its tag compared at a positive offset inside the state) is
+/// taken instead.
+fn input_value_read(ix: &Index<'_>, fields: &TextFields) -> Found<(usize, usize)> {
+    let mut first_miss = None;
+    for any_map in [false, true] {
+        let (candidates, reads) = match input_value(ix, fields, field_reads(ix, fields, any_map)) {
+            Ok(found) => found,
+            Err(e) => {
+                first_miss.get_or_insert(e);
+                continue;
+            }
+        };
+        for &value in &candidates {
+            match input_read(ix, value, &reads) {
+                Ok(read) => return Ok((value, read)),
+                Err(e) => {
+                    first_miss.get_or_insert_with(|| format!("{e} (FieldState::value {value:#x})"));
+                }
+            }
+        }
+    }
+    Err(first_miss.unwrap_or_else(|| "FieldState::value has no candidate".to_owned()))
+}
+
+/// The candidates for `FieldState::value` (`element_input_value`), best first, with the read
+/// copies: the callee most often called right after a `FieldState` read, which copies the
+/// `SharedString` it last committed: its opening compares that string's tag, through its second
+/// argument, with [`ARC_STRING`].
 ///
 /// Canary 2.0.101441 inlines most reads into the caller, which then calls `value` itself after
 /// `EntityMap::get` and the type id check: that call counts too, when the panic still follows
 /// it. Only callees whose opening reads a `SharedString` rank, so a reader of the
 /// `RichTextState` called as often does not tie with `value`.
-fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, Vec<Func<'ix>>)> {
-    let reads = field_reads(ix, fields);
+fn input_value<'ix>(
+    ix: &'ix Index<'ix>,
+    fields: &TextFields,
+    reads: Vec<Func<'ix>>,
+) -> Found<(Vec<usize>, Vec<Func<'ix>>)> {
     let mut next = HashMap::<usize, usize>::new();
     for read in &reads {
         let calls = read.calls();
@@ -1040,30 +1077,10 @@ fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, V
             }
         }
     }
-    // `value(out, state)` returns its `SharedString` through a slot: the state is the argument
-    // past it, the second on x86-64 and `x0` on arm64, whose slot is `x8`.
     let state = ix.isa.slot_arg(0).ok_or("no state argument register")?;
-    let tests_tag = |value: usize| {
-        ix.func(value).is_ok_and(|func| {
-            let steps = func.steps();
-            if ix.isa == crate::index::Isa::Aarch64 {
-                return loads_tag(&steps[..steps.len().min(8)], state);
-            }
-            steps.iter().take(8).any(|step| {
-                matches!(
-                    step.op,
-                    Op::CmpMem {
-                        size: 1,
-                        value: ARC_STRING,
-                        ..
-                    }
-                ) || matches!(step.op, Op::Offset { base, .. } if base == state)
-            })
-        })
-    };
     let mut ranked = next
         .into_iter()
-        .filter(|&(f, _)| tests_tag(f))
+        .filter(|&(f, _)| opens_on_tag(ix, f, state))
         .map(|(f, n)| (n, f))
         .collect::<Vec<_>>();
     ranked.sort_unstable_by(|a, b| b.cmp(a));
@@ -1075,21 +1092,57 @@ fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, V
     if ranked.is_empty() {
         return Err("no callee after a FieldState read reads a SharedString".to_owned());
     }
-    if let Some(value) = clear(&ranked) {
-        return Ok((value, reads));
-    }
     // Linux Stable 2.0.101989 calls `value` only twice after a read, and as often a plain
     // `SharedString` clone (its tag compared at `+0`) and an entity read (`lea rsi, [rsi+0x28]`,
     // taken by the loose test above). `value` compares the tag of a field inside the state, so
-    // on a tie only the callees that compare it at a positive offset stay.
+    // the callees that compare it at a positive offset come next, the clear winner among them
+    // first, then the rest by count.
     let in_state = ranked
         .iter()
         .copied()
         .filter(|&(_, f)| ix.isa != crate::index::Isa::Aarch64 && tests_field_tag(ix, f))
         .collect::<Vec<_>>();
-    clear(&in_state)
-        .map(|value| (value, reads))
-        .ok_or_else(|| format!("FieldState::value has no clear winner: {ranked:x?}"))
+    let mut candidates = Vec::new();
+    let mut add = |value: usize| {
+        if !candidates.contains(&value) {
+            candidates.push(value);
+        }
+    };
+    if let Some(value) = clear(&ranked) {
+        add(value);
+    }
+    if let Some(value) = clear(&in_state) {
+        add(value);
+    }
+    in_state.iter().for_each(|&(_, value)| add(value));
+    if candidates.is_empty() {
+        return Err(format!(
+            "FieldState::value has no clear winner: {ranked:x?}"
+        ));
+    }
+    Ok((candidates, reads))
+}
+
+/// Whether the function at `value` opens like `FieldState::value`, on the tag of a `SharedString`
+/// through `state`. `value(out, state)` returns its `SharedString` through a slot: the state is
+/// the argument past it, the second on x86-64 and `x0` on arm64, whose slot is `x8`.
+fn opens_on_tag(ix: &Index<'_>, value: usize, state: Reg) -> bool {
+    ix.func(value).is_ok_and(|func| {
+        let steps = func.steps();
+        if ix.isa == crate::index::Isa::Aarch64 {
+            return loads_tag(&steps[..steps.len().min(8)], state);
+        }
+        steps.iter().take(8).any(|step| {
+            matches!(
+                step.op,
+                Op::CmpMem {
+                    size: 1,
+                    value: ARC_STRING,
+                    ..
+                }
+            ) || matches!(step.op, Op::Offset { base, .. } if base == state)
+        })
+    })
 }
 
 /// Whether the opening of the x86-64 function at `value` compares the tag byte of a
@@ -1771,4 +1824,58 @@ fn pane_submit_step(ix: &Index<'_>, add: usize) -> Found<usize> {
     steps.sort_unstable();
     steps.dedup();
     one("pane submit's reaction step", &steps)
+}
+
+#[cfg(all(test, desktop_locators, feature = "file"))]
+mod tests {
+    use super::*;
+    use crate::file::BinaryFile;
+
+    /// On real Windows builds (`PHOECORD_PHOENIX_EXE`, separated like `PATH`; client binaries never
+    /// go into the repository): `value` and its read are found as a pair, `value` compares the tag
+    /// inside the state, and no other callee that follows a read and opens on a `SharedString` tag
+    /// (as the clone 1.4.0 took on Stable 2.0.101989 does) gets a read handed to it, so such a
+    /// wrong `value` cannot pass.
+    #[test]
+    fn only_the_real_value_gets_a_read_on_the_given_builds() {
+        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+            eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+            return;
+        };
+        for path in std::env::split_paths(&paths) {
+            let name = path.display().to_string();
+            let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+            let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+            let fields = locate::fields::text_fields(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (value, read) =
+                input_value_read(&ix, &fields).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(tests_field_tag(&ix, value), "{name}: {value:#x}");
+            let reads = field_reads(&ix, &fields, false);
+            assert!(reads.iter().any(|f| f.start == read), "{name}: {read:#x}");
+            let mut followers = Vec::new();
+            for r in &reads {
+                for site in ix.call_sites(r.start) {
+                    if let Some(caller) = ix.function(site)
+                        && let Some(&(_, callee)) =
+                            caller.calls_at().iter().find(|&&(at, _)| at > site)
+                    {
+                        followers.push(callee);
+                    }
+                }
+            }
+            followers.sort_unstable();
+            followers.dedup();
+            let state = ix.isa.slot_arg(0).expect("x86-64 has a state register");
+            let others = followers
+                .into_iter()
+                .filter(|&f| f != value && opens_on_tag(&ix, f, state));
+            for other in others {
+                assert!(
+                    input_read(&ix, other, &reads).is_err(),
+                    "{name}: {other:#x} passes as FieldState::value"
+                );
+            }
+        }
+    }
 }
