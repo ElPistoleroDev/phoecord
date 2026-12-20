@@ -136,6 +136,7 @@ plugin-desc-user_messages_pronouns = Показывает местоимения
 plugin-desc-show_me_your_name = Показывает имя пользователя рядом с отображаемым именем (Phoenix)
 plugin-desc-force_owner_crown = Корона владельца в списке участников на любом сервере (Phoenix)
 plugin-desc-pin_dms = Закреплённые ЛС вверху списка личных сообщений (Phoenix)
+plugin-desc-account_panel_server_profile = Правый клик по панели аккаунта открывает ваш профиль на текущем сервере (Phoenix)
 plugin-desc-call_timer = Показывает, как долго вы в голосовом звонке (Phoenix)
 plugin-desc-volume_booster = Громкость выше 200 % в Phoenix; в аккаунт не отправляется больше 200 %
 plugin-desc-review_db = Показывает отзывы о пользователе: /phoecord reviews
