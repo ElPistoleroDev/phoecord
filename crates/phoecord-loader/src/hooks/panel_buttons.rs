@@ -58,7 +58,7 @@ use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::user_stack::StackPin;
 use crate::ui::kit::{Axis, Node, Press, Surface, Tone};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -265,13 +265,11 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
 }
 
 /// The row of `buttons`, each with its state; the first is drawn rightmost (nearest the mute
-/// button). A button whose plugin is off (`Some(false)`) is not drawn and takes no room; the
-/// others keep their index as their click key. `None` for none.
+/// button). `None` for none.
 pub fn row(buttons: &[(PanelButton, Option<bool>)]) -> Option<Node> {
     let mut children: Vec<Node> = buttons
         .iter()
         .enumerate()
-        .filter(|(_, (_, on))| *on != Some(false))
         .take(MAX_BUTTONS)
         .map(|(i, (b, on))| button_node(i, b, *on))
         .collect();
@@ -368,8 +366,6 @@ pub struct PanelButtons<T> {
     placed: Mutex<Option<(Placed, Placement)>>,
     /// The boxes measured last did not fit, and that was said (said again after a good pair).
     rejected: AtomicBool,
-    /// How many buttons the last render drew (`usize::MAX`: none rendered yet), to log each change.
-    visible: AtomicUsize,
 }
 
 impl<T: Toggles> PanelButtons<T> {
@@ -393,7 +389,6 @@ impl<T: Toggles> PanelButtons<T> {
             last: Mutex::new(None),
             placed: Mutex::new(None),
             rejected: AtomicBool::new(false),
-            visible: AtomicUsize::new(usize::MAX),
         })
     }
 
@@ -518,26 +513,6 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         let states: Vec<(PanelButton, Option<bool>)> = (0..self.buttons.len())
             .map(|i| (self.buttons[i], self.state(i)))
             .collect();
-        let shown = states
-            .iter()
-            .filter(|(_, on)| *on != Some(false))
-            .count()
-            .min(MAX_BUTTONS);
-        if self.visible.swap(shown, Ordering::AcqRel) != shown {
-            let off: Vec<&str> = states
-                .iter()
-                .filter(|(_, on)| *on == Some(false))
-                .map(|(b, _)| b.plugin)
-                .collect();
-            (self.log)(&format!(
-                "panel buttons: {shown} drawn{}",
-                if off.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (plugin off, no button: {})", off.join(", "))
-                }
-            ));
-        }
         let Some(node) = row(&states) else {
             return;
         };
@@ -588,11 +563,13 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
                     (self.log)(&match (how, boxes) {
                         (Placed::Measured, Some([stack, mute])) => format!(
                             "panel buttons: {} pinned left of the mute button at bottom {:.2} right {:.2} (stack {stack:?}, mute {mute:?})",
-                            shown, at.top, at.right
+                            states.len(),
+                            at.top,
+                            at.right
                         ),
                         _ => format!(
                             "panel buttons: {} pinned at the fixed place, bottom {} right {} at 100 % zoom ({})",
-                            shown,
+                            states.len(),
                             at.top,
                             at.right,
                             match anchors {
@@ -913,7 +890,7 @@ mod tests {
         use crate::hooks::element::{ABSOLUTE, REMS};
         stand_in::take();
         stand_in::take_looks();
-        let (buttons, _) = buttons(Some(true));
+        let (buttons, _) = buttons(Some(false));
         let stack = Box::leak(Box::new([0u64; 0x90 / 8]));
         let location = [0u64; 4];
         // SAFETY: the stand-in `div` fills the slot and reads the location's line.
@@ -930,35 +907,6 @@ mod tests {
         let at = placement();
         assert_eq!(pinned.layout.bottom, (REMS, at.top / 16.0));
         assert_eq!(pinned.layout.right, (REMS, at.right / 16.0));
-    }
-
-    #[test]
-    fn with_the_plugin_off_nothing_is_pinned_and_it_comes_when_switched_on() {
-        use crate::hooks::element::ABSOLUTE;
-        stand_in::take();
-        stand_in::take_looks();
-        let (buttons, switch) = buttons(Some(false));
-        let stack = Box::leak(Box::new([0u64; 0x90 / 8]));
-        let location = [0u64; 4];
-        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
-        unsafe {
-            (stand_in::BUILDERS.div)(stack.as_mut_ptr() as usize, location.as_ptr() as usize)
-        };
-        stand_in::take_looks();
-        // SAFETY: the stand-in builders over a stand-in stack.
-        unsafe { buttons.pin(stack.as_ptr() as usize) };
-        let looks = stand_in::take_looks();
-        assert!(
-            !looks.iter().any(|l| l.layout.position == ABSOLUTE),
-            "no box pinned while the plugin is off"
-        );
-        assert!(!buttons.failed.load(Ordering::Acquire));
-        // Switched on: the next render draws it, with no restart.
-        *switch.on.lock().unwrap() = Some(true);
-        // SAFETY: as above.
-        unsafe { buttons.pin(stack.as_ptr() as usize) };
-        let looks = stand_in::take_looks();
-        assert!(looks.iter().any(|l| l.layout.position == ABSOLUTE));
     }
 
     #[test]
@@ -979,24 +927,6 @@ mod tests {
     fn no_button_no_row() {
         assert_eq!(row(&[]), None);
         assert!(row(&[(GAME_ACTIVITY, Some(true))]).is_some());
-    }
-
-    #[test]
-    fn a_button_whose_plugin_is_off_is_not_drawn() {
-        assert_eq!(row(&[(GAME_ACTIVITY, Some(false))]), None);
-        assert!(row(&[(GAME_ACTIVITY, None)]).is_some());
-        // Off buttons take no room: the next one is alone, keeping its own click key.
-        let other = PanelButton {
-            plugin: "other",
-            ..GAME_ACTIVITY
-        };
-        let alone = format!(
-            "{:?}",
-            row(&[(GAME_ACTIVITY, Some(false)), (other, Some(true))])
-        );
-        assert!(alone.contains("phoecord-panel-other") && !alone.contains("game_activity"));
-        assert!(alone.contains("key: 1"), "{alone}");
-        assert!(!alone.contains("gap"), "{alone}");
     }
 
     /// A plugin switch that remembers what it was set to.
