@@ -293,6 +293,9 @@ pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 /// patches (macOS); elsewhere their misses are listed apart.
 const WINDOWS_ONLY: &[&str] = &["taskbar_overlay", "tray_icon"];
 const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
+/// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
+/// System V image that is not an ELF, their misses are listed apart.
+const LINUX_ONLY: &[&str] = &["read_from_primary", "middle_press"];
 /// Plugin targets no plugin uses now (the sound player: NotificationVolume was removed).
 const UNUSED: &[&str] = &["sound_play"];
 
@@ -317,11 +320,7 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
         .into_iter()
         .chain(targets.calls_report())
     {
-        let elsewhere = UNUSED.contains(&name)
-            || match abi {
-                x86::Abi::Win64 => MACOS_ONLY.contains(&name),
-                x86::Abi::SysV => MACOS_ONLY.contains(&name) || WINDOWS_ONLY.contains(&name),
-            };
+        let elsewhere = elsewhere(name, abi, image.format == crate::image::Format::Elf);
         let line = (format!("plugin {name}"), found);
         if elsewhere {
             optional.push(line);
@@ -366,6 +365,17 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
     required.push(("check text field".into(), text_field(&table, targets)));
     required.push(("check member list".into(), member_list(targets, &table)));
     Runtime { required, optional }
+}
+
+/// Whether the plugin target `name` belongs to another platform than this image's (or to no
+/// plugin), so its miss is only listed.
+fn elsewhere(name: &str, abi: x86::Abi, elf: bool) -> bool {
+    UNUSED.contains(&name)
+        || (LINUX_ONLY.contains(&name) && !(elf && abi == x86::Abi::SysV))
+        || match abi {
+            x86::Abi::Win64 => MACOS_ONLY.contains(&name),
+            x86::Abi::SysV => MACOS_ONLY.contains(&name) || WINDOWS_ONLY.contains(&name),
+        }
 }
 
 /// The menu record size decoded from the menu builder, when the loader has a layout for it.
@@ -520,6 +530,17 @@ fn all_of(table: &dyn Fn(&str) -> Found<usize>, names: &[&str]) -> Found<()> {
 #[cfg(test)]
 mod runtime_tests {
     use super::*;
+
+    #[test]
+    fn linux_targets_are_required_on_a_linux_build_only() {
+        for name in LINUX_ONLY {
+            assert!(!elsewhere(name, x86::Abi::SysV, true));
+            assert!(elsewhere(name, x86::Abi::SysV, false));
+            assert!(elsewhere(name, x86::Abi::Win64, false));
+        }
+        assert!(elsewhere("tray_icon", x86::Abi::SysV, true));
+        assert!(!elsewhere("tray_icon", x86::Abi::Win64, false));
+    }
 
     #[test]
     fn a_menu_record_size_without_a_layout_fails() {
