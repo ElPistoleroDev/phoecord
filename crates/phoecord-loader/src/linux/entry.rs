@@ -175,6 +175,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
     let access = s.targets.clone();
     crate::structural::set_current(s);
     patch_access(log, running.bias, &access);
+    middle_paste(log, running.bias, &access);
     let (text_rva, text) = match running.code() {
         Ok(c) => c,
         Err(e) => {
@@ -283,6 +284,67 @@ fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
     );
 }
 
+/// NoMiddleClickPaste (P.38), when the user switched it on: with `pasteScope = "always"`
+/// `App::read_from_primary` is overwritten with a `None` (a whole-function stand-in like the
+/// access gate's: it reads no argument but its return slot), so no middle click pastes; with
+/// `"focus"` the rich-text press is detoured ([`crate::hooks::middle_paste`]). Read once, here.
+fn middle_paste(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
+    use crate::hooks::middle_paste::{self, ID, Plan};
+    use phoecord_sigs::locate::middle_paste::X86_NO_PRIMARY;
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return;
+    }
+    let config = match Config::load(&paths.config) {
+        Ok(c) => c,
+        Err(e) => {
+            return log.log(&format!(
+                "{ID}: off ({} not readable: {e:#})",
+                paths.config.display()
+            ));
+        }
+    };
+    match middle_paste::plan_of(&config) {
+        Plan::Off => {}
+        Plan::Never => patch_const(
+            log,
+            &format!("{ID}: App::read_from_primary"),
+            "None",
+            base,
+            &targets.read_from_primary,
+            &X86_NO_PRIMARY,
+        ),
+        Plan::Unfocused => {
+            let layout = match &targets.middle_press {
+                Ok(p) => *p,
+                Err(e) => return log.log(&format!("{ID}: off (the rich-text middle press: {e})")),
+            };
+            let Ok(mut set) = crate::hook::global().lock() else {
+                return log.log(&format!("{ID}: off (hook set poisoned)"));
+            };
+            let before = set.len();
+            let hook_log: crate::hooks::guard::LogFn =
+                std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+            // SAFETY: `layout` is what the structural locator found in this running image and
+            // `base` is its load bias.
+            let added = unsafe { middle_paste::prepare(&mut set, base, layout, hook_log) }
+                .and_then(|()| set.install_all());
+            match added {
+                Ok(()) => log.log(&format!(
+                    "{ID}: a middle click pastes only into a field that already had the focus \
+                     (press hooked at rva {:#x}; focus +{:#x}, field +{:#x}, flag +{:#x})",
+                    layout.press, layout.window_focus, layout.focus_handle, layout.armed
+                )),
+                Err(e) => {
+                    let _ = set.roll_back(before);
+                    log.log(&format!("{ID}: off (the press hook did not go in: {e})"));
+                }
+            }
+        }
+    }
+}
+
 /// Overwrites the function at `base + rva` with `bytes` (a self-contained small x86-64 function)
 /// and reads it back so the log shows the patch landed, not only that the write returned `Ok` — a
 /// mismatch (the page not writable after all) is the one silent failure.
@@ -300,15 +362,17 @@ fn patch_const(
     };
     let at = base + rva;
     // SAFETY: `at` is the entry of the function the structural locator found in this image;
-    // `bytes` is a self-contained `mov al, 2; ret` or `xor eax, eax; ret` that reads no argument
-    // and returns the value the function's callers already expect, so overwriting the entry with
-    // it is a complete replacement of the function; no other thread may be inside it meanwhile
-    // (`patch_code`'s own contract, enforced by `while_suspended`).
+    // `bytes` is a self-contained `mov al, 2; ret`, `xor eax, eax; ret` or (NoMiddleClickPaste,
+    // shorter than the 39-byte `App::read_from_primary` it replaces) `mov qword [rdi], -1; mov rax,
+    // rdi; ret`, which reads no argument but its return slot and returns the value the function's
+    // callers already expect, so overwriting the entry with it is a complete replacement of the
+    // function; no other thread may be inside it meanwhile (`patch_code`'s own contract, enforced
+    // by `while_suspended`).
     if let Err(e) = unsafe { super::detour::patch_code(at, at, bytes) } {
         return log.log(&format!("{name}: off (cannot patch rva {rva:#x}: {e:?})"));
     }
-    let mut buf = [0u8; 8];
-    let back = &mut buf[..bytes.len().min(8)];
+    let mut buf = [0u8; 16];
+    let back = &mut buf[..bytes.len().min(16)];
     let verified = super::memory::ProcessMemory.read(at, back) && back == bytes;
     log.log(&format!(
         "{name}: read patched to \"{answer}\" (rva {rva:#x}{})",
