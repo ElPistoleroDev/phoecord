@@ -160,7 +160,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.37. NoMaskedUrlPaste (owner: ibryew (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check (2.5.1): with the plugin on, select a word in the message box, copy `https://example.com` and press Ctrl+V, then Shift+Insert: the word is replaced by the plain link; with the plugin off Phoenix should make `[word](https://example.com)` (if it does not, the plugin has nothing to do on Phoenix and is closed as such); a plain text paste over a selection and a link paste with nothing selected are unchanged; `loader.log` has `no_masked_url_paste: ... Backspace sent, selection deleted`. **Where:** chat input. **From:** 3.2.1. **Done:** `phoecord_plugins::no_masked_url_paste` (the switch), `hooks::no_masked_url_paste` (paste keys, link test), `line_select::Live::unmask` (Backspace through the client's key dispatch before the paste), `ui::clipboard::read_text`; no new locator: CtrlEnterSend's four hooks and the `text_selection` offsets.
 
 ### P.38. NoMiddleClickPaste (owner: ibryew (ruling 2026-12-15); 1.x)
 
