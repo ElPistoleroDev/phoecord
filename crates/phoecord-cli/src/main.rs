@@ -2225,7 +2225,11 @@ fn ask_terms(l10n: &Localizer, lang: &str, flag: bool) -> Result<()> {
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;
         let a = answer.trim().to_lowercase();
-        if !(a == "yes" || (lang == "ru" && a == "да") || (lang == "pl" && a == "tak")) {
+        if !(a == "yes"
+            || (lang == "ru" && a == "да")
+            || (lang == "pl" && a == "tak")
+            || (lang == "es" && matches!(a.as_str(), "sí" | "si" | "s")))
+        {
             anyhow::bail!(l10n.t("terms-declined"));
         }
     }
