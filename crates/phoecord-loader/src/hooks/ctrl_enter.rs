@@ -333,7 +333,7 @@ mod install {
         found: CtrlEnter,
         /// CtrlEnterSend is on (the hooks are also in place for ComposerSelect alone).
         enter: bool,
-        /// ComposerSelect, when it is on.
+        /// ComposerSelect's and NoMaskedUrlPaste's key sender, when either is on.
         select: Option<line_select::Live>,
         dispatch: Dispatch,
         observer: Observer,
@@ -358,9 +358,16 @@ mod install {
         let state = STATE.get().expect("set before the hook was installed");
         let key_down: &KeyDown = &state.found.key_down;
         if let Some(live) = state.select.as_ref()
+            && live.selects()
             && let Some(done) = select(live, state, window, event, app)
         {
             return done;
+        }
+        if let Some(live) = state.select.as_ref()
+            && live.unmasks()
+        {
+            // The paste key goes on to the client below whatever this did.
+            unmask(live, state, window, event, app);
         }
         // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
         let swap = std::panic::catch_unwind(|| unsafe { enter_swap(event, key_down) })
@@ -452,6 +459,44 @@ mod install {
                 entity,
             )
         }
+    }
+
+    /// NoMaskedUrlPaste's part of a key-down (P.37): at a paste key in a focused message box,
+    /// deletes a selection a link would be pasted over. The key-down itself is never taken.
+    fn unmask(
+        live: &line_select::Live,
+        state: &State,
+        window: *mut c_void,
+        event: *mut u8,
+        app: *mut c_void,
+    ) {
+        use crate::hooks::no_masked_url_paste::{ID, is_paste_key};
+        let key_down = &state.found.key_down;
+        // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
+        let Some(key) = std::panic::catch_unwind(|| unsafe { read_key(event, key_down) })
+            .ok()
+            .flatten()
+            .filter(is_paste_key)
+        else {
+            return;
+        };
+        let Some(id) = focused(window, state.found.focused).filter(|id| id[0] != 0) else {
+            return;
+        };
+        let Some(entity) = boxes().message_box(id) else {
+            live.note_for(ID, "not a box", || {
+                format!(
+                    "{}: the focus is not a message box the chat bar drew; left to the client",
+                    key.describe()
+                )
+            });
+            return;
+        };
+        // SAFETY: on the UI thread inside the client's key dispatch, with its own window, owned
+        // key-down and app; `state.dispatch` is the original.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            live.unmask(state.dispatch, key_down, window, event, app, entity, &key)
+        }));
     }
 
     /// The window's focused `FocusId` (`[0, _]` for none).

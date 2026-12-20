@@ -2177,10 +2177,11 @@ fn install_stream_codecs(log: &Logger) -> bool {
     }
 }
 
-/// CtrlEnterSend (P.87) and ComposerSelect (P.88), if the user switched either on, from the
-/// structural `ctrl_enter` targets: all four hooks or none, shared by both. ComposerSelect also
-/// needs the `text_selection` layout and the client's allocator; without them it stays off and
-/// CtrlEnterSend is installed alone. Returns whether the hooks are in place.
+/// CtrlEnterSend (P.87), ComposerSelect (P.88) and NoMaskedUrlPaste (P.37), if the user switched
+/// any on, from the structural `ctrl_enter` targets: all four hooks or none, shared by all three.
+/// ComposerSelect and NoMaskedUrlPaste also need the `text_selection` layout and the client's
+/// allocator, to read the selection and send keys; without them they stay off and CtrlEnterSend
+/// is installed alone. Returns whether the hooks are in place.
 fn install_ctrl_enter_send(
     log: &Logger,
     sigs: &[signatures::Signature],
@@ -2189,21 +2190,26 @@ fn install_ctrl_enter_send(
 ) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        use crate::hooks::{ctrl_enter, line_select};
+        use crate::hooks::{ctrl_enter, line_select, no_masked_url_paste};
         use phoecord_transport::config::{Config, Paths};
         let Ok(cfg) = Config::load(&Paths::resolve().config) else {
             return false;
         };
         let enter = cfg.is_enabled(ctrl_enter::ID);
         let select_on = cfg.is_enabled(line_select::ID);
-        if !enter && !select_on {
+        let unmask_on = cfg.is_enabled(no_masked_url_paste::ID);
+        if !enter && !select_on && !unmask_on {
             return false;
         }
-        let ids = match (enter, select_on) {
-            (true, true) => format!("{}, {}", ctrl_enter::ID, line_select::ID),
-            (true, false) => ctrl_enter::ID.to_owned(),
-            _ => line_select::ID.to_owned(),
-        };
+        let ids = [
+            (enter, ctrl_enter::ID),
+            (select_on, line_select::ID),
+            (unmask_on, no_masked_url_paste::ID),
+        ]
+        .into_iter()
+        .filter_map(|(on, id)| on.then_some(id))
+        .collect::<Vec<_>>()
+        .join(", ");
         let found = match structural().map(|s| &s.targets.ctrl_enter) {
             Some(Ok(v)) => *v,
             Some(Err(e)) => {
@@ -2228,8 +2234,16 @@ fn install_ctrl_enter_send(
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let select = if select_on {
-            let id = line_select::ID;
+        let select = if select_on || unmask_on {
+            // The key sender's setup, shared by ComposerSelect and NoMaskedUrlPaste.
+            let id = [
+                (select_on, line_select::ID),
+                (unmask_on, no_masked_url_paste::ID),
+            ]
+            .into_iter()
+            .filter_map(|(on, id)| on.then_some(id))
+            .collect::<Vec<_>>()
+            .join(", ");
             let scan = crate::hooks::found::Scan {
                 sigs,
                 text,
@@ -2246,13 +2260,15 @@ fn install_ctrl_enter_send(
             let image = crate::hooks::input_handler::image_range();
             // QuickReply declares Ctrl+Up/Down: while it is on they stay its keys.
             let quick_reply = cfg.is_enabled("quick_reply");
-            if quick_reply {
+            if quick_reply && select_on {
                 log.log(&format!(
-                    "{id}: Ctrl+Up/Down are left to QuickReply (on); only Ctrl+Shift+Up/Down are taken"
+                    "{}: Ctrl+Up/Down are left to QuickReply (on); only Ctrl+Shift+Up/Down are taken",
+                    line_select::ID
                 ));
             }
             // The key-down's layout, checked against the client's own destructor: the keys
-            // sent are copies of it, so anything unsure leaves ComposerSelect off.
+            // sent are copies of it, so anything unsure leaves ComposerSelect and
+            // NoMaskedUrlPaste off.
             let none = line_select::key_char_none(
                 &crate::hooks::detour::ProcessMemory,
                 base + found.drop_event,
@@ -2266,10 +2282,12 @@ fn install_ctrl_enter_send(
                         found.key_down.key, found.key_down.key_char
                     ));
                     Some(line_select::Setup {
+                        select: select_on,
+                        unmask: unmask_on,
                         layout,
                         whole: cfg
                             .plugins
-                            .get(id)
+                            .get(line_select::ID)
                             .and_then(|t| t.get(line_select::WHOLE_TEXT))
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false),
@@ -2303,8 +2321,9 @@ fn install_ctrl_enter_send(
         } else {
             None
         };
-        let selects = select.is_some();
-        if !enter && !selects {
+        let selects = select.is_some() && select_on;
+        let unmasks = select.is_some() && unmask_on;
+        if !enter && select.is_none() {
             return false;
         }
         let installed = match crate::hook::global().lock() {
@@ -2329,6 +2348,12 @@ fn install_ctrl_enter_send(
                     log.log(&format!(
                         "{}: Ctrl+Shift+Up/Down extend the selection and Ctrl+Up/Down move the caret by paragraph in the message box",
                         line_select::ID
+                    ));
+                }
+                if unmasks {
+                    log.log(&format!(
+                        "{}: a link pasted over selected text in the message box goes in plain",
+                        no_masked_url_paste::ID
                     ));
                 }
                 true

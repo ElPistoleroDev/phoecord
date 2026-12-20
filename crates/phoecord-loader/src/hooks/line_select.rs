@@ -321,9 +321,11 @@ pub use live::{Dispatch, Live, Setup};
 mod live {
     use super::{Dir, Mode, Seek, Selection, Step, target};
     use crate::hooks::abi::Memory;
+    use crate::hooks::ctrl_enter::KeyRead;
     use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use crate::hooks::input_handler::{Slot, entity_slot, is_rich_text_state, rich_text};
+    use crate::hooks::no_masked_url_paste;
     use phoecord_sigs::locate::gpui::KeyDown;
     use phoecord_sigs::locate::text_selection::TextSelection;
     use std::collections::HashMap;
@@ -344,8 +346,13 @@ mod live {
     /// (larger than any `PlatformInput`).
     const EVENT_WORDS: usize = 0x40;
 
-    /// What the loader found for the plugin, set before the hook is installed.
+    /// What the loader found for the plugin, set before the hook is installed. NoMaskedUrlPaste
+    /// (P.37) sends its key with the same setup, so one is built when either plugin is on.
     pub struct Setup {
+        /// ComposerSelect is on.
+        pub select: bool,
+        /// NoMaskedUrlPaste is on ([`crate::hooks::no_masked_url_paste`]).
+        pub unmask: bool,
         pub layout: TextSelection,
         pub whole: bool,
         /// Whether Ctrl+Up/Down move the caret (not while QuickReply has those keys).
@@ -361,8 +368,10 @@ mod live {
         pub log: LogFn,
     }
 
-    /// The running plugin.
+    /// The running plugin (and NoMaskedUrlPaste's key, when that is on).
     pub struct Live {
+        select: bool,
+        unmask: bool,
         layout: TextSelection,
         whole: bool,
         moves: bool,
@@ -371,7 +380,7 @@ mod live {
         key_char_none: usize,
         image: Range<usize>,
         log: LogFn,
-        lines: Mutex<HashMap<&'static str, u32>>,
+        lines: Mutex<HashMap<(&'static str, &'static str), u32>>,
     }
 
     impl Live {
@@ -388,6 +397,8 @@ mod live {
                 )
             };
             Live {
+                select: setup.select,
+                unmask: setup.unmask,
                 layout: setup.layout,
                 whole: setup.whole,
                 moves: setup.moves,
@@ -405,25 +416,51 @@ mod live {
             self.moves
         }
 
+        /// Whether ComposerSelect is on.
+        pub fn selects(&self) -> bool {
+            self.select
+        }
+
+        /// Whether NoMaskedUrlPaste is on.
+        pub fn unmasks(&self) -> bool {
+            self.unmask
+        }
+
         /// Logs a line of `kind`, at most [`LINES`] of each kind ([`PRESSES`] of `press`), so a
         /// live run tells where a press stopped without flooding `loader.log`.
         pub fn note(&self, kind: &'static str, line: impl FnOnce() -> String) {
+            self.note_for(super::ID, kind, line);
+        }
+
+        /// [`Live::note`] for plugin `id`: its lines are counted apart from the other's.
+        pub fn note_for(
+            &self,
+            id: &'static str,
+            kind: &'static str,
+            line: impl FnOnce() -> String,
+        ) {
             let most = if kind == "press" { PRESSES } else { LINES };
             let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
-            let n = lines.entry(kind).or_insert(0);
+            let n = lines.entry((id, kind)).or_insert(0);
             if *n < most {
                 *n += 1;
                 drop(lines);
-                (self.log)(&format!("{}: {}", super::ID, line()));
+                (self.log)(&format!("{id}: {}", line()));
             }
         }
 
         /// The editor `entity`'s state, its text and selection, when each checks out.
-        fn read(&self, mem: &dyn Memory, app: usize, entity: u64) -> Option<(String, Selection)> {
+        fn read(
+            &self,
+            id: &'static str,
+            mem: &dyn Memory,
+            app: usize,
+            entity: u64,
+        ) -> Option<(String, Selection)> {
             let (state, vtable) = match entity_slot(mem, app, entity as usize) {
                 Slot::Live { state, vtable } => (state, vtable),
                 other => {
-                    self.note("slot", || {
+                    self.note_for(id, "slot", || {
                         format!(
                             "editor {entity:#x} is {other:?} in the entity map of app {app:#x}; key left alone"
                         )
@@ -432,7 +469,7 @@ mod live {
                 }
             };
             if !is_rich_text_state(mem, &self.image, vtable) {
-                self.note("type", || {
+                self.note_for(id, "type", || {
                     format!(
                         "editor {entity:#x} (state {state:#x}, vtable {vtable:#x}) is not a RichTextState; key left alone"
                     )
@@ -442,7 +479,7 @@ mod live {
             let text = match rich_text(mem, state) {
                 Ok(text) => text,
                 Err(why) => {
-                    self.note("text", || {
+                    self.note_for(id, "text", || {
                         format!(
                             "editor {entity:#x}: its text was not read ({why:?}); key left alone"
                         )
@@ -463,7 +500,7 @@ mod live {
                     reversed: b[0] == 1,
                 },
                 _ => {
-                    self.note("selection", || {
+                    self.note_for(id, "selection", || {
                         format!(
                             "editor {entity:#x}: the selection was not read (start {:?}, end {:?}, reversed byte {:?}); key left alone",
                             words.0,
@@ -475,7 +512,7 @@ mod live {
                 }
             };
             if !sel.fits(&text) {
-                self.note("fit", || {
+                self.note_for(id, "fit", || {
                     format!(
                         "editor {entity:#x}: the selection {sel:?} does not fit its text of {} bytes; key left alone",
                         text.len()
@@ -507,7 +544,7 @@ mod live {
             entity: u64,
         ) -> Option<(bool, bool)> {
             let mem = ProcessMemory;
-            let (text, sel) = self.read(&mem, app as usize, entity)?;
+            let (text, sel) = self.read(super::ID, &mem, app as usize, entity)?;
             let Some(to) = target(&text, sel.head(), dir, self.whole) else {
                 self.note("stays", || {
                     format!(
@@ -518,50 +555,8 @@ mod live {
                 });
                 return None;
             };
-            // The key-down as the client built it: copied into each keystroke sent.
-            let mut original = [0u64; EVENT_WORDS];
-            let copy = (key_down.held + 8).min(EVENT_WORDS * 8);
-            // SAFETY: `original` is plain words, `copy` bytes of it.
-            let bytes =
-                unsafe { std::slice::from_raw_parts_mut(original.as_mut_ptr().cast::<u8>(), copy) };
-            if !mem.read(event as usize, bytes) {
-                self.note("event", || {
-                    format!(
-                        "the key-down at {:#x} was not read; key left alone",
-                        event as usize
-                    )
-                });
-                return None;
-            }
-            // Each key sent is a copy of this key-down with its own key: the copy must own
-            // nothing else, so `key_char` has to be the client's `None`; and the key must be
-            // the string the dispatcher would free, as the destructor reads it.
-            let word = |at: usize| original.get(at / 8).copied().map(|w| w as usize);
-            let key_char = word(key_down.key_char);
-            if key_char != Some(self.key_char_none) {
-                self.note("key_char", || {
-                    format!(
-                        "the key-down's key_char is not None (first word {key_char:x?}, None is {:#x}); key left to the client",
-                        self.key_char_none
-                    )
-                });
-                return None;
-            }
-            let (cap, ptr, len) = (
-                word(key_down.key),
-                word(key_down.key + 8),
-                word(key_down.key + 16),
-            );
-            let shaped = matches!((cap, ptr, len), (Some(c), Some(p), Some(l))
-                if (2..=4).contains(&l) && l <= c && c <= isize::MAX as usize && p != 0);
-            if !shaped || !key_down.key.is_multiple_of(8) || !key_down.key_char.is_multiple_of(8) {
-                self.note("key", || {
-                    format!(
-                        "the key-down's key is not a plain string (cap {cap:x?}, ptr {ptr:x?}, len {len:x?}); key left to the client"
-                    )
-                });
-                return None;
-            }
+            // SAFETY: the caller's contract: `event` is the dispatcher's live key-down.
+            let original = unsafe { self.template(super::ID, &mem, key_down, event, 2..=4) }?;
             let mut seek = Seek::for_mode(to, text.len(), mode);
             let mut head = sel.head();
             let mut last = None;
@@ -578,7 +573,7 @@ mod live {
                 };
                 last = Some(result);
                 // The editor gone, or its text changed under the keys: stop there.
-                match self.read(&mem, app as usize, entity) {
+                match self.read(super::ID, &mem, app as usize, entity) {
                     Some((now_text, now)) if now_text == text => head = now.head(),
                     Some(_) => {
                         self.note("changed", || {
@@ -609,9 +604,161 @@ mod live {
             Some(result)
         }
 
+        /// NoMaskedUrlPaste (P.37): at the paste key `key` in the focused message box `entity`,
+        /// deletes the selection with the editor's Backspace when [`no_masked_url_paste::clears`]
+        /// says a masked link would be pasted. `event` is left untouched: the caller passes it on
+        /// either way. `true` when the selection was deleted.
+        ///
+        /// # Safety
+        /// As [`Live::press`].
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe fn unmask(
+            &self,
+            dispatch: Dispatch,
+            key_down: &KeyDown,
+            window: *mut c_void,
+            event: *mut u8,
+            app: *mut c_void,
+            entity: u64,
+            key: &KeyRead,
+        ) -> bool {
+            let id = no_masked_url_paste::ID;
+            let mem = ProcessMemory;
+            let Some((text, sel)) = self.read(id, &mem, app as usize, entity) else {
+                return false;
+            };
+            if sel.start == sel.end {
+                return false;
+            }
+            let clipboard = crate::ui::clipboard::read_text(no_masked_url_paste::CLIPBOARD_MAX);
+            if !no_masked_url_paste::clears(&sel, clipboard.as_deref()) {
+                // Never the clipboard's text in the log: it can be anything the user copied.
+                self.note_for(id, "no link", || {
+                    format!(
+                        "{}: {} selected, the clipboard holds {}; left to the client",
+                        key.describe(),
+                        sel.end - sel.start,
+                        if clipboard.is_some() {
+                            "no link"
+                        } else {
+                            "no text it could read"
+                        }
+                    )
+                });
+                return false;
+            }
+            // SAFETY: the caller's contract: `event` is the dispatcher's live key-down. Its key is
+            // `v` or `insert`.
+            let Some(original) = (unsafe { self.template(id, &mem, key_down, event, 1..=6) })
+            else {
+                return false;
+            };
+            // SAFETY: the caller's contract; `original` is a key-down of this layout.
+            let sent = unsafe {
+                self.send_key(
+                    dispatch,
+                    key_down,
+                    &original,
+                    (window, app),
+                    no_masked_url_paste::DELETE_KEY,
+                    false,
+                    false,
+                )
+            };
+            if sent.is_none() {
+                self.note_for(id, "alloc", || {
+                    "the client's allocator refused the Backspace; the paste is left to the client"
+                        .to_owned()
+                });
+                return false;
+            }
+            let cleared = match self.read(id, &mem, app as usize, entity) {
+                Some((now_text, now)) => {
+                    now.start == now.end
+                        && now.start == sel.start
+                        && now_text.len() + (sel.end - sel.start) == text.len()
+                }
+                None => false,
+            };
+            self.note_for(id, "press", || {
+                format!(
+                    "{}: {} of {} bytes selected and a link on the clipboard; Backspace sent, selection {}",
+                    key.describe(),
+                    sel.end - sel.start,
+                    text.len(),
+                    if cleared {
+                        "deleted, the link is pasted plain"
+                    } else {
+                        "not deleted as expected"
+                    }
+                )
+            });
+            cleared
+        }
+
+        /// The key-down `event` as the client built it, to copy into each keystroke sent: `None`
+        /// (and a line for plugin `id`) when it cannot be read, or owns more than its key, or its
+        /// key is not a plain string of a length in `keys`.
+        ///
+        /// # Safety
+        /// `event` is the dispatcher's live key-down, laid out as `key_down` says.
+        unsafe fn template(
+            &self,
+            id: &'static str,
+            mem: &dyn Memory,
+            key_down: &KeyDown,
+            event: *mut u8,
+            keys: std::ops::RangeInclusive<usize>,
+        ) -> Option<[u64; EVENT_WORDS]> {
+            // The key-down as the client built it: copied into each keystroke sent.
+            let mut original = [0u64; EVENT_WORDS];
+            let copy = (key_down.held + 8).min(EVENT_WORDS * 8);
+            // SAFETY: `original` is plain words, `copy` bytes of it.
+            let bytes =
+                unsafe { std::slice::from_raw_parts_mut(original.as_mut_ptr().cast::<u8>(), copy) };
+            if !mem.read(event as usize, bytes) {
+                self.note_for(id, "event", || {
+                    format!(
+                        "the key-down at {:#x} was not read; key left alone",
+                        event as usize
+                    )
+                });
+                return None;
+            }
+            // Each key sent is a copy of this key-down with its own key: the copy must own
+            // nothing else, so `key_char` has to be the client's `None`; and the key must be
+            // the string the dispatcher would free, as the destructor reads it.
+            let word = |at: usize| original.get(at / 8).copied().map(|w| w as usize);
+            let key_char = word(key_down.key_char);
+            if key_char != Some(self.key_char_none) {
+                self.note_for(id, "key_char", || {
+                    format!(
+                        "the key-down's key_char is not None (first word {key_char:x?}, None is {:#x}); key left to the client",
+                        self.key_char_none
+                    )
+                });
+                return None;
+            }
+            let (cap, ptr, len) = (
+                word(key_down.key),
+                word(key_down.key + 8),
+                word(key_down.key + 16),
+            );
+            let shaped = matches!((cap, ptr, len), (Some(c), Some(p), Some(l))
+                if keys.contains(&l) && l <= c && c <= isize::MAX as usize && p != 0);
+            if !shaped || !key_down.key.is_multiple_of(8) || !key_down.key_char.is_multiple_of(8) {
+                self.note_for(id, "key", || {
+                    format!(
+                        "the key-down's key is not a plain string (cap {cap:x?}, ptr {ptr:x?}, len {len:x?}); key left to the client"
+                    )
+                });
+                return None;
+            }
+            Some(original)
+        }
+
         /// Sends `step` as a key-down built from `original`: Shift when `mode` selects, Ctrl
-        /// when the step wants it, its key name in a string of the client's own allocator, which the
-        /// dispatcher drops with the event. `None` when the allocator refused.
+        /// when the step wants it. `None` when the allocator refused.
         ///
         /// # Safety
         /// As [`Live::press`]; `original` is the key-down's first bytes.
@@ -624,7 +771,38 @@ mod live {
             step: Step,
             mode: Mode,
         ) -> Option<(bool, bool)> {
-            let name = step.key().as_bytes();
+            // SAFETY: the caller's contract.
+            unsafe {
+                self.send_key(
+                    dispatch,
+                    key_down,
+                    original,
+                    (window, app),
+                    step.key(),
+                    step.ctrl(),
+                    mode.shift(),
+                )
+            }
+        }
+
+        /// Sends the key `name` as a key-down built from `original`, with Ctrl and Shift as
+        /// given and nothing else held, its key name in a string of the client's own allocator,
+        /// which the dispatcher drops with the event. `None` when the allocator refused.
+        ///
+        /// # Safety
+        /// As [`Live::press`]; `original` is the key-down's first bytes.
+        #[allow(clippy::too_many_arguments)]
+        unsafe fn send_key(
+            &self,
+            dispatch: Dispatch,
+            key_down: &KeyDown,
+            original: &[u64; EVENT_WORDS],
+            (window, app): (*mut c_void, *mut c_void),
+            name: &'static str,
+            ctrl: bool,
+            shift: bool,
+        ) -> Option<(bool, bool)> {
+            let name = name.as_bytes();
             // SAFETY: the client's `__rust_alloc` with a non-zero size and alignment 1.
             let ptr = unsafe { (self.alloc)(name.len(), 1) };
             if ptr.is_null() {
@@ -646,8 +824,8 @@ mod live {
                 e.add(key_down.key + 16)
                     .cast::<usize>()
                     .write_unaligned(name.len());
-                e.add(key_down.control).write(u8::from(step.ctrl()));
-                e.add(key_down.shift).write(u8::from(mode.shift()));
+                e.add(key_down.control).write(u8::from(ctrl));
+                e.add(key_down.shift).write(u8::from(shift));
                 e.add(key_down.alt).write(0);
                 e.add(key_down.platform).write(0);
             }
