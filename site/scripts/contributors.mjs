@@ -21,7 +21,7 @@ function token() {
 // The team is on the credits page already, and `claude` is the Co-Authored-By line of AI commits:
 // none of them goes in "everyone else".
 const TEAM = new Set(
-  ["Nanda070", "Kennurken", "matveee", "Buslan07", "meeeooooowwwwwww", "Jinjer07", "ctyzc", "claude"].map((l) =>
+  ["Nanda070", "Kennurken", "matveee", "Buslan07", "meeeooooowwwwwww", "Jinjer07", "ctyzc", "ibryew", "claude"].map((l) =>
     l.toLowerCase(),
   ),
 );

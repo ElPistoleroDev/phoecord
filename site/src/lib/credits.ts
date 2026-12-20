@@ -103,6 +103,16 @@ export const TEAM: Member[] = [
     links: [{ label: "GitHub", href: gh("ctyzc") }],
   },
   {
+    name: "ibryew",
+    role: { en: "Main developer", ru: "Main developer" },
+    area: {
+      en: "Chat input plugins: NoMaskedUrlPaste, NoServerEmojis, NoMiddleClickPaste.",
+      ru: "Плагины поля ввода: NoMaskedUrlPaste, NoServerEmojis, NoMiddleClickPaste.",
+    },
+    handle: "ibryew",
+    links: [{ label: "GitHub", href: gh("ibryew") }],
+  },
+  {
     name: "Mark",
     role: { en: "Creative vision", ru: "Идейный вдохновитель" },
     area: {
