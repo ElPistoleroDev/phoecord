@@ -789,7 +789,10 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| {
             let found = autocomplete::autocomplete(ix)?;
-            Ok(format!("build {}, {found:x?}", hookable(ix, found.build)?))
+            Ok(format!(
+                "collect {}, {found:x?}",
+                hookable(ix, found.collect)?
+            ))
         },
     },
     #[cfg(desktop_locators)]

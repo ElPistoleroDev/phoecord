@@ -128,9 +128,9 @@ pub struct Targets {
     /// like `tweaks`.
     #[serde(default = "burst_toggle_not_run")]
     pub burst_toggle: Found<BurstToggle>,
-    /// The composer's autocomplete builder and its item layout (`locate::autocomplete`), `build`
-    /// as an RVA; NoServerEmojis (P.39) drops custom emoji from what it returns. Kept apart from
-    /// [`Targets::report`] like `tweaks`.
+    /// The chat autocomplete's emoji collect step and its match layout (`locate::autocomplete`),
+    /// `build` and `collect` as RVAs; NoServerEmojis (P.39) takes custom emoji out of the matches
+    /// before the step collects them. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "autocomplete_not_run")]
     pub autocomplete: Found<Autocomplete>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
@@ -1014,6 +1014,7 @@ impl Targets {
             }),
             autocomplete: crate::locate::autocomplete::autocomplete(ix).map(|a| Autocomplete {
                 build: rva(a.build),
+                collect: rva(a.collect),
                 ..a
             }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {

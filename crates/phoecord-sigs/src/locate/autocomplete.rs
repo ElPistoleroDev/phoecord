@@ -1,173 +1,135 @@
-//! The composer's autocomplete state and its serializable mention suggestion.
+//! The chat autocomplete's emoji suggestions: the step that collects the emoji search's matches
+//! into suggestions, and how a match tells a custom (server) emoji from a Unicode one.
+//!
+//! The composer's autocomplete builder (the one function of `composer_autocomplete_query.rs`
+//! that compares the typed character with `#`, `:` and `@`) runs an emoji search for `:` and
+//! hands its matches, a `Vec` of mention suggestions, to a collect step: a loop over the
+//! `vec::IntoIter` of those matches that turns each into an emoji suggestion. The converter
+//! asks one small helper for the match's emoji id: `Some` only when the match's `kind` byte is
+//! the emoji kind and its `Option<u64>` id tag is set, which only a custom emoji has.
+//!
+//! Taking a custom emoji out of the iterator before the collect step runs leaves the builder to
+//! make everything from the shorter list: its suggestion list, the section boundaries it derives
+//! from it, and the selected row, which it clamps to the list it built. Filtering the builder's
+//! returned state instead would leave the last two pointing into the longer list.
+//!
+//! Where the build still has the `AutocompleteItem` serde serializer, its `kind`, `emoji`
+//! variant and `id` must agree with what the helper's code says.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind, Register};
 
 use crate::{
     Found,
-    index::{
-        Func, Index, Native, Op, Reg, Value,
-        flow::{self, Val},
-    },
-    locate::{arg_offset, copies, regs_of, seeded_steps, serde_layout},
-    one, only,
+    index::{Func, Index, Op},
+    locate::serde_layout,
+    one,
 };
-
-const STRING: usize = 3 * size_of::<u64>();
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Autocomplete {
+    /// The composer's autocomplete builder, which calls [`Autocomplete::collect`].
     pub build: usize,
-    pub state_size: usize,
-    pub none: u32,
-    pub trigger: usize,
-    pub query: usize,
-    pub items: usize,
+    /// The collect step: `collect(out, iter)` with the matches' `vec::IntoIter` second.
+    pub collect: usize,
+    /// The iterator's read cursor, a pointer to the next match.
+    pub ptr: usize,
+    /// The iterator's end pointer.
+    pub end: usize,
+    /// One match's size, the collect step's stride.
     pub item_size: usize,
-    pub label: usize,
-    pub insert: usize,
-    /// The item's `kind` byte.
+    /// The match's `kind` byte.
     pub kind: usize,
-    /// The `kind` an emoji suggestion has, by its serde name `emoji`.
+    /// The `kind` an emoji match has.
     pub emoji: u8,
-    /// The item's `id`, an `Option<u64>` whose `u32` tag is 1 for `Some`: a custom (server)
+    /// The match's `id` tag, a byte whose low bit is set when the match has an id: a custom
     /// emoji has one, a Unicode emoji none.
     pub id: usize,
-    /// First words set to the absent niche, including a nested server avatar
-    /// when present.
-    pub absent: Vec<usize>,
 }
 
-fn ranges(size: usize, fields: &mut [(usize, usize)]) -> Found<()> {
-    fields.sort_unstable();
-    let mut end = 0;
-    for &(at, len) in fields.iter() {
-        if at < end || at.checked_add(len).is_none_or(|next| next > size) {
-            return Err(format!(
-                "autocomplete: invalid {len}-byte field at {at} in {size} bytes"
-            ));
-        }
-        end = at + len;
-    }
-    Ok(())
-}
-
-/// Both x64 builders take twelve integer-class words, including the return
-/// slot. The original slot is saved in the prologue and receives the final
-/// state copy.
-pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
-    let func = builder(ix)?;
-    let build = func.start;
-    if crate::locate::stack_arity(ix, &func) != Some(12) {
-        return Err("autocomplete builder argument count changed".into());
-    }
-    let first = ix.isa.arg(0).ok_or("no return slot")?;
-    let steps = seeded_steps(ix, func.flat_steps(), &[(first, 0)]);
-    let regs = regs_of(ix, &steps);
-    let saved_out = steps
-        .iter()
-        .zip(&regs)
-        .filter_map(|(step, regs)| {
-            let Op::Store {
-                value: Value::Reg(src),
-                base,
-                offset,
-                size: 8,
-            } = step.op
-            else {
-                return None;
-            };
-            let Val::Stack(base) = regs[usize::from(base)] else {
-                return None;
-            };
-            (arg_offset(regs[usize::from(src)]) == Some(0)).then_some(base + offset)
-        })
-        .collect::<BTreeSet<_>>();
-    let (state_size, src) = only(
-        copies(ix, &steps, &regs)
-            .into_iter()
-            .filter_map(|copy| {
-                let Val::Spilled { slot, bias: 0 } = copy.dest else {
-                    return None;
-                };
-                let Val::Stack(src) = regs[copy.step][6] else {
-                    return None;
-                };
-                (saved_out.contains(&slot)
-                    && matches!(steps[copy.step].native, Native::X86(Mnemonic::Movsb)))
-                .then_some((copy.len, src))
-            })
-            .collect(),
-        "autocomplete return copy",
-    )?;
-    let none = only(
-        steps
-            .iter()
-            .zip(&regs)
-            .filter_map(|(step, regs)| {
-                let Op::CmpMem {
-                    base,
-                    offset,
-                    size: 4,
-                    value,
-                } = step.op
-                else {
-                    return None;
-                };
-                (regs[usize::from(base)] == Val::Stack(src.checked_sub(offset)?)).then_some(value)
-            })
-            .collect(),
-        "autocomplete empty discriminant",
-    )?;
-    let callees = func.calls().into_iter().collect::<BTreeSet<_>>();
-    let (trigger, query, items, item_size) = only(
-        callees
-            .into_iter()
-            .filter_map(|at| selection(ix, &ix.func(at).ok()?))
-            .collect(),
-        "autocomplete selection",
-    )?;
-    ranges(
-        state_size,
-        &mut [(0, 4), (trigger, 4), (query, STRING), (items, STRING)],
-    )?;
-    let Item {
-        label,
-        insert,
-        kind,
-        emoji,
-        id,
-        absent,
-    } = mention(ix, item_size)?;
-    if !rewrites_mention(ix, &steps, insert) {
-        return Err("zero item is not a mention suggestion".into());
-    }
-    Ok(Autocomplete {
-        build,
-        state_size,
-        none: u32::try_from(none).map_err(|e| e.to_string())?,
-        trigger,
-        query,
-        items,
-        item_size,
-        label,
-        insert,
-        kind,
-        emoji,
-        id,
-        absent,
-    })
-}
-
-/// What [`mention`] reads of `AutocompleteItem`.
-struct Item {
-    label: usize,
-    insert: usize,
+/// What the emoji id helper reads of a match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EmojiId {
     kind: usize,
     emoji: u8,
     id: usize,
-    absent: Vec<usize>,
+}
+
+/// The `vec::IntoIter` loop of a collect step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Loop {
+    ptr: usize,
+    end: usize,
+    stride: usize,
+}
+
+pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
+    let build = builder(ix)?;
+    let mut callees = build.calls();
+    callees.sort_unstable();
+    callees.dedup();
+    let mut found = Vec::new();
+    for at in callees {
+        let Ok(collect) = ix.func(at) else {
+            continue;
+        };
+        let Some(looped) = into_iter_loop(ix, collect.start, collect.size()) else {
+            continue;
+        };
+        let mut converters = collect.calls();
+        converters.sort_unstable();
+        converters.dedup();
+        for convert in converters {
+            let Ok(convert) = ix.func(convert) else {
+                continue;
+            };
+            let mut helpers = convert.calls();
+            helpers.sort_unstable();
+            helpers.dedup();
+            found.extend(
+                helpers
+                    .into_iter()
+                    .filter_map(|helper| emoji_id(ix, helper))
+                    .map(|item| (collect.start, looped, item)),
+            );
+        }
+    }
+    found.sort_unstable_by_key(|&(collect, ..)| collect);
+    found.dedup();
+    // Each trigger has its own collect step (`#` channels, `:` emoji): the emoji one is the
+    // first reached from the builder's test for `:`.
+    let starts = found.iter().map(|&(c, ..)| c).collect::<BTreeSet<_>>();
+    let emoji = reached_on(ix, build.start, build.size(), b':', &starts)?;
+    let (collect, looped, item) = match found
+        .iter()
+        .filter(|&&(c, ..)| c == emoji)
+        .copied()
+        .collect::<Vec<_>>()[..]
+    {
+        [one] => one,
+        ref other => {
+            return Err(format!(
+                "{} emoji match layouts for the `:` collect step",
+                other.len()
+            ));
+        }
+    };
+    let Loop { ptr, end, stride } = looped;
+    if item.kind >= stride || item.id.checked_add(16).is_none_or(|e| e > stride) {
+        return Err("autocomplete emoji match fields outside the stride".into());
+    }
+    agrees_with_serde(ix, item)?;
+    Ok(Autocomplete {
+        build: build.start,
+        collect,
+        ptr,
+        end,
+        item_size: stride,
+        kind: item.kind,
+        emoji: item.emoji,
+        id: item.id,
+    })
 }
 
 fn builder<'a>(ix: &'a Index<'a>) -> Found<Func<'a>> {
@@ -192,104 +154,221 @@ fn builder<'a>(ix: &'a Index<'a>) -> Found<Func<'a>> {
     ix.func(one("autocomplete builder", &candidates)?)
 }
 
-/// selected(previous, trigger, query, items) compares the previous trigger and
-/// query, then scales the previous items' length by the item stride. Reading
-/// the callee works both when the new items slice is in registers and when
-/// Win64 puts it on the stack.
-fn selection(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, usize, usize)> {
-    let (prev, trigger) = (ix.isa.arg(0)?, ix.isa.arg(1)?);
-    let steps = seeded_steps(ix, func.head(48), &[(prev, 0)]);
-    let regs = regs_of(ix, &steps);
-    let field = |i: usize, base: Reg, offset: isize| {
-        usize::try_from(arg_offset(regs[i][usize::from(base)])?.checked_add(offset)?).ok()
+/// The one of `starts` the builder in `len` bytes from `start` calls first after it finds
+/// `trigger`: from each
+/// `cmp r32, trigger` and its `je` (or the fall-through of its `jne`), the straight path that
+/// follows jumps, passes over conditional branches and stops at another trigger test, a return
+/// or a trap.
+fn reached_on(
+    ix: &Index<'_>,
+    start: usize,
+    len: usize,
+    trigger: u8,
+    starts: &BTreeSet<usize>,
+) -> Found<usize> {
+    const TRIGGERS: [u8; 3] = *b"#:@";
+    let code = decode(ix, start, len, 1 << 16);
+    let at = code
+        .iter()
+        .enumerate()
+        .map(|(n, ins)| (ins.ip() as usize, n))
+        .collect::<BTreeMap<_, _>>();
+    let tests = |ins: &Instruction| {
+        (ins.mnemonic() == Mnemonic::Cmp
+            && ins.op0_kind() == OpKind::Register
+            && matches!(ins.op1_kind(), OpKind::Immediate8to32 | OpKind::Immediate32))
+        .then(|| u8::try_from(ins.immediate(1)).ok())
+        .flatten()
+        .filter(|c| TRIGGERS.contains(c))
     };
-    let mut trigger_field = None;
-    let mut query = None;
-    for (i, step) in steps.iter().enumerate().skip(1) {
-        if trigger_field.is_some() && query.is_none() && flow::calls(step) {
-            query = field(i, prev, 0);
-            query?;
-        } else if matches!(step.native, Native::X86(Mnemonic::Cmp | Mnemonic::Imul)) {
-            let code = ix.image.read(step.at, usize::from(step.len))?;
-            let ins = Decoder::new(64, code, DecoderOptions::NONE).decode();
-            if ins.mnemonic() == Mnemonic::Cmp
-                && ins.op0_kind() == OpKind::Memory
-                && ins.memory_index() == Register::None
-                && ins.op1_kind() == OpKind::Register
-                && ins.op1_register().is_gpr32()
-                && ins.op1_register().number() == usize::from(trigger)
-                && query.is_none()
-            {
-                trigger_field = field(
-                    i,
-                    Reg::try_from(ins.memory_base().number()).ok()?,
-                    isize::try_from(ins.memory_displacement64().cast_signed()).ok()?,
-                );
-            } else if ins.mnemonic() == Mnemonic::Imul
-                && query.is_some()
-                && ins.op_count() == 3
-                && ins.op1_kind() == OpKind::Register
-                && ins.op1_register().is_gpr64()
-            {
-                let Val::Spilled { slot, bias: 0 } = regs[i][ins.op1_register().number()] else {
-                    return None;
-                };
-                let len = usize::try_from(arg_offset(Val::Stack(slot))?).ok()?;
-                let ptr = len.checked_sub(8)?;
-                if !steps[..i].iter().enumerate().any(|(j, step)| {
-                    matches!(step.op,
-               Op::Load {base, offset, size: 8, ..} if field(j, base, offset) == Some(ptr))
-                }) {
-                    return None;
+    let mut reached = BTreeSet::new();
+    for (n, ins) in code.iter().enumerate() {
+        if tests(ins) != Some(trigger) {
+            continue;
+        }
+        let Some(branch) = code.get(n + 1) else {
+            continue;
+        };
+        let mut next = match branch.mnemonic() {
+            Mnemonic::Je => at.get(&(branch.near_branch_target() as usize)).copied(),
+            Mnemonic::Jne => Some(n + 2),
+            _ => continue,
+        };
+        let mut seen = BTreeSet::new();
+        while let Some(i) = next.filter(|&i| seen.insert(i)) {
+            let Some(ins) = code.get(i) else {
+                break;
+            };
+            if tests(ins).is_some() {
+                break;
+            }
+            next = match ins.flow_control() {
+                FlowControl::Call => {
+                    let callee = ins.near_branch_target() as usize;
+                    if starts.contains(&callee) {
+                        reached.insert(callee);
+                        break;
+                    }
+                    Some(i + 1)
                 }
-                return Some((
-                    trigger_field?,
-                    query?,
-                    ptr.checked_sub(8)?,
-                    usize::try_from(ins.immediate(2)).ok()?,
-                ));
+                FlowControl::UnconditionalBranch => {
+                    at.get(&(ins.near_branch_target() as usize)).copied()
+                }
+                FlowControl::Return
+                | FlowControl::Interrupt
+                | FlowControl::Exception
+                | FlowControl::IndirectBranch => None,
+                _ => Some(i + 1),
+            };
+        }
+    }
+    match reached.into_iter().collect::<Vec<_>>()[..] {
+        [one] => Ok(one),
+        ref other => Err(format!(
+            "{} collect steps reached on `{}`",
+            other.len(),
+            char::from(trigger)
+        )),
+    }
+}
+
+/// The instructions in `len` bytes from `start`, at most `limit`.
+fn decode(ix: &Index<'_>, start: usize, len: usize, limit: usize) -> Vec<Instruction> {
+    let Some(code) = ix.image.read(start, len) else {
+        return Vec::new();
+    };
+    let mut decoder = Decoder::with_ip(64, code, start as u64, DecoderOptions::NONE);
+    let mut out = Vec::new();
+    while decoder.can_decode() && out.len() < limit {
+        out.push(decoder.decode());
+    }
+    out
+}
+
+/// `[reg + disp]` with no index, as `(reg number, disp)`.
+fn mem(ins: &Instruction) -> Option<(usize, usize)> {
+    (ins.memory_index() == Register::None && ins.memory_base().is_gpr64())
+        .then(|| {
+            Some((
+                ins.memory_base().number(),
+                usize::try_from(ins.memory_displacement64()).ok()?,
+            ))
+        })
+        .flatten()
+}
+
+/// The emoji id helper: `cmp byte [a0 + kind], emoji; sete al; and al, [a0 + id];
+/// mov rdx, [a0 + id + 8]; movzx eax, al; ret`, an `Option<u64>` returned in `rax:rdx`.
+fn emoji_id(ix: &Index<'_>, at: usize) -> Option<EmojiId> {
+    let a0 = usize::from(ix.isa.arg(0)?);
+    let code = decode(ix, at, 32, 6);
+    let [cmp, sete, and, mov, movzx, ret] = &code[..] else {
+        return None;
+    };
+    let (base, kind) = mem(cmp).filter(|_| {
+        cmp.mnemonic() == Mnemonic::Cmp
+            && cmp.op0_kind() == OpKind::Memory
+            && cmp.memory_size().size() == 1
+            && cmp.op1_kind() == OpKind::Immediate8
+    })?;
+    let emoji = u8::try_from(cmp.immediate(1)).ok()?;
+    let (and_base, id) = mem(and).filter(|_| {
+        and.mnemonic() == Mnemonic::And
+            && and.op0_register() == Register::AL
+            && and.op1_kind() == OpKind::Memory
+    })?;
+    let (mov_base, value) = mem(mov).filter(|_| {
+        mov.mnemonic() == Mnemonic::Mov
+            && mov.op0_register() == Register::RDX
+            && mov.op1_kind() == OpKind::Memory
+    })?;
+    (base == a0
+        && and_base == a0
+        && mov_base == a0
+        && Some(value) == id.checked_add(8)
+        && sete.mnemonic() == Mnemonic::Sete
+        && sete.op0_register() == Register::AL
+        && movzx.mnemonic() == Mnemonic::Movzx
+        && movzx.op0_register() == Register::EAX
+        && movzx.op1_register() == Register::AL
+        && ret.mnemonic() == Mnemonic::Ret)
+        .then_some(EmojiId { kind, emoji, id })
+}
+
+/// A collect step's loop over the `vec::IntoIter` in its second argument: two fields loaded
+/// from it before any call (the read cursor and the end), compared with each other, the cursor
+/// stepped by the stride and written back to its field.
+fn into_iter_loop(ix: &Index<'_>, start: usize, len: usize) -> Option<Loop> {
+    let a1 = usize::from(ix.isa.arg(1)?);
+    let code = decode(ix, start, len, 4096);
+    let mut fields = BTreeMap::new();
+    for ins in code.iter().take_while(|ins| !ins.is_call_near()) {
+        if ins.mnemonic() == Mnemonic::Mov
+            && ins.op0_kind() == OpKind::Register
+            && ins.op0_register().is_gpr64()
+            && ins.op1_kind() == OpKind::Memory
+            && let Some((base, disp)) = mem(ins)
+            && base == a1
+        {
+            fields.insert(ins.op0_register().number(), disp);
+        }
+    }
+    let mut loops = Vec::new();
+    for ins in &code {
+        if ins.mnemonic() != Mnemonic::Cmp
+            || ins.op0_kind() != OpKind::Register
+            || ins.op1_kind() != OpKind::Register
+        {
+            continue;
+        }
+        let (a, b) = (ins.op0_register().number(), ins.op1_register().number());
+        let (Some(&fa), Some(&fb)) = (fields.get(&a), fields.get(&b)) else {
+            continue;
+        };
+        for (cursor, ptr, end) in [(a, fa, fb), (b, fb, fa)] {
+            let steps = code.iter().filter_map(|add| {
+                (add.mnemonic() == Mnemonic::Add
+                    && add.op0_kind() == OpKind::Register
+                    && add.op0_register().number() == cursor
+                    && matches!(
+                        add.op1_kind(),
+                        OpKind::Immediate32to64 | OpKind::Immediate8to64
+                    ))
+                .then(|| usize::try_from(add.immediate(1)).ok())
+                .flatten()
+            });
+            let written = code.iter().any(|store| {
+                store.mnemonic() == Mnemonic::Mov
+                    && store.op0_kind() == OpKind::Memory
+                    && store.op1_kind() == OpKind::Register
+                    && store.op1_register().number() == cursor
+                    && mem(store).is_some_and(|(_, disp)| disp == ptr)
+            });
+            if written {
+                loops.extend(steps.map(|stride| Loop { ptr, end, stride }));
             }
         }
     }
-    None
+    loops.sort_unstable_by_key(|l| (l.ptr, l.end, l.stride));
+    loops.dedup();
+    match loops[..] {
+        [one] if one.stride > 0 && one.stride.is_multiple_of(8) && one.ptr != one.end => Some(one),
+        _ => None,
+    }
 }
 
-fn mention(ix: &Index<'_>, size: usize) -> Found<Item> {
-    const OPTIONS: [&[u8]; 8] = [
-        b"secondary",
-        b"avatar",
-        b"surrogate",
-        b"section",
-        b"mention",
-        b"discriminator",
-        b"static_route",
-        b"avatar_discriminator",
-    ];
-    let func = serde_layout::serializer(ix, b"AutocompleteItem", &[b"name", b"insert"])?;
+/// Where the build still serializes `AutocompleteItem`, its `kind`, `emoji` variant and `id`
+/// must be where the helper reads them.
+fn agrees_with_serde(ix: &Index<'_>, item: EmojiId) -> Found<()> {
+    let funcs = serde_layout::serializers(ix, b"AutocompleteItem", &[b"name", b"insert"])?;
+    let func = match funcs[..] {
+        [] => return Ok(()),
+        [one] => one,
+        ref many => return Err(format!("{} AutocompleteItem serializers", many.len())),
+    };
     let steps = func.steps();
     let offset = |name| serde_layout::offset(ix, &steps, name);
     let ser = |name| serde_layout::field_serializer(ix, &steps, name);
-    let (label, insert) = (offset(b"name")?, offset(b"insert")?);
-    let string = ser(b"name")?;
-    if string != ser(b"insert")? || !serde_layout::serializes_string(ix, string)? {
-        return Err("autocomplete name or insert String changed".into());
-    }
-    let option = ser(b"secondary")?;
-    let compared = |serializer, disp, width, imm| -> Found<()> {
-        let value = ix.isa.arg(3).ok_or("no serde value register")?;
-        let steps = seeded_steps(ix, ix.func(serializer)?.steps(), &[(value, 0)]);
-        if steps.iter().zip(regs_of(ix, &steps)).any(|(step, regs)| matches!(step.op,
-         Op::CmpMem {base, offset, size, value}
-         if size == width && value == imm && arg_offset(regs[usize::from(base)]).and_then(|base| base.checked_add(offset)) == Some(disp))) {
-         Ok(())
-      } else { Err("autocomplete optional field niche changed".into()) }
-    };
-    compared(option, 0, 8, u64::MAX)?;
-    // Both Option integers test their tag against Some (1). Option<bool> uses 2 for
-    // None, so zero is a valid false for it and for the plain animated flag.
-    compared(ser(b"id")?, 0, 4, 1)?;
-    compared(ser(b"color")?, 0, 4, 1)?;
-    compared(ser(b"bot")?, 0, 1, 2)?;
     let kinds = ix
         .func(ser(b"kind")?)?
         .calls()
@@ -301,183 +380,135 @@ fn mention(ix: &Index<'_>, size: usize) -> Found<Item> {
         return Err("autocomplete user kind changed".into());
     };
     let emoji = serde_layout::variant(ix, kinds, b"emoji")
-        .and_then(|v| u8::try_from(v).map_err(|e| e.to_string()))
         .map_err(|e| format!("autocomplete emoji kind: {e}"))?;
-    let id = offset(b"id")?;
-    let kind = offset(b"kind")?;
-    let mut fields = vec![
-        (id, 16),
-        (label, STRING),
-        (insert, STRING),
-        (offset(b"color")?, 8),
-        (offset(b"animated")?, 1),
-        (offset(b"bot")?, 1),
-        (kind, 1),
-    ];
-    let mut absent = Vec::new();
-    for key in OPTIONS {
-        if ser(key)? != option {
-            return Err("autocomplete optional String changed".into());
-        }
-        let at = offset(key)?;
-        fields.push((at, STRING));
-        absent.push(at);
-    }
-    if let Ok(server) = offset(b"server_avatar") {
-        compared(ser(b"server_avatar")?, 8, 8, u64::MAX)?;
-        fields.push((server, 32));
-        absent.push(server.checked_add(8).ok_or("invalid server avatar")?);
-    }
-    let count = ix.isa.arg(3).ok_or("no serde field count")?;
-    let regs = regs_of(ix, &steps);
-    let declared = steps
-        .iter()
-        .position(flow::calls)
-        .ok_or("no struct serialization")?;
-    if id != 0 || regs[declared][usize::from(count)] != Val::Imm(fields.len() as u64) {
-        return Err("autocomplete item has an unknown field or ID niche".into());
-    }
-    ranges(size, &mut fields)?;
-    // The only unused bytes are trailing alignment padding. Unknown fields fail
-    // closed.
-    if !size.is_multiple_of(8)
-        || fields.windows(2).any(|f| f[0].0 + f[0].1 != f[1].0)
-        || fields
-            .last()
-            .is_none_or(|&(at, len)| size - (at + len) >= 8)
+    if offset(b"kind")? != item.kind || offset(b"id")? != item.id || emoji != u64::from(item.emoji)
     {
-        return Err("autocomplete item contains unaccounted storage".into());
+        return Err("autocomplete emoji helper disagrees with the item serializer".into());
     }
-    Ok(Item {
-        label,
-        insert,
-        kind,
-        emoji,
-        id,
-        absent,
-    })
-}
-
-/// The builder refreshes a mention's insert String. Its loop maps both
-/// Option<id> tags (0 and 1) to the same arm, then drops the old String at the
-/// serialized insert offset.
-fn rewrites_mention(ix: &Index<'_>, steps: &[crate::index::Step], insert: usize) -> bool {
-    let Some(first) = ix.isa.arg(0) else {
-        return false;
-    };
-    (0..steps.len()).any(|je| {
-        let Some(target) = tag_arm(ix, steps, je) else {
-            return false;
-        };
-        let Ok(start) = steps.binary_search_by_key(&target, |step| step.at) else {
-            return false;
-        };
-        steps[start..].iter().take(36).enumerate().any(|(n, step)| {
-            let Some(reg) = insert_address(ix, step, insert) else {
-                return false;
-            };
-            let mut arg = reg == first;
-            for next in steps.iter().skip(start + n + 1).take(5) {
-                if flow::calls(next) {
-                    return arg;
-                }
-                if next.writes & (1 << first) != 0 {
-                    arg = matches!(next.op, Op::Move {dst, src} if dst == first && src == reg);
-                }
-            }
-            false
-        })
-    })
-}
-
-/// Where the `je` at `steps[je]` goes when the tag loaded just before it is 0
-/// or 1. Build 2498 folds the tags with `cmp tag, 1; adc tag, -1`; build
-/// 100825 with `sub tag, 1` and a `cmov` of zero on borrow, then `test`.
-fn tag_arm(ix: &Index<'_>, steps: &[crate::index::Step], je: usize) -> Option<usize> {
-    let Op::Branch(target) = steps[je].op else {
-        return None;
-    };
-    if !matches!(steps[je].native, Native::X86(Mnemonic::Je)) {
-        return None;
-    }
-    let decode = |step: &crate::index::Step| {
-        let code = ix.image.read(step.at, usize::from(step.len))?;
-        Some(Decoder::new(64, code, DecoderOptions::NONE).decode())
-    };
-    let loads = |at: usize, tag: Reg| matches!(steps[at].op, Op::Load { reg, offset: 0, size: 8, .. } if reg == tag);
-    let reg = |r: Register| Reg::try_from(r.number()).ok();
-    let prev = je.checked_sub(1)?;
-    let last = decode(&steps[prev])?;
-    if last.mnemonic() == Mnemonic::Adc {
-        let tag = reg(last.op0_register())?;
-        let cmp = prev.checked_sub(1)?;
-        let load = cmp.checked_sub(1)?;
-        return (last.op1_kind() == OpKind::Immediate8to64
-            && last.immediate(1) == u64::MAX
-            && matches!(steps[cmp].op, Op::Cmp { reg, value: 1 } if reg == tag)
-            && loads(load, tag))
-        .then_some(target);
-    }
-    if last.mnemonic() != Mnemonic::Test
-        || last.op0_kind() != OpKind::Register
-        || last.op0_register() != last.op1_register()
-    {
-        return None;
-    }
-    let folded = reg(last.op0_register())?;
-    let window = prev.saturating_sub(4)..prev;
-    let cmov = window.clone().rev().find(|&at| {
-        decode(&steps[at]).is_some_and(|ins| {
-            matches!(ins.mnemonic(), Mnemonic::Cmovae | Mnemonic::Cmovb)
-                && reg(ins.op0_register()) == Some(folded)
-        })
-    })?;
-    (window.start..cmov)
-        .any(|at| {
-            decode(&steps[at]).is_some_and(|ins| {
-                let Some(tag) = reg(ins.op0_register()) else {
-                    return false;
-                };
-                ins.mnemonic() == Mnemonic::Sub
-                    && ins.op1_kind() == OpKind::Immediate8to64
-                    && ins.immediate(1) == 1
-                    && at > 0
-                    && loads(at - 1, tag)
-            })
-        })
-        .then_some(target)
-}
-
-/// The register `step` points at an item's insert String: `add reg, insert`
-/// after the item's address, or the `lea reg, [items + index + insert]` macOS
-/// x64 folds that into.
-fn insert_address(ix: &Index<'_>, step: &crate::index::Step, insert: usize) -> Option<Reg> {
-    if let Op::Offset { reg, base, offset } = step.op {
-        return (reg == base && usize::try_from(offset) == Ok(insert)).then_some(reg);
-    }
-    if !matches!(step.native, Native::X86(Mnemonic::Lea)) {
-        return None;
-    }
-    let bytes = ix.image.read(step.at, usize::from(step.len))?;
-    let lea = Decoder::new(64, bytes, DecoderOptions::NONE).decode();
-    if lea.memory_index() == Register::None
-        || lea.memory_displacement64() != u64::try_from(insert).ok()?
-    {
-        return None;
-    }
-    Reg::try_from(lea.op0_register().full_register().number()).ok()
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ranges;
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            Isa,
+            test_image::{BASE, image},
+        },
+    };
+
+    fn with<T>(code: &[u8], read: impl Fn(&Index<'_>) -> T) -> T {
+        // Padded with `int3`, so a fixed-size read past the code stays in the segment.
+        let mut code = code.to_vec();
+        code.resize(code.len() + 64, 0xcc);
+        let img = image(Format::Pe, code);
+        read(&Index::new(&img, Isa::X86_64 { win64: true }))
+    }
+
+    /// The emoji id helper of Stable 2.0.101989 (Windows): `cmp byte [rcx+12Ah], 5; sete al;
+    /// and al, [rcx]; mov rdx, [rcx+8]; movzx eax, al; ret`.
+    const HELPER: [u8; 20] = [
+        0x80, 0xb9, 0x2a, 0x01, 0x00, 0x00, 0x05, // cmp byte [rcx+12Ah], 5
+        0x0f, 0x94, 0xc0, // sete al
+        0x22, 0x01, // and al, [rcx]
+        0x48, 0x8b, 0x51, 0x08, // mov rdx, [rcx+8]
+        0x0f, 0xb6, 0xc0, // movzx eax, al
+        0xc3, // ret
+    ];
 
     #[test]
-    fn complete_fields_fit_without_aliasing() {
-        assert!(ranges(32, &mut [(8, 24), (0, 4)]).is_ok());
-        assert!(ranges(3, &mut [(0, 4)]).is_err());
-        assert!(ranges(32, &mut [(9, 24)]).is_err());
-        assert!(ranges(64, &mut [(8, 24), (16, 24)]).is_err());
-        assert!(ranges(usize::MAX, &mut [(usize::MAX - 1, 24)]).is_err());
+    fn the_helper_gives_kind_emoji_and_id() {
+        assert_eq!(
+            with(&HELPER, |ix| emoji_id(ix, BASE)),
+            Some(EmojiId {
+                kind: 0x12a,
+                emoji: 5,
+                id: 0
+            })
+        );
+    }
+
+    #[test]
+    fn another_helper_shape_is_no_match() {
+        // The id value not right after its tag.
+        let mut other = HELPER;
+        other[15] = 0x10;
+        assert_eq!(with(&other, |ix| emoji_id(ix, BASE)), None);
+        // `setne`: every kind but the emoji one.
+        let mut other = HELPER;
+        other[8] = 0x95;
+        assert_eq!(with(&other, |ix| emoji_id(ix, BASE)), None);
+        // The kind read off rdx, not the match in rcx.
+        let mut other = HELPER;
+        other[1] = 0xba;
+        assert_eq!(with(&other, |ix| emoji_id(ix, BASE)), None);
+    }
+
+    /// A collect step's loop: the iterator's fields loaded off rdx, the cursor compared with the
+    /// end, stepped by 130h and written back.
+    const LOOP: [u8; 34] = [
+        0x4c, 0x8b, 0x62, 0x10, // mov r12, [rdx+10h]
+        0x48, 0x8b, 0x1a, // mov rbx, [rdx]
+        0x48, 0x8b, 0x7a, 0x08, // mov rdi, [rdx+8]
+        0x4c, 0x8b, 0x6a, 0x18, // mov r13, [rdx+18h]
+        0x4c, 0x39, 0xef, // cmp rdi, r13
+        0x48, 0x81, 0xc7, 0x30, 0x01, 0x00, 0x00, // add rdi, 130h
+        0x48, 0x89, 0x78, 0x08, // mov [rax+8], rdi
+        0x4c, 0x39, 0xef, // cmp rdi, r13
+        0xc3, // ret
+        0xcc,
+    ];
+
+    #[test]
+    fn the_loop_gives_cursor_end_and_stride() {
+        assert_eq!(
+            with(&LOOP, |ix| into_iter_loop(ix, BASE, LOOP.len())),
+            Some(Loop {
+                ptr: 8,
+                end: 0x18,
+                stride: 0x130
+            })
+        );
+    }
+
+    #[test]
+    fn a_loop_that_never_writes_its_cursor_back_is_no_match() {
+        let mut other = LOOP;
+        other[28] = 0x10; // mov [rax+10h], rdi
+        assert_eq!(
+            with(&other, |ix| into_iter_loop(ix, BASE, other.len())),
+            None
+        );
+    }
+
+    /// A builder's dispatch: `#` jumps to a call of B, `:` to a jump then a call of A.
+    const DISPATCH: [u8; 34] = [
+        0x41, 0x83, 0xfe, 0x23, // cmp r14d, 23h
+        0x74, 0x0c, // je +0Ch (the `#` arm)
+        0x41, 0x83, 0xfe, 0x3a, // cmp r14d, 3Ah
+        0x74, 0x0c, // je +0Ch (the `:` arm)
+        0xc3, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, // ret
+        0xe8, 0x23, 0x00, 0x00, 0x00, // call B (BASE + 3Ah)
+        0xc3, // ret
+        0xeb, 0x02, // jmp +2
+        0xcc, 0xcc, //
+        0xe8, 0x0f, 0x00, 0x00, 0x00, // call A (BASE + 30h)
+        0xc3, // ret
+    ];
+
+    #[test]
+    fn each_trigger_reaches_its_own_collect_step() {
+        let (a, b) = (BASE + 0x30, BASE + 0x3a);
+        let starts = BTreeSet::from([a, b]);
+        let on = |c| {
+            with(&DISPATCH, |ix| {
+                reached_on(ix, BASE, DISPATCH.len(), c, &starts)
+            })
+        };
+        assert_eq!(on(b':'), Ok(a));
+        assert_eq!(on(b'#'), Ok(b));
+        assert!(on(b'@').is_err());
     }
 }
