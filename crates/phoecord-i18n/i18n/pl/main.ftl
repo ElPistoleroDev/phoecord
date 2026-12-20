@@ -779,8 +779,9 @@ cli-phoenix-structural-ready = Ta kompilacja Discorda nie ma tabeli sygnatur: ce
 cli-phoenix-structural-partial = Ta kompilacja Discorda nie ma tabeli sygnatur, a części kluczowych celów hooków nie znaleziono w kodzie: hooki, które ich potrzebują, pozostają wyłączone.
 cli-sigs-failed = lokalizator strukturalny nie trafił w tę kompilację
 cli-sigs-layouts = Układy struktur odczytywane przez hooki:
-cli-sigs-table = Nazwy z tabeli sygnatur znalezione strukturalnie: { $found } z { $total }
-cli-sigs-views = Funkcje renderujące widoków znalezione po typach: { $found } z { $total }
+cli-sigs-runtime = Cele wtyczek, nazwy tabeli, funkcje renderujące i kontrole startu potrzebne loaderowi: { $found } z { $total }
+cli-sigs-optional = Opcjonalne (kompilacja może się bez nich obejść; nic nie psują): { $found } z { $total }
+cli-sigs-total = Razem: { $found } z { $total } potrzebnych
 
 # phoecord signatures (task 2.2.10)
 cmd-signatures = Zaktualizuj pliki sygnatur odczytywane przez loader (hot-fix, Windows)

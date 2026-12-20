@@ -17,6 +17,10 @@ fn is_target(name: &str) -> bool {
     phoecord_sigs::targets::NAMES.contains(&name)
         || phoecord_sigs::table::NAMES.contains(&name)
         || phoecord_sigs::table::LAYOUT_NAMES.contains(&name)
+        || name.starts_with("table ")
+        || name.starts_with("view ")
+        || name.starts_with("plugin ")
+        || name.starts_with("check ")
         || phoecord_sigs::locate::views::VIEW_TYPES
             .iter()
             .any(|(render, _)| *render == name)
@@ -57,45 +61,50 @@ pub fn run(exe: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
     for line in rows(&layouts, addresses, l10n) {
         println!("{line}");
     }
-    for (head, names) in [
-        ("cli-sigs-table", &targets.table),
-        // Each is the one thing its view's hooks need, so a miss turns all of them off.
-        ("cli-sigs-views", &targets.view_renders),
+    // What the loader needs besides (plugin targets, the table names and view renders a build
+    // cannot do without, the startup checks): counted with the locators and layouts, so "every
+    // locator found" means every feature has what it needs. What a build may do without is listed
+    // apart and fails nothing.
+    let runtime = check::runtime(image, &targets);
+    for (head, lines) in [
+        ("cli-sigs-runtime", &runtime.required),
+        ("cli-sigs-optional", &runtime.optional),
     ] {
-        for line in section(head, names, addresses, l10n) {
+        for line in section(head, lines, addresses, l10n) {
             println!("{line}");
         }
     }
-    if found.iter().chain(&layouts).any(|(_, r)| r.is_err()) {
+    let required = || found.iter().chain(&layouts).chain(&runtime.required);
+    let ok = required().filter(|(_, r)| r.is_ok()).count();
+    println!(
+        "{}",
+        tf(
+            l10n,
+            "cli-sigs-total",
+            &[
+                ("found", &ok.to_string()),
+                ("total", &required().count().to_string()),
+            ]
+        )
+    );
+    if required().any(|(_, r)| r.is_err()) {
         anyhow::bail!(l10n.t("cli-sigs-failed"));
     }
     Ok(())
 }
 
-/// The names of `names` with the RVAs found for them, under the line `head` that counts them.
-fn section(
-    head: &str,
-    names: &[(String, phoecord_sigs::Found<usize>)],
-    addresses: bool,
-    l10n: &Localizer,
-) -> Vec<String> {
-    let names = names
-        .iter()
-        .map(|(name, r)| {
-            let rva = r.as_ref().map(|rva| format!("{rva:#010x}"));
-            (name.clone(), rva.map_err(Clone::clone))
-        })
-        .collect::<Vec<_>>();
-    let ok = names.iter().filter(|(_, r)| r.is_ok()).count();
+/// The lines of `found` under the line `head` that counts them.
+fn section(head: &str, found: &[check::Line], addresses: bool, l10n: &Localizer) -> Vec<String> {
+    let ok = found.iter().filter(|(_, r)| r.is_ok()).count();
     let mut out = vec![tf(
         l10n,
         head,
         &[
             ("found", &ok.to_string()),
-            ("total", &names.len().to_string()),
+            ("total", &found.len().to_string()),
         ],
     )];
-    out.extend(rows(&names, addresses, l10n));
+    out.extend(rows(found, addresses, l10n));
     out
 }
 
@@ -170,15 +179,15 @@ mod tests {
     #[test]
     fn a_section_counts_its_names_and_prints_every_miss() {
         let names = [
-            ("typing_render".to_owned(), Ok(0x066f_be30)),
+            ("view typing_render".to_owned(), Ok("0x066fbe30".to_owned())),
             (
-                "member_row_render".to_owned(),
+                "view member_row_render".to_owned(),
                 Err("matched 0 times".to_owned()),
             ),
         ];
         for lang in ["en", "ru", "pl", "es"] {
             let l10n = Localizer::new(lang);
-            let text = section("cli-sigs-views", &names, true, &l10n).join("\n");
+            let text = section("cli-sigs-runtime", &names, true, &l10n).join("\n");
             for part in [
                 "1",
                 "2",
@@ -188,8 +197,8 @@ mod tests {
             ] {
                 assert!(text.contains(part), "{lang}: {part} not in {text}");
             }
-            assert!(!text.contains("cli-sigs-views"), "{lang}: {text}");
-            let bare = section("cli-sigs-views", &names, false, &l10n).join("\n");
+            assert!(!text.contains("cli-sigs-runtime"), "{lang}: {text}");
+            let bare = section("cli-sigs-runtime", &names, false, &l10n).join("\n");
             assert!(!bare.contains("0x"), "{lang}: {bare}");
         }
     }
