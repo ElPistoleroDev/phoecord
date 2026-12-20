@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- User menu on Windows Stable 2.0.101989: right-clicking a member in a voice channel no longer flickers while the pointer moves over the menu. The menu is rebuilt on every redraw and converted again at the generic rows pass, and only some of those Vecs got PhoeCord's entries, so it jumped between two layouts; now every Vec told as a user menu by its ids (`user-profile` with `message-user` or `note`) gets them after Add Note, at any pass, with the user of the menu that is open (the user or DM row builder ran in the last 30 s, no message menu since), never twice. `loader.log`: `user menu Vec told by its ids at rows pass N: PhoeCord's entries put in`. Not checked live.
+
 ## [1.4.1] - 2026-12-20
 
 Right-click menus, text fields, the server menu and NoPendingCount work again on Stable 2.0.101989; PinDMs pins chats again; new built-in theme Cyberpunk; GameActivityToggle is back with a button on the account panel; Spanish translation; the weekly build check counts everything the loader needs.
