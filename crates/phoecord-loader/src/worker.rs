@@ -1653,6 +1653,7 @@ pub fn quest_card_surface(
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let wanted = hide_nitro_clutter::wanted(&config);
     if cfg!(not(target_os = "linux")) && wanted.iter().any(|i| *i != Item::QuestCard) {
+        phoecord_transport::parts::mark_off(phoecord_transport::parts::NITRO_ROWS);
         log.log(&format!(
             "{ID} rows: off (hidden before the client's main, Linux only for now)"
         ));

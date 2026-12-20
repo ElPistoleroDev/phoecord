@@ -4348,14 +4348,19 @@ fn image_zoom_surface(
     let Some(settings) = Settings::from_config(&config) else {
         return;
     };
+    // A part left off is marked for the plugin list (#1205).
+    let off = |why: &str| {
+        phoecord_transport::parts::mark_off(phoecord_transport::parts::IMAGE_VIEWER);
+        log.log(&format!("image zoom: viewer off ({why})"));
+    };
     if let Err(e) = build_checked(v) {
-        return log.log(&format!("image zoom: viewer off ({e})"));
+        return off(&e);
     }
     let Some(layout) = image_zoom::for_build(v.file_version.as_deref()) else {
-        return log.log("image zoom: viewer off (no viewer layout for this build, 2.5.1)");
+        return off("no viewer layout for this build, 2.5.1");
     };
     if !image_zoom::wanted(&layout) {
-        return log.log("image zoom: viewer off (the zoom write is not confirmed for this build)");
+        return off("the zoom write is not confirmed for this build");
     }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
@@ -4797,6 +4802,7 @@ fn install_view_wraps(
             if layout.profile_known() {
                 profile_surface(&mut hooks, &scan, base, log);
             } else {
+                phoecord_transport::parts::mark_off(phoecord_transport::parts::PROFILE_USER);
                 log.log(
                     "view wrap: profile off (the viewed user's offset is not known on this build); \
                      probing its state instead (`profile probe` lines)",
@@ -4933,10 +4939,11 @@ fn install_view_wraps(
         }
         // For the plugin list: `phoecord plugins` and the Plugins page say which plugins are on
         // with a part off here (#1154).
-        let status = phoecord_transport::parts::Status {
-            build: v.file_version.clone().unwrap_or_default(),
-            off,
-        };
+        // Plus the parts a plugin turned off at runtime (`parts::mark_off`, #1205).
+        let mut off = off;
+        off.extend(phoecord_transport::parts::runtime_off());
+        let status =
+            phoecord_transport::parts::Status::new(v.file_version.clone().unwrap_or_default(), off);
         phoecord_transport::parts::write(
             &phoecord_transport::config::Paths::resolve().data,
             &status,

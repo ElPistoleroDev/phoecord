@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// The file in the data folder.
 pub const FILE: &str = "parts-off.json";
@@ -32,6 +32,15 @@ pub const MEMBER_HEADER: &str = "member_header";
 /// from 2.0.101652 on (`phoecord_sigs::locate::video_player`), under this one name: the loader
 /// writes it off only when neither was found.
 pub const VIDEO_PLAYER: &str = "video_player_render";
+/// ImageZoom's media viewer wrap, off on a build not checked yet (#1205). Recorded at runtime
+/// with [`mark_off`], like the two below.
+pub const IMAGE_VIEWER: &str = "image_viewer";
+/// HideNitroClutter's Home / Shop / Quests rows, hidden before the client's main (Linux only
+/// for now, #1205).
+pub const NITRO_ROWS: &str = "nitro_rows";
+/// The profile wrap's viewed user, whose offset a build may not have decoded: the profile
+/// surface stays off there (#1205).
+pub const PROFILE_USER: &str = "profile_user";
 
 /// One part a plugin needs from the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +82,67 @@ pub const REQUIRES: &[Part] = &[
         plugin: "picture_in_picture",
         views: &[VIDEO_PLAYER],
         label: "video-player",
+        whole: false,
+    },
+    Part {
+        plugin: "image_zoom",
+        views: &[IMAGE_VIEWER],
+        label: "image-viewer",
+        whole: false,
+    },
+    Part {
+        plugin: "hide_nitro_clutter",
+        views: &[NITRO_ROWS],
+        label: "nitro-rows",
+        whole: false,
+    },
+    // The plugins the profile surface draws for (`phoecord_loader::ui::profile::PLUGINS`).
+    Part {
+        plugin: "show_connections",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "user_voice_show",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "platform_indicators",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "mutual_group_dms",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "review_db",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "view_icons",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "global_badges",
+        views: &[PROFILE_USER],
+        label: "profile",
+        whole: false,
+    },
+    Part {
+        plugin: "better_activities",
+        views: &[PROFILE_USER],
+        label: "profile",
         whole: false,
     },
 ];
@@ -134,13 +204,53 @@ pub fn state(plugin: &str, status: &Status) -> Option<State> {
     })
 }
 
+impl Status {
+    /// `build` with the hooks in `off`, each named once and in the order first seen.
+    pub fn new(build: String, off: Vec<String>) -> Status {
+        Status {
+            build,
+            off: dedupe(off),
+        }
+    }
+}
+
+/// `off` without repeats (a hook can be listed by more than one check), first occurrence kept.
+pub fn dedupe(off: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(off.len());
+    for name in off {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+static RUNTIME_OFF: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A part a plugin leaves off at runtime (build not checked yet, an OS-only part, a state it
+/// cannot read): the loader's surfaces call this where they log it, and the status written at
+/// the end of the wraps ([`runtime_off`]) carries it, so the plugin list marks it too (#1205).
+pub fn mark_off(part: &str) {
+    if let Ok(mut off) = RUNTIME_OFF.lock() {
+        if !off.iter().any(|p| p == part) {
+            off.push(part.to_string());
+        }
+    }
+}
+
+/// What [`mark_off`] has recorded so far.
+pub fn runtime_off() -> Vec<String> {
+    RUNTIME_OFF.lock().map(|o| o.clone()).unwrap_or_default()
+}
+
 pub fn path(data: &Path) -> PathBuf {
     data.join(FILE)
 }
 
 /// Writes `status` for the command line; a failure only means no hint is shown.
 pub fn write(data: &Path, status: &Status) {
-    if let Ok(text) = serde_json::to_string(status) {
+    let status = Status::new(status.build.clone(), status.off.clone());
+    if let Ok(text) = serde_json::to_string(&status) {
         let _ = std::fs::create_dir_all(data);
         let _ = std::fs::write(path(data), text);
     }
@@ -155,7 +265,7 @@ static CURRENT: OnceLock<Status> = OnceLock::new();
 
 /// Makes `status` the one of the running client (once, at the loader's start).
 pub fn set_current(status: Status) {
-    let _ = CURRENT.set(status);
+    let _ = CURRENT.set(Status::new(status.build, status.off));
 }
 
 /// The running client's, empty outside the loader.
@@ -237,6 +347,49 @@ mod tests {
             state("platform_indicators", &status(&[MEMBER_HEADER])),
             None
         );
+    }
+
+    #[test]
+    fn the_same_hook_is_listed_once() {
+        let s = Status::new(
+            "2.0.101989".into(),
+            ["member_row_render", "avatar_render_2", "member_row_render"]
+                .map(String::from)
+                .to_vec(),
+        );
+        assert_eq!(s.off, ["member_row_render", "avatar_render_2"]);
+        let dir = std::env::temp_dir().join(format!("phoecord-parts-dup-{}", std::process::id()));
+        write(
+            &dir,
+            &Status {
+                build: "b".into(),
+                off: vec![MEMBER_ROW.into(), MEMBER_ROW.into()],
+            },
+        );
+        assert_eq!(read(&dir).unwrap().off, [MEMBER_ROW]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_part_marked_at_runtime_reaches_the_plugin() {
+        mark_off(IMAGE_VIEWER);
+        mark_off(IMAGE_VIEWER);
+        mark_off(PROFILE_USER);
+        let off = runtime_off();
+        assert_eq!(off.iter().filter(|p| *p == IMAGE_VIEWER).count(), 1);
+        let status = Status::new("2.0.101989".into(), off);
+        assert_eq!(
+            state("image_zoom", &status),
+            Some(State::Partly {
+                labels: vec!["image-viewer".into()]
+            })
+        );
+        assert!(matches!(
+            state("show_connections", &status),
+            Some(State::Partly { .. })
+        ));
+        assert_eq!(state("hide_nitro_clutter", &status), None);
+        assert_eq!(state("clear_urls", &status), None);
     }
 
     #[test]

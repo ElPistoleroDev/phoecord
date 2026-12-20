@@ -8,6 +8,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - NoServerEmojis (built-in plugin `no_server_emojis`, off by default, Windows x64, P.39): server emoji are left out of the `:` emoji autocomplete, as Vencord's NoServerEmojis; Unicode emoji, mentions, the emoji picker and reactions stay as they are. Setting `shownEmojis` with Vencord's values: `onlyUnicode` (the default), `all` (Discord's own list), `currentServer` (not supported yet: an emoji match carries no server, so it leaves the list alone and says so in the log). The loader takes custom emoji out of the emoji search's matches just before the chat autocomplete collects them, so its list, sections and selected row are all made from the shorter list. Needs a client restart. The locator finds its target on Windows Stable 2.0.101989 (checked offline); the plugin is not run live.
 
+### Fixed
+
+- `phoecord plugins` and the Plugins page now also mark a part a plugin turns off at runtime: ImageZoom's viewer on a build not checked yet, HideNitroClutter's Nitro rows (Linux only for now, said in its description too), and the profile plugins where the viewed user's offset is not known. `parts-off.json` lists each hook once. Thanks JuanVelasco-tsx on GitHub! (#1205)
+
 ## [1.4.2] - 2026-12-20
 
 Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
