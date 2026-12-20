@@ -1950,7 +1950,7 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             }
             Shown::CurrentServer => {
                 log.log(&format!(
-                    "{id}: off (shownEmojis = currentServer needs the composer's server, not located yet)"
+                    "{id}: off (shownEmojis = currentServer is not supported: an emoji match carries no server)"
                 ));
                 return false;
             }
@@ -1967,8 +1967,8 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             }
         };
         let at = hook::Offsets {
-            none: found.none,
-            items: found.items,
+            ptr: found.ptr,
+            end: found.end,
             item_size: found.item_size,
             kind: found.kind,
             emoji: found.emoji,
@@ -1978,9 +1978,10 @@ fn install_no_server_emojis(log: &Logger) -> bool {
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
-            // SAFETY: the target is the unique match of its locator in this image, which checked
-            // its twelve words, and the offsets come from the same function and item serializer.
-            Ok(mut set) => unsafe { hook::prepare(&mut set, base + found.build, at) }
+            // SAFETY: the target is the unique match of its locator in this image, the `:` collect
+            // step under the autocomplete builder, and the offsets come from its own loop and the
+            // emoji id helper its converter calls.
+            Ok(mut set) => unsafe { hook::prepare(&mut set, base + found.collect, at) }
                 .and_then(|()| set.install_all()),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
