@@ -4382,7 +4382,11 @@ fn image_zoom_surface(
 
 /// The built-in plugins whose member list marks need the server that is open.
 #[cfg(target_arch = "x86_64")]
-const OPEN_SERVER_PLUGINS: &[&str] = &["force_owner_crown", "show_hidden_things"];
+const OPEN_SERVER_PLUGINS: &[&str] = &[
+    "account_panel_server_profile",
+    "force_owner_crown",
+    "show_hidden_things",
+];
 
 /// Where the server list keeps the server that is open, when a plugin that marks the member list
 /// is on at start and the structural locator found it; the reader is configured with it. `None`
@@ -4888,6 +4892,7 @@ fn install_view_wraps(
         // panel's fields, only what the render leaves in `out`, so it needs no settings page
         // (Stable 2.0.101989 started without one, and without the time on the voice panel).
         crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
+        crate::worker::account_profile_surface(&mut hooks, &scan, base, log);
         // The plugins' buttons beside mute and deafen (#1159): pinned onto the panel stack, which
         // needs no settings page either.
         crate::worker::panel_buttons_surface(&mut hooks, &scan, base, log);

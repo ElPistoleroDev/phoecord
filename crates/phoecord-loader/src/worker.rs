@@ -455,6 +455,8 @@ pub fn prepare_linux_views(
         toolbox_surface(&mut hooks, scan, structural_settings_page(), base, log);
     }
     call_timer_surface(&mut hooks, scan, base, log);
+    #[cfg(target_arch = "x86_64")]
+    account_profile_surface(&mut hooks, scan, base, log);
     gif_provider_surface(&mut hooks, scan, base, log);
     spotify_player_surface(&mut hooks, scan, base, log);
     panel_buttons_surface(&mut hooks, scan, base, log);
@@ -4602,6 +4604,109 @@ impl crate::hooks::call_timer::Elapsed for ProxyCall {
 
     fn streaming(&self) -> bool {
         self.now().is_some_and(|(_, streaming)| streaming)
+    }
+}
+
+/// AccountPanelServerProfile's press area (P.69): registered only when the plugin is enabled at
+/// start and the client's profile opener is located.
+#[cfg(target_arch = "x86_64")]
+pub fn account_profile_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{account_profile, element};
+    use phoecord_transport::config::{Config, Paths};
+    const ID: &str = phoecord_plugins::account_panel_server_profile::ID;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled(ID) {
+        return;
+    }
+    let found = scan.element_builders().and_then(|b| {
+        let styling = scan.element_styling()?;
+        scan.element_layout()?;
+        Ok((b, styling, scan.profile_press()?))
+    });
+    let (builders, styling, press) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("account panel profile: off ({e})"));
+            return;
+        }
+    };
+    let abs = |rva: u32| base + rva as usize;
+    let mut workspace_type = [0u8; 16];
+    if !crate::hooks::abi::Memory::read(
+        &crate::hooks::ProcessMemory,
+        abs(press.workspace_type),
+        &mut workspace_type,
+    ) {
+        log.log("account panel profile: off (the workspace type cannot be read)");
+        return;
+    }
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let (builders, client) = unsafe {
+        (
+            element::Builders::at(
+                abs(builders.rva),
+                abs(builders.target.push_child_rva),
+                abs(builders.target.into_any_rva),
+            )
+            .with_styling(element::Styling::at(
+                abs(styling.rva),
+                abs(styling.target.interactivity_rva),
+                abs(styling.target.default_style_rva),
+                abs(styling.target.alloc_rva),
+            ))
+            .with_layout(),
+            account_profile::Client {
+                open: std::mem::transmute::<usize, account_profile::Open>(abs(press.open)),
+                hovered: std::mem::transmute::<usize, account_profile::Hovered>(abs(
+                    press.hitbox_is_hovered
+                )),
+                interactivity: std::mem::transmute::<usize, element::Accessor>(abs(styling
+                    .target
+                    .interactivity_rva)),
+                alloc: std::mem::transmute::<
+                    usize,
+                    unsafe extern "C-unwind" fn(usize, usize) -> usize,
+                >(abs(styling.target.alloc_rva)),
+                listeners: press.mouse_down_listeners as usize,
+                propagate_event: press.propagate_event as usize,
+                workspace_type,
+            },
+        )
+    };
+    // The settings as they are now; as they were at start where no engine runs here.
+    fn settings(config: &phoecord_transport::config::Config) -> (bool, bool) {
+        use phoecord_plugins::account_panel_server_profile::PRIORITIZE;
+        let left = config
+            .plugins
+            .get(ID)
+            .and_then(|t| t.get(PRIORITIZE)?.as_bool());
+        (config.is_enabled(ID), left.unwrap_or(false))
+    }
+    let started = settings(&config);
+    let now = move || crate::start::engine().map_or(started, |e| settings(&e.cfg()));
+    let now = std::sync::Arc::new(now);
+    let left = now.clone();
+    let ask = account_profile::Ask {
+        enabled: Box::new(move || now().0),
+        left_too: Box::new(move || left().1),
+        own_user: Box::new(|| {
+            crate::start::engine().and_then(|e| e.shared.account.lock().ok()?.user_id)
+        }),
+        open_server: Box::new(crate::hooks::open_server::current),
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the functions are the client's own, and each hook goes on the view it is made for.
+    let made =
+        unsafe { account_profile::hooks(crate::hooks::ProcessMemory, builders, client, ask, out) };
+    for (view, hook) in made.into_iter().flatten() {
+        hooks.add(view, hook);
     }
 }
 
