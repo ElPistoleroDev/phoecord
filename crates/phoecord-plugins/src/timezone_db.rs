@@ -8,8 +8,8 @@
 //! time on profiles and next to message timestamps.
 //!
 //! Here: `MESSAGE_CREATE` notes who wrote each message; the first time an author is seen their zone
-//! is asked from the service (`GET /api/user/{id}`, answer `{"timezoneId": "Europe/Berlin"}`,
-//! 404 for a user who set none), the answer is kept for an hour and a failure pauses the lookups
+//! is asked from the service (`GET /api/user/{id}`, answer
+//! `{"userId": "1", "timezoneId": "Europe/Berlin", "timezone": "+1"}`, 404 for a user who set none), the answer is kept for an hour and a failure pauses the lookups
 //! for five minutes. The header clock is the author's local time, `◷ 14:05`, placed after the
 //! author's name by the loader's row hook (`phoecord_loader::hooks::row_ui`, from
 //! [`shared_zones`]), in-process transport only, like MessageLatency's clock.
@@ -61,12 +61,10 @@ fn valid_zone(name: &str) -> Option<String> {
     tz.iana_name().map(str::to_string)
 }
 
-/// The zone in the service's answer: `{"timezoneId": "Europe/Berlin"}` (`timezone` too).
+/// The zone in the service's answer, `timezoneId`. Its `timezone` field is only the current UTC
+/// offset (`+1`), which would go stale at the next clock change.
 fn zone_of(body: &Val) -> Option<String> {
-    let name = body
-        .str_at(&["timezoneId"])
-        .or_else(|| body.str_at(&["timezone"]))?;
-    valid_zone(name)
+    valid_zone(body.str_at(&["timezoneId"])?)
 }
 
 /// A user id from what was typed: `123`, `<@123>` or `<@!123>`.
@@ -472,6 +470,15 @@ mod tests {
             Some("America/New_York")
         );
         assert_eq!(zone_of(&j(r#"{"timezoneId":"nope"}"#)), None);
+        // The service's answer as it is; the offset alone is not a zone.
+        assert_eq!(
+            zone_of(&j(
+                r#"{"userId":"1","timezoneId":"Europe/Berlin","timezone":"+1"}"#
+            ))
+            .as_deref(),
+            Some("Europe/Berlin")
+        );
+        assert_eq!(zone_of(&j(r#"{"timezone":"+1"}"#)), None);
         assert_eq!(user_id("<@!42>"), Some(42));
         assert_eq!(user_id(" 7 "), Some(7));
         assert_eq!(user_id("bob"), None);
