@@ -1296,6 +1296,7 @@ mod tests {
     }
 
     /// Eight argument places, one a float, the last ones on the stack on Win64 and System V.
+    #[cfg(not(target_os = "macos"))]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     extern "C" fn target(
@@ -1315,24 +1316,83 @@ mod tests {
             + h * 10_000_000
     }
 
+    // macOS: `target` in a 16 KiB page of its own. Putting the detour in makes the target's page
+    // non-executable for a moment, and a test thread running other code on that page meanwhile
+    // dies of SIGBUS; with `target` among the test binary's code that hangs on where the linker
+    // happens to put it.
+    #[cfg(target_os = "macos")]
+    std::arch::global_asm!(
+        ".section __TEXT,__phoecord_tgt,regular,pure_instructions",
+        ".p2align 14",
+        ".globl _phoecord_element_ids_target",
+        "_phoecord_element_ids_target:",
+        "fmov d1, #10.0",
+        "fmul d0, d0, d1",
+        "fcvtzu x8, d0",
+        "add x0, x0, x8",
+        "mov x9, #100",
+        "madd x0, x1, x9, x0",
+        "mov x9, #1000",
+        "madd x0, x2, x9, x0",
+        "mov x9, #10000",
+        "madd x0, x3, x9, x0",
+        "movz x9, #0x86a0",
+        "movk x9, #0x1, lsl #16",
+        "madd x0, x4, x9, x0",
+        "movz x9, #0x4240",
+        "movk x9, #0xf, lsl #16",
+        "madd x0, x5, x9, x0",
+        "movz x9, #0x9680",
+        "movk x9, #0x98, lsl #16",
+        "madd x0, x6, x9, x0",
+        "ret",
+        ".p2align 14",
+        ".text",
+    );
+
+    #[cfg(target_os = "macos")]
+    unsafe extern "C" {
+        /// `target`'s sums, on a page of its own.
+        #[allow(clippy::too_many_arguments)]
+        fn phoecord_element_ids_target(
+            a: usize,
+            b: f64,
+            c: usize,
+            d: usize,
+            e: usize,
+            f: usize,
+            g: usize,
+            h: usize,
+        ) -> usize;
+    }
+
     /// The detour hands every place on as it got it and returns what the original returns, with
     /// nothing found (no layout read) and after it is taken out.
     #[test]
     fn the_detour_passes_every_argument_place_on() {
-        let f =
-            target as extern "C" fn(usize, f64, usize, usize, usize, usize, usize, usize) -> usize;
+        type Target =
+            unsafe extern "C" fn(usize, f64, usize, usize, usize, usize, usize, usize) -> usize;
+        #[cfg(not(target_os = "macos"))]
+        let f = target as Target;
+        #[cfg(target_os = "macos")]
+        let f = phoecord_element_ids_target as Target;
         // The third and fourth places are 0: they are where the shared container layout detour
         // reads the layout closure (`env`, Win64's third integer place, System V's fourth) when
         // element rules are on, which another test running at the same time may turn on; 0 is
         // the "no closure" it skips.
-        let want = f(1, 0.2, 0, 0, 5, 6, 7, 8);
+        // SAFETY: the target takes eight places and reads nothing but them.
+        let want = unsafe { f(1, 0.2, 0, 0, 5, 6, 7, 8) };
         assert_eq!(want, 87_650_003);
         let mut hook = None;
         put_in(&mut hook, f as *const () as usize).expect("hooked");
         assert!(hook.as_ref().is_some_and(|(_, h)| h.is_enabled()));
         let before = CALLS.load(Ordering::Relaxed);
         for _ in 0..3 {
-            assert_eq!(std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8), want);
+            assert_eq!(
+                // SAFETY: as above; the detour passes every place on.
+                unsafe { std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8) },
+                want
+            );
         }
         assert_eq!(CALLS.load(Ordering::Relaxed) - before, 3, "the detour ran");
         assert_eq!(
@@ -1343,7 +1403,11 @@ mod tests {
         ACTIVE.store(false, Ordering::Release);
         let (set, _) = hook.as_ref().expect("made");
         set.uninstall_all().expect("taken out");
-        assert_eq!(std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8), want);
+        assert_eq!(
+            // SAFETY: as above.
+            unsafe { std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8) },
+            want
+        );
     }
 
     /// A stand-in of `layout_bounds`'s Win64 shape: the bounds out, the engine, the `LayoutId`, a
