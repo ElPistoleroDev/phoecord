@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-20
+
+Right-click menus, text fields, the server menu and NoPendingCount work again on Stable 2.0.101989; PinDMs pins chats again; new built-in theme Cyberpunk; GameActivityToggle is back with a button on the account panel; Spanish translation; the weekly build check counts everything the loader needs.
+
 ### Added
 
 - Spanish translation (`es`) of the app and every built-in plugin: chosen from the OS language (`es_ES`, `es_MX`, ...) or `--lang es`, and listed as "Español" in the installer's and Discord's PhoeCord settings. The CLI's terms prompt takes `sí`/`si`/`s` and the plugin install prompt `s`/`sí`/`si` in Spanish. It follows Discord's Spanish (Spain) terms, such as permission names
