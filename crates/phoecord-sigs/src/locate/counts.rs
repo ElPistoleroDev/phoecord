@@ -51,7 +51,7 @@ const ZERO_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
 /// button's count and badge call it (2498: both do), the Home button's count all read this one
 /// function; the badge's count argument is its result. On x86-64 the patch is the function's
 /// entry; a Home count or badge that adds the tallies itself (Stable 2.0.101989) gets its own
-/// saturating sum patched to 0 ([`saturation_x86`]), and builds where neither holds are refused:
+/// saturating sum patched to 0 (`saturation_x86`), and builds where neither holds are refused:
 /// patching only the function would leave the Home count.
 ///
 /// The macOS arm64 build copies the count into the Home count and badge instead of calling it
