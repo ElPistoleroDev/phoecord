@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - `phoecord plugins` and the Plugins page now also mark a part a plugin turns off at runtime: ImageZoom's viewer on a build not checked yet, HideNitroClutter's Nitro rows (Linux only for now, said in its description too), and the profile plugins where the viewed user's offset is not known. `parts-off.json` lists each hook once. Thanks JuanVelasco-tsx on GitHub! (#1205)
+- Discord Phoenix Canary 2.0.102037 (Windows) is supported: every structural locator is found again (302 of 302 in `phoecord sigs`, was 292), so NoPendingCount, the element rules' redraw of cached views, the settings sidebar's PhoeCord page and the user and DM row menus' entries work there; Stable 2.0.101989 stays 302 of 302. Linux Canary 2.0.102037 goes from 265 to 269 of 300, the same as Linux Stable 2.0.101989. Checked offline only.
 
 ## [1.4.2] - 2026-12-20
 
