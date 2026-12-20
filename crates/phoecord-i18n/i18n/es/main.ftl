@@ -112,6 +112,7 @@ plugin-desc-no_track = Bloquea las analíticas y los informes de errores de Disc
 plugin-desc-relationship_notifier = Te avisa cuando te eliminan de amigos o te quitan de un servidor o grupo
 plugin-desc-ctrl_enter_send = Intro inicia una línea nueva en el cuadro de mensaje y Ctrl+Intro envía
 plugin-desc-composer_select = Ctrl+Mayús+Arriba/Abajo selecciona el texto de encima o debajo del cursor en el cuadro de mensaje; Ctrl+Arriba/Abajo mueven el cursor por párrafos
+plugin-desc-no_masked_url_paste = Un enlace pegado sobre texto seleccionado en el cuadro de mensaje se pega tal cual, no como enlace enmascarado (Windows, requiere reiniciar)
 plugin-desc-gif_paste = Coloca un GIF elegido en el selector en el cuadro de mensaje en lugar de enviarlo
 plugin-desc-better_upload_button = Al hacer clic en «+» se abre el diálogo de archivos; Mayús+clic abre el menú
 plugin-desc-silent_typing = Tu indicador de escritura nunca se envía
