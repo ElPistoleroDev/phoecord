@@ -5,7 +5,7 @@ exclude = ["research", "examples"]
 default-members = ["crates/phoecord-cli"]
 
 [workspace.package]
-version = "1.4.1"
+version = "1.4.2"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"

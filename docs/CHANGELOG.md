@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-20
+
+Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
+
+### Added
+
+- NoMaskedUrlPaste (built-in plugin `no_masked_url_paste`, off by default, P.37, Windows x64, needs a client restart; ported from Vencord's NoMaskedUrlPaste): a link pasted with Ctrl+V or Shift+Insert while text is selected in the message box replaces the selection as the plain link instead of becoming a masked link `[text](link)`. The loader deletes the selection with the editor's own Backspace just before the paste (the key dispatch hook of CtrlEnterSend and ComposerSelect's key sender, now shared by the three); undo takes two steps. `loader.log`: `no_masked_url_paste: a link pasted over selected text in the message box goes in plain` at start, then a line per paste it handled. Not run on Phoenix yet (live check in 2.5.1).
+
 ### Fixed
 
 - User menu on Windows Stable 2.0.101989: right-clicking a member in a voice channel no longer flickers while the pointer moves over the menu. The menu is rebuilt on every redraw and converted again at the generic rows pass, and only some of those Vecs got PhoeCord's entries, so it jumped between two layouts; now every Vec told as a user menu by its ids (`user-profile` with `message-user` or `note`) gets them after Add Note, at any pass, with the user of the menu that is open (the user or DM row builder ran in the last 30 s, no message menu since), never twice. `loader.log`: `user menu Vec told by its ids at rows pass N: PhoeCord's entries put in`. Not checked live.
@@ -18,7 +26,6 @@ Right-click menus, text fields, the server menu and NoPendingCount work again on
 - Built-in theme **Cyberpunk**, inspired by bielak's "Cyberpunk 2077" BetterDiscord theme (written from scratch for Phoenix, nothing of it copied): neon red lines under the bars and around the panels, cyan names and links, yellow mentions and selection, red buttons, black and wine-dark panels, thin red scrollbars, square boxes with a cut bottom-right corner, and the Rajdhani font (SIL OFL 1.1). `themes/cyberpunk.toml`, `docs/themes/cyberpunk.md`. Not checked live.
 - GameActivityToggle is back (#1159, P.105): while `game_activity_toggle` is on, your status does not show the game you are playing (Playing activities are dropped from the identify and from presence updates; Spotify and the custom status stay). Switch it on the Plugins page, with `phoecord toggle game_activity_toggle`, or put it on the account panel's quick toggles (`[plugins.quick_toggles]`); the change applies at once. Not checked live.
 - Account panel buttons (#1159): GameActivityToggle's controller sits left of the mute button. Struck with a red line while your game is hidden; a click switches the plugin, as its switch on the Plugins page does. `showButton = false` under `[plugins.game_activity_toggle]` hides it. Windows and Linux; where the panel's hooks are not found, `loader.log` says `panel buttons: off (...)` and the quick toggles stay. Other plugins can add buttons there (`hooks::panel_buttons`). Not compiled or checked live yet.
-- NoMaskedUrlPaste (built-in plugin `no_masked_url_paste`, off by default, P.37, Windows x64, needs a client restart; ported from Vencord's NoMaskedUrlPaste): a link pasted with Ctrl+V or Shift+Insert while text is selected in the message box replaces the selection as the plain link instead of becoming a masked link `[text](link)`. The loader deletes the selection with the editor's own Backspace just before the paste (the key dispatch hook of CtrlEnterSend and ComposerSelect's key sender, now shared by the three); undo takes two steps. `loader.log`: `no_masked_url_paste: a link pasted over selected text in the message box goes in plain` at start, then a line per paste it handled. Not run on Phoenix yet (live check in 2.5.1).
 
 ### Changed
 
