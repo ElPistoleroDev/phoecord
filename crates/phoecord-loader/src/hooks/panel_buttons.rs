@@ -913,7 +913,7 @@ mod tests {
         use crate::hooks::element::{ABSOLUTE, REMS};
         stand_in::take();
         stand_in::take_looks();
-        let (buttons, _) = buttons(None);
+        let (buttons, _) = buttons(Some(true));
         let stack = Box::leak(Box::new([0u64; 0x90 / 8]));
         let location = [0u64; 4];
         // SAFETY: the stand-in `div` fills the slot and reads the location's line.
@@ -994,8 +994,9 @@ mod tests {
             "{:?}",
             row(&[(GAME_ACTIVITY, Some(false)), (other, Some(true))])
         );
-        assert!(alone.contains("phoecord-panel-other") && !alone.contains("phoecord-panel-game"));
+        assert!(alone.contains("phoecord-panel-other") && !alone.contains("game_activity"));
         assert!(alone.contains("key: 1"), "{alone}");
+        assert!(!alone.contains("gap"), "{alone}");
     }
 
     /// A plugin switch that remembers what it was set to.
