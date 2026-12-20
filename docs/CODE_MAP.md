@@ -163,7 +163,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 |:---|:---|:---|
 | `src/lib.rs` | `builtin()`: every built-in plugin in default order; `OBSERVER_PLUGINS` and `builtin_observer` (2.4.28: the ids the loader's observer engine may run on a proxy launch and the set with ShowMeYourName in observer mode, why each is in, and why MessageLogger and the click-driven ones are not; test: all built in, no fetch hosts); uniqueness test for ids; `with_settings` puts `settings::specs` into each manifest (test: every spec sound, labels in en and ru); `I18N` (the plugins' `.ftl` bundles) and `register_strings` | Order is run order; a new `i18n/<lang>/<id>.ftl` must be listed in `I18N` (`check_i18n.py` checks) |
 | `src/settings.rs` | `specs(id)`: the settings tab's `SettingSpec`s per built-in plugin (2.4.2 e), `KNOWN` | A spec's `default` must equal the plugin's own fallback |
-| `i18n/{en,ru,pl}/<plugin id>.ftl` | The plugin's own strings behind `Host::t`: `commands` (the `/phoecord` answers), `relationship_notifier`, `better_sessions` | Every `en` key needs a `ru` twin with the same variables; keys of other plugins' subcommand answers go to `commands.ftl` |
+| `i18n/{en,ru,pl,es}/<plugin id>.ftl` | The plugin's own strings behind `Host::t`: `commands` (the `/phoecord` answers), `relationship_notifier`, `better_sessions` | Every `en` key needs a `ru` twin with the same variables; keys of other plugins' subcommand answers go to `commands.ftl` |
 | `src/no_track.rs` | NoTrack: answers analytics and crash-report routes locally with 204 | `wants` must stay as narrow as `on_event` |
 | `src/clear_urls.rs` | ClearURLs: strips tracking query parameters from links in sent and edited messages; `extra_rules` setting | Only `content` of the body; a message with files is cleaned through its `payload_json` via the proxy (2.4.2 a, up to 64 MiB), not yet in-process (`hooks/http.rs` reads JSON bodies only) |
 | `src/silent_typing.rs` | SilentTyping: answers `POST /channels/{id}/typing` locally with 204 while `isEnabled`; chat bar button (`BUTTON`, `shared_on`) flips it | Only that exact route; `wants` must stay as narrow as `on_event` |
@@ -733,7 +733,7 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | `Localizer` (`new`, `t`, `t_args`, `language`), `normalize`, `detect_os_language`, `resolve_language`, `SUPPORTED`; `PluginStrings` (per plugin and language bundles behind `Host::t`) | Bundles are `include_str!`-ed: a new language needs a `source()` arm |
-| `i18n/en/main.ftl`, `i18n/ru/main.ftl`, `i18n/pl/main.ftl` | Shared strings; English is the source | Every `en` key needs a `ru` twin with the same variables (`check_i18n.py`); other languages (`pl`) may be partial (missing keys fall back to English), but a key they have must exist in `en` with the same variables |
+| `i18n/en/main.ftl`, `i18n/ru/main.ftl`, `i18n/pl/main.ftl`, `i18n/es/main.ftl` | Shared strings; English is the source | Every `en` key needs a `ru` twin with the same variables (`check_i18n.py`); other languages (`pl`, `es`) may be partial (missing keys fall back to English), but a key they have must exist in `en` with the same variables |
 
 ### `phoecord-cli`
 

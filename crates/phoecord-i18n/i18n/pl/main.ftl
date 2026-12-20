@@ -82,7 +82,7 @@ cli-help-options = Opcje
 cli-help-arguments = Argumenty
 cli-help-help = Wyświetl pomoc
 cli-help-version = Wyświetl wersję
-cli-arg-lang = Język interfejsu: en, ru lub pl (domyślnie: `language` w config.toml, potem język systemu)
+cli-arg-lang = Język interfejsu: en, ru, pl lub es (domyślnie: `language` w config.toml, potem język systemu)
 cli-arg-log-n = Ile wpisów pokazać (domyślnie 20)
 
 # CLI: run, launch
