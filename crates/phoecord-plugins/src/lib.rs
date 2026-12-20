@@ -538,6 +538,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ),
     (
         "account_panel_server_profile",
+        "es",
+        include_str!("../i18n/es/account_panel_server_profile.ftl"),
+    ),
+    (
+        "account_panel_server_profile",
         "pl",
         include_str!("../i18n/pl/account_panel_server_profile.ftl"),
     ),

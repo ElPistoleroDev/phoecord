@@ -130,6 +130,7 @@ plugin-desc-user_messages_pronouns = Muestra los pronombres en los mensajes del 
 plugin-desc-show_me_your_name = Muestra el nombre de usuario junto al nombre por el que se conoce a la persona (Phoenix)
 plugin-desc-force_owner_crown = La corona del propietario en la lista de miembros de todos los servidores (Phoenix)
 plugin-desc-pin_dms = Mensajes directos fijados en la parte superior de la lista de MD (Phoenix)
+plugin-desc-account_panel_server_profile = Haz clic derecho en el panel de tu cuenta para ver tu perfil del servidor actual (Phoenix)
 plugin-desc-call_timer = Muestra cuánto tiempo llevas en una llamada de voz (Phoenix)
 plugin-desc-volume_booster = Volumen por encima del 200 % en Phoenix; a tu cuenta nunca se le envía más del 200 %
 plugin-desc-review_db = Lee las reseñas que la gente ha dejado sobre un usuario con /phoecord reviews
