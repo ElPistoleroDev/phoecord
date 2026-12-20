@@ -4,7 +4,12 @@
 use phoecord_i18n::{Localizer, resolve_language};
 
 /// The settings picker and the first-run buttons share the same languages and labels.
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский"), ("pl", "Polski")];
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("ru", "Русский"),
+    ("pl", "Polski"),
+    ("es", "Español"),
+];
 
 /// The window's strings in one language.
 pub struct Tr {
