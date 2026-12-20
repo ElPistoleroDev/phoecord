@@ -231,10 +231,10 @@ static RUNTIME_OFF: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// cannot read): the loader's surfaces call this where they log it, and the status written at
 /// the end of the wraps ([`runtime_off`]) carries it, so the plugin list marks it too (#1205).
 pub fn mark_off(part: &str) {
-    if let Ok(mut off) = RUNTIME_OFF.lock() {
-        if !off.iter().any(|p| p == part) {
-            off.push(part.to_string());
-        }
+    if let Ok(mut off) = RUNTIME_OFF.lock()
+        && !off.iter().any(|p| p == part)
+    {
+        off.push(part.to_string());
     }
 }
 
