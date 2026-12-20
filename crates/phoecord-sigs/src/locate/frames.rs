@@ -67,6 +67,11 @@ pub struct WindowRefresh {
     pub invalidator: usize,
     /// Byte offset in `Window` of `refreshing: bool`.
     pub refreshing: usize,
+    /// Whether `set_dirty` takes the address of the window's field holding the `Rc` rather than
+    /// the `Rc` itself (Canary 2.0.102037: `WindowInvalidator::set_dirty(&self, bool)` called
+    /// with `&window.invalidator`).
+    #[serde(default)]
+    pub by_ref: bool,
 }
 
 /// How far apart the steps of the inlined `Window::refresh` may be.
@@ -112,15 +117,33 @@ pub fn window_refresh(ix: &Index<'_>) -> Found<WindowRefresh> {
         else {
             continue;
         };
-        let draws = calls_before(&steps[..at], DRAW_CALLS)
-            .into_iter()
-            .filter_map(|target| Some(ix.func(target).ok()?.steps()))
+        let near = calls_before(&steps[..at], DRAW_CALLS);
+        let draws = near
+            .iter()
+            .filter_map(|&target| Some(ix.func(target).ok()?.steps()))
             .collect::<Vec<_>>();
+        // Canary 2.0.102037 calls `Window::draw` from a step of its own (which refreshes the
+        // window again when the draw asks for it), so the draw is one call further.
+        let deeper = || {
+            near.iter()
+                .filter_map(|&target| ix.func(target).ok())
+                .flat_map(|step| step.calls())
+                .filter_map(|target| Some(ix.func(target).ok()?.steps()))
+                .collect::<Vec<_>>()
+        };
         for refresh in inlined_refreshes(&steps[..at], conv) {
-            let takes_borrow = ix
-                .func(refresh.set_dirty)
-                .is_ok_and(|f| borrows_mutably(&f.head(16), conv.this));
-            if takes_borrow && draws.iter().any(|draw| clears_refreshing(draw, refresh)) {
+            let takes_borrow = ix.func(refresh.set_dirty).is_ok_and(|f| {
+                let head = f.head(16);
+                if refresh.by_ref {
+                    borrows_mutably_through(&head, conv.this)
+                } else {
+                    borrows_mutably(&head, conv.this)
+                }
+            });
+            let draws_it = |draws: &[Vec<Step>]| {
+                draws.iter().any(|draw| clears_refreshing(draw, refresh))
+            };
+            if takes_borrow && (draws_it(&draws) || draws_it(&deeper())) {
                 found.push(refresh);
             }
         }
@@ -143,7 +166,9 @@ fn calls_before(steps: &[Step], count: usize) -> Vec<usize> {
 
 /// Each inlined `Window::refresh` in `steps`: `inv = [w + invalidator]`,
 /// `[w + refreshing] = 1` (one byte), then a call with `inv` in the first
-/// argument and 1 in the second, neither changed on the way.
+/// argument and 1 in the second, neither changed on the way. Where no load of
+/// the `Rc` stays in a register up to the store, `inv = &w.invalidator` taken
+/// the same way, [`WindowRefresh::by_ref`] (Canary 2.0.102037).
 fn inlined_refreshes(steps: &[Step], conv: CallConv) -> Vec<WindowRefresh> {
     let mut found = Vec::new();
     for (i, step) in steps.iter().enumerate() {
@@ -158,63 +183,86 @@ fn inlined_refreshes(steps: &[Step], conv: CallConv) -> Vec<WindowRefresh> {
         };
         // The invalidator's `Rc`, loaded from the same base before the store.
         let back = &steps[i.saturating_sub(REFRESH_REACH)..i];
-        let loaded = back.iter().enumerate().rev().find_map(|(j, s)| match s.op {
-            Op::Load {
-                reg,
-                base,
-                offset,
-                size: 8,
-            } if base == window && reg != window && offset != refreshing => {
+        let taken = |by_ref: bool| {
+            back.iter().enumerate().rev().find_map(|(j, s)| {
+                let (reg, offset) = match s.op {
+                    Op::Load {
+                        reg,
+                        base,
+                        offset,
+                        size: 8,
+                    } if !by_ref && base == window => (reg, offset),
+                    Op::Offset { reg, base, offset } if by_ref && base == window => (reg, offset),
+                    _ => return None,
+                };
+                if reg == window || offset == refreshing {
+                    return None;
+                }
                 let after = &back[j + 1..];
                 let kept = after
                     .iter()
                     .all(|t| t.writes & (1 << reg | 1 << window) == 0);
-                kept.then_some((reg, offset))
-            }
-            _ => None,
-        });
-        let Some((inv, invalidator)) = loaded else {
-            continue;
+                kept.then_some((reg, offset, by_ref))
+            })
         };
-        let (Ok(invalidator), Ok(refreshing)) =
-            (usize::try_from(invalidator), usize::try_from(refreshing))
-        else {
-            continue;
-        };
-        // Up to the call: the `Rc` reaches the first argument, 1 the second.
-        let mut holders = 1u32 << inv;
-        let mut one = back
-            .iter()
-            .rev()
-            .find(|t| t.writes & 1 << conv.second != 0)
-            .is_some_and(|t| matches!(t.op, Op::Imm { reg, value: 1 } if reg == conv.second));
-        for next in steps.iter().skip(i + 1).take(REFRESH_REACH) {
-            if let Op::Call(set_dirty) = next.op {
-                if holders & 1 << conv.this != 0 && one {
-                    found.push(WindowRefresh {
-                        set_dirty,
-                        invalidator,
-                        refreshing,
-                    });
-                }
-                break;
-            }
-            if flow::calls(next) {
-                break;
-            }
-            let mut kept = holders & !next.writes;
-            if let Op::Move { dst, src } = next.op
-                && holders & 1 << src != 0
+        for (inv, invalidator, by_ref) in [taken(false), taken(true)].into_iter().flatten() {
+            if let Some(refresh) =
+                refresh_call(steps, i, back, conv, (inv, invalidator, refreshing, by_ref))
             {
-                kept |= 1 << dst;
-            }
-            holders = kept;
-            if next.writes & 1 << conv.second != 0 {
-                one = matches!(next.op, Op::Imm { reg, value: 1 } if reg == conv.second);
+                found.push(refresh);
+                break;
             }
         }
     }
     found
+}
+
+/// The refresh whose `set_dirty` call follows the store of `refreshing` at `steps[i]`, with
+/// `inv` (the invalidator's `Rc`, or its field's address when `by_ref`) still in the first
+/// argument and 1 in the second.
+fn refresh_call(
+    steps: &[Step],
+    i: usize,
+    back: &[Step],
+    conv: CallConv,
+    (inv, invalidator, refreshing, by_ref): (Reg, isize, isize, bool),
+) -> Option<WindowRefresh> {
+    let (Ok(invalidator), Ok(refreshing)) =
+        (usize::try_from(invalidator), usize::try_from(refreshing))
+    else {
+        return None;
+    };
+    // Up to the call: the `Rc` reaches the first argument, 1 the second.
+    let mut holders = 1u32 << inv;
+    let mut one = back
+        .iter()
+        .rev()
+        .find(|t| t.writes & 1 << conv.second != 0)
+        .is_some_and(|t| matches!(t.op, Op::Imm { reg, value: 1 } if reg == conv.second));
+    for next in steps.iter().skip(i + 1).take(REFRESH_REACH) {
+        if let Op::Call(set_dirty) = next.op {
+            return (holders & 1 << conv.this != 0 && one).then_some(WindowRefresh {
+                set_dirty,
+                invalidator,
+                refreshing,
+                by_ref,
+            });
+        }
+        if flow::calls(next) {
+            return None;
+        }
+        let mut kept = holders & !next.writes;
+        if let Op::Move { dst, src } = next.op
+            && holders & 1 << src != 0
+        {
+            kept |= 1 << dst;
+        }
+        holders = kept;
+        if next.writes & 1 << conv.second != 0 {
+            one = matches!(next.op, Op::Imm { reg, value: 1 } if reg == conv.second);
+        }
+    }
+    None
 }
 
 /// Whether `steps` (`Window::draw`) clear `refreshing` as a byte and read the
@@ -258,6 +306,34 @@ fn borrows_mutably(head: &[Step], this: Reg) -> bool {
             } if base == this
         )
     })
+}
+
+/// Whether `head` loads the `Rc` behind the reference in `this` and checks that its `RefCell` is
+/// not borrowed (`mov r, [this]; cmp qword [r + 0x10], 0`): `set_dirty(&self, _)`.
+fn borrows_mutably_through(head: &[Step], this: Reg) -> bool {
+    let mut rc = None::<Reg>;
+    for step in head {
+        match step.op {
+            Op::CmpMem {
+                base,
+                offset: RC_BORROW,
+                size: 8,
+                value: 0,
+            } if Some(base) == rc => return true,
+            Op::Load {
+                reg,
+                base,
+                offset: 0,
+                size: 8,
+            } if base == this => rc = Some(reg),
+            _ if rc.is_some_and(|reg| step.writes & 1 << reg != 0) => rc = None,
+            _ => {}
+        }
+        if step.writes & 1 << this != 0 && rc.is_none() {
+            return false;
+        }
+    }
+    false
 }
 
 /// The registers `Window::present` gets `self` and passes a field in, and
@@ -353,7 +429,31 @@ fn window_present(ix: &Index<'_>, draw: &Func<'_>, conv: CallConv) -> Found<(usi
     if slots.is_empty() {
         return Err("no vtable holds a method that reaches the renderer draw".to_owned());
     }
-    one("Window::present", &presents(ix, &slots, conv))
+    let found = presents(ix, &slots, conv, Cleared::False);
+    if !found.is_empty() {
+        return one("Window::present", &found);
+    }
+    // Canary 2.0.102037 sets the cell to a flag of the window instead of clearing it.
+    one("Window::present", &presents(ix, &slots, conv, Cleared::Set))
+}
+
+/// What `Window::present` writes into its `Rc<Cell<bool>>` after drawing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cleared {
+    /// `false`, up to Stable 2.0.101989.
+    False,
+    /// A byte held in a register: a flag of the window (Canary 2.0.102037).
+    Set,
+}
+
+impl Cleared {
+    /// Whether `value` is what this writes.
+    const fn takes(self, value: Value) -> bool {
+        match self {
+            Self::False => matches!(value, Value::Imm(0)),
+            Self::Set => matches!(value, Value::Reg(_)),
+        }
+    }
 }
 
 /// The offsets in their vtables of the methods starting at `starts`.
@@ -403,8 +503,13 @@ const fn loaded_slot(step: &Step) -> Option<isize> {
 }
 
 /// Functions that call a `slots` method with a field of `self` and then
-/// clear an `Rc<Cell<bool>>` field, with that field's offset.
-fn presents(ix: &Index<'_>, slots: &[isize], conv: CallConv) -> Vec<(usize, usize)> {
+/// clear (or, with [`Cleared::Set`], set) an `Rc<Cell<bool>>` field, with that field's offset.
+fn presents(
+    ix: &Index<'_>,
+    slots: &[isize],
+    conv: CallConv,
+    cleared: Cleared,
+) -> Vec<(usize, usize)> {
     // Build 2498 clears `needs_present` about 80 steps in.
     const HEAD: usize = 128;
     let shaped = |head: &[Step]| {
@@ -414,11 +519,11 @@ fn presents(ix: &Index<'_>, slots: &[isize], conv: CallConv) -> Vec<(usize, usiz
                 matches!(
                     step.op,
                     Op::Store {
-                        value: Value::Imm(0),
+                        value,
                         offset: RC_VALUE,
                         size: 1,
                         ..
-                    }
+                    } if cleared.takes(value)
                 )
             })
     };
@@ -427,7 +532,9 @@ fn presents(ix: &Index<'_>, slots: &[isize], conv: CallConv) -> Vec<(usize, usiz
         .iter()
         .filter_map(|func| {
             let needs_present =
-                cleared_cell(&func.steps(), slots, conv, |step| slot_call(ix, step))?;
+                cleared_cell(&func.steps(), slots, conv, cleared, |step| {
+                    slot_call(ix, step)
+                })?;
             Some((func.start, needs_present))
         })
         .collect::<Vec<_>>();
@@ -444,6 +551,7 @@ fn cleared_cell(
     steps: &[Step],
     slots: &[isize],
     conv: CallConv,
+    cleared: Cleared,
     slot_of: impl Fn(&Step) -> Option<isize>,
 ) -> Option<usize> {
     let mut holders = 1u32 << conv.this;
@@ -473,11 +581,11 @@ fn cleared_cell(
                 size: 8,
             } if called && held(base) => loaded = Some((reg, offset)),
             Op::Store {
-                value: Value::Imm(0),
+                value,
                 base,
                 offset: RC_VALUE,
                 size: 1,
-            } if called => {
+            } if called && cleared.takes(value) => {
                 if let Some(field) = fields.get(usize::from(base)).copied().flatten() {
                     return usize::try_from(field).ok();
                 }
@@ -613,11 +721,11 @@ mod tests {
         let win64 = CallConv::of(true);
         let steps = present_steps();
         assert_eq!(
-            cleared_cell(&steps, &[PRESENT_SLOT], win64, loaded_slot),
+            cleared_cell(&steps, &[PRESENT_SLOT], win64, Cleared::False, loaded_slot),
             Some(0x2F0)
         );
         assert_eq!(
-            cleared_cell(&steps, &[PRESENT_SLOT + 8], win64, loaded_slot),
+            cleared_cell(&steps, &[PRESENT_SLOT + 8], win64, Cleared::False, loaded_slot),
             None
         );
     }
@@ -676,6 +784,7 @@ mod tests {
                 set_dirty: SET_DIRTY,
                 invalidator: 0x37A8,
                 refreshing: 0x4146,
+                by_ref: false,
             }]
         );
     }
@@ -700,6 +809,7 @@ mod tests {
             set_dirty: SET_DIRTY,
             invalidator: 0x37A8,
             refreshing: 0x4146,
+            by_ref: false,
         };
         let clear = |offset| {
             step(
@@ -755,19 +865,83 @@ mod tests {
         assert!(!borrows_mutably(&[check(RDX)], RCX));
     }
 
+    /// Canary 2.0.102037's frame closure: the `Rc` is loaded for a check and then overwritten,
+    /// and `set_dirty` gets the field's address.
+    fn by_ref_refresh_steps() -> Vec<Step> {
+        let mut steps = refresh_steps();
+        steps[0] = load(RAX, RBX, INVALIDATOR);
+        steps[4] = step(
+            Op::Load {
+                reg: RAX,
+                base: RAX,
+                offset: 0x70,
+                size: 1,
+            },
+            1 << RAX,
+        );
+        steps.insert(
+            7,
+            step(
+                Op::Offset {
+                    reg: RCX,
+                    base: RBX,
+                    offset: INVALIDATOR,
+                },
+                1 << RCX,
+            ),
+        );
+        steps
+    }
+
+    #[test]
+    fn a_refresh_may_pass_the_invalidator_field_by_reference() {
+        let found = inlined_refreshes(&by_ref_refresh_steps(), CallConv::of(true));
+        assert_eq!(
+            found,
+            [WindowRefresh {
+                set_dirty: SET_DIRTY,
+                invalidator: 0x37A8,
+                refreshing: 0x4146,
+                by_ref: true,
+            }]
+        );
+        // The load route still wins where the `Rc` itself reaches the call.
+        assert!(!inlined_refreshes(&refresh_steps(), CallConv::of(true))[0].by_ref);
+    }
+
+    #[test]
+    fn set_dirty_by_reference_loads_the_rc_and_takes_its_cell() {
+        let check = step(
+            Op::CmpMem {
+                base: R8,
+                offset: RC_BORROW,
+                size: 8,
+                value: 0,
+            },
+            0,
+        );
+        assert!(borrows_mutably_through(&[load(R8, RCX, 0), check], RCX));
+        assert!(!borrows_mutably_through(&[load(R8, RDX, 0), check], RCX));
+        assert!(!borrows_mutably_through(&[load(R8, RCX, 8), check], RCX));
+        assert!(!borrows_mutably_through(
+            &[load(R8, RCX, 0), step(Op::Other, 1 << R8), check],
+            RCX
+        ));
+    }
+
     #[test]
     fn present_calls_the_method_with_the_argument_still_in_place() {
         let win64 = CallConv::of(true);
         let mut uncalled = present_steps();
         uncalled.remove(3);
         assert_eq!(
-            cleared_cell(&uncalled, &[PRESENT_SLOT], win64, loaded_slot),
+            cleared_cell(&uncalled, &[PRESENT_SLOT], win64, Cleared::False, loaded_slot),
             None
         );
         let mut overwritten = present_steps();
         overwritten.insert(3, load(RDX, R8, 0));
         assert_eq!(
-            cleared_cell(&overwritten, &[PRESENT_SLOT], win64, loaded_slot),
+            cleared_cell(&overwritten, &[PRESENT_SLOT], win64, Cleared::False, loaded_slot),
             None
         );
     }

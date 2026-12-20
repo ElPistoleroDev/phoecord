@@ -1461,8 +1461,11 @@ impl Targets {
                     .as_ref()
                     .map(|w| {
                         format!(
-                            "set_dirty {:#010x}, invalidator +{:#x}, refreshing +{:#x}",
-                            w.set_dirty, w.invalidator, w.refreshing
+                            "set_dirty {:#010x}{}, invalidator +{:#x}, refreshing +{:#x}",
+                            w.set_dirty,
+                            if w.by_ref { " (by reference)" } else { "" },
+                            w.invalidator,
+                            w.refreshing
                         )
                     })
                     .map_err(Clone::clone),

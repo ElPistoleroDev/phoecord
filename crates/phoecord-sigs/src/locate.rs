@@ -1710,8 +1710,11 @@ pub const LOCATORS: &[Locator] = &[
                 Err(why) => return Err(why),
             };
             Ok(format!(
-                "set_dirty {:#x}, invalidator +{:#x}, refreshing +{:#x}",
-                found.set_dirty, found.invalidator, found.refreshing
+                "set_dirty {:#x}{}, invalidator +{:#x}, refreshing +{:#x}",
+                found.set_dirty,
+                if found.by_ref { " (by reference)" } else { "" },
+                found.invalidator,
+                found.refreshing
             ))
         },
     },
