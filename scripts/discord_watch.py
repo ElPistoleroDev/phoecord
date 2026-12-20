@@ -179,13 +179,15 @@ def cmd_new(args):
 
 def cmd_report(args):
     text = open(args.sigs, encoding="utf-8", errors="replace").read()
-    m = re.search(r"Found (\d+) of (\d+)", text)
+    # The total counts every locator, layout, plugin target, table name, view render and startup
+    # check the loader needs; an older `phoecord sigs` prints only the locators' "Found N of M".
+    m = re.search(r"^Total: (\d+) of (\d+)", text, re.M) or re.search(r"Found (\d+) of (\d+)", text)
     found, total = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-    missed = [
-        line.strip()
-        for line in text.splitlines()
-        if re.match(r"^\s+\S.*\s(missed|не найден)", line)
-    ]
+    # What a build may do without is listed after the "Optional" line and missed there harmlessly.
+    needed, _, optional = text.partition("\nOptional (")
+    missed_re = r"^\s+\S.*\s(missed|не найден)"
+    missed = [line.strip() for line in needed.splitlines() if re.match(missed_re, line)]
+    optional_missed = [line.strip() for line in optional.splitlines() if re.match(missed_re, line)]
     # Windows keeps the title issues had before Linux and macOS were watched.
     where = "" if args.platform in ("", "Windows") else f" ({args.platform})"
     prefix = f"Discord build {args.version}{where}"
@@ -195,10 +197,13 @@ def cmd_report(args):
         f"{args.platform or 'Windows'}), found by the build watch "
         f"(`.github/workflows/discord-watch.yml`).",
         "",
-        f"**{found} of {total}** structural locators found.",
+        f"**{found} of {total}** needed locators, layouts, plugin targets and startup checks found.",
     ]
     if missed:
         body += ["", "Missed:", "", "```", *missed, "```"]
+    if optional_missed:
+        body += ["", "Optional, missed (a build may do without them; they fail nothing):", "",
+                 "```", *optional_missed, "```"]
     body += [
         "",
         "What to do: RUNBOOK, \"A new Discord build\". A missed locator turns off only the "

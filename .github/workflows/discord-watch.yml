@@ -3,6 +3,8 @@ name: Discord build watch
 # Task 2.4.30: every 30 minutes, ask Discord's own Phoenix manifest API for the newest Stable and
 # Canary build for Windows x64, Linux x64 and macOS arm64, and run `phoecord sigs` on any Windows
 # or Linux build not checked before (macOS builds are only reported: `sigs` reads no Mach-O yet).
+# The count is `phoecord sigs`'s "Total: N of M needed" (locators, layouts, plugin targets,
+# required table names and view renders, startup checks; optional misses fail nothing).
 # When locators miss, opens one issue per build and platform, "Discord build <version>[ (Linux)]:
 # N/M locators (<release>)", and only edits or reopens it later when the result changed; when
 # every locator is found it closes it. Each Windows and Linux result also goes to #discord-builds
