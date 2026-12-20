@@ -23,7 +23,8 @@ use crate::log::Logger;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// `WindowInvalidator::set_dirty(invalidator, dirty)`, the invalidator being the `Rc` the window
-/// holds.
+/// holds, or the address of the window's field holding it ([`Refresh::by_ref`], Canary
+/// 2.0.102037).
 pub type SetDirty = unsafe extern "C-unwind" fn(usize, bool);
 
 /// In the invalidator's `Rc`: its `RefCell`'s borrow flag, after the two counts. `set_dirty`
@@ -38,6 +39,8 @@ pub struct Refresh {
     invalidator: usize,
     /// Offset in `Window` of `refreshing: bool`.
     refreshing: usize,
+    /// `set_dirty` takes `&window.invalidator`, not the `Rc` itself.
+    by_ref: bool,
 }
 
 /// What [`Refresh::window`] did.
@@ -53,15 +56,21 @@ pub enum Refreshed {
 
 impl Refresh {
     /// # Safety
-    /// `set_dirty` is the client's `WindowInvalidator::set_dirty`, and both offsets are the ones
-    /// read from its code with it.
+    /// `set_dirty` is the client's `WindowInvalidator::set_dirty`, and both offsets and `by_ref`
+    /// are the ones read from its code with it.
     #[cfg(target_pointer_width = "64")]
-    pub unsafe fn at(set_dirty: usize, invalidator: usize, refreshing: usize) -> Refresh {
+    pub unsafe fn at(
+        set_dirty: usize,
+        invalidator: usize,
+        refreshing: usize,
+        by_ref: bool,
+    ) -> Refresh {
         Refresh {
             // SAFETY: the caller's contract; a function pointer is one address.
             set_dirty: unsafe { std::mem::transmute::<usize, SetDirty>(set_dirty) },
             invalidator,
             refreshing,
+            by_ref,
         }
     }
 
@@ -72,11 +81,10 @@ impl Refresh {
     /// `window` is the client's live `Window`, on its UI thread, outside a draw (a next-frame
     /// callback), and `mem` reads this process.
     pub unsafe fn window(&self, mem: &dyn Memory, window: usize) -> Refreshed {
-        let Some(invalidator) = window
-            .checked_add(self.invalidator)
-            .and_then(|at| mem.word(at))
-            .filter(|&rc| rc != 0)
-        else {
+        let Some(field) = window.checked_add(self.invalidator) else {
+            return Refreshed::Unreadable;
+        };
+        let Some(invalidator) = mem.word(field).filter(|&rc| rc != 0) else {
             return Refreshed::Unreadable;
         };
         match invalidator.checked_add(BORROW).and_then(|at| mem.word(at)) {
@@ -96,7 +104,7 @@ impl Refresh {
         // given the window's invalidator, whose cell nothing borrows.
         unsafe {
             (flag as *mut u8).write(1);
-            (self.set_dirty)(invalidator, true);
+            (self.set_dirty)(if self.by_ref { field } else { invalidator }, true);
         }
         Refreshed::Done
     }
@@ -216,6 +224,7 @@ pub fn start(log: &Logger, base: usize) {
                 base.wrapping_add(found.set_dirty),
                 found.invalidator,
                 found.refreshing,
+                found.by_ref,
             )
         };
         let _ = REFRESH.set(refresh);
@@ -308,7 +317,42 @@ mod tests {
 
     fn refresh() -> Refresh {
         // SAFETY: a stand-in with `set_dirty`'s signature.
-        unsafe { Refresh::at(set_dirty as SetDirty as usize, INVALIDATOR, REFRESHING) }
+        unsafe { Refresh::at(set_dirty as SetDirty as usize, INVALIDATOR, REFRESHING, false) }
+    }
+
+    static DIRTIED_BY_REF: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
+
+    /// `set_dirty(&self, dirty)` of Canary 2.0.102037: the address of the window's field.
+    unsafe extern "C-unwind" fn set_dirty_by_ref(field: usize, dirty: bool) {
+        // SAFETY: the test window's field holding the `RcCell`'s address.
+        let rc = unsafe { *(field as *const usize) };
+        // SAFETY: the test's `RcCell`.
+        let cell = unsafe { &mut *(rc as *mut RcCell) };
+        assert_eq!(cell.borrow, 0, "set_dirty with the cell borrowed");
+        cell.dirty = dirty;
+        DIRTIED_BY_REF.lock().unwrap().push((field, dirty));
+    }
+
+    #[test]
+    fn a_set_dirty_by_reference_gets_the_field() {
+        let (window, cell) = setup();
+        let w = window.0.as_ptr() as usize;
+        // SAFETY: a stand-in with `set_dirty`'s signature.
+        let refresh = unsafe {
+            Refresh::at(
+                set_dirty_by_ref as SetDirty as usize,
+                INVALIDATOR,
+                REFRESHING,
+                true,
+            )
+        };
+        // SAFETY: the test's window and stand-in.
+        assert_eq!(unsafe { refresh.window(&Direct, w) }, Refreshed::Done);
+        assert!(cell.dirty);
+        assert_eq!(
+            DIRTIED_BY_REF.lock().unwrap()[..],
+            [(w + INVALIDATOR, true)]
+        );
     }
 
     #[test]
