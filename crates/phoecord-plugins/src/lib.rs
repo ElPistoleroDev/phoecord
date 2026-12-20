@@ -7,6 +7,7 @@
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
+pub mod account_panel_server_profile;
 pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
@@ -524,6 +525,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_user_urls",
         "es",
         include_str!("../i18n/es/copy_user_urls.ftl"),
+    ),
+    (
+        "account_panel_server_profile",
+        "en",
+        include_str!("../i18n/en/account_panel_server_profile.ftl"),
+    ),
+    (
+        "account_panel_server_profile",
+        "ru",
+        include_str!("../i18n/ru/account_panel_server_profile.ftl"),
+    ),
+    (
+        "account_panel_server_profile",
+        "pl",
+        include_str!("../i18n/pl/account_panel_server_profile.ftl"),
     ),
     (
         "image_zoom",
@@ -2636,6 +2652,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(copy_user_urls::CopyUserUrls::new()),
         Box::new(reverse_image_search::ReverseImageSearch::new()),
         Box::new(image_zoom::ImageZoom::new()),
+        Box::new(account_panel_server_profile::AccountPanelServerProfile::new()),
         Box::new(picture_in_picture::PictureInPicture::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
