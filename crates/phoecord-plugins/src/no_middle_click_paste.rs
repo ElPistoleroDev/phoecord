@@ -7,9 +7,11 @@
 //! `src/equicordplugins/middleClickTweaks/index.ts` (GPL-3.0-or-later, Copyright (c) 2025
 //! Vendicated and contributors; authors Etorix, korzi): its names and default are kept.
 //!
-//! Only Linux pastes on a middle click. Phoenix draws its text fields natively, so the paste has
-//! to be refused by the loader, at [`blocks`]. **Not wired yet:** the client's middle-click paste
-//! is not located on the Linux build, so switching the plugin on changes nothing.
+//! Only Linux pastes on a middle click. Phoenix draws its text fields natively, so the paste is
+//! refused by the Linux loader (`phoecord_loader::hooks::middle_paste`), which reads this
+//! plugin's switch and `pasteScope` once when it starts (a change needs a client restart) and
+//! decides by [`blocks`]: with `"always"` the client's primary-selection read answers nothing,
+//! with `"focus"` the press on a field that did not have the focus is kept from arming the paste.
 //!
 //! Settings (`[plugins.no_middle_click_paste]`, off by default): `pasteScope`, `"always"`
 //! (default, as Vencord) or `"focus"` (only when the clicked field does not already have the
@@ -40,7 +42,7 @@ impl NoMiddleClickPaste {
             PLUGIN_ID,
             "NoMiddleClickPaste",
             env!("CARGO_PKG_VERSION"),
-            "Stops middle click from pasting on Linux (not working yet)",
+            "Stops middle click from pasting on Linux",
         );
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("NoMiddleClickPaste".into());
