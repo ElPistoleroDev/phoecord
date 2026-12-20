@@ -436,3 +436,98 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for Hook<M> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KIND: [u8; 16] = *b"workspace-typeid";
+
+    /// Reads the test's own memory, inside the given ranges only.
+    struct Ranges(Vec<(usize, usize)>);
+
+    impl Memory for Ranges {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let inside = self
+                .0
+                .iter()
+                .any(|&(start, len)| addr >= start && addr + buf.len() <= start + len);
+            if inside {
+                // SAFETY: inside a live buffer of the test's.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len());
+                }
+            }
+            inside
+        }
+    }
+
+    fn range(words: &[usize]) -> (usize, usize) {
+        (words.as_ptr() as usize, size_of_val(words))
+    }
+
+    fn stored(counts: &[usize]) -> [usize; 4] {
+        let half = |at: usize| usize::from_le_bytes(KIND[at..at + 8].try_into().unwrap());
+        [1 << 32 | 7, counts.as_ptr() as usize, half(0), half(8)]
+    }
+
+    #[test]
+    fn the_handle_is_found_in_the_state_or_in_a_box_it_points_to() {
+        let counts = vec![1usize, 2];
+        let mut inline = vec![0usize; 64];
+        inline[9..13].copy_from_slice(&stored(&counts));
+        let mem = Ranges(vec![range(&inline), range(&counts)]);
+        let expected = Some(Handle {
+            entity: 1 << 32 | 7,
+            counts: counts.as_ptr() as usize,
+        });
+        assert_eq!(find_handle(&mem, range(&inline).0, &KIND), expected);
+
+        let mut boxed = vec![0usize; 16];
+        boxed[2..6].copy_from_slice(&stored(&counts));
+        let mut state = vec![0usize; 8];
+        state[3] = boxed.as_ptr() as usize;
+        let mem = Ranges(vec![range(&state), range(&boxed), range(&counts)]);
+        assert_eq!(find_handle(&mem, range(&state).0, &KIND), expected);
+    }
+
+    #[test]
+    fn a_dead_or_foreign_entity_is_no_handle() {
+        let counts = vec![1usize, 0];
+        let mut state = vec![0usize; 16];
+        state[..4].copy_from_slice(&stored(&counts));
+        let mem = Ranges(vec![range(&state), range(&counts)]);
+        assert_eq!(find_handle(&mem, range(&state).0, &KIND), None);
+        assert_eq!(
+            find_handle(&mem, range(&state).0, b"another-type-id!"),
+            None
+        );
+    }
+
+    #[test]
+    fn right_presses_open_and_left_ones_only_when_asked() {
+        assert!(takes(RIGHT, BUBBLE, false));
+        assert!(!takes(LEFT, BUBBLE, false));
+        assert!(takes(LEFT, BUBBLE, true));
+        assert!(!takes(RIGHT, 1, false));
+        assert!(!takes(4, BUBBLE, true));
+    }
+
+    #[test]
+    fn the_arguments_are_the_server_the_user_the_point_and_the_handle() {
+        let handle = Handle {
+            entity: 9,
+            counts: 0x1000,
+        };
+        let args = arguments(Some(5), 6, (1.0, 2.0), handle, &KIND);
+        assert_eq!(args[..3], [1, 5, 6]);
+        assert_eq!(
+            args[3],
+            u64::from(1.0f32.to_bits()) | u64::from(2.0f32.to_bits()) << 32
+        );
+        assert_eq!(args[4..6], [9, 0x1000]);
+        assert_eq!(args[6].to_le_bytes(), KIND[..8]);
+        assert_eq!(args[7].to_le_bytes(), KIND[8..]);
+        assert_eq!(arguments(None, 6, (0.0, 0.0), handle, &KIND)[..2], [0, 0]);
+    }
+}
