@@ -1528,6 +1528,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/no_server_emojis.ftl"),
     ),
     (
+        "no_server_emojis",
+        "es",
+        include_str!("../i18n/es/no_server_emojis.ftl"),
+    ),
+    (
         "server_list_indicators",
         "en",
         include_str!("../i18n/en/server_list_indicators.ftl"),

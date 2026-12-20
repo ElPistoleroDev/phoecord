@@ -139,6 +139,7 @@ plugin-desc-fix_images_quality = Carga las imágenes adjuntas a su calidad origi
 plugin-desc-greet_sticker_picker = Da la bienvenida con el sticker de bienvenida que elijas
 plugin-desc-sticker_paste = Un sticker elegido acompaña a tu siguiente mensaje en lugar de enviarse solo
 plugin-desc-super_reaction_tweaks = El selector de reacciones se abre con Súper reacción activada
+plugin-desc-no_server_emojis = Los emojis de servidor no aparecen en el autocompletado de emojis
 plugin-desc-gif_provider_switcher = Busca GIF en Tenor o Giphy en lugar de en Klipy
 plugin-desc-gif_names = Pon nombre a tus GIF para que :name: en un mensaje los envíe
 plugin-desc-server_list_indicators = Contadores de amigos en línea y servidores debajo de Inicio en la lista de servidores
