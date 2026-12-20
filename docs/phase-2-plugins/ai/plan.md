@@ -300,9 +300,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.69. AccountPanelServerProfile (owner: not assigned; 1.x)
+### P.69. AccountPanelServerProfile (owner: meeeooooowwwwwww (ruling 2026-12-19); 1.x)
 
-**Left:** everything. **Where:** account panel, profiles. **From:** 3.2.4.
+**Done:** `account_panel_server_profile`, Vencord's port: a right click on the account panel's avatar and name opens your profile popout for the open server (`locate::profile_popout`, `hooks::account_profile`), `prioritizeServerProfile` for the left click; stand-in tests.
+
+**Left:** the live run; Vencord's menu with the two "View … Profile" entries. **Where:** account panel, profiles. **From:** 3.2.4.
 
 ### P.70. BetterActivities (owner: ken; 1.x)
 
