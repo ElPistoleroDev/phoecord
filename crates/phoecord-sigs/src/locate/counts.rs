@@ -580,6 +580,22 @@ fn tallies_reached(ix: &Index<'_>, roots: &[Func<'_>]) -> Vec<usize> {
         .chain(near.iter().copied())
         .filter_map(|callee| ix.func(callee).ok())
         .collect::<Vec<_>>();
+    let tallies = tallies_among(ix, &reached);
+    if !tallies.is_empty() {
+        return tallies;
+    }
+    // Canary 2.0.102037 memoizes each tally in a small wrapper: the tally is one call further.
+    let unwrapped = reached
+        .iter()
+        .filter_map(|func| wrapped_tally(ix, func))
+        .filter_map(|tally| ix.func(tally).ok())
+        .collect::<Vec<_>>();
+    tallies_among(ix, &unwrapped)
+}
+
+/// The tallies among `reached`: those that sort the relationship types, or else those that
+/// switch on them.
+fn tallies_among(ix: &Index<'_>, reached: &[Func<'_>]) -> Vec<usize> {
     let tallies_by = |sorts: fn(&Func<'_>) -> bool| {
         let mut sorting = reached
             .iter()
@@ -611,18 +627,58 @@ fn tallies_reached(ix: &Index<'_>, roots: &[Func<'_>]) -> Vec<usize> {
 
 /// The relationship tallies `counter` calls and adds the incoming words of,
 /// which Windows does since 2.0.3.
+///
+/// Where the counter calls no tally itself but small wrappers that memoize one (Canary
+/// 2.0.102037), the wrappers: what the Home count and badge call beside the counter.
 fn called_tallies<'ix>(ix: &'ix Index<'ix>, counter: &Func<'_>) -> Vec<Func<'ix>> {
     let mut calls = counter.calls();
     calls.sort_unstable();
     calls.dedup();
-    calls
+    let callees = calls
         .into_iter()
         .filter_map(|callee| ix.func(callee).ok())
-        .filter(|tally| {
-            (sorts_relationships(tally) || switches_relationships(tally))
-                && filled_words(ix, tally) & TAB_WORDS == TAB_WORDS
-        })
+        .collect::<Vec<_>>();
+    let tallies = callees
+        .iter()
+        .filter(|tally| is_tally(ix, tally))
+        .copied()
+        .collect::<Vec<_>>();
+    if !tallies.is_empty() {
+        return tallies;
+    }
+    callees
+        .into_iter()
+        .filter(|wrapper| wrapped_tally(ix, wrapper).is_some())
         .collect()
+}
+
+/// Whether `func` tallies the relationships by type into the words the Friends page reads.
+fn is_tally(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    (sorts_relationships(func) || switches_relationships(func))
+        && filled_words(ix, func) & TAB_WORDS == TAB_WORDS
+}
+
+/// The largest memoizing wrapper of a tally (Canary 2.0.102037's are 0x183 and 0x1a6 bytes).
+const TALLY_WRAPPER: usize = 0x400;
+
+/// The one tally `func` calls when `func` is a small wrapper and no tally itself: Canary
+/// 2.0.102037 keeps each tally's last result in a cache cell and calls the tally on a miss,
+/// copying its words into its own return slot.
+fn wrapped_tally(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
+    if func.size() > TALLY_WRAPPER || is_tally(ix, func) {
+        return None;
+    }
+    let mut tallies = func
+        .calls()
+        .into_iter()
+        .filter(|&callee| ix.func(callee).is_ok_and(|tally| is_tally(ix, &tally)))
+        .collect::<Vec<_>>();
+    tallies.sort_unstable();
+    tallies.dedup();
+    match tallies[..] {
+        [tally] => Some(tally),
+        _ => None,
+    }
 }
 
 /// Whether `func` compares one register with 3 and with 4, the last two
