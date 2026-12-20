@@ -774,9 +774,10 @@ cli-phoenix-mac-locate-failed = Discord Phoenix (macOS): no se pudieron encontra
 cli-phoenix-structural-ready = Esta compilación de Discord no tiene tabla de firmas: sus destinos de enganche se encontraron a partir del código (en caché para el próximo inicio).
 cli-phoenix-structural-partial = Esta compilación de Discord no tiene tabla de firmas y algunos de sus destinos de enganche principales no se encontraron a partir del código: los enganches que los necesitan quedan desactivados.
 cli-sigs-failed = un localizador estructural no encontró esta compilación
+cli-sigs-runtime = Objetivos de plugins, nombres de tablas, renders de vistas y comprobaciones de inicio que necesita el cargador: { $found } de { $total }
+cli-sigs-optional = Opcionales (una compilación puede prescindir de ellos; no fallan nada): { $found } de { $total }
+cli-sigs-total = Total: { $found } de { $total } necesarios
 cli-sigs-layouts = Diseños de structs que leen los enganches:
-cli-sigs-table = Nombres de tablas de firmas encontrados estructuralmente: { $found } de { $total }
-cli-sigs-views = Vistas (renders) encontradas a partir de sus tipos: { $found } de { $total }
 
 # phoecord signatures (task 2.2.10)
 cmd-signatures = Actualiza los archivos de firmas que lee el cargador (hot-fix, Windows)
