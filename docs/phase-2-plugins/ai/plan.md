@@ -268,7 +268,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `muted_servers_activity_badge`, Vencord's port (the badge of voice, streams, stages and activities, not unread or mention badges). On Stable 2.0.101989 one function sums up a server's activity and returns an empty answer for a muted server; `locate::muted_media` finds it from the mute check the server tooltip uses, and the loader turns the `test al, al` behind that call into `xor al, al`. Stand-in tests and the locator on the installed build.
 
-**Left:** the live check (a muted server with someone in voice). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Left:** the live comparison with the plugin off (with it on, the voice icon showed on a muted server). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.63. NoOnboardingDelay (owner: ken; 1.x)
 
