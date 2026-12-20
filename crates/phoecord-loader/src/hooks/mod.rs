@@ -84,6 +84,8 @@ impl abi::Memory for ProcessMemory {
 /// `ClientAccessGate`'s reader override (task 2.4.26); see its module doc for status.
 pub mod access_gate;
 pub mod account;
+/// AccountPanelServerProfile's press area over the account panel (P.69).
+pub mod account_profile;
 /// ViewIcons' click on a profile picture, on `Avatar`'s render closure (task 2.4.16).
 pub mod ask;
 /// FixImagesQuality's default mode on Phoenix (task 2.3.9).
