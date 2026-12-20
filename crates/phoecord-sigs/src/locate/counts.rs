@@ -50,8 +50,9 @@ const ZERO_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
 /// The DM list's Friends row and badge, the inbox's Friends tab and, on the builds where the Home
 /// button's count and badge call it (2498: both do), the Home button's count all read this one
 /// function; the badge's count argument is its result. On x86-64 the patch is the function's
-/// entry, and builds where the Home count does not call it are refused: patching only the function
-/// would leave the Home count.
+/// entry; a Home count or badge that adds the tallies itself (Stable 2.0.101989) gets its own
+/// saturating sum patched to 0 ([`saturation_x86`]), and builds where neither holds are refused:
+/// patching only the function would leave the Home count.
 ///
 /// The macOS arm64 build copies the count into the Home count and badge instead of calling it
 /// (each calls the relationship tally and runs the same loop), so there every copy gets its own
