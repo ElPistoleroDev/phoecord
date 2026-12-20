@@ -22,7 +22,12 @@ pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 pub const COMMUNITY_URL: &str = "https://discord.gg/dV3pVd2aDY";
 
 /// The languages PhoeCord has strings for, each named in itself.
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский"), ("pl", "Polski")];
+pub const LANGUAGES: &[(&str, &str)] = &[
+    ("en", "English"),
+    ("ru", "Русский"),
+    ("pl", "Polski"),
+    ("es", "Español"),
+];
 
 /// The keys of the page's strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[

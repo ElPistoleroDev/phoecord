@@ -268,8 +268,8 @@ mod tests {
     }
 
     #[test]
-    fn every_string_of_the_page_is_in_english_russian_and_polish() {
-        for lang in ["en", "ru", "pl"] {
+    fn every_string_of_the_page_is_in_every_language() {
+        for lang in ["en", "ru", "pl", "es"] {
             let tr = phoecord_i18n::Localizer::new(lang);
             for key in KEYS {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
