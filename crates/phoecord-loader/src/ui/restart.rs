@@ -64,6 +64,7 @@ pub const AT_START: &[&str] = &[
     "super_reaction_tweaks",
     "ctrl_enter_send",
     "composer_select",
+    "no_masked_url_paste",
     "view_icons",
     "message_click_actions",
     "show_connections",
