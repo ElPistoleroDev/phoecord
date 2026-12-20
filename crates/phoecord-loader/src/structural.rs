@@ -693,6 +693,8 @@ mod tests {
             add_fonts: Err("not in this test".into()),
             window_refresh: Err("not in this test".into()),
             layout_bounds: Err("not in this test".into()),
+            read_from_primary: Err("not in this test".into()),
+            middle_press: Err("not in this test".into()),
             table: Vec::new(),
             layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
         }

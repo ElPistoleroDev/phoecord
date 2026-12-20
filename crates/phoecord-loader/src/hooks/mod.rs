@@ -243,6 +243,8 @@ pub mod message_body;
 pub mod message_click;
 pub mod message_command;
 pub mod message_row;
+/// NoMiddleClickPaste (P.38): a middle click does not paste the primary selection (Linux).
+pub mod middle_paste;
 /// The modals plugins open, over the layer stack (task 2.3.12).
 pub mod modal;
 /// The marks after a name in the member list: ForceOwnerCrown's crown (task 2.3.13).
