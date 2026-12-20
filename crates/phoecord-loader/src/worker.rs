@@ -2724,7 +2724,7 @@ pub fn prepare_unix_menus(
             push: base + f.rva as usize,
             after_anchor: 0,
             anchor_id: Some(layout::MESSAGE_ANCHOR_ID),
-            ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+            ids: IdSource::BuildCall(base + f.target.build_call_rva as usize, menus.context),
             hide: None,
             grows: Some(context_menu::Grow {
                 pass: None,
@@ -2739,7 +2739,7 @@ pub fn prepare_unix_menus(
                 .after_anchor_rva
                 .map_or(0, |rva| base + rva as usize),
             anchor_id: Some(layout::MESSAGE_ANCHOR_ID),
-            ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+            ids: IdSource::BuildCall(base + f.target.build_call_rva as usize, menus.context),
             hide: None,
             grows: None,
         }),

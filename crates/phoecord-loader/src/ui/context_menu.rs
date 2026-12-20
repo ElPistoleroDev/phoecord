@@ -26,9 +26,41 @@ pub const LABEL_LEN: usize = 0xc0;
 /// The element id, inline: a length byte and up to [`ID_MAX`] bytes, 16 bytes in all.
 pub const ELEMENT_ID: usize = 0xc8;
 pub const ID_MAX: usize = 15;
-/// Offsets of the channel and message ids (`u64`) in the build function's context (`rdx`).
+/// Offsets of the channel and message ids (`u64`) in the message menu build function's context
+/// (`rdx`) up to Stable 2.0.101652 ([`BuildContext::UP_TO_101652`]).
 pub const CONTEXT_CHANNEL: usize = 0x80;
 pub const CONTEXT_MESSAGE: usize = 0x88;
+
+/// Where the message menu's build context (the builder's second argument) keeps the channel and
+/// message ids (`u64`) of the message the menu is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildContext {
+    pub channel: usize,
+    pub message: usize,
+}
+
+impl BuildContext {
+    /// 0.1.0.2208 to Stable 2.0.101652: the channel at `+0x80`, the message at `+0x88`.
+    pub const UP_TO_101652: BuildContext = BuildContext {
+        channel: CONTEXT_CHANNEL,
+        message: CONTEXT_MESSAGE,
+    };
+    /// Stable 2.0.101989 (#1186): two words were put in before them, the channel is at `+0x90`
+    /// and the message at `+0x98`. Read in its code: the builder (rva `0x60f0a8a`) copies
+    /// `ctx+0x90` and `ctx+0x98` into the environment of its action items' map (`0x6241d72`),
+    /// whose "end-poll-early" item takes both by value (channel, message) and whose "copy-link",
+    /// "copy-id", "share-link" and "pin" items capture `ctx+0x98` alone, which their click looks
+    /// up among the chat's messages. `+0x80` is no longer an id there (the builder passes it to a
+    /// lookup by value) and `+0x88` is a struct passed by address, so the old offsets read no
+    /// snowflakes and the menu got no PhoeCord entries.
+    pub const FROM_101989: BuildContext = BuildContext {
+        channel: 0x90,
+        message: 0x98,
+    };
+    /// Every layout a build was read with, tried in turn when a build's own misses (a build
+    /// nobody read yet may keep either).
+    pub const KNOWN: [BuildContext; 2] = [BuildContext::UP_TO_101652, BuildContext::FROM_101989];
+}
 
 /// Where the ids sit in a native anchor entry's click handler: offsets into its closure (the value
 /// of its `RcBox`, at `+0x10`). Found live on Phoenix 0.1.0.2208 (2.3.11).
@@ -54,6 +86,8 @@ pub struct MenuLayout {
     pub channel: ClosureIds,
     /// The server menu's "Mark As Read" entry: the server.
     pub server: ClosureIds,
+    /// Where the message menu's build context keeps the channel and message ids.
+    pub context: BuildContext,
 }
 
 /// Phoenix 0.1.0.2208, found live (2.3.5, 2.3.11).
@@ -74,6 +108,7 @@ pub const LAYOUT_2208: MenuLayout = MenuLayout {
         guild: Some(0x0),
         channel: None,
     },
+    context: BuildContext::UP_TO_101652,
 };
 
 /// Phoenix 0.1.0.2498, read from the code (2.4.21): the record grew by one 0x18-byte field after
@@ -98,6 +133,7 @@ pub const LAYOUT_2498: MenuLayout = MenuLayout {
         guild: Some(0x0),
         channel: None,
     },
+    context: BuildContext::UP_TO_101652,
 };
 
 /// The menu layout of the build `file_version` (`None` for a build nobody checked).
@@ -127,8 +163,11 @@ pub const LAYOUT_101652: MenuLayout = MenuLayout {
 /// id at props `+0xa8` (record `+0xc8`), and the channel menu's Copy Link handler reads the
 /// channel at closure `+0x38`. Without it the user, channel and message menus were off on that
 /// build, PinDMs' "Pin DMs" entries with them.
+/// Its message menu's build context keeps the ids 0x10 bytes further on
+/// ([`BuildContext::FROM_101989`], #1186).
 pub const LAYOUT_101989: MenuLayout = MenuLayout {
     item_size: 0x220,
+    context: BuildContext::FROM_101989,
     ..LAYOUT_2498
 };
 
@@ -191,15 +230,32 @@ pub fn plausible_user_id(v: u64) -> bool {
     plausible_snowflake(v)
 }
 
-/// The channel and message ids from the build function's context at `ctx`, read through `word`;
-/// `None` when either is unreadable or does not look like a snowflake.
-pub fn read_target(ctx: usize, word: impl Fn(usize) -> Option<usize>) -> Option<MenuTarget> {
-    let channel_id = word(ctx.checked_add(CONTEXT_CHANNEL)?)? as u64;
-    let message_id = word(ctx.checked_add(CONTEXT_MESSAGE)?)? as u64;
+/// The channel and message ids from the build function's context at `ctx` where `at` says they
+/// are, read through `word`; `None` when either is unreadable or does not look like a snowflake.
+pub fn read_target_at(
+    ctx: usize,
+    at: BuildContext,
+    word: impl Fn(usize) -> Option<usize>,
+) -> Option<MenuTarget> {
+    let channel_id = word(ctx.checked_add(at.channel)?)? as u64;
+    let message_id = word(ctx.checked_add(at.message)?)? as u64;
     (plausible_snowflake(channel_id) && plausible_snowflake(message_id)).then_some(MenuTarget {
         channel_id,
         message_id,
     })
+}
+
+/// The channel and message ids from the build context at `ctx`: where the build's layout `first`
+/// keeps them, else where another build does ([`BuildContext::KNOWN`]), with the layout they were
+/// read at; `None` when no layout holds two snowflakes.
+pub fn read_target(
+    ctx: usize,
+    first: BuildContext,
+    word: impl Fn(usize) -> Option<usize>,
+) -> Option<(MenuTarget, BuildContext)> {
+    std::iter::once(first)
+        .chain(BuildContext::KNOWN.into_iter().filter(|c| *c != first))
+        .find_map(|at| read_target_at(ctx, at, &word).map(|t| (t, at)))
 }
 
 /// The 16 inline bytes of an element id: its length, then the bytes, zero padded. `None` when the
@@ -1201,15 +1257,84 @@ mod tests {
         };
         // The owner's ids from the live check.
         let (c, m) = (1219803441186996275, 1574877017390981191);
+        let old = BuildContext::UP_TO_101652;
         assert_eq!(
-            read_target(ctx, mem(c, m)),
-            Some(MenuTarget {
-                channel_id: c,
-                message_id: m
-            })
+            read_target(ctx, old, mem(c, m)),
+            Some((
+                MenuTarget {
+                    channel_id: c,
+                    message_id: m
+                },
+                old
+            ))
         );
-        assert_eq!(read_target(ctx, mem(c, 0x20)), None, "not a snowflake");
-        assert_eq!(read_target(ctx, |_| None), None, "unreadable");
+        assert_eq!(read_target(ctx, old, mem(c, 0x20)), None, "not a snowflake");
+        assert_eq!(read_target(ctx, old, |_| None), None, "unreadable");
+    }
+
+    /// A build context as Stable 2.0.101989's message menu builder gets it (#1186): a pointer at
+    /// `+0x80`, a struct from `+0x88`, the channel at `+0x90`, the message at `+0x98`.
+    fn context_101989(ctx: usize, channel: u64, message: u64) -> impl Fn(usize) -> Option<usize> {
+        move |a: usize| match a.checked_sub(ctx)? {
+            0x80 => Some(0x0000_01d4_5a3c_2e80),
+            0x88 => Some(0x0000_0000_0000_0003),
+            0x90 => Some(channel as usize),
+            0x98 => Some(message as usize),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_target_of_2_0_101989_is_read_0x10_bytes_further_on() {
+        let ctx = 0x7000;
+        let (c, m) = (1219803441186996275, 1574877017390981191);
+        let mem = context_101989(ctx, c, m);
+        assert_eq!(LAYOUT_101989.context, BuildContext::FROM_101989);
+        assert_eq!(
+            read_target_at(ctx, BuildContext::UP_TO_101652, &mem),
+            None,
+            "the old offsets read no ids there (loader.log: the build context holds no ids)"
+        );
+        let want = MenuTarget {
+            channel_id: c,
+            message_id: m,
+        };
+        assert_eq!(
+            read_target(ctx, LAYOUT_101989.context, &mem),
+            Some((want, BuildContext::FROM_101989))
+        );
+        // A build whose layout says the old offsets still finds them where 101989 keeps them.
+        assert_eq!(
+            read_target(ctx, BuildContext::UP_TO_101652, &mem),
+            Some((want, BuildContext::FROM_101989))
+        );
+    }
+
+    #[test]
+    fn older_builds_keep_the_target_at_0x80() {
+        for layout in [LAYOUT_2208, LAYOUT_2498, LAYOUT_101652] {
+            assert_eq!(layout.context, BuildContext::UP_TO_101652);
+        }
+        assert_eq!(
+            layout_of_size(0x210).map(|l| l.context),
+            Some(BuildContext::UP_TO_101652)
+        );
+        assert_eq!(
+            layout_of_size(0x220).map(|l| l.context),
+            Some(BuildContext::FROM_101989)
+        );
+        // The build's own offsets come first: where both would read snowflakes, they win.
+        let ctx = 0x9000;
+        let (c, m) = (1_219_803_441_186_996_275_u64, 1_574_877_017_390_981_191_u64);
+        let both = move |a: usize| match a - ctx {
+            0x80 | 0x90 => Some(c as usize),
+            0x88 | 0x98 => Some(m as usize + 1),
+            _ => None,
+        };
+        let old = read_target(ctx, BuildContext::UP_TO_101652, both).map(|(_, at)| at);
+        assert_eq!(old, Some(BuildContext::UP_TO_101652));
+        let new = read_target(ctx, BuildContext::FROM_101989, both).map(|(_, at)| at);
+        assert_eq!(new, Some(BuildContext::FROM_101989));
     }
 
     #[test]

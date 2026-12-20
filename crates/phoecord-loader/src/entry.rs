@@ -799,7 +799,10 @@ fn install_context_menus(
                 push: base + f.rva as usize,
                 after_anchor: 0,
                 anchor_id: Some(crate::ui::context_menu::MESSAGE_ANCHOR_ID),
-                ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+                ids: IdSource::BuildCall(
+                    base + f.target.build_call_rva as usize,
+                    menus.map_or(layout::BuildContext::UP_TO_101652, |m| m.context),
+                ),
                 // No push helper whose cleanup leads to the record's drop glue.
                 hide: None,
                 grows: Some(context_menu::Grow {
@@ -817,7 +820,10 @@ fn install_context_menus(
                     .after_anchor_rva
                     .map_or(0, |rva| base + rva as usize),
                 anchor_id: Some(crate::ui::context_menu::MESSAGE_ANCHOR_ID),
-                ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+                ids: IdSource::BuildCall(
+                    base + f.target.build_call_rva as usize,
+                    menus.map_or(layout::BuildContext::UP_TO_101652, |m| m.context),
+                ),
                 hide: hide_deleted_actions(log, &scan, f.rva, base),
                 grows: None,
             }),

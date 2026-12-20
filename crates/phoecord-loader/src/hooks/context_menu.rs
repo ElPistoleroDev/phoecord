@@ -85,8 +85,9 @@ mod grow;
 
 /// Where a menu's ids come from.
 pub enum IdSource {
-    /// The `call` (E8 rel32) of the build function, whose context holds the channel and message.
-    BuildCall(usize),
+    /// The `call` (E8 rel32) of the build function, whose context holds the channel and message
+    /// where the build's [`layout::BuildContext`] says.
+    BuildCall(usize, layout::BuildContext),
     /// The anchor entry's click handler: the offsets of the ids in its closure.
     Closure(ClosureIds),
     /// The entry of the user menu's builder (found by `phoecord-sigs`, the same on every build),
@@ -311,6 +312,10 @@ static BUILDER: AtomicUsize = AtomicUsize::new(0);
 /// The ids of the last message menu built (0: unknown).
 static CHANNEL: AtomicU64 = AtomicU64::new(0);
 static MESSAGE: AtomicU64 = AtomicU64::new(0);
+/// Where this build's message menu build context keeps the channel and message ids
+/// ([`layout::BuildContext`], set by [`prepare`]).
+static CONTEXT_CHANNEL_AT: AtomicUsize = AtomicUsize::new(layout::CONTEXT_CHANNEL);
+static CONTEXT_MESSAGE_AT: AtomicUsize = AtomicUsize::new(layout::CONTEXT_MESSAGE);
 /// The ids of the last user menu built (0: none, a DM has no server), and the builder's original.
 static USER: AtomicU64 = AtomicU64::new(0);
 static USER_GUILD: AtomicU64 = AtomicU64::new(0);
@@ -426,6 +431,7 @@ const LOG_GROUP_EMPTY: u32 = 1 << 21;
 const LOG_PANE: u32 = 1 << 22;
 #[cfg_attr(not(windows), allow(dead_code))]
 const LOG_FIRST_DM: u32 = 1 << 23;
+const LOG_TARGET_AT: u32 = 1 << 24;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -655,8 +661,10 @@ pub unsafe fn prepare(
         let mut shape = layout::RecordShape::ITEM.sized(item_size);
         let mut dispatched = false;
         let closure = match t.ids {
-            IdSource::BuildCall(site) => {
+            IdSource::BuildCall(site, context) => {
                 build_call = Some(site);
+                CONTEXT_CHANNEL_AT.store(context.channel, Ordering::Relaxed);
+                CONTEXT_MESSAGE_AT.store(context.message, Ordering::Relaxed);
                 hide = t.hide.map(|h| (index, h));
                 None
             }
@@ -1773,13 +1781,31 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
             once(state, LOG_FIRST_BUILD, || {
                 "context menu: first message menu built".into()
             });
-            let target = layout::read_target(ctx, |a| ProcessMemory.word(a));
-            let (c, m) = target.map_or((0, 0), |t| (t.channel_id, t.message_id));
-            if target.is_none() {
-                once(state, LOG_NO_TARGET, || {
-                    "context menu: the message menu's build context holds no channel/message ids"
-                        .into()
-                });
+            let first = layout::BuildContext {
+                channel: CONTEXT_CHANNEL_AT.load(Ordering::Relaxed),
+                message: CONTEXT_MESSAGE_AT.load(Ordering::Relaxed),
+            };
+            let target = layout::read_target(ctx, first, |a| ProcessMemory.word(a));
+            let (c, m) = target.map_or((0, 0), |(t, _)| (t.channel_id, t.message_id));
+            match target {
+                None => once(state, LOG_NO_TARGET, || {
+                    format!(
+                        "context menu: the message menu's build context holds no channel/message ids (at +{:#x}/+{:#x} nor another build's)",
+                        first.channel, first.message
+                    )
+                }),
+                Some((_, at)) => once(state, LOG_TARGET_AT, || {
+                    format!(
+                        "context menu: the message menu's channel and message ids read at build context +{:#x}/+{:#x}{}",
+                        at.channel,
+                        at.message,
+                        if at == first {
+                            ""
+                        } else {
+                            " (not where this build's layout says)"
+                        }
+                    )
+                }),
             }
             CHANNEL.store(c, Ordering::Relaxed);
             MESSAGE.store(m, Ordering::Relaxed);
