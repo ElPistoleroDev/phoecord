@@ -1250,6 +1250,32 @@ mod tests {
         assert_eq!(USER_GROW_ANCHORS[0], USER_SECTION_ANCHOR_ID);
     }
 
+    /// The build watch's `phoecord sigs` fails a build whose menu record size has no layout or
+    /// shape here: its lists are these.
+    #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
+    #[test]
+    fn the_build_check_knows_every_record_size_the_menus_have_a_layout_for() {
+        use phoecord_sigs::check::{MENU_ITEM_SIZES, SERVER_RECORD_SIZES};
+        let items: Vec<usize> = [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989]
+            .iter()
+            .map(|l| l.item_size)
+            .collect();
+        assert_eq!(items, MENU_ITEM_SIZES);
+        for &size in MENU_ITEM_SIZES {
+            assert!(layout_of_size(size).is_some(), "{size:#x}");
+        }
+        for &size in SERVER_RECORD_SIZES {
+            assert!(RecordShape::server(size).is_some(), "{size:#x}");
+        }
+        for size in (0x400..0x600).step_by(8) {
+            assert_eq!(
+                RecordShape::server(size).is_some(),
+                SERVER_RECORD_SIZES.contains(&size),
+                "{size:#x}"
+            );
+        }
+    }
+
     #[test]
     fn a_record_of_2_0_101989_keeps_its_handler_label_and_id_where_they_were() {
         // 0x220 bytes on Stable 2.0.101989 (issue #1136): PinDMs' menu needs this layout.
