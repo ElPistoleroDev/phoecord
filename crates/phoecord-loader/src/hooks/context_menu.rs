@@ -1669,6 +1669,9 @@ extern "C" fn on_user(user: u64, guild: u64) {
             remember_user(user, guild);
             note_user_built();
             DM_CHANNEL.store(0, Ordering::Relaxed);
+            // A user menu, not a DM row's: where one function builds both (Canary 2.0.102037), a
+            // call it took for a DM row's is undone.
+            DM_PENDING.store(false, Ordering::Relaxed);
             // The previous user menu got no entries: say once where its helper's pushes returned.
             if USER_PENDING.swap(true, Ordering::Relaxed)
                 && let Ok(mut pushes) = USER_PUSHES.try_lock()
@@ -1747,13 +1750,20 @@ fn user_menu_channel() -> Option<u64> {
 
 /// Detours the DM row menu's builder at `entry` (Stable 2.0.101989, #1136; `phoecord-sigs`'
 /// `dm_menu_builder`): it takes the user's id in `rdx` and the DM channel's in `r8`, by value.
-/// Call after [`prepare`], before the set is installed.
+/// With `inline`, `entry` is the user builder's caller that builds DM rows' menus itself (Canary
+/// 2.0.102037, `dm_menu_inline`): the user's id in `rdx`, the server's in `r8` and the DM channel
+/// behind the fifth argument ([`on_dm_inline`]). Call after [`prepare`], before the set is
+/// installed.
 ///
 /// # Safety
 /// `entry` must be the entry of that builder in the client's code, whole relocatable instructions
 /// first.
 #[cfg(windows)]
-pub unsafe fn hook_dm_builder(set: &mut HookSet, entry: usize) -> Result<(), HookError> {
+pub unsafe fn hook_dm_builder(
+    set: &mut HookSet,
+    entry: usize,
+    inline: bool,
+) -> Result<(), HookError> {
     if STATE.get().is_none_or(|s| {
         !s.menus
             .iter()
@@ -1763,8 +1773,13 @@ pub unsafe fn hook_dm_builder(set: &mut HookSet, entry: usize) -> Result<(), Hoo
             "no grow-mode user menu is prepared".into(),
         ));
     }
+    let detour = if inline {
+        dm_inline_entry as *const ()
+    } else {
+        dm_entry as *const ()
+    };
     // SAFETY: forwarded from the caller's contract; the detour passes every argument register on.
-    let hook = unsafe { set.add(entry as *const (), dm_entry as *const ()) }?;
+    let hook = unsafe { set.add(entry as *const (), detour) }?;
     note_site("DM row menu builder", entry);
     DM_ORIGINAL.store(hook.original() as usize, Ordering::Release);
     Ok(())
@@ -1793,6 +1808,58 @@ unsafe extern "C" fn dm_entry() {
         hook = sym on_dm,
         original = sym DM_ORIGINAL,
     );
+}
+
+#[cfg(windows)]
+/// The detour on the user builder's caller that builds DM rows' menus itself (Canary 2.0.102037):
+/// hands [`on_dm_inline`] the user's id (`rdx`), the server's (`r8`) and the fifth argument (at
+/// `rsp + 0x28` on entry), then runs the function with every argument as it came.
+#[unsafe(naked)]
+unsafe extern "C" fn dm_inline_entry() {
+    std::arch::naked_asm!(
+        "push rcx",
+        "push rdx",
+        "push r8",
+        "push r9",
+        "sub rsp, 0x28",
+        "mov rcx, rdx",
+        "mov rdx, r8",
+        // The fifth argument: past the 0x28 bytes taken, the four registers kept, the return
+        // address and the 0x20 bytes of home space.
+        "mov r8, qword ptr [rsp + 0x70]",
+        "call {hook}",
+        "add rsp, 0x28",
+        "pop r9",
+        "pop r8",
+        "pop rdx",
+        "pop rcx",
+        "jmp qword ptr [rip + {original}]",
+        hook = sym on_dm_inline,
+        original = sym DM_ORIGINAL,
+    );
+}
+
+/// The DM channel a call of the inlined DM builder is for: with no server, the id at `+8` of what
+/// `channel` points to when its first byte is set (Canary 2.0.102037 builds the DM row's menu
+/// then, and the user menu otherwise).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn inline_dm_channel(guild: u64, channel: usize, mem: &dyn Memory) -> Option<u64> {
+    if guild != 0 || channel == 0 {
+        return None;
+    }
+    let mut set = [0u8];
+    if !mem.read(channel, &mut set) || set[0] == 0 {
+        return None;
+    }
+    mem.word(channel.checked_add(8)?).map(|id| id as u64)
+}
+
+/// [`on_dm`] for the inlined DM builder, when the call is for a DM row ([`inline_dm_channel`]).
+#[cfg_attr(not(windows), allow(dead_code))]
+extern "C" fn on_dm_inline(user: u64, guild: u64, channel: usize) {
+    if let Some(channel) = inline_dm_channel(guild, channel, &ProcessMemory) {
+        on_dm(user, channel);
+    }
 }
 
 /// Keeps the ids of the user menu being built; one that is not a snowflake (a DM has no server,
@@ -2996,6 +3063,36 @@ mod tests {
                 _ => false,
             }
         }
+    }
+
+    #[test]
+    fn the_inlined_dm_builder_reads_a_dm_channel_only_with_no_server() {
+        struct Info([u8; 16]);
+        impl Memory for Info {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                let Some(at) = addr.checked_sub(0x1000) else {
+                    return false;
+                };
+                match self.0.get(at..at + buf.len()) {
+                    Some(bytes) => {
+                        buf.copy_from_slice(bytes);
+                        true
+                    }
+                    None => false,
+                }
+            }
+        }
+        let channel = 1_169_437_455_220_809_808_u64;
+        let mut dm = [0u8; 16];
+        dm[0] = 1;
+        dm[8..].copy_from_slice(&channel.to_le_bytes());
+        let mem = Info(dm);
+        assert_eq!(inline_dm_channel(0, 0x1000, &mem), Some(channel));
+        assert_eq!(inline_dm_channel(42, 0x1000, &mem), None, "a server's user menu");
+        assert_eq!(inline_dm_channel(0, 0, &mem), None);
+        let mut none = dm;
+        none[0] = 0;
+        assert_eq!(inline_dm_channel(0, 0x1000, &Info(none)), None, "no DM channel");
     }
 
     #[test]

@@ -995,10 +995,19 @@ fn install_context_menus(
         // Stable 2.0.101989 (#1136): a DM row's menu in the DM list has a builder of its own
         // beside the user menu's; its user and channel ids are read there, and its finished Vec
         // gets the user menu's entries. Only with a grow-mode user menu.
-        let dm_builder = targets
+        // Canary 2.0.102037 inlines that builder into the user builder's caller
+        // (`dm_menu_inline`), which takes the ids another way.
+        let grow_user = targets
             .iter()
-            .any(|t| t.kind == MenuKind::User && t.grows.is_some())
-            .then(|| found("dm_menu_builder"))
+            .any(|t| t.kind == MenuKind::User && t.grows.is_some());
+        let dm_builder = grow_user
+            .then(|| match found("dm_menu_builder") {
+                Some(Err(e)) => match found("dm_menu_inline") {
+                    Some(Ok(entry)) => Some(Ok((entry, true))),
+                    _ => Some(Err(e)),
+                },
+                other => other.map(|r| r.map(|entry| (entry, false))),
+            })
             .flatten();
         let installed = match crate::hook::global().lock() {
             // SAFETY: every target is the unique match of its locator inside this image.
@@ -1008,7 +1017,7 @@ fn install_context_menus(
             .map(|()| match dm_builder {
                 // SAFETY: the DM row menu builder `phoecord-sigs` found as the one other menu
                 // builder the user builder's callers run, inside this image.
-                Some(Ok(entry)) => match unsafe { context_menu::hook_dm_builder(&mut set, entry) } {
+                Some(Ok((entry, inline))) => match unsafe { context_menu::hook_dm_builder(&mut set, entry, inline) } {
                     Ok(()) => log.log("context menu: DM row menu builder hooked; DM rows get the user menu's entries"),
                     Err(e) => log.log(&format!("context menu: DM row menu off ({e})")),
                 },
