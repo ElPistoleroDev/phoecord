@@ -164,7 +164,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.38. NoMiddleClickPaste (owner: ibryew (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check (2.5.1) on Linux x86-64, on X11 and on Wayland: select a word somewhere, middle-click the message box: nothing is pasted with the plugin on (`pasteScope = "always"`); with `"focus"`, a middle click into the box that already has the focus pastes and one into a box without it does not; the plugin off pastes as before; `loader.log` has `no_middle_click_paste: App::read_from_primary: read patched to "None"` or `no_middle_click_paste: a middle click pastes only into a field that already had the focus (...)`. Also: whether a bare gpui-base field (`field_primary`) is left with `"focus"` as expected, and whether the locators hold on 2.0.101652 and Canary (not checked: only Stable 2.0.101989 was read). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1. **Done:** `phoecord_plugins::no_middle_click_paste` (the switch, `pasteScope`, `blocks`), `phoecord_sigs::locate::middle_paste` (`read_from_primary`, `middle_press`, `X86_NO_PRIMARY`), `hooks::middle_paste` (`plan`, `had_focus`, `disarms`, the System V press entry), `linux::entry::middle_paste`.
 
 ### P.39. NoServerEmojis (owner: ibryew (ruling 2026-12-15); 1.x)
 
