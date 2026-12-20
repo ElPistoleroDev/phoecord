@@ -46,6 +46,7 @@ pub const NAMES: &[&str] = &[
     "channel_menu_rows",
     "channel_menu_anchor",
     "dm_menu_builder",
+    "dm_menu_inline",
     "voice_user_row",
     "user_panel_render",
     "user_panel_wrap",

@@ -270,6 +270,7 @@ pub const OPTIONAL_TABLE: &[&str] = &[
     "channel_menu_rows",
     "channel_menu_anchor",
     "dm_menu_builder",
+    "dm_menu_inline",
     "user_panel_wrap",
     "settings_sidebar_clone_context",
     "avatar_render_2",
@@ -391,8 +392,14 @@ fn menus(table: &dyn Fn(&str) -> Found<usize>, grows: bool) -> Found<String> {
             "channel_menu_push",
             "channel_menu_rows",
             "channel_menu_anchor",
-            "dm_menu_builder",
         ]);
+        // A DM row's menu: its own builder (Stable 2.0.101989), or inlined into the user
+        // builder's caller (Canary 2.0.102037).
+        if table("dm_menu_builder").is_err() && table("dm_menu_inline").is_ok() {
+            need.push("dm_menu_inline");
+        } else {
+            need.push("dm_menu_builder");
+        }
     } else {
         need.extend([
             "message_menu_after_anchor",
@@ -573,6 +580,17 @@ mod runtime_tests {
             "channel_menu_anchor",
         ]);
         assert!(menus(&no_dm, true).unwrap_err().contains("dm_menu_builder"));
+        let inline = only(&[
+            "message_menu_push",
+            "message_menu_build_call",
+            "user_menu_push",
+            "user_menu_rows",
+            "channel_menu_push",
+            "channel_menu_rows",
+            "channel_menu_anchor",
+            "dm_menu_inline",
+        ]);
+        assert!(menus(&inline, true).is_ok());
     }
 
     #[test]
