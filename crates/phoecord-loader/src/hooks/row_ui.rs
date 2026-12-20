@@ -111,7 +111,8 @@ pub trait RowSource: Send + Sync + 'static {
     fn header(&self, _id: u64) -> Option<Header> {
         None
     }
-    /// The marks after the author's name: UserVoiceShow's speaker, then MessageLatency's clock.
+    /// The marks after the author's name: UserVoiceShow's speaker, MessageLatency's clock, then
+    /// TimezoneDB's local time.
     fn marks(&self, _id: u64) -> Vec<HeaderMark> {
         Vec::new()
     }
@@ -133,7 +134,7 @@ pub fn set_remote_timeouts(timeouts: RemoteTimeouts) {
 pub struct Plugins {
     /// `user_voice_show` is on, with `showInMessages`.
     pub voice: bool,
-    /// `message_latency` is on.
+    /// `message_latency` or `timezone_db` is on (both put a clock after the name).
     pub latency: bool,
     /// `role_color_everywhere` is on with `colorChatMessages`.
     pub role_colors: bool,
@@ -278,7 +279,15 @@ impl RowSource for Plugins {
         let clock = self
             .latency
             .then(|| phoecord_plugins::message_latency::shared_clocks().of_message(id));
-        [voice, clock].into_iter().flatten().flatten().collect()
+        // Empty unless TimezoneDB is on and has noted the message.
+        let zone = self
+            .latency
+            .then(|| phoecord_plugins::timezone_db::shared_zones().of_message(id));
+        [voice, clock, zone]
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect()
     }
 }
 

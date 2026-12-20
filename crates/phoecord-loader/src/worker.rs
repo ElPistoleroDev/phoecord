@@ -5175,12 +5175,13 @@ pub fn role_colors_on(config: &phoecord_transport::config::Config) -> bool {
         && plugin_flag(config, "role_color_everywhere", "colorChatMessages", false)
 }
 
-/// Whether the header marks are on at start: (UserVoiceShow's speaker, MessageLatency's clock).
+/// Whether the header marks are on at start: (UserVoiceShow's speaker, the clocks of MessageLatency
+/// and TimezoneDB).
 pub fn header_marks_on(config: &phoecord_transport::config::Config) -> (bool, bool) {
     (
         config.is_enabled("user_voice_show")
             && plugin_flag(config, "user_voice_show", "showInMessages", true),
-        config.is_enabled("message_latency"),
+        config.is_enabled("message_latency") || config.is_enabled("timezone_db"),
     )
 }
 
