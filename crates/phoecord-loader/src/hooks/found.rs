@@ -196,6 +196,11 @@ pub const SIDEBAR_CLONE_WEAK: &str = "settings_sidebar_clone_weak";
 pub const ELEMENT_LAYOUT: &str = "element_layout";
 pub const ELEMENT_CLICK: &str = "element_click";
 pub const ELEMENT_ID: &str = "element_id";
+pub const PROFILE_POPOUT_OPEN: &str = "profile_popout_open";
+pub const PROFILE_POPOUT_WORKSPACE_TYPE: &str = "profile_popout_workspace_type";
+pub const PRESS_HITBOX_IS_HOVERED: &str = "press_hitbox_is_hovered";
+pub const PRESS_MOUSE_DOWN_LISTENERS: &str = "press_mouse_down_listeners";
+pub const PRESS_PROPAGATE_EVENT: &str = "press_propagate_event";
 pub const DISMISS_BUILD: &str = "dismiss_build";
 pub const DISMISS_REGISTER: &str = "dismiss_register";
 pub const ELEMENT_INPUT_NEW: &str = "element_input_new";
@@ -885,6 +890,17 @@ pub struct MessageMenu {
     pub build_call_rva: u32,
 }
 
+/// What [`Scan::profile_press`] finds: `open` and `hitbox_is_hovered` are functions,
+/// `workspace_type` the address of 16 bytes of data, and the last two are offsets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfilePress {
+    pub open: u32,
+    pub workspace_type: u32,
+    pub hitbox_is_hovered: u32,
+    pub mouse_down_listeners: u32,
+    pub propagate_event: u32,
+}
+
 /// What a locator scans: the signatures of the selected build and the client's `.text`, and what
 /// the structural locators found on it (2.4.22), which comes first.
 pub struct Scan<'a> {
@@ -1435,6 +1451,17 @@ impl Scan<'_> {
                 }
             }
         }
+    }
+
+    /// The client's profile popout opener and what a press listener needs (P.69), all or none.
+    pub fn profile_press(&self) -> Result<ProfilePress, LocatorError> {
+        Ok(ProfilePress {
+            open: self.rva(PROFILE_POPOUT_OPEN)?,
+            workspace_type: self.rva(PROFILE_POPOUT_WORKSPACE_TYPE)?,
+            hitbox_is_hovered: self.rva(PRESS_HITBOX_IS_HOVERED)?,
+            mouse_down_listeners: self.rva(PRESS_MOUSE_DOWN_LISTENERS)?,
+            propagate_event: self.rva(PRESS_PROPAGATE_EVENT)?,
+        })
     }
 
     /// The builder of a dismiss stack entry, and the registrar.
