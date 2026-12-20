@@ -82,6 +82,8 @@ pub mod message;
 pub mod message_author;
 pub mod message_fade;
 #[cfg(desktop_locators)]
+pub mod middle_paste;
+#[cfg(desktop_locators)]
 pub mod modal;
 #[cfg(desktop_locators)]
 pub mod mosaic;

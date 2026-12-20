@@ -278,6 +278,21 @@ pub struct Targets {
     /// from [`Targets::report`] like `element_ids`.
     #[serde(default = "not_run")]
     pub layout_bounds: Found<usize>,
+    /// GPUI's `App::read_from_primary` RVA (`locate::middle_paste::read_from_primary`): with
+    /// NoMiddleClickPaste (P.38) on and `pasteScope = "always"`, the Linux loader overwrites it with
+    /// [`crate::locate::middle_paste::X86_NO_PRIMARY`], so no middle click pastes. Kept apart from
+    /// [`Targets::report`] like `access_gate`.
+    #[serde(default = "not_run")]
+    pub read_from_primary: Found<usize>,
+    /// The rich-text field's middle press (`locate::middle_paste::middle_press`): `press` as an
+    /// RVA, the rest offsets. NoMiddleClickPaste's `pasteScope = "focus"` hooks it. Kept apart
+    /// like `read_from_primary`.
+    #[serde(default = "middle_press_not_run")]
+    pub middle_press: Found<crate::locate::middle_paste::MiddlePress>,
+}
+
+fn middle_press_not_run() -> Found<crate::locate::middle_paste::MiddlePress> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn window_refresh_not_run() -> Found<WindowRefresh> {
@@ -926,6 +941,8 @@ impl Targets {
             add_fonts: Err(not_x86()),
             window_refresh: Err(not_x86()),
             layout_bounds: Err(not_x86()),
+            read_from_primary: Err(not_x86()),
+            middle_press: Err(not_x86()),
         }
     }
 
@@ -1177,6 +1194,13 @@ impl Targets {
                 ..w
             }),
             layout_bounds: crate::locate::elements::layout_bounds(ix).map(rva),
+            read_from_primary: crate::locate::middle_paste::read_from_primary(ix).map(rva),
+            middle_press: crate::locate::middle_paste::middle_press(ix.image).map(|p| {
+                crate::locate::middle_paste::MiddlePress {
+                    press: rva(p.press),
+                    ..p
+                }
+            }),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1393,6 +1417,26 @@ impl Targets {
                             h.interactivity,
                             h.message_id,
                             h.icon
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "read_from_primary",
+                self.read_from_primary
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "middle_press",
+                self.middle_press
+                    .as_ref()
+                    .map(|p| {
+                        format!(
+                            "{:#010x}, window in captures +{:#x}, focus handle +{:#x}, armed \
+                             +{:#x}, window focus +{:#x}",
+                            p.press, p.captures_window, p.focus_handle, p.armed, p.window_focus
                         )
                     })
                     .map_err(Clone::clone),
