@@ -249,6 +249,8 @@ pub mod name_icons;
 /// Marks after a name in a GPUI row (2.0.x): the DM list's, shareable with the voice list's.
 #[cfg(feature = "dll")]
 pub mod name_marks;
+/// NoMaskedUrlPaste (P.37): a link pasted over selected text in the message box goes in plain.
+pub mod no_masked_url_paste;
 /// NoMosaic: a message's media one under another instead of the grid (task 2.4.15).
 pub mod no_mosaic;
 /// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.
