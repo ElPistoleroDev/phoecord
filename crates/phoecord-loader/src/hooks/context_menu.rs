@@ -414,6 +414,36 @@ const LOG_USER_MISS: u32 = 8192;
 
 /// A user menu was built and has not had PhoeCord's entries appended yet.
 static USER_PENDING: AtomicBool = AtomicBool::new(false);
+/// When the user or DM row menu's builder was last entered (ms since [`user_clock`]'s start; 0:
+/// never, or a message menu was built since): a user menu Vec told by its ids
+/// ([`grow::is_user_menu`]) gets the entries at any rows pass while this is fresh, every time the
+/// open menu is redrawn, not only at the first pass after a build.
+static USER_BUILT_AT: AtomicU64 = AtomicU64::new(0);
+/// How long after its builder ran a user menu Vec is taken as that menu's (a redraw of the open
+/// menu calls the builder again, which renews it).
+const USER_FRESH_MS: u64 = 30_000;
+
+/// Milliseconds since the first call, at least 1.
+fn user_clock() -> u64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+        + 1
+}
+
+/// The user or DM row menu's builder ran now.
+fn note_user_built() {
+    USER_BUILT_AT.store(user_clock(), Ordering::Relaxed);
+}
+
+/// Whether a user menu's builder ran in the last [`USER_FRESH_MS`] with a user id read, and no
+/// message menu was built since: a user menu Vec now is that menu's.
+pub(super) fn user_menu_fresh() -> bool {
+    let at = USER_BUILT_AT.load(Ordering::Relaxed);
+    at != 0 && USER.load(Ordering::Relaxed) != 0 && user_clock().saturating_sub(at) <= USER_FRESH_MS
+}
 /// The pushes through the user menu's helper since that build began (`return:id`), for the log
 /// when the build ends without an append (a place whose anchor is pushed elsewhere: the friends
 /// list on Linux 2.0.101321, 3.4.4).
@@ -1637,6 +1667,7 @@ extern "C" fn on_user(user: u64, guild: u64) {
         || (),
         || {
             remember_user(user, guild);
+            note_user_built();
             DM_CHANNEL.store(0, Ordering::Relaxed);
             // The previous user menu got no entries: say once where its helper's pushes returned.
             if USER_PENDING.swap(true, Ordering::Relaxed)
@@ -1683,6 +1714,7 @@ extern "C" fn on_dm(user: u64, channel: u64) {
         || (),
         || {
             remember_user(user, 0);
+            note_user_built();
             let channel = if layout::plausible_user_id(channel) {
                 channel
             } else {
@@ -1781,6 +1813,8 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
             once(state, LOG_FIRST_BUILD, || {
                 "context menu: first message menu built".into()
             });
+            // Another menu is open now: no later Vec is the last user menu's.
+            USER_BUILT_AT.store(0, Ordering::Relaxed);
             let first = layout::BuildContext {
                 channel: CONTEXT_CHANNEL_AT.load(Ordering::Relaxed),
                 message: CONTEXT_MESSAGE_AT.load(Ordering::Relaxed),
