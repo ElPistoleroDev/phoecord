@@ -5,7 +5,7 @@
 //! away; MessageLogger's earlier versions right under the message's content, its body in the row,
 //! or right above it with `editStyle = "above"` (else first under the row); what goes under the message (the translation, the other
 //! plugins' lines) in the message text's column ([`RowSettings::text_column`]), drawn with the
-//! UI kit ([`super::kit_draw`]); a "Translate" button over its top right while it is hovered.
+//! UI kit ([`super::kit_draw`]); an optional Translate action in its native hover strip.
 //!
 //! While something on the row is still moving, the hook asks the client for one more frame of
 //! that row ([`Frames::request`]). A click ([`RowClicks`]) reports a key from [`ROW_KEYS`] up; it
@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 /// The click keys of the message rows: [`crate::hooks::click::ROUTED_KEYS`] and up.
 pub const ROW_KEYS: usize = crate::hooks::click::ROUTED_KEYS;
 
-/// Where the "Translate" button sits over the row: at its bottom-right, on the message's last
+/// Where the remove-deleted button sits over the row: at its bottom-right, on the message's last
 /// line. Not from the top: a row's top can hold a date divider or the channel's opening header,
 /// and a button placed from there floated over them (seen live on 0.1.0.2208, 2026-12-03).
 pub const BUTTON_AT: Placement = Placement {
@@ -385,7 +385,7 @@ static ROW_FRAMES: OnceLock<Frames> = OnceLock::new();
 /// Messages whose translation was just asked for, with the time it was asked ([`frames::now_ms`]):
 /// until their translation arrives the window is refreshed now and then, so the row draws
 /// "Translating…" (pulse included) and then the answer within a frame or two.
-static PENDING_WAKE: std::sync::Mutex<Vec<(u64, u32)>> = std::sync::Mutex::new(Vec::new());
+static PENDING_WAKE: std::sync::Mutex<Vec<(u64, u32, bool)>> = std::sync::Mutex::new(Vec::new());
 /// When [`wake_on_frame`] last refreshed the window.
 static WAKE_REFRESHED: AtomicU32 = AtomicU32::new(0);
 /// How long to keep refreshing while waiting for a translation.
@@ -412,10 +412,16 @@ pub unsafe fn wake_on_frame(window: usize) {
     let model = phoecord_plugins::translate::shared_translations();
     let mut waiting = false;
     let mut landed = false;
-    pending.retain(|&(id, asked)| {
+    pending.retain(|&(id, asked, dismiss)| {
         let expired = frames::has_come(now, asked.wrapping_add(WAKE_LIMIT_MS));
         if expired {
             return false;
+        }
+        if dismiss {
+            let visible = model.offers(phoecord_plugins::translate::MENU_DISMISS, id);
+            waiting |= visible;
+            landed |= !visible;
+            return visible;
         }
         match model.get(id) {
             Some(MessageTranslation::Translating) | None => {
@@ -428,6 +434,8 @@ pub unsafe fn wake_on_frame(window: usize) {
             }
         }
     });
+    // Refresh can call back into the UI, so do not hold the wake queue lock.
+    drop(pending);
     if !waiting && !landed {
         return;
     }
@@ -446,17 +454,21 @@ pub unsafe fn wake_on_frame(window: usize) {
 /// this its "Translating…" and its pulse are not drawn until the next natural frame.
 ///
 /// # Safety
-/// On the client's UI thread with its own `app`, outside a draw.
-pub unsafe fn wake_row(app: usize, message: u64) -> bool {
-    if let Ok(mut pending) = PENDING_WAKE.lock()
-        && !pending.iter().any(|&(id, _)| id == message)
-        && pending.len() < 32
-    {
-        pending.push((message, frames::now_ms()));
+/// On the client's UI thread with its own `app` and live click window, outside a draw.
+pub unsafe fn wake_row(
+    app: usize,
+    message: u64,
+    live_window: Option<usize>,
+    dismiss: bool,
+) -> bool {
+    if let Ok(mut pending) = PENDING_WAKE.lock() {
+        pending.retain(|&(id, ..)| id != message);
+        if pending.len() < 32 {
+            pending.push((message, frames::now_ms(), dismiss));
+        }
     }
-    // The click listener was given the client's window: refresh it now, so every view (the
-    // cached message rows too) draws again at the next frame, without an entity id.
-    let live_window = crate::hooks::click::last_context().map(|(window, _)| window);
+    // A native menu runs outside the plugin click router. Use its own
+    // window synchronously and never retain the pointer for future frames.
     if let Some(window) = live_window.filter(|&w| w != 0) {
         // SAFETY: a click runs on the client's UI thread, outside a draw.
         unsafe { crate::hooks::element_rules::refresh::refresh_window(window) };
@@ -1044,6 +1056,11 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         };
         let mark = self.source.mark(id);
         let translation = self.source.translation(id);
+        let ready = matches!(translation, Some(MessageTranslation::Translated { .. }));
+        if ready {
+            static SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            log_once(&SEEN, "translate: message row received translated text");
+        }
         let fake = self.source.fake_nitro(id);
         let rickroll = self.source.rickroll(id);
         let role_color = self.source.role_color(id);
@@ -1087,24 +1104,12 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             {
                 Some(entity) => {
                     if inner.entities.get(&id) != Some(&entity) {
-                        log_once(
-                            &ENTITY_LOGGED,
-                            &format!(
-                                "message rows: entity {entity:#x} recorded for message {id} (cx {:#x})",
-                                call.cx
-                            ),
-                        );
+                        log_once(&ENTITY_LOGGED, "message rows: entity recorded");
                     }
                     inner.note_entity(id, entity);
                 }
                 None => {
-                    log_once(
-                        &NO_ENTITY_LOGGED,
-                        &format!(
-                            "message rows: no entity for message {id} (cx {:#x})",
-                            call.cx
-                        ),
-                    );
+                    log_once(&NO_ENTITY_LOGGED, "message rows: no entity for row");
                 }
             }
             if call.window != 0 {
@@ -1157,7 +1162,12 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         // body (which the closures lay out later) they grew it over the header instead (live on
         // 2.0.101321, 2026-12-13).
         let edits = plan.edits.take();
+        let native = matches!(
+            translation,
+            Some(MessageTranslation::Translated { native: true, .. })
+        );
         let translation = plan.translation.take();
+        let has_result = ready && translation.is_some();
         // A deleted message's pictures are under the row's cover ([`Composed::cover`], pushed
         // into PhoeCord's own root below): none is wrapped where the client keeps it. A picture
         // wrapped in its slot here crashed the client ("must call prepaint before paint",
@@ -1238,7 +1248,25 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             pinned: (!pinned.is_empty()).then_some((&pinned[..], BUTTON_AT)),
         };
         // SAFETY: as above. A refusal leaves the row as the client drew it.
-        let _ = unsafe { self.builders.compose(&self.memory, call.out, &composed) };
+        let composed = unsafe { self.builders.compose(&self.memory, call.out, &composed) };
+        if has_result {
+            if native {
+                static MARK: AtomicBool = AtomicBool::new(false);
+                log_once(&MARK, "translate: native caption planned");
+            }
+            static PLACED: AtomicBool = AtomicBool::new(false);
+            static FALLBACK: AtomicBool = AtomicBool::new(false);
+            static MISSED: AtomicBool = AtomicBool::new(false);
+            if translation.is_none() {
+                log_once(&PLACED, "translate: result inserted after body");
+            } else if matches!(composed, Ok(true))
+                && below.len() == usize::from(edits.is_some()) + 1 + plan.below.len()
+            {
+                log_once(&FALLBACK, "translate: result composed below row");
+            } else {
+                log_once(&MISSED, "translate: result placement unconfirmed");
+            }
+        }
         if moving && let Some(frames) = self.frames {
             // SAFETY: the client's own functions, with this render's window and context.
             let _ = unsafe { frames.request(&self.memory, call.window, call.cx) };
@@ -1329,6 +1357,13 @@ impl RowClicks {
     pub fn press(&self, key: usize) -> Option<u64> {
         let (action, entity) = {
             let mut inner = self.shared.lock();
+            #[cfg(native_hooks)]
+            let action = if key >= super::toolbar::KEY_BASE {
+                super::toolbar::action(key)?
+            } else {
+                inner.actions.get(key).cloned()?
+            };
+            #[cfg(not(native_hooks))]
             let action = inner.actions.get(key).cloned()?;
             match action {
                 RowAction::History(id) => inner.state.toggle_history(id),
@@ -1349,8 +1384,16 @@ impl RowClicks {
             (action, inner.entities.get(&id).copied())
         };
         match action {
-            RowAction::Dismiss(id) => (self.dismiss)(id),
-            RowAction::Translate { message, channel } => (self.translate)(channel, message),
+            RowAction::Dismiss(id) => {
+                static DISMISS: AtomicBool = AtomicBool::new(false);
+                log_once(&DISMISS, "translate: row dismiss clicked");
+                (self.dismiss)(id)
+            }
+            RowAction::Translate { message, channel } => {
+                static QUICK: AtomicBool = AtomicBool::new(false);
+                log_once(&QUICK, "translate: row translate clicked");
+                (self.translate)(channel, message)
+            }
             RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
             RowAction::RemoveDeleted { message, channel } => {
                 (self.remove_deleted)(channel, message)
@@ -1409,6 +1452,14 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static, S: RowSource>(
     source: S,
     shared: Arc<Shared>,
 ) {
+    #[cfg(native_hooks)]
+    if settings.translate_button
+        && builders.clicks.is_some()
+        && builders.layout
+        && builders.styling.is_some()
+    {
+        super::toolbar::provide(builders);
+    }
     let _ = LIVE.set(shared.clone());
     if let Some(frames) = frames {
         let _ = ROW_FRAMES.set(frames);
@@ -1635,6 +1686,7 @@ mod tests {
     fn a_translated_row_gets_its_quote_and_a_dismiss_that_notifies_the_row() {
         let shared = Shared::new(false);
         let shown = MessageTranslation::Translated {
+            native: false,
             text: "Hello".into(),
             source_language: "French".into(),
         };
@@ -2189,6 +2241,7 @@ mod tests {
             clickable: true,
         };
         let shown = MessageTranslation::Translated {
+            native: false,
             text: "Hello".into(),
             source_language: "Portuguese".into(),
         };

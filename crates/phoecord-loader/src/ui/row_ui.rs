@@ -71,6 +71,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-hidden",
     "phoenix-row-show",
     "phoenix-row-hide",
+    "phoenix-translate-original",
+    "phoenix-translate-mark",
     "phoenix-translate-dismiss",
     "phoenix-translate-copy",
     "phoenix-translate-button",
@@ -388,11 +390,13 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
     {
         out.below.push(rickroll(row.id, hit, ctx));
     }
-    match row.translation {
+    let deleted = row.mark.is_some_and(|mark| mark.deleted);
+    match row.translation.filter(|_| !deleted) {
         Some(shown) => out.translation = Some(translated(row.id, shown, ctx)),
         None => {
             if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel)
                 && !native_translate()
+                && !deleted
             {
                 let press = ctx.press(
                     "translate",
@@ -727,14 +731,19 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                 .fill();
             ctx.enter(quote, Key::new("tr", id, 0))
         }
+        MessageTranslation::Translated { native: true, .. } => {
+            Node::text(ctx.t("phoenix-translate-mark"), Tone::Muted, Size::Caption)
+        }
         MessageTranslation::Translated {
             text,
             source_language,
+            ..
         } => {
-            let mut lines: Vec<Node> = translation::wrapped(text)
-                .into_iter()
-                .map(|line| Node::text(line, Tone::Text, Size::Body))
-                .collect();
+            let mut lines: Vec<Node> =
+                translation::wrapped(&phoecord_plugins::translate::row_text(text))
+                    .into_iter()
+                    .map(|line| Node::text(line, Tone::Text, Size::Body))
+                    .collect();
             let mut foot = vec![Node::text(
                 ctx.t1("phoenix-translate-from", "language", source_language),
                 Tone::Muted,
@@ -786,6 +795,35 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
             ctx.enter(quote, Key::new("tr", id, 3))
         }
     }
+}
+
+/// GPUI content for the Windows hover component.
+#[cfg(any(test, all(native_hooks, feature = "dll")))]
+pub(crate) fn quick_button(press: Press, label: String, tone: Tone, translated: bool) -> Node {
+    let icon = Node::Icon {
+        path: if translated {
+            "icons/Undo.svg"
+        } else {
+            "icons/Language.svg"
+        },
+        size: 20.0,
+        color: tone.rgb().unwrap_or_default(),
+        text: if translated { "↶" } else { "文" }.into(),
+    };
+    const HINT: &str = "pc-translate-hint";
+    let hint = Node::row(
+        0.0,
+        vec![Node::text(label, Tone::Rgb(0xffffff), Size::Small)],
+    )
+    .surface(Surface::ActionHint)
+    .hover(Hover::Reveal {
+        group: HINT,
+        until: 0.0,
+    });
+    Node::row(0.0, vec![icon, hint])
+        .surface(Surface::IconButton)
+        .press(press)
+        .hover(Hover::Group(HINT))
 }
 
 #[cfg(test)]
@@ -1370,6 +1408,7 @@ mod tests {
     fn a_translation_enters_under_the_message_with_dismiss() {
         let mut f = Fixture::new(true);
         let shown = MessageTranslation::Translated {
+            native: false,
             text: "Hello".into(),
             source_language: "French".into(),
         };
@@ -1404,7 +1443,7 @@ mod tests {
         );
         assert!(
             plan.pinned.is_none(),
-            "no translate button over a translation"
+            "no quick action without a known channel"
         );
     }
 
@@ -1443,19 +1482,19 @@ mod tests {
         assert_eq!(quote.surface, Surface::Quote(Tone::Danger));
     }
 
-    /// P.101: a kept deleted message gets Vencord's remove button on hover, beside "Translate".
+    /// P.101: a kept deleted message can be removed but cannot be translated.
     #[test]
     fn a_deleted_message_has_a_remove_button_on_hover() {
         let mut f = Fixture::new(false);
         let mark = deleted();
         let mut r = row(Some(&mark), None);
         let s = RowSettings::default();
-        // The channel is not known: no button, as for "Translate".
+        // The remove action needs the message's channel.
         assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
         r.channel = Some(9);
         let plan = f.plan(&r, &s, &RowState::default());
         let pinned = plan.pinned.unwrap();
-        assert_eq!(pinned.texts(), ["Remove", "Translate"]);
+        assert_eq!(pinned.texts(), ["Remove"]);
         let key = pinned.presses()[0].key;
         assert_eq!(
             f.actions.get(key),
@@ -1464,6 +1503,8 @@ mod tests {
                 channel: 9
             })
         );
+        r.translation = Some(&MessageTranslation::Translating);
+        assert!(f.plan(&r, &s, &RowState::default()).translation.is_none());
         // Not on a message that is not deleted, nor where clicks do not reach PhoeCord.
         let live = edited();
         let r = Row {
@@ -1507,6 +1548,25 @@ mod tests {
         );
         f.clickable = false;
         assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
+    }
+
+    #[test]
+    fn quick_actions_keep_the_same_transparent_surface() {
+        for (restore, path) in [(false, "icons/Language.svg"), (true, "icons/Undo.svg")] {
+            let node = quick_button(
+                Press {
+                    id: "test".into(),
+                    key: 1,
+                },
+                "test".into(),
+                Tone::Muted,
+                restore,
+            );
+            let block = node.boxed().unwrap();
+            assert_eq!(block.surface, Surface::IconButton);
+            assert!(matches!(block.children.first(),Some(Node::Icon{path:p,..}) if *p==path));
+            assert_eq!(block.hover, Hover::Group("pc-translate-hint"));
+        }
     }
 
     #[test]

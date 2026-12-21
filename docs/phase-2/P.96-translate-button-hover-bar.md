@@ -1,6 +1,12 @@
 # P.96: Translate Button in Native Hover Bar
 
-## Status: Shipped with the native hover-bar button OFF by default; floating Translate button verified live on 2.0.101989
+## Status
+
+The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. The legacy Linux native action is still opt-in. The new Windows path needs a live check on the candidate build.
+
+## Earlier floating action and legacy hook
+
+The floating Translate button shipped in 1.4.0 and was checked live on Linux Stable 2.0.101989. The notes below record that earlier implementation.
 
 ### Goal
 Move the translate button from the floating overlay into Discord's native message hover bar
