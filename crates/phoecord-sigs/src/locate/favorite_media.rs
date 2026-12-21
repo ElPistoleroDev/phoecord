@@ -1193,10 +1193,24 @@ pub fn poster(ix: &Index<'_>, found: &FavoriteMedia) -> Found<PosterStar> {
     poster_star(ix, Abi::of(ix.isa)?, found.render, video)
 }
 
-fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Found<PosterStar> {
+/// The backend component path exists even without the optional GIF star.
+pub(crate) struct ComponentPath {
+    pub push: usize,
+    pub keyed: usize,
+    pub vtable: usize,
+    builder_at: usize,
+}
+
+pub(crate) fn backend_component(ix: &Index<'_>) -> Found<ComponentPath> {
+    let abi = Abi::of(ix.isa)?;
+    let layouts = serialized_layouts(ix).or_else(|_| debug_layouts(ix))?;
+    let render = attachment_renderer(ix, layouts.animation)?;
     let body = Body::at(ix, abi, render).ok_or("attachment renderer is unreadable")?;
-    let flow = body.flow(ix);
-    let at = video_builder_call(ix, &body, &flow)?;
+    component_path(ix, abi, &body, &body.flow(ix))
+}
+
+fn component_path(ix: &Index<'_>, abi: Abi, body: &Body, flow: &Flow) -> Found<ComponentPath> {
+    let at = video_builder_call(ix, body, flow)?;
     let Some(Val::Frame(out)) = flow.calls[at].int(0) else {
         return Err("video builder has no return slot".to_owned());
     };
@@ -1210,11 +1224,6 @@ fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Fo
     let builder_at = flow.calls[at].target.ok_or("video builder is unreadable")?;
     let builder = Body::at(ix, abi, builder_at).ok_or("video builder is unreadable")?;
     let builder_flow = builder.flow(ix);
-    let (context_clone, context_size) =
-        context_clone(&builder_flow).map_err(|err| format!("{err} ({builder_at:#x})"))?;
-    if context_size > POSTER_CONTEXT_CAP {
-        return Err(format!("accessory context is {context_size:#x} bytes"));
-    }
     // Its last call before returning wraps the closure in a component; the
     // calls after the return unwind.
     let ret = builder
@@ -1230,6 +1239,30 @@ fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Fo
         .and_then(|c| c.target)
         .ok_or("video builder makes no component")?;
     let (keyed, vtable) = keyed_component(ix, abi, wrapper)?;
+    Ok(ComponentPath {
+        push,
+        keyed,
+        vtable,
+        builder_at,
+    })
+}
+
+fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Found<PosterStar> {
+    let body = Body::at(ix, abi, render).ok_or("attachment renderer is unreadable")?;
+    let flow = body.flow(ix);
+    let ComponentPath {
+        push,
+        keyed,
+        vtable,
+        builder_at,
+    } = component_path(ix, abi, &body, &flow)?;
+    let builder = Body::at(ix, abi, builder_at).ok_or("video builder is unreadable")?;
+    let builder_flow = builder.flow(ix);
+    let (context_clone, context_size) =
+        context_clone(&builder_flow).map_err(|err| format!("{err} ({builder_at:#x})"))?;
+    if context_size > POSTER_CONTEXT_CAP {
+        return Err(format!("accessory context is {context_size:#x} bytes"));
+    }
     let shared = ix
         .function(keyed)
         .and_then(|f| f.calls().first().copied())
