@@ -19,7 +19,7 @@ regex.workspace = true
 serde_json.workspace = true
 time = { workspace = true, features = ["local-offset"] }
 # TimezoneDB: local time in a named zone, from the bundled zone database (MIT or Unlicense).
-jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 
 [lints]
 workspace = true
