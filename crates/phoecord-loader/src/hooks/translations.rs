@@ -32,9 +32,11 @@ fn translation_of(state: &WireTranslationState) -> MessageTranslation {
     match state {
         WireTranslationState::Translating => MessageTranslation::Translating,
         WireTranslationState::Translated {
+            native,
             text,
             source_language,
         } => MessageTranslation::Translated {
+            native: *native,
             text: text.clone(),
             source_language: source_language.clone(),
         },
@@ -197,6 +199,7 @@ mod tests {
                     entries: vec![WireTranslation {
                         id: 10,
                         state: WireTranslationState::Translated {
+                            native: false,
                             text: "Olá".into(),
                             source_language: "English".into(),
                         },

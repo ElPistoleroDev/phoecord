@@ -158,6 +158,23 @@ impl Sessions {
         *self.lock() = None;
     }
 
+    /// Read only the locale, never copy session credentials into the plugin API.
+    pub fn discord_locale(&self, user: Option<u64>) -> Option<String> {
+        let guard = self.lock();
+        let s = guard.as_ref()?;
+        if s.seen.elapsed() > SESSION_TTL
+            || matches!((user,crate::account::token_user_id(&s.authorization)),(Some(a),Some(b)) if a!=b)
+        {
+            return None;
+        }
+        s.headers
+            .iter()
+            .find(|(k, _)| *k == "x-discord-locale")
+            .map(|(_, v)| v)
+            .filter(|v| !v.is_empty() && v.len() <= 32)
+            .cloned()
+    }
+
     pub fn signed_in(&self) -> bool {
         self.current().is_some()
     }
@@ -749,6 +766,28 @@ mod tests {
                 .unwrap_err()
                 .contains("bad header name")
         );
+    }
+
+    #[test]
+    fn discord_locale_follows_the_current_session() {
+        let sessions = Sessions::default();
+        let observe = |locale| {
+            sessions.observe(
+                "discord.com",
+                "/api/v10/users/@me",
+                &headers(&[
+                    ("authorization", "OQ.test.test"),
+                    ("x-discord-locale", locale),
+                ]),
+            )
+        };
+        assert!(observe("ru"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("ru"));
+        assert_eq!(sessions.discord_locale(Some(7)), None);
+        assert!(observe("zh-TW"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("zh-TW"));
+        sessions.clear();
+        assert_eq!(sessions.discord_locale(None), None);
     }
 
     #[test]

@@ -321,6 +321,9 @@ fn to_method(m: &'static str) -> Method {
 /// The proxy's [`Network`] for the transport boundary: the client's session headers, rate limits
 /// and the (optionally upstream-proxied) HTTPS above.
 impl phoecord_transport::host::Network for Net {
+    fn discord_locale(&self, user: Option<u64>) -> Option<String> {
+        self.state.sessions.discord_locale(user)
+    }
     fn signed_in(&self) -> bool {
         Net::signed_in(self)
     }

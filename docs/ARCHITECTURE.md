@@ -154,6 +154,8 @@ UI events come from the Phoenix loader's UI hooks (Phase 2.3). `UiEvent::MenuAct
 
 `RestResponse.body` is mutable: a plugin that returns `Changed` makes the proxy send the rewritten JSON. `emit_dispatch` queues a server → client frame only this client sees (used for local slash command answers); from a REST event the proxy broadcasts it to open gateway connections. `append_data` is the only way a plugin writes a file: one line into `data/plugins/<id>/<file>`.
 
+Translate uses the existing local dispatch to apply and restore displayed message content. These partial updates do not pass through the inbound plugin chain. The transport tells Translate about server deletions before the normal chain, so its translation state is cleared even when MessageLogger retains the row.
+
 Chain rules (`phoecord-plugin-runtime::Chain`): plugins run in load order; the first `Drop` or `Reply` stops the chain; `Changed` from any plugin means re-encoding.
 
 Versioning: `API_VERSION` in the manifest; **v1 is frozen** (2.4.3). Minor (old plugins keep working, `API_VERSION` stays 1): a new `Host` method with a default, a new variant of the `#[non_exhaustive]` enums, a new field of `Manifest`, `MenuEntry` or `HostResponse`, a new dispatch name. Changing or removing anything is major; the host keeps an adapter for the previous major version for one cycle.
