@@ -43,7 +43,7 @@ const GREY: u32 = 0x949BA4;
 /// `None` for a name the zone database does not know.
 fn clock_text(zone: &str, now: jiff::Timestamp, h24: bool) -> Option<String> {
     let tz = jiff::tz::TimeZone::get(zone).ok()?;
-    let t = now.to_zoned(tz);
+    let t = jiff::ZonedDateTime::new(now, tz);
     let (h, m) = (t.hour(), t.minute());
     Some(if h24 {
         format!("{h:02}:{m:02}")
