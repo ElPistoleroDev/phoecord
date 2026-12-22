@@ -447,7 +447,8 @@ impl HookSet {
     }
 
     /// Prepares a detour from `target` to `detour` (not active until [`install_all`]). The
-    /// returned handle gives access to the original through [`Hook::original`].
+    /// returned handle gives access to the original through [`Hook::original`]. A target already
+    /// in the set is refused.
     ///
     /// # Safety
     /// `target` must be the entry of a function with enough relocatable bytes at its start, and
@@ -459,6 +460,14 @@ impl HookSet {
         target: *const (),
         detour: *const (),
     ) -> Result<Arc<Hook>, HookError> {
+        // A second detour on a patched entry would copy the first one's jump into its
+        // trampoline: two hooks on one function are refused, the second one's caller logs it.
+        if self.hooks.iter().any(|h| h.target == target as usize) {
+            return Err(HookError::Detour(format!(
+                "{:#x} is already hooked by another feature",
+                target as usize
+            )));
+        }
         let raw = {
             let _serial = serial();
             // SAFETY: forwarded from the caller's contract.

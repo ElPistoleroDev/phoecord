@@ -36,6 +36,7 @@ use crate::{
         text_selection::TextSelection,
         transport,
         voice_join::VoiceJoin,
+        voice_user_row::VoiceUserRow,
     },
 };
 
@@ -204,6 +205,11 @@ pub struct Targets {
     /// `builder`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "member_header_not_run")]
     pub member_header: Found<MemberHeader>,
+    /// The channel list's voice user row builder, its theme lookup and the name colour's palette
+    /// offset (`locate::voice_user_row`), as RVAs; RoleColorEverywhere's `voiceUsers` (P.97)
+    /// detours `builder`. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "voice_user_row_not_run")]
+    pub voice_user_row: Found<VoiceUserRow>,
     /// The message hover bar's builder, wrapper, native button builder and append
     /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
     /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
@@ -402,6 +408,10 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 }
 
 fn member_header_not_run() -> Found<MemberHeader> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn voice_user_row_not_run() -> Found<VoiceUserRow> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1015,6 +1025,7 @@ impl Targets {
             settings_menu: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
+            voice_user_row: Err(not_x86()),
             hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
@@ -1233,6 +1244,13 @@ impl Targets {
                 builder: rva(h.builder),
                 theme: rva(h.theme),
                 ..h
+            }),
+            voice_user_row: crate::locate::voice_user_row::voice_user_row(ix).map(|v| {
+                VoiceUserRow {
+                    builder: rva(v.builder),
+                    theme: rva(v.theme),
+                    ..v
+                }
             }),
             hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
                 crate::locate::hover_bar::HoverBar {
@@ -1537,6 +1555,18 @@ impl Targets {
                             "walk {:#010x}, run push {:#010x} ({} user runs), inline push \
                              {:#010x}, emoji URL {:#010x}",
                             m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_user_row",
+                self.voice_user_row
+                    .as_ref()
+                    .map(|v| {
+                        format!(
+                            "voice user row builder {:#010x} ({} args, theme lookup {:#010x}), name colour at palette +{:#x}",
+                            v.builder, v.args, v.theme, v.name_at
                         )
                     })
                     .map_err(Clone::clone),

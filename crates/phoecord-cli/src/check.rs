@@ -291,6 +291,7 @@ mod tests {
             tray_icon: Err("x".into()),
             mention_avatars: Err("x".into()),
             member_header: Err("x".into()),
+            voice_user_row: Err("x".into()),
             hover_bar: Err("x".into()),
             avatar_viewer: Err("x".into()),
             settings_menu: Err("x".into()),

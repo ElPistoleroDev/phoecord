@@ -170,6 +170,8 @@ pub mod video_player;
 pub mod views;
 pub mod voice_join;
 #[cfg(desktop_locators)]
+pub mod voice_user_row;
+#[cfg(desktop_locators)]
 pub mod wheel;
 
 #[cfg(desktop_locators)]
