@@ -4703,8 +4703,23 @@ pub fn account_profile_surface(
     let ask = account_profile::Ask {
         enabled: Box::new(move || now().0),
         left_too: Box::new(move || left().1),
-        own_user: Box::new(|| {
-            crate::start::engine().and_then(|e| e.shared.account.lock().ok()?.user_id)
+        known_users: Box::new(|| {
+            crate::start::engine()
+                .and_then(|e| {
+                    let account = e.shared.account.lock().ok()?;
+                    Some(account.known_ids.iter().copied().collect())
+                })
+                .unwrap_or_default()
+        }),
+        own_user: Box::new(|server| {
+            crate::start::engine().and_then(|e| {
+                let account = e.shared.account.lock().ok()?;
+                if account.known_ids.len() > 1 {
+                    account.account_or_shown(None, server)
+                } else {
+                    account.user_id
+                }
+            })
         }),
         open_server: Box::new(crate::hooks::open_server::current),
     };

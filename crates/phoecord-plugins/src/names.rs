@@ -15,7 +15,7 @@
 
 use crate::state::{Bounded, Members, dispatch_data, is_one_of};
 use phoecord_core::Val;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The most users kept.
@@ -120,6 +120,8 @@ struct State {
     /// (RoleColorEverywhere, P.57).
     authors: Bounded<u64, (Option<u64>, u64)>,
     servers: HashMap<u64, Server>,
+    /// The servers each account's newest `READY` named (the account switcher connects several).
+    accounts: HashMap<u64, HashSet<u64>>,
     /// The server of each channel seen in a server's object or a channel dispatch, to place the
     /// messages of a REST history (P.57).
     channels: HashMap<u64, u64>,
@@ -137,6 +139,7 @@ impl Default for State {
             members: Bounded::new(MEMBERS),
             authors: Bounded::new(AUTHORS),
             servers: HashMap::new(),
+            accounts: HashMap::new(),
             channels: HashMap::new(),
             me: None,
             ours: Bounded::new(USERS),
@@ -252,9 +255,31 @@ impl State {
         self.members.retain(|&(guild, _)| guild != id);
     }
 
+    /// A new `READY` of `account`: what was known of it goes. With no other account seen that is
+    /// everything; else its own servers only, but for those another account has too.
+    fn restart(&mut self, account: Option<u64>) {
+        let several = account.filter(|a| self.accounts.keys().any(|k| k != a));
+        let Some(account) = several else {
+            *self = State::default();
+            return;
+        };
+        let mut gone = self.accounts.remove(&account).unwrap_or_default();
+        gone.retain(|id| !self.accounts.values().any(|held| held.contains(id)));
+        for &id in &gone {
+            self.forget_server(id);
+        }
+        self.channels.retain(|_, guild| !gone.contains(guild));
+    }
+
     fn observe(&mut self, name: &str, d: &Val) {
         if name == "READY" {
-            *self = State::default();
+            let account = d.id_at(&["user", "id"]);
+            self.restart(account);
+            if let Some(account) = account {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
+                let ids = guilds.iter().filter_map(|g| g.id_at(&["id"])).collect();
+                self.accounts.insert(account, ids);
+            }
             if let Some(u) = d.get("user") {
                 self.user(u);
                 self.me = u.id_at(&["id"]);
@@ -279,6 +304,8 @@ impl State {
                 // `unavailable` is an outage, not a leave: keep what is known.
                 if d.get("unavailable").and_then(Val::as_bool) != Some(true)
                     && let Some(id) = d.id_at(&["id"])
+                    // Where two accounts have it, one of them left: the other's stays.
+                    && self.accounts.values().filter(|held| held.contains(&id)).count() < 2
                 {
                     self.forget_server(id);
                 }
@@ -636,6 +663,79 @@ mod tests {
                  "members":[{{"user":{{"id":"{BOB}","username":"bob","global_name":null}},
                               "nick":"Bobby","roles":["301","302","303"]}}]}}]}}"#
         ))
+    }
+
+    /// A `READY` of `user`, with each server's id, owned by that user, one coloured role with the
+    /// server's id plus one and `user` holding it.
+    fn ready_of(user: u64, servers: &[u64]) -> Val {
+        let servers: Vec<String> = servers
+            .iter()
+            .map(|g| {
+                format!(
+                    r#"{{"id":"{g}","owner_id":"{user}","channels":[{{"id":"{channel}"}}],
+                    "roles":[{{"id":"{role}","color":255,"position":1}}],
+                    "members":[{{"user":{{"id":"{user}","username":"u"}},"roles":["{role}"]}}]}}"#,
+                    role = g + 1,
+                    channel = g + 2,
+                )
+            })
+            .collect();
+        j(&format!(
+            r#"{{"user":{{"id":"{user}","username":"u"}},"guilds":[{}]}}"#,
+            servers.join(",")
+        ))
+    }
+
+    #[test]
+    fn a_second_accounts_ready_keeps_the_first_accounts_servers() {
+        let names = Names::default();
+        names.observe("READY", &ready_of(ALICE, &[10, 20]));
+        names.observe("READY", &ready_of(BOB, &[30]));
+        assert_eq!(names.role_color_anywhere(11), Some(255));
+        assert_eq!(names.role_color_anywhere(31), Some(255));
+        assert_eq!(names.role_color(10, ALICE), Some(255));
+        assert_eq!(names.owner(10), Some(ALICE));
+        assert_eq!(names.owner(30), Some(BOB));
+    }
+
+    #[test]
+    fn a_new_ready_of_an_account_drops_that_accounts_old_servers_only() {
+        let names = Names::default();
+        names.observe("READY", &ready_of(ALICE, &[10, 20]));
+        names.observe("READY", &ready_of(BOB, &[20, 30]));
+        names.observe("READY", &ready_of(ALICE, &[40]));
+        assert_eq!(names.owner(10), None);
+        assert_eq!(names.role_color(10, ALICE), None);
+        assert_eq!(names.role_color_anywhere(11), None);
+        // 20 is the other account's too: it stays.
+        assert_eq!(names.role_color_anywhere(21), Some(255));
+        assert_eq!(names.role_color_anywhere(31), Some(255));
+        assert_eq!(names.role_color_anywhere(41), Some(255));
+    }
+
+    #[test]
+    fn a_server_both_accounts_have_outlives_one_of_them_leaving_it() {
+        let names = Names::default();
+        names.observe("READY", &ready_of(ALICE, &[20]));
+        names.observe("READY", &ready_of(BOB, &[20, 30]));
+        names.observe("GUILD_DELETE", &j(r#"{"id":"20"}"#));
+        assert_eq!(names.role_color_anywhere(21), Some(255));
+        names.observe("GUILD_DELETE", &j(r#"{"id":"30"}"#));
+        assert_eq!(names.role_color_anywhere(31), None);
+    }
+
+    #[test]
+    fn one_accounts_new_ready_starts_over() {
+        let names = Names::default();
+        names.observe("READY", &ready_of(ALICE, &[10]));
+        names.observe(
+            "GUILD_CREATE",
+            &j(r#"{"id":"50","owner_id":"1","roles":[]}"#),
+        );
+        names.observe("READY", &ready_of(ALICE, &[20]));
+        assert_eq!(names.owner(10), None);
+        assert_eq!(names.owner(50), None);
+        assert_eq!(names.owner(20), Some(ALICE));
     }
 
     #[test]
