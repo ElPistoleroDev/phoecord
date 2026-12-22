@@ -4380,6 +4380,42 @@ pub fn streamer_mode_surface(
     log.log("streamer mode: the client's switch is in");
 }
 
+/// InstantScreenshare (P.94): the client's own Go Live and the hotkey (`hooks::go_live`). Put in
+/// whether or not the plugin is on, so switching it on needs no restart. The watch chain it runs
+/// on is the overlay's ([`overlay_surface`]).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn go_live_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    let config = phoecord_transport::config::Paths::resolve().config;
+    let found = match scan.structural.map(|s| &s.targets.tweaks.go_live) {
+        Some(Ok(found)) => *found,
+        Some(Err(e)) => {
+            crate::hooks::go_live::unsupported(&config);
+            return log.log(&format!("instant_screenshare: off ({e})"));
+        }
+        None => {
+            return log.log("instant_screenshare: off (no structural locators on this build)");
+        }
+    };
+    let allocator = match scan.allocator() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("instant_screenshare: off, no allocator ({e})")),
+    };
+    let parts = crate::hooks::go_live::Parts {
+        go_live: found.map(|rva| base + rva),
+        alloc: base + allocator.rva as usize,
+        dealloc: base + allocator.target.dealloc_rva as usize,
+    };
+    // SAFETY: each address is what that function's locator found in this image.
+    let on = unsafe {
+        crate::hooks::go_live::install(parts, config, |line| Logger::from_env().log(line))
+    };
+    log.log(if on {
+        "instant_screenshare: the client's Go Live is found"
+    } else {
+        "instant_screenshare: no thread for the hotkey"
+    });
+}
+
 /// The theme's background picture (3.1.4): registered when the element, style and image builders
 /// are all found. What it draws is set by [`apply_background`].
 pub fn background_surface(
