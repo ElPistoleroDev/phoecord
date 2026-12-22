@@ -275,7 +275,9 @@ impl Driver {
         if at_once || due(self.looked_network, LOOK) {
             self.looked_network = Some(Instant::now());
             let done = self.done.0.clone();
-            tokio::task::spawn_blocking(move || done.send(Done::Network(network::traits())));
+            tokio::task::spawn_blocking(move || {
+                let _ = done.send(Done::Network(network::traits()));
+            });
         }
         let every = match self.ladder.may_run_flow() {
             true => Duration::ZERO,
@@ -284,7 +286,9 @@ impl Driver {
         if at_once || (cfg!(windows) && due(self.looked_neighbours, every)) {
             self.looked_neighbours = Some(Instant::now());
             let done = self.done.0.clone();
-            tokio::task::spawn_blocking(move || done.send(Done::Neighbours(flow::neighbours())));
+            tokio::task::spawn_blocking(move || {
+                let _ = done.send(Done::Neighbours(flow::neighbours()));
+            });
         }
     }
 

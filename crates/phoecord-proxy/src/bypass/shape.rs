@@ -132,7 +132,7 @@ pub fn look(bytes: &[u8]) -> Start {
         }
     }
     let len = usize::from(u16::from_be_bytes([bytes[3], bytes[4]]));
-    if len > MAX_RECORD || len < 4 {
+    if !(4..=MAX_RECORD).contains(&len) {
         Start::Other
     } else if bytes.len() < HEADER + len {
         Start::More

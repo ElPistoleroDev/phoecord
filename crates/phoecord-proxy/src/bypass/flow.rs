@@ -28,6 +28,7 @@ pub struct Client<S> {
 }
 
 impl<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> Client<S> {
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn over(io: S) -> Client<S> {
         Client {
             io: BufReader::new(io),

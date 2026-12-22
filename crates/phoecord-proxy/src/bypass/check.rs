@@ -55,11 +55,16 @@ impl Default for Limits {
     }
 }
 
+#[cfg(test)]
+type Names = Box<dyn Fn(&str) -> Vec<SocketAddr> + Send + Sync>;
+
 /// Where hosts are, for tests: what the system's DNS says and what is true.
 #[cfg(test)]
 pub(super) struct Fake {
-    pub system: Box<dyn Fn(&str) -> Vec<SocketAddr> + Send + Sync>,
-    pub real: Box<dyn Fn(&str) -> Vec<SocketAddr> + Send + Sync>,
+    pub system: Names,
+    pub real: Names,
+    /// Every test server is on loopback, which Discord never is.
+    pub lies: bool,
 }
 
 /// Opens the checks' connections.
@@ -301,6 +306,10 @@ impl Net {
 
     /// Whether the system's DNS is why `host` failed.
     async fn dns_lies(&self, host: &str, why: Why) -> bool {
+        #[cfg(test)]
+        if let Some(fake) = &self.fake {
+            return fake.lies;
+        }
         let (system, real) = tokio::join!(self.system(host, 443), async {
             tokio::time::timeout(self.limits.whole, self.real(host, 443))
                 .await

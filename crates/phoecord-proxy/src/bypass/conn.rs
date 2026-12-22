@@ -16,7 +16,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Sleep;
 
 /// Between two pieces, so that each is a packet of its own (and has left before the TTL is back).
-const PAUSE: Duration = Duration::from_millis(10);
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 10 });
 /// Written that long ago without a byte back: the connection was frozen, not idle.
 const SILENCE: Duration = Duration::from_secs(8);
 /// A reset after this much is a connection's ordinary end; filters act in the first 16 KB or so.

@@ -495,7 +495,8 @@ impl Ladder {
         self.judge_voice(now);
     }
 
-    /// When [`Ladder::tick`] has something to do next.
+    /// When [`Ladder::tick`] has something to do next; the driver ticks every two seconds anyway.
+    #[cfg(test)]
     pub fn wake(&self) -> Option<Now> {
         let hold = (self.flow_not_before > Now::ZERO).then_some(self.flow_not_before);
         let state = match self.state {
