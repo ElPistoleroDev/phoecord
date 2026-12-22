@@ -80,6 +80,8 @@ Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) hol
 
 Seen live on this build: the server's name over a banner was dark on the picture, because Discord writes it in `white`, which Midnight makes dark for accent fills. Over a banner the name, the arrow beside it and the invite button's icon take Midnight's `--text-1` now, by their place in the header (`--over-banner`); without a banner nothing changes. Not seen live since.
 
+Seen live on this build: PhoeCord's SpotifyControls card began left of the user panel and ran under the chat, its right end cut. The loader pins the card to the edges of `#user-panels-host`, past the padding that insets the panel here; the card now has that padding as its margins (`#phoecord-spotify-card`). The same in 1.4.3, whose card had no ID a rule could name. The card is narrower for it, so a long title is cut at its edge sooner, without an ellipsis. Not seen live since.
+
 ## Checked on a running client
 
 Stable 2.0.101321, Windows, 2026-12-16, Discord's appearance on Dark, against Midnight's own screenshots:
