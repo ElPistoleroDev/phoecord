@@ -663,11 +663,13 @@ pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> 
             continue;
         }
         let active_old = std::fs::read(active_path).ok().filter(|a| *a == disk);
-        atomic::write(&path, text.as_bytes())?;
+        // The active file first: with the folder's one new and this one not written (another
+        // program holds it), nothing would tell later that it is an unedited old copy.
         if active_old.is_some() {
             atomic::write(active_path, text.as_bytes())?;
             out.active.push((*id).to_string());
         }
+        atomic::write(&path, text.as_bytes())?;
         entry.hash = new_hash;
         entry.noted = "-".into();
         out.updated.push((*id).to_string());
@@ -1151,6 +1153,30 @@ mod tests {
             std::fs::read_to_string(dir.join("light.toml")).unwrap(),
             "edited after the write"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_active_theme_that_could_not_be_written_is_refreshed_the_next_time() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = temp_dir("rf-held");
+        let active = dir.join("active.toml");
+        write_theme(&dir, "light.toml", OLD_LIGHT);
+        with_record(&dir, "light", OLD_LIGHT);
+        std::fs::write(&active, OLD_LIGHT).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&active)
+            .unwrap();
+        assert!(refresh(&dir, &active).is_err());
+        drop(held);
+        refresh(&dir, &active).unwrap();
+        for file in [&active, &dir.join("light.toml")] {
+            assert_eq!(std::fs::read_to_string(file).unwrap(), shipped("light"));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
