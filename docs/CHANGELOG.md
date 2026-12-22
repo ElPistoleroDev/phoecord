@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- With two Discords (Stable and Canary) open on one proxy, PhoeCord's menu entries, settings and message extras could stop answering in both, because the proxy took 16 connections from them at most. It takes 64 now. Not seen live yet.
 - ReadAllNotificationsButton: with more than 64 unread channels some kept their unread badge although Discord had marked them read. MessageLogger's redraw after a large bulk deletion lost messages the same way. Not seen live yet.
 - With the network back after a VPN switch, sleep or a blocked connection, Discord could stay without channels and messages for a long time, at worst until a restart: every request waited for one connection attempt that nobody answered. A request now opens its own connection after 2 seconds, and an attempt ends after 45. Not seen live yet.
 - After the computer slept, or the network or VPN changed, the first channels and messages failed or hung: the proxy sent them over connections to Discord that were long gone. Connections idle for two minutes are no longer used, and a page load that got no answer on a kept connection is asked again once (a message is never sent twice). Not seen live yet.

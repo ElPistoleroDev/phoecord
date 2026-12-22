@@ -28,9 +28,10 @@ const MAX_KEY: usize = 64;
 
 /// Most loader connections served at once. One client holds up to eight for as long as it runs
 /// (the windows' poll and the pushes of the menu gate, MessageLogger, Translate, MentionAvatars,
-/// USRBG, FakeNitro and SoundboardToVoice) and opens short ones beside them for what its rows ask.
+/// USRBG, FakeNitro and SoundboardToVoice) and opens short ones beside them for what its rows ask;
+/// Stable and Canary may share this proxy.
 #[cfg(any(windows, unix))]
-const MAX_CONNECTIONS: usize = 16;
+const MAX_CONNECTIONS: usize = 64;
 
 /// Where the proxy writes what the loader tells it (production: the `tracing` log).
 pub type Sink = Arc<dyn Fn(String) + Send + Sync>;
