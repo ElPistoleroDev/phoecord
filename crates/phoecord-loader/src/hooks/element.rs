@@ -2516,6 +2516,9 @@ pub(crate) mod stand_in {
 
     /// `align-items`, as `hooks::style` writes it (a [`style::Align`] byte).
     const STYLE_ALIGN: usize = 0x279;
+    /// `min-width` and `flex-shrink`, as `hooks::style` writes them.
+    const STYLE_MIN_WIDTH: usize = 0x1f8;
+    const STYLE_SHRINK: usize = 0xf8;
 
     /// What a `Div` looked like when it was turned into an element.
     #[derive(Debug, Default, PartialEq)]
@@ -2544,6 +2547,9 @@ pub(crate) mod stand_in {
         pub direction: u8,
         /// The `align-items` byte.
         pub align: u8,
+        pub min_width: (u32, f32),
+        /// `flex-shrink` as an `Option<f32>`'s tag and value.
+        pub shrink: (u32, f32),
     }
 
     /// A style nobody wrote to.
@@ -2561,6 +2567,8 @@ pub(crate) mod stand_in {
                 display: u8::MAX,
                 direction: u8::MAX,
                 align: u8::MAX,
+                min_width: unset,
+                shrink: (0, 0.0),
             }
         }
     }
@@ -2672,6 +2680,8 @@ pub(crate) mod stand_in {
                     display: style.add(STYLE_DISPLAY).read(),
                     direction: style.add(STYLE_DIRECTION).read(),
                     align: style.add(STYLE_ALIGN).read(),
+                    min_width: read_length(style, STYLE_MIN_WIDTH),
+                    shrink: read_length(style, STYLE_SHRINK),
                 },
             }
         }

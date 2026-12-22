@@ -597,13 +597,17 @@ impl Draw<'_> {
         // SAFETY (every call below): forwarded from the caller's contract.
         unsafe {
             let switch = self.switch(&tile.name, tile.on, &tile.enable);
+            // As narrow as the card needs: a flex item is otherwise never narrower than its text on
+            // one line, and a long name pushed the star and the cog out of the card.
             let grow = Style {
                 grow: Some(1.0),
                 shrink: Some(1.0),
+                min_width: Some(Length::Px(0.0)),
                 ..Style::default()
             };
             let switch = switch.and_then(|s| self.block(grow, None, &[s]));
             let icon_style = Style {
+                shrink: Some(0.0),
                 padding: Some(Edges::xy(6.0, 2.0)),
                 radius: Some(PILL),
                 text_size: Some(18.0),
@@ -1476,6 +1480,15 @@ mod tests {
             2,
             "both cells are half the row, whatever their names"
         );
+        // The box around each card's name.
+        let narrow = looks
+            .iter()
+            .filter(|l| l.layout.min_width == (0, 0.0) && l.layout.shrink == (1, 1.0));
+        assert_eq!(narrow.count(), 2, "a long name widens the header row");
+        let rigid = looks
+            .iter()
+            .filter(|l| l.layout.shrink == (1, 0.0) && l.layout.width.0 != 2);
+        assert_eq!(rigid.count(), 4, "each card's star and cog keep their size");
         // No card has a fixed height any more: a long description makes its row higher.
         assert!(
             !looks
