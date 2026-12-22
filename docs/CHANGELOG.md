@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterSessions: a name typed for one session is no longer saved to the next one you open on the page. Not seen live yet.
 - An API key typed on a plugin's card no longer stays readable in its field after the card is closed and opened again, or after its reset. Not seen live yet.
 - A built-in theme you use gets its new version after an update also when its file was held by another program at the first start. Not seen live yet.
+- The Themes page no longer reads all built-in fonts from the disk every second while it is open. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
