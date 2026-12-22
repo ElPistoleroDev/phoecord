@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A set of hooks that failed to install half way freed the ones already in, though a client thread could still be inside one of them. They are now taken out but kept in memory.
 - A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
 - A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
+- A group of hooks that could not be prepared to the end left its first ones behind, and the next install switched them on without what they need (PlainFolderIcon could then crash on a folder). Nothing of it stays now.
 
 ## [1.4.3] - 2026-12-20
 

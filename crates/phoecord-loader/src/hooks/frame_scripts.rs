@@ -644,11 +644,12 @@ mod com {
         let mut set = crate::hook::global()
             .lock()
             .map_err(|_| "hook set poisoned".to_string())?;
+        let before = set.len();
         // SAFETY: `target` is the export's entry; `create_env` has its signature.
         let hook = unsafe { set.add(target as *const (), create_env as *const ()) }
             .map_err(|e| e.to_string())?;
         CREATE_ENV.store(hook.original() as usize, Ordering::Release);
-        set.install_all().map_err(|e| e.to_string())
+        set.install_since(before).map_err(|e| e.to_string())
     }
 
     #[repr(C)]

@@ -98,13 +98,14 @@ mod imp {
             let mut set = crate::hook::global()
                 .lock()
                 .map_err(|_| "the hook set is poisoned")?;
+            let before = set.len();
             // SAFETY: `target` is the entry of the `ClientState` serializer the locator found (its
             // first bytes are pushes, no RIP-relative operand); `entry` keeps its ABI: it passes
             // the argument registers to the original and returns its `rax`.
             let hook = unsafe { set.add(target as *const (), entry as *const ()) }
                 .map_err(|e| e.to_string())?;
             ORIGINAL.store(hook.original() as usize, Ordering::Release);
-            set.install_all().map_err(|e| e.to_string())?;
+            set.install_since(before).map_err(|e| e.to_string())?;
             Ok(found.rva)
         })
     }

@@ -45,15 +45,15 @@ pub fn install_gateway_observer_at(log: &Logger, inflate: Result<u32, String>, b
         );
         // SAFETY: `base + inflate` is the unique match of the `gateway_inflate` locator inside
         // this image.
-        let prepared = unsafe {
+        let installed = set.install_new(|set| unsafe {
             crate::hooks::gateway_recv::prepare_read_only(
-                &mut set,
+                set,
                 base + inflate as usize,
                 Box::new(sink),
                 out,
             )
-        };
-        match prepared.and_then(|()| set.install_all()) {
+        });
+        match installed {
             Ok(()) => {
                 learn_account(engine.clone());
                 crate::start::set_observer(engine);
@@ -687,13 +687,12 @@ pub fn install_mana_theme(
     let Some(line) = prepare_mana_theme(log, &mut set, base, found, overlay, theme) else {
         return false;
     };
-    match set.install_all() {
+    match set.install_since(before) {
         Ok(()) => {
             log.log(&line);
             true
         }
         Err(e) => {
-            let _ = set.roll_back(before);
             log.log(&format!(
                 "{}: structural hook not installed ({e})",
                 crate::hooks::mana_theme::ID
@@ -736,6 +735,7 @@ pub fn prepare_mana_theme(
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let before = set.len();
     // SAFETY: every address is what the structural locators found in this image, the shape read
     // from the same build; `prepare` checks the shape and tests `get_mut` first.
     match unsafe { prepare(set, targets, Shape::of(found), theme, hook_log) } {
@@ -755,6 +755,7 @@ pub fn prepare_mana_theme(
             ))
         }
         Err(e) => {
+            let _ = set.roll_back(before);
             log.log(&format!("{ID}: structural hook not prepared ({e})"));
             None
         }
@@ -1441,10 +1442,9 @@ fn radial_status_dots(base: usize, log: &Logger, out: crate::hooks::guard::LogFn
         let added = match crate::hook::global().lock() {
             // SAFETY: the metrics are the unique match of their structural locator in this image,
             // a Win64 function writing five `f32`s to its first argument.
-            Ok(mut set) => {
-                unsafe { crate::hooks::radial_status::dot::prepare(&mut set, base + metrics, out) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                crate::hooks::radial_status::dot::prepare(set, base + metrics, out)
+            }),
             Err(_) => {
                 return log.log("radial status: dots beside avatars stay (hook set poisoned)");
             }
@@ -4947,14 +4947,13 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
             return false;
         };
         // SAFETY: both addresses are the unique matches of their locators in this image.
-        let placed = unsafe {
+        let placed = set.install_new(|set| unsafe {
             user_stack::prepare(
-                &mut set,
+                set,
                 base + render as usize,
                 wrap.map(|wrap| base + wrap as usize),
             )
-        }
-        .and_then(|()| set.install_all());
+        });
         match placed {
             Ok(()) => {
                 log.log("panel stack: hooked");
@@ -5542,6 +5541,7 @@ fn prepare_linux_pending_delete(log: &Logger, set: &mut crate::hook::HookSet, ba
         }
     };
     let remove = (found.remove != 0).then_some(base + found.remove);
+    let before = set.len();
     // SAFETY: both targets are the unique matches of their structural locator in this image
     // (the removal only when it was found apart).
     match unsafe { pending_delete::prepare(set, base + found.record, remove) } {
@@ -5559,9 +5559,12 @@ fn prepare_linux_pending_delete(log: &Logger, set: &mut crate::hook::HookSet, ba
                 }
             ));
         }
-        Err(e) => log.log(&format!(
-            "message logger: own deletions: not kept in place ({e})"
-        )),
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!(
+                "message logger: own deletions: not kept in place ({e})"
+            ));
+        }
     }
 }
 
@@ -5609,10 +5612,9 @@ fn pending_delete_hook(
         return false;
     };
     // SAFETY: both targets are the unique matches of their structural locator in this image.
-    let placed = unsafe {
-        pending_delete::prepare(&mut set, base + found.record, Some(base + found.remove))
-    }
-    .and_then(|()| set.install_all());
+    let placed = set.install_new(|set| unsafe {
+        pending_delete::prepare(set, base + found.record, Some(base + found.remove))
+    });
     match placed {
         Ok(()) => {
             // Told to the plugin with the marks' subscription (`hooks::logger_marks`), or in
@@ -5729,8 +5731,9 @@ fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config
         log.log("message rows: body colour: off (hook set poisoned)");
         return false;
     };
+    let before = set.len();
     body_tint_place(&mut set, base, log, found, body_red_wanted(config), |set| {
-        set.install_all()
+        set.install_since(before)
     })
 }
 
@@ -5824,8 +5827,8 @@ fn header_nodes_hook(
     };
     // SAFETY: every address is from `phoecord-sigs`' header locators on this image: the
     // `call rel32`s of `child_node`, the client's node functions and the name producers.
-    let placed = unsafe { header_nodes::prepare(&mut set, &found, decorate, hook_log) }
-        .and_then(|done| set.install_all().map(|()| done));
+    let placed =
+        set.install_new(|set| unsafe { header_nodes::prepare(set, &found, decorate, hook_log) });
     match placed {
         Ok((calls, producers)) => {
             header_nodes::set_on();
@@ -5967,9 +5970,9 @@ pub fn owner_crown_hook(scan: &crate::hooks::found::Scan<'_>, base: usize, log: 
         return false;
     };
     // SAFETY: the target is the unique match of its locator in this image.
-    let placed =
-        unsafe { owner_crown::prepare(&mut set, base + row.rva as usize, Box::new(owner)) }
-            .and_then(|()| set.install_all());
+    let placed = set.install_new(|set| unsafe {
+        owner_crown::prepare(set, base + row.rva as usize, Box::new(owner))
+    });
     match placed {
         Ok(()) => {
             log.log("owner crown: on the client's own crown");

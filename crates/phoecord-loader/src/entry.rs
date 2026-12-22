@@ -587,13 +587,16 @@ fn configure_restart(log: &Logger) {
     let proxy =
         crate::choice::Launched::from_env().is_some_and(|l| l.mode == crate::choice::Mode::Proxy);
     let installed = match crate::hook::global().lock() {
-        Ok(mut set) => crate::hooks::restart::prepare(
-            &mut set,
-            launcher.clone(),
-            proxy,
-            crate::log::default_log_path(),
-        )
-        .and_then(|()| set.install_all().map_err(|e| e.to_string())),
+        Ok(mut set) => {
+            let before = set.len();
+            crate::hooks::restart::prepare(
+                &mut set,
+                launcher.clone(),
+                proxy,
+                crate::log::default_log_path(),
+            )
+            .and_then(|()| set.install_since(before).map_err(|e| e.to_string()))
+        }
         Err(_) => Err("hook set poisoned".into()),
     };
     match installed {
@@ -1011,20 +1014,27 @@ fn install_context_menus(
             .flatten();
         let installed = match crate::hook::global().lock() {
             // SAFETY: every target is the unique match of its locator inside this image.
-            Ok(mut set) => unsafe {
-                context_menu::prepare(&mut set, targets, item_size, icons, sink, hook_log)
-            }
-            .map(|()| match dm_builder {
-                // SAFETY: the DM row menu builder `phoecord-sigs` found as the one other menu
-                // builder the user builder's callers run, inside this image.
-                Some(Ok((entry, inline))) => match unsafe { context_menu::hook_dm_builder(&mut set, entry, inline) } {
-                    Ok(()) => log.log("context menu: DM row menu builder hooked; DM rows get the user menu's entries"),
-                    Err(e) => log.log(&format!("context menu: DM row menu off ({e})")),
-                },
-                Some(Err(e)) => log.log(&format!("context menu: no DM row menu builder ({e})")),
-                None => {}
-            })
-            .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| {
+                unsafe { context_menu::prepare(set, targets, item_size, icons, sink, hook_log) }?;
+                match dm_builder {
+                    // SAFETY: the DM row menu builder `phoecord-sigs` found as the one other
+                    // menu builder the user builder's callers run, inside this image.
+                    Some(Ok((entry, inline))) => {
+                        match unsafe { context_menu::hook_dm_builder(set, entry, inline) } {
+                            Ok(()) => log.log(
+                                "context menu: DM row menu builder hooked; DM rows get the user \
+                                 menu's entries",
+                            ),
+                            Err(e) => log.log(&format!("context menu: DM row menu off ({e})")),
+                        }
+                    }
+                    Some(Err(e)) => {
+                        log.log(&format!("context menu: no DM row menu builder ({e})"));
+                    }
+                    None => {}
+                }
+                Ok(())
+            }),
             Err(_) => {
                 log.log("context menu: off (hook set poisoned)");
                 return false;
@@ -1506,9 +1516,9 @@ fn install_settings_page(
         let title = scan.settings_title();
         let installed = match crate::hook::global().lock() {
             // SAFETY: the render, the list's function and every other function are unique matches
-            // of their locators in this image. The render goes into the set first: left there by
-            // a failure of the second, it does nothing, as nothing can select a page.
+            // of their locators in this image.
             Ok(mut set) => unsafe {
+                let before = set.len();
                 use crate::hooks::diag::{self, Mode};
                 for (name, mode) in [("sidebar", diag::sidebar()), ("render", diag::render())] {
                     if mode != Mode::On {
@@ -1553,7 +1563,7 @@ fn install_settings_page(
                         Ok(())
                     }
                 };
-                render
+                let placed = render
                     .and(titled)
                     .and_then(|()| {
                         if diag::sidebar() == Mode::Off {
@@ -1571,7 +1581,7 @@ fn install_settings_page(
                             )
                         }
                     })
-                    .and_then(|()| set.install_all())
+                    .and_then(|()| set.install_since(before))
                     // The list call is patched last, once the page it opens is hooked.
                     .and_then(|()| {
                         if list_call && diag::sidebar() != Mode::Off {
@@ -1584,7 +1594,12 @@ fn install_settings_page(
                         } else {
                             Ok(())
                         }
-                    })
+                    });
+                if placed.is_err() {
+                    // Also what a prepare that failed half way added.
+                    let _ = set.roll_back(before);
+                }
+                placed
             },
             Err(_) => {
                 log.log("settings page: off (hook set poisoned)");
@@ -1659,6 +1674,7 @@ fn install_behaviour_patches(
             log.log(&format!("{}: off (hook set poisoned)", behaviour::ID));
             return false;
         };
+        let before = set.len();
         let mut on = Vec::new();
         for patch in wanted {
             let name = patch.setting();
@@ -1676,7 +1692,7 @@ fn install_behaviour_patches(
         if on.is_empty() {
             return false;
         }
-        match set.install_all() {
+        match set.install_since(before) {
             Ok(()) => {
                 log.log(&format!("{}: patched ({})", behaviour::ID, on.join(", ")));
                 true
@@ -1810,8 +1826,9 @@ fn install_no_accidental_calls(log: &Logger) -> bool {
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => unsafe { calls::prepare(&mut set, base + target.func, target.video) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                calls::prepare(set, base + target.func, target.video)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -1902,10 +1919,9 @@ fn install_super_reaction(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image, and the
             // offsets come from the same function.
-            Ok(mut set) => unsafe {
-                super_reaction::prepare(&mut set, base + toggle.model, new_at.map(|n| base + n), at)
-            }
-            .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                super_reaction::prepare(set, base + toggle.model, new_at.map(|n| base + n), at)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -1990,8 +2006,9 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             // SAFETY: the target is the unique match of its locator in this image, the `:` collect
             // step under the autocomplete builder, and the offsets come from its own loop and the
             // emoji id helper its converter calls.
-            Ok(mut set) => unsafe { hook::prepare(&mut set, base + found.collect, at) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => {
+                set.install_new(|set| unsafe { hook::prepare(set, base + found.collect, at) })
+            }
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2047,8 +2064,7 @@ fn install_gif_paste(log: &Logger) -> bool {
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => unsafe { gif_paste::prepare(&mut set, base + send) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe { gif_paste::prepare(set, base + send) }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2104,10 +2120,9 @@ fn install_gif_picker_start(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image, and the mode
             // byte comes from the picker's own render.
-            Ok(mut set) => unsafe {
-                gif_picker_start::prepare(&mut set, base + found.new, found.mode, found.favorites)
-            }
-            .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                gif_picker_start::prepare(set, base + found.new, found.mode, found.favorites)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2177,8 +2192,9 @@ fn install_upload_button(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image; the opener is
             // 0 (unused) until it is located.
-            Ok(mut set) => unsafe { upload_button::prepare(&mut set, base + found.click, opener) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                upload_button::prepare(set, base + found.click, opener)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2245,8 +2261,7 @@ fn install_stream_codecs(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the serializer is the unique match of its locator in this image, with the
             // codec layout the locator read from the client's own serializer.
-            Ok(mut set) => unsafe { codecs::prepare(&mut set, at, preferences) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe { codecs::prepare(set, at, preferences) }),
             Err(_) => {
                 log.log("stream codecs: off (hook set poisoned)");
                 return false;
@@ -2425,8 +2440,9 @@ fn install_ctrl_enter_send(
         let installed = match crate::hook::global().lock() {
             // SAFETY: the targets are the unique matches of their locators in this image; the
             // allocator shim and the key-down destructor are the client's own.
-            Ok(mut set) => unsafe { ctrl_enter::prepare(&mut set, base, &found, enter, select) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                ctrl_enter::prepare(set, base, &found, enter, select)
+            }),
             Err(_) => {
                 log.log(&format!("{ids}: off (hook set poisoned)"));
                 return false;
@@ -2516,10 +2532,9 @@ fn install_voice_join(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the targets are the joins the locator found in this image, with the
             // channel id at `channel_arg`.
-            Ok(mut set) => {
-                unsafe { voice_join::prepare(&mut set, &targets, found.channel_arg, window, hint) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                voice_join::prepare(set, &targets, found.channel_arg, window, hint)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2618,10 +2633,9 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
             // SAFETY: the grid, `BlobMask::layer` and `ImageSource::from` are the unique matches
             // of the structural locator in this image, checked for Win64's arguments, and the
             // layout is what it read for them (and fits the detour's buffers, above).
-            Ok(mut set) => {
-                unsafe { plain_folder_icon::prepare(&mut set, base + g.grid, fns, layout) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                plain_folder_icon::prepare(set, base + g.grid, fns, layout)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2739,8 +2753,9 @@ fn install_no_system_badge(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the overlay wrapper and the tray picker are the unique matches of the
             // structural locator in this image, the picker checked for reading its state in `dl`.
-            Ok(mut set) => unsafe { no_system_badge::prepare(&mut set, overlay, tray) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => {
+                set.install_new(|set| unsafe { no_system_badge::prepare(set, overlay, tray) })
+            }
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2811,10 +2826,9 @@ fn install_no_mosaic(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the mosaic function and its child function are the unique matches of the
             // structural locator in this image, and the layout is what it read for them.
-            Ok(mut set) => {
-                unsafe { no_mosaic::prepare(&mut set, base + m.func, base + m.child, layout) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                no_mosaic::prepare(set, base + m.func, base + m.child, layout)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2879,8 +2893,8 @@ fn install_avatar_viewer(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the builder is the unique match of the structural locator in this image,
             // and the layout is what it read for the `ViewerStart` it builds.
-            Ok(mut set) => unsafe { avatar_viewer::prepare(&mut set, base + v.build, layout) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => set
+                .install_new(|set| unsafe { avatar_viewer::prepare(set, base + v.build, layout) }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2947,8 +2961,9 @@ fn install_no_unblock_to_jump(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => unsafe { behaviour::prepare_jump(&mut set, base + rva as usize) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => {
+                set.install_new(|set| unsafe { behaviour::prepare_jump(set, base + rva as usize) })
+            }
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -3013,10 +3028,9 @@ fn install_edit_last_patch(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => {
-                unsafe { deleted_messages::prepare_edit_last(&mut set, base + rva as usize) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                deleted_messages::prepare_edit_last(set, base + rva as usize)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: edit-last patch off (hook set poisoned)"));
                 return false;
@@ -3080,15 +3094,14 @@ fn install_emoji_command_patch(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: both targets are the unique matches of their locators in this image.
-            Ok(mut set) => unsafe {
+            Ok(mut set) => set.install_new(|set| unsafe {
                 deleted_messages::prepare_emoji_command(
-                    &mut set,
+                    set,
                     base + found.target.command_step_rva as usize,
                     found.target.twin_step_rva.map(|rva| base + rva as usize),
                     base + found.rva as usize,
                 )
-            }
-            .and_then(|()| set.install_all()),
+            }),
             Err(_) => {
                 log.log(&format!("{id}: +:emoji: patch off (hook set poisoned)"));
                 return false;
@@ -3167,10 +3180,9 @@ fn install_show_all_message_buttons(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => {
-                unsafe { behaviour::prepare_show_buttons(&mut set, base + rva as usize, shift_at) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                behaviour::prepare_show_buttons(set, base + rva as usize, shift_at)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -3232,10 +3244,9 @@ fn install_member_header(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the header builder and its theme lookup are the matches of the structural
             // locator in this image, with the arguments it counted.
-            Ok(mut set) => unsafe {
-                member_header::prepare(&mut set, base + h.builder, base + h.theme, h.args, hook_log)
-            }
-            .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                member_header::prepare(set, base + h.builder, base + h.theme, h.args, hook_log)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -3288,12 +3299,13 @@ fn install_mention_avatars(
             log.log("mention_avatars: off (hook set poisoned)");
             return false;
         };
+        let before = set.len();
         // SAFETY: `scan` and `base` are the running client's.
         let Some(m) = (unsafe { mention_avatars::prepare_configured(log, &mut set, &scan, base) })
         else {
             return false;
         };
-        match set.install_all() {
+        match set.install_since(before) {
             Ok(()) => {
                 mention_avatars::installed(log, m);
                 true
@@ -3391,6 +3403,7 @@ fn install_picture_hook(
             log.log(&format!("{}: off (hook set poisoned)", cdn::ID));
             return false;
         };
+        let before = set.len();
         let mut on = Vec::new();
         for builder in cdn::builders(swap, animate) {
             let name = builder.name();
@@ -3409,7 +3422,7 @@ fn install_picture_hook(
         if on.is_empty() {
             return false;
         }
-        match set.install_all() {
+        match set.install_since(before) {
             Ok(()) => {
                 let names: Vec<&str> = on.iter().map(|b| b.name()).collect();
                 log.log(&format!("{}: hooked ({})", cdn::ID, names.join(", ")));
@@ -3504,10 +3517,9 @@ fn install_attachment_size(
         let installed = match crate::hook::global().lock() {
             // SAFETY: the allocator shims and the target are the unique matches of their
             // locators in this image.
-            Ok(mut set) => unsafe {
-                attachment_size::prepare(&mut set, base + formatter.rva as usize, shims, hook_log)
-            }
-            .and_then(|()| set.install_all()),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                attachment_size::prepare(set, base + formatter.rva as usize, shims, hook_log)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -3858,17 +3870,9 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
     };
     // SAFETY: the target is the unique match of its locator in this image, the builders are
     // the client's own.
-    let placed = unsafe {
-        voice_user_card::prepare(
-            &mut set,
-            base + row.rva as usize,
-            builders,
-            format,
-            probe,
-            out,
-        )
-    }
-    .and_then(|()| set.install_all());
+    let placed = set.install_new(|set| unsafe {
+        voice_user_card::prepare(set, base + row.rva as usize, builders, format, probe, out)
+    });
     match placed {
         Ok(()) if probe => log.log("call timer: hover card on, argument log on"),
         Ok(()) => log.log("call timer: hover card on"),
@@ -4217,6 +4221,7 @@ fn install_list_order(
             log.log("lists: order off (hook set poisoned)");
             return false;
         };
+        let before = set.len();
         // Each list: its early detour when this build's table has the signature it was placed
         // by, else a detour placed now.
         let mut placed_now = false;
@@ -4257,7 +4262,7 @@ fn install_list_order(
                 Err(e) => log.log(&format!("pin_dms: forced DM list sync off ({e})")),
             }
         }
-        if placed_now && let Err(e) = set.install_all() {
+        if placed_now && let Err(e) = set.install_since(before) {
             log.log(&format!("lists: order not installed ({e})"));
             return false;
         }
@@ -4663,8 +4668,9 @@ fn install_palette_accessor(
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let installed = match crate::hook::global().lock() {
         // SAFETY: the target is the unique match of the accessor's locator in this image.
-        Ok(mut set) => unsafe { prepare(&mut set, base + rva as usize, theme, hook_log) }
-            .and_then(|()| set.install_all()),
+        Ok(mut set) => {
+            set.install_new(|set| unsafe { prepare(set, base + rva as usize, theme, hook_log) })
+        }
         Err(_) => {
             log.log(&format!("{ID}: off (hook set poisoned)"));
             return false;
@@ -4717,7 +4723,7 @@ fn install_colour_remap(
     let installed = match crate::hook::global().lock() {
         // SAFETY: every target is a match of the builder's locator in this image (each starts a
         // function and calls a helper in .text), with the layout told from that helper.
-        Ok(mut set) => unsafe { prepare(&mut set, &targets) }.and_then(|()| set.install_all()),
+        Ok(mut set) => set.install_new(|set| unsafe { prepare(set, &targets) }),
         Err(_) => {
             log.log(&format!("{ID}: off (hook set poisoned)"));
             return false;
@@ -4907,6 +4913,7 @@ fn install_view_wraps(
             log.log("view wrap: off (hook set poisoned)");
             return false;
         };
+        let before = set.len();
         let locate = |view| match (&row, view) {
             (crate::hooks::message_row::RowTarget::Structural(layout), View::MessageRow)
                 if layout.render < image_len() as usize =>
@@ -4987,7 +4994,7 @@ fn install_view_wraps(
         if on.is_empty() {
             return false;
         }
-        match set.install_all() {
+        match set.install_since(before) {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
                 if on.contains(&"hover_bar") {
