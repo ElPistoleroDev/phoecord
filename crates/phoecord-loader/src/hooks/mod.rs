@@ -268,10 +268,12 @@ pub mod overlay;
 pub mod owner_crown;
 /// Buttons of the plugins on the account panel, beside mute and deafen (#1159).
 pub mod panel_buttons;
-/// What stands at a function's entry beside a mod that patched it (task 2.3.24).
-pub mod patched_entry;
 /// MessageLogger keeps your own deleted message in place: Phoenix's pending delete.
 #[cfg(feature = "dll")]
+/// Room under the sidebar's lists for the card at the top of the panel stack.
+pub mod panel_room;
+/// What stands at a function's entry beside a mod that patched it (task 2.3.24).
+pub mod patched_entry;
 pub mod pending_delete;
 /// USRBG's banners pushed by the proxy for the picture URL hook (#978).
 #[cfg(feature = "dll")]
