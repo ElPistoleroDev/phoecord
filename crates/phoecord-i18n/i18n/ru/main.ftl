@@ -188,6 +188,7 @@ plugin-desc-no_reply_mention = По умолчанию отключает уве
 plugin-desc-no_profile_themes = Убирает темы профиля Nitro у всех, кроме вас
 plugin-desc-fake_profile_themes = Показывает цвета темы профиля, которые люди прячут в «О себе»
 plugin-desc-text_replace = Заменяет текст в отправляемых сообщениях по вашим правилам
+plugin-desc-ansi_colors = Цветной текст в блоках кода ansi, которые вы отправляете
 plugin-desc-normalize_message_links = Убирает canary. и ptb. из ссылок на сообщения, которые вы отправляете
 plugin-desc-send_timestamps = Превращает `12:34` в сообщениях в метку времени Discord
 plugin-desc-anonymise_file_names = Заменяет имена загружаемых файлов на случайные, расширение сохраняется

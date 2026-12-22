@@ -44,6 +44,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("notification_volume", "1.4.4"),
     ("secret_ring_tone_enabler", "1.4.4"),
     ("soundboard_to_voice", "1.4.4"),
+    ("ansi_colors", "1.5.0"),
     ("normalize_message_links", "1.5.0"),
 ];
 

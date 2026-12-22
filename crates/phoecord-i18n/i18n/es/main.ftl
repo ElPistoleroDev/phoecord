@@ -183,6 +183,7 @@ plugin-desc-no_reply_mention = Desactiva las notificaciones de respuesta de form
 plugin-desc-no_profile_themes = Elimina los temas de perfil de Nitro para todos menos para ti
 plugin-desc-fake_profile_themes = Muestra los colores de los temas de perfil que la gente oculta en su biografía
 plugin-desc-text_replace = Sustituye texto en los mensajes que envías
+plugin-desc-ansi_colors = Texto en color en los bloques de código ansi que envías
 plugin-desc-normalize_message_links = Quita canary. y ptb. de los enlaces a mensajes que envías
 plugin-desc-send_timestamps = Convierte `12:34` en tus mensajes en una marca de tiempo de Discord
 plugin-desc-anonymise_file_names = Anonimiza los nombres de los archivos subidos
