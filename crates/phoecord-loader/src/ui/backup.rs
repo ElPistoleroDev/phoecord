@@ -517,6 +517,7 @@ pub fn plan(
     let mut after = config.clone();
     out.apply(&mut after).map_err(BackupError::Config)?;
     let mut changes = Vec::new();
+    let mut restart = false;
     if after.language != config.language {
         changes.push(Change::Language);
     }
@@ -533,6 +534,7 @@ pub fn plan(
         };
         let on = after.is_enabled(&m.id);
         if on != config.is_enabled(&m.id) {
+            restart |= super::restart::needs_restart(&m.id);
             changes.push(Change::Switch {
                 plugin: m.name.clone(),
                 on,
@@ -547,6 +549,7 @@ pub fn plan(
             }
         }
     }
+    out.needs_restart |= restart;
     let current = read_theme(theme_file).map_err(|e| BackupError::Io(e.to_string()))?;
     match &out.theme {
         Some(Some((name, text))) if current.as_deref() != Some(text.as_bytes()) => {
@@ -1092,6 +1095,28 @@ fetch_hosts = ["evil.example.com"]
         let mut back = Config::default();
         p.apply(&mut back).unwrap();
         assert_eq!(export(&back, &manifests, nowhere).unwrap().text, out.text);
+    }
+
+    /// NoF1 came back on and stayed without effect, with no word about a restart.
+    #[test]
+    fn switching_a_plugin_read_at_start_asks_for_a_restart() {
+        let manifests: Vec<Manifest> = phoecord_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().clone())
+            .collect();
+        let nowhere = Path::new("no-such-theme.toml");
+        let restart = |id: &str| {
+            let mut config = Config::default();
+            config.set_enabled(id, true).unwrap();
+            let text = export(&config, &manifests, nowhere).unwrap().text;
+            let there = plan(&text, &Config::default(), &manifests, nowhere).unwrap();
+            assert!(!there.changes.is_empty(), "{id}");
+            let same = plan(&text, &config, &manifests, nowhere).unwrap();
+            assert!(!same.needs_restart, "{id}: nothing changes");
+            there.needs_restart
+        };
+        assert!(restart("no_f1"));
+        assert!(!restart("fake_deafen"));
     }
 
     #[test]
