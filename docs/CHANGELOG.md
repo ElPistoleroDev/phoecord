@@ -140,6 +140,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - PictureInPicture on Discord 2.0.x: videos in the chat no longer stay black under the ⧉ button while the plugin is on. Not seen live yet.
+### Fixed
+
+- A community plugin that calls PhoeCord while it is still starting no longer hangs PhoeCord; the call gets an error. Not seen live yet.
+- A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
+- "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
+- DirectFileDownload marks saved files as downloaded from the internet, as browsers do, so Windows checks a program before it runs. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
