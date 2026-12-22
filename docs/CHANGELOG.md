@@ -35,6 +35,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - FakeDeafen's chat bar button is the client's headphones icon, struck with a red line while on, in place of the 🕶 emoji that was hard to see on dark themes (P.98).
+- StickerPaste: a picked sticker no longer stays in the chat as if it had been sent; only the notice shows, a second pick replaces the notice, and the notice goes away when your next message takes the sticker along. Not checked live yet. (#1210)
 
 ## [1.4.3] - 2026-12-20
 
