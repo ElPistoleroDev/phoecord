@@ -159,6 +159,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Discord gets its servers and messages from PhoeCord sooner after a start, and the theme and the other changes to its window go in sooner. Not seen live yet.
 - LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
 - RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed): the members of a voice channel in the channel list are drawn in their top role's colour in that server, as Vencord's `voiceUsers`. Only in Discord's classic channel list for now: in the new one the names keep their colour. The row builder and the name's palette slot are found structurally (`voice_user_row`, read on Stable 2.0.101652); not seen live yet.
+- With Stable and Canary open at once, MessageLogger keeps a deleted message, or the earlier text of an edited one, that either Discord drew from its own cache. Only the one started last was looked at. Not seen live yet.
+- `loader.log` no longer grows for ever: past 4 MB it is set aside as `loader.log.old` when Discord starts, and the new one begins with the last sessions. "Collect logs" takes both. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
