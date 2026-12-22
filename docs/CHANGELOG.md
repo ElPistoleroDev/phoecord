@@ -18,6 +18,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - `loader.log` no longer gets a link you opened when its address holds a name such as `discord.exe`: a started shell is logged by its file name only. Not seen live yet.
 - Windows Stable: PhoeCord's sections on a profile with Nitro theme colours have readable text on them, as where plugins run inside Discord. Not seen live yet.
 - A PhoeCord theme no longer turns off until a restart after Discord's own theme was switched some 30 times. Not seen live yet.
+- Hovering one of PhoeCord's buttons in the server list no longer answers for the button next to it. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
