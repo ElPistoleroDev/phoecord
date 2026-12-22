@@ -108,6 +108,15 @@ fn sticker_only(body: &Val) -> Option<Vec<Val>> {
     (alone && !stickers.is_empty()).then_some(stickers)
 }
 
+/// A message Discord refuses with anything added to it: a forward (`message_reference.type` 1) or a
+/// voice message. Its stickers would lose the message, so they wait for the next one.
+fn takes_nothing(body: &Val) -> bool {
+    const VOICE_MESSAGE: i64 = 1 << 13;
+    let flags = body.get("flags").and_then(Val::as_i64).unwrap_or(0);
+    let kind = body.at(&["message_reference", "type"]);
+    kind.and_then(Val::as_i64) == Some(1) || flags & VOICE_MESSAGE != 0
+}
+
 impl Plugin for StickerPaste {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -155,6 +164,9 @@ impl Plugin for StickerPaste {
                 status: 200,
                 body: Some(reply),
             };
+        }
+        if takes_nothing(body) {
+            return Verdict::Pass;
         }
         // Its own statement: the lock is not held while the host is called.
         let held = self.held.lock().remove(&channel);
@@ -387,5 +399,23 @@ mod tests {
             r#"{"content":"x","sticker_ids":["2","3","4"]}"#,
         );
         assert_eq!(body.get("sticker_ids"), Some(&j(r#"["1","2","3"]"#)));
+    }
+
+    #[test]
+    fn a_forward_or_a_voice_message_leaves_the_sticker_waiting() {
+        let p = StickerPaste::new();
+        let mut h = Rec::default();
+        send(&p, &mut h, "/channels/2/messages", PICK);
+        h.dispatched.clear();
+        for body in [
+            r#"{"content":"","message_reference":{"type":1,"channel_id":"3","message_id":"4"}}"#,
+            r#"{"flags":8192,"attachments":[{"id":"0","waveform":"AA=="}]}"#,
+        ] {
+            let (verdict, sent) = send(&p, &mut h, "/channels/2/messages", body);
+            assert_eq!((verdict, sent), (Verdict::Pass, j(body)));
+        }
+        assert!(h.dispatched.is_empty(), "the notice stays");
+        let (_, sent) = send(&p, &mut h, "/channels/2/messages", r#"{"content":"hi"}"#);
+        assert_eq!(sent.get("sticker_ids"), Some(&j(r#"["111"]"#)));
     }
 }

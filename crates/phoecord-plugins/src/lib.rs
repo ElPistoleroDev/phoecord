@@ -12,6 +12,7 @@ pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
 pub mod anonymise_file_names;
+pub mod ansi_colors;
 pub mod anti_rickroll;
 pub mod better_activities;
 pub mod better_gif_alt_text;
@@ -82,6 +83,7 @@ pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod late;
+pub mod loading_quotes;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
@@ -110,6 +112,7 @@ pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
+pub mod normalize_message_links;
 pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
@@ -1257,6 +1260,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_activities",
         "es",
         include_str!("../i18n/es/better_activities.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "en",
+        include_str!("../i18n/en/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "ru",
+        include_str!("../i18n/ru/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "pl",
+        include_str!("../i18n/pl/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "es",
+        include_str!("../i18n/es/ansi_colors.ftl"),
     ),
     (
         "clear_urls",
@@ -2427,6 +2450,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/notification_volume.ftl"),
     ),
     (
+        "loading_quotes",
+        "en",
+        include_str!("../i18n/en/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "ru",
+        include_str!("../i18n/ru/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "pl",
+        include_str!("../i18n/pl/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "es",
+        include_str!("../i18n/es/loading_quotes.ftl"),
+    ),
+    (
         "secret_ring_tone_enabler",
         "en",
         include_str!("../i18n/en/secret_ring_tone_enabler.ftl"),
@@ -2786,6 +2829,9 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(quick_reply::QuickReply::new()),
         Box::new(no_reply_mention::NoReplyMention::new()),
         Box::new(text_replace::TextReplace::new()),
+        // After TextReplace, whose rules may write a link or a code of their own.
+        Box::new(normalize_message_links::NormalizeMessageLinks::new()),
+        Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
@@ -2865,6 +2911,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(notification_volume::NotificationVolume::new()),
         Box::new(soundboard_to_voice::SoundboardToVoice::new()),
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
+        Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
@@ -3242,6 +3289,10 @@ mod tests {
             "RELATIONSHIP_ADD",
             "RELATIONSHIP_UPDATE",
             "RELATIONSHIP_REMOVE",
+            "SOUNDBOARD_SOUNDS",
+            "GUILD_SOUNDBOARD_SOUNDS_UPDATE",
+            "GUILD_SOUNDBOARD_SOUND_CREATE",
+            "GUILD_SOUNDBOARD_SOUND_UPDATE",
             "STREAM_CREATE",
             "STREAM_UPDATE",
             "STREAM_DELETE",
@@ -3365,7 +3416,8 @@ mod tests {
             }
             let id = text
                 .lines()
-                .find_map(|l| l.trim().strip_prefix("const PLUGIN_ID: &str = \""))
+                .map(|l| l.trim().trim_start_matches("pub "))
+                .find_map(|l| l.strip_prefix("const PLUGIN_ID: &str = \""))
                 .and_then(|r| r.strip_suffix("\";"))
                 .unwrap_or_else(|| panic!("{} has no PLUGIN_ID", path.display()));
             if phoecord_core::archived::ARCHIVED

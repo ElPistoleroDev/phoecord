@@ -616,10 +616,7 @@ impl<'a> Updater<'a> {
             return Ok(Checked::Portable);
         }
         let mut s = self.state();
-        if !force
-            && s.last_check
-                .is_some_and(|t| now.saturating_sub(t) < CHECK_EVERY)
-        {
+        if !force && s.last_check.is_some_and(|t| !check_is_old(t, now)) {
             return Ok(match s.pending {
                 Some(p) if self.is_newer(&p.version) => Checked::Ready(p),
                 _ => Checked::NotDue,
@@ -737,7 +734,7 @@ impl<'a> Updater<'a> {
         }
         let tmp = self.dir.join(format!("{name}.part"));
         std::fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
-        std::fs::rename(&tmp, self.dir.join(&name))?;
+        crate::discord_build::rename_held(&tmp, &self.dir.join(&name))?;
         let p = Pending {
             version,
             from: self.current.to_string(),
@@ -1193,9 +1190,14 @@ pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
         .pending
         .as_ref()
         .is_none_or(|p| p.attempts >= MAX_ATTEMPTS)
-        && state
-            .last_check
-            .is_none_or(|t| now.saturating_sub(t) >= CHECK_EVERY)
+        && state.last_check.is_none_or(|t| check_is_old(t, now))
+}
+
+/// Whether the check at `last` is [`CHECK_EVERY`] away from `now`, in either direction: a check
+/// far in the future was made while the clock was wrong, and would stop every later one until
+/// the clock gets there.
+fn check_is_old(last: u64, now: u64) -> bool {
+    now.abs_diff(last) >= CHECK_EVERY
 }
 
 /// The file in `<data>/updates/` with the arguments of the launch that handed over to the setup.
@@ -1276,9 +1278,10 @@ pub fn discord_in(listing: &str) -> bool {
         };
         let name = first.rsplit(['/', '\\']).next().unwrap_or_default();
         let name = name.to_ascii_lowercase();
-        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        // macOS names the others with a space: `Discord Canary`.
+        let name = name.strip_suffix(".exe").unwrap_or(&name).replace(' ', "");
         matches!(
-            name,
+            name.as_str(),
             "discord" | "discordptb" | "discordcanary" | "discorddevelopment"
         )
     })
@@ -2049,6 +2052,20 @@ mod tests {
             &state_at(Some(now + 100), false),
             now
         ));
+        // One that was a year ahead at the last check does not stop updates for a year.
+        let ahead = now + 365 * 86400;
+        assert!(launch_check_due(true, &state_at(Some(ahead), false), now));
+    }
+
+    #[test]
+    fn a_check_made_while_the_clock_was_ahead_does_not_stop_the_next_ones() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        let now = 1_000_000;
+        u.save(&state_at(Some(now + 365 * 86400), false)).unwrap();
+        assert!(matches!(u.check(now, false), Ok(Checked::Ready(_))));
+        assert_eq!(u.state().last_check, Some(now));
     }
 
     #[test]
@@ -2425,6 +2442,12 @@ mod tests {
         let ps = "/sbin/launchd\n/Applications/Discord.app/Contents/MacOS/Discord\n";
         assert!(discord_in(ps));
         assert!(discord_in("DiscordPTB\n"));
+        assert!(discord_in(
+            "/Applications/Discord Canary.app/Contents/MacOS/Discord Canary\n"
+        ));
+        assert!(!discord_in(
+            "/Applications/Discord Canary.app/Contents/Frameworks/Discord Canary Helper\n"
+        ));
         assert!(!discord_in("bash\n/usr/bin/phoecord\n"));
         assert!(!discord_in(""));
     }

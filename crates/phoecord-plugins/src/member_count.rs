@@ -31,7 +31,8 @@ use crate::state::{Guilds, Shared, VoiceStates, dispatch_data, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 const PLUGIN_ID: &str = "member_count";
 const EXTRA_EVENTS: &[&str] = &["PRESENCE_UPDATE"];
@@ -42,6 +43,8 @@ const ONLINE_CAP: usize = 50_000;
 const TICK_TAG: &str = "member_count_counts";
 const FIRST_MS: u64 = 5_000;
 const EVERY_MS: u64 = 5 * 60_000;
+/// A timer this late does not come any more: the plugin was off when it was due.
+const LOST: Duration = Duration::from_secs(30);
 /// The most servers `/users/@me/guilds` returns at once.
 const PAGE: usize = 200;
 /// Pages asked for at most per run (4000 servers; the client allows far fewer).
@@ -237,8 +240,9 @@ pub fn shared_counts() -> Tooltips {
 pub struct MemberCount {
     manifest: Manifest,
     state: Shared<State>,
-    /// The accounts whose timer that asks for the counts is set: each knows its own servers.
-    ticking: Mutex<HashSet<Option<u64>>>,
+    /// When the timer that asks for the counts of an account's servers is due; each account knows
+    /// only its own.
+    due: Mutex<HashMap<Option<u64>, Instant>>,
 }
 
 impl MemberCount {
@@ -266,7 +270,7 @@ impl MemberCount {
                 m
             },
             state,
-            ticking: Mutex::default(),
+            due: Mutex::default(),
         }
     }
 
@@ -336,22 +340,19 @@ impl Plugin for MemberCount {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         if let Event::Dispatch { name, payload, .. } = event {
-            let me = host.self_id();
-            let ticking = || self.ticking.lock().unwrap_or_else(|e| e.into_inner());
             if name == TIMER_EVENT {
-                ticking().remove(&me);
                 self.fetch(host);
             } else if wanted(name) {
                 self.state.lock().observe(name, dispatch_data(payload));
             }
-            if ticking().insert(me) {
-                let after = if name == TIMER_EVENT {
-                    EVERY_MS
-                } else {
-                    FIRST_MS
-                };
-                if host.schedule_as_event(after, TICK_TAG).is_err() {
-                    ticking().remove(&me);
+            let ticked = name == TIMER_EVENT;
+            let mut due = self.due.lock().unwrap_or_else(PoisonError::into_inner);
+            let me = host.self_id();
+            if ticked || due.get(&me).is_none_or(|d| d.elapsed() > LOST) {
+                let after = if ticked { EVERY_MS } else { FIRST_MS };
+                due.remove(&me);
+                if host.schedule_as_event(after, TICK_TAG).is_ok() {
+                    due.insert(me, Instant::now() + Duration::from_millis(after));
                 }
             }
         }
@@ -484,6 +485,31 @@ mod tests {
 
     fn shown(plugin: &MemberCount, guild: u64) -> Option<Counts> {
         Tooltips(plugin.state.clone()).of(guild)
+    }
+
+    /// The timer came due while the plugin was off, so it was dropped: the counts are asked for
+    /// again once the plugin is on.
+    #[test]
+    fn a_timer_lost_while_the_plugin_was_off_is_set_again() {
+        let p = MemberCount::new();
+        let mut h = Rec::default();
+        let event = |h: &mut Rec| {
+            p.on_event(
+                h,
+                Event::Dispatch {
+                    name: "PRESENCE_UPDATE",
+                    payload: &mut j("{}"),
+                    extra: &mut Vec::new(),
+                },
+            );
+        };
+        event(&mut h);
+        event(&mut h);
+        assert_eq!(h.scheduled.len(), 1);
+        let past = Instant::now().checked_sub(LOST * 2).unwrap();
+        p.due.lock().unwrap().insert(None, past);
+        event(&mut h);
+        assert_eq!(h.scheduled.len(), 2);
     }
 
     #[test]
@@ -640,7 +666,6 @@ mod tests {
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(cmd.run(&mut h, &args(None)).contains("is off"));
     }
-
     #[test]
     fn every_account_asks_for_the_counts_of_its_own_servers() {
         let p = MemberCount::new();

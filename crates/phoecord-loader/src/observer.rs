@@ -66,21 +66,15 @@ const GUILD_LINES: u32 = 40;
 /// The most voice states a launch logs.
 const VOICE_LINES: u32 = 20;
 
-/// A snowflake as the gateway or the client's decoder may have it: a string, or a number.
-fn snowflake(v: &serde_json::Value) -> Option<u64> {
-    v.as_str()
-        .and_then(|s| s.parse().ok())
-        .or_else(|| v.as_u64())
-}
-
 /// The user a `VOICE_STATE_UPDATE` is about: its `user_id`, or failing that the member's user.
-pub fn voice_user(d: &serde_json::Value) -> Option<u64> {
-    snowflake(&d["user_id"]).or_else(|| snowflake(&d["member"]["user"]["id"]))
+pub fn voice_user(d: &Val) -> Option<u64> {
+    d.id_at(&["user_id"])
+        .or_else(|| d.id_at(&["member", "user", "id"]))
 }
 
 /// The account a `READY` is for (`d.user.id`).
-pub fn ready_user(d: &serde_json::Value) -> Option<u64> {
-    snowflake(&d["user"]["id"])
+pub fn ready_user(d: &Val) -> Option<u64> {
+    d.id_at(&["user", "id"])
 }
 
 /// Whether a voice state is the account's: both known, and the same number.
@@ -91,22 +85,21 @@ pub fn is_yours(me: Option<u64>, user: Option<u64>) -> bool {
 /// What a `VOICE_STATE_UPDATE` told the observer, without ids: whether it is this account's and
 /// whether it names a channel, and whether CallTimer counts a call after it (CallTimer drew
 /// nothing in the first live run).
-fn voice_line(me: Option<u64>, d: &[u8], timing: bool, why: &str) -> String {
-    let d: serde_json::Value = serde_json::from_slice(d).unwrap_or_default();
+fn voice_line(me: Option<u64>, d: &Val, timing: bool, why: &str) -> String {
     format!(
         "gateway observer: voice state, account known: {}, yours: {}, in a channel: {}, call timer running: {timing} (last state of yours: {why})",
         me.is_some(),
-        is_yours(me, voice_user(&d)),
-        d["channel_id"].is_string() || d["channel_id"].is_u64()
+        is_yours(me, voice_user(d)),
+        matches!(d.get("channel_id"), Some(Val::Str(_) | Val::Int(_)))
     )
 }
 
 /// The once-a-session line for a voice state that is not the account's although an account is
 /// known: both ids (local log only, they are not secrets) and whether it is a server's or a DM
 /// call's state, so a wrong account id shows at once.
-fn mismatch_line(me: u64, d: &serde_json::Value) -> String {
+fn mismatch_line(me: u64, d: &Val) -> String {
     let user = voice_user(d).map_or("none".to_string(), |u| u.to_string());
-    let kind = if d["guild_id"].is_null() {
+    let kind = if matches!(d.get("guild_id"), None | Some(Val::Null)) {
         "DM or group call"
     } else {
         "server"
@@ -116,15 +109,15 @@ fn mismatch_line(me: u64, d: &serde_json::Value) -> String {
 
 /// What one server object says about itself, for the log: whether it carries an owner and roles,
 /// its `data_mode` and whether it is `unavailable`.
-fn guild_shape(g: &serde_json::Value) -> (bool, bool, &str, bool) {
-    let owner = ["owner_id"]
-        .iter()
-        .any(|k| g["properties"][*k].is_string() || g[*k].is_string());
+fn guild_shape(g: &Val) -> (bool, bool, &str, bool) {
+    let owner = g
+        .str_at(&["properties", "owner_id"])
+        .or_else(|| g.str_at(&["owner_id"]));
     (
-        owner,
-        g["roles"].is_array(),
-        g["data_mode"].as_str().unwrap_or("-"),
-        g["unavailable"].as_bool() == Some(true),
+        owner.is_some(),
+        matches!(g.get("roles"), Some(Val::List(_))),
+        g.str_at(&["data_mode"]).unwrap_or("-"),
+        g.get("unavailable").and_then(Val::as_bool) == Some(true),
     )
 }
 
@@ -132,11 +125,10 @@ fn guild_shape(g: &serde_json::Value) -> (bool, bool, &str, bool) {
 /// `READY` is summed up (servers, how many with an owner, with roles, partial, unavailable, the
 /// first few without an owner by id); `READY_SUPPLEMENTAL` by how many servers it names and
 /// whether any carries an owner; `GUILD_CREATE` / `GUILD_UPDATE` one line each.
-pub fn guilds_line(name: &str, d: &[u8]) -> Option<String> {
-    let d: serde_json::Value = serde_json::from_slice(d).ok()?;
+pub fn guilds_line(name: &str, d: &Val) -> Option<String> {
     match name {
         "READY" | "READY_SUPPLEMENTAL" => {
-            let list = d["guilds"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let list = d.get("guilds").map_or(&[][..], Val::as_list);
             let (mut owner, mut roles, mut partial, mut away) = (0, 0, 0, 0);
             let mut none = Vec::new();
             for g in list {
@@ -146,10 +138,10 @@ pub fn guilds_line(name: &str, d: &[u8]) -> Option<String> {
                 partial += usize::from(mode == "partial");
                 away += usize::from(gone);
                 if !o && none.len() < 8 {
-                    none.push(g["id"].as_str().unwrap_or("?").to_string());
+                    none.push(g.str_at(&["id"]).unwrap_or("?").to_string());
                 }
             }
-            let unavailable = d["unavailable_guilds"].as_array().map_or(0, Vec::len);
+            let unavailable = d.get("unavailable_guilds").map_or(0, |v| v.as_list().len());
             Some(format!(
                 "gateway observer: {name}: {} server(s), {owner} with an owner, {roles} with roles, \
                  {partial} partial, {away} unavailable (+{unavailable} unavailable_guilds); \
@@ -159,11 +151,12 @@ pub fn guilds_line(name: &str, d: &[u8]) -> Option<String> {
             ))
         }
         "GUILD_CREATE" | "GUILD_UPDATE" => {
-            let g = d.get("guild").filter(|g| g["id"].is_string()).unwrap_or(&d);
+            let g = d.get("guild").filter(|g| g.str_at(&["id"]).is_some());
+            let g = g.unwrap_or(d);
             let (owner, roles, mode, gone) = guild_shape(g);
             Some(format!(
                 "gateway observer: {name} {}: owner {}, roles {}, data_mode {mode}, unavailable {gone}",
-                g["id"].as_str().unwrap_or("?"),
+                g.str_at(&["id"]).unwrap_or("?"),
                 if owner { "yes" } else { "NO" },
                 if roles { "yes" } else { "NO" },
             ))
@@ -261,24 +254,20 @@ impl ObserverSink {
     /// account (each switch of the account switcher gives one), and a voice state made on the
     /// gateway session of a known account says that account is the one in use, even when a
     /// later `READY` of another account came in after.
-    fn follow_account(&self, name: &str, d: &[u8]) {
+    fn follow_account(&self, name: &str, v: &Val) {
         if !matches!(name, "READY" | "VOICE_STATE_UPDATE") {
             return;
         }
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(d) else {
-            return;
-        };
         let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         let id = if name == "READY" {
-            let id = ready_user(&v);
-            if let (Some(id), Some(sid)) = (id, v["session_id"].as_str()) {
+            let id = ready_user(v);
+            if let (Some(id), Some(sid)) = (id, v.str_at(&["session_id"])) {
                 sessions.insert(sid.to_string(), id);
             }
             id
         } else {
-            let user = voice_user(&v);
-            v["session_id"]
-                .as_str()
+            let user = voice_user(v);
+            v.str_at(&["session_id"])
                 .and_then(|sid| sessions.get(sid).copied())
                 .filter(|owner| Some(*owner) == user)
         };
@@ -294,10 +283,28 @@ impl ObserverSink {
     /// dropped: the plugins learned from the event, and the answer is always "pass it on
     /// unchanged, nothing extra, nothing to send".
     pub fn dispatch(&self, name: &str, d: &[u8]) -> (GatewayAction, Vec<Val>, Vec<Val>) {
-        // A `d` that is not JSON, or a plugin that fails, only means this one event taught the
-        // observer nothing.
-        self.follow_account(name, d);
-        let _ = gateway::dispatch(&self.engine, name, d);
+        let pass = (GatewayAction::Pass, Vec::new(), Vec::new());
+        let servers = matches!(name, "READY_SUPPLEMENTAL" | "GUILD_CREATE" | "GUILD_UPDATE");
+        let voice = name == "VOICE_STATE_UPDATE";
+        if !(servers || voice || name == "READY" || self.engine.wants_gateway()) {
+            return pass;
+        }
+        // Read once for everything below: this is the client's gateway thread. A `d` that is not
+        // JSON, or a plugin that fails, only means this one event taught the observer nothing.
+        let Ok(d) = serde_json::from_slice::<Val>(d) else {
+            return pass;
+        };
+        self.follow_account(name, &d);
+        let line = if self.watch.is_some()
+            && (name == "READY"
+                || servers && self.guild_logged.fetch_add(1, Ordering::Relaxed) < GUILD_LINES)
+        {
+            guilds_line(name, &d)
+        } else {
+            None
+        };
+        let state = (voice && self.watch.is_some()).then(|| d.clone());
+        let _ = gateway::dispatch_read(&self.engine, name, d);
         if name == "READY" {
             self.mismatch_logged.store(false, Ordering::Relaxed);
         }
@@ -314,21 +321,10 @@ impl ObserverSink {
                 "gateway observer: READY seen, account known: {known}"
             ));
         }
-        if matches!(name, "READY_SUPPLEMENTAL" | "GUILD_CREATE" | "GUILD_UPDATE")
-            && let Some(watch) = &self.watch
-            && self.guild_logged.fetch_add(1, Ordering::Relaxed) < GUILD_LINES
-            && let Some(line) = guilds_line(name, d)
-        {
+        if let (Some(watch), Some(line)) = (&self.watch, line) {
             (watch.log)(&line);
         }
-        if name == "READY"
-            && let Some(watch) = &self.watch
-            && let Some(line) = guilds_line(name, d)
-        {
-            (watch.log)(&line);
-        }
-        if name == "VOICE_STATE_UPDATE"
-            && let Some(watch) = &self.watch
+        if let (Some(watch), Some(v)) = (&self.watch, &state)
             && let Some(me) = self
                 .engine
                 .shared
@@ -336,14 +332,12 @@ impl ObserverSink {
                 .lock()
                 .ok()
                 .and_then(|a| a.user_id)
-            && let Ok(v) = serde_json::from_slice::<serde_json::Value>(d)
-            && !is_yours(Some(me), voice_user(&v))
+            && !is_yours(Some(me), voice_user(v))
             && !self.mismatch_logged.swap(true, Ordering::Relaxed)
         {
-            (watch.log)(&mismatch_line(me, &v));
+            (watch.log)(&mismatch_line(me, v));
         }
-        if name == "VOICE_STATE_UPDATE"
-            && let Some(watch) = &self.watch
+        if let (Some(watch), Some(v)) = (&self.watch, &state)
             && self.voice_logged.fetch_add(1, Ordering::Relaxed) < VOICE_LINES
         {
             let me = self
@@ -355,9 +349,9 @@ impl ObserverSink {
                 .and_then(|a| a.user_id);
             let call = phoecord_plugins::call_timer::shared_call();
             let timing = call.elapsed().is_some();
-            (watch.log)(&voice_line(me, d, timing, call.verdict()));
+            (watch.log)(&voice_line(me, v, timing, call.verdict()));
         }
-        (GatewayAction::Pass, Vec::new(), Vec::new())
+        pass
     }
 }
 
@@ -414,14 +408,82 @@ mod tests {
         );
     }
 
+    /// What a `READY` costs the client's gateway thread on a proxy launch, release build:
+    /// `cargo test -p phoecord-loader --release --lib -- --ignored --nocapture ready_costs`
+    #[test]
+    #[ignore = "a measurement"]
+    fn ready_costs() {
+        let id = |n: u64| (1_100_000_000_000_000_000 + n * 7919).to_string();
+        let guild = |g: u64| {
+            let channels: Vec<_> = (0..120)
+                .map(|c| {
+                    serde_json::json!({"id": id(g * 1000 + c), "type": 0, "name": "a-channel",
+                    "position": c, "parent_id": id(g), "topic": "what this channel is for",
+                    "permission_overwrites": [{"id": id(g), "type": 0, "allow": "0", "deny": "1024"}],
+                    "last_message_id": id(c), "nsfw": false, "rate_limit_per_user": 0})
+                })
+                .collect();
+            let roles: Vec<_> = (0..60)
+                .map(|r| {
+                    serde_json::json!({"id": id(g * 500 + r), "name": "a role", "color": 0,
+                    "permissions": "1071698660929", "position": r, "hoist": false,
+                    "managed": false, "mentionable": false, "flags": 0, "icon": null})
+                })
+                .collect();
+            let emojis: Vec<_> = (0..200)
+                .map(|e| {
+                    serde_json::json!({"id": id(g * 300 + e), "name": "an_emoji", "roles": [],
+                    "animated": false, "available": true, "managed": false, "require_colons": true})
+                })
+                .collect();
+            serde_json::json!({"id": id(g), "properties": {"name": "A server", "owner_id": id(g + 1)},
+                "channels": channels, "roles": roles, "emojis": emojis, "data_mode": "full"})
+        };
+        let guilds: Vec<_> = (0..40).map(guild).collect();
+        let frame = serde_json::json!({"op": 0, "s": 1, "t": "READY", "d": {
+            "session_id": "a", "user": {"id": "101", "username": "a"}, "guilds": guilds}})
+        .to_string();
+        let mut cfg = Config::default();
+        for id in ["call_timer", "role_color_everywhere"] {
+            cfg.set_enabled(id, true).unwrap();
+        }
+        let engine = Engine::new_observer(
+            Chain::new(phoecord_plugins::builtin_observer()),
+            Shared::read_only(std::env::temp_dir()),
+            cfg,
+            phoecord_plugins::OBSERVER_PLUGINS,
+        );
+        let sink = ObserverSink::with_config(
+            Arc::new(engine),
+            std::env::temp_dir().join("phoecord-no-such-config.toml"),
+            Arc::new(|_| {}),
+        );
+        let mut all: Vec<f64> = (0..15)
+            .map(|_| {
+                let t = Instant::now();
+                let (name, _, d) = gateway::split_dispatch(frame.as_bytes()).unwrap();
+                sink.dispatch(&name, &d);
+                t.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        all.sort_by(f64::total_cmp);
+        println!(
+            "READY {:.1} MB: median {:.1} ms, best {:.1} ms",
+            frame.len() as f64 / 1e6,
+            all[7],
+            all[0]
+        );
+    }
+
     #[test]
     fn server_dispatches_say_which_servers_have_an_owner() {
-        let ready = br#"{"guilds":[
+        let v = |s: &str| serde_json::from_str::<Val>(s).unwrap();
+        let ready = v(r#"{"guilds":[
             {"id":"1","properties":{"owner_id":"9"},"roles":[],"data_mode":"full"},
             {"id":"2","data_mode":"partial"},
             {"id":"3","unavailable":true}],
-          "unavailable_guilds":["4"]}"#;
-        let line = guilds_line("READY", ready).unwrap();
+          "unavailable_guilds":["4"]}"#);
+        let line = guilds_line("READY", &ready).unwrap();
         assert!(
             line.contains("3 server(s), 1 with an owner, 1 with roles, 1 partial, 1 unavailable")
         );
@@ -429,11 +491,15 @@ mod tests {
             line.contains("+1 unavailable_guilds") && line.contains("[2, 3]"),
             "{line}"
         );
-        let line = guilds_line("GUILD_CREATE", br#"{"id":"7","owner_id":"9","roles":[]}"#).unwrap();
+        let line = guilds_line(
+            "GUILD_CREATE",
+            &v(r#"{"id":"7","owner_id":"9","roles":[]}"#),
+        )
+        .unwrap();
         assert!(line.contains("GUILD_CREATE 7: owner yes, roles yes"));
-        let line = guilds_line("GUILD_CREATE", br#"{"id":"8","data_mode":"partial"}"#).unwrap();
+        let line = guilds_line("GUILD_CREATE", &v(r#"{"id":"8","data_mode":"partial"}"#)).unwrap();
         assert!(line.contains("owner NO, roles NO, data_mode partial"));
-        assert_eq!(guilds_line("MESSAGE_CREATE", b"{}"), None);
+        assert_eq!(guilds_line("MESSAGE_CREATE", &v("{}")), None);
     }
 
     use super::*;
@@ -490,21 +556,27 @@ mod tests {
 
     #[test]
     fn a_voice_state_is_logged_without_its_ids() {
+        let v = |s: &str| serde_json::from_str::<Val>(s).unwrap();
         let line = voice_line(
             Some(7),
-            br#"{"user_id":"7","channel_id":"20"}"#,
+            &v(r#"{"user_id":"7","channel_id":"20"}"#),
             true,
             "joined",
         );
         assert!(line.contains("yours: true, in a channel: true, call timer running: true"));
         assert!(!line.contains("20"));
-        let unknown = voice_line(None, br#"{"user_id":"7","channel_id":null}"#, false, "left");
+        let unknown = voice_line(
+            None,
+            &v(r#"{"user_id":"7","channel_id":null}"#),
+            false,
+            "left",
+        );
         assert!(unknown.contains("account known: false, yours: false, in a channel: false"));
     }
 
     #[test]
     fn ids_match_as_numbers_whatever_their_spelling() {
-        let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        let v = |s: &str| serde_json::from_str::<Val>(s).unwrap();
         assert_eq!(
             voice_user(&v(r#"{"user_id":"123456789012345678"}"#)),
             Some(123456789012345678)
@@ -524,7 +596,7 @@ mod tests {
             "nobody is anyone before the account is known"
         );
         // A numeric user id and a numeric channel are read as well as strings.
-        let line = voice_line(Some(7), br#"{"user_id":7,"channel_id":20}"#, false, "x");
+        let line = voice_line(Some(7), &v(r#"{"user_id":7,"channel_id":20}"#), false, "x");
         assert!(line.contains("yours: true, in a channel: true"), "{line}");
     }
 

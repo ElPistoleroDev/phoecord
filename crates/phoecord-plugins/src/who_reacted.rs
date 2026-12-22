@@ -34,7 +34,6 @@ use crate::state::Bounded;
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -46,6 +45,10 @@ const MAX_EMOJIS: usize = 30;
 /// How often the plugin fetches what the rows asked for.
 pub const TICK_MS: u64 = 750;
 const TICK_TAG: &str = "fetch";
+/// A tick that did not come by now is lost (the plugin was off when it was due).
+const TICK_LOST: Duration = Duration::from_millis(10 * TICK_MS);
+/// How long after a lookup that failed a row on screen asks again.
+const RETRY: Duration = Duration::from_secs(60);
 /// The most fetches per tick (the host allows five in five seconds).
 const PER_TICK: usize = 2;
 /// Vencord's limits: no avatars on a message with more reactions, and this many per reaction.
@@ -171,7 +174,8 @@ impl Store {
 /// The built-in plugin's reactions, read by the local row UI or the proxy's IPC handler.
 pub struct Reactors {
     store: Mutex<Store>,
-    ticking: AtomicBool,
+    /// When the next tick was asked for.
+    ticking: Mutex<Option<Instant>>,
 }
 
 impl Default for Reactors {
@@ -182,7 +186,7 @@ impl Default for Reactors {
                 avatars: Bounded::new(MAX_USERS),
                 queue: VecDeque::new(),
             }),
-            ticking: AtomicBool::new(false),
+            ticking: Mutex::default(),
         }
     }
 }
@@ -230,7 +234,8 @@ impl Reactors {
         let mut shown = Vec::new();
         for r in &mut note.reactions {
             let Some(users) = &r.users else {
-                match r.asked {
+                let asked = r.asked.filter(|at| now.duration_since(*at) < RETRY);
+                match asked {
                     None if queue.len() < MAX_QUEUE => {
                         r.asked = Some(now);
                         queue.push_back((message, r.emoji.clone()));
@@ -352,8 +357,22 @@ impl Reactors {
         }
     }
 
+    fn ticking(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.ticking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a tick has to be asked for now (and notes that it is).
+    fn tick_due(&self, now: Instant) -> bool {
+        let mut ticking = self.ticking();
+        let due = ticking.is_none_or(|at| now.saturating_duration_since(at) > TICK_LOST);
+        if due {
+            *ticking = Some(now);
+        }
+        due
+    }
+
     /// Fetches up to [`PER_TICK`] asked reactors; a refusal (the host's limit) waits for the
-    /// next tick.
+    /// next tick, a failure that may pass (no network, 429, 5xx) for [`RETRY`].
     fn fetch(&self, host: &mut dyn Host) {
         for _ in 0..PER_TICK {
             let Some((message, emoji, channel, asked)) = self.lock().next() else {
@@ -367,6 +386,7 @@ impl Reactors {
                 Ok(r) if r.status == 200 => {
                     r.body.map(|b| b.as_list().to_vec()).unwrap_or_default()
                 }
+                Ok(r) if r.status == 429 || r.status >= 500 => continue,
                 Ok(_) => Vec::new(),
                 Err(e) if e.contains("rate limited") => {
                     let mut st = self.lock();
@@ -377,7 +397,7 @@ impl Reactors {
                     }
                     return;
                 }
-                Err(_) => Vec::new(),
+                Err(_) => continue,
             };
             let mut st = self.lock();
             let mut ids = Vec::new();
@@ -537,9 +557,15 @@ fn get(host: &mut dyn Host, route: &str) -> Result<Val, String> {
 }
 
 fn list_reactions(host: &mut dyn Host, channel: &str, message: &str) -> String {
-    let msg = match get(host, &format!("/channels/{channel}/messages/{message}")) {
-        Ok(m) => m,
+    // `GET .../messages/{id}` is closed to user accounts: the page around it, as the client jumps.
+    let route = format!("/channels/{channel}/messages?limit=1&around={message}");
+    let page = match get(host, &route) {
+        Ok(page) => page,
         Err(e) => return format!("Could not read the message: {e}."),
+    };
+    let id = message.parse().ok();
+    let Some(msg) = page.as_list().iter().find(|m| m.id_at(&["id"]) == id) else {
+        return "Could not read the message: no such message (check the ids).".into();
     };
     let reactions = msg.get("reactions").map(Val::as_list).unwrap_or(&[]);
     if reactions.is_empty() {
@@ -620,7 +646,7 @@ impl Plugin for WhoReacted {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, .. } if name == TIMER_EVENT => {
-                self.reactors.ticking.store(false, Ordering::Relaxed);
+                *self.reactors.ticking() = None;
                 self.reactors.fetch(host);
             }
             Event::Dispatch { name, payload, .. } => {
@@ -648,10 +674,8 @@ impl Plugin for WhoReacted {
             _ => {}
         }
         // The rows ask between events: keep a tick coming to fetch what they asked for.
-        if !self.reactors.ticking.swap(true, Ordering::Relaxed)
-            && host.schedule(TICK_MS, TICK_TAG).is_err()
-        {
-            self.reactors.ticking.store(false, Ordering::Relaxed);
+        if self.reactors.tick_due(Instant::now()) && host.schedule(TICK_MS, TICK_TAG).is_err() {
+            *self.reactors.ticking() = None;
         }
         Verdict::Pass
     }
@@ -675,13 +699,14 @@ mod tests {
         )
     }
 
+    const AROUND: &str = "/channels/1/messages?limit=1&around=9";
     const MSG: &str = r#"{"id":"9","reactions":[
         {"count":3,"emoji":{"id":null,"name":"👍"}},
         {"count":1,"emoji":{"id":"555","name":"party"}}]}"#;
 
     #[test]
     fn lists_reactions_with_counts() {
-        let mut h = Rec::default().answer("GET", "/channels/1/messages/9", 200, MSG);
+        let mut h = Rec::default().answer("GET", AROUND, 200, &format!("[{MSG}]"));
         let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
         assert!(out.contains("2 reactions"), "{out}");
         assert!(out.contains("\u{1f44d} x3"));
@@ -741,9 +766,12 @@ mod tests {
         assert!(h.rest_calls.is_empty());
         let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
         assert!(out.contains("404"), "{out}");
-        let mut h =
-            Rec::default().answer("GET", "/channels/1/messages/9", 200, r#"{"reactions":"?"}"#);
+        let mut h = Rec::default().answer("GET", AROUND, 200, r#"[{"id":"9","reactions":"?"}]"#);
         assert!(run(&mut h, &[("channel_id", "1"), ("message_id", "9")]).contains("no reactions"));
+        // Deleted: the page has its neighbour.
+        let mut h = Rec::default().answer("GET", AROUND, 200, r#"[{"id":"8"}]"#);
+        let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
+        assert!(out.contains("no such message"), "{out}");
         let mut h = Rec::default();
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(run(&mut h, &[("channel_id", "1"), ("message_id", "9")]).contains("is off"));
@@ -983,5 +1011,42 @@ mod tests {
             &format!(r#"[{{"id":"9","reactions":[{}]}}]"#, many.join(",")),
         );
         assert_eq!(store.show(9), None);
+    }
+
+    #[test]
+    fn switched_off_and_on_again_the_plugin_ticks_again() {
+        let p = WhoReacted::with_reactors(Arc::default());
+        let mut h = Rec::default();
+        history(&p, &mut h, PAGE);
+        history(&p, &mut h, PAGE);
+        assert_eq!(h.scheduled.len(), 1);
+        // The tick was due while the plugin was off, so it never came.
+        *p.reactors.ticking() = Instant::now().checked_sub(TICK_LOST + Duration::from_secs(1));
+        history(&p, &mut h, PAGE);
+        assert_eq!(h.scheduled.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_lookup_is_tried_again_while_the_row_is_on_screen() {
+        let store = Arc::new(Reactors::default());
+        let p = WhoReacted::with_reactors(store.clone());
+        let mut h = Rec::default().answer_once("GET", PARTY, 502, "{}").answer(
+            "GET",
+            PARTY,
+            200,
+            r#"[{"id":"5"}]"#,
+        );
+        let page = r#"[{"id":"9","reactions":[{"count":1,"emoji":{"id":"555","name":"party"}}]}]"#;
+        history(&p, &mut h, page);
+        store.show(9);
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        store.show(9);
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(h.rest_calls.len(), 1, "not at once");
+        let long_ago = Instant::now().checked_sub(RETRY).unwrap();
+        store.lock().messages.get_mut(&9).unwrap().reactions[0].asked = Some(long_ago);
+        assert_eq!(store.show(9), Some((vec![], true)));
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(store.show(9).unwrap().0[0].avatars, [(5, None)]);
     }
 }

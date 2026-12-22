@@ -713,9 +713,14 @@ impl MessageLinkEmbeds {
     fn look_up_late(&self, host: &mut dyn Host) {
         let rows = self.previews.in_rows();
         let mut again = false;
+        // All lookups first: what is sent leaves only after this whole round, and by then the
+        // client may have got a newer version of a message settled before a slow lookup.
+        let mut round = Vec::new();
         for (id, msg) in self.late.of(host, PLUGIN_ID) {
             let links = links_of(host, rows, &msg).unwrap_or_default();
-            let asked = ask(host, &self.state, &links);
+            round.push((id, ask(host, &self.state, &links)));
+        }
+        for (id, asked) in round {
             self.late.settle(PLUGIN_ID, id, |msg| {
                 let (changed, unknown) = fix_message(host, &self.state.lock(), &self.previews, msg);
                 if changed || rows {
@@ -891,6 +896,31 @@ mod tests {
         let sent = h.dispatched[0].at(&["d", "embeds"]).unwrap().as_list();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0].str_at(&["title"]), Some("calm"));
+    }
+
+    #[test]
+    fn an_embed_that_comes_while_another_message_is_looked_up_stays() {
+        let p = MessageLinkEmbeds::new();
+        let other = LINK.replace("333333333333333333", "444444444444444444");
+        let mut h = Rec::default().answer("GET", ROUTE, 200, LINKED);
+        let late = p.late.clone();
+        h.on_rest = Some(Box::new(move |call| {
+            if call.contains("around=444444444444444444") {
+                late.saw(
+                    "MESSAGE_UPDATE",
+                    &j(r#"{"id":"1","embeds":[{"title":"discord's own"}]}"#),
+                );
+            }
+        }));
+        event(&p, &mut h, "MESSAGE_CREATE", &mut msg(LINK));
+        let mut second = msg(&other);
+        second.set("id", Val::Str("2".into()));
+        event(&p, &mut h, "MESSAGE_CREATE", &mut second);
+        tick(&p, &mut h);
+        assert_eq!(h.rest_calls.len(), 2);
+        let sent = h.dispatched[0].at(&["d", "embeds"]).unwrap().as_list();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].str_at(&["title"]), Some("discord's own"));
     }
 
     fn msg(content: &str) -> Val {

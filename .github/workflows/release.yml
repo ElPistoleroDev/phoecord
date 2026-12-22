@@ -79,7 +79,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, name: linux-x86_64, windows: false }
+          # 22.04, not latest: its glibc (2.35) is old enough for Debian 12 and Ubuntu 22.04.
+          - { os: ubuntu-22.04, name: linux-x86_64, windows: false }
           - { os: windows-latest, name: windows-x86_64, windows: true }
           - { os: macos-latest, name: macos-aarch64, windows: false }
     steps:

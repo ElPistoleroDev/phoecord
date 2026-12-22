@@ -49,7 +49,7 @@ use crate::hooks::click::Clicks;
 use crate::hooks::input::{Draw, Fields, Inputs};
 use crate::hooks::style::{self, Style};
 use phoecord_sigs::locate::gpui_layout::DivLayout;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -680,6 +680,11 @@ pub struct Composed<'a> {
     /// Pixels the children below are moved right, into the message text's column: they go into
     /// one column `div` with this left padding. `0.0`: straight into the root.
     pub indent: f32,
+    /// The root is as tall as the slot too, for an element that is (the chat's video player fills
+    /// its place): in a root of its content's height such an element has no height of its own to
+    /// take a part of, and nothing of it shows. Where the slot has no height of its own, this is
+    /// the content's height again.
+    pub fill: bool,
 }
 
 /// The column the children below go into with [`Composed::indent`]: as wide as the root, its
@@ -802,6 +807,8 @@ pub const INTERNED_LEN: usize = 1024;
 #[derive(Default)]
 struct Interner {
     kept: HashSet<&'static str>,
+    /// The length of each kept string by its address: painting asks for it many times a frame.
+    at: HashMap<usize, usize>,
     bytes: usize,
 }
 
@@ -828,7 +835,12 @@ impl Interner {
         let kept: &'static str = Box::leak(Box::from(text));
         self.bytes += kept.len();
         self.kept.insert(kept);
+        self.at.insert(kept.as_ptr() as usize, kept.len());
         Some(kept)
+    }
+
+    fn holds(&self, ptr: usize, len: usize) -> bool {
+        self.at.get(&ptr) == Some(&len)
     }
 }
 
@@ -871,9 +883,7 @@ pub fn interned_at(ptr: usize, len: usize) -> bool {
     KEPT.get().is_some_and(|kept| {
         kept.lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .kept
-            .iter()
-            .any(|text| text.as_ptr() as usize == ptr && text.len() == len)
+            .holds(ptr, len)
     })
 }
 
@@ -1503,6 +1513,7 @@ impl Builders {
                     &Style {
                         flex: Some(style::Direction::Column),
                         width: Some(style::Length::Fraction(1.0)),
+                        height: composed.fill.then_some(style::Length::Fraction(1.0)),
                         ..Style::default()
                     },
                 );
@@ -3857,6 +3868,25 @@ mod tests {
         assert!(std::ptr::eq(first, again));
         assert_eq!((interner.kept.len(), interner.bytes), (1, first.len()));
         assert_eq!(intern("shared"), Some("shared"));
+    }
+
+    /// Painting asks for names many times a frame: with a full store each lookup went through
+    /// all of it.
+    #[test]
+    fn a_kept_string_is_known_by_its_address_without_a_walk_over_the_store() {
+        let mut interner = Interner::default();
+        let kept: Vec<&'static str> = (0..INTERNED_STRINGS)
+            .map(|i| interner.intern(&i.to_string()).unwrap())
+            .collect();
+        let started = std::time::Instant::now();
+        for text in &kept {
+            assert!(interner.holds(text.as_ptr() as usize, text.len()));
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let last = kept[INTERNED_STRINGS - 1];
+        assert!(!interner.holds(last.as_ptr() as usize, last.len() - 1));
+        let elsewhere = String::from(last);
+        assert!(!interner.holds(elsewhere.as_ptr() as usize, elsewhere.len()));
     }
 
     #[test]

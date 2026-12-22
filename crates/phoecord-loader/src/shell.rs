@@ -109,6 +109,7 @@ fn shell_open(url: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
+            .envs(crate::ui::clipboard::desktop_env())
             .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

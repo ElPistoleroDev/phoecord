@@ -13,6 +13,9 @@
 # paint the chat and the member list (base), `background-base-lowest` the server rail, channel
 # list, title bar and chat header (mantle), `app-frame-background` is crust. Not checked live.
 #
+# Not upstream's: the text and icons on the blue, green and badge backgrounds are crust, as
+# upstream has them on its notices (Discord's own white is at 1.5 to 2.7:1 there).
+#
 # Needs Discord's Dark theme (Settings > Appearance): a Nitro colour theme paints its own
 # backgrounds over any PhoeCord palette.
 
@@ -40,6 +43,7 @@ background-surface-high = "#1e1e2e"
 background-surface-higher = "#2b2b3b"
 background-surface-highest = "#313244"
 badge-notification-background = "#f38ba8"
+badge-notification-text = "#11111b"
 bg-surface-raised = "#181825"
 border-muted = "#313244"
 border-normal = "#11111b"
@@ -69,6 +73,12 @@ control-connected-background-hover = "#93dd8d"
 control-connected-border-active = "#9de097"
 control-connected-border-default = "#a6e3a1"
 control-connected-border-hover = "#9de097"
+control-connected-icon-active = "#11111b"
+control-connected-icon-default = "#11111b"
+control-connected-icon-hover = "#11111b"
+control-connected-text-active = "#11111b"
+control-connected-text-default = "#11111b"
+control-connected-text-hover = "#11111b"
 control-critical-primary-background-active = "#ee5d85"
 control-critical-primary-background-default = "#f38ba8"
 control-critical-primary-background-hover = "#f17497"
@@ -86,6 +96,12 @@ control-critical-secondary-text-hover = "#1e1e2e"
 control-primary-background-active = "#4c8df7"
 control-primary-background-default = "#89b4fa"
 control-primary-background-hover = "#649df8"
+control-primary-icon-active = "#11111b"
+control-primary-icon-default = "#11111b"
+control-primary-icon-hover = "#11111b"
+control-primary-text-active = "#11111b"
+control-primary-text-default = "#11111b"
+control-primary-text-hover = "#11111b"
 control-secondary-background-active = "#343644"
 control-secondary-background-default = "#45475a"
 control-secondary-background-hover = "#3a3c4c"

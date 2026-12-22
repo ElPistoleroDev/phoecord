@@ -680,6 +680,7 @@ pub(crate) mod tests {
             calls: miss(),
             collapse_channels: miss(),
             sounds: miss(),
+            loading_tip: miss(),
             gif_send: miss(),
             burst_toggle: miss(),
             autocomplete: miss(),

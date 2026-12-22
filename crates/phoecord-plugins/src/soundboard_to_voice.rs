@@ -346,6 +346,12 @@ impl Plugin for SoundboardToVoice {
         }
     }
 
+    /// The sounds' volumes come from the gateway: without this it is not decoded for them when no
+    /// other plugin asks, and a sound its uploader made quiet plays at full volume.
+    fn wants_gateway(&self) -> bool {
+        true
+    }
+
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::RestRequest {

@@ -92,7 +92,7 @@
 //!   start of every cycle; between cycles the copy also learns from the client's own quest answers.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::Fed;
+use crate::state::{Fed, Shared};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, TIMER_EVENT, Val, Verdict,
 };
@@ -107,7 +107,7 @@ mod tests;
 mod ui;
 
 use data::*;
-use spoof::FakeGame;
+use spoof::{FakeGame, Spoof};
 
 const PLUGIN_ID: &str = "quest_master";
 const PLUGIN_VERSION: &str = "v2.0.0";
@@ -457,11 +457,10 @@ struct Engine {
     auto_enroll: bool,
     auto_claim: bool,
     random_delay: bool,
-    /// How many game and video quests run at once, and whether the faked game stays out of the
-    /// presence: the settings, or what the window's options chose for the run.
+    /// How many game and video quests run at once: the settings, or what the window's options
+    /// chose for the run.
     games_at_once: usize,
     videos_at_once: usize,
-    hide_activity: bool,
     /// The QuestStore copy, in Discord's order.
     quests: Vec<Val>,
     /// Picker ids (in order) and the selection.
@@ -485,10 +484,8 @@ struct Engine {
     /// DMs as `(channel, last_message_id)`; guilds with their voice channels `(position, id)`.
     dms: Vec<(u64, u64)>,
     vocal: Vec<(u64, Vec<(i64, u64)>)>,
-    /// The client's last presence (`d` of its op 3), restored when the fake games go.
-    presence: Option<Val>,
-    /// `Patcher.games`.
-    fake_games: Vec<FakeGame>,
+    /// The fake games and the client's presence.
+    spoof: Shared<Spoof>,
     /// Your voice channel: `(guild, channel)`.
     voice: Option<(Option<u64>, u64)>,
     /// `Consent._granted`: apps authorized without asking again (kept across stop/start).
@@ -512,7 +509,6 @@ impl Default for Engine {
             random_delay: false,
             games_at_once: 1,
             videos_at_once: 3,
-            hide_activity: false,
             quests: Vec::new(),
             picker: Vec::new(),
             selection: None,
@@ -531,8 +527,7 @@ impl Default for Engine {
             start_due: false,
             dms: Vec::new(),
             vocal: Vec::new(),
-            presence: None,
-            fake_games: Vec::new(),
+            spoof: Shared::default(),
             voice: None,
             granted: HashSet::new(),
             consent_wait: None,
@@ -797,7 +792,7 @@ impl Engine {
         self.random_delay = flag(host, "randomDelay", false);
         self.games_at_once = lane_limit(host, "concurrentGames", 1.0, MAX_GAMES);
         self.videos_at_once = lane_limit(host, "concurrentVideos", 3.0, MAX_VIDEOS);
-        self.hide_activity = flag(host, "hideActivity", false);
+        self.spoof.lock().hide_activity = flag(host, "hideActivity", false);
         self.skipped.clear();
         self.reset_traffic();
         self.selection = sel;
@@ -2189,6 +2184,7 @@ impl Engine {
         match name {
             // Your own only ([`QuestMaster::on_event`]).
             "VOICE_STATE_UPDATE" => self.voice_seen(d),
+            QUEST_LIST => self.set_quests(d),
             "READY" => {
                 self.start_due = true;
                 self.dms.clear();
@@ -2311,6 +2307,9 @@ fn quest_route(route: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// The name the answer of `GET /quests/@me` is noted under ([`Engine::observe`]).
+const QUEST_LIST: &str = "GET /quests/@me";
+
 fn is_quest_list(method: &str, route: &str) -> bool {
     method == "GET"
         && route
@@ -2346,6 +2345,9 @@ fn is_our_command(body: &Val) -> bool {
 pub struct QuestMaster {
     manifest: Manifest,
     state: Fed<Engine>,
+    /// The engine's own, for the client's presence updates: they do not wait for a run that asks
+    /// Discord.
+    spoof: Shared<Spoof>,
 }
 
 impl Default for QuestMaster {
@@ -2356,7 +2358,9 @@ impl Default for QuestMaster {
 
 impl QuestMaster {
     pub fn new() -> QuestMaster {
+        let engine = Engine::default();
         QuestMaster {
+            spoof: engine.spoof.clone(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -2376,7 +2380,7 @@ impl QuestMaster {
                 ];
                 m
             },
-            state: Fed::new(Engine::default(), Engine::observe),
+            state: Fed::new(engine, Engine::observe),
         }
     }
 
@@ -2592,7 +2596,31 @@ impl Plugin for QuestMaster {
                 self.state.feed("VOICE_STATE_UPDATE", d);
                 return Verdict::Pass;
             }
+            // Nor does the client's quest list: it asks for it while the first run does.
+            Event::RestResponse {
+                method,
+                route,
+                status,
+                body,
+            } if is_quest_list(method, route) => {
+                if (200..300).contains(status)
+                    && (get(body, "quests").is_some() || matches!(body, Val::List(_)))
+                {
+                    self.state.feed(QUEST_LIST, body);
+                    // The open window follows.
+                    let _ = host.schedule(50, ui::TIMER_TAG);
+                }
+                return Verdict::Pass;
+            }
             _ => {}
+        }
+        if let Event::Send { op, payload } = event {
+            // Same for the presence: everything the client sends or gets waits behind it.
+            return if op == spoof::PRESENCE_UPDATE && self.spoof.lock().presence_sent(payload) {
+                Verdict::Changed
+            } else {
+                Verdict::Pass
+            };
         }
         let mut st = self.state.lock();
         match event {
@@ -2610,11 +2638,6 @@ impl Plugin for QuestMaster {
                     st.on_timer(host, &tag);
                 }
             }
-            Event::Send { op, payload } if op == spoof::PRESENCE_UPDATE => {
-                if st.presence_sent(payload) {
-                    return Verdict::Changed;
-                }
-            }
             Event::RestRequest {
                 method,
                 route,
@@ -2628,16 +2651,12 @@ impl Plugin for QuestMaster {
                 }
             }
             Event::RestResponse {
-                method,
                 route,
                 status,
                 body,
+                ..
             } if (200..300).contains(&status) => {
-                if is_quest_list(method, route) {
-                    if get(body, "quests").is_some() || matches!(body, Val::List(_)) {
-                        st.set_quests(body);
-                    }
-                } else if let Some((id, what)) = quest_route(route) {
+                if let Some((id, what)) = quest_route(route) {
                     st.learn_status(id, body);
                     if what == "heartbeat" {
                         st.heartbeat_seen(host, id, body);

@@ -59,8 +59,9 @@ impl ApplyLock {
     }
 }
 
+/// `file` opened and locked; `None` when another process holds it.
 #[cfg(windows)]
-fn open(file: &Path) -> io::Result<Option<File>> {
+pub(crate) fn open(file: &Path) -> io::Result<Option<File>> {
     use std::os::windows::fs::OpenOptionsExt;
     /// `ERROR_SHARING_VIOLATION`: another process has the file open.
     const SHARING_VIOLATION: i32 = 32;
@@ -78,8 +79,9 @@ fn open(file: &Path) -> io::Result<Option<File>> {
     }
 }
 
+/// `file` opened and locked; `None` when another process holds it.
 #[cfg(unix)]
-fn open(file: &Path) -> io::Result<Option<File>> {
+pub(crate) fn open(file: &Path) -> io::Result<Option<File>> {
     use rustix::fs::{FlockOperation, flock};
     let f = File::options()
         .read(true)

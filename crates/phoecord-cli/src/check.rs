@@ -273,6 +273,7 @@ mod tests {
             calls: Err("x".into()),
             collapse_channels: Err("x".into()),
             sounds: Err("x".into()),
+            loading_tip: Err("x".into()),
             gif_send: Err("x".into()),
             burst_toggle: Err("x".into()),
             autocomplete: Err("x".into()),

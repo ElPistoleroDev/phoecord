@@ -347,7 +347,8 @@ pub struct NetState {
 pub struct RestCall {
     /// Uppercase.
     pub method: &'static str,
-    /// The rate-limit bucket.
+    /// The rate-limit bucket: [`bucket_key`] of the session's account, as Discord counts each user
+    /// apart.
     pub key: String,
     pub host: String,
     /// The session's `/api/vN` prefix plus the route.
@@ -380,7 +381,8 @@ impl NetState {
         let session = self.sessions.of(account)?;
         let method = check_method(method)?;
         let route = clean_route(route)?;
-        let key = bucket_key(method, &route);
+        let user = token_user_id(&session.authorization);
+        let key = format!("{user:?} {}", bucket_key(method, &route));
         self.limits.check(&key)?;
         Ok(RestCall {
             method,
@@ -925,6 +927,26 @@ mod tests {
         n.end_rest(&call, 401, &headers(&[]), b"");
         assert!(token(Some(202)).is_err() && token(None).is_err());
         assert_eq!(token(Some(101)).unwrap(), first);
+    }
+
+    #[test]
+    fn one_accounts_rate_limit_does_not_stop_the_other() {
+        let n = NetState::default();
+        for token in ["MTAx.a.b", "MjAy.a.b"] {
+            let auth = [("authorization", token)];
+            assert!(
+                n.sessions
+                    .observe("discord.com", "/api/v9/x", &headers(&auth))
+            );
+        }
+        let call = |account| n.begin_rest(Some(account), "GET", "/channels/1/messages");
+        let used_up = [
+            ("x-ratelimit-remaining", "0"),
+            ("x-ratelimit-reset-after", "60"),
+        ];
+        n.end_rest(&call(101).unwrap(), 200, &headers(&used_up), b"");
+        assert!(call(101).is_err());
+        assert!(call(202).is_ok());
     }
 
     #[test]

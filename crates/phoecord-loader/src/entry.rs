@@ -134,9 +134,10 @@ fn detect(
     log: &Logger,
     exe: &std::path::Path,
 ) -> Result<(version::ClientVersion, Option<&'static [u8]>), String> {
-    let (mut v, image) = detect_in_memory()?;
+    let image = mapped_image()?;
+    let (mut v, hash) = version::detect_both(image, exe).map_err(|e| e.to_string())?;
     let mut patched = None;
-    match version::file_text_hash(image, exe) {
+    match hash {
         Ok(h) if h == v.text_hash => {}
         Ok(h) => {
             patched = Some(image);
@@ -156,23 +157,21 @@ fn detect(
     Ok((v, patched))
 }
 
-/// Detects the build from the exe already mapped in this process: no file read.
-fn detect_in_memory() -> Result<(version::ClientVersion, &'static [u8]), String> {
+/// The exe already mapped in this process.
+fn mapped_image() -> Result<&'static [u8], String> {
     // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
     // The first page holds the PE headers (the loader maps whole pages); `SizeOfImage` bytes from
     // the base are the mapped image, and we read only the headers, `.text` and the version
     // resource, all of which are mapped.
-    let image = unsafe {
+    unsafe {
         let base = GetModuleHandleW(std::ptr::null()) as *const u8;
         if base.is_null() {
             return Err("cannot get host module handle".into());
         }
         let size = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000))
             .map_err(|e| e.to_string())?;
-        std::slice::from_raw_parts(base, size)
-    };
-    let v = version::detect_mapped(image).map_err(|e| e.to_string())?;
-    Ok((v, image))
+        Ok(std::slice::from_raw_parts(base, size))
+    }
 }
 
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
@@ -285,6 +284,8 @@ fn report_to_proxy(log: &Logger, r: Report) {
             dir: store_dir.clone().unwrap_or_default(),
         },
     ];
+    // For a proxy that comes later than the tries below, or is started anew (`report::Told`).
+    crate::report::keep(&msgs);
     let mut last = None;
     for (i, delay) in ipc::CONNECT_DELAYS_MS.iter().enumerate() {
         std::thread::sleep(Duration::from_millis(*delay));
@@ -521,6 +522,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_upload_button(log);
             patched |= install_stream_codecs(log);
             patched |= install_sounds(log);
+            patched |= install_loading_tip(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -2474,6 +2476,47 @@ fn install_sounds(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("sounds: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// LoadingQuotes (P.78), if the user switched it on, from the structural `loading_tip` target: the
+/// detour over what gives the connecting screen its tip. Returns whether it is in place.
+fn install_loading_tip(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::loading_tip;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(config) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("loading_quotes: off (hook set poisoned)");
+            return false;
+        };
+        let before = set.len();
+        // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
+        let Some(on) = (unsafe { loading_tip::prepare_configured(log, &mut set, base, &config) })
+        else {
+            return false;
+        };
+        match set.install_since(before) {
+            Ok(()) => {
+                log.log(&on);
+                true
+            }
+            Err(e) => {
+                log.log(&format!("loading_quotes: not installed ({e})"));
                 false
             }
         }
@@ -4732,23 +4775,15 @@ fn install_theme_early(log: &Logger) -> Option<EarlyTheme> {
         crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
             log.log(&format!("{ID}: {m}"))
         });
-        let mut theme = match crate::theme::Theme::at_start(&path) {
-            Ok((theme, problems)) => {
-                for p in problems {
-                    log.log(&format!(
-                        "{ID}: {}: {}: {}",
-                        path.display(),
-                        p.key,
-                        p.reason
-                    ));
-                }
-                theme
-            }
-            Err(e) => {
-                log.log(&format!("{ID}: off ({}: {e})", path.display()));
-                return None;
-            }
-        };
+        let (mut theme, problems) = crate::theme::Theme::at_start(&path);
+        for p in problems {
+            log.log(&format!(
+                "{ID}: {}: {}: {}",
+                path.display(),
+                p.key,
+                p.reason
+            ));
+        }
         theme.tint = crate::worker::client_tint(&paths.config, log);
         if !path.is_file() {
             log.log(&format!(
@@ -5083,6 +5118,7 @@ fn install_view_wraps(
             crate::worker::dm_pin_surface(&mut hooks, &scan, base, log);
             crate::worker::chat_bar_surface(&mut hooks, &scan, base, log);
             crate::worker::character_counter_surface(&mut hooks, &scan, base, log);
+            crate::worker::draft_surface(&mut hooks, log);
             crate::worker::typing_surface(&mut hooks, &scan, base, log);
             crate::worker::typing_row_surface(&mut hooks, &scan, base, log);
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);

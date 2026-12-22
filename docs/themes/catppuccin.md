@@ -14,6 +14,10 @@ Pick Discord's Light theme (Settings > Appearance) for Latte and Dark for the ot
 
 The default accent is Blue (upstream's own default). Upstream offers fourteen: rosewater, flamingo, pink, mauve, red, maroon, peach, yellow, green, teal, blue, sapphire, sky, lavender. To change it, edit the theme (Open in editor in the picker) and replace the blue (`#89b4fa` Mocha, `#8caaee` Frappé, `#8aadf4` Macchiato, `#1e66f5` Latte) in `background-brand`, `text-link`, `text-brand`, `control-primary-*`, `control-brand-foreground*`, `mention-*`, `message-highlight-*`, `scrollbar-*` and the other values that equal it with the flavour's other palette colour. The edit is yours: PhoeCord does not overwrite a theme file you changed.
 
+## Different from upstream
+
+In Mocha, Macchiato and Frappé the text and icons on blue buttons, green (connected) buttons and unread badges are Crust: Discord's own white is hard to read there (1.5 to 2.7:1). Latte keeps Discord's white, which its darker blue and red carry.
+
 ## Not covered
 
 - Upstream's CSS beyond colours: the icon recolouring, the sidebar and detail tweaks, and the code-block highlighting.

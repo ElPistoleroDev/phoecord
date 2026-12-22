@@ -41,6 +41,15 @@ pub fn log_path(data: &Path) -> PathBuf {
     data.join(LOG)
 }
 
+/// The log, emptied and opened for appending: the proxy and `launch` may both write to it, and
+/// without that the older one went on at its old place in the file the newer one had emptied (a
+/// hole of zero bytes, and lines of one over the other's).
+#[cfg(any(windows, test))]
+fn open_log(file: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::create(file)?;
+    std::fs::OpenOptions::new().append(true).open(file)
+}
+
 /// How many processes use this process's console (`None`: it has none, or Windows cannot say).
 #[cfg(windows)]
 fn console_processes() -> Option<u32> {
@@ -115,7 +124,7 @@ pub fn relaunch_hidden(data: &Path) -> bool {
         return false;
     };
     let file = log_path(data);
-    let Ok(out) = std::fs::create_dir_all(data).and_then(|()| std::fs::File::create(&file)) else {
+    let Ok(out) = std::fs::create_dir_all(data).and_then(|()| open_log(&file)) else {
         return false;
     };
     let Ok(err) = out.try_clone() else {
@@ -142,6 +151,19 @@ pub fn relaunch_hidden(_: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_copies_writing_one_log_do_not_break_it() {
+        use std::io::Write;
+        let t = tempfile::tempdir().unwrap();
+        let file = log_path(t.path());
+        let mut run = open_log(&file).unwrap();
+        run.write_all(b"run: started, a long first line\n").unwrap();
+        let mut launch = open_log(&file).unwrap();
+        launch.write_all(b"launch\n").unwrap();
+        run.write_all(b"run: again\n").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"launch\nrun: again\n");
+    }
 
     #[test]
     fn only_a_window_of_its_own_is_left() {

@@ -71,6 +71,8 @@ struct Cache {
     /// Counts what makes [`Cache::items`] out of date before its time.
     items_version: u64,
     labels: Option<(Instant, Labels)>,
+    /// The config as the draws last read it ([`Host::drawn_config`]).
+    config: Option<(Instant, Arc<Config>)>,
     /// The page of PhoeCord's section last laid out.
     section: Option<(Instant, SectionPage, Arc<Vec<Node>>)>,
     /// The proxy's last answer.
@@ -144,6 +146,30 @@ impl Host {
         match &self.plugins {
             Plugins::Engine(engine) => (*engine.cfg()).clone(),
             Plugins::Proxy(_) => Config::load(&self.paths.config).unwrap_or_default(),
+        }
+    }
+
+    /// [`Host::config`] for what the client asks at every frame: read again after [`FRESH`] or
+    /// an edit, since on the proxy transport each read parses the file.
+    fn drawn_config(&self) -> Arc<Config> {
+        if let Some((at, config)) = &lock(&self.cache).config
+            && at.elapsed() < FRESH
+        {
+            return config.clone();
+        }
+        let config = Arc::new(self.config());
+        lock(&self.cache).config = Some((Instant::now(), config.clone()));
+        config
+    }
+
+    /// [`Host::config`] for a backup: a file that does not read is an error, not the defaults.
+    fn config_as_saved(&self) -> Result<Config, backup::BackupError> {
+        match &self.plugins {
+            Plugins::Engine(_) => Ok(self.config()),
+            // Nothing was ever saved: the defaults are what the user has.
+            Plugins::Proxy(_) if !self.paths.config.exists() => Ok(Config::default()),
+            Plugins::Proxy(_) => Config::load(&self.paths.config)
+                .map_err(|e| backup::BackupError::Config(format!("{e:#}"))),
         }
     }
 
@@ -371,7 +397,10 @@ impl Host {
         let ids: Vec<String> =
             self.with_source(|src| src.manifests.iter().map(|m| m.id.clone()).collect());
         let path = plugin_marks::path(&self.paths.data);
-        let mut read = Marks::load(&path);
+        let (mut read, unread) = match Marks::load(&path) {
+            Ok(marks) => (marks, None),
+            Err(e) => (Marks::default(), Some(e)),
+        };
         if ids.is_empty() {
             // The proxy has not answered: counted when it has.
             return (read, BTreeSet::new());
@@ -382,7 +411,8 @@ impl Host {
             ids.iter().map(String::as_str),
             env!("CARGO_PKG_VERSION"),
         ));
-        if let Err(e) = read.save(&path) {
+        // Over a file that could not be read nothing is written: it has the favourites.
+        if let Err(e) = unread.map_or_else(|| read.save(&path), Err) {
             (self.log)(&format!(
                 "settings page: {} not written ({e})",
                 path.display()
@@ -444,7 +474,7 @@ impl Host {
 
     /// The pages the sidebar lists: PhoeCord's own, and a plugin's while it is on.
     pub fn sidebar_pages(&self) -> Vec<PhoeCordPage> {
-        let config = self.config();
+        let config = self.drawn_config();
         PhoeCordPage::ALL
             .into_iter()
             .filter(|page| page.plugin().is_none_or(|id| config.is_enabled(id)))
@@ -463,6 +493,11 @@ impl Host {
         }
         lock(&self.cache).section = None;
         lock(&self.cache).items_version += 1;
+    }
+
+    /// [`State::opening`], for the page's fields.
+    pub fn opening(&self) -> u64 {
+        lock(&self.state).opening()
     }
 
     /// Whether a modal is open on the page: a plugin's or a confirm step.
@@ -546,8 +581,14 @@ impl Host {
                 let Some((marks, _)) = marks.as_mut() else {
                     return;
                 };
-                marks.toggle(&id);
-                if let Err(e) = marks.save(&path) {
+                // What the click meant on this page, whatever another Discord saved meanwhile.
+                let on = !marks.favorites.contains(&id);
+                let saved = marks.change(&path, |m| {
+                    if m.favorites.contains(&id) != on {
+                        m.toggle(&id);
+                    }
+                });
+                if let Err(e) = saved {
                     (self.log)(&format!("settings page: favourite not kept ({e})"));
                 }
             }
@@ -558,13 +599,15 @@ impl Host {
                 let Some((marks, _)) = marks.as_mut() else {
                     return;
                 };
-                if shown {
-                    marks.hidden_buttons.remove(&id);
-                } else {
-                    marks.hidden_buttons.insert(id);
-                }
+                let saved = marks.change(&path, |m| {
+                    if shown {
+                        m.hidden_buttons.remove(&id);
+                    } else {
+                        m.hidden_buttons.insert(id);
+                    }
+                });
                 chat_buttons::hide(marks.hidden_buttons.clone());
-                if let Err(e) = marks.save(&path) {
+                if let Err(e) = saved {
                     (self.log)(&format!("settings page: hidden button not kept ({e})"));
                 }
             }
@@ -623,6 +666,9 @@ impl Host {
     }
 
     fn commit(&self, edit: &settings::Edit) -> Result<(), EditError> {
+        // Switching all at once: which plugins it changed is known only afterwards.
+        let all = matches!(edit, settings::Edit::AllOff | settings::Edit::BackOn);
+        let before = all.then(|| self.enabled_ids());
         let saved = match &self.plugins {
             Plugins::Engine(engine) => settings::engine_commit(engine, edit),
             Plugins::Proxy(_) => {
@@ -634,13 +680,47 @@ impl Host {
             if let settings::Edit::Enable { plugin, on } = edit {
                 self.show_enabled(plugin, *on);
             }
-            // The plugins' own buttons follow their `showButton` switch at once.
-            // So do NotificationVolume's volumes and SecretRingToneEnabler's tone.
-            let config = self.config();
-            crate::ui::show_button::apply(&config);
-            crate::hooks::sounds::apply(&config);
+            self.apply_now();
+            if let Some(before) = before {
+                let after = self.enabled_ids();
+                let changed: Vec<&String> = before.symmetric_difference(&after).collect();
+                (self.log)(&format!(
+                    "settings page: {} plugins turned {} at once",
+                    changed.len(),
+                    if *edit == settings::Edit::AllOff {
+                        "off"
+                    } else {
+                        "on"
+                    }
+                ));
+                for id in changed {
+                    self.show_enabled(id, after.contains(id));
+                    lock(&self.state).switched(id);
+                }
+            }
         }
         saved
+    }
+
+    /// The plugins that are on.
+    fn enabled_ids(&self) -> BTreeSet<String> {
+        self.with_source(|src| {
+            let ids = src.manifests.iter().map(|m| &m.id);
+            ids.filter(|id| src.config.is_enabled(id))
+                .cloned()
+                .collect()
+        })
+    }
+
+    /// What of the config the loader itself holds follows it at once: the plugins' own buttons
+    /// (`showButton`), NotificationVolume's volumes, SecretRingToneEnabler's tone and
+    /// LoadingQuotes' quotes.
+    fn apply_now(&self) {
+        lock(&self.cache).config = None;
+        let config = self.config();
+        crate::ui::show_button::apply(&config);
+        crate::hooks::sounds::apply(&config);
+        crate::hooks::loading_tip::apply(&config);
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
@@ -744,8 +824,9 @@ impl Host {
         let Some(path) = file_dialog::save(&title, kind, backup::FILE_NAME, "toml") else {
             return;
         };
-        let written =
-            backup::export_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        let written = self.config_as_saved().and_then(|config| {
+            backup::export_file(&path, &config, &self.manifests(), &self.theme_file())
+        });
         match written {
             Ok(done) => {
                 let mut lines = vec![tr.t("phoenix-backup-exported")];
@@ -765,7 +846,9 @@ impl Host {
         let Some(path) = file_dialog::open(&title, ("PhoeCord backup", "*.toml")) else {
             return;
         };
-        let plan = backup::plan_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        let plan = self.config_as_saved().and_then(|config| {
+            backup::plan_file(&path, &config, &self.manifests(), &self.theme_file())
+        });
         match plan {
             Ok(plan) => {
                 let mut state = lock(&self.state);
@@ -783,6 +866,8 @@ impl Host {
             Plugins::Engine(engine) => backup::engine_restore(engine, &self.paths, plan),
             Plugins::Proxy(_) => backup::file_restore(&self.paths, plan),
         };
+        // Also when only the theme failed: the settings are restored then.
+        self.apply_now();
         // In the language the restore may just have set.
         let tr = self.strings();
         match restored {
@@ -945,7 +1030,7 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
 impl crate::hooks::gif_provider::ProviderSource for Arc<Host> {
     fn provider(&self) -> Option<&'static str> {
         self.ask_the_proxy();
-        let config = self.config();
+        let config = self.drawn_config();
         if !config.is_enabled(GIF_PROVIDER) {
             return None;
         }
@@ -1060,6 +1145,72 @@ mod tests {
     use super::*;
     use crate::hooks::panel_buttons::Toggles as _;
 
+    fn proxy_host(dir: &std::path::Path) -> Arc<Host> {
+        let paths = Paths {
+            config: dir.join("config.toml"),
+            data: dir.join("data"),
+        };
+        Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        )
+    }
+
+    #[test]
+    fn the_draws_do_not_read_the_config_each_time_but_see_an_edit_at_once() {
+        let _alone = lock(&crate::ui::show_button::TEST);
+        let dir = tempfile::tempdir().unwrap();
+        let host = proxy_host(dir.path());
+        Config::default().save(&host.paths.config).unwrap();
+        let shown = |host: &Arc<Host>| host.sidebar_pages().contains(&PhoeCordPage::Quests);
+        assert!(!shown(&host));
+        // As if it had been read this moment, however slow this test runs.
+        let read = lock(&host.cache).config.take().unwrap().1;
+        lock(&host.cache).config = Some((Instant::now() + Duration::from_secs(600), read));
+        std::fs::write(
+            &host.paths.config,
+            "[plugins.quest_master]\nenabled = true\n",
+        )
+        .unwrap();
+        assert!(!shown(&host), "not read again for this frame");
+        host.apply_now();
+        assert!(shown(&host), "an edit is seen at once");
+    }
+
+    #[test]
+    fn a_config_that_does_not_read_is_no_backup_of_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = proxy_host(dir.path());
+        assert!(host.config_as_saved().is_ok(), "nothing saved yet");
+        std::fs::write(&host.paths.config, "language = \"ru\"\n[plugins").unwrap();
+        assert!(matches!(
+            host.config_as_saved(),
+            Err(backup::BackupError::Config(_))
+        ));
+    }
+
+    #[test]
+    fn a_restored_backup_applies_to_the_buttons_at_once() {
+        use crate::ui::show_button;
+        let _alone = lock(&show_button::TEST);
+        let manifests: Vec<Manifest> = phoecord_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().clone())
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let hidden: Config = toml::from_str("[plugins.fake_deafen]\nshowButton = false").unwrap();
+        let none = dir.path().join("no-theme.toml");
+        let text = backup::export(&hidden, &manifests, &none).unwrap().text;
+        let host = proxy_host(dir.path());
+        Config::default().save(&host.paths.config).unwrap();
+        show_button::apply(&Config::default());
+        let plan = backup::plan(&text, &host.config(), &manifests, &none).unwrap();
+        host.restore(&plan);
+        assert!(show_button::off("fake_deafen"));
+        show_button::apply(&Config::default());
+    }
+
     #[test]
     fn the_switches_are_built_off_the_draw_and_an_edit_shows_at_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -1097,5 +1248,46 @@ mod tests {
         assert_eq!(host.enabled("game_activity_toggle"), Some(true));
         assert_eq!(host.enabled("clear_urls"), None);
         assert!(lock(&host.cache).items_version > version, "built again");
+    }
+
+    #[test]
+    fn all_plugins_go_off_and_back_on_with_the_restart_card_following() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: dir.path().join("config.toml"),
+            data: dir.path().join("data"),
+        };
+        let at_start = crate::ui::restart::AT_START[0];
+        let mut config = Config::default();
+        config.set_enabled(at_start, true).unwrap();
+        config.save(&paths.config).unwrap();
+        let host = Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        );
+        let info = |id: &str| -> PluginInfo {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": id, "version": "1", "description": ""
+            }))
+            .unwrap()
+        };
+        lock(&host.cache).infos = Some(Arc::new(vec![info("no_track"), info(at_start)]));
+        let click = |press: section::Press| {
+            let key = host.presses().key(&press);
+            host.section_press(key, true);
+        };
+        click(section::Press::AskAllOff);
+        assert_eq!(host.enabled_ids().len(), 2, "nothing before the confirm");
+        click(section::Press::Yes);
+        assert!(host.enabled_ids().is_empty());
+        assert!(lock(&host.state).restart.contains(at_start));
+        click(section::Press::BackOn);
+        assert_eq!(host.enabled_ids().len(), 2);
+        assert!(
+            lock(&host.state).restart.is_empty(),
+            "as Discord started with it"
+        );
+        assert!(lock(&host.state).notice.is_none());
     }
 }

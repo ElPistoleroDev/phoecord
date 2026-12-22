@@ -326,7 +326,7 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 **What it is:** the owner's Vencord userplugin [SoundboardToVoice](https://github.com/Nanda070/SoundboardToVoice) (GPL-3.0-or-later): a click on a soundboard sound mixes it into your microphone, so others hear it as your voice, without Nitro or the Use Soundboard permission. On the web client it switches voice to the WebRTC engine, where the microphone is a Web Audio stream it can wrap. Phoenix has no such engine to switch to, so none of that code carries over but its rules (volume, hear it yourself, play while muted, push to talk).
 
-**Judged 2026-12-22 as large, built the same day on `feat/p72-soundboard-voice` (static, Windows Stable 2.0.101989; not run live).**
+**Judged 2026-12-22 as large, built the same day (static, Windows Stable 2.0.101989 and Canary 2.0.102113), shipped in 1.4.4; not run live.**
 
 **Where the engine runs.** `Discord.exe` starts the voice engine either in its own process, by calling `discord_media_core.dll`, or out of it, in `discord_media.exe`. Discord's experiment `2026-11-desktop-oop-media` decides (not enabled: in the client); the client logs "voice engine started in process" or "out of process". PhoeCord is only in the client, so with the engine outside the library never loads here, `loader.log` keeps the line `soundboard_to_voice: waiting for discord_media_core.dll`, and Discord plays the sounds itself.
 
@@ -345,7 +345,7 @@ The texts below are the tasks as they were planned, with what was done added by 
 1. The live check, with a second account in the call: `loader.log` says `in the microphone of discord_media_core.dll`; without a click your voice sounds as always; a click is heard by the other account at the right pitch and once by you; voice activity while silent, and push to talk with the key up: the sound is heard, your microphone is not, and the speaking ring goes out after it; muted: nothing is heard; mute in the middle of a sound: it stops and does not come back; leave the call in the middle of a sound and join again: nothing plays.
 2. Sounds the client shows as locked send no request; unlocking them is a client hook of its own.
 3. The loader in `discord_media.exe`, if Discord turns the experiment on.
-4. Linux and macOS, and newer builds: only Stable 2.0.101989's library was at hand.
+4. Linux and macOS.
 
 **Where:** voice, calls, sounds. **From:** 3.2.5.
 
@@ -367,7 +367,7 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 ### P.76. BetterSettings (owner: Nanda, Claude session; from ctyzc, 2026-12-13; 1.x)
 
-**Done:** `better_settings` with `disableFade` (the settings layers open and close with no fade; three branch patches found by `locate::settings_fade` and written by `hooks::tweaks`). `organizeMenu` (Windows x64, off by default): the settings cog's menu with a submenu per section; the builder's finishing call goes to `hooks::settings_menu`, which regroups the finished menu with the client's own `Menu` functions (`locate::settings_menu`). **Left:** a live check (2.5.1) of both; `organizeMenu` on Linux and macOS; `eagerLoad` has nothing to port. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `better_settings` with `disableFade` (the settings layers open and close with no fade; three branch patches found by `locate::settings_fade` and written by `hooks::tweaks`). `organizeMenu` (Windows x64, off by default): the settings cog's menu with a submenu per section; the builder's finishing call goes to `hooks::settings_menu`, which regroups the finished menu with the client's own `Menu` functions (`locate::settings_menu`). Shipped in 1.4.4; `organizeMenu` was seen live on Stable 2.0.101989. **Left:** a live check of `disableFade`; `organizeMenu` on Linux and macOS; `eagerLoad` has nothing to port. **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.77. FullSearchContext (owner: ctyzc; 1.x)
 
@@ -377,7 +377,7 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 ### P.78. LoadingQuotes (owner: jinjer (ruling 2026-12-17); 1.x)
 
-**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `loading_quotes`: the locator `loading_tip`, the detour `hooks/loading_tip.rs` and Vencord's settings but for its own quote list and `replaceEvents`. **Left:** the live check; Linux. **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.79. oneko (owner: ken; 1.x)
 
@@ -403,9 +403,9 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 ### P.94. InstantScreenshare (owner: Nanda since 2026-12-22, before: buslan; 1.x)
 
-**Done (step 1, on `feat/p94-instant-screenshare`, not seen live):** `instant_screenshare`, off by default. `locate::go_live` finds the client's own Go Live window, source click and stop; `hooks::go_live` calls them on the UI thread with the main screen's id, from a global hotkey (`hotkey`, default `ctrl+alt+shift+g`) or 2 s after a join (`startOnJoin`, off). The plugin's switch can be listed in the toolbox (`[plugins.toolbox] plugins`). Found on Stable 2.0.101989 only; 2.0.101652 and Canary 2.0.102037 have another shape, so it stays off there with a line in `loader.log`. Discord must not be minimized: it draws no frame then, and the press is dropped.
+**Done (step 1, shipped in 1.4.4, not seen live):** `instant_screenshare`, off by default. `locate::go_live` finds the client's own Go Live window, source click and stop; `hooks::go_live` calls them on the UI thread with the main screen's id, from a global hotkey (`hotkey`, default `ctrl+alt+shift+g`) or 2 s after a join (`startOnJoin`, off). The plugin's switch can be listed in the toolbox (`[plugins.toolbox] plugins`). Found on Stable 2.0.101989 and Canary 2.0.102037 and 2.0.102113; 2.0.101652 has another shape, so it stays off there with a line in `loader.log`. Discord must not be minimized: it draws no frame then, and the press is dropped.
 
-**Left:** the live check, the newer builds, step 2. Port of Equicord's `src/equicordplugins/instantScreenshare` (GPL-3.0). Step 1: a hotkey that starts Go Live of the chosen source in the current voice channel without the picker and stops it on the next press (`focusDiscord`: only while the client is in front), the auto start on joining a voice channel (own `VOICE_STATE_UPDATE`, as CallTimer), the default source (main screen), a switch in the PhoeCord toolbox. Step 2: the source setting (screens, windows; cameras and capture cards behind `includeVideoDevices`), `autoMute` / `autoDeafen` on join. Not in channels without the stream permission or on stages. Sound and preview follow the client's own settings. Needs RE: the client's Go Live start and stop, its capture source list. **Where:** voice, Go Live, toolbox. **From:** #feature-request (florence.w_, 2026-12-15).
+**Left:** the live check and step 2. Port of Equicord's `src/equicordplugins/instantScreenshare` (GPL-3.0). Step 1: a hotkey that starts Go Live of the chosen source in the current voice channel without the picker and stops it on the next press (`focusDiscord`: only while the client is in front), the auto start on joining a voice channel (own `VOICE_STATE_UPDATE`, as CallTimer), the default source (main screen), a switch in the PhoeCord toolbox. Step 2: the source setting (screens, windows; cameras and capture cards behind `includeVideoDevices`), `autoMute` / `autoDeafen` on join. Not in channels without the stream permission or on stages. Sound and preview follow the client's own settings. Needs RE: the client's Go Live start and stop, its capture source list. **Where:** voice, Go Live, toolbox. **From:** #feature-request (florence.w_, 2026-12-15).
 
 ### P.89. macOS UI (owner: ctyzc (ruling 2026-12-13); 1.x)
 

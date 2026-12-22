@@ -78,6 +78,10 @@ pub mod pipe;
 #[path = "pipe_unix.rs"]
 pub mod pipe;
 
+/// What the loader reports about its client, told again to a proxy that started anew.
+#[cfg(any(windows, unix))]
+pub mod report;
+
 /// In-process hooks: locators, panic guards and the bridge to `Engine` (tasks 2.2.2, 2.2.3).
 #[cfg(feature = "dll")]
 pub mod hooks;

@@ -150,6 +150,20 @@ fn fetch_to(url: &str, mut file: File) -> Result<(), String> {
     file.flush().map_err(|e| e.to_string())
 }
 
+/// Marks the file at `path` as one from the internet, as a browser does (the `Zone.Identifier`
+/// stream): Windows then checks a program with SmartScreen before it runs and Office opens a
+/// document in Protected View. A drive without streams (FAT) keeps no mark.
+fn mark_from_internet(path: &Path) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
 /// Starts saving `url` as `name` in the Downloads folder; the path it will have, or `None` when
 /// the link is refused, an upstream proxy is set or no name could be claimed.
 pub fn start(url: &str, name: &str) -> Option<String> {
@@ -160,6 +174,8 @@ pub fn start(url: &str, name: &str) -> Option<String> {
     let (path, file) = claim(&downloads(), &file_name(name))?;
     let (url, at) = (url.to_string(), path.clone());
     std::thread::spawn(move || {
+        // Before the first byte: the file is never there without it.
+        mark_from_internet(&at);
         if let Err(e) = fetch_to(&url, file) {
             let _ = std::fs::remove_file(&at);
             crate::log::Logger::from_env().log(&format!("DirectFileDownload: not saved ({e})"));
@@ -205,6 +221,21 @@ mod tests {
         std::fs::write(dir.join("noext"), b"x").unwrap();
         assert_eq!(claimed("noext"), Some(dir.join("noext (1)")));
         assert_eq!(claim(&dir.join("missing"), "a.png").map(|(p, _)| p), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_saved_file_is_marked_as_from_the_internet() {
+        let dir = std::env::temp_dir().join(format!("phoecord-dl-zone-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, mut file) = claim(&dir, "setup.exe").unwrap();
+        mark_from_internet(&path);
+        file.write_all(b"MZ").unwrap();
+        drop(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"MZ");
+        let mark = std::fs::read_to_string(dir.join("setup.exe:Zone.Identifier")).unwrap();
+        assert!(mark.contains("ZoneId=3"), "{mark}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

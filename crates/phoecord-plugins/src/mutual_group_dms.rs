@@ -35,7 +35,7 @@
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Users, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const PLUGIN_ID: &str = "mutual_group_dms";
@@ -72,13 +72,13 @@ fn interesting(name: &str) -> bool {
 }
 
 struct Group {
+    /// Your accounts that are in it (`None`: the account was not known, or a loaded list).
+    accounts: BTreeSet<Option<u64>>,
     name: Option<String>,
     /// Everyone but the signed-in user.
     recipients: Vec<u64>,
     /// The icon's hash, if the group has one.
     icon: Option<String>,
-    /// The account that told of it: its next list replaces it.
-    told_by: Option<u64>,
 }
 
 #[derive(Default)]
@@ -86,9 +86,7 @@ struct State {
     users: Users,
     groups: BTreeMap<u64, Group>,
     ready: bool,
-    /// The account of the event at hand.
-    me: Option<u64>,
-    /// Fetches tried since each account's last `READY`.
+    /// Fetches tried since the last `READY`, per account.
     fetch_tries: HashMap<Option<u64>, u32>,
 }
 
@@ -134,7 +132,16 @@ impl State {
         }
     }
 
-    fn put(&mut self, ch: &Val) {
+    /// Takes `account` out of every group; one none of your accounts is in goes.
+    fn leave_all(&mut self, account: Option<u64>) {
+        self.groups.retain(|_, g| {
+            g.accounts.remove(&account);
+            g.accounts.remove(&None);
+            !g.accounts.is_empty()
+        });
+    }
+
+    fn put(&mut self, ch: &Val, account: Option<u64>) {
         if ch.get("type").and_then(Val::as_i64) != Some(GROUP_DM) {
             return;
         }
@@ -150,6 +157,7 @@ impl State {
         match self.groups.get_mut(&id) {
             // An update may carry only some fields: keep what it does not mention.
             Some(g) => {
+                g.accounts.insert(account);
                 g.name = name;
                 if let Some(r) = recipients {
                     g.recipients = r;
@@ -162,38 +170,37 @@ impl State {
                 self.groups.insert(
                     id,
                     Group {
+                        accounts: BTreeSet::from([account]),
                         name,
                         recipients: recipients.unwrap_or_default(),
                         icon: icon.flatten(),
-                        told_by: self.me,
                     },
                 );
             }
         }
     }
 
-    /// Before a whole list of `me`'s groups: the ones it told of go, another account's stay.
-    fn start_over(&mut self) {
-        let me = self.me;
-        self.groups
-            .retain(|_, g| crate::state::anothers(g.told_by, me));
-    }
-
-    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
-        self.me = me;
+    /// `account` is the one the event came for.
+    fn observe(&mut self, name: &str, d: &Val, account: Option<u64>) {
         self.users.observe(name, d);
         match name {
             "READY" => {
-                self.start_over();
+                self.leave_all(account);
                 for ch in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
-                    self.put(ch);
+                    self.put(ch, account);
                 }
                 self.ready = true;
             }
-            "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.put(d),
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.put(d, account),
             "CHANNEL_DELETE" => {
-                if let Some(id) = d.id_at(&["id"]) {
-                    self.groups.remove(&id);
+                if let Some(id) = d.id_at(&["id"])
+                    && let Some(g) = self.groups.get_mut(&id)
+                {
+                    g.accounts.remove(&account);
+                    g.accounts.remove(&None);
+                    if g.accounts.is_empty() {
+                        self.groups.remove(&id);
+                    }
                 }
             }
             "CHANNEL_RECIPIENT_ADD" | "CHANNEL_RECIPIENT_REMOVE" => {
@@ -224,12 +231,11 @@ impl State {
             .any(|ch| ch.get("type").and_then(Val::as_i64) == Some(GROUP_DM))
     }
 
-    /// The group DMs of a `GET /users/@me/channels` answer replace the ones known.
-    fn replace(&mut self, channels: &[Val], me: Option<u64>) {
-        self.me = me;
-        self.start_over();
+    /// The group DMs of `account`'s `GET /users/@me/channels` answer replace the ones known of it.
+    fn replace(&mut self, channels: &[Val], account: Option<u64>) {
+        self.leave_all(account);
         for ch in channels {
-            self.put(ch);
+            self.put(ch, account);
         }
         self.ready = true;
     }
@@ -260,6 +266,7 @@ impl State {
             self.groups.insert(
                 id,
                 Group {
+                    accounts: BTreeSet::from([None]),
                     // The title as the proxy made it, member names included.
                     name: group_name_at(g, "title"),
                     recipients: g
@@ -273,7 +280,6 @@ impl State {
                         .str_at(&["icon"])
                         .filter(|s| !s.is_empty())
                         .map(str::to_string),
-                    told_by: None,
                 },
             );
         }
@@ -467,10 +473,14 @@ impl Plugin for MutualGroupDms {
             return Verdict::Pass;
         };
         let mut st = self.state.lock();
-        let me = host.self_id();
-        st.observe(name, d, me);
+        let account = host.self_id();
+        // Servers' channels come through the same events and change nothing here.
+        let id = d.id_at(&["channel_id"]).or_else(|| d.id_at(&["id"]));
+        let group = d.get("type").and_then(Val::as_i64) == Some(GROUP_DM)
+            || id.is_some_and(|id| st.groups.contains_key(&id));
+        st.observe(name, d, account);
         if name == "READY" {
-            st.fetch_tries.insert(me, 0);
+            st.fetch_tries.remove(&account);
             if State::names_groups(d) {
                 let saved = st.saved();
                 drop(st);
@@ -480,7 +490,7 @@ impl Plugin for MutualGroupDms {
                 // A host without timers (the loader's observer) reads the proxy's list instead.
                 let _ = host.schedule_as_event(FETCH_AFTER_MS, FETCH_TAG);
             }
-        } else if name.starts_with("CHANNEL_") && st.ready {
+        } else if name.starts_with("CHANNEL_") && group && st.ready {
             let saved = st.saved();
             drop(st);
             host.kv_set(KV_GROUPS, saved);
@@ -494,10 +504,10 @@ impl MutualGroupDms {
     /// store; a failure is tried again later, up to [`FETCH_TRIES`] times per `READY`. Logs counts
     /// only, never names or ids.
     fn fetch(&self, host: &mut dyn Host) {
-        let me = host.self_id();
+        let account = host.self_id();
         let tries = {
             let mut st = self.state.lock();
-            let tries = st.fetch_tries.entry(me).or_default();
+            let tries = st.fetch_tries.entry(account).or_default();
             *tries += 1;
             *tries
         };
@@ -506,7 +516,7 @@ impl MutualGroupDms {
                 Some(Val::List(channels)) => {
                     let (saved, groups) = {
                         let mut st = self.state.lock();
-                        st.replace(channels, me);
+                        st.replace(channels, account);
                         (st.saved(), st.groups.len())
                     };
                     host.kv_set(KV_GROUPS, saved);
@@ -767,6 +777,30 @@ mod tests {
         );
     }
 
+    /// The second account signs in: the first one's groups stay, each account's list replaces
+    /// its own ones only.
+    #[test]
+    fn each_account_keeps_its_groups() {
+        let model = Arc::new(Groups::default());
+        let p = MutualGroupDms::with_model(model.clone());
+        let mut h = Rec::default();
+        for (me, group) in [(1, 100), (2, 200)] {
+            h.self_id = Some(me);
+            feed_on(&mut h, &p, "READY", PHOENIX_READY);
+            let list = format!(r#"[{{"id":"{group}","type":3,"recipient_ids":["5"]}}]"#);
+            h.rest_answers.insert(route(), answer(200, &list));
+            timer(&mut h, &p);
+        }
+        let ids = || {
+            let groups = model.mutual(5);
+            groups.iter().map(|g| g.channel_id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(), [100, 200]);
+        h.rest_answers.insert(route(), answer(200, "[]"));
+        timer(&mut h, &p);
+        assert_eq!(ids(), [100], "the second account left its group");
+    }
+
     #[test]
     fn a_failed_fetch_is_tried_again_a_few_times() {
         let p = MutualGroupDms::new();
@@ -823,6 +857,20 @@ mod tests {
         assert_eq!(into.mutual(8).len(), 1);
     }
 
+    /// A bot that renames server channels all day does not have the store written each time.
+    #[test]
+    fn a_servers_channel_does_not_write_the_store() {
+        let p = MutualGroupDms::new();
+        let mut h = Rec::default();
+        feed_on(&mut h, &p, "READY", READY);
+        assert!(h.kv.remove(KV_GROUPS).is_some());
+        let server = r#"{"d":{"id":"900","type":2,"guild_id":"1","name":"Members: 5"}}"#;
+        feed_on(&mut h, &p, "CHANNEL_UPDATE", server);
+        assert!(!h.kv.contains_key(KV_GROUPS));
+        feed_on(&mut h, &p, "CHANNEL_DELETE", r#"{"d":{"id":"100"}}"#);
+        assert!(h.kv.contains_key(KV_GROUPS));
+    }
+
     #[test]
     fn the_saved_list_loads_into_another_model() {
         let from = Arc::new(Groups::default());
@@ -847,26 +895,9 @@ mod tests {
     fn group_count_is_bounded() {
         let mut st = State::default();
         for i in 0..(MAX_GROUPS as u64 + 50) {
-            st.put(&j(&format!(
-                r#"{{"id":"{}","type":3,"recipient_ids":["1"]}}"#,
-                i + 1
-            )));
+            let group = format!(r#"{{"id":"{}","type":3,"recipient_ids":["1"]}}"#, i + 1);
+            st.put(&j(&group), None);
         }
         assert_eq!(st.groups.len(), MAX_GROUPS);
-    }
-
-    #[test]
-    fn a_second_login_keeps_the_first_accounts_groups() {
-        let p = MutualGroupDms::new();
-        let ready = |group: u64| {
-            format!(r#"{{"private_channels":[{{"id":"{group}","type":3,"recipient_ids":["7"]}}]}}"#)
-        };
-        crate::testutil::as_account(&p, 1, "READY", &ready(100));
-        let h = crate::testutil::as_account(&p, 2, "READY", &ready(200));
-        assert_eq!(p.state.lock().groups.len(), 2);
-        assert_eq!(h.kv[KV_GROUPS].as_list().len(), 2, "and in the store");
-        crate::testutil::as_account(&p, 1, "READY", &ready(101));
-        let known: Vec<u64> = p.state.lock().groups.keys().copied().collect();
-        assert_eq!(known, [101, 200]);
     }
 }

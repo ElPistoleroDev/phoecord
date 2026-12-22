@@ -86,9 +86,19 @@ pub fn engine_from(
         cfg,
     ));
     phoecord_plugins::register_strings(&engine.shared.strings);
-    // VoiceMessages records from the default input device (P.14).
+    // VoiceMessages records from the default input device (P.14), only while it runs.
     #[cfg(windows)]
-    phoecord_plugins::voice_messages::set_microphone(Arc::new(crate::microphone::WaveIn::new()));
+    {
+        let running = Arc::downgrade(&engine);
+        let wanted = move || {
+            let id = phoecord_plugins::voice_messages::PLUGIN_ID;
+            running
+                .upgrade()
+                .is_some_and(|e| e.chain.enabled_ids().iter().any(|on| on == id))
+        };
+        let microphone = crate::microphone::WaveIn::new(wanted);
+        phoecord_plugins::voice_messages::set_microphone(Arc::new(microphone));
+    }
     // SoundboardToVoice adds sounds to the microphone inside the voice engine (P.72).
     if soundboard {
         #[cfg(all(windows, target_arch = "x86_64"))]

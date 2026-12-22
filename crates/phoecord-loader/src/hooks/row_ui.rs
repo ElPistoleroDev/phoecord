@@ -1521,6 +1521,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             above: &[],
             below: &below,
             pinned: (!pinned.is_empty()).then_some((&pinned[..], BUTTON_AT)),
+            fill: false,
         };
         // SAFETY: as above. A refusal leaves the row as the client drew it.
         let composed = unsafe { self.builders.compose(&self.memory, call.out, &composed) };

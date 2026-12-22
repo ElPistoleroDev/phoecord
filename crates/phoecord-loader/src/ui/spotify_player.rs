@@ -203,12 +203,8 @@ mod tests {
     #[test]
     fn a_theme_that_sets_no_icon_colour_keeps_the_cards_look() {
         assert_eq!(Colours::of(&Theme::default()), Colours::DEFAULT);
-        for text in [
-            include_str!("../../../../themes/default.toml"),
-            include_str!("../../../../themes/high-contrast.toml"),
-        ] {
-            assert_eq!(built_in(text), Colours::DEFAULT);
-        }
+        let default = include_str!("../../../../themes/default.toml");
+        assert_eq!(built_in(default), Colours::DEFAULT);
     }
 
     #[test]
@@ -219,6 +215,12 @@ mod tests {
             ..Colours::DEFAULT
         };
         assert_eq!(mocha, want);
+        let contrasty = built_in(include_str!("../../../../themes/high-contrast.toml"));
+        let want = Colours {
+            icon: 0xff_ff_ff,
+            ..Colours::DEFAULT
+        };
+        assert_eq!(contrasty, want);
     }
 
     #[test]
@@ -226,11 +228,10 @@ mod tests {
         let latte = built_in(include_str!("../../../../themes/catppuccin-latte.toml"));
         assert_eq!(latte.background, 0xe6_e9_ef);
         assert_eq!((latte.text, latte.icon), (0x4c_4f_69, 0x4c_4f_69));
-        // It sets no icon colour: the icons go with the quiet text.
         let light = built_in(include_str!("../../../../themes/light.toml"));
         assert_eq!(light.background, 0xf2_f3_f5);
-        assert_eq!(light.text, 0x31_33_38);
-        assert_eq!((light.quiet, light.icon), (0x5c_5e_66, 0x5c_5e_66));
+        assert_eq!(light.text, 0x06_06_07);
+        assert_eq!((light.quiet, light.icon), (0x4e_50_58, 0x4e_50_58));
         let glass = built_in(include_str!("../../../../themes/modern-glass-light.toml"));
         assert_eq!(glass.icon, 0x4f_56_60);
     }
@@ -249,6 +250,10 @@ mod tests {
             (
                 "frappe",
                 include_str!("../../../../themes/catppuccin-frappe.toml"),
+            ),
+            (
+                "high contrast",
+                include_str!("../../../../themes/high-contrast.toml"),
             ),
             (
                 "latte",

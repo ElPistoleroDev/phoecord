@@ -50,6 +50,7 @@ use phoecord_core::{
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const PLUGIN_ID: &str = "usrbg";
 const HOST: &str = "usrbg.is-hardly.online";
@@ -63,6 +64,8 @@ pub const RETRY_MS: u64 = 60 * 1000;
 pub const HOOK_WAIT_MS: u64 = 15 * 1000;
 /// How many times it looks before it waits for an opened profile instead.
 pub const HOOK_WAITS: u32 = 8;
+/// How long after its time a download can still be running.
+const LOST: Duration = Duration::from_secs(120);
 const TAG: &str = "refresh";
 /// The banner hash given to a user who has none, so the client builds a banner URL for them.
 ///
@@ -115,8 +118,8 @@ impl List {
 #[derive(Default)]
 struct State {
     list: Option<List>,
-    /// A download is scheduled or running (cleared when it has finished).
-    pending: bool,
+    /// When the scheduled download is due (cleared when it has finished).
+    pending: Option<Instant>,
     /// The users whose banner override this plugin set; any other override is someone else's.
     ours: HashSet<u64>,
     /// The users given the stand-in hash, which the client keeps until their next profile.
@@ -128,6 +131,12 @@ struct State {
 }
 
 impl State {
+    /// Whether a download is to come or running. One long past its time is lost: the plugin was
+    /// off when its timer was due.
+    fn busy(&self) -> bool {
+        self.pending.is_some_and(|due| due + LOST > Instant::now())
+    }
+
     /// Sets `user`'s override unless one was named by someone else. Whether it is ours now.
     fn set(&mut self, pictures: &PictureOverrides, user: u64, url: &str) -> bool {
         if !self.ours.contains(&user) && pictures.banner(user).is_some() {
@@ -207,14 +216,14 @@ impl Usrbg {
 
     fn schedule(&self, host: &mut dyn Host, after_ms: u64) {
         let mut st = self.state.lock();
-        if !st.pending && host.schedule(after_ms, TAG).is_ok() {
-            st.pending = true;
+        if !st.busy() && host.schedule(after_ms, TAG).is_ok() {
+            st.pending = Some(Instant::now() + Duration::from_millis(after_ms));
         }
     }
 
     /// The download has finished: the next one in `after_ms`.
     fn finish(&self, host: &mut dyn Host, after_ms: u64) {
-        self.state.lock().pending = false;
+        self.state.lock().pending = None;
         self.schedule(host, after_ms);
     }
 
@@ -223,7 +232,7 @@ impl Usrbg {
             // Nothing could show it (yet); no request to a third party for nothing.
             let again = {
                 let mut st = self.state.lock();
-                st.pending = false;
+                st.pending = None;
                 st.waits += 1;
                 st.waits < HOOK_WAITS
             };
@@ -279,13 +288,12 @@ impl Usrbg {
             return false;
         }
         let url = {
-            let mut st = self.state.lock();
-            if st.list.is_none() && !st.pending {
-                drop(st);
-                // The list never arrived (the plugin was switched on after READY).
+            if !self.state.lock().busy() {
+                // The list never arrived (the plugin was switched on after READY), or its
+                // refresh was lost.
                 self.schedule(host, 0);
-                return false;
             }
+            let mut st = self.state.lock();
             let url = st.list.as_ref().and_then(|l| l.image_url(user));
             if url.is_none() {
                 // Not (or no longer) in the list; this answer gives the client their real banner.
@@ -683,5 +691,17 @@ mod tests {
         assert!(STAND_IN.starts_with("a_"));
         assert!(!own_banner(Some(&Val::Null)));
         assert!(own_banner(Some(&Val::Str("abc".into()))));
+    }
+
+    #[test]
+    fn a_refresh_lost_while_the_plugin_was_off_is_asked_for_again() {
+        let (p, mut h, _) = loaded();
+        profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        assert_eq!(h.scheduled.len(), 2);
+        let lost = Instant::now().checked_sub(LOST + Duration::from_secs(1));
+        p.state.lock().pending = lost;
+        let (v, _) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        assert_eq!(v, Verdict::Changed, "the old list serves meanwhile");
+        assert_eq!(h.scheduled[2..], [(0, TAG.to_string())]);
     }
 }

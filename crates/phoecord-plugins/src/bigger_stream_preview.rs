@@ -48,13 +48,7 @@ fn key(stream: Stream, user: u64) -> String {
 
 /// Who is streaming, by user id.
 #[derive(Default)]
-struct Streams {
-    of: HashMap<u64, Stream>,
-    /// The account that told of each: its next login forgets them.
-    told_by: HashMap<u64, Option<u64>>,
-    /// The account of the event at hand.
-    me: Option<u64>,
-}
+struct Streams(HashMap<u64, Stream>);
 
 impl Streams {
     /// One voice state of `guild`: it starts, moves or ends its user's stream.
@@ -65,16 +59,12 @@ impl Streams {
         let streams = state.at(&["self_stream"]).and_then(Val::as_bool) == Some(true);
         match state.id_at(&["channel_id"]) {
             Some(channel) if streams => {
-                self.of.insert(user, Stream { guild, channel });
-                self.told_by.insert(user, self.me);
+                self.0.insert(user, Stream { guild, channel });
             }
-            _ => self.end(user),
+            _ => {
+                self.0.remove(&user);
+            }
         }
-    }
-
-    fn end(&mut self, user: u64) {
-        self.of.remove(&user);
-        self.told_by.remove(&user);
     }
 
     fn list(&mut self, guild: Option<u64>, of: &Val) {
@@ -83,16 +73,18 @@ impl Streams {
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
-        self.me = me;
+    /// One dispatch; `only` when the client has no other account signed in.
+    fn observe(&mut self, name: &str, d: &Val, only: bool) {
         match name {
             "READY" | "READY_SUPPLEMENTAL" => {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
                 if name == "READY" {
-                    self.told_by.retain(|_, by| crate::state::anothers(*by, me));
-                    let told_by = &self.told_by;
-                    self.of.retain(|user, _| told_by.contains_key(user));
+                    // A stream anywhere else is one the other account sees.
+                    self.0.retain(|_, stream| {
+                        !only && guilds.iter().all(|g| g.id_at(&["id"]) != stream.guild)
+                    });
                 }
-                for guild in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
+                for guild in guilds {
                     self.list(guild.id_at(&["id"]), guild);
                 }
             }
@@ -117,7 +109,7 @@ impl Streams {
                     .iter()
                     .filter_map(Val::snowflake)
                 {
-                    self.end(user);
+                    self.0.remove(&user);
                 }
             }
             _ => {}
@@ -185,7 +177,7 @@ impl BiggerStreamPreview {
     fn show(&self, host: &mut dyn Host, user: u64) {
         let title = host.t("menu-stream-preview", &[]);
         // The lock is not held over the request.
-        let stream = self.streams().of.get(&user).copied();
+        let stream = self.streams().0.get(&user).copied();
         let Some(stream) = stream else {
             let body = host.t("notice-not-streaming", &[]);
             host.notify(&title, &body);
@@ -234,8 +226,8 @@ impl Plugin for BiggerStreamPreview {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } => {
-                self.streams()
-                    .observe(name, dispatch_data(payload), host.self_id());
+                let only = host.self_ids().len() < 2;
+                self.streams().observe(name, dispatch_data(payload), only);
             }
             Event::Ui(UiEvent::UserMenuAction {
                 entry: MENU_PREVIEW,
@@ -290,6 +282,27 @@ mod tests {
         ok.body = Some(j(&format!(r#"{{"url":"{URL}"}}"#)));
         host.rest_answers.insert(format!("GET {route}"), ok);
         host
+    }
+
+    #[test]
+    fn a_second_accounts_login_keeps_the_first_ones_streams() {
+        let p = BiggerStreamPreview::new();
+        let mut h = host("/streams/guild:1:20:7/preview", true);
+        h.self_id = Some(3);
+        h.other_accounts = vec![4];
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"1","channel_id":"20","user_id":"7","self_stream":true}"#,
+        );
+        dispatch(&p, &mut h, "READY", r#"{"guilds":[{"id":"2"}]}"#);
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1);
+        // The first account again, with nobody streaming.
+        dispatch(&p, &mut h, "READY", r#"{"guilds":[{"id":"1"}]}"#);
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1);
     }
 
     #[test]
@@ -409,20 +422,5 @@ mod tests {
         click(&p, &mut h, 7);
         assert_eq!(h.notes.len(), 1);
         assert_eq!(h.notes[0].1, URL);
-    }
-
-    #[test]
-    fn a_second_login_keeps_the_first_accounts_streams() {
-        let mut streams = Streams::default();
-        let ready = |user: u64| {
-            j(&format!(
-                r#"{{"guilds":[{{"id":"5","voice_states":[{{"user_id":"{user}","channel_id":"6","self_stream":true}}]}}]}}"#
-            ))
-        };
-        streams.observe("READY", &ready(10), Some(1));
-        streams.observe("READY", &ready(20), Some(2));
-        assert_eq!(streams.of.len(), 2);
-        streams.observe("READY", &j("{}"), Some(1));
-        assert!(!streams.of.contains_key(&10) && streams.of.contains_key(&20));
     }
 }

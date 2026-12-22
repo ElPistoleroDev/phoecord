@@ -20,6 +20,7 @@
 //! activities other users' presences carry).
 
 use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
+use crate::spotify_controls::{Sessions, update};
 use crate::state::{Shared, dispatch_data};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
@@ -42,8 +43,9 @@ struct Track {
 pub struct SpotifyShareCommands {
     manifest: Manifest,
     kept: Kept,
-    /// `None`: not listening (or not seen yet).
-    track: Shared<Option<Track>>,
+    /// `None`: not listening (or not seen yet). With the account that said so.
+    track: Shared<Option<(Option<u64>, Track)>>,
+    sessions: Sessions,
 }
 
 impl SpotifyShareCommands {
@@ -62,6 +64,7 @@ impl SpotifyShareCommands {
             },
             kept: Kept::default(),
             track: Shared::default(),
+            sessions: Sessions::default(),
         }
     }
 
@@ -80,7 +83,7 @@ impl SpotifyShareCommands {
     }
 
     fn share(&self, host: &mut dyn Host, inv: &Invocation) -> String {
-        let Some(track) = self.track.lock().clone() else {
+        let Some((_, track)) = self.track.lock().clone() else {
             return host.t("spotify_share_commands-not-listening", &[]);
         };
         // Local files have no Spotify id (Vencord: "local tracks have an id of null").
@@ -158,7 +161,7 @@ impl Plugin for SpotifyShareCommands {
         match event {
             EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Send { op } => *op == PRESENCE,
-            EventKind::Dispatch { name } => *name == "SESSIONS_REPLACE",
+            EventKind::Dispatch { name } => matches!(*name, "READY" | "SESSIONS_REPLACE"),
             _ => false,
         }
     }
@@ -171,19 +174,27 @@ impl Plugin for SpotifyShareCommands {
         match event {
             Event::Send { op, payload } if op == PRESENCE => {
                 if let Some(activities) = payload.at(&["d", "activities"]) {
-                    *self.track.lock() = spotify(activities);
+                    let account = host.self_id();
+                    update(&mut self.track.lock(), account, spotify(activities));
                 }
             }
+            Event::Dispatch {
+                name: "READY",
+                payload,
+                ..
+            } => self.sessions.ready(dispatch_data(payload)),
             Event::Dispatch {
                 name: "SESSIONS_REPLACE",
                 payload,
                 ..
             } => {
-                let found = dispatch_data(payload)
+                let sessions = dispatch_data(payload);
+                let account = self.sessions.account(host, sessions);
+                let found = sessions
                     .as_list()
                     .iter()
                     .find_map(|s| s.get("activities").and_then(spotify));
-                *self.track.lock() = found;
+                update(&mut self.track.lock(), account, found);
             }
             Event::RestRequest {
                 method,
@@ -338,5 +349,20 @@ mod tests {
             method: "POST",
             route: "/interactions"
         }));
+    }
+
+    #[test]
+    fn another_accounts_presence_does_not_forget_the_track() {
+        let p = SpotifyShareCommands::new();
+        let mut h = Rec::default().answer("POST", "/channels/9/messages", 200, "{}");
+        h.self_id = Some(7);
+        presence(&p, &mut h, LISTENING_TO);
+        h.self_id = Some(8);
+        let idle = r#"{"op":3,"d":{"status":"idle","activities":[]}}"#;
+        presence(&p, &mut h, idle);
+        assert_eq!(run(&p, &mut h, "track", None), "");
+        h.self_id = Some(7);
+        presence(&p, &mut h, idle);
+        assert_ne!(run(&p, &mut h, "track", None), "");
     }
 }

@@ -733,7 +733,7 @@ impl App {
         }
     }
 
-    /// The title and caption of one install step (`skipped`: the shortcut step was skipped).
+    /// The title and caption of one install step (`skipped`: it was skipped).
     pub(crate) fn phase_text(
         &self,
         ph: Phase,
@@ -744,7 +744,11 @@ impl App {
             Phase::Certificate => (self.tr.t("gui-phase-cert"), self.tr.t("gui-phase-cert-sub")),
             Phase::Autostart => (
                 self.tr.t("gui-phase-autostart"),
-                self.tr.t("gui-phase-autostart-sub"),
+                self.tr.t(if skipped {
+                    "gui-phase-autostart-none"
+                } else {
+                    "gui-phase-autostart-sub"
+                }),
             ),
             Phase::DiscordAutostart => (
                 self.tr.t("gui-phase-discord-autostart"),

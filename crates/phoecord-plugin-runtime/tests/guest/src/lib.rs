@@ -147,6 +147,9 @@ fn dispatch(name: &str) -> Outcome {
 
 impl Guest for TestGuest {
     fn manifest() -> Manifest {
+        // Nobody answers host calls yet: this must come back instead of waiting for ever.
+        host::log("starting");
+        let _ = host::setting("early");
         Manifest {
             id: "test_guest".into(),
             name: "Test guest".into(),

@@ -112,6 +112,16 @@ impl Ticking {
     }
 }
 
+/// The key code of the physical button that clicks: `GetAsyncKeyState` knows the physical buttons
+/// only, and with `swapped` (Windows' "primary button: right") the client's left button is the
+/// right one.
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn clicking_button(swapped: bool) -> u16 {
+    const LEFT: u16 = 0x01;
+    const RIGHT: u16 = 0x02;
+    if swapped { RIGHT } else { LEFT }
+}
+
 /// Whether the left button is held down in a window of the calling thread that has the focus
 /// (the client's, when called from its render), and that window's DPI.
 pub fn left_held_here() -> Option<u32> {
@@ -127,7 +137,7 @@ pub fn left_held_here() -> Option<u32> {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win {
-    use super::{Spec, Ticking, at_tick, blit};
+    use super::{Spec, Ticking, at_tick, blit, clicking_button};
     use crate::log::Logger;
     use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -138,14 +148,15 @@ mod win {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetForegroundWindow,
-        GetMessageW, GetWindowThreadProcessId, HWND_TOPMOST, KillTimer, LWA_ALPHA, MSG,
-        PostMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-        SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
-        TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, HWND_TOPMOST, KillTimer,
+        LWA_ALPHA, MSG, PostMessageW, RegisterClassW, SM_SWAPBUTTON, SW_HIDE, SWP_NOACTIVATE,
+        SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity,
+        SetWindowPos, ShowWindow, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_TIMER,
+        WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     /// The timer's id and its period in milliseconds.
@@ -166,7 +177,9 @@ mod win {
 
     fn left_down() -> bool {
         // SAFETY: no pointers.
-        (unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON)) } as u16 & 0x8000) != 0
+        let button = clicking_button(unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0);
+        // SAFETY: no pointers.
+        (unsafe { GetAsyncKeyState(i32::from(button)) } as u16 & 0x8000) != 0
     }
 
     pub fn left_held_here() -> Option<u32> {
@@ -421,6 +434,12 @@ mod tests {
         assert_eq!(physical(100.0, 96), 100);
         assert_eq!(physical(100.0, 144), 150);
         assert_eq!(physical(100.0, 0), 100);
+    }
+
+    #[test]
+    fn with_the_buttons_swapped_the_right_one_holds_the_lens() {
+        assert_eq!(clicking_button(false), 1);
+        assert_eq!(clicking_button(true), 2);
     }
 
     #[test]

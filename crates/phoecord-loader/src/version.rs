@@ -108,6 +108,28 @@ pub fn file_text_hash(image: &[u8], exe: &std::path::Path) -> std::io::Result<St
         .collect())
 }
 
+/// [`detect_mapped`] and [`file_text_hash`] at once: each hashes hundreds of megabytes, and the
+/// theme and every hook wait for both.
+pub fn detect_both(
+    image: &[u8],
+    exe: &std::path::Path,
+) -> Result<(ClientVersion, std::io::Result<String>), VersionError> {
+    std::thread::scope(|s| {
+        let file = std::thread::Builder::new()
+            .name("phoecord-hash".into())
+            .spawn_scoped(s, || file_text_hash(image, exe));
+        let mapped = detect_mapped(image)?;
+        let file = match file {
+            Ok(t) => t
+                .join()
+                .unwrap_or_else(|_| Err(std::io::Error::other("the hashing thread panicked"))),
+            // No thread to be had: one after the other, as it was.
+            Err(_) => file_text_hash(image, exe),
+        };
+        Ok((mapped, file))
+    })
+}
+
 /// `.text` as stored in the exe file at `exe`, `virtual_size` bytes long (zero past the file's
 /// raw data), so an offset in it is the same RVA offset as in the running image. Used to find
 /// functions by their own bytes when another DLL has patched code in memory (a mod such as
@@ -209,6 +231,45 @@ mod tests {
         assert_eq!(v.text_len, 3);
     }
 
+    /// How long identifying a real build takes, one hash after the other and at once:
+    /// `PHOECORD_TEST_PHOENIX_EXE=<Discord.exe> cargo test -p phoecord-loader --release --lib --
+    /// --ignored --nocapture identifying_a_build_takes`
+    #[test]
+    #[ignore = "a measurement; needs a Phoenix exe"]
+    fn identifying_a_build_takes() {
+        let path = std::env::var_os("PHOECORD_TEST_PHOENIX_EXE").expect("the exe to read");
+        let path = std::path::PathBuf::from(path);
+        // The image as mapped: the headers, and `.text` and the version resource at their RVAs.
+        let file = std::fs::read(&path).unwrap();
+        let pe = Pe::parse(&file).unwrap();
+        let mut image = vec![0u8; Pe::image_size(&file).unwrap()];
+        image[..0x1000].copy_from_slice(&file[..0x1000]);
+        for name in [".text", ".rsrc"] {
+            let (s, bytes) = (pe.section(name).unwrap(), pe.section_bytes(name).unwrap());
+            image[s.virtual_address as usize..][..bytes.len()].copy_from_slice(bytes);
+        }
+        let ms = |f: &dyn Fn()| {
+            let mut all: Vec<f64> = (0..5)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    f();
+                    t.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            all.sort_by(f64::total_cmp);
+            all[2]
+        };
+        let one_by_one = ms(&|| {
+            let v = detect_mapped(&image).unwrap();
+            assert_eq!(v.text_hash, file_text_hash(&image, &path).unwrap());
+        });
+        let at_once = ms(&|| {
+            let (v, hash) = detect_both(&image, &path).unwrap();
+            assert_eq!(v.text_hash, hash.unwrap());
+        });
+        println!("one after the other {one_by_one:.0} ms, at once {at_once:.0} ms (medians of 5)");
+    }
+
     #[test]
     fn the_file_hash_ignores_code_patched_in_memory() {
         let code: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
@@ -224,9 +285,13 @@ mod tests {
         image[0x200 + 100] ^= 0xFF;
         assert_ne!(detect_mapped(&image).unwrap().text_hash, from_file);
         assert_eq!(file_text_hash(&image, &path).unwrap(), from_file);
+        let (mapped, file) = detect_both(&image, &path).unwrap();
+        assert_eq!(mapped, detect_mapped(&image).unwrap());
+        assert_eq!(file.unwrap(), from_file);
         // A file shorter than its headers say is an error, not a wrong hash.
         std::fs::write(&path, &exe[..0x300]).unwrap();
         assert!(file_text_hash(&image, &path).is_err());
+        assert!(detect_both(&image, &path).unwrap().1.is_err());
     }
 
     #[test]
