@@ -35,7 +35,7 @@
 //! the server list on Phoenix, drawn by the loader. A click runs the same ack as the command and
 //! tells you the result in a notification.
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::quest_master::parse_iso;
 use crate::state::{Shared, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
@@ -47,6 +47,7 @@ use std::time::{Duration, Instant};
 
 const PLUGIN_ID: &str = "read_all_notifications_button";
 const TITLE: &str = "ReadAllNotificationsButton";
+const SUB: &str = "readall";
 const BATCH: i64 = 100;
 /// The server list button's entry id.
 pub const BUTTON: &str = "read_all";
@@ -684,6 +685,8 @@ fn mark_all(host: &mut dyn Host, reads: &Shared<Reads>) -> String {
 pub struct ReadAllNotificationsButton {
     manifest: Manifest,
     reads: Accounts,
+    /// What `/phoecord readall` shows.
+    kept: Kept,
 }
 
 impl ReadAllNotificationsButton {
@@ -705,20 +708,18 @@ impl ReadAllNotificationsButton {
                 m
             },
             reads: Accounts::default(),
+            kept: Kept::default(),
         }
     }
 
-    /// `/phoecord readall`. Register it with `Commands::with`.
+    /// `/phoecord readall`. Register it with `Commands::with`. The run itself starts in
+    /// [`Plugin::on_event`]: the timer of its next requests has to be this plugin's own.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        let reads = self.reads.clone();
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
-            "readall",
+            SUB,
             "Mark all unread channels and DMs as read",
-            move |host, _args| {
-                let reads = reads.of(host.self_id());
-                mark_all(host, &reads)
-            },
+            &self.kept,
         )
         .boxed()
     }
@@ -740,7 +741,9 @@ impl Plugin for ReadAllNotificationsButton {
             EventKind::Dispatch { name } => EVENTS.contains(name) || *name == TIMER_EVENT,
             EventKind::Ui { name } => *name == "server_list_action",
             EventKind::RestRequest { method, route } => {
-                acked(method, route).is_some() || is_bulk_ack(method, route)
+                acked(method, route).is_some()
+                    || is_bulk_ack(method, route)
+                    || is_interaction(method, route)
             }
             _ => false,
         }
@@ -772,6 +775,12 @@ impl Plugin for ReadAllNotificationsButton {
                     && let Some(b) = body
                 {
                     self.reads.of(host.self_id()).lock().bulk_read(b);
+                } else if is_interaction(method, route)
+                    && body.and_then(|b| invocation(b)).is_some_and(|i| i.sub == SUB)
+                {
+                    let reads = self.reads.of(host.self_id());
+                    let said = mark_all(host, &reads);
+                    *self.kept.lock() = Some(said);
                 }
             }
             Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
@@ -835,6 +844,39 @@ mod tests {
         p.on_event(h, Event::Ui(UiEvent::ServerListAction { entry: BUTTON }));
     }
 
+    /// `/phoecord readall` as the client sends it, and the answer shown.
+    fn readall(p: &ReadAllNotificationsButton, h: &mut Rec) -> String {
+        let mut body = j(
+            r#"{"type":2,"data":{"name":"phoecord","options":[{"type":1,"name":"readall","options":[]}]}}"#,
+        );
+        p.on_event(
+            h,
+            Event::RestRequest {
+                method: "POST",
+                route: "/interactions",
+                body: Some(&mut body),
+            },
+        );
+        p.command().run(h, &Args { options: vec![] })
+    }
+
+    /// The command's further requests are timers of this plugin, so they come (a subcommand's
+    /// own body runs as `commands`).
+    #[test]
+    fn the_commands_run_starts_in_the_plugin_itself() {
+        let p = ReadAllNotificationsButton::new();
+        assert!(p.wants(&EventKind::RestRequest {
+            method: "POST",
+            route: "/interactions"
+        }));
+        let mut h = Rec::default().answer("POST", "/read-states/ack-bulk", 204, "{}");
+        feed(&p, &mut h, "READY", READY);
+        let unasked = p.command().run(&mut h, &Args { options: vec![] });
+        assert!(h.rest_calls.is_empty(), "not from the command's body");
+        assert!(!unasked.contains("Marked"), "{unasked}");
+        assert_eq!(readall(&p, &mut h), "Marked 1 channels as read.");
+    }
+
     fn acked_ids(body: &Val) -> Vec<(String, String)> {
         body.get("read_states")
             .unwrap()
@@ -870,7 +912,7 @@ mod tests {
         let p = ReadAllNotificationsButton::new();
         let mut h = Rec::default().answer("POST", "/read-states/ack-bulk", 204, "{}");
         feed(&p, &mut h, "READY", READY);
-        let out = p.command().run(&mut h, &Args { options: vec![] });
+        let out = readall(&p, &mut h);
         assert_eq!(out, "Marked 1 channels as read.");
         let body = h.rest_calls[0].1.clone().unwrap();
         assert_eq!(acked_ids(&body), [("10".into(), "500".into())]);
@@ -887,7 +929,7 @@ mod tests {
         assert_eq!(f.str_at(&["d", "channel_id"]), Some("10"));
         assert_eq!(f.str_at(&["d", "message_id"]), Some("500"));
         // Now nothing is left, and no second request goes out.
-        let out = p.command().run(&mut h, &Args { options: vec![] });
+        let out = readall(&p, &mut h);
         assert_eq!(out, "Nothing unread.");
         assert_eq!(h.rest_calls.len(), 1);
     }
@@ -924,6 +966,10 @@ mod tests {
         let mut h = Rec::default().answer("POST", "/read-states/ack-bulk", 204, "{}");
         let mut frame = j(&format!(r#"{{"op":0,"t":"READY","s":1,"d":{READY}}}"#));
         chain.dispatch(&mut h, "READY", &mut frame, &mut Vec::new());
+        let mut body = j(
+            r#"{"type":2,"data":{"name":"phoecord","options":[{"type":1,"name":"readall","options":[]}]}}"#,
+        );
+        chain.rest_request(&mut h, "POST", "/interactions", Some(&mut body));
         let out = cmd.run(&mut h, &Args { options: vec![] });
         assert_eq!(out, "Marked 1 channels as read.");
     }
@@ -1297,7 +1343,7 @@ mod tests {
         let mut h = Rec::default();
         feed(&p, &mut h, "READY", READY);
         // No answer scripted: the 404 is reported and nothing is marked read.
-        let out = p.command().run(&mut h, &Args { options: vec![] });
+        let out = readall(&p, &mut h);
         assert!(out.contains("404"), "{out}");
         assert_eq!(unread_ids(&p).len(), 1);
         assert!(h.dispatched.is_empty());
