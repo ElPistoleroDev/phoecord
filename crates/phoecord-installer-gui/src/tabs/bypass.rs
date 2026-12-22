@@ -4,7 +4,7 @@
 
 use crate::app::{App, Dialog, button_row};
 use crate::backend::{FlowEvent, Proxy};
-use crate::bypass::{self, File, Known, Mood, Shown};
+use crate::bypass::{self, Failure, File, Job, Known, Mood, Offer, Shown};
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Id, Sense, vec2};
@@ -17,26 +17,30 @@ const FLOWSEAL: &str = "https://github.com/Flowseal/zapret-discord-youtube";
 /// How often the status file is read while the tab is open, in seconds.
 const EVERY: f64 = 1.0;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Job {
-    #[default]
-    None,
-    /// Percent done.
-    Installing(u8),
-    Removing,
-}
-
 /// The tab's own state.
 #[derive(Default)]
 pub struct State {
     job: Job,
-    /// The last job's failure: the text's key and what the installer said.
-    failed: Option<(&'static str, String)>,
+    /// The last job's failure.
+    failed: Option<Failure>,
+    /// The size of the Flow download, asked for once.
+    size: Option<u64>,
+    size_asked: bool,
     file: Option<File>,
     read_at: Option<f64>,
 }
 
 impl State {
+    /// Debug pictures (`crate::devshot`): the card in a state that needs a real download.
+    #[cfg(debug_assertions)]
+    pub fn pretend(&mut self, what: &str) {
+        match what {
+            "downloading" => self.job = Job::Installing(35),
+            "blocked" => self.failed = Some(Failure::Blocked("WinDivert64.sys".into())),
+            _ => {}
+        }
+    }
+
     /// The driver is being installed or removed: the window waits before it closes.
     pub fn busy(&self) -> bool {
         self.job != Job::None
@@ -103,6 +107,7 @@ impl App {
             widgets::text(ui, label, theme::semibold(theme::T_BUTTON_BIG), color::TEXT);
         });
         ui.add_space(theme::S4);
+        // What else could be allowed when nothing worked.
         let more = windows() && self.actions.flow_driver && !(s.may_use_flow() && driver.is_some());
         self.bypass_state(ui, &shown, more);
         ui.add_space(theme::S5);
@@ -119,13 +124,11 @@ impl App {
                 widgets::caption(ui, app.tr.t("gui-bypass-windows-only"));
             });
         }
-        // The driver stays in sight while it is installed, whatever else is chosen.
-        if windows() && (s.mode == Mode::Auto || driver.is_some() || self.bypass.busy()) {
-            let t = self.tr.t("gui-bypass-driver");
-            let h = self.tr.t("gui-bypass-driver-hint");
-            self.setting(ui, &t, &h, |app, ui| {
-                app.bypass_driver(ui, s.driver, driver.as_deref())
-            });
+        if windows() {
+            self.flow_card_view(ui, &shown, s.driver, driver.as_deref());
+            ui.add_space(theme::S5);
+        }
+        if windows() && (s.mode == Mode::Auto || driver.is_some()) {
             let t = self.tr.t("gui-bypass-games");
             let h = self.tr.t("gui-bypass-games-hint");
             self.setting(ui, &t, &h, |app, ui| {
@@ -212,63 +215,58 @@ impl App {
     /// The card with what PhoeCord is doing now.
     fn bypass_state(&mut self, ui: &mut egui::Ui, shown: &Shown, more: bool) {
         let w = bypass::words(shown, more);
-        egui::Frame::new()
-            .fill(color::SURFACE)
-            .stroke(theme::stroke(1.0, color::LINE))
-            .corner_radius(theme::radius(theme::R_TILE))
-            .inner_margin(egui::Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                self.state_row(ui, w.mood, |app, ui| {
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            self.state_row(ui, w.mood, |app, ui| {
+                widgets::text(
+                    ui,
+                    app.tr.t(w.title),
+                    theme::semibold(theme::T_BODY),
+                    color::TEXT,
+                );
+            });
+            let sub = match shown {
+                Shown::Live(f) => self.tr.f(
+                    w.sub,
+                    &[("n", &f.tried.to_string()), ("total", &f.of.to_string())],
+                ),
+                _ => self.tr.t(w.sub),
+            };
+            widgets::caption(ui, sub);
+            let Shown::Live(f) = shown else { return };
+            if f.phase == Known::Is(Phase::Off) {
+                return;
+            }
+            ui.add_space(theme::S3);
+            for ((part, _, name), health) in bypass::PARTS.iter().zip(&f.health) {
+                let (mood, words) = bypass::health_words(*part, health);
+                self.state_row(ui, mood, |app, ui| {
+                    let name = app.tr.t(name);
+                    let words = app.tr.t(words);
+                    ui.scope(|ui| {
+                        ui.set_width(150.0);
+                        widgets::body(ui, name);
+                    });
                     widgets::text(
                         ui,
-                        app.tr.t(w.title),
-                        theme::semibold(theme::T_BODY),
-                        color::TEXT,
+                        words,
+                        theme::regular(theme::T_BODY),
+                        tone(mood).colors().0,
                     );
                 });
-                let sub = match shown {
-                    Shown::Live(f) => self.tr.f(
-                        w.sub,
-                        &[("n", &f.tried.to_string()), ("total", &f.of.to_string())],
-                    ),
-                    _ => self.tr.t(w.sub),
-                };
-                widgets::caption(ui, sub);
-                let Shown::Live(f) = shown else { return };
-                if f.phase == Known::Is(Phase::Off) {
-                    return;
+            }
+            for (step, key) in [
+                (&f.step, "gui-bypass-step"),
+                (&f.voice_step, "gui-bypass-voice-step"),
+            ] {
+                if let Some(step) = step {
+                    let (words, name) = bypass::step_words(step);
+                    let words = self.tr.f(words, &[("name", name)]);
+                    ui.add_space(theme::S1);
+                    widgets::caption(ui, self.tr.f(key, &[("step", &words)]));
                 }
-                ui.add_space(theme::S3);
-                for ((part, _, name), health) in bypass::PARTS.iter().zip(&f.health) {
-                    let (mood, words) = bypass::health_words(*part, health);
-                    self.state_row(ui, mood, |app, ui| {
-                        let name = app.tr.t(name);
-                        let words = app.tr.t(words);
-                        ui.scope(|ui| {
-                            ui.set_width(150.0);
-                            widgets::body(ui, name);
-                        });
-                        widgets::text(
-                            ui,
-                            words,
-                            theme::regular(theme::T_BODY),
-                            tone(mood).colors().0,
-                        );
-                    });
-                }
-                for (step, key) in [
-                    (&f.step, "gui-bypass-step"),
-                    (&f.voice_step, "gui-bypass-voice-step"),
-                ] {
-                    if let Some(step) = step {
-                        let (words, name) = bypass::step_words(step);
-                        let words = self.tr.f(words, &[("name", name)]);
-                        ui.add_space(theme::S1);
-                        widgets::caption(ui, self.tr.f(key, &[("step", &words)]));
-                    }
-                }
-            });
+            }
+        });
     }
 
     /// An icon in the mood's colour and what comes after it.
@@ -311,77 +309,98 @@ impl App {
         }
     }
 
-    /// The Flow driver: install, progress, what went wrong, remove.
-    fn bypass_driver(&mut self, ui: &mut egui::Ui, allowed: bool, installed: Option<&str>) {
-        match self.bypass.job {
-            Job::Installing(p) => {
-                // Until the first step is done the user may still be answering Windows.
-                let t = if p == 0 {
-                    self.tr.t("gui-bypass-driver-installing")
-                } else {
-                    self.tr
-                        .f("gui-bypass-driver-progress", &[("percent", &p.to_string())])
-                };
-                widgets::body(ui, &t);
-                ui.add_space(theme::S2);
-                super::discord_build::bar(ui, f32::from(p) / 100.0, &t);
-                return;
-            }
-            Job::Removing => {
-                let t = self.tr.t("gui-bypass-driver-removing");
-                self.state_row(ui, Mood::Busy, |_, ui| {
-                    widgets::body(ui, t);
-                });
-                return;
-            }
-            Job::None => {}
+    /// The Flow card: download, progress, installed, what went wrong, all in one place.
+    fn flow_card_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        shown: &Shown,
+        allowed: bool,
+        installed: Option<&str>,
+    ) {
+        if !self.bypass.size_asked {
+            self.bypass.size_asked = true;
+            self.backend.flow_size();
         }
-        let Some(version) = installed else {
-            if !self.actions.flow_driver {
+        let failed = self.bypass.failed.clone();
+        let c = bypass::flow_card(self.bypass.job, installed, allowed, failed.as_ref(), shown);
+        let title = self.tr.f(c.title.0, &[("x", c.title.1)]);
+        let sub = self.tr.f(c.sub.0, &[("x", c.sub.1)]);
+        card_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            self.state_row(ui, c.mood, |_, ui| {
+                widgets::text(ui, &title, theme::semibold(theme::T_BODY), color::TEXT);
+            });
+            widgets::caption(ui, sub);
+            if let Some(p) = c.progress {
+                ui.add_space(theme::S3);
+                ui.horizontal(|ui| {
+                    ui.scope(|ui| {
+                        ui.set_max_width(320.0f32.min(ui.available_width() - 60.0));
+                        super::discord_build::bar(ui, f32::from(p) / 100.0, &title);
+                    });
+                    widgets::caption(ui, format!("{p}%"));
+                });
+            }
+            // A portable PhoeCord puts no driver on the PC.
+            let fetches = matches!(c.offer, Offer::Download | Offer::Again);
+            if fetches && !self.actions.flow_driver {
+                ui.add_space(theme::S2);
                 widgets::caption(ui, self.tr.t("gui-portable-note"));
                 return;
             }
-            widgets::caption(ui, self.tr.t("gui-bypass-driver-none"));
-            ui.add_space(theme::S2);
-            let install = self.tr.t("gui-bypass-driver-install");
-            let b = Button::new(&install, Kind::Secondary).icon(icon::SHIELD_CHECK);
-            if button_row(ui, vec![b]) == Some(0) {
-                self.open_dialog(Dialog::FlowInstall);
+            let label = match c.offer {
+                Offer::Nothing => None,
+                Offer::Download => Some(match self.bypass.size {
+                    Some(b) => self.tr.f(
+                        "gui-bypass-flow-download-mb",
+                        &[("mb", &bypass::megabytes(b))],
+                    ),
+                    None => self.tr.t("gui-bypass-flow-download"),
+                }),
+                Offer::Again => Some(self.tr.t("gui-try-again")),
+                Offer::Allow => Some(self.tr.t("gui-bypass-flow-allow")),
+            };
+            let remove = self.tr.t("gui-bypass-flow-remove");
+            let glyph = match c.offer {
+                Offer::Allow => icon::CHECK,
+                Offer::Again => icon::ARROWS_CLOCKWISE,
+                _ => icon::DOWNLOAD_SIMPLE,
+            };
+            let mut buttons: Vec<Button<'_>> = label
+                .iter()
+                .map(|l| Button::new(l, Kind::Secondary).icon(glyph))
+                .collect();
+            let first_is_offer = !buttons.is_empty();
+            if c.remove {
+                buttons.push(Button::new(&remove, Kind::Danger).icon(icon::TRASH));
             }
-            self.bypass_failure(ui);
-            return;
-        };
-        let line = if allowed {
-            "gui-bypass-driver-installed"
-        } else {
-            "gui-bypass-driver-unused"
-        };
-        widgets::caption(ui, self.tr.f(line, &[("version", version)]));
-        ui.add_space(theme::S2);
-        let allow = self.tr.t("gui-bypass-driver-allow");
-        let remove = self.tr.t("gui-bypass-driver-remove");
-        let mut buttons = Vec::new();
-        if !allowed {
-            buttons.push(Button::new(&allow, Kind::Secondary).icon(icon::CHECK));
-        }
-        buttons.push(Button::new(&remove, Kind::Danger).icon(icon::TRASH));
-        let last = buttons.len() - 1;
-        match button_row(ui, buttons) {
-            Some(i) if i == last => self.flow_remove(ui.ctx()),
-            Some(_) => {
-                self.save_bypass(ui.ctx(), |b| b.driver = true);
+            if buttons.is_empty() {
+                return;
             }
-            None => {}
-        }
-        self.bypass_failure(ui);
+            ui.add_space(theme::S3);
+            match button_row(ui, buttons) {
+                Some(0) if first_is_offer => match c.offer {
+                    Offer::Download => self.open_dialog(Dialog::FlowInstall),
+                    // What it installs was agreed to a moment ago.
+                    Offer::Again => self.flow_install(),
+                    Offer::Allow => {
+                        self.save_bypass(ui.ctx(), |b| {
+                            b.driver = true;
+                            b.mode = bypass::mode_with_flow(b.mode);
+                        });
+                    }
+                    Offer::Nothing => {}
+                },
+                Some(_) => self.flow_remove(ui.ctx()),
+                None => {}
+            }
+        });
     }
 
-    fn bypass_failure(&mut self, ui: &mut egui::Ui) {
-        if let Some((key, why)) = &self.bypass.failed {
-            ui.add_space(theme::S2);
-            let t = self.tr.f(key, &[("why", why)]);
-            widgets::text(ui, t, theme::regular(theme::T_CAPTION), color::DANGER);
-        }
+    fn flow_install(&mut self) {
+        self.bypass.failed = None;
+        self.bypass.job = Job::Installing(0);
+        self.backend.flow_install();
     }
 
     /// PhoeCord lets go of Flow first (`driver = false`), then everything is taken off the PC.
@@ -394,7 +413,11 @@ impl App {
     }
 
     pub(crate) fn flow_driver(&mut self, ctx: &egui::Context, e: FlowEvent) {
-        let (r, now, failed) = match e {
+        let (failed, now) = match e {
+            FlowEvent::Size(b) => {
+                self.bypass.size = b;
+                return;
+            }
             FlowEvent::Progress(p) => {
                 if let Job::Installing(at) = &mut self.bypass.job {
                     *at = p.min(100);
@@ -403,18 +426,21 @@ impl App {
             }
             FlowEvent::Installed(r, now) => {
                 if r.is_ok() {
-                    self.save_bypass(ctx, |b| b.driver = true);
+                    self.save_bypass(ctx, |b| {
+                        b.driver = true;
+                        b.mode = bypass::mode_with_flow(b.mode);
+                    });
                 }
-                (r, now, "gui-bypass-driver-failed")
+                (r.err(), now)
             }
-            FlowEvent::Removed(r, now) => (r, now, "gui-bypass-driver-remove-failed"),
+            FlowEvent::Removed(r, now) => (r.err().map(Failure::Remove), now),
         };
         self.bypass.job = Job::None;
         // The buttons follow at once, not with the next look at the PC.
         if let Some(s) = &mut self.status {
             s.flow_driver = now;
         }
-        self.bypass.failed = r.err().map(|why| (failed, why));
+        self.bypass.failed = failed;
     }
 
     /// Says what will be installed before Windows asks for administrator rights.
@@ -443,23 +469,29 @@ impl App {
             ui.add_space(theme::S1);
         }
         ui.add_space(theme::S4);
-        let install = self.tr.t("gui-bypass-driver-install");
+        let install = self.tr.t("gui-bypass-ask-go");
         let cancel = self.tr.t("gui-cancel");
         match button_row(
             ui,
             vec![
-                Button::new(&install, Kind::Primary).icon(icon::SHIELD_CHECK),
+                Button::new(&install, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE),
                 Button::new(&cancel, Kind::Ghost),
             ],
         ) {
             Some(0) => {
-                self.bypass.failed = None;
-                self.bypass.job = Job::Installing(0);
-                self.backend.flow_install();
+                self.flow_install();
                 false
             }
             Some(1) => false,
             _ => true,
         }
     }
+}
+
+fn card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(color::SURFACE)
+        .stroke(theme::stroke(1.0, color::LINE))
+        .corner_radius(theme::radius(theme::R_TILE))
+        .inner_margin(egui::Margin::same(16))
 }
