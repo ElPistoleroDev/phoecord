@@ -130,7 +130,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
         </div>
       </section>
     ))}
-    <p class="empty" id="empty" hidden>{s.empty}</p>
+    <div role="status"><p class="empty" id="empty" hidden>{s.empty}</p></div>
 
     <section class="psec">
       <h2>{s.community}</h2>
