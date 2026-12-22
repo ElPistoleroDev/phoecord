@@ -147,9 +147,6 @@ pub mod gateway_send;
 pub mod gateway_send_text;
 /// The author's name in a message's header, to draw after it (P.10).
 pub mod header_name;
-/// Translate's button in the client's native message hover bar (P.96).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub mod hover_bar;
 /// A card shown while the pointer is over a view's element (task P.25).
 pub mod hover_card;
 /// A picture from an `https` URL, built by the client's own functions (task 2.4.12).
@@ -182,6 +179,7 @@ pub mod shown_account;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub mod status_bubble_probe;
+/// Translate's button in the client's own message toolbar (P.96).
 #[cfg(all(native_hooks, feature = "dll"))]
 pub mod toolbar;
 /// The bypass's light step for voice: the socket calls of the voice engine (`docs/BYPASS.md`).

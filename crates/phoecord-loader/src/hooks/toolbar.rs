@@ -1,4 +1,4 @@
-//! Win64 hover actions live in a Leyline tree. Insert a renderable component
+//! The message toolbar's actions live in a Leyline tree (Windows and Linux x86-64). Insert a renderable component
 //! while the row is owned by its builder. Its closure and the resulting GPUI
 //! click listener each own a copy of the exact message/channel pair.
 use super::{
@@ -22,6 +22,9 @@ use std::{
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
+
+/// Turns the toolbar's button on in Linux Phoenix.
+const LINUX_OPT_IN: &str = "PHOECORD_HOVER_BAR";
 
 pub(super) const KEY_BASE: usize = 1 << 16;
 pub(super) const CLICK_KEY: usize = super::row_ui::ROW_KEYS + KEY_BASE;
@@ -253,6 +256,7 @@ type Wrap = unsafe extern "C-unwind" fn(usize, f32) -> usize;
 struct Component([std::mem::MaybeUninit<u8>; 0x168]);
 #[repr(C, align(16))]
 struct Fallback([std::mem::MaybeUninit<u8>; 0x100]);
+/// Win64 only: System V's constructor takes the node and boxes it itself.
 type BoxNode = unsafe extern "C-unwind" fn(*mut Fallback, usize) -> *mut Fallback;
 type Make = unsafe extern "C-unwind" fn(
     *mut Component,
@@ -260,7 +264,7 @@ type Make = unsafe extern "C-unwind" fn(
     usize,
     usize,
     *const Renderer,
-    *mut Fallback,
+    usize,
 ) -> *mut Component;
 type Push = unsafe extern "C-unwind" fn(usize, *mut Component) -> usize;
 struct Client {
@@ -268,7 +272,7 @@ struct Client {
     wrap: Wrap,
     new: unsafe extern "C-unwind" fn() -> usize,
     make: Make,
-    boxer: BoxNode,
+    boxer: Option<BoxNode>,
     push: Push,
     alloc: super::click::Alloc,
     labels: [String; 2],
@@ -301,7 +305,7 @@ unsafe extern "C-unwind" fn build(state: usize, row: usize, animate: u8) -> usiz
     .ok()
     .flatten();
     let _scope = Scope(ACTIVE.replace(current));
-    // SAFETY: unmodified Win64 call; also covers the compact tail-call branch.
+    // SAFETY: the client's own arguments; also covers the compact tail-call branch.
     unsafe { (client.build)(state, row, animate) }
 }
 
@@ -361,6 +365,36 @@ unsafe fn first(owner: usize, slot: usize, before: usize) -> bool {
     true
 }
 
+/// Moves the action's component into the row, last. The row's owner after it and the closure's
+/// box, `None` with the row untouched when the client gave no memory.
+///
+/// # Safety
+/// `client` holds the running client's functions, `content` the row its builder owns.
+unsafe fn insert(client: &Client, content: usize, b: Binding) -> Option<(usize, usize)> {
+    const KEY: &[u8] = b"pc-translate";
+    // SAFETY: the locator checks this ABI's component constructor, closure and move into the
+    // same node list as the native action buttons. The fallback outlives the constructor.
+    unsafe {
+        let slot = owned(client.alloc, b)?;
+        let mut element = std::mem::MaybeUninit::<Component>::uninit();
+        let mut fallback = std::mem::MaybeUninit::<Fallback>::uninit();
+        let node = (client.new)();
+        let node = match client.boxer {
+            Some(boxer) => boxer(fallback.as_mut_ptr(), node) as usize,
+            None => node,
+        };
+        (client.make)(
+            element.as_mut_ptr(),
+            KEY.as_ptr(),
+            KEY.len(),
+            slot,
+            &RENDERER,
+            node,
+        );
+        Some(((client.push)(content, element.as_mut_ptr()), slot))
+    }
+}
+
 unsafe extern "C-unwind" fn wrap(content: usize, opacity: f32) -> usize {
     let client = CLIENT.get().expect("prepared");
     let owner = Cell::new(content);
@@ -372,26 +406,13 @@ unsafe extern "C-unwind" fn wrap(content: usize, opacity: f32) -> usize {
         }
         event(16, "message bound");
         let count = children(&ProcessMemory, content).map(|(_, n)| n);
-        // SAFETY: the locator checks the Win64 component constructor, closure
-        // ABI and move into the same node list as the native action buttons.
+        // SAFETY: the client's own row, on its thread; `prepare` took verified calls only.
         unsafe {
-            let Some(slot) = owned(client.alloc, b) else {
+            let Some((row, slot)) = insert(client, content, b) else {
                 event(12, "binding refused");
                 return;
             };
-            let mut element = std::mem::MaybeUninit::<Component>::uninit();
-            let key = b"pc-translate";
-            let mut fallback = std::mem::MaybeUninit::<Fallback>::uninit();
-            (client.boxer)(fallback.as_mut_ptr(), (client.new)());
-            (client.make)(
-                element.as_mut_ptr(),
-                key.as_ptr(),
-                key.len(),
-                slot,
-                &RENDERER,
-                fallback.as_mut_ptr(),
-            );
-            owner.set((client.push)(content, element.as_mut_ptr()));
+            owner.set(row);
             if count.is_some_and(|n| first(owner.get(), slot, n)) {
                 event(13, "slot first");
             } else {
@@ -411,23 +432,36 @@ pub unsafe fn prepare(
     scan: &crate::found::Scan<'_>,
     base: usize,
 ) -> bool {
-    if !cfg!(windows) || super::skip::skipped("hover_bar") {
+    if super::skip::skipped("hover_bar") {
+        return false;
+    }
+    // Linux: opt-in until it is seen live. The hook before this one crashed 2.0.101989 there.
+    if !cfg!(windows) && std::env::var_os(LINUX_OPT_IN).is_none() {
+        log.log(&format!(
+            "translate: toolbar off on Linux ({LINUX_OPT_IN}=1 turns it on); the row's own button is used"
+        ));
         return false;
     }
     let Some(builders) = BUILDERS.get().filter(|b| b.clicks.is_some()) else {
         log.log("translate: toolbar disabled or row controls unavailable");
         return false;
     };
-    let Some(h) = scan
+    let Some((h, [new, _, _], [make, push], boxer)) = scan
         .structural
         .and_then(|s| s.targets.hover_bar.as_ref().ok())
-        .filter(|h| h.mount.is_some() && h.component.is_some())
+        .and_then(|h| {
+            let (calls, boxer) = if cfg!(windows) {
+                let [make, push, boxer] = h.component?;
+                ([make, push], Some(boxer))
+            } else {
+                (h.node_component?, None)
+            };
+            Some((h, h.mount?, calls, boxer))
+        })
     else {
         log.log("translate: toolbar unsupported node ABI");
         return false;
     };
-    let [new, _, _] = h.mount.unwrap();
-    let [make, push, boxer] = h.component.unwrap();
     let config = phoecord_transport::config::Config::load(
         &phoecord_transport::config::Paths::resolve().config,
     )
@@ -438,7 +472,7 @@ pub unsafe fn prepare(
     let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&config));
     let before = set.len();
     let mut add = || -> Result<(), String> {
-        // SAFETY: the locator checks both Win64 branches and the node ABI.
+        // SAFETY: the locator checks both branches of the builder and the node ABI.
         unsafe {
             let original = set
                 .add((base + h.build) as *const (), build as Build as *const ())
@@ -456,7 +490,7 @@ pub unsafe fn prepare(
                         base + new,
                     ),
                     make: std::mem::transmute::<usize, Make>(base + make),
-                    boxer: std::mem::transmute::<usize, BoxNode>(base + boxer),
+                    boxer: boxer.map(|boxer| std::mem::transmute::<usize, BoxNode>(base + boxer)),
                     push: std::mem::transmute::<usize, Push>(base + push),
                     alloc: builders.clicks.unwrap().alloc,
                     labels: [
@@ -589,6 +623,83 @@ mod tests {
             }
             assert_eq!(list[0], old[n]);
             assert_eq!(&list[1..], &old[..n]);
+        }
+    }
+
+    /// Win64's constructor gets the boxed fallback, System V's the node itself; the row's new
+    /// owner is what the push returned.
+    #[test]
+    fn the_fallback_goes_to_the_constructor_as_each_abi_takes_it() {
+        const NODE: usize = 0x5000;
+        thread_local! { static MADE: Cell<[usize; 3]> = const { Cell::new([0; 3]) }; }
+        unsafe extern "C-unwind" fn new() -> usize {
+            NODE
+        }
+        unsafe extern "C-unwind" fn boxer(out: *mut Fallback, node: usize) -> *mut Fallback {
+            // SAFETY: the caller's slot is larger than two words.
+            unsafe { out.cast::<[usize; 2]>().write([5, node]) };
+            out
+        }
+        unsafe extern "C-unwind" fn make(
+            out: *mut Component,
+            key: *const u8,
+            len: usize,
+            slot: usize,
+            renderer: *const Renderer,
+            node: usize,
+        ) -> *mut Component {
+            // SAFETY: the key outlives the call.
+            assert_eq!(
+                unsafe { std::slice::from_raw_parts(key, len) },
+                b"pc-translate"
+            );
+            assert!(std::ptr::eq(renderer, &raw const RENDERER));
+            let boxed = if node == NODE {
+                0
+            } else {
+                // SAFETY: anything else is the slot `boxer` filled.
+                unsafe { (node as *const [usize; 2]).read()[1] }
+            };
+            MADE.set([slot, node, boxed]);
+            out
+        }
+        unsafe extern "C-unwind" fn push(row: usize, _: *mut Component) -> usize {
+            row + 8
+        }
+        unsafe extern "C-unwind" fn alloc(_: usize, _: usize) -> usize {
+            Box::into_raw(Box::<Owned<Binding>>::new_uninit()) as usize
+        }
+        unsafe extern "C-unwind" fn build(_: usize, _: usize, _: u8) -> usize {
+            0
+        }
+        unsafe extern "C-unwind" fn wrap(_: usize, _: f32) -> usize {
+            0
+        }
+        let b = Binding {
+            message: 11,
+            channel: 12,
+        };
+        for boxer in [None, Some(boxer as BoxNode)] {
+            let client = Client {
+                build,
+                wrap,
+                new,
+                make,
+                boxer,
+                push,
+                alloc,
+                labels: [String::new(), String::new()],
+            };
+            // SAFETY: the stand-ins above touch only what they are given.
+            let (row, slot) = unsafe { insert(&client, 0x7000, b) }.unwrap();
+            assert_eq!(row, 0x7008);
+            // SAFETY: `alloc` made this box and nothing else frees it.
+            let owned = unsafe { Box::from_raw(slot as *mut Owned<Binding>) };
+            assert_eq!((owned.strong, owned.weak, owned.value), (1, 1, b));
+            let [made, node, boxed] = MADE.get();
+            assert_eq!(made, slot);
+            assert_eq!(boxed, if boxer.is_some() { NODE } else { 0 });
+            assert_eq!(node == NODE, boxer.is_none());
         }
     }
 

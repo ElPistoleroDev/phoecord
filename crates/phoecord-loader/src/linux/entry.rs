@@ -460,8 +460,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
             }
             if views.contains(&"hover_bar") {
-                crate::ui::row_ui::set_native_translate(true);
-                log.log("hover bar: Translate button on");
+                crate::hooks::toolbar::activate();
             }
             // A plugin may open a window only once the root view's render is wrapped.
             if views.contains(&crate::found::View::App.signature()) {

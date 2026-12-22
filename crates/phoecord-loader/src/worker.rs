@@ -522,7 +522,7 @@ pub fn prepare_linux_views(
     quest_card_surface(&mut hooks, scan, base, log);
     // SAFETY: `scan` and `base` describe this running ELF image.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let hover_bar = unsafe { crate::hooks::hover_bar::prepare(log, set, scan, base) };
+    let hover_bar = unsafe { crate::hooks::toolbar::prepare(log, set, scan, base) };
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let hover_bar = false;
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();

@@ -424,24 +424,16 @@ impl Clicks {
         // SAFETY: the caller's contract; the accessor gives the `Div`'s interactivity.
         let interactivity = unsafe { (self.interactivity)(div) };
         // SAFETY: forwarded from the caller's contract.
-        unsafe { self.attach_to(interactivity, id, key, false) }
+        unsafe { self.attach_to(interactivity, id, key) }
     }
 
-    /// As [`Clicks::attach`], with the `Interactivity` pointer already known. Writes our id and
-    /// listener into a fresh or named element; `replace_id` replaces an existing id so every
-    /// button is unique. `false`, leaving it as it was, when it already has a listener (or does
-    /// not look fresh).
+    /// As [`Clicks::attach`], with the `Interactivity` pointer already known. `false`, leaving it as it was, when it already has an id or a
+    /// listener (or does not look fresh).
     ///
     /// # Safety
     /// `interactivity` must point at a live `Div`'s interactivity, on the client's UI thread
     /// during the draw that made the element.
-    pub unsafe fn attach_to(
-        &self,
-        interactivity: usize,
-        id: &'static str,
-        key: usize,
-        replace_id: bool,
-    ) -> bool {
+    unsafe fn attach_to(&self, interactivity: usize, id: &'static str, key: usize) -> bool {
         let (Some(id_at), Some(list_at)) = (element_id_at(), click_listeners_at()) else {
             return false;
         };
@@ -455,7 +447,7 @@ impl Clicks {
             let interactivity = interactivity as *mut u8;
             let element_id = interactivity.add(id_at);
             let list = interactivity.add(list_at).cast::<[usize; 3]>();
-            if list.read() != [0, NOTHING, 0] || (!replace_id && element_id.read() != NO_ID) {
+            if list.read() != [0, NOTHING, 0] || element_id.read() != NO_ID {
                 return false;
             }
             let buffer = (self.alloc)(LISTENER, 8) as *mut [usize; 2];
