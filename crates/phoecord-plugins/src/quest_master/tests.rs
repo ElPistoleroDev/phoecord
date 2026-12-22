@@ -908,7 +908,7 @@ fn the_window_lists_the_quests_of_the_account_that_opens_it() {
             channel_id: None,
         })
     };
-    let picked = |st: &Engine| -> Vec<String> { st.picker.iter().cloned().collect() };
+    let picked = |st: &Engine| -> Vec<String> { st.picker.to_vec() };
     set_answer(&mut h, "GET", "/quests/@me", &quests_body(&[q("30")]));
     h.self_id = Some(1);
     p.on_event(&mut h, click());
