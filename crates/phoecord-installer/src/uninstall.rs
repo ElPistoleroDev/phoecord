@@ -298,6 +298,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
+        crate::phoenix_release::LOCK_FILE,
         crate::phoenix_release::DEVELOPMENT_NOTICE,
     ] {
         let path = env.data_dir.join(name);
@@ -485,7 +486,12 @@ mod tests {
         phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
-        for f in ["dev-token", "launch.log", "onboarded"] {
+        for f in [
+            "dev-token",
+            "launch.log",
+            "onboarded",
+            "phoenix-update.lock",
+        ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
         std::fs::create_dir_all(e.data_dir.join("updates")).unwrap();
@@ -503,6 +509,7 @@ mod tests {
             "dev-token",
             "launch.log",
             "onboarded",
+            "phoenix-update.lock",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
