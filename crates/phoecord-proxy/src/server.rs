@@ -393,7 +393,8 @@ mod tests {
                 config: dir.join("config.toml"),
                 data: dir.join("data"),
             };
-            let relay = Arc::new(MicRelay::new(std::time::Duration::from_secs(2)));
+            // Long waits: a loaded PC takes over a second here.
+            let relay = Arc::new(MicRelay::new(std::time::Duration::from_secs(20)));
             // This process's loader, and another client's.
             for pid in [std::process::id(), 1] {
                 let relay = relay.clone();
@@ -438,7 +439,7 @@ mod tests {
             .unwrap();
             let mut status = [0u8; 12];
             tokio::time::timeout(
-                std::time::Duration::from_secs(5),
+                std::time::Duration::from_secs(30),
                 tls.read_exact(&mut status),
             )
             .await
