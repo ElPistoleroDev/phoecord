@@ -5200,15 +5200,10 @@ fn install_view_wraps(
                     // SAFETY: the scan describes the running image.
                     && unsafe { crate::hooks::toolbar::prepare(log, &mut set, &scan, base) }
                 {
-                    match set.install_all() {
+                    match set.install_since(before_toolbar) {
                         Ok(()) => crate::hooks::toolbar::activate(),
                         Err(error) => {
                             log.log(&format!("translate: toolbar install failed ({error})"));
-                            if let Err(rollback) = set.roll_back(before_toolbar) {
-                                log.log(&format!(
-                                    "translate: toolbar rollback failed ({rollback})"
-                                ));
-                            }
                         }
                     }
                 }

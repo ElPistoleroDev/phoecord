@@ -174,13 +174,13 @@ type Render =
 
 #[repr(C)]
 struct Renderer {
-    drop_in_place: usize,
+    drop_in_place: unsafe extern "C-unwind" fn(*mut u8),
     size: usize,
     align: usize,
     calls: [Render; 3],
 }
 static RENDERER: Renderer = Renderer {
-    drop_in_place: 0,
+    drop_in_place: super::click::no_drop,
     size: size_of::<Binding>(),
     align: align_of::<Binding>(),
     calls: [render; 3],

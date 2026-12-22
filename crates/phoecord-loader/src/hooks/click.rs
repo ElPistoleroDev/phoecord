@@ -203,10 +203,14 @@ pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 /// `Fn::call(data, event, window, app)`.
 type CallFn = unsafe extern "C-unwind" fn(*const usize, usize, usize, usize);
 
-/// A Rust `dyn Fn` vtable: no drop glue, size, alignment, `call_once`, `call_mut`, `call`.
+/// Drop glue that has nothing to drop, for a vtable whose box the client frees. Rust allows null
+/// there, but only since 1.79, and the locators do not say which Rust built the client.
+pub(super) unsafe extern "C-unwind" fn no_drop(_: *mut u8) {}
+
+/// A Rust `dyn Fn` vtable: drop glue, size, alignment, `call_once`, `call_mut`, `call`.
 #[repr(C)]
 struct VTable {
-    drop_in_place: usize,
+    drop_in_place: Option<unsafe extern "C-unwind" fn(*mut u8)>,
     size: usize,
     align: usize,
     call_once: CallFn,
@@ -215,7 +219,8 @@ struct VTable {
 }
 
 static VTABLE: VTable = VTable {
-    drop_in_place: 0,
+    // Never called: these boxes are never freed.
+    drop_in_place: None,
     size: size_of::<usize>(),
     align: align_of::<usize>(),
     call_once: on_click,
@@ -326,7 +331,7 @@ unsafe extern "C-unwind" fn toolbar_click(
 
 #[cfg(all(native_hooks, feature = "dll"))]
 static TOOLBAR: VTable = VTable {
-    drop_in_place: 0,
+    drop_in_place: Some(no_drop),
     size: size_of::<super::toolbar::PressData>(),
     align: align_of::<super::toolbar::PressData>(),
     call_once: toolbar_click,
