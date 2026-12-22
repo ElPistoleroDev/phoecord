@@ -5083,6 +5083,7 @@ fn install_view_wraps(
             crate::worker::dm_pin_surface(&mut hooks, &scan, base, log);
             crate::worker::chat_bar_surface(&mut hooks, &scan, base, log);
             crate::worker::character_counter_surface(&mut hooks, &scan, base, log);
+            crate::worker::draft_surface(&mut hooks, log);
             crate::worker::typing_surface(&mut hooks, &scan, base, log);
             crate::worker::typing_row_surface(&mut hooks, &scan, base, log);
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);

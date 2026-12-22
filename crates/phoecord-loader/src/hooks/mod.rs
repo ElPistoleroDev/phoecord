@@ -127,6 +127,8 @@ pub mod context_menu;
 pub mod deleted_messages;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod detour;
+/// The message box's draft for PreviewMessage, read from memory (P.41).
+pub mod draft;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
 pub mod element;

@@ -6,11 +6,14 @@
 //! from you, drawn as the client draws messages (markdown, emojis, mentions), that only you see
 //! and that is never sent.
 //!
-//! Here (task P.41) Phoenix's draft is not readable by a plugin, so the chat bar button "Preview
-//! Message" opens a window with a field: paste or type the message there, and "Preview" shows it
-//! in the channel you last typed in or opened, as a local message from you (`EPHEMERAL`, only you
-//! see it; nothing is sent to Discord). The window stays open to try again. Not ported: reading
-//! the draft and its uploads directly, and the button hiding while the input is empty.
+//! Here (task P.41) a click on the chat bar button "Preview Message" shows what is in the message
+//! box, in the channel on screen, as a local message from you (`EPHEMERAL`, only you see it;
+//! nothing is sent to Discord). The loader reads the draft from the client's memory (Windows x64,
+//! `hooks::draft`) and hands it over as a field of the window [`DRAFT`], which is never drawn.
+//! With an empty message box, or where the draft is not read, the button opens a window with a
+//! field to paste or type the message in; it shows in the channel you last typed in or opened.
+//! Each signed-in account has its own channel and author. Not ported: the draft's uploads, and
+//! the button hiding while the input is empty.
 
 use crate::commands::local_message;
 use crate::state::dispatch_data;
@@ -18,13 +21,17 @@ use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, ModalItem, Plugin,
     UiEvent, Val, Verdict,
 };
+use std::collections::HashMap;
 use std::sync::Mutex;
 
-const PLUGIN_ID: &str = "preview_message";
+pub const PLUGIN_ID: &str = "preview_message";
 /// The chat bar button.
-const BUTTON: &str = "preview_message";
+pub const BUTTON: &str = "preview_message";
 /// The window, its field and buttons.
 const WINDOW: &str = "preview_message";
+/// The window that is never drawn: the loader's `ModalField` for it carries the message box's
+/// text (`value`) and the channel on screen (`field`, an id; empty when unknown).
+pub const DRAFT: &str = "draft";
 const FIELD: &str = "message";
 const PREVIEW: &str = "preview";
 const CLOSE: &str = "close";
@@ -42,12 +49,17 @@ pub fn channel_of(method: &str, route: &str) -> Option<u64> {
     }
 }
 
+/// The account an event belongs to; 0 while none is known.
+fn account(host: &dyn Host) -> u64 {
+    host.self_id().unwrap_or(0)
+}
+
 #[derive(Default)]
 struct State {
-    /// The channel last typed in or opened.
-    channel: Option<u64>,
-    /// You, from `READY` (`user`), as the preview's author.
-    me: Option<Val>,
+    /// The channel last typed in or opened, by account.
+    channels: HashMap<u64, u64>,
+    /// You, from `READY` (`user`), as the preview's author, by account.
+    me: HashMap<u64, Val>,
     /// What the window's field held at the last button press.
     text: String,
 }
@@ -100,11 +112,13 @@ impl PreviewMessage {
         }
     }
 
-    /// Shows the field's text in the channel as a local message from you.
-    fn preview(&self, host: &mut dyn Host) {
-        let (channel, me, text) = {
+    /// Shows `text` in `channel` (none: the account's last one) as a local message from you.
+    fn preview(&self, host: &mut dyn Host, channel: Option<u64>, text: &str) {
+        let account = account(host);
+        let (channel, me) = {
             let s = self.state();
-            (s.channel, s.me.clone(), s.text.clone())
+            let last = s.channels.get(&account).copied();
+            (channel.or(last), s.me.get(&account).cloned())
         };
         let title = host.t("preview-message", &[]);
         if text.trim().is_empty() {
@@ -117,7 +131,7 @@ impl PreviewMessage {
             host.notify(&title, &body);
             return;
         };
-        let mut frame = local_message(channel, &text);
+        let mut frame = local_message(channel, text);
         if let Some(d) = frame.get_mut("d") {
             if let Some(me) = me {
                 d.set("author", me);
@@ -161,15 +175,20 @@ impl Plugin for PreviewMessage {
         match event {
             Event::RestRequest { method, route, .. } => {
                 if let Some(c) = channel_of(method, route) {
-                    self.state().channel = Some(c);
+                    self.state().channels.insert(account(host), c);
                 }
             }
             Event::Dispatch { payload, .. } => {
                 if let Some(user) = dispatch_data(payload).get("user") {
-                    self.state().me = Some(user.clone());
+                    self.state().me.insert(account(host), user.clone());
                 }
             }
             Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => self.open(host),
+            Event::Ui(UiEvent::ModalField {
+                modal: DRAFT,
+                field: channel,
+                value,
+            }) => self.preview(host, channel.parse().ok(), value),
             Event::Ui(UiEvent::ModalField {
                 modal: WINDOW,
                 field: FIELD,
@@ -179,11 +198,11 @@ impl Plugin for PreviewMessage {
                 modal: WINDOW,
                 action,
             }) => {
+                // Taken: a field left empty sends no `ModalField`, so the last text must go.
+                let text = std::mem::take(&mut self.state().text);
                 if action == PREVIEW {
-                    self.preview(host);
+                    self.preview(host, None, &text);
                 }
-                // A field left empty sends no `ModalField`: forget the last text.
-                self.state().text.clear();
             }
             Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => self.state().text.clear(),
             _ => {}
@@ -277,6 +296,49 @@ mod tests {
             frame.at(&["d", "flags"]).and_then(Val::as_i64),
             Some(1 << 6)
         );
+        assert!(host.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn the_draft_is_previewed_at_once_as_the_account_on_screen() {
+        let p = PreviewMessage::new();
+        let mut host = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        for (id, channel) in [(1u64, 5u64), (2, 6)] {
+            host.self_id = Some(id);
+            let mut payload = j(&format!(
+                r#"{{"op":0,"t":"READY","d":{{"user":{{"id":"{id}"}}}}}}"#
+            ));
+            p.on_event(
+                &mut host,
+                Event::Dispatch {
+                    name: "READY",
+                    payload: &mut payload,
+                    extra: &mut Vec::new(),
+                },
+            );
+            typed(&p, &mut host, channel);
+        }
+        // The first account is in front again; its channel is known, or the loader names one.
+        host.self_id = Some(1);
+        for (field, want) in [("", "5"), ("77", "77")] {
+            ui(
+                &p,
+                &mut host,
+                UiEvent::ModalField {
+                    modal: DRAFT,
+                    field,
+                    value: "a *draft*",
+                },
+            );
+            let frame = host.dispatched.pop().unwrap();
+            assert_eq!(frame.str_at(&["d", "content"]), Some("a *draft*"));
+            assert_eq!(frame.str_at(&["d", "channel_id"]), Some(want));
+            assert_eq!(frame.str_at(&["d", "author", "id"]), Some("1"));
+        }
+        assert!(host.modals.is_empty() && host.notes.is_empty());
         assert!(host.rest_calls.is_empty());
     }
 
