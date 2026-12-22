@@ -690,10 +690,17 @@ fn retry(host: &mut dyn Host, st: &mut State) {
         }
         let res = resolve(host, st, &mut p.msg);
         if res.changed {
+            // Only the mentions: an embed or a reaction may have come since the message was queued.
+            let mut d = Val::map();
+            for key in ["id", "channel_id", "guild_id", "mentions"] {
+                if let Some(v) = p.msg.get(key) {
+                    d.set(key, v.clone());
+                }
+            }
             let mut frame = Val::map();
             frame.set("op", Val::Int(0));
             frame.set("t", Val::Str("MESSAGE_UPDATE".into()));
-            frame.set("d", p.msg.clone());
+            frame.set("d", d);
             host.emit_dispatch(frame);
         }
         if !res.left.is_empty() {
@@ -732,7 +739,14 @@ impl Plugin for ValidUser {
             }
             Event::Dispatch { name, payload, .. } if is_message_event(name) => {
                 let mut st = self.state.lock();
-                if fix_message(host, &mut st, dispatch_data_mut(payload)) {
+                let msg = dispatch_data_mut(payload);
+                // A new text has its own mentions: the queued one's would replace them.
+                if msg.get("content").is_some()
+                    && let Some(id) = msg.str_at(&["id"])
+                {
+                    st.pending.retain(|p| p.id != id);
+                }
+                if fix_message(host, &mut st, msg) {
                     Verdict::Changed
                 } else {
                     Verdict::Pass
@@ -1224,6 +1238,31 @@ mod tests {
         assert_eq!(d.str_at(&["id"]), Some("900"));
         assert!(p.state.lock().pending.is_empty());
         assert!(h.scheduled.is_empty(), "nothing left, no more timers");
+    }
+
+    #[test]
+    fn a_late_name_sends_only_the_mentions_and_an_edit_replaces_what_waited() {
+        let p = ValidUser::new();
+        p.state.lock().pace.window = Duration::ZERO;
+        let mut h = crowd(15).with("max_per_message", Val::Int(4));
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &mut staff_embed());
+        timer(&p, &mut h);
+        let Some(Val::Map(d)) = h.dispatched.last().unwrap().get("d") else {
+            panic!("no update");
+        };
+        let keys: Vec<_> = d.iter().filter_map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["id", "channel_id", "mentions"]);
+        // The author takes the mentions out: the names still looked up are not sent.
+        assert_eq!(p.state.lock().pending.len(), 1);
+        let mut edit = j(
+            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"900","channel_id":"7",
+                "content":"done","mentions":[],"embeds":[]}}"#,
+        );
+        dispatch(&p, &mut h, "MESSAGE_UPDATE", &mut edit);
+        assert!(p.state.lock().pending.is_empty());
+        let sent = h.dispatched.len();
+        timer(&p, &mut h);
+        assert_eq!(h.dispatched.len(), sent);
     }
 
     #[test]
