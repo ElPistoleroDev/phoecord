@@ -73,6 +73,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Text fields in plugin windows (Experiments, BetterSessions and others) no longer disappear after some 200 openings in one session. Not seen live yet.
 - Windows, plugins inside Discord: the answer to a request could be handed to the plugins as the answer to an earlier one that Discord had given up on. Not seen live yet.
 - The account panel with GameActivityToggle no longer reads the config and every theme file from disk while Discord draws it. Not seen live yet.
+- ForceOwnerCrown: a server whose owner PhoeCord could not ask for, because its other half was just starting again, is asked about again after a minute instead of staying without a crown until a restart. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
