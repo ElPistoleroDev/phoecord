@@ -4,6 +4,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- NormalizeMessageLinks (`[plugins.normalize_message_links]`, off by default; from Equicord): `canary.` and `ptb.` are removed from the message links in messages you send and edit. English, Russian, Polish and Spanish. Not seen live yet.
+- AnsiColors (`[plugins.ansi_colors]`, off by default): coloured text in `ansi` code blocks works in messages you send and edit; Discord's new message box dropped the character the colour codes need. English, Russian, Polish and Spanish. Not seen live yet.
+
+### Changed
+
+- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
