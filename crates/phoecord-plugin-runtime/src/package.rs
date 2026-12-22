@@ -842,6 +842,15 @@ impl PackageSet {
         self.loaded.retain(|name, _| present.contains(name));
         for p in &running {
             if !present.contains(&p.manifest().id) {
+            // Before loading it: its strings would replace the built-in plugin's.
+            if chain.is_builtin(name) {
+                self.failed.insert(name.clone(), now);
+                logs.push(format!(
+                    "plugin package {} not loaded: {name} is a built-in plugin, the package needs another id",
+                    dir.display()
+                ));
+                continue;
+            }
                 if let Some(s) = &self.strings {
                     s.remove_plugin(&p.manifest().id);
                 }
