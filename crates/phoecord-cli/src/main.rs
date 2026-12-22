@@ -1461,7 +1461,8 @@ fn client_start(
     Ok(start)
 }
 
-/// The variables a portable start gets (`Portable::child_env`), and the folders they name, made.
+/// The variables a portable start gets (`Portable::child_env`, and the PC's own values of what it
+/// replaces, `Portable::pc_env`), and the folders they name, made.
 fn portable_env(
     portable: &phoecord_core::portable::Portable,
     paths: &Paths,
@@ -1469,7 +1470,8 @@ fn portable_env(
     if let Err(e) = portable.create_dirs() {
         tracing::warn!("portable: cannot create the data folders: {e}");
     }
-    let vars = portable.child_env(&paths.config, &paths.data);
+    let mut vars = portable.child_env(&paths.config, &paths.data);
+    vars.extend(portable.pc_env(|name| std::env::var(name).ok()));
     for (name, value) in &vars {
         println!("portable: client gets {name}={value}");
     }
