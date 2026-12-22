@@ -277,8 +277,13 @@ impl Engine {
                 ..
             } => (Some(channel_id), guild_id),
             UiEvent::ServerMenuAction { guild_id, .. } => (None, Some(guild_id)),
+            // The window's own: the account on screen, whatever channel was open before it.
             UiEvent::ShortcutAction { channel_id, .. }
-            | UiEvent::TitleBarAction { channel_id, .. } => (channel_id, None),
+            | UiEvent::TitleBarAction { channel_id, .. } => {
+                return self
+                    .screen_account()
+                    .or_else(|| self.place_account(channel_id, None));
+            }
             _ => (None, None),
         };
         self.place_account(channel, guild)
@@ -288,22 +293,30 @@ impl Engine {
     /// on screen ([`on_screen::shown`]); with that unknown too,
     /// [`Account::account_or_shown`](account::Account::account_or_shown).
     fn place_account(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
-        let (known, placed, asked, fallback) = {
+        let place = channel.is_some() || guild.is_some();
+        let (placed, fallback) = {
             let account = self.shared.account.lock().unwrap();
-            let place = channel.is_some() || guild.is_some();
             (
-                account.known_ids.clone(),
                 account.account_at(channel, guild).filter(|_| place),
-                account.account_at(None, None),
                 account.account_or_shown(channel, guild),
             )
         };
-        if placed.is_some() || known.len() < 2 {
-            return placed.or(fallback);
+        placed.or_else(|| self.screen_account()).or(fallback)
+    }
+
+    /// The one account on screen, with several signed in; `None` when nobody knows, or two
+    /// clients show one each.
+    fn screen_account(&self) -> Option<u64> {
+        let (known, asked) = {
+            let account = self.shared.account.lock().unwrap();
+            (account.known_ids.clone(), account.account_at(None, None))
+        };
+        if known.len() < 2 {
+            return None;
         }
         match on_screen::shown(&known, asked)[..] {
             [one] => Some(one),
-            _ => fallback,
+            _ => None,
         }
     }
 

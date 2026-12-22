@@ -770,6 +770,15 @@ impl Engine {
         self.ui.drawn = None;
         // The first draw is never held back by the throttle of an earlier one.
         self.ui.drawn_at = None;
+        // Another account is on screen now: its quests, unless a run is on.
+        let me = host.self_id();
+        if matches!(self.phase, Phase::Picker | Phase::Finished)
+            && me.is_some()
+            && me != self.listed_for
+        {
+            self.stop(host);
+            self.ui.open = true;
+        }
         if !self.active() {
             self.open(host, None);
         }

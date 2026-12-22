@@ -45,6 +45,7 @@ impl Probe {
             MenuKind::ChatBar,
             MenuKind::ServerList,
             MenuKind::SettingsPage,
+            MenuKind::TitleBar,
         ] {
             for id in ENTRIES {
                 let entry = MenuEntry::new(id, "l").in_menu(menu);
@@ -203,9 +204,16 @@ fn an_event_without_a_place_is_the_account_on_screen() {
     rig.menu(MenuClick::ServerList, "open");
     rig.window(PRESS);
     assert_eq!(rig.accounts(), [Some(main); 3]);
+    // The title bar still names the channel the other account had open.
+    let bar = || MenuClick::TitleBar {
+        channel_id: Some(201),
+    };
+    rig.menu(bar(), "just");
+    assert_eq!(rig.accounts(), [Some(main)]);
     crate::on_screen::put(client, other);
     rig.menu(MenuClick::SettingsPage, "just");
-    assert_eq!(rig.accounts(), [Some(other)]);
+    rig.menu(bar(), "just");
+    assert_eq!(rig.accounts(), [Some(other); 2]);
     crate::on_screen::gone(client);
 }
 

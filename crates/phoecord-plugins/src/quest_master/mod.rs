@@ -464,6 +464,8 @@ struct Engine {
     picker: Vec<String>,
     selection: Option<Sel>,
     selected: BTreeSet<String>,
+    /// Whose quests [`Engine::quests`] are.
+    listed_for: Option<u64>,
     skipped: HashSet<String>,
     cards: BTreeMap<String, Card>,
     card_seq: u64,
@@ -510,6 +512,7 @@ impl Default for Engine {
             picker: Vec::new(),
             selection: None,
             selected: BTreeSet::new(),
+            listed_for: None,
             skipped: HashSet::new(),
             cards: BTreeMap::new(),
             card_seq: 0,
@@ -712,7 +715,10 @@ impl Engine {
     /// `GET /quests/@me` for `list`, outside a run.
     fn refresh(&mut self, host: &mut dyn Host) {
         match call(host, "GET", "/quests/@me", None) {
-            Ok(body) => self.set_quests(&body),
+            Ok(body) => {
+                self.listed_for = host.self_id();
+                self.set_quests(&body);
+            }
             Err(e) => {
                 if let Some(ms) = e.rate_limited() {
                     self.after(host, ms, "refresh", "");
@@ -824,7 +830,10 @@ impl Engine {
             return;
         }
         match call(host, "GET", "/quests/@me", None) {
-            Ok(body) => self.set_quests(&body),
+            Ok(body) => {
+                self.listed_for = host.self_id();
+                self.set_quests(&body);
+            }
             Err(e) => {
                 if let Some(ms) = e.rate_limited() {
                     return self.after(host, ms, "load", "");
@@ -948,7 +957,10 @@ impl Engine {
             return;
         }
         match call(host, "GET", "/quests/@me", None) {
-            Ok(body) => self.set_quests(&body),
+            Ok(body) => {
+                self.listed_for = host.self_id();
+                self.set_quests(&body);
+            }
             Err(e) => {
                 if let Some(ms) = e.rate_limited() {
                     return self.after(host, ms, "cyc", "fetch");

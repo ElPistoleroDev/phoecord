@@ -896,6 +896,32 @@ fn autostart_is_the_account_on_screens() {
     assert_eq!(st.lock().phase, Phase::Picker);
 }
 
+/// The account was switched since the list was taken: the window lists the new one's quests.
+#[test]
+fn the_window_lists_the_quests_of_the_account_that_opens_it() {
+    let (p, st) = plugin();
+    let q = |id: &str| quest(id, r#"{"WATCH_VIDEO":{"target":30}}"#, true, "");
+    let mut h = Rec::default();
+    let click = || {
+        Event::Ui(UiEvent::TitleBarAction {
+            entry: ui::TITLE_BUTTON,
+            channel_id: None,
+        })
+    };
+    let picked = |st: &Engine| -> Vec<String> { st.picker.iter().cloned().collect() };
+    set_answer(&mut h, "GET", "/quests/@me", &quests_body(&[q("30")]));
+    h.self_id = Some(1);
+    p.on_event(&mut h, click());
+    assert_eq!(picked(&st.lock()), ["30"]);
+    set_answer(&mut h, "GET", "/quests/@me", &quests_body(&[q("31")]));
+    p.on_event(&mut h, click());
+    assert_eq!(picked(&st.lock()), ["30"], "the same account: as listed");
+    h.self_id = Some(2);
+    p.on_event(&mut h, click());
+    assert_eq!(picked(&st.lock()), ["31"]);
+    assert_eq!(st.lock().phase, Phase::Picker);
+}
+
 #[test]
 fn nothing_to_do_and_malformed_payloads_do_not_panic() {
     let (p, st) = plugin();

@@ -1,5 +1,5 @@
-//! Which signed-in account this client window shows, for ActiveAccountNotifications: after each
-//! render of the account panel, the one known account id in the panel's state
+//! Which signed-in account this client window shows, for ActiveAccountNotifications and for the
+//! windows and buttons that name no channel: after each render of the account panel, the one known account id in the panel's state
 //! ([`account_profile`](crate::hooks::account_profile) opens the profile of the same one).
 //!
 //! The panel is drawn again when the account is switched, so the new one is known in that frame.
@@ -8,8 +8,7 @@
 //! own. The place of the id is kept, so a render reads a few words; the whole state is searched
 //! again when no known id is there any more, and every [`SEARCH_EVERY`].
 //!
-//! Registered only when the plugin is on at start. Without it (another platform, a build whose
-//! panel is not located) the client's saved choice and its requests tell the account.
+//! Without it (another platform, a build whose panel is not located) the client's saved choice and its requests tell the account.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -76,8 +75,6 @@ struct Seen {
 /// The hook on the account panel.
 pub struct ShownAccount<M> {
     memory: M,
-    /// Whether the plugin is on now.
-    enabled: Box<dyn Fn() -> bool + Send + Sync>,
     /// Every account signed in this run.
     known: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
     /// Hears the account each time it is another one. Must not wait.
@@ -88,13 +85,11 @@ pub struct ShownAccount<M> {
 impl<M: Memory> ShownAccount<M> {
     pub fn new(
         memory: M,
-        enabled: impl Fn() -> bool + Send + Sync + 'static,
         known: impl Fn() -> Vec<u64> + Send + Sync + 'static,
         tell: impl Fn(u64) + Send + Sync + 'static,
     ) -> ShownAccount<M> {
         ShownAccount {
             memory,
-            enabled: Box::new(enabled),
             known: Box::new(known),
             tell: Box::new(tell),
             seen: Mutex::default(),
@@ -133,7 +128,7 @@ impl<M: Memory> ShownAccount<M> {
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for ShownAccount<M> {
     fn after(&self, call: &RenderCall) {
-        if call.view == View::AccountPanel && (self.enabled)() {
+        if call.view == View::AccountPanel {
             self.look(call.state, Instant::now());
         }
     }
@@ -235,7 +230,6 @@ mod tests {
         let known: Vec<u64> = known.iter().map(|&id| id as u64).collect();
         let hook = ShownAccount::new(
             Ranges(ranges),
-            || true,
             move || known.clone(),
             move |id| hears.lock().unwrap().push(id as usize),
         );
