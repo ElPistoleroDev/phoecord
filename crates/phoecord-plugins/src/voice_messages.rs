@@ -266,6 +266,9 @@ impl VoiceMessages {
             "record" | "again" if !recording => self.record(host),
             "stop" if recording => self.stop(host),
             "send" => {
+                // Only a finished take leaves: a late click must not drop one still recording,
+                // with nothing left that would stop the microphone.
+                let recorded = |s: &mut Session| matches!(s.take, Take::Recorded { .. });
                 let Some(Session {
                     channel,
                     take:
@@ -274,7 +277,7 @@ impl VoiceMessages {
                             duration_secs,
                             waveform,
                         },
-                }) = self.session().take()
+                }) = self.session().take_if(recorded)
                 else {
                     return;
                 };
@@ -1091,5 +1094,20 @@ mod tests {
         // The proxy lends no microphone.
         let p = VoiceMessages::new();
         assert!(run(&p, &mut Files::default(), "").contains("inside Phoenix"));
+    }
+
+    #[test]
+    fn a_late_click_on_send_does_not_leave_the_microphone_on() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mic = Arc::new(Mic::default());
+        let p = VoiceMessages::with_microphone(mic.clone());
+        let mut h = Files::default();
+        run(&p, &mut h, "");
+        for action in ["record", "stop", "again", "send"] {
+            click(&p, &mut h, action);
+        }
+        assert!(h.uploads.is_empty() && mic.on.load(SeqCst));
+        click(&p, &mut h, "cancel");
+        assert!(!mic.on.load(SeqCst));
     }
 }
