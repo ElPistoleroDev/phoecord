@@ -2,9 +2,9 @@
 //! `themes/modern-glass-light.toml`): each reads with no problem, the two carry the same tokens
 //! and the same rules, and every selector matches an element path recorded on a live client.
 //!
-//! `modern_glass/element-paths.txt` holds those paths: from a recording on Windows Stable
-//! 2.0.101989 (2026-12-22), and from Midnight's file for the user settings, which that recording
-//! did not visit; matched as for Midnight (see `midnight_elements.rs`).
+//! `modern_glass/element-paths.txt` holds those paths: from recordings on Windows
+//! Stable 2.0.101989 (2026-12-22) and, for what those do not have, 2.0.101652, and from
+//! Midnight's file for the user settings no recording visited; matched as for Midnight (see `midnight_elements.rs`).
 //! `PHOECORD_ELEMENT_IDS=<element-ids.json> PHOECORD_REGEN_MODERN_GLASS=1 cargo test` writes the
 //! file again from a recording and Midnight's file.
 
@@ -131,8 +131,8 @@ fn regenerate_the_recorded_paths_when_asked() {
     kept.dedup();
     let out = format!(
         "# Element paths themes/modern-glass.toml's selectors match, recorded on Discord Phoenix\n\
-         # Stable {build} on Windows (phoecord theme elements dump, 2026-12-22), the user settings'\n\
-         # from midnight/element-paths.txt; see theme/modern_glass_elements.rs.\n{}\n",
+         # Stable {build} on Windows (phoecord theme elements dump, 2026-12-22), some on\n\
+         # 2.0.101652, the user settings' from midnight/element-paths.txt; see theme/modern_glass_elements.rs.\n{}\n",
         kept.join("\n")
     );
     let path = concat!(
