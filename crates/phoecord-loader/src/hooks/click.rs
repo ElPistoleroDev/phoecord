@@ -28,46 +28,64 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 /// In a `Div`'s interactivity: `Option<ElementId>`, [`ID_LEN`] bytes whose first is
 /// [`NO_ID`] for `None`. The builds up to Stable 2.0.101652 keep it here; [`element_id_at`] says
 /// where the running build does.
-pub const ELEMENT_ID: usize = 0x390;
-/// Where [`element_id_at`] takes an offset from the locator: inside the interactivity, past the
-/// click listeners.
-const ELEMENT_IDS: std::ops::Range<usize> = CLICK_LISTENERS + 0x18..0x1000;
+pub const ELEMENT_ID: usize = crate::div_layout::FIRST.element_id;
 
-/// Where the running build keeps a `Div`'s element id in its interactivity: the structural
-/// `element_ids` target's offset, read from layout's own check of it, or [`ELEMENT_ID`] without
-/// one. Stable 2.0.101989 moved it to `0x3c8`, where the fixed `0x390` left PhoeCord's own
-/// buttons with no click (the title bar's windows did not open).
-pub fn element_id_at() -> usize {
-    static AT: OnceLock<usize> = OnceLock::new();
-    // Read once the locators have run; before that (never while the client draws) the default.
+/// Where the running build keeps the click listeners and the element id in a `Div`'s
+/// interactivity (`crate::div_layout`), `None` where that is not known: then nothing is written
+/// and the `Div` gets no click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fields {
+    listeners: Option<usize>,
+    id: Option<usize>,
+}
+
+fn fields() -> Fields {
+    static AT: OnceLock<Fields> = OnceLock::new();
+    // Read once the locators have run; before that (never while the client draws), and where they
+    // cannot read the client, the signature table's builds.
     let Some(structural) = crate::structural::current() else {
-        return ELEMENT_ID;
+        return Fields {
+            listeners: Some(CLICK_LISTENERS),
+            id: Some(ELEMENT_ID),
+        };
     };
     *AT.get_or_init(|| {
-        structural
-            .targets
-            .element_ids
-            .as_ref()
-            .ok()
-            .map(|ids| ids.layout.element_id)
-            .filter(|at| ELEMENT_IDS.contains(at))
-            .unwrap_or(ELEMENT_ID)
+        let (targets, build) = (&structural.targets, crate::structural::build());
+        let layout = targets.element_ids.as_ref().ok();
+        let layout = layout.map(|ids| ids.layout.element_id);
+        Fields {
+            listeners: crate::div_layout::click_listeners(&targets.layouts, build).ok(),
+            id: crate::div_layout::element_id(&targets.layouts, layout, build).ok(),
+        }
     })
 }
 
-/// The `Div`'s pointer to its `Interactivity` offset on this build (`0x8` on 2.0.101989, decoded
-/// by the structural locator), else the older layout's.
-pub fn div_interactivity_offset() -> usize {
-    crate::structural::current()
-        .and_then(|s| s.targets.element_ids.as_ref().ok())
-        .map_or(0xa8, |ids| ids.interactivity)
+/// Where the running build keeps a `Div`'s element id in its interactivity. Stable 2.0.101989
+/// moved it to `0x3c8`, where the fixed `0x390` left PhoeCord's own buttons with no click (the
+/// title bar's windows did not open).
+pub fn element_id_at() -> Option<usize> {
+    fields().id
+}
+
+/// Where the running build keeps a `Div`'s click listeners in its interactivity.
+pub fn click_listeners_at() -> Option<usize> {
+    fields().listeners
+}
+
+/// The `Div`'s pointer to its `Interactivity` offset on this build (`0x8` on 2.0.101989), decoded
+/// by the structural locator.
+pub fn div_interactivity_offset() -> Option<usize> {
+    let ids = crate::structural::current()?.targets.element_ids.as_ref();
+    ids.ok().map(|ids| ids.interactivity)
 }
 const ID_LEN: usize = 0x28;
 const NO_ID: u8 = 0xff;
 /// `ElementId::Name`: this tag byte, then at 8 its `SharedString`.
 const NAME: u8 = 2;
-/// In a `Div`'s interactivity: the click listeners, a `Vec` (capacity, pointer, length).
-pub const CLICK_LISTENERS: usize = 0x2e8;
+/// In a `Div`'s interactivity: the click listeners, a `Vec` (capacity, pointer, length), between
+/// those for the mouse going down and up, which are as empty on a new `Div`: only
+/// [`click_listeners_at`] says where the running build keeps them.
+pub const CLICK_LISTENERS: usize = crate::div_layout::FIRST.click_listeners;
 /// An empty `Vec`'s pointer: the element's alignment.
 const NOTHING: usize = 8;
 /// One listener: the `Rc` pointer, then the vtable.
@@ -424,6 +442,9 @@ impl Clicks {
         key: usize,
         replace_id: bool,
     ) -> bool {
+        let (Some(id_at), Some(list_at)) = (element_id_at(), click_listeners_at()) else {
+            return false;
+        };
         if interactivity < 0x10000 {
             return false;
         }
@@ -432,8 +453,8 @@ impl Clicks {
         // listener, which it frees with the list.
         unsafe {
             let interactivity = interactivity as *mut u8;
-            let element_id = interactivity.add(element_id_at());
-            let list = interactivity.add(CLICK_LISTENERS).cast::<[usize; 3]>();
+            let element_id = interactivity.add(id_at);
+            let list = interactivity.add(list_at).cast::<[usize; 3]>();
             if list.read() != [0, NOTHING, 0] || (!replace_id && element_id.read() != NO_ID) {
                 return false;
             }
@@ -473,10 +494,13 @@ impl Clicks {
     /// # Safety
     /// As [`Clicks::attach`].
     pub unsafe fn name(&self, div: usize, id: &'static str) -> bool {
+        let Some(id_at) = element_id_at() else {
+            return false;
+        };
         // SAFETY: the caller's contract; the id is inside the interactivity, and an unset id
         // owns nothing.
         unsafe {
-            let element_id = ((self.interactivity)(div) as *mut u8).add(element_id_at());
+            let element_id = ((self.interactivity)(div) as *mut u8).add(id_at);
             if element_id.read() != NO_ID {
                 return false;
             }

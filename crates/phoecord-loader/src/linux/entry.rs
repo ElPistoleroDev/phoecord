@@ -173,7 +173,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         log.log(&line);
     }
     let access = s.targets.clone();
-    crate::structural::set_current(s);
+    crate::structural::set_current(s, &build);
     patch_access(log, running.bias, &access);
     middle_paste(log, running.bias, &access);
     let (text_rva, text) = match running.code() {

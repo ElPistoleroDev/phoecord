@@ -228,6 +228,9 @@ pub enum LocatorError {
     Structural(&'static str, String),
     /// The target was found, but a field offset it holds could not be read from its code.
     NoOffset(&'static str, u32),
+    /// The function was found, but this build is not known to lay out what PhoeCord writes into
+    /// what it makes as PhoeCord does.
+    Layout(&'static str, String),
 }
 
 impl fmt::Display for LocatorError {
@@ -242,6 +245,9 @@ impl fmt::Display for LocatorError {
             }
             LocatorError::NoOffset(n, rva) => {
                 write!(f, "{n}: no field offset read from the code at rva {rva:#x}")
+            }
+            LocatorError::Layout(n, why) => {
+                write!(f, "{n}: not used on this build: {why}")
             }
             LocatorError::Disagrees(n, rva) => {
                 write!(
@@ -1381,8 +1387,17 @@ impl Scan<'_> {
     }
 
     /// Both offsets with the two functions, or none: a listener without an id is never called,
-    /// and its list must come from the client's allocator.
+    /// and its list must come from the client's allocator. Where the structural locators ran, both
+    /// offsets must be known for this build (`crate::div_layout`).
     pub fn element_clicks(&self) -> Result<Found<ElementClicks>, LocatorError> {
+        if let Some(s) = self.structural {
+            let layouts = &s.targets.layouts;
+            let ids = s.targets.element_ids.as_ref().ok();
+            crate::div_layout::click_listeners(layouts, self.build)
+                .map_err(|e| LocatorError::Layout(ELEMENT_CLICK, e))?;
+            crate::div_layout::element_id(layouts, ids.map(|i| i.layout.element_id), self.build)
+                .map_err(|e| LocatorError::Layout(ELEMENT_ID, e))?;
+        }
         Ok(Found {
             rva: self.rva(ELEMENT_CLICK)?,
             target: ElementClicks {

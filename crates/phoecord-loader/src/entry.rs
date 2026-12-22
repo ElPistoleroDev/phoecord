@@ -5297,7 +5297,7 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
     for line in s.report() {
         log.log(&line);
     }
-    crate::structural::set_current(s);
+    crate::structural::set_current(s, v.file_version.as_deref().unwrap_or(""));
 }
 
 /// `SizeOfImage` of the host exe, 0 when unreadable (every locator then fails as out of image).
