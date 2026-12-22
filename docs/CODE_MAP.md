@@ -61,6 +61,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-cli` | `crates/phoecord-cli/` | bin `phoecord` | catalog, core, proxy, transport, plugin-runtime, plugins |
 | `phoecord-i18n` | `crates/phoecord-i18n/` | lib | none |
 | `phoecord-sigs` | `crates/phoecord-sigs/` | lib (no `unsafe`) | none |
+| `phoecord-bypass` | `crates/phoecord-bypass/` | lib | |
 | `phoecord-catalog` | `crates/phoecord-catalog/` | lib | plugin-runtime, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
 

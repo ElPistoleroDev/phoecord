@@ -3694,6 +3694,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "phoecord-bypass"
+version = "1.4.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "phoecord-catalog"
 version = "1.4.4"
 dependencies = [
@@ -3940,6 +3949,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "notify-rust",
+ "phoecord-bypass",
  "phoecord-core",
  "phoecord-i18n",
  "phoecord-plugin-runtime",

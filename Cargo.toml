@@ -14,6 +14,7 @@ authors = ["Cheterin Group"]
 
 [workspace.dependencies]
 # Internal crates
+phoecord-bypass = { path = "crates/phoecord-bypass" }
 phoecord-core = { path = "crates/phoecord-core" }
 phoecord-proxy = { path = "crates/phoecord-proxy" }
 phoecord-transport = { path = "crates/phoecord-transport" }

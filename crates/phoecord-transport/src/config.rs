@@ -33,11 +33,18 @@ pub struct Config {
     pub clients: Vec<PathBuf>,
     /// `[phoenix]`: how `phoecord launch --channel phoenix` runs Desktop Phoenix (2.2.8).
     pub phoenix: Phoenix,
+    /// `[bypass]`: reaching Discord on networks that block it (`docs/BYPASS.md`). Off by default.
+    #[serde(skip_serializing_if = "is_default")]
+    pub bypass: phoecord_bypass::Settings,
     /// One table per plugin id; `enabled` is a key inside it, the rest are the plugin's own settings.
     pub plugins: BTreeMap<String, toml::Table>,
     /// Anything else in the file is kept as it is when the config is saved.
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+fn is_default(s: &phoecord_bypass::Settings) -> bool {
+    *s == Default::default()
 }
 
 impl Default for Config {
@@ -62,6 +69,7 @@ impl Default for Config {
             upstream: None,
             clients: Vec::new(),
             phoenix: Phoenix::default(),
+            bypass: Default::default(),
             plugins,
             extra: toml::Table::new(),
         }
