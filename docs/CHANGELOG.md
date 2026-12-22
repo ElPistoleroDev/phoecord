@@ -9,6 +9,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - `/phoecord reactions` lists a message's reactions again: it asked in a way Discord closed to user accounts, so the answer was always an error. Not seen live yet.
 - WhoReacted switched off and on again shows the faces under new messages without a client restart. Not seen live yet.
 - WhoReacted: a reaction whose people could not be loaded once (no network, Discord busy) gets its faces a minute later instead of never. Not seen live yet.
+- UserVoiceShow, VoiceChatUtilities and other plugins that know who is in voice: a second account connecting no longer empties the first one's voice channels, and someone who left a DM call while the PC slept no longer stays in it. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
