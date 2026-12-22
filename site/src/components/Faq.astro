@@ -26,7 +26,7 @@ const cats = FAQ[lang];
       <h2>{c.title}</h2>
       {c.items.map((it) => (
         <details class="faq-item" data-q={(it.q + " " + it.a).toLowerCase()}>
-          <summary>{it.q}</summary>
+          <summary set:html={inline(it.q)} />
           <div class="faq-a" set:html={inline(it.a)} />
         </details>
       ))}
