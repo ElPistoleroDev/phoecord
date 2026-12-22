@@ -132,7 +132,8 @@ jobs:
                   # when the result changed, close it when every locator is found.
                   listed = json.loads(run("gh", "issue", "list", "--state", "all", "--search",
                                           f'"{report["prefix"]}" in:title',
-                                          "--json", "number,title,state,body,url").stdout or "[]")
+                                          "--json", "number,title,state,body,url",
+                                          check=True).stdout)
                   same = [i for i in listed if i["title"].startswith(report["prefix"] + ":")]
                   issue = same[0] if same else None
                   link = issue["url"] if issue else ""
