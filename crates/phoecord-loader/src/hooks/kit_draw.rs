@@ -102,6 +102,15 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             pointer: true,
             ..base
         },
+        Surface::ActionHint => Style {
+            inset: Some([Some(34.0), None, None, Some(0.0)]),
+            width: Some(Length::Px(108.0)),
+            justify: Some(Justify::Center),
+            padding: Some(Edges::xy(6.0, 4.0)),
+            background: Some(Hsla::rgb(FLOATING_FILL, 1.0)),
+            radius: Some(5.0),
+            ..base
+        },
         Surface::IconButton => Style {
             width: Some(Length::Px(ICON_BUTTON)),
             height: Some(Length::Px(ICON_BUTTON)),
@@ -395,6 +404,10 @@ impl KitDraw<'_> {
                 }
                 let hover = match b.hover {
                     Hover::None => BlockHover::None,
+                    Hover::Group(name) if b.surface == Surface::IconButton => BlockHover::Lift {
+                        group: name,
+                        until: 0.82,
+                    },
                     Hover::Group(name) => BlockHover::Group(name),
                     Hover::Reveal { group, until } => BlockHover::Reveal { group, until },
                 };
@@ -406,9 +419,13 @@ impl KitDraw<'_> {
                     id: None,
                 };
                 // SAFETY: forwarded from the caller's contract; each child is used once.
-                unsafe { self.builders.block(&block) }
-                    .ok()
-                    .map(|b| b.element)
+                unsafe { self.builders.block(&block) }.ok().map(|built| {
+                    #[cfg(native_hooks)]
+                    if click.is_some_and(|c| super::toolbar::toolbar_key(c.key)) {
+                        super::toolbar::listener(&built);
+                    }
+                    built.element
+                })
             }
         }
     }

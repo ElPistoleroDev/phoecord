@@ -10,7 +10,11 @@ translate-no-text = That message has no text to translate.
 translate-need-text = Give `text` or `message`.
 translate-failed = Could not translate: { $error }
 menu-auto-translate = Auto-translate my messages
-menu-translate = Translate
+menu-translate = Translate message
+menu-dismiss-translation = Hide translation
+window-channel = Target for this channel
+window-guild = Target for this server
+window-scope-hint = Message translations use channel, then server, then global settings. Enter - to reset an override.
 
 # Settings tab labels (2.4.2)
 setting-sent-input = Language of your messages
@@ -23,7 +27,10 @@ menu-translate-window = Translate Settings
 window-title = Translate
 window-auto-on = Auto-translate is on: your messages are translated before they are sent.
 window-auto-off = Auto-translate is off.
-window-hint = Leave a field empty to keep its language. Type a code like de or a name like German; auto detects the language of the source.
+window-hint = Enter a code or English name. Use auto for a source, interface for a target, or a dash to use the plugin settings. Leave blank to keep the current value.
+language-interface = Discord interface language
 window-save = Save
 window-close = Close
 window-not-here = The Translate window needs PhoeCord inside Phoenix; use the settings tab or /phoecord translate instead.
+setting-replace-text = Replace text with translation when safe
+setting-quick-translate = Translation button on hover

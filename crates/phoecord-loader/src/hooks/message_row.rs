@@ -467,6 +467,7 @@ mod tests {
     fn a_translated_message_gets_its_translation_under_the_row() {
         let (out, calls) = run_translation(|id| {
             (id == ID).then(|| MessageTranslation::Translated {
+                native: false,
                 text: "Привет".into(),
                 source_language: "German".into(),
             })

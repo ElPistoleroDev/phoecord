@@ -5449,6 +5449,11 @@ pub fn row_ui_surface(
     use crate::hooks::{frames::Frames, row_ui};
     // SAFETY: the style's layout was located in this image.
     let mut builders = unsafe { builders.with_layout() };
+    if row_settings(config).translate_button
+        && let Ok(icons) = located_icons(base)
+    {
+        builders = builders.with_icons(icons);
+    }
     // FakeNitro's emoji and stickers (2.4.10); once the rows are on, the plugin hides the embeds
     // they would show twice.
     match located_images(scan, base) {
@@ -5501,7 +5506,32 @@ pub fn row_ui_surface(
                 });
             },
             |message| {
-                phoecord_plugins::translate::shared_translations().dismiss(message);
+                let model = phoecord_plugins::translate::shared_translations();
+                if matches!(
+                    model.get(message),
+                    Some(
+                        phoecord_plugins::translate::MessageTranslation::Translated {
+                            native: true,
+                            ..
+                        }
+                    )
+                ) {
+                    if let Some(channel) = model.channel_of(message) {
+                        std::thread::spawn(move || {
+                            use crate::hooks::menu_sink::MenuSink as _;
+                            LazyMenu.click(
+                                "translate",
+                                phoecord_plugins::translate::MENU_DISMISS,
+                                phoecord_transport::menu::MenuClick::Message {
+                                    channel_id: channel,
+                                    message_id: message,
+                                },
+                            );
+                        });
+                    }
+                    return;
+                }
+                model.dismiss_card(message);
                 crate::hooks::translations::dismiss_remote(message);
             },
         )
@@ -6466,6 +6496,8 @@ pub fn edit_history_rows(
 /// the "Translate" button while Translate is on, and where the row's message text starts.
 pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_ui::RowSettings {
     use crate::ui::row_ui::{DeleteStyle, RowSettings};
+    let translate =
+        |key: &str| config.is_enabled("translate") && plugin_flag(config, "translate", key, true);
     let logger = config.plugins.get("message_logger");
     let flag = |key: &str, default: bool| {
         logger
@@ -6490,7 +6522,7 @@ pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::r
         inline_edits,
         edit_style,
         collapse_deleted: flag("collapseDeleted", false),
-        translate_button: config.is_enabled("translate"),
+        translate_button: translate("quickTranslate"),
         text_column: crate::hooks::message_row::text_column(),
     }
 }
@@ -6851,6 +6883,16 @@ mod tests {
         let faces = config("[plugins.who_reacted]\nenabled = true\n");
         assert_eq!(message_rows_wanted(&faces), !cfg!(target_os = "linux"));
         assert!(!message_rows_wanted(&config("")));
+    }
+
+    #[test]
+    fn quick_translate_follows_the_plugin_and_its_own_toggle() {
+        let enabled = |value: &str| {
+            row_settings(&config(&format!("[plugins.translate]\n{value}"))).translate_button
+        };
+        assert!(enabled("enabled=true\nreplaceText=false"));
+        assert!(!enabled("enabled=true\nquickTranslate=false"));
+        assert!(!enabled("enabled=false"));
     }
 
     /// The in-Discord settings page writes "Text (red text)" as `deleteStyle = "text"` in

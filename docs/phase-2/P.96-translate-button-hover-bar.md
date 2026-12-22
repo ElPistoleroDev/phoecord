@@ -1,6 +1,12 @@
 # P.96: Translate Button in Native Hover Bar
 
-## Status: Shipped with the native hover-bar button OFF by default; floating Translate button verified live on 2.0.101989
+## Status
+
+The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. The legacy Linux native action is still opt-in. The new Windows path needs a live check on the candidate build.
+
+## Earlier floating action and legacy hook
+
+The floating Translate button shipped in 1.4.0 and was checked live on Linux Stable 2.0.101989. The notes below record that earlier implementation.
 
 **In progress (2026-12-22, not merged):** a Translate button in the client's own message toolbar on Windows, PR #1215 by an outside contributor (KAVALDi), changes requested. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
 

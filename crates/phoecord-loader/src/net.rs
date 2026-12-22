@@ -218,6 +218,9 @@ fn no_upstream(upstream: Option<&str>) -> Result<(), String> {
 }
 
 impl Network for LoaderNet {
+    fn discord_locale(&self, user: Option<u64>) -> Option<String> {
+        self.state.sessions.discord_locale(user)
+    }
     fn signed_in(&self) -> bool {
         self.state.sessions.signed_in()
     }

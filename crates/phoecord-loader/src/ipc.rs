@@ -523,6 +523,8 @@ pub struct WireTranslation {
 pub enum WireTranslationState {
     Translating,
     Translated {
+        #[serde(default)]
+        native: bool,
         text: String,
         source_language: String,
     },

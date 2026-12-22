@@ -283,3 +283,15 @@ The CA key or a token may have leaked, or the proxy accepted a non-local connect
 
 - Where does the composer keep its draft? Set `PHOECORD_DEBUG_COMPOSER=zzqq1234` before `phoecord launch --channel phoenix`, type that marker in the chat input, and read the `composer probe:` lines in `loader.log` (`HIT` lines give the path: view offsets, entity type words, pointer offsets). Debug only; remove the variable afterwards.
 - Dump of the composer's rich text state: with `PHOECORD_DEBUG_COMPOSER` set to anything, `loader.log` gets `composer dump:` lines every 5 s (12 times): hex (32 bytes a line) of the state, of what each pointer in it points at, and of the block at `+0xb8` with what its pointers point at. Type text in the composer first. Debug only.
+
+## Translate
+
+Enable the built-in Translate plugin and use a disposable message. Translating sends text to Google. Leave outgoing auto-translation off unless you intend to change the text you send.
+
+1. With `replaceText` and `quickTranslate` on, hover two different messages and translate one. Check the author, Markdown, code, mentions, attachments and reactions. Only that message should change. Use its context menu to restore it. Repeat with the menu first and the toolbar second.
+2. Scroll away and back, change channels, then edit or delete a message during translation. A stale response must not overwrite newer content. With MessageLogger enabled, translating and restoring should not create edits. Check another unmodified client for the original content.
+3. Disable `replaceText` for the translation card. Disable `quickTranslate`, restart Phoenix and check that the menu remains usable. Try an explicit target and the interface-language option after a language change. When the transport has no Discord locale, Translate uses PhoeCord's language, then English for unsupported codes.
+
+Translate emits a partial client-only `MESSAGE_UPDATE` through local dispatch. The proxy does not send an edit request or feed this event back through the inbound plugin chain. Phoenix features that read the local message, including copy or reply previews, may see translated text. Restore before editing your own message. A card can appear when replacement is unavailable.
+
+If a Windows toolbar layout cannot be verified, the native action is skipped. Use the context menu or the floating action when their hooks are available, or `/phoecord translate`. Check the loader's toolbar and menu diagnostics separately from the proxy's translation and restore events. Report the client build and event counts without message text, account details or tokens.

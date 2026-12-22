@@ -145,7 +145,7 @@ pub mod gateway_send_text;
 /// The author's name in a message's header, to draw after it (P.10).
 pub mod header_name;
 /// Translate's button in the client's native message hover bar (P.96).
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub mod hover_bar;
 /// A card shown while the pointer is over a view's element (task P.25).
 pub mod hover_card;
@@ -177,6 +177,8 @@ pub mod reactions;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub mod status_bubble_probe;
+#[cfg(all(native_hooks, feature = "dll"))]
+pub mod toolbar;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
 pub use crate::found;

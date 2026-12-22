@@ -516,6 +516,16 @@ impl Engine {
             self.place_account(channel, guild)
         });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
+        if matches!(name.as_str(), "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK") {
+            // MessageLogger can retain the row and consume the original deletion.
+            self.chain.dispatch_to(
+                &mut host,
+                "translate",
+                "PHOECORD_TRANSLATE_DELETED_MESSAGES",
+                &mut payload.clone(),
+                &mut Vec::new(),
+            );
+        }
         let outcome = self
             .chain
             .dispatch(&mut host, &name, &mut payload, &mut extra);
