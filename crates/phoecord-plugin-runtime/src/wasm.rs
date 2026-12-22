@@ -1141,7 +1141,7 @@ mod tests {
     }
 
     /// The clock used to tick a thousand times a second for the life of the process, WASM plugins
-    /// or not: 2.4 s of CPU in 12 minutes of a real proxy without one, more than all it did else.
+    /// or not: 2.4 s of CPU in the first 12 minutes of a real proxy without one.
     #[test]
     fn the_clock_ticks_only_while_a_guest_runs() {
         let ticks = |rt: &WasmRuntime| rt.clock.state.lock().unwrap().ticks;
