@@ -3813,11 +3813,17 @@ pub fn member_count_surface(
             _ => None,
         }
     };
-    let remote = match crate::hooks::ask::spawn(
+    // The tooltip is drawn when the pointer rests on the server, before the first answer.
+    let remote = match crate::hooks::ask::spawn_telling(
         "phoecord-member-counts",
         MEMBER_COUNTS_STALE,
         MEMBER_COUNTS_RETRY,
         fetch,
+        |_, last: Option<Counts>, answer| {
+            if last != answer {
+                crate::hooks::element_rules::refresh::want();
+            }
+        },
     ) {
         Ok(asked) => Some(asked),
         Err(e) => {
@@ -6360,7 +6366,13 @@ pub fn ask_proxy_for_timeouts() {
         }
     };
     let (stale, retry) = (Duration::from_secs(30), Duration::from_secs(5));
-    match ask::spawn("phoecord-timeout-ask", stale, retry, fetch) {
+    // An answer slower than the row waits for is drawn when it lands.
+    let kept = |message, last: Option<row_ui::Timeout>, answer: Option<_>| {
+        if last != answer {
+            row_ui::redraw_at(message, std::time::Instant::now());
+        }
+    };
+    match ask::spawn_telling("phoecord-timeout-ask", stale, retry, fetch, kept) {
         Ok(asked) => row_ui::set_remote_timeouts(Box::new(move |message| {
             let on = crate::start::observer()
                 .is_some_and(|e| e.cfg().is_enabled("show_timeout_duration"));
