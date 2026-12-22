@@ -235,7 +235,7 @@ fn patch_expiry(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
     {
         return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
     }
-    if let Err(e) = unsafe { crate::macos::detour::write_code(base + found.state, &tail) } {
+    if let Err(e) = unsafe { crate::macos::detour::patch_code(base + found.state, &tail) } {
         return log.log(&format!(
             "no_expiry: off (cannot patch rva {:#x}: {e:?})",
             found.state
@@ -275,7 +275,7 @@ fn patch_const(
     // is a self-contained `mov w0, #k; ret` that reads no argument and returns the value the
     // function's callers already expect, so overwriting the entry with it is a complete
     // replacement of the function.
-    if let Err(e) = unsafe { crate::macos::detour::write_code(at, bytes) } {
+    if let Err(e) = unsafe { crate::macos::detour::patch_code(at, bytes) } {
         return log.log(&format!("{name}: off (cannot patch rva {rva:#x}: {e:?})"));
     }
     let mut buf = [0u8; 8];
@@ -411,7 +411,7 @@ fn apply_tweak(
     // length that reads no argument and returns a value the getter's callers already expect, so it
     // is a complete stand-in for the function. At a call site (the message fades) it is a `mov
     // w0, #1` over the `bl`, the answer its caller branches on, with the call's clobbers skipped.
-    unsafe { crate::macos::detour::write_code(at, want) }
+    unsafe { crate::macos::detour::patch_code(at, want) }
         .map_err(|e| format!("rva {:#x}: {e:?}", patch.site))?;
     let mut back = [0u8; 8];
     if !crate::macos::memory::ProcessMemory.read(at, &mut back[..len]) || back[..len] != *want {

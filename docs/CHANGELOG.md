@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - When the local proxy was started again while Discord was open (an update of PhoeCord on macOS and Linux, a restart of its service), or came up long after Discord, MessageLogger no longer kept a deleted message, or the earlier text of an edited one, that PhoeCord had not seen itself, until Discord was restarted. Not seen live yet.
 - ImageZoom: the lens also shows for people who swapped their mouse buttons in Windows. It waited for the other button. Not seen live yet.
 - macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
+- macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
