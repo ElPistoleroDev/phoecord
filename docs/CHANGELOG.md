@@ -8,6 +8,22 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
 - Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.
+- `/phoecord reactions` lists a message's reactions again: it asked in a way Discord closed to user accounts, so the answer was always an error. Not seen live yet.
+- WhoReacted switched off and on again shows the faces under new messages without a client restart. Not seen live yet.
+- WhoReacted: a reaction whose people could not be loaded once (no network, Discord busy) gets its faces a minute later instead of never. Not seen live yet.
+- UserVoiceShow, VoiceChatUtilities and other plugins that know who is in voice: a second account connecting no longer empties the first one's voice channels, and someone who left a DM call while the PC slept no longer stays in it. Not seen live yet.
+- SoundboardToVoice plays a sound at the volume its server set even when no other plugin that reads Discord's events is on. Not seen live yet.
+- With two accounts signed in, the SpotifyControls card and the Spotify share commands no longer lose the track when the account without Spotify updates its status. Not seen live yet.
+- SilentTyping: a click on its chat bar button holds from the first letter; before, typing right after it could switch it back. Not seen live yet.
+- StickerPaste: a forward or a voice message sent while a sticker waits goes out, and the sticker waits for your next message; before, Discord refused the send and the sticker was lost. Not seen live yet.
+- TypingIndicator shows typing again in a channel whose mute for a time has run out. Not seen live yet.
+- ShowHiddenThings: the moderator view no longer stays empty for new people after a long session in big servers. Not seen live yet.
+- ShikiCodeblocks: the first line of a code block keeps its indentation, a first line of one non-English word stays in the code, and three backticks that are never closed are plain text. Not seen live yet.
+- SendTimestamps: times on the day the clocks change are no longer an hour off. Not seen live yet.
+- VoiceMessages: "Send" clicked right after "Record again" no longer leaves the microphone recording with nothing to stop it. Not seen live yet.
+- VoiceChatUtilities: someone who left the voice channel before their turn is no longer disconnected, muted or moved in the channel they went to. Not seen live yet.
+- UserMessagesPronouns with `showSelf` off hides your pronouns for both accounts signed in, not only for one at a time. Not seen live yet.
+- USRBG switched off and on again refreshes its list of banners without a client restart. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

@@ -72,7 +72,8 @@ fn matches(method: &str, route: &str) -> bool {
 
 impl SilentTyping {
     /// The switch now: the config's `isEnabled` when it changed since last read, else what a
-    /// click left (the config is applied again only within seconds of a click's write).
+    /// click left. A click's own write shows here only when the config is applied again, a moment
+    /// later, so it is not noted as read: the old value still in force would undo the click.
     fn enabled(&self, host: &dyn Host) -> bool {
         let setting = host.setting("isEnabled").and_then(|v| v.as_bool());
         let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
@@ -105,9 +106,7 @@ impl Plugin for SilentTyping {
                 if entry == BUTTON {
                     let want = !self.enabled(host);
                     self.on.store(want, Ordering::Relaxed);
-                    if host.set_setting("isEnabled", Val::Bool(want)).is_ok() {
-                        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(want);
-                    }
+                    let _ = host.set_setting("isEnabled", Val::Bool(want));
                 }
                 Verdict::Pass
             }
@@ -179,5 +178,21 @@ mod tests {
         let mut host = NullHost::default();
         let out = chain.rest_request(&mut host, "POST", "/channels/1/messages", None);
         assert_eq!(out, Outcome::Untouched);
+    }
+
+    #[test]
+    fn a_click_holds_while_the_old_setting_is_still_in_force() {
+        let p = SilentTyping::new();
+        // As the real host: a written setting shows only when the config is applied again.
+        let mut host = crate::testutil::Rec::default().with("isEnabled", Val::Bool(false));
+        assert!(!p.enabled(&host));
+        let click = Event::Ui(UiEvent::ChatBarAction { entry: BUTTON });
+        p.on_event(&mut host, click);
+        assert_eq!(host.written, [("isEnabled".to_string(), Val::Bool(true))]);
+        assert!(p.enabled(&host), "the next typing request is held back");
+        host.settings.insert("isEnabled".into(), Val::Bool(true));
+        assert!(p.enabled(&host));
+        host.settings.insert("isEnabled".into(), Val::Bool(false));
+        assert!(!p.enabled(&host), "the settings page still decides");
     }
 }

@@ -299,29 +299,30 @@ pub struct Block {
 }
 
 /// The blocks of `content`, as Discord reads fences: a language on the opening line when it is
-/// one word, the code up to the closing fence (an unclosed block runs to the end).
+/// one word of ASCII, the code up to the closing fence without the empty lines around it. A fence
+/// that is never closed is plain text there.
 pub fn extract_blocks(content: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut rest = content;
     while let Some(start) = rest.find("```") {
         let after = &rest[start + 3..];
-        let (inner, next) = match after.find("```") {
-            Some(end) => (&after[..end], &after[end + 3..]),
-            None => (after, ""),
+        let Some(end) = after.find("```") else {
+            break;
         };
+        let (inner, next) = (&after[..end], &after[end + 3..]);
         let (lang, code) = match inner.split_once('\n') {
             Some((first, code))
                 if !first.is_empty()
                     && first.chars().all(|c| {
-                        c.is_alphanumeric() || matches!(c, '+' | '#' | '.' | '-' | '_')
+                        c.is_ascii_alphanumeric() || matches!(c, '+' | '#' | '.' | '-' | '_')
                     }) =>
             {
                 (first.to_lowercase(), code)
             }
-            Some((first, _)) if first.trim().is_empty() => (String::new(), inner.trim_start()),
+            Some((first, code)) if first.trim().is_empty() => (String::new(), code),
             _ => (String::new(), inner),
         };
-        let code = code.trim_end_matches('\n');
+        let code = code.trim_matches('\n');
         if !code.trim().is_empty() {
             blocks.push(Block {
                 lang,
@@ -1092,10 +1093,9 @@ mod tests {
         // One line between the fences is code, not a language; an empty block is nothing.
         assert_eq!(extract_blocks("```hello world```")[0].lang, "");
         assert!(extract_blocks("``` ```").is_empty());
-        assert_eq!(
-            extract_blocks("```py\nx = 1").len(),
-            1,
-            "unclosed runs to the end"
+        assert!(
+            extract_blocks("```py\nx = 1").is_empty(),
+            "Discord shows an unclosed fence as text"
         );
         assert_eq!(extract_blocks(&"```a\nb```".repeat(5)).len(), MAX_BLOCKS);
     }
@@ -1212,5 +1212,18 @@ mod tests {
             r#"{"id":"10","content":"no code"}"#,
         );
         assert!(store.of_message(10).is_none());
+    }
+
+    #[test]
+    fn the_first_line_keeps_its_indentation_and_its_word() {
+        let code = |text: &str| extract_blocks(text)[0].clone();
+        assert_eq!(code("```\n    a\n    b```").code, "    a\n    b");
+        assert_eq!(code("```rs\n\n  a\n```").code, "  a");
+        // Discord takes only ASCII for a language: this line is code.
+        let russian = code("```привет\nмир```");
+        assert_eq!(
+            (russian.lang.as_str(), russian.code.as_str()),
+            ("", "привет\nмир")
+        );
     }
 }
