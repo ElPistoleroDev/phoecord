@@ -130,7 +130,7 @@ The user clicked one of **your** entries in a message's context menu on Phoenix 
 - Declare the entries in `plugin.toml` with `[[menu]]` (`id`, `label`) and list `"ui:menu_action"` in `events`, otherwise you do not get the clicks. The label is a key of your own `i18n/<lang>.ftl` (see [Localization](localization.md)).
 - Payload: `{"entry": "<your menu id>", "channel_id": "<id>", "message_id": "<id>"}`, all strings (ids as strings, as in Discord's JSON). `id_at(&["channel_id"])` parses them to `u64`.
 - **Delivered only to the plugin that declared the entry**, never broadcast: no other plugin sees your clicks, and you see no one else's.
-- **Where the entry is drawn.** By default on every message. Add `when = "..."` to the `[[menu]]` table to draw it only on messages that fit: `own_message`, `has_attachments`, `has_images`, `has_videos`, `has_text_files`, `has_custom_emoji` or `has_media` (`MenuEntry::when(MenuWhen::...)` in Rust). PhoeCord decides it from the messages it saw (the gateway and the history the client loads); a message it never saw fails every condition, so the entry is left out there. Only the message menu has conditions.
+- **Where the entry is drawn.** By default on every message. Add `when = "..."` to the `[[menu]]` table to draw it only on messages that fit: `own_message`, `has_attachments`, `has_images`, `has_videos`, `has_text_files`, `has_custom_emoji`, `has_media` or `has_pdfs` (`MenuEntry::when(MenuWhen::...)` in Rust). PhoeCord decides it from the messages it saw (the gateway and the history the client loads); a message it never saw fails every condition, so the entry is left out there. Only the message menu has conditions.
 
 ```rust
 if let Event::Ui(u) = event

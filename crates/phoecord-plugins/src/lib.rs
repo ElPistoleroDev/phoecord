@@ -47,6 +47,7 @@ pub mod dont_round_my_timestamps;
 pub mod edit_users;
 pub mod experiment_data;
 pub mod experiments;
+pub mod export_messages;
 pub mod expression_manager;
 pub mod fake_deafen;
 pub mod fake_nitro;
@@ -120,6 +121,7 @@ pub mod oneko;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
+pub mod pdf_preview;
 pub mod permission_free_will;
 pub mod permissions_viewer;
 pub mod petpet;
@@ -678,6 +680,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "add_attachments",
         "es",
         include_str!("../i18n/es/add_attachments.ftl"),
+    ),
+    (
+        "export_messages",
+        "en",
+        include_str!("../i18n/en/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "ru",
+        include_str!("../i18n/ru/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "pl",
+        include_str!("../i18n/pl/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "es",
+        include_str!("../i18n/es/export_messages.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "en",
+        include_str!("../i18n/en/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "ru",
+        include_str!("../i18n/ru/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "pl",
+        include_str!("../i18n/pl/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "es",
+        include_str!("../i18n/es/pdf_preview.ftl"),
     ),
     (
         "copy_file_contents",
@@ -2810,6 +2852,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let voice_chat_utilities_command = voice_chat_utilities.command();
     let rmcord = rmcord::Rmcord::new();
     let rmcord_command = rmcord.command();
+    let export_messages = export_messages::ExportMessages::new();
+    let export_messages_command = export_messages.command();
     let silent_delete = silent_delete::SilentDelete::new();
     let silent_delete_commands = silent_delete.commands();
     let quest_master = quest_master::QuestMaster::new();
@@ -2907,6 +2951,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(pdf_preview::PdfPreview::new()),
         Box::new(quick_mention::QuickMention::new()),
         Box::new(radial_status::RadialStatus::new()),
         Box::new(add_attachments::AddAttachments::new()),
@@ -2949,6 +2994,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(decor::Decor::new()),
         Box::new(voice_chat_utilities),
         Box::new(rmcord),
+        Box::new(export_messages),
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(hide_nitro_clutter::HideNitroClutter::new()),
@@ -3089,6 +3135,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         .with(anti_rickroll_command)
         .with(voice_chat_utilities_command)
         .with(rmcord_command)
+        .with(export_messages_command)
         .with(quest_master_command);
     for c in silent_delete_commands {
         commands = commands.with(c);

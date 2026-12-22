@@ -49,6 +49,8 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("loading_quotes", "1.5.0"),
     ("status_presets", "1.5.0"),
     ("edit_users", "1.5.0"),
+    ("export_messages", "1.5.0"),
+    ("pdf_preview", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

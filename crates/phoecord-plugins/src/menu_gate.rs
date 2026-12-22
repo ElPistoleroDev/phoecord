@@ -58,13 +58,15 @@ pub enum Kind {
     DeletedMessages = 11,
     /// This client's own accounts ([`message_facts::note_account`]): "Status presets…" is drawn on these users.
     OwnAccounts = 12,
+    /// Messages with a PDF ([`MenuWhen::HasPdfs`]).
+    WithPdfs = 13,
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -77,6 +79,7 @@ impl Kind {
         Kind::WithMedia,
         Kind::DeletedMessages,
         Kind::OwnAccounts,
+        Kind::WithPdfs,
     ];
 
     /// The kind of message flag this is, `None` for the sets that are not of messages' flags.
@@ -89,6 +92,7 @@ impl Kind {
             Kind::WithTextFiles => bit::TEXT_FILES,
             Kind::WithEmoji => bit::EMOJI,
             Kind::WithMedia => bit::MEDIA,
+            Kind::WithPdfs => bit::PDFS,
             _ => return None,
         })
     }
@@ -328,6 +332,10 @@ mod tests {
         assert_eq!(
             when(&crate::copy_file_contents::CopyFileContents::new()),
             MenuWhen::HasTextFiles
+        );
+        assert_eq!(
+            when(&crate::pdf_preview::PdfPreview::new()),
+            MenuWhen::HasPdfs
         );
         assert_eq!(
             when(&crate::hide_media::HideMedia::new()),
