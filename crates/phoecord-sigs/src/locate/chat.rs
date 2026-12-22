@@ -24,6 +24,10 @@ pub struct PaneCommands {
     /// Optional selectable text mouse-down listener. A miss must not disable the commands.
     #[serde(default)]
     pub selection_down: Option<usize>,
+    /// Offset in the `App` of the pointer to its entities' reference counts (an `Arc`), which
+    /// every weak handle's `Weak` equals. Optional: a miss must not disable the commands.
+    #[serde(default)]
+    pub ref_counts: Option<usize>,
 }
 
 /// `MessageCommand` numbers, as `chat/message_command.rs` matches them.
@@ -123,7 +127,142 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
         edit,
         pane_type,
         selection_down: selection_down(ix),
+        ref_counts: ref_counts(ix, reply),
     })
+}
+
+/// Where the `App` keeps its entities' reference counts, from the end of the update the command's
+/// `handler` runs: `App::update` flushes the effects, which first takes the dropped entities under
+/// the counts' lock.
+///
+/// ```text
+/// handler: call update_entity(app, ..)
+/// update_entity: ..; call finish_update(app)      -> call flush_effects(app)
+/// flush_effects: mov rsi, [app + REF_COUNTS]; ..; lock cmpxchg [rsi + 0x10], rcx
+/// ```
+///
+/// Only calls handed the `App` as their first argument are followed, and each function counts for
+/// the first such lock; all that have one must agree.
+fn ref_counts(ix: &Index<'_>, handler: usize) -> Option<usize> {
+    /// `update_entity`, `finish_update`, `flush_effects`.
+    const DEPTH: usize = 3;
+    let app = ix.isa.arg(0)?;
+    let mut level = ix.function(handler)?.calls();
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for _ in 0..DEPTH {
+        let mut next = Vec::new();
+        for callee in level {
+            if !seen.insert(callee) {
+                continue;
+            }
+            let Some(func) = ix.function(callee).filter(|f| f.start == callee) else {
+                continue;
+            };
+            let steps = func.steps();
+            found.extend(locked_field(ix.isa, &steps, app));
+            crate::index::flow::follow(ix.isa, &steps, app, |step, holds| {
+                if let Op::Call(target) | Op::Jump(target) = step.op
+                    && holds(app)
+                {
+                    next.push(target);
+                }
+            });
+        }
+        level = next;
+    }
+    found.sort_unstable();
+    found.dedup();
+    match found.as_slice() {
+        [at] => Some(*at),
+        _ => None,
+    }
+}
+
+/// The offset of the first field of `entry`'s struct that points at an `Arc` whose value starts
+/// with a lock taken right after the pointer is loaded. Offsets inside an entity handle (whose own
+/// `Weak` is locked the same way) are passed over: an `App` starts with a longer head.
+fn locked_field(isa: Isa, steps: &[Step], entry: Reg) -> Option<usize> {
+    /// The strong and weak counts before an `Arc`'s value.
+    const VALUE: isize = 0x10;
+    /// Steps between the pointer's load and the lock.
+    const NEAR: usize = 8;
+    const FIELDS: std::ops::Range<isize> = 0x20..0x1000;
+    let mut fields = Vec::new();
+    crate::index::flow::follow(isa, steps, entry, |step, holds| {
+        if let Op::Load {
+            reg,
+            base,
+            offset,
+            size: 8,
+        } = step.op
+            && holds(base)
+            && FIELDS.contains(&offset)
+            && offset % 8 == 0
+        {
+            fields.push((step.at, reg, offset));
+        }
+    });
+    fields.into_iter().find_map(|(at, reg, offset)| {
+        let from = steps.iter().position(|step| step.at == at)? + 1;
+        let mut value = None;
+        for step in steps[from..].iter().take(NEAR) {
+            match step.op {
+                Op::Atomic {
+                    base,
+                    offset: VALUE,
+                } if base == reg => {
+                    return usize::try_from(offset).ok();
+                }
+                Op::Atomic { base, offset: 0 } if value == Some(base) => {
+                    return usize::try_from(offset).ok();
+                }
+                Op::Offset {
+                    reg: to,
+                    base,
+                    offset: VALUE,
+                } if base == reg => value = Some(to),
+                Op::Call(_) => return None,
+                _ => {}
+            }
+            if step.writes & 1 << reg != 0 {
+                return None;
+            }
+        }
+        None
+    })
+}
+
+#[test]
+fn the_counts_field_is_the_first_whose_arc_is_locked_right_after_its_load() {
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+    let isa = Isa::X86_64 { win64: true };
+    let field = |code: &[u8]| {
+        let img = image(Format::Pe, code.to_vec());
+        let steps = op::decode(&img, isa, BASE, BASE + code.len());
+        locked_field(isa, &steps, 1)
+    };
+    // mov rsi, rcx; mov rax, [rsi+0x40]; mov rsi, [rsi+0x68]; lea rbx, [rsi+0x10];
+    // lock cmpxchg [rsi+0x10], rcx
+    let flush = [
+        0x48, 0x89, 0xce, 0x48, 0x8b, 0x46, 0x40, 0x48, 0x8b, 0x76, 0x68, 0x48, 0x8d, 0x5e, 0x10,
+        0xf0, 0x48, 0x0f, 0xb1, 0x4e, 0x10,
+    ];
+    assert_eq!(field(&flush), Some(0x68));
+    // An entity handle's own `Weak` (+8) is not an `App`'s field.
+    let mut handle = flush;
+    handle[10] = 0x08;
+    assert_eq!(field(&handle), None);
+    // The strong count (+0) is no lock.
+    let mut strong = flush;
+    strong[20] = 0x00;
+    assert_eq!(field(&strong), None);
 }
 
 /// Linux GPUI's selectable text listener, not the editor or the window's event dispatch.
