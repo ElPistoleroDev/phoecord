@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PhoeCord Portable (Windows): a link clicked in Discord opens in the browser window that is already open, not in a second browser with a fresh profile. The browser got the portable folder's `LOCALAPPDATA` / `APPDATA` / `TEMP` from Discord and looked for its profile there; programs of the PC that Discord starts (browsers, app links such as `spotify:`) now get the PC's own folders, and none of PhoeCord's variables. Discord and PhoeCord themselves stay in the portable folder. A browser profile the old behaviour left in `data\roaming` or `data\local` (such as `data\roaming\Opera Software`) is not deleted; see the RUNBOOK. Not checked live yet. Thanks Galaxy_Monkey9!
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.
