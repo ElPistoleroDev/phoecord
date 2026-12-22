@@ -37,7 +37,8 @@
 //! Note: the reference mod reads a message deleted before it saw it from Phoenix's own message
 //! store (SQLite) and names mentions in the history from it; PhoeCord has no access to that store,
 //! so such a deletion goes through (the log says why). The reference mod has no `messages.jsonl`: PhoeCord
-//! keeps `write_log` and `phoecord log`.
+//! keeps `write_log` and `phoecord log`. That file holds at most [`LOG_MAX`] bytes, the oldest lines
+//! going first, and "Clear Message Logs" deletes it.
 //!
 //! Settings (`[plugins.message_logger]`), the reference mod keys, each also read under its earlier
 //! PhoeCord or Vencord name when the new one is not set: `deleteStyle` (`off`, `overlay` or `text`; `off` keeps no deleted message, the others keep
@@ -355,6 +356,8 @@ pub struct Marks {
     /// The newest messages seen in each channel and not deleted since, for a client patch that
     /// must pick another message than a deleted one (`+:emoji:`, task 2.4.11).
     live: Mutex<HashMap<u64, BTreeSet<u64>>>,
+    /// Messages taken off outside the plugin ([`Marks::take_off`]), which it has yet to forget.
+    taken_off: Mutex<Vec<u64>>,
 }
 
 /// Live messages kept per channel, and channels kept.
@@ -489,6 +492,20 @@ impl Marks {
     /// Takes away a mark the proxy no longer has.
     pub fn forget(&self, id: u64) {
         self.remove(id);
+    }
+
+    /// Another plugin took the kept message `id` off the screen (MessageClickActions): its mark
+    /// goes, and MessageLogger forgets it at its next event, before a page of history could
+    /// bring it back.
+    pub fn take_off(&self, id: u64) {
+        if self.remove(id).is_some() {
+            let mut taken = self.taken_off.lock().unwrap_or_else(|e| e.into_inner());
+            taken.push(id);
+        }
+    }
+
+    fn taken_off(&self) -> Vec<u64> {
+        std::mem::take(&mut *self.taken_off.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn get(&self, id: u64) -> Option<Mark> {
@@ -1112,7 +1129,13 @@ pub struct MessageLogger {
     /// Messages sent to the client with their lines written into the text, before a row drew
     /// the marks: [`Self::unline`] sends them again without, once the rows do.
     lined: Mutex<BTreeSet<u64>>,
+    /// Lines written to [`LOG_FILE`] in this run: every [`LOG_CHECK`]th looks at its size.
+    written: AtomicUsize,
 }
+
+/// The most [`LOG_FILE`] holds, and after how many lines that is checked.
+const LOG_MAX: u64 = 16 * 1024 * 1024;
+const LOG_CHECK: usize = 200;
 
 impl MessageLogger {
     pub fn new() -> MessageLogger {
@@ -1123,6 +1146,7 @@ impl MessageLogger {
     pub fn with_marks(marks: Arc<Marks>) -> MessageLogger {
         MessageLogger {
             lined: Mutex::default(),
+            written: AtomicUsize::new(0),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -1481,6 +1505,15 @@ impl MessageLogger {
         let line = serde_json_line(kind, msg, was);
         if let Err(e) = host.append_data(LOG_FILE, &line) {
             host.log(&format!("could not write {LOG_FILE}: {e}"));
+            return;
+        }
+        if self
+            .written
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(LOG_CHECK)
+            && let Err(e) = host.trim_data(LOG_FILE, LOG_MAX)
+        {
+            host.log(&format!("could not shorten {LOG_FILE}: {e}"));
         }
     }
 
@@ -1895,7 +1928,8 @@ impl MessageLogger {
             .count()
     }
 
-    /// "Clear Message Logs": everything kept goes, the saved history of every account too.
+    /// "Clear Message Logs": everything kept goes, the saved history of every account and
+    /// [`LOG_FILE`] too, whether or not `write_log` is still on.
     fn clear_all(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
         let ids: Vec<u64> = st.logged.keys().copied().collect();
         for id in ids {
@@ -1905,6 +1939,11 @@ impl MessageLogger {
         Self::erase(host, st);
         if let Some(account) = host.self_id() {
             st.loaded.insert(account);
+        }
+        if let Err(e) = host.trim_data(LOG_FILE, 0) {
+            host.log(&format!("could not delete {LOG_FILE}: {e}"));
+            let body = host.t("log-not-cleared", &[("file", LOG_FILE)]);
+            host.notify("MessageLogger", &body);
         }
     }
 
@@ -2217,6 +2256,13 @@ impl Plugin for MessageLogger {
         let mut st = self.lock();
         let st = &mut *st;
         self.load(host, &s, st);
+        let mut changed = false;
+        for id in self.marks.taken_off() {
+            changed |= st.logged.remove(&id).is_some();
+        }
+        if changed {
+            self.save_soon(host, st);
+        }
         self.refresh(host, &s, st);
         self.unline(host, st);
         match event {

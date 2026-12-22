@@ -138,9 +138,7 @@ pub fn copy_or_tell(host: &mut dyn Host, title: &str, text: &str) -> bool {
     let copied = copy(text);
     if !copied {
         // Said in the log too: a notification may not be seen (the proxy's is a desktop toast).
-        host.log(&format!(
-            "{title}: the clipboard was not written; shown as a notification"
-        ));
+        host.log("the clipboard was not written; shown as a notification");
         host.notify(title, text);
     }
     copied

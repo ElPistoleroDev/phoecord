@@ -133,6 +133,8 @@ pub fn encode_component(s: &str) -> String {
 }
 
 fn get_json(host: &mut dyn Host, url: &str, headers: &[(&str, &str)]) -> Option<Val> {
+    // The query is not logged: it holds the user's API key and name, or what they listen to.
+    let place = url.split('?').next().unwrap_or_default();
     match host.fetch_with("GET", url, headers, None) {
         Ok(HostResponse {
             status: 200..=299,
@@ -140,11 +142,11 @@ fn get_json(host: &mut dyn Host, url: &str, headers: &[(&str, &str)]) -> Option<
             ..
         }) => Some(b),
         Ok(r) => {
-            host.log(&format!("{url}: HTTP {}", r.status));
+            host.log(&format!("{place}: HTTP {}", r.status));
             None
         }
         Err(e) => {
-            host.log(&format!("{url}: {e}"));
+            host.log(&format!("{place}: {e}"));
             None
         }
     }
@@ -539,6 +541,13 @@ impl MusicRichPresence {
         let user = setting_str(host, "username", "");
         if user.is_empty() {
             st.polling = false;
+            // Nobody to ask about any more: the last song goes too.
+            if st.owned.current.take().is_some()
+                && let Some(presence) = st.owned.resend()
+            {
+                drop(st);
+                host.emit_send(presence::PRESENCE, presence);
+            }
             return;
         }
         let backend = setting_str(host, "scrobblerBackend", "lastfm");
@@ -886,6 +895,26 @@ mod tests {
             Some("https://i.ytimg.com/vi/abc_DEF-1/maxresdefault.jpg".into())
         );
         assert_eq!(youtube_thumbnail("https://example.org/watch?v=x"), None);
+    }
+
+    #[test]
+    fn a_username_taken_out_takes_the_last_song_off_the_profile() {
+        let p = MusicRichPresence::new();
+        let mut h = host();
+        let online = r#"{"op":3,"d":{"status":"online","activities":[]}}"#;
+        presence(&p, &mut h, online);
+        tick(&p, &mut h);
+        let shown = sent_through(&p, &mut h);
+        assert_eq!(shown.at(&["d", "activities"]).unwrap().as_list().len(), 1);
+        h.settings.insert("username".into(), str(""));
+        tick(&p, &mut h);
+        let shown = sent_through(&p, &mut h);
+        assert!(shown.at(&["d", "activities"]).unwrap().as_list().is_empty());
+        // Nor does the client's next presence bring it back.
+        let next = presence(&p, &mut h, online);
+        assert!(next.at(&["d", "activities"]).unwrap().as_list().is_empty());
+        tick(&p, &mut h);
+        assert!(h.sent.is_empty(), "sent once");
     }
 
     #[test]

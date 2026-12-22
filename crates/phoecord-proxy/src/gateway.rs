@@ -14,8 +14,9 @@ use hyper_util::rt::TokioIo;
 use phoecord_core::Val;
 use rustls::pki_types::ServerName;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
@@ -26,6 +27,22 @@ pub fn is_upgrade(req: &Request<Incoming>) -> bool {
     req.headers()
         .get(header::UPGRADE)
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+}
+
+/// One gateway connection in [`Proxy::gateways`], until it is dropped.
+struct Counted(Arc<AtomicUsize>);
+
+impl Counted {
+    fn new(count: &Arc<AtomicUsize>) -> Counted {
+        count.fetch_add(1, Ordering::SeqCst);
+        Counted(count.clone())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Headers worth passing on to Discord when opening the real gateway connection.
@@ -52,6 +69,8 @@ pub async fn upgrade(
         .map(|p| p.as_str().to_string())
         .unwrap_or_else(|| "/".into());
     let codec = Codec::from_query(req.uri().query().unwrap_or(""));
+    // Ends with the connection, however it ends: a client that is gone closes its end at once.
+    let counted = Counted::new(&app.gateways);
 
     let mut up_req = format!("wss://{host}{pq}").into_client_request()?;
     for h in FORWARD {
@@ -59,16 +78,22 @@ pub async fn upgrade(
             up_req.headers_mut().insert(h.clone(), v.clone());
         }
     }
-    let tcp = crate::egress::connect(app.upstream_route()?.as_ref(), &host, 443).await?;
-    tcp.set_nodelay(true).ok();
-    let tls = tokio_rustls::TlsConnector::from(app.upstream_tls.clone())
-        .connect(ServerName::try_from(host.clone())?, tcp)
-        .await?;
-    let (upstream, _) = tokio_tungstenite::client_async(up_req, tls)
-        .await
-        .context("gateway handshake")?;
+    let route = app.upstream_route()?;
+    let upstream = crate::pool::limited(async {
+        let tcp = crate::egress::connect(route.as_ref(), &host, 443).await?;
+        tcp.set_nodelay(true).ok();
+        let tls = tokio_rustls::TlsConnector::from(app.upstream_tls.clone())
+            .connect(ServerName::try_from(host.clone())?, tcp)
+            .await?;
+        let (upstream, _) = tokio_tungstenite::client_async(up_req, tls)
+            .await
+            .context("gateway handshake")?;
+        Ok(upstream)
+    })
+    .await?;
 
     tokio::spawn(async move {
+        let _counted = counted;
         let upgraded = match hyper::upgrade::on(req).await {
             Ok(u) => u,
             Err(e) => return tracing::warn!("client websocket upgrade failed: {e}"),
@@ -145,6 +170,20 @@ fn to_client(drop: bool, reencode: bool, payload: Val, extra: Vec<Val>) -> Optio
         None
     } else {
         Some(std::iter::once(payload).chain(extra).collect())
+    }
+}
+
+/// The next payload a plugin made for the client. A connection so far behind that some were
+/// dropped says how many and goes on with the rest.
+async fn next_local(locals: &mut broadcast::Receiver<Val>) -> Option<Val> {
+    loop {
+        match locals.recv().await {
+            Ok(v) => return Some(v),
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("{n} plugin payload(s) for the client dropped: too many at once");
+            }
+            Err(broadcast::error::RecvError::Closed) => return None,
+        }
     }
 }
 
@@ -311,7 +350,7 @@ where
                 // A plugin send from outside a frame, already through the Send chain.
                 u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
             }
-            Ok(mut v) = locals.recv() => {
+            Some(mut v) = next_local(&mut locals) => {
                 // A payload a plugin made for this client alone (e.g. a slash command answer).
                 if !app.engine.local_goes_out(&mut v) {
                     continue;
@@ -376,6 +415,24 @@ mod tests {
             to_client(true, true, v("chunk"), Vec::new()),
             Some(Vec::new())
         );
+    }
+
+    #[tokio::test]
+    async fn a_full_batch_of_acks_reaches_the_client_and_a_lag_loses_only_the_oldest() {
+        use super::next_local;
+        let (tx, mut rx) = tokio::sync::broadcast::channel(crate::LOCALS);
+        for n in 0..100 {
+            tx.send(Val::Int(n)).unwrap();
+        }
+        for n in 0..100 {
+            assert_eq!(next_local(&mut rx).await, Some(Val::Int(n)));
+        }
+        let (tx, mut rx) = tokio::sync::broadcast::channel(2);
+        for n in 0..5 {
+            tx.send(Val::Int(n)).unwrap();
+        }
+        assert_eq!(next_local(&mut rx).await, Some(Val::Int(3)));
+        assert_eq!(next_local(&mut rx).await, Some(Val::Int(4)));
     }
 
     #[test]

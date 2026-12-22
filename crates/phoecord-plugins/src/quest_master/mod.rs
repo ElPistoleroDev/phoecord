@@ -92,7 +92,7 @@
 //!   start of every cycle; between cycles the copy also learns from the client's own quest answers.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::Shared;
+use crate::state::Fed;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, TIMER_EVENT, Val, Verdict,
 };
@@ -480,6 +480,8 @@ struct Engine {
     /// Session timers still pending, so `stop` can cancel them.
     tags: HashSet<String>,
     autostarted: bool,
+    /// A `READY` came: `autoStart` is up to the next [`CMD_TAG`].
+    start_due: bool,
     /// DMs as `(channel, last_message_id)`; guilds with their voice channels `(position, id)`.
     dms: Vec<(u64, u64)>,
     vocal: Vec<(u64, Vec<(i64, u64)>)>,
@@ -526,6 +528,7 @@ impl Default for Engine {
             pending: Vec::new(),
             tags: HashSet::new(),
             autostarted: false,
+            start_due: false,
             dms: Vec::new(),
             vocal: Vec::new(),
             presence: None,
@@ -607,6 +610,13 @@ impl Engine {
     fn on_timer(&mut self, host: &mut dyn Host, tag: &str) {
         if tag == CMD_TAG {
             self.run_cmds(host);
+            // autoStart: open the dashboard (the picker) when the plugin starts.
+            if std::mem::take(&mut self.start_due) && !self.autostarted && !self.active() {
+                self.autostarted = true;
+                if flag(host, "autoStart", true) {
+                    self.ui_show(host);
+                }
+            }
             return;
         }
         if tag == ui::TIMER_TAG {
@@ -2177,7 +2187,10 @@ impl Engine {
 
     fn observe(&mut self, name: &str, d: &Val) {
         match name {
+            // Your own only ([`QuestMaster::on_event`]).
+            "VOICE_STATE_UPDATE" => self.voice_seen(d),
             "READY" => {
+                self.start_due = true;
                 self.dms.clear();
                 self.vocal.clear();
                 for c in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
@@ -2332,7 +2345,7 @@ fn is_our_command(body: &Val) -> bool {
 
 pub struct QuestMaster {
     manifest: Manifest,
-    state: Shared<Engine>,
+    state: Fed<Engine>,
 }
 
 impl Default for QuestMaster {
@@ -2363,7 +2376,7 @@ impl QuestMaster {
                 ];
                 m
             },
-            state: Shared::default(),
+            state: Fed::new(Engine::default(), Engine::observe),
         }
     }
 
@@ -2561,6 +2574,26 @@ impl Plugin for QuestMaster {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        // The gateway never waits for a run that asks Discord: it only leaves word.
+        match &event {
+            Event::Dispatch { name, payload, .. } if DISPATCHES.contains(name) => {
+                let d = payload.get("d").unwrap_or(payload);
+                let me = host.self_id();
+                if *name != "VOICE_STATE_UPDATE" || (me.is_some() && d.id_at(&["user_id"]) == me) {
+                    self.state.feed(name, d);
+                }
+                if *name == "READY" {
+                    let _ = host.schedule_as_event(50, CMD_TAG);
+                }
+                return Verdict::Pass;
+            }
+            Event::Send { op, payload } if *op == spoof::VOICE_STATE_UPDATE => {
+                let d = payload.get("d").unwrap_or(payload);
+                self.state.feed("VOICE_STATE_UPDATE", d);
+                return Verdict::Pass;
+            }
+            _ => {}
+        }
         let mut st = self.state.lock();
         match event {
             Event::Ui(ui) => {
@@ -2576,29 +2609,6 @@ impl Plugin for QuestMaster {
                 if let Some(tag) = tag {
                     st.on_timer(host, &tag);
                 }
-            }
-            Event::Dispatch { name, payload, .. } if DISPATCHES.contains(&name) => {
-                let d = payload.get("d").unwrap_or(payload);
-                if name == "VOICE_STATE_UPDATE" {
-                    if host.self_id().is_some() && d.id_at(&["user_id"]) == host.self_id() {
-                        st.voice_seen(d);
-                    }
-                } else {
-                    st.observe(name, d);
-                }
-                if !st.pending.is_empty() {
-                    st.run_cmds(host);
-                }
-                // autoStart: open the dashboard (the picker) when the plugin starts.
-                if name == "READY" && !st.autostarted && !st.active() {
-                    st.autostarted = true;
-                    if flag(host, "autoStart", true) {
-                        st.ui_show(host);
-                    }
-                }
-            }
-            Event::Send { op, payload } if op == spoof::VOICE_STATE_UPDATE => {
-                st.voice_seen(payload.get("d").unwrap_or(payload));
             }
             Event::Send { op, payload } if op == spoof::PRESENCE_UPDATE => {
                 if st.presence_sent(payload) {

@@ -38,10 +38,34 @@ fn allowed(peer: &SocketAddr) -> bool {
 /// client ever reached the proxy).
 pub static ACCEPTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Pause after a failed accept, so running out of sockets does not spin.
+const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The next connection. A failed accept (no free file descriptor, a client that gave up while it
+/// waited) is that attempt's problem alone: the proxy goes on.
+async fn next_connection<T, F>(mut accept: impl FnMut() -> F) -> T
+where
+    F: Future<Output = std::io::Result<T>>,
+{
+    let mut failed = 0u64;
+    loop {
+        match accept().await {
+            Ok(conn) => return conn,
+            Err(e) => {
+                if failed.is_multiple_of(100) {
+                    tracing::warn!("a connection was not accepted, trying again: {e}");
+                }
+                failed += 1;
+                tokio::time::sleep(ACCEPT_PAUSE).await;
+            }
+        }
+    }
+}
+
 pub async fn serve(app: Arc<Proxy>, listener: TcpListener) -> Result<()> {
     app.spawn_timers();
     loop {
-        let (sock, peer) = listener.accept().await?;
+        let (sock, peer) = next_connection(|| listener.accept()).await;
         if ACCEPTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
             tracing::info!("the first connection reached the proxy from {peer}");
         }
@@ -166,6 +190,21 @@ mod tests {
     use phoecord_plugin_runtime::Chain;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_accept_does_not_end_the_proxy() {
+        let mut tries = 0;
+        let got = next_connection(|| {
+            tries += 1;
+            let answer = match tries {
+                1 | 2 => Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted)),
+                _ => Ok(7),
+            };
+            std::future::ready(answer)
+        })
+        .await;
+        assert_eq!((got, tries), (7, 3));
+    }
 
     #[test]
     fn only_loopback_peers_are_served() {

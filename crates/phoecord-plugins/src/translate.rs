@@ -43,8 +43,11 @@
 //! The channel menu's "Translate Settings" opens Vencord's window as a modal (where the host
 //! draws modals): whether auto-translate is on, with a button to flip it, and the four languages
 //! as fields. A field left empty keeps its language; a typed one (a code like `de` or a name like
-//! `German`) is kept in the plugin's kv store as `lang.<setting>` and wins over the setting, as
-//! `autoTranslate`'s kv entry does. An unknown language is told in a notification and not kept.
+//! `German`) is written to the setting itself, the one the settings page shows and changes; until
+//! the host shows it there, the kv entry `lang.<setting>` stands in for it. A PhoeCord before
+//! 1.4.4 kept the window's choice in that entry alone, where it won over the page for ever: such a
+//! choice is moved into the setting, so the language in use stays ([`Translate::settle`]). An
+//! unknown language is told in a notification and not kept.
 //!
 //! Not ported: translating only the selected text.
 
@@ -60,7 +63,8 @@ use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
     ModalItem, Plugin, UiEvent, Val, Verdict,
 };
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -752,6 +756,10 @@ pub struct Translate {
     scope: Mutex<(u64, Option<u64>)>,
     /// What the user typed in the open window's fields, until its button says what to do.
     typed: Mutex<Vec<(String, String)>>,
+    /// Whether no `lang.<setting>` entry waits for its setting any more.
+    settled: AtomicBool,
+    /// The languages written to their settings in this run, with what each setting was before.
+    moving: Mutex<HashMap<&'static str, String>>,
 }
 
 impl Translate {
@@ -788,6 +796,8 @@ impl Translate {
             kept: Kept::default(),
             translations,
             typed: Mutex::new(Vec::new()),
+            settled: AtomicBool::new(false),
+            moving: Mutex::default(),
             scope: Mutex::default(),
         }
     }
@@ -838,7 +848,8 @@ pub struct Translation {
     pub text: String,
 }
 
-/// A language setting: the window's choice (kv `lang.<key>`), else the setting, else `default`.
+/// A language setting: the window's choice on its way there (kv `lang.<key>`), else the setting,
+/// else `default`.
 fn configured(host: &dyn Host, key: &str, default: &str) -> String {
     host.kv_get(&format!("lang.{key}"))
         .and_then(|v| v.as_str().map(str::to_string))
@@ -1212,6 +1223,40 @@ impl Translate {
         self.typed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Moves the window's languages (kv `lang.<setting>`) into their settings. An entry goes once
+    /// its setting shows it, or shows another one the user picked on the settings page since.
+    /// Where the setting cannot be written, the entry stands until the page changes it.
+    fn settle(&self, host: &mut dyn Host) {
+        if self.settled.load(Ordering::Acquire) {
+            return;
+        }
+        let mut settled = true;
+        let mut moving = self.moving.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, ..) in LANGUAGES {
+            let kept = format!("lang.{key}");
+            let text = |v: Option<Val>| v.and_then(|v| v.as_str().map(str::to_string));
+            let Some(chosen) = text(host.kv_get(&kept)).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let shown = text(host.setting(key)).unwrap_or_default();
+            if shown == chosen || moving.get(key).is_some_and(|before| *before != shown) {
+                moving.remove(key);
+                host.kv_set(&kept, Val::Str(String::new()));
+                continue;
+            }
+            settled = false;
+            if !moving.contains_key(key) {
+                if let Err(e) = host.set_setting(key, Val::Str(chosen)) {
+                    host.log(&format!(
+                        "translate: {key} stays in the plugin's store ({e})"
+                    ));
+                }
+                moving.insert(key, shown);
+            }
+        }
+        self.settled.store(settled, Ordering::Release);
+    }
+
     /// The window's "Save": keeps each typed language, tells the unknown ones.
     fn save(&self, host: &mut dyn Host) {
         let typed = std::mem::take(&mut *self.typed_now());
@@ -1229,7 +1274,10 @@ impl Translate {
                     continue;
                 }
                 key
-            } else if LANGUAGES.iter().any(|(key, ..)| *key == field) {
+            } else if let Some((key, ..)) = LANGUAGES.iter().find(|(key, ..)| *key == field) {
+                let mut moving = self.moving.lock().unwrap_or_else(|e| e.into_inner());
+                moving.remove(key);
+                self.settled.store(false, Ordering::Release);
                 format!("lang.{field}")
             } else {
                 continue;
@@ -1237,8 +1285,10 @@ impl Translate {
             if value.trim().is_empty() {
                 continue;
             }
-            if scoped.is_none() && value.trim() == "-" {
-                host.kv_set(&key, Val::Str(String::new()));
+            if value.trim() == "-" {
+                let default = LANGUAGES.iter().find(|(key, ..)| *key == field);
+                let default = default.map_or("", |(_, default, _)| default);
+                host.kv_set(&key, Val::Str(default.into()));
                 continue;
             }
             if field.ends_with("Output") && value.trim().eq_ignore_ascii_case("interface") {
@@ -1256,6 +1306,7 @@ impl Translate {
                 }
             }
         }
+        self.settle(host);
     }
 
     fn run(&self, host: &mut dyn Host, inv: &Invocation) -> String {
@@ -1623,6 +1674,7 @@ impl Plugin for Translate {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        self.settle(host);
         match event {
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_TRANSLATE,
@@ -2212,6 +2264,65 @@ mod tests {
         // The command and the menu entry share the one switch.
         assert!(run(&p, &mut h, "autotranslate", &[]).contains("off"));
         flip(&p, &mut h);
+    }
+
+    #[test]
+    fn the_window_and_the_settings_page_set_the_same_language() {
+        const KEY: &str = "receivedOutput";
+        let (_model, p) = with_model();
+        let any = |p: &Translate, h: &mut Rec| {
+            let entry = "of_another_plugin";
+            let click = UiEvent::ChannelMenuAction {
+                entry,
+                channel_id: 8,
+                guild_id: None,
+            };
+            p.on_event(h, Event::Ui(click));
+        };
+        let type_in = |p: &Translate, h: &mut Rec, value: &str| {
+            for event in [
+                UiEvent::ModalField {
+                    modal: WINDOW,
+                    field: KEY,
+                    value,
+                },
+                UiEvent::ModalAction {
+                    modal: WINDOW,
+                    action: WINDOW_SAVE,
+                },
+            ] {
+                p.on_event(h, Event::Ui(event));
+            }
+        };
+        let lang = |code: &str| Val::Str(code.into());
+        // The window's choice of before: in the store alone, over the page's "fr".
+        let mut h = Rec::default().with(KEY, lang("fr"));
+        h.kv_set("lang.receivedOutput", lang("de"));
+        any(&p, &mut h);
+        any(&p, &mut h);
+        assert_eq!(h.written, [(KEY.to_string(), lang("de"))], "written once");
+        assert_eq!(setting(&h, KEY, "interface"), "de", "it stays in use");
+        h.settings.insert(KEY.into(), lang("de"));
+        any(&p, &mut h);
+        // From here on the page's choice counts.
+        h.settings.insert(KEY.into(), lang("ja"));
+        any(&p, &mut h);
+        assert_eq!(setting(&h, KEY, "interface"), "ja");
+        // And the window writes what the page shows.
+        type_in(&p, &mut h, "Spanish");
+        assert_eq!(h.written.last(), Some(&(KEY.to_string(), lang("es"))));
+        assert_eq!(setting(&h, KEY, "interface"), "es", "at once");
+        // Changed on the page before the host showed the window's.
+        h.settings.insert(KEY.into(), lang("it"));
+        any(&p, &mut h);
+        assert_eq!(setting(&h, KEY, "interface"), "it");
+        // A dash: the default, on the page too.
+        type_in(&p, &mut h, "-");
+        assert_eq!(
+            h.written.last(),
+            Some(&(KEY.to_string(), lang("interface")))
+        );
+        assert_eq!(h.written.len(), 3);
     }
 
     #[test]

@@ -1112,6 +1112,13 @@ pub trait Host {
         let _ = (file, line);
         Err("Host::append_data is not supported by this host".into())
     }
+    /// Keeps the file [`Host::append_data`] writes under `max_bytes`: a longer one loses its
+    /// oldest lines, down to three quarters of that; `0` deletes it. The rewrite is atomic. Not in
+    /// the frozen WIT.
+    fn trim_data(&mut self, file: &str, max_bytes: u64) -> Result<(), String> {
+        let _ = (file, max_bytes);
+        Err("Host::trim_data is not supported by this host".into())
+    }
     /// A string of this plugin's own bundle (`i18n/<lang>.ftl`) in the user's language, with
     /// `args` filled into its `{ $name }` placeholders. Lookup: the user's language, then English,
     /// then the key itself. The default returns the key, so a host without bundles still works.
@@ -1134,6 +1141,13 @@ pub trait Host {
     fn schedule(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
         let _ = (after_ms, tag);
         Err("Host::schedule is not supported by this host".into())
+    }
+    /// [`Host::schedule`] for work that belongs to the event being handled: with several accounts
+    /// the timer, and the REST calls it makes, are those of the account whose connection brought
+    /// the event ([`Host::self_id`] is the same there). Added to v1 as an additive method; the
+    /// default is `schedule`.
+    fn schedule_as_event(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
+        self.schedule(after_ms, tag)
     }
     /// Cancel every pending timer of this plugin with this `tag` (nothing pending: no-op).
     fn cancel_schedule(&mut self, tag: &str) {
@@ -1586,6 +1600,7 @@ mod tests {
         assert_eq!(h.fetch("GET", "https://x/", None).map(|_| ()), msg("fetch"));
         assert_eq!(h.rest("GET", "/x", None).map(|_| ()), msg("rest"));
         assert_eq!(h.append_data("f", "l"), msg("append_data"));
+        assert_eq!(h.trim_data("f", 0), msg("trim_data"));
         assert_eq!(h.set_plugin_enabled("p", true), msg("set_plugin_enabled"));
         assert_eq!(h.set_streamer_mode(true), msg("set_streamer_mode"));
         assert_eq!(

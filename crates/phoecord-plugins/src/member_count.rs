@@ -239,8 +239,6 @@ pub struct MemberCount {
     state: Shared<State>,
     /// Whether the timer that asks for the counts is set.
     ticking: AtomicBool,
-    /// Set when the host has no network: the counts stay the gateway's.
-    offline: AtomicBool,
 }
 
 impl MemberCount {
@@ -269,7 +267,6 @@ impl MemberCount {
             },
             state,
             ticking: AtomicBool::new(false),
-            offline: AtomicBool::new(false),
         }
     }
 
@@ -280,12 +277,9 @@ impl MemberCount {
             let route = format!("/users/@me/guilds?with_counts=true&limit={PAGE}{after}");
             let answer = match host.rest("GET", &route, None) {
                 Ok(answer) => answer,
-                Err(_) => {
-                    // No network on this host (or the rate limiter said no): the gateway's
-                    // counts stay, and nothing is asked again.
-                    self.offline.store(true, Ordering::Relaxed);
-                    return;
-                }
+                // No network now, or the rate limiter said no: the counts stay as they are until
+                // the next tick asks again.
+                Err(_) => return,
             };
             let Some(body) = answer.body.as_ref().filter(|_| answer.status == 200) else {
                 return;
@@ -348,8 +342,7 @@ impl Plugin for MemberCount {
             } else if wanted(name) {
                 self.state.lock().observe(name, dispatch_data(payload));
             }
-            if !self.offline.load(Ordering::Relaxed) && !self.ticking.swap(true, Ordering::Relaxed)
-            {
+            if !self.ticking.swap(true, Ordering::Relaxed) {
                 let after = if name == TIMER_EVENT {
                     EVERY_MS
                 } else {
@@ -607,18 +600,22 @@ mod tests {
     }
 
     #[test]
-    fn a_host_without_network_keeps_the_gateways_counts_and_stops_asking() {
+    fn a_failed_request_keeps_the_counts_and_waits_for_the_next_tick() {
         let plugin = MemberCount::new();
-        let mut h = Cfg::default();
-        // `Cfg` has no `rest`, as a host without network: the plugin stops asking.
-        plugin.fetch(&mut h);
-        assert!(plugin.offline.load(Ordering::Relaxed));
+        // `Cfg` has no `rest`: the request fails.
+        plugin.fetch(&mut Cfg::default());
+        let state = plugin.state.clone();
         let chain = Chain::new(vec![Box::new(plugin)]);
-        let mut frame = j(r#"{"id":"1","member_count":3}"#);
-        assert_eq!(
-            chain.dispatch(&mut h, "GUILD_CREATE", &mut frame, &mut Vec::new()),
-            Outcome::Untouched
-        );
+        let mut h = Rec::default();
+        for _ in 0..2 {
+            let mut frame = j(r#"{"id":"1","member_count":3}"#);
+            chain.dispatch(&mut h, "GUILD_CREATE", &mut frame, &mut Vec::new());
+        }
+        assert!(h.rest_calls.is_empty(), "only a tick asks");
+        assert_eq!(h.scheduled, [(FIRST_MS, TICK_TAG.to_string())]);
+        tick(&chain, &mut h);
+        assert_eq!(h.rest_calls.len(), 1);
+        assert_eq!(Tooltips(state).of(1).unwrap().members, Some(3));
     }
 
     #[test]
@@ -631,7 +628,6 @@ mod tests {
             "{}",
         );
         plugin.fetch(&mut h);
-        assert!(!plugin.offline.load(Ordering::Relaxed));
         assert_eq!(shown(&plugin, 1), None);
     }
 

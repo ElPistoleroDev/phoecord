@@ -550,6 +550,8 @@ impl Engine {
         });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         if matches!(name.as_str(), "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK") {
+            // Before the chain: MessageLogger rewrites the frame.
+            (self.shared.messages)(&name, payload.get("d").unwrap_or(&payload), false);
             // MessageLogger can retain the row and consume the original deletion.
             self.chain.dispatch_to(
                 &mut host,
@@ -567,6 +569,9 @@ impl Engine {
             Outcome::Changed => (true, false),
             Outcome::Dropped { .. } | Outcome::Replied { .. } => (false, true),
         };
+        if matches!(name.as_str(), "MESSAGE_CREATE" | "MESSAGE_UPDATE") {
+            (self.shared.messages)(&name, payload.get("d").unwrap_or(&payload), drop);
+        }
         extra.append(&mut host.locals);
         DispatchResult {
             payload,
@@ -602,6 +607,17 @@ impl Engine {
     /// `GUILD_CREATE` carried (yet).
     pub fn missing_guilds(&self, account: Option<u64>) -> Vec<u64> {
         self.shared.account.lock().unwrap().missing_guilds(account)
+    }
+
+    /// The account that surely has `channel` or `guild`; `None` where nothing tells, or with
+    /// neither given.
+    pub fn account_of_place(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        channel.or(guild)?;
+        self.shared
+            .account
+            .lock()
+            .unwrap()
+            .account_at(channel, guild)
     }
 
     /// The account to ask Discord about `guild` as.

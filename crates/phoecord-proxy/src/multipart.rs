@@ -28,7 +28,7 @@ impl Part {
                 .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("content-disposition"))
         })?;
         let (_, value) = line.split_once(':')?;
-        value.split(';').skip(1).find_map(|p| {
+        params(value).into_iter().skip(1).find_map(|p| {
             let (k, v) = p.trim().split_once('=')?;
             k.trim()
                 .eq_ignore_ascii_case(key)
@@ -57,11 +57,11 @@ impl Part {
                 if !k.trim().eq_ignore_ascii_case("content-disposition") {
                     return l.to_string();
                 }
-                let mut params: Vec<String> = Vec::new();
-                for (i, p) in v.split(';').enumerate() {
+                let mut kept: Vec<String> = Vec::new();
+                for (i, p) in params(v).into_iter().enumerate() {
                     let p = p.trim();
                     if i == 0 {
-                        params.push(p.to_string());
+                        kept.push(p.to_string());
                         continue;
                     }
                     let key = p.split_once('=').map_or(p, |(k, _)| k).trim();
@@ -69,12 +69,12 @@ impl Part {
                         continue;
                     }
                     if key.eq_ignore_ascii_case("filename") {
-                        params.push(format!("filename=\"{}\"", quote(name)));
+                        kept.push(format!("filename=\"{}\"", quote(name)));
                     } else {
-                        params.push(p.to_string());
+                        kept.push(p.to_string());
                     }
                 }
-                format!("{}: {}", k, params.join("; "))
+                format!("{}: {}", k, kept.join("; "))
             })
             .collect();
         Part {
@@ -82,6 +82,27 @@ impl Part {
             data: self.data.clone(),
         }
     }
+}
+
+/// The parameters of a header value: split at `;`, but not inside a quoted string (a file name may
+/// hold one).
+fn params(value: &str) -> Vec<&str> {
+    let (mut out, mut start) = (Vec::new(), 0);
+    let (mut quoted, mut escaped) = (false, false);
+    for (i, c) in value.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                out.push(&value[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&value[start..]);
+    out
 }
 
 fn unquote(v: &str) -> String {
@@ -332,6 +353,20 @@ mod tests {
             h.contains("filename=\"new.txt\"") && !h.contains("filename*"),
             "{h}"
         );
+    }
+
+    #[test]
+    fn a_semicolon_in_a_file_name_is_part_of_it() {
+        let part = |name: &str| Part {
+            headers: format!(
+                "Content-Disposition: form-data; name=\"files[0]\"; filename=\"{name}\""
+            )
+            .into_bytes(),
+            data: Vec::new(),
+        };
+        assert_eq!(part("a;b.png").filename().as_deref(), Some("a;b.png"));
+        assert_eq!(part("a\\\";b.png").filename().as_deref(), Some("a\";b.png"));
+        assert_eq!(part("a;b.png").renamed("c;d.png"), part("c;d.png"));
     }
 
     #[test]

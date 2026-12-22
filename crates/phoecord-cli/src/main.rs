@@ -1285,7 +1285,9 @@ async fn run(
                         "{}",
                         tf(l10n, "cli-client-exited", &[("status", &format!("exit code: {code}"))])
                     );
-                    if let Some(g) = _dir_guard.take() {
+                    if serve_others(&proxy, &mut server, cfg!(windows).then_some(pid)).await?
+                        && let Some(g) = _dir_guard.take()
+                    {
                         end_phoenix_dir(g);
                     }
                     return Ok(());
@@ -1302,11 +1304,13 @@ async fn run(
         // any process of that folder runs, then end like a normal exit (cleanup included).
         let dir = s.exe.parent().map(std::path::Path::to_path_buf);
         tokio::select! {
-            r = server => r??,
+            r = &mut server => r??,
             _ = interrupted() => {}
             () = watch_dir(dir) => {
                 tracing::info!("no Discord of the launched folder is left; stopping");
-                if let Some(g) = _dir_guard.take() {
+                if serve_others(&proxy, &mut server, None).await?
+                    && let Some(g) = _dir_guard.take()
+                {
                     end_phoenix_dir(g);
                 }
             }
@@ -1340,14 +1344,16 @@ async fn run(
                 if started.elapsed() < Duration::from_secs(15) {
                     tracing::info!("{}", tf(l10n, "cli-launcher-exited", &[("status", &status)]));
                     tokio::select! {
-                        r = server => r??,
+                        r = &mut server => r??,
                         _ = interrupted() => {}
                         () = watch_dir(dir) => {
                             tracing::info!("no Discord of the launched folder is left; stopping");
+                            serve_others(&proxy, &mut server, None).await?;
                         }
                     }
                 } else {
                     tracing::info!("{}", tf(l10n, "cli-client-exited", &[("status", &status)]));
+                    serve_others(&proxy, &mut server, None).await?;
                 }
             }
             _ = interrupted() => {}
@@ -1359,6 +1365,24 @@ async fn run(
         _ = interrupted() => {}
     }
     Ok(())
+}
+
+/// The client of this launch is gone: serves on while another Discord that a later launch started
+/// through this proxy ([`reuse_proxy`]) is connected. `true` when nobody is left (at once with no
+/// other client), `false` when it was interrupted before. `own` is the client's process, where that
+/// is surely the one the loader is in (on Linux it may be a wrapper's).
+async fn serve_others(
+    proxy: &Proxy,
+    server: &mut tokio::task::JoinHandle<Result<()>>,
+    own: Option<u32>,
+) -> Result<bool> {
+    use phoecord_proxy::ipc;
+    let loaders = || own.map_or_else(ipc::loader_connections, ipc::loader_connections_beside);
+    tokio::select! {
+        r = server => r?.map(|()| false),
+        _ = interrupted() => Ok(false),
+        () = client_watch::others_gone(|| proxy.gateways_open(), loaders, own.is_some()) => Ok(true),
+    }
 }
 
 /// Resolves when no process of the launched client folder is left (see [`client_watch`]); never

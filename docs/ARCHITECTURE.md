@@ -149,8 +149,8 @@ pub enum Event<'a>   { RestRequest{..}, RestResponse{..}, Dispatch{..}, Send{..}
 pub enum UiEvent<'a> { MenuAction { entry, channel_id, message_id } }
 pub enum Verdict     { Pass, Changed, Drop, Reply { status, body } }
 pub trait Host       { setting, kv_get, kv_set, self_id, notify, log, emit_send, emit_dispatch,
-                       plugin_enabled, set_plugin_enabled, set_setting, append_data, guild_emojis, channel_guild, rest, fetch,
-                       t, schedule, cancel_schedule, fetch_with, request_query }
+                       plugin_enabled, set_plugin_enabled, set_setting, append_data, trim_data, guild_emojis, channel_guild, rest, fetch,
+                       t, schedule, schedule_as_event, cancel_schedule, fetch_with, request_query }
 pub trait ChainHost: Host { begin_plugin, set_fetch_hosts }   // host side, only the chain calls it
 ```
 
@@ -169,7 +169,7 @@ What the network and timer methods of `Host` do, on both transports:
 - **`rest(method, route, body)`** calls Discord's API as the user's own client session. The client's `Authorization` and headers are kept in memory only (never on disk, in logs or in a plugin's hands; dropped after 30 minutes without client traffic or on a 401). It sends only to the client's own API host with a plain route, at 5 calls per 5 s per plugin, 5/s overall and Discord's own rate-limit buckets; a refusal says `retry in X s`. **`rest_files`** sends files the same way as `multipart/form-data` (at most 10 files and 25 MB).
 - **`fetch`** calls an outside HTTPS host only if the plugin lists it (`fetch = [...]` in `plugin.toml`, `Manifest.fetch` for built-ins; `*.example.com` matches exactly one more label) or the user added that exact host for the plugin in `config.toml` (`[plugins.<id>] fetch_hosts`); a plugin cannot widen its own list. No Discord credentials, no cookies, no redirects, a 16 MB answer cap. **`fetch_with`** adds the plugin's own headers, refusing `Host`, `Authorization`, `Cookie`, `Proxy-*`, hop-by-hop names and any CR/LF.
 - **`HostResponse`** carries status, selected headers, JSON body or text, and the raw `bytes` when the answer is not JSON.
-- **`schedule(after_ms, tag)`** asks for a `PHOECORD_TIMER` dispatch (`d.tag`) for the calling plugin only (50 ms minimum, 24 h maximum, 64 pending per plugin, memory only); `cancel_schedule(tag)` drops it.
+- **`schedule(after_ms, tag)`** asks for a `PHOECORD_TIMER` dispatch (`d.tag`) for the calling plugin only (50 ms minimum, 24 h maximum, 64 pending per plugin, memory only); `cancel_schedule(tag)` drops it. `schedule_as_event` keeps the account of the event being handled, for its REST calls. A `rest` or `fetch` inside a gateway dispatch holds up every message behind it: let the frame go on and ask from a timer (`phoecord_plugins::late` for messages).
 - **Queued sends.** Sends queued outside a gateway frame go to the newest live gateway connection at once (`live.rs`, proxy), and every plugin-queued send passes the Send chain once. A plugin that sends from a timer should want gateway events, or the connection may be a raw passthrough and the send is dropped with a log line.
 
 `rest`, `rest_files` and `fetch` go through `upstream` when it is set.

@@ -34,7 +34,7 @@ use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use regex::{Regex, RegexBuilder};
 use std::sync::{Arc, Mutex};
 
-const PLUGIN_ID: &str = "block_keywords";
+pub(crate) const PLUGIN_ID: &str = "block_keywords";
 const EVENTS: &[&str] = &["MESSAGE_CREATE", "MESSAGE_UPDATE"];
 /// Your own message ids remembered, for embed-only updates without an author.
 const OWN_MESSAGES: usize = 512;
@@ -318,14 +318,17 @@ impl BlockKeywords {
 
     /// Whether `message` is hidden from history by this plugin or by `no_blocked_messages` (the
     /// other history-filtering plugin): see the identical method there for why both must combine.
-    fn combined_hide(&self, message: &Val, me: Option<u64>) -> bool {
-        self.lock().hides(message, me) || {
-            let author = message.id_at(&["author", "id"]);
-            self.no_blocked
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .hides_in_history(author)
-        }
+    /// `other` is whether that plugin runs ([`crate::history::runs`]): its filter stays in memory
+    /// after it is switched off.
+    fn combined_hide(&self, message: &Val, me: Option<u64>, other: bool) -> bool {
+        self.lock().hides(message, me)
+            || other && {
+                let author = message.id_at(&["author", "id"]);
+                self.no_blocked
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .hides_in_history(author)
+            }
     }
 
     /// The state with matchers for the current settings; a notification when lines are invalid.
@@ -403,19 +406,20 @@ impl Plugin for BlockKeywords {
             } if is_history(method, route) => {
                 let me = host.self_id();
                 drop(self.refreshed(host));
+                let other = crate::history::runs(host, "no_blocked_messages");
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };
                 let kept: Vec<Val> = list
                     .iter()
-                    .filter(|m| !self.combined_hide(m, me))
+                    .filter(|m| !self.combined_hide(m, me, other))
                     .cloned()
                     .collect();
                 if kept.len() == list.len() {
                     return Verdict::Pass;
                 }
                 let query = host.request_query();
-                let mut hide = |m: &Val| self.combined_hide(m, me);
+                let mut hide = |m: &Val| self.combined_hide(m, me, other);
                 *list =
                     crate::history::refill(host, route, query.as_deref(), list, kept, &mut hide);
                 Verdict::Changed

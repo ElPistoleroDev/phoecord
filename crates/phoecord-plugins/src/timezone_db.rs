@@ -223,6 +223,14 @@ impl State {
         waiting || self.queue.contains(&user)
     }
 
+    /// [`State::want`], before the rows' own wishes: the next timer asks for them first.
+    fn queue_up(&mut self, user: u64) {
+        if self.want(user) {
+            self.queue.retain(|&id| id != user);
+            self.queue.push_front(user);
+        }
+    }
+
     fn clock(&mut self, user: u64, now: jiff::Timestamp) -> Clock {
         let pending = self.want(user);
         Clock {
@@ -572,7 +580,8 @@ impl Plugin for TimezoneDb {
                 if let Some(author) = payload.get("d").and_then(|d| self.note(d)) {
                     let has_own = self.state.lock().mine.iter().any(|(u, _)| *u == author);
                     if opts.look_up && !has_own {
-                        self.look_up(host, author);
+                        // The timer asks: the message does not wait for the service.
+                        self.state.lock().queue_up(author);
                     }
                 }
             }
@@ -614,6 +623,7 @@ mod tests {
         let mut frame = j(&format!(
             r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"{id}","channel_id":"5","content":"hi","author":{{"id":"{author}","username":"ann","global_name":"Ann"}}}}}}"#
         ));
+        let asked = h.fetch_calls.len();
         let mut ex = Vec::new();
         let v = p.on_event(
             h,
@@ -624,6 +634,21 @@ mod tests {
             },
         );
         assert_eq!(v, Verdict::Pass);
+        assert_eq!(
+            h.fetch_calls.len(),
+            asked,
+            "the message does not wait for the service"
+        );
+        let mut tick = Rec::timer_frame(TICK_TAG);
+        let mut ex = Vec::new();
+        p.on_event(
+            h,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload: &mut tick,
+                extra: &mut ex,
+            },
+        );
     }
 
     fn run(p: &TimezoneDb, h: &mut Rec, options: &[(&str, &str)]) -> String {

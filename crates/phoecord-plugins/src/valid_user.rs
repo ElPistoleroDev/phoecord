@@ -15,7 +15,9 @@
 //!
 //! Limits: at most `max_per_message` lookups per message (default 15), at most `max_per_minute`
 //! lookups in total (default 30), and at most 5 Discord calls per 5 s (the host's allowance for a
-//! plugin). A lookup that the cap, the minute budget or the 5 s pace stops is not lost: the
+//! plugin). A gateway message never waits for a lookup:
+//! it goes on with who is known, and the others follow in a `MESSAGE_UPDATE` ([`crate::late`]). A
+//! lookup that the cap, the minute budget or the 5 s pace stops is not lost: the
 //! message waits in a queue and a timer resolves the rest, 5 s apart, then pushes the finished
 //! message to the client as a `MESSAGE_UPDATE`. A failure (429, 5xx) ends the lookups of that
 //! pass; one log line per message names the ids left and why (cap, rate limit, lookup failed). Users Discord refuses on both routes are
@@ -27,10 +29,12 @@
 //! Not ported: the hover trigger, the fake profile badges and the profile fetch-failure dispatch
 //! (they only exist for the client's user popout, Phase 2).
 
+use crate::late::{self, Late};
 use crate::state::{Shared, dispatch_data, dispatch_data_mut, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_PER_MESSAGE: i64 = 15;
@@ -39,12 +43,11 @@ const MAX_IDS_PER_MESSAGE: usize = 100;
 /// The host allows a plugin this many Discord calls per [`PACE_WINDOW`].
 const CALLS_PER_WINDOW: usize = 5;
 const PACE_WINDOW: Duration = Duration::from_secs(5);
-/// The timer that resolves the queued ids, a little after one pace window.
-const RETRY_TAG: &str = "valid_user_retry";
+const PLUGIN_ID: &str = "valid_user";
+/// When the ids that are left are asked for again: a little after one pace window.
 const RETRY_MS: u64 = 5200;
-/// Queued messages, and how long one may wait.
-const PENDING_CAP: usize = 100;
-const PENDING_TTL: Duration = Duration::from_secs(600);
+/// Messages whose unresolved mentions were logged, so that each is logged once.
+const TOLD_CAP: usize = 100;
 /// Messages whose `mentions` are remembered, to complete a partial `MESSAGE_UPDATE`.
 const MENTIONS_CAP: usize = 500;
 /// Marks a placeholder user object, so that it is never learnt as a real one.
@@ -133,13 +136,6 @@ impl Pace {
     }
 }
 
-/// A message with mentions that could not be resolved yet.
-struct Pending {
-    id: String,
-    msg: Val,
-    since: Instant,
-}
-
 #[derive(Default)]
 struct State {
     users: HashMap<u64, Val>,
@@ -147,9 +143,7 @@ struct State {
     missing: HashSet<u64>,
     budget: Budget,
     pace: Pace,
-    pending: VecDeque<Pending>,
-    /// A retry timer is already scheduled.
-    ticking: bool,
+    told: VecDeque<u64>,
     /// `mentions` of messages seen, by message id.
     mentions: HashMap<u64, Vec<Val>>,
     mentions_order: VecDeque<u64>,
@@ -219,6 +213,7 @@ impl State {
 pub struct ValidUser {
     manifest: Manifest,
     state: Shared<State>,
+    late: Arc<Late>,
 }
 
 impl ValidUser {
@@ -226,7 +221,7 @@ impl ValidUser {
         ValidUser {
             manifest: {
                 let mut m = Manifest::new(
-                    "valid_user",
+                    PLUGIN_ID,
                     "ValidUser",
                     env!("CARGO_PKG_VERSION"),
                     "Fix mentions of unknown users showing as @unknown-user",
@@ -236,6 +231,7 @@ impl ValidUser {
                 m
             },
             state: Shared::default(),
+            late: late::shared(),
         }
     }
 }
@@ -442,22 +438,28 @@ enum Got {
 
 /// Looks `id` up on the profile route, then on Vencord's, within the minute budget and the
 /// 5 s pace. Logs the failures it meets.
-fn lookup(host: &mut dyn Host, st: &mut State, id: u64, per_minute: i64) -> Got {
-    if !st.pace.room() || !st.budget.take(per_minute) {
-        return Got::Later(Why::Rate);
+fn lookup(host: &mut dyn Host, state: &Shared<State>, id: u64, per_minute: i64) -> Got {
+    {
+        let mut st = state.lock();
+        if !st.pace.room() || !st.budget.take(per_minute) {
+            return Got::Later(Why::Rate);
+        }
+        st.pace.record();
     }
     let mut route =
         format!("/users/{id}/profile?with_mutual_guilds=false&with_mutual_friends=false");
-    st.pace.record();
     let mut answer = host.rest("GET", &route, None);
     // The profile is refused for some users, such as one who left the server: then Vencord's
     // route, whose answer is the user itself.
     if matches!(&answer, Ok(r) if r.status == 404 || r.status == 403) {
-        if !st.pace.room() {
-            return Got::Later(Why::Rate);
+        {
+            let mut st = state.lock();
+            if !st.pace.room() {
+                return Got::Later(Why::Rate);
+            }
+            st.pace.record();
         }
         route = format!("/users/{id}");
-        st.pace.record();
         answer = host.rest("GET", &route, None);
     }
     match answer {
@@ -504,102 +506,113 @@ fn lookup(host: &mut dyn Host, st: &mut State, id: u64, per_minute: i64) -> Got 
     }
 }
 
-/// What a pass over one message did.
-struct Resolved {
-    changed: bool,
-    /// Mentioned users still without a user object, and why.
-    left: Vec<(u64, Why)>,
+/// Asks Discord for those of `ids` that are not known, at most `max_per_message` of them. Why
+/// the others are left. Asks without holding `state`: the gateway must not wait for it.
+fn ask(host: &mut dyn Host, state: &Shared<State>, ids: &[u64]) -> Why {
+    let per_message = limit(host, "max_per_message", DEFAULT_PER_MESSAGE);
+    let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
+    let mut lookups = 0;
+    for &id in ids {
+        {
+            let st = state.lock();
+            if st.users.contains_key(&id) || st.missing.contains(&id) {
+                continue;
+            }
+        }
+        if lookups >= per_message {
+            break;
+        }
+        lookups += 1;
+        match lookup(host, state, id, per_minute) {
+            Got::Found(u) => state.lock().remember(id, u),
+            Got::Refused => {
+                let mut st = state.lock();
+                if st.missing.len() >= CACHE_CAP {
+                    st.missing.clear();
+                }
+                st.missing.insert(id);
+            }
+            // After a rate limit or a failure the other ids wait.
+            Got::Later(why) => return why,
+        }
+    }
+    Why::Cap
 }
 
-/// Adds the missing mentioned users to `msg["mentions"]`.
-fn resolve(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> Resolved {
-    let text = mention_text(msg);
-    let wanted = mention_ids(&text);
-    st.learn_message(msg);
-    let mut res = Resolved {
-        changed: false,
-        left: Vec::new(),
-    };
-    if wanted.is_empty() {
-        return res;
-    }
-    // A partial update (an embed arriving later) has no `mentions`: the client keeps the old
-    // list only if we do not replace it with the few users added here.
-    let mut base: Vec<Val> = match msg.get("mentions") {
+/// The `mentions` the client has for `msg`. A partial update (an embed arriving later) has none:
+/// the client keeps the old list only if we do not replace it with the few users added here.
+fn mentions_of(st: &State, msg: &Val) -> Vec<Val> {
+    match msg.get("mentions") {
         Some(m) => m.as_list().to_vec(),
         None => msg
             .id_at(&["id"])
             .and_then(|id| st.mentions.get(&id).cloned())
             .unwrap_or_default(),
-    };
-    let listed: HashSet<u64> = base.iter().filter_map(|u| u.id_at(&["id"])).collect();
-    let per_message = limit(host, "max_per_message", DEFAULT_PER_MESSAGE);
-    let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
+    }
+}
+
+/// The users mentioned in `text` that are not in `mentions`.
+fn unlisted(host: &dyn Host, text: &str, mentions: &[Val]) -> Vec<u64> {
+    let mut wanted = mention_ids(text);
+    if wanted.is_empty() {
+        return wanted;
+    }
+    let listed: HashSet<u64> = mentions.iter().filter_map(|u| u.id_at(&["id"])).collect();
     // Every account of this client, not only the one of the current connection: Phoenix pings
     // for a message whose `mentions` holds any signed-in account.
     let own: HashSet<u64> = host.self_ids().into_iter().chain(host.self_id()).collect();
-    let mut lookups = 0;
-    // After a rate limit or a failure the other ids wait, but the known ones are still added.
-    let mut stopped = None;
-    let mut add = Vec::new();
-    for id in wanted {
-        if listed.contains(&id) || own.contains(&id) {
-            continue;
-        }
+    wanted.retain(|id| !listed.contains(id) && !own.contains(id));
+    wanted
+}
+
+/// What a pass over one message did.
+struct Resolved {
+    changed: bool,
+    /// Mentioned users that are not known.
+    left: Vec<u64>,
+}
+
+/// Adds the missing mentioned users that are known to `msg["mentions"]`.
+fn resolve(host: &dyn Host, st: &mut State, msg: &mut Val) -> Resolved {
+    let text = mention_text(msg);
+    st.learn_message(msg);
+    let mut mentions = mentions_of(st, msg);
+    let mut res = Resolved {
+        changed: false,
+        left: Vec::new(),
+    };
+    for id in unlisted(host, &text, &mentions) {
         // Added even when seen before: the client may not have stored that user.
         if let Some(u) = st.users.get(&id) {
-            add.push(u.clone());
+            mentions.push(u.clone());
+        } else if st.missing.contains(&id) {
+            mentions.push(stub(&text, id));
+        } else {
+            res.left.push(id);
             continue;
         }
-        if st.missing.contains(&id) {
-            add.push(stub(&text, id));
-            continue;
-        }
-        if let Some(why) = stopped {
-            res.left.push((id, why));
-            continue;
-        }
-        if lookups >= per_message {
-            res.left.push((id, Why::Cap));
-            continue;
-        }
-        lookups += 1;
-        match lookup(host, st, id, per_minute) {
-            Got::Found(u) => {
-                st.remember(id, u.clone());
-                add.push(u);
-            }
-            Got::Refused => {
-                if st.missing.len() >= CACHE_CAP {
-                    st.missing.clear();
-                }
-                st.missing.insert(id);
-                add.push(stub(&text, id));
-            }
-            Got::Later(why) => {
-                stopped = Some(why);
-                res.left.push((id, why));
-            }
-        }
+        res.changed = true;
     }
-    res.changed = !add.is_empty();
     if res.changed {
-        base.extend(add);
-        msg.set("mentions", Val::List(base));
+        msg.set("mentions", Val::List(mentions));
         st.keep_mentions(msg);
     }
     res
 }
 
 /// One log line per message with ids left: which, and why.
-fn log_left(host: &mut dyn Host, msg: &Val, left: &[(u64, Why)]) {
-    if left.is_empty() {
+fn log_left(host: &mut dyn Host, st: &mut State, msg: &Val, left: &[u64], why: Why) {
+    let mid = msg.id_at(&["id"]).unwrap_or(0);
+    if left.is_empty() || st.told.contains(&mid) {
         return;
     }
-    let mid = msg.str_at(&["id"]).unwrap_or("?");
+    if st.told.len() >= TOLD_CAP {
+        st.told.pop_front();
+    }
+    st.told.push_back(mid);
     let list: Vec<String> = left
         .iter()
-        .map(|(id, why)| format!("{id} ({})", why.name()))
+        .map(|id| format!("{id} ({})", why.name()))
         .collect();
     host.log(&format!(
         "message {mid}: {} mention(s) not resolved yet, queued: {}",
@@ -636,9 +649,8 @@ fn unscanned(msg: &Val, scanned: &str) -> usize {
         .count()
 }
 
-/// Fixes a message in place; queues what could not be resolved now. `true` if it changed.
-fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
-    let res = resolve(host, st, msg);
+/// Logs the mentions of `msg` in places the client does not render.
+fn log_unscanned(host: &mut dyn Host, msg: &Val) {
     let other = unscanned(msg, &mention_text(msg));
     if other > 0 {
         let mid = msg.str_at(&["id"]).unwrap_or("?");
@@ -646,61 +658,74 @@ fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
             "message {mid}: {other} mention(s) in texts the client does not render mentions in, left alone"
         ));
     }
-    log_left(host, msg, &res.left);
-    if !res.left.is_empty() {
-        enqueue(host, st, msg);
-    }
-    res.changed
 }
 
-/// Puts a message with ids left into the queue (one entry per message id) and starts the timer.
-fn enqueue(host: &mut dyn Host, st: &mut State, msg: &Val) {
-    let (Some(id), Some(_)) = (msg.str_at(&["id"]), msg.str_at(&["channel_id"])) else {
-        host.log("a message without id and channel_id cannot be fixed later");
-        return;
-    };
-    let id = id.to_owned();
-    st.pending.retain(|p| p.id != id);
-    if st.pending.len() >= PENDING_CAP {
-        st.pending.pop_front();
-    }
-    st.pending.push_back(Pending {
-        id,
-        msg: msg.clone(),
-        since: Instant::now(),
-    });
-    arm(host, st);
-}
-
-fn arm(host: &mut dyn Host, st: &mut State) {
-    if !st.pending.is_empty() && !st.ticking && host.schedule(RETRY_MS, RETRY_TAG).is_ok() {
-        st.ticking = true;
-    }
-}
-
-/// The timer: another pass over the queued messages, 5 s after the last; each message that
-/// gained users goes to the client as a `MESSAGE_UPDATE`.
-fn retry(host: &mut dyn Host, st: &mut State) {
-    st.ticking = false;
-    let queued: Vec<Pending> = st.pending.drain(..).collect();
-    for mut p in queued {
-        if p.since.elapsed() > PENDING_TTL {
-            host.log(&format!("message {}: gave up resolving mentions", p.id));
-            continue;
-        }
-        let res = resolve(host, st, &mut p.msg);
-        if res.changed {
-            let mut frame = Val::map();
-            frame.set("op", Val::Int(0));
-            frame.set("t", Val::Str("MESSAGE_UPDATE".into()));
-            frame.set("d", p.msg.clone());
-            host.emit_dispatch(frame);
-        }
+impl ValidUser {
+    /// A message of a gateway frame: adds who is known. It does not wait for a lookup: the
+    /// others come in a `MESSAGE_UPDATE` ([`ValidUser::look_up_late`]). `true` if it changed.
+    fn fix_live(&self, host: &mut dyn Host, msg: &mut Val) -> bool {
+        let res = resolve(host, &mut self.state.lock(), msg);
+        log_unscanned(host, msg);
         if !res.left.is_empty() {
-            st.pending.push_back(p);
+            self.keep(host, msg, late::SOON_MS);
+        }
+        res.changed
+    }
+
+    /// A message of a REST answer: looks up who is not known, within the limits, and keeps the
+    /// rest for later. `true` if it changed.
+    fn fix_loaded(&self, host: &mut dyn Host, msg: &mut Val) -> bool {
+        let ids = unlisted(
+            host,
+            &mention_text(msg),
+            &mentions_of(&self.state.lock(), msg),
+        );
+        let why = ask(host, &self.state, &ids);
+        let res = {
+            let mut st = self.state.lock();
+            let res = resolve(host, &mut st, msg);
+            log_left(host, &mut st, msg, &res.left, why);
+            res
+        };
+        log_unscanned(host, msg);
+        if !res.left.is_empty() {
+            self.keep(host, msg, RETRY_MS);
+        }
+        res.changed
+    }
+
+    fn keep(&self, host: &mut dyn Host, msg: &Val, after_ms: u64) {
+        if !self.late.wait(host, PLUGIN_ID, msg, after_ms) {
+            host.log("a message without id and channel_id cannot be fixed later");
         }
     }
-    arm(host, st);
+
+    /// The timer: a pass over the messages that wait, 5 s after the last; each that gained users
+    /// goes to the client as a `MESSAGE_UPDATE` with its mentions only.
+    fn look_up_late(&self, host: &mut dyn Host) {
+        let mut again = false;
+        for (id, msg) in self.late.of(host, PLUGIN_ID) {
+            let ids = unlisted(
+                host,
+                &mention_text(&msg),
+                &mentions_of(&self.state.lock(), &msg),
+            );
+            let why = ask(host, &self.state, &ids);
+            self.late.settle(PLUGIN_ID, id, |msg| {
+                let mut st = self.state.lock();
+                let res = resolve(host, &mut st, msg);
+                if res.changed {
+                    host.emit_dispatch(late::update(msg, &["mentions"]));
+                }
+                log_left(host, &mut st, msg, &res.left, why);
+                again |= !res.left.is_empty();
+                !res.left.is_empty()
+            });
+        }
+        if again {
+            self.late.come_back(host, PLUGIN_ID, RETRY_MS);
+        }
+    }
 }
 
 impl Plugin for ValidUser {
@@ -725,14 +750,13 @@ impl Plugin for ValidUser {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
-                if dispatch_data(payload).str_at(&["tag"]) == Some(RETRY_TAG) {
-                    retry(host, &mut self.state.lock());
+                if self.late.is_due(host, PLUGIN_ID, name, payload) {
+                    self.look_up_late(host);
                 }
                 Verdict::Pass
             }
             Event::Dispatch { name, payload, .. } if is_message_event(name) => {
-                let mut st = self.state.lock();
-                if fix_message(host, &mut st, dispatch_data_mut(payload)) {
+                if self.fix_live(host, dispatch_data_mut(payload)) {
                     Verdict::Changed
                 } else {
                     Verdict::Pass
@@ -748,11 +772,10 @@ impl Plugin for ValidUser {
                 status: 200,
                 body,
             } if has_messages(method, route) => {
-                let mut st = self.state.lock();
                 // Authors first: a message often mentions someone who wrote on the same page.
-                each_message(body, &mut |msg| st.learn_message(msg));
+                each_message(body, &mut |msg| self.state.lock().learn_message(msg));
                 let mut changed = false;
-                each_message(body, &mut |msg| changed |= fix_message(host, &mut st, msg));
+                each_message(body, &mut |msg| changed |= self.fix_loaded(host, msg));
                 if changed {
                     Verdict::Changed
                 } else {
@@ -769,7 +792,7 @@ mod tests {
     use super::*;
     use crate::testutil::{Rec, j};
 
-    fn dispatch(p: &ValidUser, h: &mut Rec, name: &str, payload: &mut Val) -> Verdict {
+    fn event(p: &ValidUser, h: &mut Rec, name: &str, payload: &mut Val) -> Verdict {
         let mut extra = Vec::new();
         p.on_event(
             h,
@@ -779,6 +802,39 @@ mod tests {
                 extra: &mut extra,
             },
         )
+    }
+
+    /// The message as the client has it in the end: the event, then its late update.
+    fn dispatch(p: &ValidUser, h: &mut Rec, name: &str, payload: &mut Val) -> Verdict {
+        if !is_message_event(name) {
+            return event(p, h, name, payload);
+        }
+        let d = dispatch_data_mut(payload);
+        // Messages without ids are different ones.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(10_000);
+        for key in ["id", "channel_id"] {
+            if d.get(key).is_none() {
+                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                d.set(key, Val::Str(id.to_string()));
+            }
+        }
+        let asked = h.rest_calls.len();
+        let mut verdict = event(p, h, name, payload);
+        assert_eq!(h.rest_calls.len(), asked, "the gateway does not wait");
+        let d = dispatch_data_mut(payload);
+        // As the transport does with the frame that goes on.
+        p.late.saw(name, d);
+        if !p.late.is_empty() {
+            timer(p, h);
+        }
+        for update in std::mem::take(&mut h.dispatched) {
+            let new = update.get("d").unwrap();
+            assert!(new.get("content").is_none(), "only the mentions");
+            assert_eq!(new.id_at(&["id"]), d.id_at(&["id"]));
+            d.set("mentions", new.get("mentions").unwrap().clone());
+            verdict = Verdict::Changed;
+        }
+        verdict
     }
 
     const PROFILE: &str = r#"{"user":{"id":"55","username":"zed","global_name":"Zed","avatar":"abc","email":"secret@x"}}"#;
@@ -841,11 +897,14 @@ mod tests {
         let chain = Chain::new(vec![Box::new(ValidUser::new())]);
         let mut h = Rec::default().answer("GET", ROUTE, 200, PROFILE);
         let mut frame = j(
-            r#"{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{"id":"1","content":"hello <@55>","mentions":[],
+            r#"{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{"id":"1","channel_id":"7","content":"hello <@55>","mentions":[],
                "author":{"id":"9","username":"a"}}}"#,
         );
         let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut frame, &mut Vec::new());
-        assert_eq!(out, Outcome::Changed);
+        assert_eq!(out, Outcome::Untouched, "it goes on at once");
+        let mut tick = j(r#"{"op":0,"d":{"tag":"late:0"}}"#);
+        chain.dispatch(&mut h, TIMER_EVENT, &mut tick, &mut Vec::new());
+        let frame = &h.dispatched[0];
         let m = &frame.at(&["d", "mentions"]).unwrap().as_list()[0];
         assert_eq!(m.str_at(&["username"]), Some("zed"));
     }
@@ -866,7 +925,10 @@ mod tests {
         let chain = Chain::new(vec![Box::new(ValidUser::new())]);
         let mut h = Rec::default().answer("GET", ROUTE, 200, PROFILE);
         let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut frame, &mut Vec::new());
-        assert_eq!(out, Outcome::Changed);
+        assert_eq!(out, Outcome::Untouched, "it goes on at once");
+        let mut tick = j(r#"{"op":0,"d":{"tag":"late:0"}}"#);
+        chain.dispatch(&mut h, TIMER_EVENT, &mut tick, &mut Vec::new());
+        let frame = &h.dispatched[0];
         let mentions = frame.at(&["d", "mentions"]).unwrap().as_list();
         assert_eq!(mentions.len(), 1);
         assert_eq!(mentions[0].str_at(&["username"]), Some("zed"));
@@ -921,7 +983,7 @@ mod tests {
             )
             .answer("GET", "/users/7", 403, "{}")
             .with("max_per_message", Val::Int(1));
-        let mut m = j(r#"{"content":"<@7> <@8> <@9>"}"#);
+        let mut m = j(r#"{"id":"1","content":"<@7> <@8> <@9>"}"#);
         // The refused user gets a placeholder; the others wait.
         assert_eq!(
             dispatch(&p, &mut h, "MESSAGE_CREATE", &mut m),
@@ -932,7 +994,7 @@ mod tests {
             2,
             "max_per_message: one user, both routes"
         );
-        let mut m = j(r#"{"content":"<@7>"}"#);
+        let mut m = j(r#"{"id":"1","content":"<@7>"}"#);
         dispatch(&p, &mut h, "MESSAGE_CREATE", &mut m);
         assert_eq!(h.rest_calls.len(), 2, "a refused user is not asked again");
     }
@@ -1172,8 +1234,8 @@ mod tests {
     }
 
     fn timer(p: &ValidUser, h: &mut Rec) {
-        let mut tick = j(r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"valid_user_retry"}}"#);
-        dispatch(p, h, TIMER_EVENT, &mut tick);
+        let mut tick = j(r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"late:0"}}"#);
+        event(p, h, TIMER_EVENT, &mut tick);
     }
 
     fn names(msg: &Val) -> Vec<String> {
@@ -1200,7 +1262,10 @@ mod tests {
         // The host's 5 calls per 5 s: five now, the rest waits for the timer.
         assert_eq!(h.rest_calls.len(), 5);
         assert_eq!(msg.get("mentions").unwrap().as_list().len(), 5);
-        assert_eq!(h.scheduled, [(RETRY_MS, RETRY_TAG.to_string())]);
+        assert_eq!(
+            h.scheduled,
+            [late::SOON_MS, RETRY_MS].map(|ms| (ms, "late:0".to_string()))
+        );
         let line = h.logs.iter().find(|l| l.contains("not resolved")).unwrap();
         assert!(
             line.contains("message 900") && line.contains("10 mention"),
@@ -1222,8 +1287,33 @@ mod tests {
         let d = sent.get("d").unwrap();
         assert_eq!(d.get("mentions").unwrap().as_list().len(), 15);
         assert_eq!(d.str_at(&["id"]), Some("900"));
-        assert!(p.state.lock().pending.is_empty());
+        assert!(p.late.is_empty());
         assert!(h.scheduled.is_empty(), "nothing left, no more timers");
+    }
+
+    #[test]
+    fn a_late_name_sends_only_the_mentions_and_an_edit_replaces_what_waited() {
+        let p = ValidUser::new();
+        p.state.lock().pace.window = Duration::ZERO;
+        let mut h = crowd(15).with("max_per_message", Val::Int(4));
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &mut staff_embed());
+        timer(&p, &mut h);
+        let Some(Val::Map(d)) = h.dispatched.last().unwrap().get("d") else {
+            panic!("no update");
+        };
+        let keys: Vec<_> = d.iter().filter_map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["id", "channel_id", "mentions"]);
+        // The author takes the mentions out: the names still looked up are not sent.
+        assert!(!p.late.is_empty());
+        let mut edit = j(
+            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"900","channel_id":"7",
+                "content":"done","mentions":[],"embeds":[]}}"#,
+        );
+        dispatch(&p, &mut h, "MESSAGE_UPDATE", &mut edit);
+        assert!(p.late.is_empty());
+        let sent = h.dispatched.len();
+        timer(&p, &mut h);
+        assert_eq!(h.dispatched.len(), sent);
     }
 
     #[test]
@@ -1236,14 +1326,14 @@ mod tests {
         assert_eq!(msg.get("mentions").unwrap().as_list().len(), 4);
         let line = h.logs.iter().find(|l| l.contains("not resolved")).unwrap();
         assert!(line.contains("104 (per-message cap)"), "{line}");
-        assert_eq!(h.scheduled.len(), 1);
+        assert_eq!(h.scheduled.len(), 2);
         for _ in 0..3 {
             timer(&p, &mut h);
         }
         assert_eq!(h.rest_calls.len(), 15);
         let d = h.dispatched.last().unwrap().get("d").unwrap();
         assert_eq!(d.get("mentions").unwrap().as_list().len(), 15);
-        assert!(p.state.lock().pending.is_empty());
+        assert!(p.late.is_empty());
     }
 
     #[test]
@@ -1258,8 +1348,8 @@ mod tests {
         assert!(line.contains("(rate limit)"), "{line}");
         timer(&p, &mut h);
         assert_eq!(h.rest_calls.len(), 6, "the budget is spent for this minute");
-        assert_eq!(p.state.lock().pending.len(), 1);
-        assert_eq!(h.scheduled.len(), 2, "and the timer keeps ticking");
+        assert!(!p.late.is_empty());
+        assert_eq!(h.scheduled.len(), 3, "and the timer keeps ticking");
     }
 
     #[test]
@@ -1285,8 +1375,8 @@ mod tests {
                 STUB: true
             })
         );
-        assert!(p.state.lock().pending.is_empty(), "a refusal is final");
-        assert!(h.scheduled.is_empty());
+        assert!(p.late.is_empty(), "a refusal is final");
+        assert_eq!(h.scheduled.len(), 1);
         assert!(h.logs.iter().all(|l| !l.contains("not resolved")));
     }
 
@@ -1340,7 +1430,10 @@ mod tests {
                 "embeds":[{"fields":[{"name":"a","value":"Special Administrator\n<@55>"}]}]}}"#,
         );
         let out = chain.dispatch(&mut h, "MESSAGE_UPDATE", &mut frame, &mut Vec::new());
-        assert_eq!(out, Outcome::Changed);
+        assert_eq!(out, Outcome::Untouched, "it goes on at once");
+        let mut tick = j(r#"{"op":0,"d":{"tag":"late:0"}}"#);
+        chain.dispatch(&mut h, TIMER_EVENT, &mut tick, &mut Vec::new());
+        let frame = &h.dispatched[0];
         assert_eq!(names(frame.get("d").unwrap()), ["zed"]);
     }
 

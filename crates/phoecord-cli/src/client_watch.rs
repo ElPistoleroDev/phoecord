@@ -1,4 +1,4 @@
-//! Follows the client folder a `launch` started (Windows).
+//! Follows the client folder a `launch` started (Windows), and the other clients its proxy serves.
 //!
 //! Phoenix's launcher can start another Discord process and exit at once (the updater pattern):
 //! the process PhoeCord spawned is gone, yet Discord runs on. The launch then keeps serving, and
@@ -141,9 +141,97 @@ pub async fn gone(dir: PathBuf) {
     }
 }
 
+/// How long the connections of a client that just ended may take to close.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// How long nobody may use the proxy, once another client did, before it stops: a client that is
+/// restarted, or started just now, needs a while until it connects.
+const OTHERS_GRACE: Duration = Duration::from_secs(30);
+
+/// Resolves when the proxy of a launch whose own client is gone has nobody left to serve. With no
+/// other client that is at once. `gateways` counts the open gateway connections and `loaders` the
+/// connected loaders; with `others_only` the second leaves the own client out (its process is
+/// known), else it only counts once another client was seen, since the proxy hears late that a
+/// loader is gone.
+pub async fn others_gone(
+    gateways: impl Fn() -> usize,
+    loaders: impl Fn() -> usize,
+    others_only: bool,
+) {
+    let ended = tokio::time::Instant::now();
+    while gateways() > 0 || (others_only && loaders() > 0) {
+        if ended.elapsed() < SETTLE {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        }
+        tracing::info!("another Discord uses this proxy: it goes on until that one is closed too");
+        let mut seen = tokio::time::Instant::now();
+        while seen.elapsed() < OTHERS_GRACE {
+            tokio::time::sleep(POLL).await;
+            if gateways() + loaders() > 0 {
+                seen = tokio::time::Instant::now();
+            }
+        }
+        tracing::info!("no Discord uses this proxy any more; stopping");
+        return;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How long [`others_gone`] takes when the gateway count is `gateways(seconds)` and the
+    /// loader count `loaders(seconds)`.
+    async fn stops_after(
+        gateways: impl Fn(u64) -> usize,
+        loaders: impl Fn(u64) -> usize,
+    ) -> Duration {
+        let start = tokio::time::Instant::now();
+        let at = || start.elapsed().as_secs();
+        others_gone(|| gateways(at()), || loaders(at()), false).await;
+        start.elapsed()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_only_client_gone_stops_the_proxy_at_once() {
+        // Its loader is still counted for a while.
+        assert_eq!(stops_after(|_| 0, |_| 3).await, Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_closes_in_a_moment_is_no_other_client() {
+        let start = tokio::time::Instant::now();
+        let open = || usize::from(start.elapsed() < Duration::from_millis(300));
+        others_gone(open, || 1, false).await;
+        assert!(start.elapsed() < SETTLE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_client_keeps_it_and_the_last_one_ends_it() {
+        let took = stops_after(|s| usize::from(s < 600), |_| 0).await;
+        let after = took - Duration::from_secs(600);
+        assert!(
+            after >= OTHERS_GRACE - POLL && after <= OTHERS_GRACE + 2 * POLL,
+            "{took:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn another_client_not_signed_in_yet_counts_by_its_loader() {
+        let start = tokio::time::Instant::now();
+        let loaders = || usize::from(start.elapsed() < Duration::from_secs(300));
+        others_gone(|| 0, loaders, true).await;
+        assert!(start.elapsed() >= Duration::from_secs(300));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_or_a_restart_of_the_other_client_is_waited_for() {
+        // Away from 100 to 120 s; back with its loader first, then its gateway, until 200 s.
+        let gateways = |s| usize::from(s < 100 || (130..200).contains(&s));
+        let loaders = |s| usize::from((120..200).contains(&s));
+        assert!(stops_after(gateways, loaders).await >= Duration::from_secs(200));
+    }
 
     fn p(s: &str) -> PathBuf {
         PathBuf::from(s)

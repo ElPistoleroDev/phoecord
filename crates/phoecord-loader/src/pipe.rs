@@ -32,8 +32,8 @@ use windows_sys::Win32::{
     Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX},
     System::{
         Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-            PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+            ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
         },
         Threading::{GetCurrentProcess, OpenProcessToken},
     },
@@ -217,6 +217,15 @@ impl PipeServer {
     }
 }
 
+/// The process at the other end of `conn`, a connection [`PipeServer::accept`] gave. The system
+/// tells it, so it holds for a loader of any version.
+pub fn peer_pid(conn: &File) -> Option<u32> {
+    let mut pid = 0;
+    // SAFETY: `conn` is an open handle for the whole call, and the call writes one `u32`.
+    let ok = unsafe { GetNamedPipeClientProcessId(conn.as_raw_handle(), &mut pid) };
+    (ok != 0 && pid != 0).then_some(pid)
+}
+
 /// Opens the pipe as a client. Does not wait: no server gives `NotFound`, a server whose
 /// instances are all busy gives `ERROR_PIPE_BUSY` (231); the caller retries.
 pub fn connect(name: &str) -> io::Result<File> {
@@ -302,6 +311,19 @@ pub fn request_until(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_client_is_known_also_when_it_has_gone_already() {
+        let name = format!(r"\\.\pipe\phoecord-peer-test-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        let client = connect(&name).unwrap();
+        let conn = server.accept().unwrap();
+        assert_eq!(peer_pid(&conn), Some(std::process::id()));
+        drop((client, conn));
+        send_all(&name, &[]).unwrap();
+        let conn = server.accept().unwrap();
+        assert_eq!(peer_pid(&conn), Some(std::process::id()));
+    }
 
     #[test]
     fn a_busy_pipe_is_waited_for() {

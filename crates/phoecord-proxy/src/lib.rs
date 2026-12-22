@@ -44,7 +44,7 @@ use phoecord_plugin_runtime::watch::{DebouncedWatcher, is_package_file};
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{broadcast, watch};
 
@@ -58,6 +58,10 @@ pub struct Stats {
     pub decoded: AtomicU64,
     pub undecodable: AtomicU64,
 }
+
+/// Local payloads kept for a gateway connection that is busy. A plugin may make a hundred at once
+/// (ReadAllNotificationsButton's acks, MessageLogger after a bulk deletion).
+const LOCALS: usize = 1024;
 
 /// What Discord answered about a server, by the account that asked and the server.
 type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
@@ -83,6 +87,8 @@ pub struct Proxy {
     pub locals: broadcast::Sender<Val>,
     /// Bridged gateway connections, for payloads plugins queue outside a gateway frame.
     pub live: LiveGateways,
+    /// Client gateway connections open now, decoded or passed through ([`Proxy::gateways_open`]).
+    gateways: Arc<AtomicUsize>,
     /// Whether the timer driver runs (it is started once, by [`Proxy::spawn_timers`]).
     timers_started: AtomicBool,
     /// Woken by file-system notifications when `data/plugins/` changes (see [`Proxy::watch_packages`]).
@@ -147,6 +153,7 @@ impl Proxy {
         let mut shared = Shared::with_network(paths.data.join("plugins"), net.clone());
         shared.config_path = paths.config.clone();
         shared.modals = modal_relay::shared();
+        shared.messages = phoecord_plugins::late::saw_frame;
         // MessageClickActions' reply and edit go back to the loader that asked (`message.click`).
         shared.message_commands = message_relay::shared();
         let dev_token = dev::new_token()?;
@@ -159,8 +166,9 @@ impl Proxy {
             upstream_tls: upstream_tls(None),
             pool: pool::Pool::default(),
             reloads: watch::channel(0).0,
-            locals: broadcast::channel(64).0,
+            locals: broadcast::channel(LOCALS).0,
             live: LiveGateways::default(),
+            gateways: Arc::default(),
             timers_started: AtomicBool::new(false),
             package_wake: Arc::new(tokio::sync::Notify::new()),
             package_watcher: std::sync::Mutex::new(None),
@@ -331,6 +339,12 @@ impl Proxy {
     fn deliver(&self, effects: Effects) {
         self.publish(effects.locals);
         self.live.push(effects.account, effects.frames);
+    }
+
+    /// How many gateway connections clients hold through this proxy now: every signed-in Discord
+    /// has one, and it closes the moment its process ends.
+    pub fn gateways_open(&self) -> usize {
+        self.gateways.load(Ordering::SeqCst)
     }
 
     pub fn gateway_active(&self) -> bool {
@@ -587,6 +601,17 @@ fn call_state(plugin: &str, entry: &str) -> Option<phoecord_loader::ipc::OwnVoic
 }
 
 impl Proxy {
+    /// The client this thread serves clicked in `channel` or `guild`: the account that has it is
+    /// signed in there, which tells where a window goes that no click asked for.
+    fn learn_client(&self, channel: Option<u64>, guild: Option<u64>) {
+        let client = phoecord_loader::ipc::served_client();
+        if let (Some(client), Some(account)) =
+            (client, self.engine.account_of_place(channel, guild))
+        {
+            modal_relay::shared().signed_in(client, account);
+        }
+    }
+
     /// Whether plugin `id` is on and has not crashed: what it keeps is then current.
     fn runs(&self, id: &str) -> bool {
         self.cfg().is_enabled(id) && !self.engine.chain.is_crashed(id)
@@ -677,6 +702,7 @@ impl ipc::UiHost for Proxy {
         entry: &str,
         click: &phoecord_loader::ipc::Click,
     ) -> std::result::Result<(), String> {
+        self.learn_client(click.channel_id, click.guild_id);
         Proxy::menu_action(self, plugin, entry, menu_click(click)?)
     }
 
@@ -688,6 +714,7 @@ impl ipc::UiHost for Proxy {
         let effects = match event {
             phoecord_core::UiEvent::MessageClick { message_id, .. } => {
                 let channel = phoecord_plugins::message_click_actions::channel_of(message_id);
+                self.learn_client(channel, None);
                 self.engine.message_click(plugin, channel, event)?
             }
             _ => self.engine.modal_event(plugin, event)?,

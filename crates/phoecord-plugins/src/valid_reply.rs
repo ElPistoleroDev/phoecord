@@ -4,12 +4,13 @@
 //! Vendicated and contributors; author newwares). Vencord waits until you hover the broken reply
 //! preview, then loads the referenced message with `GET /channels/{id}/messages?limit=1&around={id}`
 //! and, if the answer is a different message, marks the reply as deleted. Here the proxy does it
-//! before the client renders: a reply (`message_reference` set, `referenced_message` missing)
+//! itself: a reply (`message_reference` set, `referenced_message` missing)
 //! gets the referenced message filled in. If Discord says the message is gone (the closest message
 //! has another id) `referenced_message` becomes `null`, which the client shows as "Original
 //! message was deleted". Replies whose `referenced_message` is already there (even `null`) are left
 //! alone. In a page of history the plugin first looks for the message in the same page, which costs
-//! no request.
+//! no request. A gateway message does not wait for the lookup: it goes on as it is and gets the
+//! referenced message in a `MESSAGE_UPDATE` ([`crate::late`]).
 //!
 //! The `around` form is used because `GET /channels/{id}/messages/{id}` is closed to user accounts.
 //!
@@ -21,14 +22,20 @@
 //!
 //! Not ported: the hover trigger and the client's reply store (Phase 2).
 
+use crate::late::{self, Late};
 use crate::state::{Shared, dispatch_data_mut};
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_PER_MESSAGE: i64 = 3;
 const DEFAULT_PER_MINUTE: i64 = 30;
 const CACHE_CAP: usize = 100;
+const PLUGIN_ID: &str = "valid_reply";
+/// When the lookups go on after a limit stopped them.
+const RETRY_MS: u64 = 5200;
 /// Message type `REPLY`.
 const TYPE_REPLY: i64 = 19;
 
@@ -80,6 +87,7 @@ impl State {
 pub struct ValidReply {
     manifest: Manifest,
     state: Shared<State>,
+    late: Arc<Late>,
 }
 
 impl ValidReply {
@@ -87,7 +95,7 @@ impl ValidReply {
         ValidReply {
             manifest: {
                 let mut m = Manifest::new(
-                    "valid_reply",
+                    PLUGIN_ID,
                     "ValidReply",
                     env!("CARGO_PKG_VERSION"),
                     "Fix \"Message could not be loaded\" in replies",
@@ -97,6 +105,7 @@ impl ValidReply {
                 m
             },
             state: Shared::default(),
+            late: late::shared(),
         }
     }
 }
@@ -152,20 +161,18 @@ fn fill(msg: &mut Val, found: Option<Val>) {
     msg.set("referenced_message", found.unwrap_or(Val::Null));
 }
 
-/// The referenced message from the cache or one lookup: `Ok(Some(found))` (`found` is `None` when it
-/// is gone), `Ok(None)` when it cannot be read, `Err(())` when lookups should stop.
-fn resolve(
-    host: &mut dyn Host,
-    st: &mut State,
-    cid: u64,
-    mid: u64,
-    per_minute: i64,
-) -> Result<Option<Option<Val>>, ()> {
-    if let Some(hit) = st.cache.get(&mid) {
-        return Ok(Some(hit.clone()));
-    }
-    if !st.budget.take(per_minute) {
-        return Err(());
+/// Asks Discord for the referenced message, unless it is known: whether another try later may
+/// help (a limit). Asks without holding `state`: the gateway must not wait for it.
+fn ask(host: &mut dyn Host, state: &Shared<State>, cid: u64, mid: u64) -> bool {
+    let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
+    {
+        let mut st = state.lock();
+        if st.cache.contains_key(&mid) {
+            return false;
+        }
+        if !st.budget.take(per_minute) {
+            return true;
+        }
     }
     match host.rest(
         "GET",
@@ -175,39 +182,47 @@ fn resolve(
         Ok(r) if r.status == 200 => {
             let first = r.body.as_ref().and_then(|b| b.as_list().first().cloned());
             let found = first.filter(|m| m.id_at(&["id"]) == Some(mid));
-            st.remember(mid, found.clone());
-            Ok(Some(found))
+            state.lock().remember(mid, found);
+            false
         }
-        // No access to the channel: leave the reply as the client has it.
-        Ok(r) if r.status == 403 || r.status == 404 => Ok(None),
-        Ok(_) => Err(()),
+        // Without access to the channel (403, 404) the reply stays as the client has it.
+        Ok(r) => r.status == 429,
         Err(e) => {
             host.log(&format!("reply lookup skipped: {e}"));
-            Err(())
+            e.starts_with("rate limited")
         }
     }
 }
 
-fn fix_message(
-    host: &mut dyn Host,
-    st: &mut State,
-    msg: &mut Val,
-    page: &HashMap<u64, Val>,
-) -> bool {
-    let Some((cid, mid)) = needs_fill(msg) else {
+/// Fills in the referenced message if it is known. Whether `msg` changed.
+fn fix_message(st: &State, msg: &mut Val) -> bool {
+    let known = needs_fill(msg).and_then(|(_, mid)| st.cache.get(&mid).cloned());
+    let Some(found) = known else {
         return false;
     };
-    if let Some(m) = page.get(&mid) {
-        fill(msg, Some(m.clone()));
-        return true;
-    }
-    let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
-    match resolve(host, st, cid, mid, per_minute) {
-        Ok(Some(found)) => {
-            fill(msg, found);
-            true
+    fill(msg, found);
+    true
+}
+
+impl ValidReply {
+    /// The timer: loads what the waiting replies answer, and gives it to the client.
+    fn look_up_late(&self, host: &mut dyn Host) {
+        let mut again = false;
+        for (id, msg) in self.late.of(host, PLUGIN_ID) {
+            let retry = needs_fill(&msg).is_some_and(|(cid, mid)| ask(host, &self.state, cid, mid));
+            self.late.settle(PLUGIN_ID, id, |msg| {
+                if fix_message(&self.state.lock(), msg) {
+                    let keys = ["type", "message_reference", "referenced_message"];
+                    host.emit_dispatch(late::update(msg, &keys));
+                }
+                let wait = retry && needs_fill(msg).is_some();
+                again |= wait;
+                wait
+            });
         }
-        _ => false,
+        if again {
+            self.late.come_back(host, PLUGIN_ID, RETRY_MS);
+        }
     }
 }
 
@@ -218,7 +233,7 @@ impl Plugin for ValidReply {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::Dispatch { name } => is_message_event(name),
+            EventKind::Dispatch { name } => is_message_event(name) || *name == TIMER_EVENT,
             EventKind::RestResponse { method, route } => is_history(method, route),
             _ => false,
         }
@@ -230,13 +245,21 @@ impl Plugin for ValidReply {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
-            Event::Dispatch { name, payload, .. } if is_message_event(name) => {
-                let mut st = self.state.lock();
-                if fix_message(host, &mut st, dispatch_data_mut(payload), &HashMap::new()) {
-                    Verdict::Changed
-                } else {
-                    Verdict::Pass
+            Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
+                if self.late.is_due(host, PLUGIN_ID, name, payload) {
+                    self.look_up_late(host);
                 }
+                Verdict::Pass
+            }
+            Event::Dispatch { name, payload, .. } if is_message_event(name) => {
+                let msg = dispatch_data_mut(payload);
+                if fix_message(&self.state.lock(), msg) {
+                    return Verdict::Changed;
+                }
+                if needs_fill(msg).is_some() {
+                    self.late.wait(host, PLUGIN_ID, msg, late::SOON_MS);
+                }
+                Verdict::Pass
             }
             Event::RestResponse {
                 method,
@@ -252,21 +275,26 @@ impl Plugin for ValidReply {
                     .filter_map(|m| m.id_at(&["id"]).map(|id| (id, m.clone())))
                     .collect();
                 let per_message = limit(host, "max_per_message", DEFAULT_PER_MESSAGE);
-                let mut st = self.state.lock();
                 let mut changed = false;
                 let mut lookups = 0;
                 for msg in list.iter_mut() {
-                    let Some((_, mid)) = needs_fill(msg) else {
+                    let Some((cid, mid)) = needs_fill(msg) else {
                         continue;
                     };
+                    if let Some(m) = page.get(&mid) {
+                        fill(msg, Some(m.clone()));
+                        changed = true;
+                        continue;
+                    }
                     // Lookups per page, not per message, so one page cannot fire dozens.
-                    if !page.contains_key(&mid) && !st.cache.contains_key(&mid) {
+                    if !self.state.lock().cache.contains_key(&mid) {
                         if lookups >= per_message {
                             continue;
                         }
                         lookups += 1;
+                        ask(host, &self.state, cid, mid);
                     }
-                    changed |= fix_message(host, &mut st, msg, &page);
+                    changed |= fix_message(&self.state.lock(), msg);
                 }
                 if changed {
                     Verdict::Changed
@@ -284,16 +312,58 @@ mod tests {
     use super::*;
     use crate::testutil::{Rec, j};
 
-    fn create(p: &ValidReply, h: &mut Rec, payload: &mut Val) -> Verdict {
+    fn event(p: &ValidReply, h: &mut Rec, name: &str, payload: &mut Val) -> Verdict {
         let mut extra = Vec::new();
         p.on_event(
             h,
             Event::Dispatch {
-                name: "MESSAGE_CREATE",
+                name,
                 payload,
                 extra: &mut extra,
             },
         )
+    }
+
+    fn tick(p: &ValidReply, h: &mut Rec) {
+        event(p, h, TIMER_EVENT, &mut j(r#"{"d":{"tag":"late:0"}}"#));
+    }
+
+    /// The message as the client has it in the end: the event, then its late update.
+    fn create(p: &ValidReply, h: &mut Rec, payload: &mut Val) -> Verdict {
+        let asked = h.rest_calls.len();
+        let verdict = event(p, h, "MESSAGE_CREATE", payload);
+        assert_eq!(h.rest_calls.len(), asked, "the gateway does not wait");
+        tick(p, h);
+        let Some(update) = h.dispatched.pop() else {
+            return verdict;
+        };
+        let d = update.get("d").unwrap();
+        assert!(d.get("content").is_none(), "only the reply");
+        payload.set(
+            "referenced_message",
+            d.get("referenced_message").unwrap().clone(),
+        );
+        Verdict::Changed
+    }
+
+    #[test]
+    fn a_limit_is_waited_out_and_a_deleted_reply_is_not_updated() {
+        let p = ValidReply::new();
+        let route = "/channels/7/messages?limit=1&around=50";
+        let mut h = Rec::default().answer("GET", route, 429, "{}");
+        event(&p, &mut h, "MESSAGE_CREATE", &mut j(REPLY));
+        tick(&p, &mut h);
+        assert_eq!(h.scheduled.last().unwrap().0, RETRY_MS);
+        let mut h = h.answer("GET", route, 200, r#"[{"id":"50"}]"#);
+        tick(&p, &mut h);
+        assert_eq!(h.dispatched.len(), 1);
+        let mut other = j(REPLY);
+        other.set("id", Val::Str("101".into()));
+        other.set("message_reference", j(r#"{"message_id":"60"}"#));
+        event(&p, &mut h, "MESSAGE_CREATE", &mut other);
+        p.late.saw("MESSAGE_DELETE", &j(r#"{"id":"101"}"#));
+        tick(&p, &mut h);
+        assert_eq!((h.dispatched.len(), h.rest_calls.len()), (1, 2));
     }
 
     const REPLY: &str = r#"{"id":"100","channel_id":"7","type":19,"content":"yes",
@@ -334,9 +404,11 @@ mod tests {
             r#"{{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{REPLY}}}"#
         ));
         let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut frame, &mut Vec::new());
-        assert_eq!(out, Outcome::Changed);
+        assert_eq!(out, Outcome::Untouched, "it goes on at once");
+        let mut tick = j(r#"{"op":0,"d":{"tag":"late:0"}}"#);
+        chain.dispatch(&mut h, TIMER_EVENT, &mut tick, &mut Vec::new());
         assert_eq!(
-            frame.str_at(&["d", "referenced_message", "content"]),
+            h.dispatched[0].str_at(&["d", "referenced_message", "content"]),
             Some("original")
         );
     }

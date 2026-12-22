@@ -1462,6 +1462,29 @@ pub fn parse_modal_event(payload: &Value) -> Option<(&str, UiEvent<'_>)> {
     Some((plugin, event))
 }
 
+thread_local! {
+    static SERVED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f`, which serves the client process `client`: what happens in it on this thread (a
+/// plugin's answer to a click) is that client's ([`served_client`]).
+pub fn serving<T>(client: Option<u32>, f: impl FnOnce() -> T) -> T {
+    struct Back(Option<u32>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            SERVED.set(self.0);
+        }
+    }
+    let _back = Back(SERVED.replace(client));
+    f()
+}
+
+/// The client process whose message this thread handles; `None` outside of one (a timer, a
+/// gateway event, an in-process launch).
+pub fn served_client() -> Option<u32> {
+    SERVED.get()
+}
+
 /// A message on the wire.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Envelope {

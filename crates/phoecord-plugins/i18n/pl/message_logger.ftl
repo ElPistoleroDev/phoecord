@@ -31,6 +31,7 @@ confirm-body = Zapomina każdą usuniętą wiadomość i historię edycji zachow
 confirm-clear = Wyczyść
 confirm-cancel = Anuluj
 cleared = Wyczyszczono dzienniki wiadomości.
+log-not-cleared = Nie udało się usunąć { $file }. Przyczyna jest w phoecord.log.
 none-to-clear = Brak usuniętych wiadomości tego użytkownika.
 
 # Lines under a message, written into its text where the row cannot draw them
