@@ -7,6 +7,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
+- VoiceChannelLog (`[plugins.voice_channel_log]`, off by default), from Equicord: "View Voice Channel Logs" in a voice channel's menu lists who joined, left, moved, was muted by the server, turned the camera on or streamed there, with times. Kept in memory only, for each account on its own; `keepOnDisk` keeps it over a restart. Not seen live yet.
+- VoiceRejoin (`[plugins.voice_rejoin]`, off by default), from Equicord: after Discord restarted or crashed you are back in the voice channel you were in, if that was in the last three minutes (`rejoinTimeout`) and someone is still there. Never after you left it yourself, and never with two accounts at once. Not seen live yet.
+- InstantScreenshare `autoMute` and `autoDeafen` (off by default, Windows x64), asked in #feature-request: you are muted or deafened while you stream, and back to how you were after it. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
