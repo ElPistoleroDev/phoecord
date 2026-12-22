@@ -127,7 +127,7 @@ pub mod entry;
 ))]
 pub mod hook;
 /// SoundboardToVoice's sounds, added to the microphone's block (P.72).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod mic_mixer;
 /// The microphone VoiceMessages records from (P.14).
 #[cfg(all(windows, feature = "dll"))]

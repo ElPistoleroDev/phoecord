@@ -215,7 +215,6 @@ fn run() {
     configure_taskbar(&log);
     #[cfg(target_arch = "x86_64")]
     start_oneko(&log);
-    start_soundboard_to_voice(&log);
     #[cfg(target_arch = "x86_64")]
     configure_full_ready(&log);
     #[cfg(target_arch = "x86_64")]
@@ -235,6 +234,8 @@ fn run() {
             env!("CARGO_PKG_VERSION")
         ));
     }
+    #[cfg(target_arch = "x86_64")]
+    start_soundboard_to_voice(&log);
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
     }

@@ -80,9 +80,26 @@ fn done(id: u64, played: Result<(), Refused>) -> Msg {
     };
     Msg::MicDone {
         id,
-        mic: WireMic::from(mic),
+        mic: match mic {
+            Mic::OutOfReach => WireMic::OutOfReach,
+            Mic::Silent => WireMic::Silent,
+            Mic::Muted => WireMic::Muted,
+            Mic::Live => WireMic::Live,
+        },
         full,
     }
+}
+
+/// One `mic.sub` connection to the proxy at `name`, until it ends. Returns why it did.
+pub fn serve(name: &str, mixer: &dyn VoiceMixer) -> std::io::Result<String> {
+    let mut pipe = crate::pipe::connect_waiting(name)?;
+    let line = ipc::encode_line(&Msg::MicSub).map_err(std::io::Error::other)?;
+    pipe.write_all(&line)?;
+    pipe.flush()?;
+    Ok(read_pushes(&mut BufReader::new(pipe), mixer, &mut |msg| {
+        // The proxy waits for it only shortly and then goes on without.
+        let _ = crate::pipe::send_all(name, &[msg]);
+    }))
 }
 
 /// Keeps the connection for the life of the process.
@@ -94,14 +111,7 @@ pub fn serve_forever(mixer: &dyn VoiceMixer, log: &Logger) {
         let Ok(name) = crate::pipe::current_pipe_name() else {
             return log.log(&format!("{PLUGIN_ID}: no way to the proxy (no pipe name)"));
         };
-        if let Ok(mut pipe) = crate::pipe::connect_waiting(&name)
-            && let Ok(line) = ipc::encode_line(&Msg::MicSub)
-            && pipe.write_all(&line).and_then(|()| pipe.flush()).is_ok()
-        {
-            let why = read_pushes(&mut BufReader::new(pipe), mixer, &mut |msg| {
-                // The proxy waits for it only shortly and then goes on without.
-                let _ = crate::pipe::send_all(&name, &[msg]);
-            });
+        if let Ok(why) = serve(&name, mixer) {
             if !said || began.elapsed() > RECONNECT_MAX {
                 log.log(&format!(
                     "{PLUGIN_ID}: the proxy's connection ended ({why})"
@@ -120,8 +130,24 @@ pub fn serve_forever(mixer: &dyn VoiceMixer, log: &Logger) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phoecord_plugins::soundboard_to_voice::pack;
     use std::io::Cursor;
     use std::sync::Mutex;
+
+    /// The proxy's lines for `sound`.
+    fn mic_lines(id: u64, sound: &[[f32; 2]], gain: f32) -> Vec<Msg> {
+        let count = sound.len().div_ceil(ipc::MIC_FRAMES);
+        sound
+            .chunks(ipc::MIC_FRAMES)
+            .enumerate()
+            .map(|(i, part)| Msg::MicPush {
+                id,
+                gain: Some(gain),
+                samples: pack(part),
+                more: i + 1 < count,
+            })
+            .collect()
+    }
 
     struct Fake {
         mic: Mic,
@@ -179,7 +205,7 @@ mod tests {
             samples: String::new(),
             more: false,
         }];
-        msgs.extend(ipc::mic_lines(3, &sound, 1.5));
+        msgs.extend(mic_lines(3, &sound, 1.5));
         assert_eq!(msgs.len(), 4);
         let f = fake(Mic::Live);
         let (end, answers) = run(&f, &msgs);
@@ -201,7 +227,7 @@ mod tests {
             samples: String::new(),
             more: false,
         };
-        let play = ipc::mic_lines(2, &[[0.5, 0.5]; 10], 1.0).remove(0);
+        let play = mic_lines(2, &[[0.5, 0.5]; 10], 1.0).remove(0);
         for (mic, wire) in [
             (Mic::OutOfReach, WireMic::OutOfReach),
             (Mic::Silent, WireMic::Silent),
@@ -219,15 +245,15 @@ mod tests {
 
     #[test]
     fn an_unfinished_or_too_long_sound_is_not_played() {
-        let mut lines = ipc::mic_lines(1, &vec![[0.5, 0.5]; ipc::MIC_FRAMES + 1], 1.0);
+        let mut lines = mic_lines(1, &vec![[0.5, 0.5]; ipc::MIC_FRAMES + 1], 1.0);
         lines.truncate(1);
-        lines.extend(ipc::mic_lines(2, &[[0.25, 0.25]; 10], 1.0));
+        lines.extend(mic_lines(2, &[[0.25, 0.25]; 10], 1.0));
         let f = fake(Mic::Live);
         assert_eq!(run(&f, &lines).1, [answer(2, WireMic::Live, false)]);
         assert_eq!(f.played.lock().unwrap()[0].0.len(), 10);
 
         let f = fake(Mic::Live);
-        let long = ipc::mic_lines(1, &vec![[0.5, 0.5]; MAX_FRAMES + 1], 1.0);
+        let long = mic_lines(1, &vec![[0.5, 0.5]; MAX_FRAMES + 1], 1.0);
         let (end, answers) = run(&f, &long);
         assert_eq!(end, "a sound is too long");
         assert!(answers.is_empty() && f.played.lock().unwrap().is_empty());

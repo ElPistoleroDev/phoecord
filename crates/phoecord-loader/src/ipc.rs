@@ -53,7 +53,6 @@
 //! error, and the receiver drops the connection.
 
 use phoecord_core::{ButtonTone, CloseReason, Modal, ModalButton, ModalItem, UiEvent};
-use phoecord_plugins::soundboard_to_voice::Mic;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, BufRead, Read};
@@ -414,7 +413,8 @@ pub enum Msg {
     MicSub,
     /// A question to the loader's mixer (pushed on `mic.sub`), answered with `mic.done` on a
     /// connection of its own. No `gain`: what is the microphone doing? With one: play this sound
-    /// that much louder; `samples` ([`phoecord_plugins::soundboard_to_voice::pack`]) go on in the
+    /// that much louder; `samples` (`phoecord_plugins::soundboard_to_voice::pack`, at most
+    /// [`MIC_FRAMES`]) go on in the
     /// next line while `more`. `id` 0 is a keep-alive.
     #[serde(rename = "mic.push")]
     MicPush {
@@ -463,45 +463,8 @@ pub enum WireMic {
     Live,
 }
 
-impl From<Mic> for WireMic {
-    fn from(mic: Mic) -> WireMic {
-        match mic {
-            Mic::OutOfReach => WireMic::OutOfReach,
-            Mic::Silent => WireMic::Silent,
-            Mic::Muted => WireMic::Muted,
-            Mic::Live => WireMic::Live,
-        }
-    }
-}
-
-impl From<WireMic> for Mic {
-    fn from(mic: WireMic) -> Mic {
-        match mic {
-            WireMic::OutOfReach => Mic::OutOfReach,
-            WireMic::Silent => Mic::Silent,
-            WireMic::Muted => Mic::Muted,
-            WireMic::Live => Mic::Live,
-        }
-    }
-}
-
 /// The samples of one `mic.push` line: four bytes each before base64, well under [`MAX_LINE`].
 pub const MIC_FRAMES: usize = 10_000;
-
-/// The `mic.push` lines that play `sound`.
-pub fn mic_lines(id: u64, sound: &[[f32; 2]], gain: f32) -> Vec<Msg> {
-    let count = sound.len().div_ceil(MIC_FRAMES);
-    sound
-        .chunks(MIC_FRAMES)
-        .enumerate()
-        .map(|(i, part)| Msg::MicPush {
-            id,
-            gain: Some(gain),
-            samples: phoecord_plugins::soundboard_to_voice::pack(part),
-            more: i + 1 < count,
-        })
-        .collect()
-}
 
 /// The most emoji and stickers of one message a row draws, and a [`WireFake`] carries.
 pub const FAKE_EMOJIS: usize = 16;

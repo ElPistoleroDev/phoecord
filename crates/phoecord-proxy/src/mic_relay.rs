@@ -6,14 +6,14 @@
 
 use crate::ipc::reply_to;
 use phoecord_loader::ipc::{self, Msg, WireMic};
-use phoecord_plugins::soundboard_to_voice::{Mic, Refused, VoiceMixer};
+use phoecord_plugins::soundboard_to_voice::{Mic, Refused, VoiceMixer, pack};
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 /// How long an answer may take. The loader only looks at a few values or copies the samples.
-const ANSWER: Duration = Duration::from_secs(1);
+const ANSWER: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct State {
@@ -100,7 +100,13 @@ impl MicRelay {
     /// The loader's answer to question `id`; one nobody waits for any more is dropped.
     pub fn done(&self, id: u64, mic: WireMic, full: bool) {
         if let Some(answer) = self.state().asked.get_mut(&id) {
-            *answer = Some((mic.into(), full));
+            let mic = match mic {
+                WireMic::OutOfReach => Mic::OutOfReach,
+                WireMic::Silent => Mic::Silent,
+                WireMic::Muted => Mic::Muted,
+                WireMic::Live => Mic::Live,
+            };
+            *answer = Some((mic, full));
         }
         self.changed.notify_all();
     }
@@ -124,6 +130,21 @@ impl MicRelay {
     }
 }
 
+/// The `mic.push` lines that play `sound`.
+fn mic_lines(id: u64, sound: &[[f32; 2]], gain: f32) -> Vec<Msg> {
+    let count = sound.len().div_ceil(ipc::MIC_FRAMES);
+    sound
+        .chunks(ipc::MIC_FRAMES)
+        .enumerate()
+        .map(|(i, part)| Msg::MicPush {
+            id,
+            gain: Some(gain),
+            samples: pack(part),
+            more: i + 1 < count,
+        })
+        .collect()
+}
+
 impl VoiceMixer for MicRelay {
     fn microphone(&self) -> Mic {
         self.ask(|id| {
@@ -141,7 +162,7 @@ impl VoiceMixer for MicRelay {
         if sound.is_empty() {
             return Ok(());
         }
-        match self.ask(|id| ipc::mic_lines(id, sound, gain)) {
+        match self.ask(|id| mic_lines(id, sound, gain)) {
             Some((Mic::Live, false)) => Ok(()),
             Some((Mic::Live, true)) => Err(Refused::Full),
             Some((mic, _)) => Err(Refused::Microphone(mic)),

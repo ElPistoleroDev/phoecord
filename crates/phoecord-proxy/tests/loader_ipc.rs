@@ -130,3 +130,66 @@ fn the_pipe_is_named_after_the_user() {
     assert!(sid.starts_with("S-1-5-"), "{sid}");
     assert_eq!(pipe::current_pipe_name().unwrap(), ipc::pipe_name(&sid));
 }
+
+/// SoundboardToVoice on a proxy launch (P.72): the plugin's end over a real pipe. As the loader
+/// does it, the subscription waits in a read while the answers go out on connections of their own.
+#[test]
+fn a_soundboard_sound_goes_to_the_loader_and_its_answer_comes_back() {
+    use phoecord_loader::ipc::WireMic;
+    use phoecord_plugins::soundboard_to_voice::{MAX_FRAMES, Mic, Refused, VoiceMixer, unpack};
+    let (name, _rx, _) = start("mic");
+    let relay = phoecord_proxy::mic_relay::shared();
+    assert_eq!(relay.microphone(), Mic::OutOfReach, "no loader yet");
+    let (tx, sounds) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut f = pipe::connect_waiting(&name).unwrap();
+        f.write_all(&ipc::encode_line(&Msg::MicSub).unwrap())
+            .unwrap();
+        let mut r = BufReader::new(f);
+        let (mut frames, mut played) = (0, 0);
+        while let Ok(Ok(ipc::Read1::Line(line))) = ipc::read_line(&mut r) {
+            let Ok(Msg::MicPush {
+                id,
+                gain,
+                samples,
+                more,
+            }) = ipc::decode_line(&line)
+            else {
+                panic!("not a mic.push");
+            };
+            frames += unpack(&samples).unwrap().len();
+            if id == 0 || more {
+                continue;
+            }
+            let mut mic = WireMic::Live;
+            if gain.is_some() {
+                tx.send(std::mem::take(&mut frames)).unwrap();
+                played += 1;
+                if played > 1 {
+                    mic = WireMic::Muted;
+                }
+            }
+            let done = Msg::MicDone {
+                id,
+                mic,
+                full: false,
+            };
+            pipe::send_all(&name, &[done]).unwrap();
+        }
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while relay.microphone() != Mic::Live {
+        assert!(std::time::Instant::now() < until, "the loader never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sound = vec![[0.5, 0.5]; MAX_FRAMES];
+    let started = std::time::Instant::now();
+    assert_eq!(relay.play(&sound, 1.0), Ok(()));
+    eprintln!("6 s of sound over the pipe: {:?}", started.elapsed());
+    assert_eq!(sounds.recv().unwrap(), MAX_FRAMES);
+    assert_eq!(
+        relay.play(&sound[..10], 1.0),
+        Err(Refused::Microphone(Mic::Muted))
+    );
+    assert_eq!(sounds.recv().unwrap(), 10);
+}

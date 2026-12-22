@@ -334,6 +334,8 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 **The mixer.** `hooks::mic_block` runs the engine's function, then `mic_mixer` on the audio thread: preallocated slots (4 sounds, 6 s each), no lock, no allocation. With no sound, a failed, muted or oddly sized block the samples stay byte for byte. The sum is clamped. `soundboard_sound` decodes MP3, Ogg Vorbis and Ogg Opus and resamples to 48 kHz where the click is handled.
 
+**The two processes.** Every Discord 2.0.x launch is a proxy launch: the plugin runs in `phoecord.exe`, the microphone is in the client. With the plugin on at start, the loader waits for the library, puts the detour in and only then subscribes with `mic.sub` (`hooks::mic_feed`); the proxy pushes the decoded sound over that pipe and waits up to 2 s for the answer (`phoecord_proxy::mic_relay`): taken, muted, not in a call, too many sounds. With no subscription the click goes to Discord unchanged. In an in-process launch the plugin is lent the mixer directly.
+
 **The rules.** Muted: nothing is added, playing sounds are dropped, the click says so. Gate open: voice and sound. Gate closed (not speaking, or the push-to-talk key is up): the gate is opened for the sound alone, and the microphone's own samples are left out. `playWhileMuted` is not offered, as the worker zeroes a muted block after the call. A sound waiting over 500 ms for a block (the call ended) is dropped.
 
 **The click.** `POST /channels/{id}/send-soundboard-sound` is answered with 204 by the plugin; to hear the sound yourself the client gets a local `VOICE_CHANNEL_EFFECT_SEND` with your id.
