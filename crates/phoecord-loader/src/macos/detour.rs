@@ -315,6 +315,22 @@ pub unsafe fn write_code(at: usize, bytes: &[u8]) -> Result<(), DetourError> {
     Ok(())
 }
 
+/// [`write_code`] in a running client: with every other thread held and none of them inside the
+/// bytes. The page is not executable while it is written, so a client thread that ran anything on
+/// it at that moment would end the client with `SIGBUS`.
+///
+/// # Safety
+/// `at..at + bytes.len()` must be code of this process whose new bytes keep the code around them
+/// valid.
+pub unsafe fn patch_code(at: usize, bytes: &[u8]) -> Result<(), crate::hook::HookError> {
+    let sites: Vec<usize> = (at..at + bytes.len()).step_by(16).collect();
+    crate::hook::while_suspended(&sites, || {
+        // SAFETY: every other thread is held, none inside the bytes; forwarded for the rest.
+        unsafe { write_code(at, bytes) }
+    })??;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::hook::HookSet;
@@ -351,6 +367,41 @@ mod tests {
         assert_eq!(call(5, 9), plain + 1);
         set.uninstall_all().unwrap();
         assert_eq!(call(5, 9), plain);
+    }
+
+    /// Another thread keeps running code on the page that is patched, as the client's do.
+    #[test]
+    fn a_page_in_use_is_patched_under_a_running_thread() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        // `add x0, x0, #1; ret`, padding, then the function that is patched: `mov w0, #1; ret`.
+        let mut code = vec![0u8; 80];
+        code[..8].copy_from_slice(&[0x00, 0x04, 0x00, 0x91, 0xC0, 0x03, 0x5F, 0xD6]);
+        code[64..72].copy_from_slice(&[0x20, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6]);
+        let page = super::place_code(&code).unwrap();
+        // SAFETY: the two functions just placed.
+        let (next, one): (extern "C" fn(u64) -> u64, extern "C" fn() -> u32) =
+            unsafe { (std::mem::transmute(page), std::mem::transmute(page + 64)) };
+        assert_eq!(one(), 1);
+        let (stop, runs) = (AtomicBool::new(false), AtomicU64::new(0));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    runs.store(next(runs.load(Ordering::Relaxed)), Ordering::Relaxed);
+                }
+            });
+            while runs.load(Ordering::Relaxed) == 0 {
+                std::thread::yield_now();
+            }
+            // `mov w0, #2`, then `#1` again.
+            let patched = (0..200).all(|i| {
+                let mov = if i % 2 == 0 { 0x40 } else { 0x20 };
+                // SAFETY: a whole instruction of the function placed above.
+                unsafe { super::patch_code(page + 64, &[mov, 0x00, 0x80, 0x52]) }.is_ok()
+            });
+            stop.store(true, Ordering::Relaxed);
+            assert!(patched);
+        });
+        assert_eq!(one(), 1);
     }
 
     #[test]

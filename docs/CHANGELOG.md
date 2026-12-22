@@ -42,6 +42,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Downloading Discord Phoenix or a PhoeCord update no longer fails when an antivirus holds a new file for a moment, and a cancel while unpacking keeps the downloaded package. Not seen live yet.
 - Windows: `phoecord.log` is no longer broken (zero bytes, lines written over each other) when the proxy and the start of Discord both write to it. Not seen live yet.
 - macOS: a start of Discord Phoenix that was stopped or ran out of disk while making PhoeCord's copy no longer leaves half a copy (hundreds of MB) behind each time. Not seen live yet.
+- Windows: a Discord build an older PhoeCord could not run plugins inside of (or that failed there once) is checked again after a PhoeCord update. It stayed on the local proxy until the next Discord update, even when the new PhoeCord supports it. Not seen live yet.
+- When the local proxy was started again while Discord was open (an update of PhoeCord on macOS and Linux, a restart of its service), or came up long after Discord, MessageLogger no longer kept a deleted message, or the earlier text of an edited one, that PhoeCord had not seen itself, until Discord was restarted. Not seen live yet.
+- ImageZoom: the lens also shows for people who swapped their mouse buttons in Windows. It waited for the other button. Not seen live yet.
+- macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
+- macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

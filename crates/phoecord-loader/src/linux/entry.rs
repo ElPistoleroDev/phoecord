@@ -581,6 +581,8 @@ fn report_to_proxy(log: &Logger, r: &Report) {
             dir: store_dir.clone().unwrap_or_default(),
         },
     ];
+    // For a proxy that comes later than the tries below, or is started anew (`report::Told`).
+    crate::report::keep(&msgs);
     let mut last = None;
     for (i, delay) in ipc::CONNECT_DELAYS_MS.iter().enumerate() {
         std::thread::sleep(Duration::from_millis(*delay));
