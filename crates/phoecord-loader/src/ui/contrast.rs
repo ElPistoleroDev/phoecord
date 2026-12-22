@@ -16,8 +16,8 @@ pub const ICON_RATIO: f64 = 3.0;
 
 /// The solid backing of a connection icon on a light theme: the icons are white marks.
 const BACKING: u32 = 0x232428;
-const WHITE: u32 = 0xFF_FFFF;
-const BLACK: u32 = 0x00_0000;
+pub(super) const WHITE: u32 = 0xFF_FFFF;
+pub(super) const BLACK: u32 = 0x00_0000;
 /// The kit's own tones, the starting points that are moved only as far as contrast needs.
 const MUTED_ON_DARK: u32 = 0xB5BAC1;
 const MUTED_ON_LIGHT: u32 = 0x4E5058;
@@ -47,7 +47,7 @@ pub fn ratio(a: u32, b: u32) -> f64 {
 }
 
 /// `from` moved `t` (0 to 1) of the way to `to`, channel by channel.
-fn mix(from: u32, to: u32, t: f64) -> u32 {
+pub(super) fn mix(from: u32, to: u32, t: f64) -> u32 {
     let one = |shift: u32| {
         let (a, b) = (
             f64::from((from >> shift) & 0xFF),
@@ -68,7 +68,7 @@ fn worst(color: u32, backs: &[u32]) -> f64 {
 
 /// `color`, moved toward `limit` just far enough to reach `min` on every background (`limit`
 /// itself if it never does).
-fn reach(color: u32, limit: u32, backs: &[u32], min: f64) -> u32 {
+pub(super) fn reach(color: u32, limit: u32, backs: &[u32], min: f64) -> u32 {
     (0..=20)
         .map(|step| mix(color, limit, f64::from(step) / 20.0))
         .find(|&c| worst(c, backs) >= min)
