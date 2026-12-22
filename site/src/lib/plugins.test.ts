@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { parsePluginsMd, loadPlugins, releaseOf, slugOf, absoluteLinks } from "./plugins.ts";
 import { parseSettingsRs, parseFtl, settingsOf, labelOf, idKey } from "./settings.ts";
 
@@ -183,4 +184,50 @@ test("the real docs/PLUGINS.md has plugins in every section", () => {
   assert.ok(p.some((x) => x.section === "desktop"));
   assert.equal(new Set(p.map((x) => x.slug)).size, p.length, "slugs are unique");
   assert.ok(p.every((x) => x.slug.length > 0));
+});
+
+/** The names of the plugins `phoecord_plugins::builtin` registers, archived ones left out. */
+function registeredNames(): string[] {
+  const src = "../crates/phoecord-plugins/src";
+  const lib = readFileSync(`${src}/lib.rs`, "utf8");
+  const end = lib.indexOf("let mut plugins: Vec<Box<dyn Plugin>>");
+  const start = lib.lastIndexOf("vec![", end);
+  assert.ok(start > 0 && end > start, "builtin()'s list was not found in lib.rs");
+  // `let petpet = petpet::Petpet::new();` before the list: the variable's module.
+  const vars = new Map([...lib.slice(0, start).matchAll(/let (\w+)\s*=\s*(\w+)::/g)].map((m) => [m[1], m[2]]));
+  const archived = [...readFileSync("../crates/phoecord-core/src/archived.rs", "utf8").matchAll(/^\s*"([a-z0-9_]+)",$/gm)].map((m) => m[1]);
+  const names: string[] = [];
+  for (const [, word, path] of lib.slice(start, end).matchAll(/Box::new\(\s*(?:if \w+ \{\s*)?(\w+)(::)?/g)) {
+    const mod = path ? word : (vars.get(word) ?? word);
+    const file = [`${src}/${mod}.rs`, `${src}/${mod}/mod.rs`].find((f) => existsSync(f));
+    assert.ok(file, `no source file for the registered plugin \`${mod}\``);
+    const code = readFileSync(file, "utf8");
+    // An argument is a string or a `const NAME: &str = "..."` of the same file.
+    const text = (arg: string) =>
+      arg.startsWith('"') ? arg.slice(1, -1) : new RegExp(`const ${arg}: &(?:'static )?str\\s*=\\s*"([^"]+)"`).exec(code)?.[1];
+    const m = /Manifest::new\(\s*("[^"]+"|\w+),\s*("[^"]+"|\w+),/.exec(code);
+    const [id, name] = [m && text(m[1]), m && text(m[2])];
+    assert.ok(id && name, `no Manifest::new(id, name) read in ${file}`);
+    if (!archived.includes(id)) names.push(name);
+  }
+  return names;
+}
+
+test("a plugin registered in the code is never shown as planned", () => {
+  const names = registeredNames();
+  assert.ok(names.length > 150, `only ${names.length} registered plugins found`);
+  const rows = new Map(loadPlugins().map((p) => [p.name.toLowerCase(), p]));
+  const wrong = names.flatMap((n) => {
+    const row = rows.get(n.toLowerCase());
+    if (!row) return [`${n}: no row in docs/PLUGINS.md`];
+    return row.status === "done" || row.status === "partial" ? [] : [`${n}: shown as "${row.status}"`];
+  });
+  assert.deepEqual(wrong, [], 'start the row\'s "Where" cell with "done" or "partial"');
+});
+
+test("a row that says it is partial is shown as partial", () => {
+  const wrong = loadPlugins()
+    .filter((p) => p.status === "done" && /^[^:;.]{0,30}\b(partial|partly|in part)\b/i.test(p.note))
+    .map((p) => p.name);
+  assert.deepEqual(wrong, []);
 });
