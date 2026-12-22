@@ -117,8 +117,8 @@ enum Stage {
     Name,
     Connect,
     Hello,
-    /// With this many bytes read.
-    Data(usize),
+    /// With this many bytes from the network, the handshake included.
+    Data(u64),
 }
 
 /// How it ended there.
@@ -284,14 +284,13 @@ impl Net {
     }
 
     /// Sends `requests` and reads until `done` says so, or the server ends the connection
-    /// properly. The status of the first answer and everything read; else how many bytes came
-    /// and how it ended.
+    /// properly. The status of the first answer and everything read; else how it ended.
     async fn exchange(
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         requests: &str,
         done: impl Fn(&[u8]) -> bool,
-    ) -> Result<(u16, Vec<u8>), (usize, End)> {
+    ) -> Result<(u16, Vec<u8>), End> {
         let mut got = Vec::with_capacity(ENOUGH);
         let talk = async {
             let end = |e: std::io::Error| End::of(&e);
@@ -309,15 +308,13 @@ impl Net {
             Ok(())
         };
         let talked = tokio::time::timeout(self.limits.whole, talk).await;
-        if let Err(end) = talked.unwrap_or(Err(End::Silence)) {
-            return Err((got.len(), end));
-        }
+        talked.unwrap_or(Err(End::Silence))?;
         let status = got
             .strip_prefix(b"HTTP/1.1 ")
             .and_then(|s| std::str::from_utf8(s.get(..3)?).ok()?.parse().ok());
         match status {
             Some(status) => Ok((status, got)),
-            None => Err((got.len(), End::Other)),
+            None => Err(End::Other),
         }
     }
 
@@ -329,10 +326,10 @@ impl Net {
         };
         let mut requests = get(host, path, "").repeat(times - 1);
         requests.push_str(&get(host, path, "Connection: close\r\n"));
-        verdict(
-            self.exchange(&mut tls, &requests, |got| got.len() >= ENOUGH)
-                .await,
-        )
+        let answer = self
+            .exchange(&mut tls, &requests, |got| got.len() >= ENOUGH)
+            .await;
+        verdict(answer, tls.get_ref().0)
     }
 
     /// Opens the gateway's websocket and waits for its first event.
@@ -353,7 +350,8 @@ impl Net {
             (got.len() > 12 && !got.starts_with(b"HTTP/1.1 101"))
                 || got.windows(heartbeat.len()).any(|w| w == heartbeat)
         };
-        verdict(self.exchange(&mut tls, &upgrade, greeted).await)
+        let answer = self.exchange(&mut tls, &upgrade, greeted).await;
+        verdict(answer, tls.get_ref().0)
     }
 
     async fn part(&self, part: Part, how: How) -> One {
@@ -525,11 +523,11 @@ fn get(host: &str, path: &str, more: &str) -> String {
     )
 }
 
-fn verdict(answer: Result<(u16, Vec<u8>), (usize, End)>) -> One {
+fn verdict(answer: Result<(u16, Vec<u8>), End>, over: &Out) -> One {
     match answer {
         Ok((500..=599, _)) => One::Down,
         Ok(_) => One::Works,
-        Err((read, end)) => One::Fails(Fail::cut(Stage::Data(read), end)),
+        Err(end) => One::Fails(Fail::cut(Stage::Data(over.received()), end)),
     }
 }
 

@@ -31,7 +31,7 @@ How a part failed tells the kind of filter:
 | `has no address`, `is answered by somebody else` | DNS: no answer, or a block page |
 | `fails at connecting (silence)` or `(refused)` | The address itself is blocked. No light step can help |
 | `fails at the TLS hello (reset)` or `(silence)` | The filter reads the server's name. Cutting the hello is meant for this |
-| `fails after <n> KB (silence)` | The connection is frozen after its start, usually near 16 KB |
+| `fails after <n> KB (silence)` | The connection is frozen after its start, usually near 16 KB (counted with the TLS handshake) |
 
 The `voice flow:` lines are needed because the file cannot say that the voice hook never went in: `off (…)` names the reason, `in discord_media_core.dll` means it is in, `fakes "<recipe>"` what was sent. No `voice with` line in the file and no `the voice server …` line in the log: no call was judged.
 
