@@ -688,7 +688,8 @@ impl ToggleFields {
 
 /// The picker's constructor: the one function sharing a callee with the
 /// toggle's model that ends by copying a whole picker into its result, a block
-/// copy just past the toggle byte (the picker's last fields).
+/// copy just past the toggle byte (the picker's last fields). Linux calls libc's `memcpy` for
+/// it, through a GOT slot the file leaves empty, where Windows calls its linked copy.
 fn picker_new(ix: &Index<'_>, model: &Func<'_>, on: isize) -> Found<usize> {
     /// A callee with more callers is a shared helper, not the picker's.
     const CALLERS_MOST: usize = 300;
@@ -721,6 +722,11 @@ fn picker_new(ix: &Index<'_>, model: &Func<'_>, on: isize) -> Found<usize> {
                     length = None;
                     whole && ix.is_block_copy(target)
                 }
+                _ if flow::calls(step) => {
+                    let whole = length.is_some_and(|n| on < n && n <= on + 0x10);
+                    length = None;
+                    whole && calls_import(ix, step)
+                }
                 _ => false,
             });
             if copies_picker {
@@ -731,6 +737,24 @@ fn picker_new(ix: &Index<'_>, model: &Func<'_>, on: isize) -> Found<usize> {
     news.sort_unstable();
     news.dedup();
     crate::one("reaction picker constructor", &news)
+}
+
+/// Whether a Linux x86-64 build's `step` is `call [rip + slot]` through a GOT slot holding no code
+/// in the file: an import the dynamic linker binds, such as `memcpy`.
+fn calls_import(ix: &Index<'_>, step: &Step) -> bool {
+    if ix.isa != (Isa::X86_64 { win64: false }) || ix.image.format != crate::image::Format::Elf {
+        return false;
+    }
+    let Some(code) = ix.image.read(step.at, usize::from(step.len)) else {
+        return false;
+    };
+    let insn = iced_x86::Decoder::with_ip(64, code, step.at as u64, 0).decode();
+    insn.is_call_near_indirect()
+        && insn.is_ip_rel_memory_operand()
+        && usize::try_from(insn.ip_rel_memory_address())
+            .ok()
+            .and_then(|slot| ix.image.read_usize(slot))
+            .is_some_and(|callee| !ix.image.is_code(callee))
 }
 
 /// The chat pane's source, whose reaction entry starts Discord's own super
@@ -848,4 +872,79 @@ fn reads_burst_arg(ix: &Index<'_>, steps: &[Step]) -> bool {
     steps
         .iter()
         .any(|step| matches!(step.op, Op::Load { base, offset: 0, size: 1, .. } if base == burst))
+}
+
+#[cfg(all(test, desktop_locators))]
+mod picker_new_tests {
+    use super::picker_new;
+    use crate::{
+        Found,
+        image::{Format, Segment, test_eh_frame},
+        index::{Index, Isa, test_image},
+    };
+
+    const TEXT: usize = test_image::BASE;
+    const NEW: usize = TEXT + 0x80;
+    const HELPER: usize = TEXT + 0x100;
+    const GOT: usize = 0x8000;
+    const EH: usize = 0xA000;
+    /// Where the made-up picker keeps its toggle byte.
+    const ON: isize = 0x15A2;
+
+    /// What [`picker_new`] finds in a made-up Linux image: the model and the constructor share a
+    /// helper, and the constructor calls through a GOT slot holding `bound` with `size` as the
+    /// third argument.
+    fn found(size: u32, bound: usize) -> Found<usize> {
+        let mut code = vec![0xCC_u8; 0x180];
+        let rel = |next: usize, to: usize| (to as i32 - next as i32).to_le_bytes();
+        let helper = |at: usize| {
+            let mut body = vec![0xE8];
+            body.extend(rel(at + 5, HELPER));
+            body
+        };
+        let mut model = helper(TEXT);
+        model.push(0xC3);
+        code[..model.len()].copy_from_slice(&model);
+        // call HELPER; mov edx, size; call [GOT]; ret
+        let mut new = helper(NEW);
+        new.push(0xBA);
+        new.extend(size.to_le_bytes());
+        new.extend([0xFF, 0x15]);
+        new.extend(rel(NEW + new.len() + 4, GOT));
+        new.push(0xC3);
+        code[0x80..][..new.len()].copy_from_slice(&new);
+        code[0x100] = 0xC3;
+        let funcs = [
+            (TEXT, TEXT + 0x20, None),
+            (NEW, NEW + 0x20, None),
+            (HELPER, HELPER + 1, None),
+        ];
+        let mut image = test_image::image(Format::Elf, code);
+        for (addr, bytes) in [
+            (GOT, bound.to_le_bytes().to_vec()),
+            (EH, test_eh_frame(EH, &funcs)),
+        ] {
+            image.segments.push(Segment {
+                addr,
+                bytes: bytes.into(),
+                executable: false,
+                writable: false,
+            });
+        }
+        image.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        picker_new(&ix, &ix.func(TEXT)?, ON)
+    }
+
+    #[test]
+    fn a_linux_constructor_copies_the_picker_through_the_got() {
+        assert_eq!(found(0x15A8, 0), Ok(NEW));
+    }
+
+    #[test]
+    fn another_length_or_a_call_into_the_client_is_not_the_copy() {
+        assert!(found(0x1508, 0).is_err());
+        assert!(found(0x1600, 0).is_err());
+        assert!(found(0x15A8, HELPER).is_err());
+    }
 }
