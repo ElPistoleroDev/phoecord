@@ -11,7 +11,7 @@
 //! Switching it on: `[plugins.better_sessions] enabled = true`, or
 //! `/phoecord toggle better_sessions`.
 //!
-//! When it checks. The Plugin API has no timer, so there is no real background loop:
+//! When it checks (a moment after the event, by a timer: the gateway does not wait for it):
 //! - on `READY` (Vencord also checks once when the plugin starts), always;
 //! - on `/phoecord sessions`, which also lists every session with its exact last-used time and
 //!   marks the ones not seen before with `NEW` (those are not notified again);
@@ -39,7 +39,7 @@
 use crate::commands::{FnCmd, Subcommand};
 use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
-    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+    ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,6 +54,9 @@ const KV_UNSEEN: &str = "unseen_sessions";
 const KV_NAMES: &str = "session_names";
 /// The entry of the Sessions page in the settings sidebar.
 const BUTTON: &str = "sessions";
+/// The timer a gateway event leaves its check to: the gateway must not wait for the answer.
+const CHECK_TAG: &str = "check";
+const CHECK_MS: u64 = 50;
 /// The sessions window.
 const WINDOW: &str = "sessions";
 const FIELD_NAME: &str = "name";
@@ -540,7 +543,7 @@ impl Plugin for BetterSessions {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::Dispatch { name } => matches!(*name, "READY" | "MESSAGE_CREATE"),
+            EventKind::Dispatch { name } => matches!(*name, "READY" | "MESSAGE_CREATE" | TIMER_EVENT),
             EventKind::Ui { name } => matches!(
                 *name,
                 "settings_page_action" | "modal_field" | "modal_action" | "modal_closed"
@@ -579,9 +582,18 @@ impl Plugin for BetterSessions {
             }
             return Verdict::Pass;
         }
-        let Event::Dispatch { name, .. } = event else {
+        let Event::Dispatch { name, payload, .. } = event else {
             return Verdict::Pass;
         };
+        if name == TIMER_EVENT {
+            if crate::state::dispatch_data(payload).str_at(&["tag"]) == Some(CHECK_TAG) {
+                match check(host) {
+                    Ok(report) => notify_new(host, &report),
+                    Err(e) => host.log(&format!("session check failed: {e}")),
+                }
+            }
+            return Verdict::Pass;
+        }
         let run = match name {
             "READY" => true,
             "MESSAGE_CREATE" => {
@@ -596,9 +608,8 @@ impl Plugin for BetterSessions {
         };
         if run {
             self.last_check.store(now_ms(), Ordering::Relaxed);
-            match check(host) {
-                Ok(report) => notify_new(host, &report),
-                Err(e) => host.log(&format!("session check failed: {e}")),
+            if let Err(e) = host.schedule_as_event(CHECK_MS, CHECK_TAG) {
+                host.log(&format!("no session check: {e}"));
             }
         }
         Verdict::Pass
@@ -618,16 +629,23 @@ mod tests {
          "client_info":{"os":"Android","platform":"Discord Android","location":"Astana"}}]}"#;
 
     fn dispatch(p: &BetterSessions, h: &mut Rec, name: &str) -> Verdict {
-        let mut payload = j(r#"{"d":{}}"#);
-        let mut extra = Vec::new();
-        p.on_event(
-            h,
-            Event::Dispatch {
-                name,
-                payload: &mut payload,
-                extra: &mut extra,
-            },
-        )
+        let mut send = |h: &mut Rec, name: &str, mut payload: Val| {
+            p.on_event(
+                h,
+                Event::Dispatch {
+                    name,
+                    payload: &mut payload,
+                    extra: &mut Vec::new(),
+                },
+            )
+        };
+        let asked = h.rest_calls.len();
+        let verdict = send(h, name, j(r#"{"d":{}}"#));
+        assert_eq!(h.rest_calls.len(), asked, "{name} waits for Discord");
+        for (_, tag) in std::mem::take(&mut h.scheduled) {
+            send(h, TIMER_EVENT, Rec::timer_frame(&tag));
+        }
+        verdict
     }
 
     #[test]
@@ -827,14 +845,7 @@ mod tests {
         let p = BetterSessions::new();
         let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
         h.kv = kv;
-        p.on_event(
-            &mut h,
-            Event::Dispatch {
-                name: "READY",
-                payload: &mut j(r#"{"d":{}}"#),
-                extra: &mut Vec::new(),
-            },
-        );
+        dispatch(&p, &mut h, "READY");
         assert_eq!(h.notes.len(), 1);
         let (p, mut h) = opened(Some(h.kv.clone()));
         let m = &h.modals[0];
