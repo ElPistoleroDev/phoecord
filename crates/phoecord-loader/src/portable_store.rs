@@ -75,11 +75,9 @@ pub struct Store {
 }
 
 impl Store {
-    /// Parses a file's text; anything unreadable is an empty store (sign in again).
-    pub fn parse(text: &str) -> Store {
-        text.strip_prefix(MAGIC)
-            .and_then(|json| serde_json::from_str(json).ok())
-            .unwrap_or_default()
+    /// Parses a file's text; `None` when it is not a store.
+    pub fn parse(text: &str) -> Option<Store> {
+        serde_json::from_str(text.strip_prefix(MAGIC)?).ok()
     }
 
     pub fn render(&self) -> String {
@@ -87,10 +85,28 @@ impl Store {
         format!("{MAGIC}{json}")
     }
 
-    pub fn load(path: &Path) -> Store {
-        std::fs::read_to_string(path)
-            .map(|t| Store::parse(&t))
-            .unwrap_or_default()
+    /// The store at `path`; empty when there is no file. A file that cannot be read now (another
+    /// program holds it) is an error, after [`READS`] tries: taken as empty, the next save would
+    /// wipe the logins in it. A file that is no store is set aside under a free name
+    /// ([`set_aside`]) and the store starts empty (sign in again).
+    pub fn load(path: &Path) -> std::io::Result<Store> {
+        let mut tries = 1;
+        let bytes = loop {
+            match std::fs::read(path) {
+                Ok(bytes) => break bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
+                Err(e) if tries >= READS => return Err(e),
+                Err(_) => {
+                    tries += 1;
+                    std::thread::sleep(READ_PAUSE);
+                }
+            }
+        };
+        if let Some(store) = std::str::from_utf8(&bytes).ok().and_then(Store::parse) {
+            return Ok(store);
+        }
+        set_aside(path)?;
+        Ok(Store::default())
     }
 
     /// Writes through a temporary file, so a crash never leaves half a file.
@@ -99,7 +115,10 @@ impl Store {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, self.render())?;
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, self.render().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, path)
     }
 
@@ -148,6 +167,26 @@ impl Store {
             })
             .collect()
     }
+}
+
+/// How often a store is tried before it counts as unreadable, and the pause between.
+const READS: u32 = 4;
+const READ_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Moves the file at `path` to `<name>.damaged`, or `<name>.damaged-2` and so on: nothing that is
+/// there is replaced.
+fn set_aside(path: &Path) -> std::io::Result<()> {
+    let aside = |n: u32| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".damaged");
+        if n > 1 {
+            name.push(format!("-{n}"));
+        }
+        PathBuf::from(name)
+    };
+    let free = (1..=99).map(aside).find(|p| !p.exists());
+    let free = free.ok_or_else(|| std::io::Error::other("no free name for a damaged store"))?;
+    std::fs::rename(path, free)
 }
 
 /// `<root>\data\phoecord\credentials.bin`.
@@ -233,11 +272,51 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phoecord-store-{}", std::process::id()));
         let path = dir.join("nested").join("credentials.bin");
         s.save(&path).unwrap();
-        assert_eq!(Store::load(&path), s);
-        std::fs::write(&path, "not ours").unwrap();
-        assert_eq!(Store::load(&path), Store::default());
-        assert_eq!(Store::load(&dir.join("missing")), Store::default());
+        assert_eq!(Store::load(&path).unwrap(), s);
+        assert_eq!(Store::load(&dir.join("missing")).unwrap(), Store::default());
+        // A damaged file is kept beside the new one, each time under a name of its own.
+        for (bytes, name) in [
+            (&b"not ours"[..], "credentials.bin.damaged"),
+            (&b"\xff\xfe"[..], "credentials.bin.damaged-2"),
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(Store::load(&path).unwrap(), Store::default());
+            assert_eq!(std::fs::read(path.with_file_name(name)).unwrap(), bytes);
+            s.save(&path).unwrap();
+        }
+        assert_eq!(Store::load(&path).unwrap(), s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One failed read (an antivirus, a sync folder) wiped the other accounts' logins.
+    #[test]
+    fn a_store_that_cannot_be_read_is_an_error_and_not_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder in the file's place: there, but not readable as a file.
+        let path = dir.path().join("credentials.bin");
+        std::fs::create_dir(&path).unwrap();
+        assert!(Store::load(&path).is_err());
+        assert!(path.is_dir(), "left as it is");
+    }
+
+    /// The real case: another program holds the file with no sharing.
+    #[cfg(windows)]
+    #[test]
+    fn a_store_held_by_another_program_is_read_once_it_is_free() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.bin");
+        let mut s = Store::default();
+        s.write(cred("t.com.discord.libdiscord.storage", b"secret"));
+        s.save(&path).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        assert!(Store::load(&path).is_err());
+        drop(held);
+        assert_eq!(Store::load(&path).unwrap(), s);
     }
 
     #[test]
