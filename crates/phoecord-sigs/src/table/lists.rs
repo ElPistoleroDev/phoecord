@@ -23,7 +23,7 @@
 use crate::{
     Found,
     index::{
-        Func, Index, Op, Reg, Value,
+        Func, Index, Op, Reg, Step, Value,
         flow::{self, Val},
     },
 };
@@ -81,30 +81,21 @@ const IDLE_HEAD: usize = 48;
 /// Whether `func` opens with `cmp qword ptr [third argument], 0`: the "shown and idle" test the
 /// loader's stub repeats before it forces a sync (with its `visible` byte, the fourth argument).
 /// The argument may be tested in a register it was moved to (2.0.101652 keeps it across an earlier
-/// call); a register written since no longer holds it.
+/// call) or read back into from its stack slot (Canary 2.0.102113 on Linux); a register written
+/// since no longer holds it.
 fn idle_tested(ix: &Index<'_>, func: &Func<'_>) -> bool {
     let Some(third) = ix.isa.arg(2) else {
         return false;
     };
-    let mut holds = 1_u32 << third;
-    func.head(IDLE_HEAD).iter().any(|step| {
-        if let Op::CmpMem {
-            base,
-            offset: 0,
-            size: 8,
-            value: 0,
-        } = step.op
-            && holds & 1 << base != 0
-        {
-            return true;
-        }
-        let moved = match step.op {
-            Op::Move { dst, src } if holds & 1 << src != 0 => 1 << dst,
-            _ => 0,
-        };
-        holds = holds & !step.writes | moved;
-        false
-    })
+    let mut found = false;
+    follow_given(ix, func, third, |at, step, holds| {
+        found |= at < IDLE_HEAD
+            && matches!(
+                step.op,
+                Op::CmpMem { base, offset: 0, size: 8, value: 0 } if holds & 1 << base != 0
+            );
+    });
+    found
 }
 
 /// Whether `func` calls `callee` with, as its third argument, the byte `func` was given as its
@@ -115,7 +106,11 @@ fn force_forwarded(ix: &Index<'_>, func: &Func<'_>, callee: usize) -> bool {
         return false;
     };
     if let Some(fifth) = ix.isa.arg(4) {
-        return register_forwarded(ix, func, fifth, callee, third);
+        let mut found = false;
+        follow_given(ix, func, fifth, |_, step, holds| {
+            found |= step.op == Op::Call(callee) && holds & 1 << third != 0;
+        });
+        return found;
     }
     let mut found = false;
     crate::index::flow::walk(
@@ -133,18 +128,23 @@ fn force_forwarded(ix: &Index<'_>, func: &Func<'_>, callee: usize) -> bool {
     found
 }
 
-/// Whether `func` calls `callee` with, in register `to`, what it was given in register `given`:
-/// kept in registers and stack slots of any width on the way (Stable 2.0.101989 on Linux spills
-/// the flag as 4 bytes, `mov [rsp + 0xc], r8d`, across its earlier calls).
-fn register_forwarded(ix: &Index<'_>, func: &Func<'_>, given: Reg, callee: usize, to: Reg) -> bool {
+/// Calls `visit(index, step, registers)` for each step of `func` with the registers, one bit
+/// each, that hold before it what `func` was given in register `given`: kept in registers and
+/// stack slots of any width on the way (Stable 2.0.101989 on Linux spills the force flag as 4
+/// bytes, `mov [rsp + 0xc], r8d`, across its earlier calls).
+fn follow_given(
+    ix: &Index<'_>,
+    func: &Func<'_>,
+    given: Reg,
+    mut visit: impl FnMut(usize, &Step, u32),
+) {
     let mut holds = 1_u32 << given;
     let mut slots = Vec::<isize>::new();
-    let mut found = false;
     flow::walk(
         ix.isa,
         &crate::locate::framed_steps(func),
-        |_, step, regs| {
-            found |= step.op == Op::Call(callee) && holds & 1 << to != 0;
+        |at, step, regs| {
+            visit(at, step, holds);
             let slot = |base: Reg, offset: isize| match regs[usize::from(base)] {
                 Val::Stack(at) => Some(at + offset),
                 _ => None,
@@ -176,7 +176,6 @@ fn register_forwarded(ix: &Index<'_>, func: &Func<'_>, given: Reg, callee: usize
             holds |= copy;
         },
     );
-    found
 }
 
 /// The one callee of the DM row's function (the loader of `dm-item`) that opens with `&cx + 0x28`
@@ -251,19 +250,27 @@ mod tests {
         },
     };
 
-    /// A made-up Linux sync step that spills its fifth argument with `spill`, then hands it to
-    /// the sync at `BASE + 40h`, which calls the ids at `BASE + 80h` three times.
-    fn sync_step(spill: [u8; 5]) -> Found<usize> {
+    /// `cmp qword [rdx], 0`: the idle test on the third argument itself.
+    const IDLE: [u8; 4] = [0x48, 0x83, 0x3a, 0x00];
+
+    /// A made-up Linux sync step that spills its fifth argument with `spill`, tests the idle word
+    /// with `idle`, then hands the flag to the sync at `BASE + 40h`, which calls the ids at `BASE + 80h` three times.
+    fn sync_step(spill: [u8; 5], idle: &[u8]) -> Found<usize> {
         const EH: usize = BASE + 0x1000;
         let mut step = spill.to_vec();
+        step.extend(idle);
+        let call = |step: &mut Vec<u8>, to: usize| {
+            let next = step.len() + 5;
+            step.push(0xe8);
+            step.extend(u32::try_from(to - next).unwrap().to_le_bytes());
+        };
+        call(&mut step, 0x90);
         step.extend([
-            0x48, 0x83, 0x3a, 0x00, // cmp qword [rdx], 0
-            0xe8, 0x82, 0x00, 0x00, 0x00, // call BASE + 90h
             0x44, 0x8b, 0x7c, 0x24, 0x0c, // mov r15d, [rsp+0Ch]
             0x41, 0x0f, 0xb6, 0xd7, // movzx edx, r15b
-            0xe8, 0x24, 0x00, 0x00, 0x00, // call BASE + 40h
-            0xc3, // ret
         ]);
+        call(&mut step, 0x40);
+        step.push(0xc3); // ret
         let sync = [
             0xe8, 0x3b, 0x00, 0x00, 0x00, // call BASE + 80h, three times
             0xe8, 0x36, 0x00, 0x00, 0x00, //
@@ -291,8 +298,23 @@ mod tests {
     #[test]
     fn a_force_flag_given_in_a_register_is_followed_to_the_sync() {
         // mov [rsp+0Ch], r8d: the fifth argument.
-        assert_eq!(sync_step([0x44, 0x89, 0x44, 0x24, 0x0c]), Ok(BASE));
+        assert_eq!(sync_step([0x44, 0x89, 0x44, 0x24, 0x0c], &IDLE), Ok(BASE));
         // mov [rsp+0Ch], r9d: the sixth.
-        assert!(sync_step([0x44, 0x89, 0x4c, 0x24, 0x0c]).is_err());
+        assert!(sync_step([0x44, 0x89, 0x4c, 0x24, 0x0c], &IDLE).is_err());
+    }
+
+    #[test]
+    fn an_idle_word_read_back_from_its_stack_slot_is_tested() {
+        const FORCE: [u8; 5] = [0x44, 0x89, 0x44, 0x24, 0x0c]; // mov [rsp+0Ch], r8d
+        let on = |from: u8| {
+            let idle = [
+                0x48, 0x89, 0x54, 0x24, 0x18, // mov [rsp+18h], rdx
+                0x48, 0x8b, 0x44, 0x24, from, // mov rax, [rsp+from]
+                0x48, 0x83, 0x38, 0x00, // cmp qword [rax], 0
+            ];
+            sync_step(FORCE, &idle)
+        };
+        assert_eq!(on(0x18), Ok(BASE));
+        assert!(on(0x20).is_err());
     }
 }
