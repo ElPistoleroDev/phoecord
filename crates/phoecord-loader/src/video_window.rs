@@ -31,13 +31,6 @@
 
 use phoecord_plugins::outside::Video;
 
-/// The runtime DLL whose export makes an environment.
-pub const MODULE: &str = "EmbeddedBrowserWebView.dll";
-/// The export WebView2's loader calls.
-pub const EXPORT: &str = "CreateWebViewEnvironmentWithOptionsInternal";
-/// The WebView2 runtime's id in EdgeUpdate's registry keys (Microsoft's documented detection).
-pub const RUNTIME_ID: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
-
 /// The window's longer side, logical px (a browser's picture-in-picture window is about this).
 pub const SIDE: u32 = 480;
 /// The window's shorter side is never below this, so the controls fit.
@@ -117,54 +110,6 @@ pub fn page(url: &str, looping: bool) -> String {
     )
 }
 
-/// `name` if it is a version folder (`120.0.2210.91`): its numbers, to compare.
-fn version_of(name: &str) -> Option<Vec<u32>> {
-    let parts: Option<Vec<u32>> = name.split('.').map(|p| p.parse().ok()).collect();
-    parts.filter(|p| p.len() >= 2)
-}
-
-/// The newest version folder among `names`.
-pub fn newest_version<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    names
-        .into_iter()
-        .filter_map(|n| Some((version_of(n)?, n)))
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, n)| n)
-}
-
-/// [`MODULE`] inside the runtime's version folder `version_dir`.
-pub fn client_dll(version_dir: &std::path::Path) -> std::path::PathBuf {
-    version_dir.join("EBWebView").join("x64").join(MODULE)
-}
-
-/// [`MODULE`]'s path in the first of `installs` that has it: the registry's version, else the
-/// newest version folder there. A folder that does not exist is passed over: the runtime may
-/// be installed for the user alone.
-pub fn find_dll(installs: Vec<(std::path::PathBuf, Option<String>)>) -> Option<std::path::PathBuf> {
-    for (app, version) in installs {
-        if let Some(v) = version {
-            let dll = client_dll(&app.join(v));
-            if dll.is_file() {
-                return Some(dll);
-            }
-        }
-        let Ok(folder) = std::fs::read_dir(&app) else {
-            continue;
-        };
-        let names: Vec<String> = folder
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        if let Some(v) = newest_version(names.iter().map(String::as_str)) {
-            let dll = client_dll(&app.join(v));
-            if dll.is_file() {
-                return Some(dll);
-            }
-        }
-    }
-    None
-}
-
 /// Opens `video` in the window (closing an open one); `false` when it is not allowed, the
 /// runtime is not found, or this is not Windows. The window itself is made on its own thread;
 /// a failure there is logged and closes it.
@@ -184,21 +129,18 @@ pub fn open(video: &Video) -> bool {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win {
-    use super::{EXPORT, MODULE, RUNTIME_ID, Video, find_dll, page, window_size};
+    use super::{Video, page, window_size};
+    use crate::webview::com::{
+        CreateEnv, IID_CONTROLLER_DONE, IID_ENV_DONE, callback, create_env, refcount, slot, wide,
+    };
     use std::cell::Cell;
     use std::ffi::c_void;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
     };
-    use windows_sys::Win32::System::LibraryLoader::{
-        GetModuleHandleW, GetProcAddress, LoadLibraryW,
-    };
-    use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
-    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
@@ -207,14 +149,7 @@ mod win {
         WM_DESTROY, WM_SIZE, WNDCLASSW, WS_CAPTION, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
         WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
-    use windows_sys::core::{GUID, HRESULT};
-
-    const S_OK: HRESULT = 0;
-    const E_POINTER: HRESULT = 0x8000_4003_u32 as HRESULT;
-    const E_NOINTERFACE: HRESULT = 0x8000_4002_u32 as HRESULT;
-    const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
-    const IID_ENV_DONE: GUID = GUID::from_u128(0x4e8a3389_c9d8_4bd2_b6b5_124fee6cc14d);
-    const IID_CONTROLLER_DONE: GUID = GUID::from_u128(0x6c4819f3_c9b7_4260_8127_c9f5bde7f68c);
+    use windows_sys::core::HRESULT;
 
     /// `ICoreWebView2Environment::CreateCoreWebView2Controller`.
     const ENV_CREATE_CONTROLLER: usize = 3;
@@ -238,209 +173,8 @@ mod win {
         static CONTROLLER: Cell<*mut c_void> = const { Cell::new(std::ptr::null_mut()) };
     }
 
-    type CreateEnv =
-        unsafe extern "system" fn(i32, i32, *const u16, *mut c_void, *mut c_void) -> HRESULT;
-
     fn log(line: &str) {
         crate::log::Logger::from_env().log(line);
-    }
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    fn eq(a: &GUID, b: &GUID) -> bool {
-        a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
-    }
-
-    /// The function in `slot` of the vtable of the COM object `obj`.
-    ///
-    /// # Safety
-    /// `obj` must be a live COM object whose vtable has at least `slot + 1` entries.
-    unsafe fn slot(obj: *mut c_void, slot: usize) -> usize {
-        // SAFETY: forwarded from the caller's contract.
-        unsafe { *(*(obj as *const *const usize)).add(slot) }
-    }
-
-    /// `IUnknown::AddRef` (slot 1) or `Release` (slot 2).
-    ///
-    /// # Safety
-    /// `obj` must be a live COM object (for `Release`, one the caller holds a reference to).
-    unsafe fn refcount(obj: *mut c_void, which: usize) {
-        type F = unsafe extern "system" fn(*mut c_void) -> u32;
-        // SAFETY: slots 1 and 2 of every COM vtable are `AddRef` and `Release`.
-        unsafe {
-            let f: F = std::mem::transmute(slot(obj, which));
-            f(obj);
-        }
-    }
-
-    // ---- a completed handler of PhoeCord's own ----
-
-    /// What a callback runs with the result.
-    type Done = Box<dyn FnOnce(HRESULT, *mut c_void)>;
-
-    /// `Invoke(HRESULT, Interface*)` runs `done` once.
-    #[repr(C)]
-    struct Callback {
-        vtbl: *const CallbackVtbl,
-        refs: AtomicU32,
-        iid: GUID,
-        done: Cell<Option<Done>>,
-    }
-
-    #[repr(C)]
-    struct CallbackVtbl {
-        query: unsafe extern "system" fn(*mut Callback, *const GUID, *mut *mut c_void) -> HRESULT,
-        add_ref: unsafe extern "system" fn(*mut Callback) -> u32,
-        release: unsafe extern "system" fn(*mut Callback) -> u32,
-        invoke: unsafe extern "system" fn(*mut Callback, HRESULT, *mut c_void) -> HRESULT,
-    }
-
-    static CALLBACK_VTBL: CallbackVtbl = CallbackVtbl {
-        query: cb_query,
-        add_ref: cb_add_ref,
-        release: cb_release,
-        invoke: cb_invoke,
-    };
-
-    unsafe extern "system" fn cb_query(
-        this: *mut Callback,
-        iid: *const GUID,
-        out: *mut *mut c_void,
-    ) -> HRESULT {
-        if out.is_null() {
-            return E_POINTER;
-        }
-        // SAFETY: COM passes a valid `iid` and `out`; `this` is a live callback of ours.
-        unsafe {
-            if !iid.is_null() && (eq(&*iid, &IID_IUNKNOWN) || eq(&*iid, &(*this).iid)) {
-                cb_add_ref(this);
-                *out = this.cast();
-                return S_OK;
-            }
-            *out = std::ptr::null_mut();
-        }
-        E_NOINTERFACE
-    }
-
-    unsafe extern "system" fn cb_add_ref(this: *mut Callback) -> u32 {
-        // SAFETY: `this` is a live callback of ours.
-        unsafe { (*this).refs.fetch_add(1, Ordering::Relaxed) + 1 }
-    }
-
-    unsafe extern "system" fn cb_release(this: *mut Callback) -> u32 {
-        // SAFETY: `this` is a live callback of ours; the last reference frees it, once.
-        unsafe {
-            let left = (*this).refs.fetch_sub(1, Ordering::AcqRel) - 1;
-            if left == 0 {
-                drop(Box::from_raw(this));
-            }
-            left
-        }
-    }
-
-    unsafe extern "system" fn cb_invoke(
-        this: *mut Callback,
-        hr: HRESULT,
-        result: *mut c_void,
-    ) -> HRESULT {
-        // SAFETY: `this` is a live callback of ours, invoked on the thread that made it.
-        let done = unsafe { (*this).done.take() };
-        if let Some(done) = done {
-            let run = std::panic::AssertUnwindSafe(|| done(hr, result));
-            if std::panic::catch_unwind(run).is_err() {
-                log("picture in picture: a WebView2 callback panicked");
-            }
-        }
-        S_OK
-    }
-
-    /// A new callback for `iid`, with one reference for the caller.
-    fn callback(iid: GUID, done: impl FnOnce(HRESULT, *mut c_void) + 'static) -> *mut c_void {
-        let cb = Box::new(Callback {
-            vtbl: &CALLBACK_VTBL,
-            refs: AtomicU32::new(1),
-            iid,
-            done: Cell::new(Some(Box::new(done))),
-        });
-        Box::into_raw(cb).cast()
-    }
-
-    // ---- finding the runtime ----
-
-    /// A `REG_SZ` value.
-    fn registry_string(root: HKEY, key: &str, value: &str) -> Option<String> {
-        let (key, value) = (wide(key), wide(value));
-        let mut buf = [0u16; 260];
-        let mut len = (buf.len() * 2) as u32;
-        // SAFETY: the buffer and its length in bytes are ours; the strings end with a 0.
-        let err = unsafe {
-            RegGetValueW(
-                root,
-                key.as_ptr(),
-                value.as_ptr(),
-                RRF_RT_REG_SZ,
-                std::ptr::null_mut(),
-                buf.as_mut_ptr().cast(),
-                &mut len,
-            )
-        };
-        if err != 0 {
-            return None;
-        }
-        let n = (len as usize / 2).saturating_sub(1).min(buf.len());
-        Some(String::from_utf16_lossy(&buf[..n]))
-            .filter(|s| !s.is_empty() && !s.contains(['\\', '/']))
-    }
-
-    /// Where the runtime may be: `(Application folder, version from the registry)`, the
-    /// machine-wide install first.
-    fn installs() -> Vec<(PathBuf, Option<String>)> {
-        let machine = format!(r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{RUNTIME_ID}");
-        let user = format!(r"Software\Microsoft\EdgeUpdate\Clients\{RUNTIME_ID}");
-        let app = |base: Option<std::ffi::OsString>| {
-            base.map(|b| PathBuf::from(b).join(r"Microsoft\EdgeWebView\Application"))
-        };
-        let mut out = Vec::new();
-        if let Some(dir) = app(std::env::var_os("ProgramFiles(x86)")) {
-            out.push((dir, registry_string(HKEY_LOCAL_MACHINE, &machine, "pv")));
-        }
-        // The user's own folder, not `LOCALAPPDATA`: portable mode points that at its own folder
-        // for the client, and the WebView2 runtime is the PC's.
-        let profile = std::env::var_os("USERPROFILE")
-            .map(|p| PathBuf::from(p).join(r"AppData\Local").into_os_string());
-        for base in [std::env::var_os("LOCALAPPDATA"), profile] {
-            if let Some(dir) = app(base)
-                && !out.iter().any(|(d, _)| *d == dir)
-            {
-                out.push((dir, registry_string(HKEY_CURRENT_USER, &user, "pv")));
-            }
-        }
-        out
-    }
-
-    /// [`EXPORT`] of the runtime the client loaded, else of one found on disk.
-    fn create_env() -> Option<CreateEnv> {
-        let module = wide(MODULE);
-        let export = format!("{EXPORT}\0");
-        // SAFETY: plain module lookups with 0-terminated names.
-        unsafe {
-            let mut h = GetModuleHandleW(module.as_ptr());
-            if h.is_null() {
-                let path = find_dll(installs())?;
-                let path = wide(&path.to_string_lossy());
-                h = LoadLibraryW(path.as_ptr());
-            }
-            if h.is_null() {
-                return None;
-            }
-            let f = GetProcAddress(h, export.as_ptr())?;
-            Some(std::mem::transmute::<
-                unsafe extern "system" fn() -> isize,
-                CreateEnv,
-            >(f))
-        }
     }
 
     // ---- the window ----
@@ -653,9 +387,7 @@ mod win {
         }
 
         let page = wide(&page(&video.url, video.looping));
-        let data = phoecord_transport::config::Paths::resolve()
-            .data
-            .join("webview");
+        let data = crate::webview::data_folder();
         let _ = std::fs::create_dir_all(&data);
         let data = wide(&data.to_string_lossy());
         let done = callback(IID_ENV_DONE, move |hr, env| {
@@ -723,27 +455,6 @@ mod tests {
         assert!(!allowed("https://cdn.discordapp.com/a b.mp4"));
     }
 
-    /// Without a runtime for the whole PC the search stopped at its missing folder.
-    #[test]
-    fn a_runtime_of_the_user_alone_is_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let user = dir.path().join("user");
-        let dll = client_dll(&user.join("120.0.2210.91"));
-        std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
-        std::fs::write(&dll, b"").unwrap();
-        let machine = dir.path().join("no such folder");
-        let installs = |version: Option<&str>| {
-            vec![
-                (machine.clone(), None),
-                (user.clone(), version.map(str::to_owned)),
-            ]
-        };
-        assert_eq!(find_dll(installs(None)), Some(dll.clone()));
-        assert_eq!(find_dll(installs(Some("120.0.2210.91"))), Some(dll.clone()));
-        assert_eq!(find_dll(installs(Some("119.0.0.0"))), Some(dll));
-        assert_eq!(find_dll(vec![(machine, None)]), None);
-    }
-
     #[test]
     fn the_window_takes_the_videos_shape() {
         assert_eq!(window_size(Some((1920, 1080))), (480, 270));
@@ -766,22 +477,5 @@ mod tests {
         assert!(p.contains("media-src https://cdn.discordapp.com https://media.discordapp.net"));
         assert!(!page("https://cdn.discordapp.com/a.mp4", false).contains(" loop"));
         assert_eq!(attribute(r#"a"<b>&"#), "a&quot;&lt;b&gt;&amp;");
-    }
-
-    #[test]
-    fn the_newest_runtime_folder_is_found_by_its_numbers() {
-        let names = [
-            "119.0.2151.97",
-            "SetupMetrics",
-            "120.0.2210.91",
-            "120.0.999.1",
-            "x.y",
-        ];
-        assert_eq!(newest_version(names), Some("120.0.2210.91"));
-        assert_eq!(newest_version(["Installer"]), None);
-        assert_eq!(
-            client_dll(std::path::Path::new("A/120.0.2210.91")),
-            std::path::Path::new("A/120.0.2210.91/EBWebView/x64/EmbeddedBrowserWebView.dll")
-        );
     }
 }

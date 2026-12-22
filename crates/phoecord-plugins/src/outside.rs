@@ -41,6 +41,20 @@ pub type Picker = fn(&str, u64, Picked) -> bool;
 /// window was opened.
 pub type Player = fn(&Video) -> bool;
 
+/// Shows a PDF in a window of PhoeCord's own (PdfPreview); `false` when no window was opened.
+pub type PdfViewer = fn(Pdf) -> bool;
+
+/// A PDF for [`PdfViewer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pdf {
+    /// The file's name, the window's title.
+    pub name: String,
+    /// Its link, opened in the browser when the window cannot show it after all.
+    pub url: String,
+    /// The file itself.
+    pub data: Vec<u8>,
+}
+
 /// A video for [`Player`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video {
@@ -59,6 +73,7 @@ static COPIER: OnceLock<Copier> = OnceLock::new();
 static PASTER: OnceLock<Paster> = OnceLock::new();
 static DOWNLOADER: OnceLock<Downloader> = OnceLock::new();
 static PLAYER: OnceLock<Player> = OnceLock::new();
+static PDF_VIEWER: OnceLock<PdfViewer> = OnceLock::new();
 static PICKER: OnceLock<Picker> = OnceLock::new();
 
 /// How links are opened. The first one set stays.
@@ -89,6 +104,21 @@ pub fn set_picker(pick: Picker) {
 /// How videos are played in a window. The first one set stays.
 pub fn set_player(play: Player) {
     let _ = PLAYER.set(play);
+}
+
+/// How PDFs are shown. The first one set stays; none is set where there is no viewer.
+pub fn set_pdf_viewer(show: PdfViewer) {
+    let _ = PDF_VIEWER.set(show);
+}
+
+/// Whether PDFs can be shown here at all (Windows).
+pub fn has_pdf_viewer() -> bool {
+    PDF_VIEWER.get().is_some()
+}
+
+/// Shows `pdf` in a window; `false` when there is no viewer or it refused.
+pub fn show_pdf(pdf: Pdf) -> bool {
+    PDF_VIEWER.get().is_some_and(|show| show(pdf))
 }
 
 /// Asks the user for a file of at most `max` bytes in a dialog titled `title`; `done` gets what

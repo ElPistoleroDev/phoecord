@@ -55,13 +55,15 @@ pub enum Kind {
     /// Messages MessageLogger kept after their deletion: "Remove Deleted Message" is drawn on
     /// these. A loader that does not know this kind leaves it out of its copy and asks per target.
     DeletedMessages = 11,
+    /// Messages with a PDF ([`MenuWhen::HasPdfs`]).
+    WithPdfs = 12,
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -73,6 +75,7 @@ impl Kind {
         Kind::WithEmoji,
         Kind::WithMedia,
         Kind::DeletedMessages,
+        Kind::WithPdfs,
     ];
 
     /// The kind of message flag this is, `None` for the three plugin-fed sets.
@@ -85,6 +88,7 @@ impl Kind {
             Kind::WithTextFiles => bit::TEXT_FILES,
             Kind::WithEmoji => bit::EMOJI,
             Kind::WithMedia => bit::MEDIA,
+            Kind::WithPdfs => bit::PDFS,
             _ => return None,
         })
     }
@@ -305,6 +309,10 @@ mod tests {
         assert_eq!(
             when(&crate::copy_file_contents::CopyFileContents::new()),
             MenuWhen::HasTextFiles
+        );
+        assert_eq!(
+            when(&crate::pdf_preview::PdfPreview::new()),
+            MenuWhen::HasPdfs
         );
         assert_eq!(
             when(&crate::hide_media::HideMedia::new()),

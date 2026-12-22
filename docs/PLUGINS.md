@@ -14,19 +14,19 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 |:---|:---|:---|---:|
 | 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | Phase 1 (stage 1.2) | 36 |
 | 🌐 + 🎨 | Data part in the proxy now (or a `/phoecord` command), on-screen part with UI hooks | Phase 1 + Phase 2 | 39 |
-| 🎨 UI | Needs hooks into the client's own code | Phase 2 (from stage 2.3) | 94 |
+| 🎨 UI | Needs hooks into the client's own code | Phase 2 (from stage 2.3) | 95 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | Phase 2 (stage 2.3) | 1 |
 | ♻️ Replaced | PhoeCord provides it natively in another form | as noted | 7 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | never | 17 |
 
-Total: 194 rows in the four tables below: 162 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 18 other desktop plugins. They do not count the 16 plugins under "Removed" or the 1 under "Archived". Counts are made from the rows by script (release 1.4.4, 2026-12-22); Phase 1, closed on 26.11.2026, shipped 67 of the first 183 rows, fully or in their network part.
+Total: 195 rows in the four tables below: 162 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 19 other desktop plugins. They do not count the 16 plugins under "Removed" or the 1 under "Archived". Counts are made from the rows by script (release 1.4.4, 2026-12-22); Phase 1, closed on 26.11.2026, shipped 67 of the first 183 rows, fully or in their network part.
 
 Release targets (owner's rulings, 2026-11-26), in the **v1.0** column of every table:
 
 | v1.0 | What it means | Count |
 |:---|:---|---:|
 | `v1.0` | In v1.0, network and on-screen parts: every 🌐 and 🌐 + 🎨 plugin, the theme engine (🖌️), 2.4.1's nine and the 🎨 plugins below | 84 |
-| `1.x` | After v1.0, until parity (USRBG and Decor since 2026-12-06, 3.2.7) | 70 |
+| `1.x` | After v1.0, until parity (USRBG and Decor since 2026-12-06, 3.2.7) | 71 |
 | `—` | No release target: ⛔ (17) and ♻️ (PhoeCord does it its own way, 7), SpotifyCrack (done as SpotifyTweaks' settings), TrustMeBro (ruled out; ReviewDB writes and FixImagesQuality's default mode are out too, their other parts stay) and 14 of the other desktop plugins, which ship without a v1.0 tag | 40 |
 
 The plugins removed by the owner (ShowHiddenChannels on 2026-11-26, FakeDeafenDetector on 2026-11-30, ServerInfo, localDevBadges and FavoriteAnything on 2026-12-12, and on 2026-12-13 VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle) are in "Removed" and in none of these counts. GameActivityToggle, removed on 2026-12-13 too, is back (P.105, ruling 2026-12-19) and has its row again; so is NotificationVolume (P.103, ruling 2026-12-18).
@@ -251,6 +251,7 @@ Desktop plugins outside Vencord's official list, agreed for 2.4.23 (ruling 2026-
 | StreamCodecSelector | Choose the video codec (AV1, H.265, H.264, VP9, VP8), a fallback video codec and the audio codec your stream offers | 🎨 UI | — | done: `stream_codec_selector`, off by default, restart needed, Windows x64 and Linux x86-64 (not on macOS yet). Settings `videoCodec`, `fallbackVideoCodec` (`none` or a codec), `audioCodec` (`auto`, `opus`, `G722`) and `forceCodec` (on: the other codecs' encoders are turned off, their decoders stay). The loader hooks the function that turns Phoenix's `Vec<Codec>` into JSON for `SELECT_PROTOCOL` and the codec update and hands it a reordered copy (`hooks::codecs`, `locate::codecs`); only codecs the client already offers are used, so a choice it cannot encode changes nothing. Not run live yet |
 | ShowVoiceInMutedServers | A muted server still shows who sits in its voice channels: the server icon's tooltip and the voice channels' member rows (not a Vencord plugin; the owner's request, 2026-12-17) | 🎨 UI | 1.x | P.99: not built, Discord does it itself by a reading of Stable 2.0.101989 (2.0.101652 hid them); a live check with MutedServersActivityBadge off is left |
 | ChannelTabs | Browser-like tabs of channels above the chat, each keeping its scroll and draft, plus a bookmark bar (BetterDiscord plugin, not in Vencord; a user's request, 2026-12-12) | 🎨 UI | 1.x | P.86 (not assigned; needs RE for a new bar in the main window and the client's channel navigation) |
+| PdfPreview | Open a PDF attachment in a window without downloading it (not a Vencord plugin) | 🎨 UI | 1.x | done (not seen live in Discord): `pdf_preview`, off by default, no restart, no settings; Windows x64 only, elsewhere the entry says so. "Preview PDF" in the menu of a message with a PDF shows it in a window of PhoeCord's own with the WebView2 runtime's PDF viewer (pages, zoom, search, print). Only Discord's attachment addresses, up to 16 MB; the file stays in memory: nothing is written to disk. Scripts, links, downloads and every request of the file are blocked. Without the WebView2 runtime the link opens in the browser |
 
 ## Removed
 

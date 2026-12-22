@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- PdfPreview (`[plugins.pdf_preview]`, off by default, Windows): "Preview PDF" in the menu of a message with a PDF opens it in a window, without downloading it (up to 16 MB). Scripts and links in the file are blocked and nothing is left on disk. Package authors get the menu condition `has_pdfs`. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

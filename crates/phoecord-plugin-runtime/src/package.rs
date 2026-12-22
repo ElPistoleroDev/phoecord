@@ -28,7 +28,8 @@
 //! kind = "message"             # optional: message (default), user, channel or server
 //! icon = "Copy"                # optional: a client icon (icons/<Name>.svg); none by default
 //! when = "has_images"          # optional, message menu: always (default), own_message, has_attachments,
-//!                              # has_images, has_videos, has_text_files, has_custom_emoji, has_media
+//!                              # has_images, has_videos, has_text_files, has_custom_emoji, has_media,
+//!                              # has_pdfs
 //!
 //! # Settings shown in the PhoeCord settings tab, in this order. Values are still read with
 //! # `Host::setting(key)` from the plugin's `config.toml` section; this only describes them.
@@ -148,7 +149,8 @@ struct RawMenuEntry {
     #[serde(default)]
     icon: Option<String>,
     /// Where a message-menu entry is drawn: `always` (default), `own_message`, `has_attachments`,
-    /// `has_images`, `has_videos`, `has_text_files`, `has_custom_emoji` or `has_media`.
+    /// `has_images`, `has_videos`, `has_text_files`, `has_custom_emoji`, `has_media` or
+    /// `has_pdfs`.
     #[serde(default)]
     when: Option<String>,
 }
@@ -233,7 +235,7 @@ impl PackageManifest {
                 let when = MenuWhen::from_name(w).ok_or_else(|| {
                     format!(
                         "menu entry {:?}: when {w:?} is not always, own_message, has_attachments, \
-                         has_images, has_videos, has_text_files, has_custom_emoji or has_media",
+                         has_images, has_videos, has_text_files, has_custom_emoji, has_media or has_pdfs",
                         item.id
                     )
                 })?;

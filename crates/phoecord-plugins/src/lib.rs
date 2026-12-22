@@ -116,6 +116,7 @@ pub mod oneko;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
+pub mod pdf_preview;
 pub mod permission_free_will;
 pub mod permissions_viewer;
 pub mod petpet;
@@ -673,6 +674,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "add_attachments",
         "es",
         include_str!("../i18n/es/add_attachments.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "en",
+        include_str!("../i18n/en/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "ru",
+        include_str!("../i18n/ru/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "pl",
+        include_str!("../i18n/pl/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "es",
+        include_str!("../i18n/es/pdf_preview.ftl"),
     ),
     (
         "copy_file_contents",
@@ -2813,6 +2834,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(pdf_preview::PdfPreview::new()),
         Box::new(quick_mention::QuickMention::new()),
         Box::new(radial_status::RadialStatus::new()),
         Box::new(add_attachments::AddAttachments::new()),

@@ -105,10 +105,16 @@ pub mod download;
 /// ImageZoom's lens over the client's viewer (2.3.18).
 #[cfg(feature = "dll")]
 pub mod lens_window;
+/// PdfPreview's window: a PDF attachment in the runtime's own viewer, locked down.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod pdf_window;
 /// PictureInPicture's window: a message's video in a small window over the others (2.3.18).
 /// In the DLL for the in-process transport, and with `player` in the CLI for the proxy's.
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod video_window;
+/// WebView2 for PhoeCord's own windows: the runtime found, its COM pieces.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod webview;
 
 /// Links, apps, the clipboard and the rest of what a menu entry does outside the client.
 #[cfg(any(feature = "dll", feature = "player"))]

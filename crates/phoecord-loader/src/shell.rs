@@ -19,6 +19,9 @@ pub fn register_outside() {
     phoecord_plugins::outside::set_downloader(crate::download::start);
     // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
     phoecord_plugins::outside::set_player(crate::video_window::open);
+    // PdfPreview shows a PDF in a window of PhoeCord's own (WebView2's viewer: Windows only).
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    phoecord_plugins::outside::set_pdf_viewer(crate::pdf_window::open);
     // P.26: AddAttachments asks for a file in the system's open dialog.
     #[cfg(all(
         feature = "dll",
