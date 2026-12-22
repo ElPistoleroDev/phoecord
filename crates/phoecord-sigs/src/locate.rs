@@ -3599,6 +3599,29 @@ pub(crate) fn one_decoded<C, T>(
     }
 }
 
+/// The value of the top `(count, value)`, unless another has as many: which one of two won would
+/// be chance, and half of the time the wrong function.
+#[cfg(desktop_locators)]
+pub(crate) fn busiest<T>(what: &str, counts: impl IntoIterator<Item = (usize, T)>) -> Found<T> {
+    let mut top = None::<(usize, T)>;
+    let mut tied = false;
+    for (count, value) in counts {
+        match &top {
+            Some((most, _)) if count < *most => {}
+            Some((most, _)) if count == *most => tied = true,
+            _ => {
+                top = Some((count, value));
+                tied = false;
+            }
+        }
+    }
+    match top {
+        Some((count, _)) if tied => Err(format!("{what}: two have {count} callers")),
+        Some((_, value)) => Ok(value),
+        None => Err(format!("{what} matched 0 times")),
+    }
+}
+
 /// The top `(count, value)` if it beats the runner-up `margin` times over.
 #[cfg(desktop_locators)]
 pub(crate) fn clear_winner(
@@ -3626,6 +3649,16 @@ mod tests {
     use iced_x86::Register;
 
     use super::Frame;
+
+    #[test]
+    fn the_busiest_is_no_one_when_two_are() {
+        assert_eq!(
+            super::busiest("x", [(3, 'a'), (9, 'b'), (9, 'c'), (12, 'd')]),
+            Ok('d')
+        );
+        assert!(super::busiest("x", [(12, 'a'), (3, 'b'), (12, 'c')]).is_err());
+        assert!(super::busiest("x", [(0, 'a'); 0]).is_err());
+    }
 
     #[test]
     fn islands_hand_over_the_frame() {
