@@ -439,7 +439,7 @@ impl Proxy {
 
 /// Asks Discord for `route` as the client's own session; the JSON body of a 2xx answer.
 fn rest_body(net: &Net, guild: u64, route: &str) -> Option<Val> {
-    match net.rest("GET", route, None, None) {
+    match net.rest(None, "GET", route, None, None) {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
