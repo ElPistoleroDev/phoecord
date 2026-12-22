@@ -65,7 +65,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Can PhoeCord read my password or my token?",
-          a: "It never asks for your password. To let plugins call Discord's API the way the client does, the proxy keeps the `Authorization` header of your own client's latest request in memory only: never on disk, never in logs, never given to a plugin (plugins get only the answer). It is dropped after 30 minutes without client traffic or when Discord answers 401.",
+          a: "It never asks for your password. To let plugins call Discord's API the way the client does, PhoeCord keeps the `Authorization` header of your own client's latest request (one per signed-in account) in memory only: never on disk, never in logs, never given to a plugin (plugins get only the answer). It is dropped after 30 minutes without client traffic or when Discord answers 401.",
         },
         {
           q: "Is my traffic decrypted?",
@@ -395,7 +395,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Может ли PhoeCord прочитать мой пароль или токен?",
-          a: "Пароль он не спрашивает никогда. Чтобы плагины могли вызывать API Discord так же, как клиент, прокси хранит заголовок `Authorization` последнего запроса вашего клиента только в памяти: не на диске, не в логах и не отдаёт плагинам (плагины получают лишь ответ). Он сбрасывается через 30 минут без трафика клиента или когда Discord отвечает 401.",
+          a: "Пароль он не спрашивает никогда. Чтобы плагины могли вызывать API Discord так же, как клиент, PhoeCord хранит заголовок `Authorization` последнего запроса вашего клиента (по одному на каждый вошедший аккаунт) только в памяти: не на диске, не в логах и не отдаёт плагинам (плагины получают лишь ответ). Он сбрасывается через 30 минут без трафика клиента или когда Discord отвечает 401.",
         },
         {
           q: "Мой трафик расшифровывается?",
