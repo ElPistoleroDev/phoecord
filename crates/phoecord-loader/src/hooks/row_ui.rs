@@ -1227,7 +1227,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                     tr,
                     now,
                     now_ms,
-                    clock::local_offset(),
+                    &clock::local_offset_at,
                     ctx.motions,
                     &mut plan,
                 );

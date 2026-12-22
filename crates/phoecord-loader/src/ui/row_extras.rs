@@ -120,8 +120,8 @@ fn ticking(text: &str, tone: Tone, size: Size) -> Node {
 }
 
 /// ReplyTimestamp's text: the replied-to message's time, with its day when it is not the day of
-/// the reply. `offset` is the local time's offset from UTC, in seconds.
-pub fn reply_time(reply: &Reply, offset: i64) -> String {
+/// the reply. `offset` is the local time's offset from UTC at a time, in seconds.
+pub fn reply_time(reply: &Reply, offset: &dyn Fn(i64) -> i64) -> String {
     clock::short(reply.referenced_ms / 1000, reply.base_ms / 1000, offset)
 }
 
@@ -179,7 +179,7 @@ pub fn add(
     tr: &Localizer,
     now: Instant,
     now_ms: i64,
-    offset: i64,
+    offset: &dyn Fn(i64) -> i64,
     motions: &mut Motions,
     plan: &mut RowPlan,
 ) {
@@ -294,7 +294,12 @@ fn no_content(tr: &Localizer, files: usize, embeds: usize) -> Option<String> {
 }
 
 /// One linked message under the row.
-fn link_preview(preview: &Preview, tr: &Localizer, now_ms: i64, offset: i64) -> Node {
+fn link_preview(
+    preview: &Preview,
+    tr: &Localizer,
+    now_ms: i64,
+    offset: &dyn Fn(i64) -> i64,
+) -> Node {
     let mut name = vec![Node::text(preview.author.clone(), Tone::Text, Size::Small)];
     if let Some(time) = preview.time.as_deref().and_then(clock::parse) {
         name.push(Node::text(
@@ -385,7 +390,7 @@ mod tests {
             &Localizer::new("en"),
             Instant::now(),
             now_ms,
-            0,
+            &|_| 0,
             motions,
             &mut plan,
         );
@@ -408,12 +413,12 @@ mod tests {
             referenced_ms: 1_796_385_600_000,
             base_ms: 1_796_385_660_000,
         };
-        assert_eq!(reply_time(&same, 0), "12:00");
+        assert_eq!(reply_time(&same, &|_| 0), "12:00");
         let other = Reply {
             referenced_ms: 1_796_385_600_000 - 86_400_000,
             base_ms: 1_796_385_660_000,
         };
-        assert_eq!(reply_time(&other, 0), "03.12 12:00");
+        assert_eq!(reply_time(&other, &|_| 0), "03.12 12:00");
     }
 
     #[test]
