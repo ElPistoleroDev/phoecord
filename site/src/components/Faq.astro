@@ -1,6 +1,7 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
 import { FAQ } from "../lib/faq";
+import { page } from "../lib/links";
 import { inline } from "../lib/richtext";
 
 interface Props { lang: Lang }
@@ -36,7 +37,7 @@ const cats = FAQ[lang];
     <h2>{p.stillTitle}</h2>
     <p>{p.stillText}</p>
     <div class="doc-actions">
-      <a class="btn btn-ghost" href={`${s.prefix}/wiki`}>{p.wiki}</a>
+      <a class="btn btn-ghost" href={page(`${s.prefix}/wiki`)}>{p.wiki}</a>
       <a class="btn btn-discord" href={DISCORD} rel="noopener">{s.community.button}</a>
     </div>
   </section>

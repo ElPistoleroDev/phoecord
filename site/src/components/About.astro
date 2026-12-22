@@ -2,6 +2,7 @@
 // /about: what PhoeCord is and how it works, in six steps (they are a sequence, so an <ol>).
 // fig. 1 sits in step 3 on phones, where the home page leaves it out.
 import { t, type Lang } from "../i18n";
+import { page } from "../lib/links";
 import Fig from "./Fig.astro";
 
 interface Props { lang: Lang }
@@ -26,5 +27,5 @@ const a = s.about;
       </li>
     ))}
   </ol>
-  <p class="about-more">{a.more} <a href={s.prefix + "/wiki"}>{a.wiki} →</a></p>
+  <p class="about-more">{a.more} <a href={page(s.prefix + "/wiki")}>{a.wiki} →</a></p>
 </div>

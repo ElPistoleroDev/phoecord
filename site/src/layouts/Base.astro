@@ -1,6 +1,7 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
 import { REPO, getRelease } from "../lib/release";
+import { page } from "../lib/links";
 import { structuredData } from "../lib/schema";
 import { generatedTokensCss } from "../lib/tokens";
 import TabIcon from "../components/TabIcon.astro";
@@ -19,8 +20,8 @@ interface Props {
 const { lang, path, title, description, bodyClass } = Astro.props;
 const s = t(lang);
 const other = lang === "en" ? "ru" : "en";
-const otherHref = (other === "ru" ? "/ru" : "") + (path === "/" && other === "ru" ? "/" : path);
-const link = (p: string) => s.prefix + (p === "/" && s.prefix ? "/" : p);
+const otherHref = page((other === "ru" ? "/ru" : "") + path);
+const link = (p: string) => page(s.prefix + p);
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
 const canonical = new URL(link(path), Astro.site).href;
 const isCurrent = (p: string) => (p === "/" ? path === "/" : p === path || path.startsWith(p + "/"));
@@ -57,8 +58,8 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={new URL(path, Astro.site).href} />
-    <link rel="alternate" hreflang="ru" href={new URL("/ru" + (path === "/" ? "/" : path), Astro.site).href} />
+    <link rel="alternate" hreflang="en" href={new URL(page(path), Astro.site).href} />
+    <link rel="alternate" hreflang="ru" href={new URL(page("/ru" + path), Astro.site).href} />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
