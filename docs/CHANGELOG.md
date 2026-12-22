@@ -76,6 +76,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Windows, plugins inside Discord: the answer to a request could be handed to the plugins as the answer to an earlier one that Discord had given up on. Not seen live yet.
 - The account panel with GameActivityToggle no longer reads the config and every theme file from disk while Discord draws it. Not seen live yet.
 - ForceOwnerCrown: a server whose owner PhoeCord could not ask for, because its other half was just starting again, is asked about again after a minute instead of staying without a crown until a restart. Not seen live yet.
+- On a Discord build PhoeCord does not know yet, a feature turns itself off (with a line in `loader.log`) instead of risking a crash: PhoeCord's own elements, clicks and hover groups, the access check, the text beside names and the menu rows are used only where the build's own code confirms them. On the builds PhoeCord supports nothing changes.
 
 ## [1.4.3] - 2026-12-20
 
