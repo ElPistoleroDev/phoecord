@@ -80,6 +80,8 @@ jobs:
         if: steps.new.outputs.sigs != '0'
         with:
           workspaces: "src -> target"
+          # `ref` can be code nobody merged, and this job writes to main's caches.
+          save-if: ${{ !github.event.inputs.ref || github.event.inputs.ref == 'main' }}
       - name: Build phoecord
         if: steps.new.outputs.sigs != '0'
         run: cargo build --release -p phoecord-cli --manifest-path src/Cargo.toml

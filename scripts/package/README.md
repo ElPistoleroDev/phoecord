@@ -15,7 +15,7 @@ The installer window ships as a real installer on each OS, built by
 The file names are a contract: installed copies look for exactly these names when they update
 themselves (`phoecord_installer::update::asset_name`).
 
-The Windows `phoecord-<tag>-windows-x86_64.zip` (no installer, for PhoeCord Portable) is not built here but by `scripts/package/windows-zip.sh`.
+The Windows `phoecord-<tag>-windows-x86_64.zip` (no installer, for PhoeCord Portable) is packed by `scripts/package/windows-zip.sh` and the command-line archives by `package.yml`, all from the same built files as the installers.
 
 Both binaries go in: the window (`phoecord-installer`) and the proxy (`phoecord`), side by side,
 because the window looks for `phoecord` next to itself.

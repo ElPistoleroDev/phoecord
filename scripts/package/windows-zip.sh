@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds phoecord-<tag>-windows-x86_64.zip: the Windows binaries without an installer.
-# Used by release.yml (windows runner) and by PhoeCord Portable's launcher, which unpacks the zip
+# Used by package.yml (windows runner) and by PhoeCord Portable's launcher, which unpacks the zip
 # into its `app\` folder and matches the asset name `^phoecord-.*-windows-x86_64\.zip$`.
 #
 # Usage: scripts/package/windows-zip.sh <tag> <out-dir> [<release-dir>]
