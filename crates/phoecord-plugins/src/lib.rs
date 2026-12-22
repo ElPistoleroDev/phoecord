@@ -1710,6 +1710,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/read_receipts.ftl"),
     ),
     (
+        "read_receipts",
+        "es",
+        include_str!("../i18n/es/read_receipts.ftl"),
+    ),
+    (
         "no_server_emojis",
         "en",
         include_str!("../i18n/en/no_server_emojis.ftl"),
