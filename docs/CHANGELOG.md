@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Built-in themes **Modern Glass** and **Modern Glass Light** (for Discord's Light appearance), inspired by Alexis Modern by AlexisJonsson and its Revamped version by hxntxihero (written from scratch for Phoenix, nothing of them copied): one flat base under the title bar, server list, channel list and member list, the chat a rounded card on it, a pill message box, the user panel a floating dock, rounded menus and tooltips, a near-white (light: near-black) accent. The server list stays vertical and there is no blur: `docs/themes/modern-glass.md` says why. Not checked live.
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.
