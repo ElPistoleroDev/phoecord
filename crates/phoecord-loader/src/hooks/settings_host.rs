@@ -549,7 +549,10 @@ impl Host {
         };
         if saved.is_ok() {
             // The plugins' own buttons follow their `showButton` switch at once.
-            crate::ui::show_button::apply(&self.config());
+            // So do NotificationVolume's volumes.
+            let config = self.config();
+            crate::ui::show_button::apply(&config);
+            crate::hooks::sounds::apply(&config);
         }
         saved
     }
