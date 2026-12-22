@@ -57,6 +57,9 @@ pub struct Stats {
     pub undecodable: AtomicU64,
 }
 
+/// What Discord answered about a server, by the account that asked and the server.
+type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
+
 pub struct Proxy {
     pub paths: Paths,
     /// The transport boundary: config, account state, host state and the plugin chain. The proxy
@@ -91,7 +94,7 @@ pub struct Proxy {
     recorder: std::sync::OnceLock<record::Recorder>,
     /// Servers the gateway never carried that were fetched over REST ([`Proxy::complete_guild`]):
     /// each is asked once per account, and the answer (`None` when it failed) is kept.
-    completed: std::sync::Mutex<std::collections::HashMap<(Option<u64>, u64), Option<Val>>>,
+    completed: std::sync::Mutex<Completed>,
     pub stats: Stats,
     /// The dev console's token for this start (also in `dev-token` in the data folder).
     pub dev_token: String,

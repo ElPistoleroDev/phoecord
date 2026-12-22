@@ -768,6 +768,9 @@ mod tests {
         assert!(!transport.wants_session("https://cdn.discordapp.com/x.png"));
         transport.session(api, &auth("MjAy.a.b"));
         assert_eq!(opened(), Some(202));
+        // A button without a channel (the server list) is the same account's.
+        let account = transport.engine().shared.account.lock().unwrap();
+        assert_eq!(account.account_at(None, None), Some(202));
     }
 
     #[test]
