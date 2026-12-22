@@ -573,6 +573,10 @@ pub struct Tweaks {
     /// Not a patch; here so a miss is no failed build check.
     #[serde(default = "go_live_not_run")]
     pub go_live: Found<crate::locate::go_live::GoLive>,
+    /// InstantScreenshare `autoMute` and `autoDeafen`: the client's own mute and deafen of
+    /// yourself (`locate::self_mute`), as RVAs. Not a patch.
+    #[serde(default = "self_mute_not_run")]
+    pub self_mute: Found<crate::locate::self_mute::SelfMute>,
     /// FakeNitro `enableStreamQualityBypass`: one 4-byte patch per gated row of Phoenix's static
     /// `ApplicationStreamSettingRequirements` tables (`locate::stream::requirement_gates`), each
     /// opening the row's premium gates, in address order.
@@ -636,6 +640,10 @@ fn go_live_not_run() -> Found<crate::locate::go_live::GoLive> {
     Err("not run on this cached result".into())
 }
 
+fn self_mute_not_run() -> Found<crate::locate::self_mute::SelfMute> {
+    Err("not run on this cached result".into())
+}
+
 fn img_not_run() -> Found<crate::locate::image::ImgBuilders> {
     Err("not run on this cached result".into())
 }
@@ -659,6 +667,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "message_buttons",
     "streamer_mode",
     "go_live",
+    "self_mute",
     "stream_gates",
     "stream_hd",
     "animate_emoji",
@@ -695,6 +704,7 @@ impl Tweaks {
             message_buttons: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             go_live: Err(why.to_owned()),
+            self_mute: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
             animate_emoji: Err(why.to_owned()),
@@ -745,6 +755,7 @@ impl Tweaks {
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             go_live: crate::locate::go_live::go_live(ix).map(|g| g.map(rva)),
+            self_mute: crate::locate::self_mute::self_mute(ix).map(|m| m.map(rva)),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
@@ -886,6 +897,13 @@ impl Tweaks {
             (
                 "go_live",
                 self.go_live
+                    .as_ref()
+                    .map(|found| format!("{found:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "self_mute",
+                self.self_mute
                     .as_ref()
                     .map(|found| format!("{found:x?}"))
                     .map_err(Clone::clone),
