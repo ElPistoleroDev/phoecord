@@ -48,7 +48,7 @@ fn with_source<R>(config: &Config, extra: usize, f: impl FnOnce(&Source<'_>) -> 
     f(&Source {
         manifests: &manifests,
         packages: &["hello_wasm".to_string()],
-        crashed: &[],
+        crashed: &Default::default(),
         config,
         rights: &|_| vec!["kv".into()],
         ui: &plain,
@@ -487,7 +487,7 @@ fn turning_all_off_says_how_many_wait_for_a_restart() {
     let src = Source {
         manifests: &manifests,
         packages: &[],
-        crashed: &[],
+        crashed: &Default::default(),
         config: &config,
         rights: &|_| vec![],
         ui: &plain,

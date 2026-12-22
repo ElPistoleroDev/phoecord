@@ -8,7 +8,7 @@ pub mod wasm;
 pub mod watch;
 
 use phoecord_core::{ChainHost, Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -54,6 +54,44 @@ pub struct RunRecord<'a> {
 /// the traffic path.
 pub type Observer = Arc<dyn Fn(&RunRecord<'_>) + Send + Sync>;
 
+/// Why a plugin was switched off for the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopKind {
+    /// A built-in plugin panicked.
+    Panic,
+    /// A package's code failed (a panic, a call to something no plugin has).
+    Trap,
+    /// It ran past the hard ceiling of one event.
+    Endless,
+    /// Too many slow events within a minute.
+    Slow,
+    /// It needed more memory than a package may have.
+    Memory,
+    /// Its answer could not be read.
+    BadAnswer,
+}
+
+impl StopKind {
+    /// The stable name (on the loader pipe, in the dev console and in the string keys).
+    pub fn name(self) -> &'static str {
+        match self {
+            StopKind::Panic => "panic",
+            StopKind::Trap => "trap",
+            StopKind::Endless => "endless",
+            StopKind::Slow => "slow",
+            StopKind::Memory => "memory",
+            StopKind::BadAnswer => "bad-answer",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    pub kind: StopKind,
+    /// One English line for the plugin's author.
+    pub detail: String,
+}
+
 /// Plugins in the order they run. Order matters: the first `Drop` or `Reply` wins.
 ///
 /// The chain has two segments: the plugins it was built with, and a *dynamic* segment after them
@@ -69,6 +107,8 @@ pub struct Chain {
     /// `None` = every plugin is enabled.
     enabled: RwLock<Option<HashSet<String>>>,
     crashed: RwLock<HashSet<String>>,
+    /// The packages in the dynamic segment, asked whether a fault stopped them.
+    packages: RwLock<HashMap<String, Arc<package::PackagePlugin>>>,
     /// Told about every plugin run (the dev console); `None` costs one lock read per event.
     observer: RwLock<Option<Observer>>,
 }
@@ -165,9 +205,32 @@ impl Chain {
         }
     }
 
-    /// Whether `id` was disabled for the session by a panic.
+    /// Whether `id` was disabled for the session by a panic or a package's fault.
     pub fn is_crashed(&self, id: &str) -> bool {
-        self.crashed.read().unwrap().contains(id)
+        self.stopped(id).is_some()
+    }
+
+    /// Why `id` was disabled for the session, if it was.
+    pub fn stopped(&self, id: &str) -> Option<Stopped> {
+        if self.crashed.read().unwrap().contains(id) {
+            return Some(Stopped {
+                kind: StopKind::Panic,
+                detail: "it panicked".into(),
+            });
+        }
+        self.packages.read().unwrap().get(id)?.stopped()
+    }
+
+    /// The packages of the dynamic segment ([`package::PackageSet`] keeps this in step).
+    pub(crate) fn set_packages(&self, packages: HashMap<String, Arc<package::PackagePlugin>>) {
+        *self.packages.write().unwrap() = packages;
+    }
+
+    /// Ids of the packages a fault stopped.
+    fn stopped_packages(&self) -> Vec<String> {
+        let packages = self.packages.read().unwrap();
+        let stopped = packages.iter().filter(|(_, p)| p.is_disabled());
+        stopped.map(|(id, _)| id.clone()).collect()
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -205,16 +268,20 @@ impl Chain {
 
     /// Ids that currently run, in chain order.
     pub fn enabled_ids(&self) -> Vec<String> {
+        let stopped = self.stopped_packages();
         self.active()
             .iter()
             .map(|p| p.manifest().id.clone())
+            .filter(|id| !stopped.contains(id))
             .collect()
     }
 
-    /// Ids of plugins disabled for the session after a panic.
+    /// Ids of plugins disabled for the session after a panic or a package's fault.
     pub fn crashed_ids(&self) -> Vec<String> {
         let mut v: Vec<String> = self.crashed.read().unwrap().iter().cloned().collect();
+        v.extend(self.stopped_packages());
         v.sort();
+        v.dedup();
         v
     }
 

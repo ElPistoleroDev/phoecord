@@ -187,13 +187,18 @@ pub fn show(l: &Localizer, cmd: &Value, answer: &Value) -> String {
                         } else {
                             state(p["enabled"].as_bool().unwrap_or(false))
                         };
-                        format!(
+                        let row = format!(
                             "{:<28} {:<8} {:<8} {}",
                             s(p, "id"),
                             on,
                             l.t(&format!("cli-dev-source-{}", s(p, "source"))),
                             s(p, "version")
-                        )
+                        );
+                        // An older proxy says only that it crashed.
+                        match l.try_t(&format!("phoenix-settings-stopped-{}", s(p, "stopped"))) {
+                            Some(why) => format!("{row}\n    {why} ({})", s(p, "stopped_by")),
+                            None => row,
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -504,6 +509,15 @@ mod tests {
             {"id":"b","enabled":true,"crashed":true,"source":"package","version":"2"}]});
         let text = show(&l(), &json!({"cmd":"plugins"}), &list);
         assert!(text.contains("on") && text.contains("crashed"), "{text}");
+        assert_eq!(text.lines().count(), 2, "{text}");
+        let list = json!({"ok":true,"result":[
+            {"id":"b","enabled":true,"crashed":true,"stopped":"memory",
+             "stopped_by":"growing memory","source":"package","version":"2"}]});
+        let text = show(&l(), &json!({"cmd":"plugins"}), &list);
+        assert!(
+            text.contains("32 MB") && text.contains("(growing memory)"),
+            "{text}"
+        );
     }
 
     struct Echo(Manifest);

@@ -446,7 +446,7 @@ mod tests {
         f(&Source {
             manifests: &manifests,
             packages: &["hello_wasm".to_string()],
-            crashed: &[],
+            crashed: &Default::default(),
             config,
             rights: &|_| vec![],
             ui: &ui,

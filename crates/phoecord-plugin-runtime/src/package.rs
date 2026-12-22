@@ -623,6 +623,11 @@ impl PackagePlugin {
         self.current.read().unwrap().is_disabled()
     }
 
+    /// Why it is switched off, if it is.
+    pub fn stopped(&self) -> Option<crate::Stopped> {
+        self.current.read().unwrap().stopped()
+    }
+
     /// Swap in the package if its files changed (lazily: at most once per check interval).
     fn refresh(&self) {
         {
@@ -787,6 +792,7 @@ impl PackageSet {
         self.failed.remove(id);
         let plugin = self.adopt(id, plugin);
         if chain.swap_dynamic(plugin) {
+            chain.set_packages(self.loaded.clone());
             Ok(())
         } else {
             self.loaded.remove(id);
@@ -886,6 +892,7 @@ impl PackageSet {
                     "plugin {id} not loaded: a plugin with this id already exists"
                 ));
             }
+            chain.set_packages(self.loaded.clone());
         }
         logs
     }

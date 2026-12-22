@@ -18,6 +18,7 @@
 use crate::ipc::{option_key, option_text};
 use phoecord_core::{Manifest, SettingKind, SettingSpec, Val};
 use phoecord_transport::config::Config;
+use std::collections::HashMap;
 
 /// Everything the tab shows, in order.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +46,7 @@ pub struct Row {
     /// "1.2.0 · by Alice, Bob", or the version alone.
     pub byline: String,
     pub enabled: bool,
-    /// The plugin panicked and the chain turned it off for this run.
+    /// The plugin failed and was turned off for this run: the line that says why.
     pub crashed: Option<String>,
     /// What an installed package may do, in words (empty for built-in plugins, which run with
     /// the host's full trust).
@@ -95,7 +96,8 @@ pub struct Source<'a> {
     pub manifests: &'a [Manifest],
     /// Ids of the manifests that are WASM packages.
     pub packages: &'a [String],
-    pub crashed: &'a [String],
+    /// Why each plugin that was turned off for this run was, by id ([`stopped_key`]).
+    pub crashed: &'a HashMap<String, &'static str>,
     pub config: &'a Config,
     /// The rights `plugin.toml` of package `id` asks for (names as written there).
     pub rights: &'a dyn Fn(&str) -> Vec<String>,
@@ -132,6 +134,19 @@ fn parts_text(ui: &dyn Fn(&str) -> String, state: &phoecord_transport::parts::St
     }
 }
 
+/// The key of the line about a plugin that was turned off for this run: `kind` is a
+/// `phoecord_plugin_runtime::StopKind` by name, `None` or unknown from another version's proxy.
+fn stopped_key(kind: Option<&str>) -> &'static str {
+    match kind {
+        Some("trap") => "phoenix-settings-stopped-trap",
+        Some("endless") => "phoenix-settings-stopped-endless",
+        Some("slow") => "phoenix-settings-stopped-slow",
+        Some("memory") => "phoenix-settings-stopped-memory",
+        Some("bad-answer") => "phoenix-settings-stopped-bad-answer",
+        _ => "phoenix-settings-crashed",
+    }
+}
+
 /// The keys of the tab's own strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
     "phoenix-settings-title",
@@ -141,6 +156,11 @@ pub const KEYS: &[&str] = &[
     "phoenix-settings-no-match",
     "phoenix-settings-by",
     "phoenix-settings-crashed",
+    "phoenix-settings-stopped-trap",
+    "phoenix-settings-stopped-endless",
+    "phoenix-settings-stopped-slow",
+    "phoenix-settings-stopped-memory",
+    "phoenix-settings-stopped-bad-answer",
     "phoenix-parts-inactive",
     "phoenix-parts-partly",
     "phoenix-parts-member-list",
@@ -247,8 +267,8 @@ fn row(src: &Source<'_>, m: &Manifest, is_package: bool) -> Row {
         enabled: src.config.is_enabled(&m.id),
         crashed: src
             .crashed
-            .contains(&m.id)
-            .then(|| (src.ui)("phoenix-settings-crashed"))
+            .get(&m.id)
+            .map(|key| (src.ui)(key))
             .or_else(|| inactive_parts(src.ui, &m.id)),
         rights,
         controls: m
@@ -525,13 +545,20 @@ pub fn with_engine_source<R>(
         .map(|m| m.id.clone())
         .filter(|id| engine.chain.is_dynamic(id))
         .collect();
+    let crashed = manifests
+        .iter()
+        .filter_map(|m| {
+            let stopped = engine.chain.stopped(&m.id)?;
+            Some((m.id.clone(), stopped_key(Some(stopped.kind.name()))))
+        })
+        .collect();
     let rights = |id: &str| package_rights(plugins, id);
     let ui = |key: &str| tr.t(key);
     let plugin_t = |plugin: &str, key: &str| engine.shared.strings.t(plugin, &lang, key, &[]);
     f(&Source {
         manifests: &manifests,
         packages: &packages,
-        crashed: &engine.chain.crashed_ids(),
+        crashed: &crashed,
         config: &cfg,
         rights: &rights,
         ui: &ui,
@@ -566,9 +593,9 @@ pub struct FromIpc {
     pub manifests: Vec<Manifest>,
     /// Ids of the WASM packages.
     pub packages: Vec<String>,
-    pub crashed: Vec<String>,
+    pub crashed: HashMap<String, &'static str>,
     /// Each package's rights.
-    pub rights: std::collections::HashMap<String, Vec<String>>,
+    pub rights: HashMap<String, Vec<String>>,
 }
 
 /// The plugins of a `plugins.list` answer as manifests, plus which are packages, which crashed
@@ -606,7 +633,8 @@ pub fn from_ipc(infos: &[crate::ipc::PluginInfo]) -> FromIpc {
             out.rights.insert(i.id.clone(), i.rights.clone());
         }
         if i.crashed {
-            out.crashed.push(i.id.clone());
+            out.crashed
+                .insert(i.id.clone(), stopped_key(i.stopped.as_deref()));
         }
         out.manifests.push(m);
     }
@@ -641,7 +669,7 @@ pub fn with_ipc_source<R>(
     let ui = |key: &str| tr.t(key);
     let rights = |id: &str| rights.get(id).cloned().unwrap_or_default();
     // The labels came translated; the options' ones are looked up by the key the page asks.
-    let mut options = std::collections::HashMap::new();
+    let mut options = HashMap::new();
     for i in infos {
         for setting in &i.settings {
             for (value, text) in setting.options.iter().zip(&setting.option_labels) {
@@ -777,7 +805,7 @@ mod tests {
     fn build(cfg: &Config, query: &str) -> Page {
         let ms = manifests();
         let packages = vec!["hello_wasm".to_string()];
-        let crashed = vec!["translate".to_string()];
+        let crashed = HashMap::from([("translate".to_string(), stopped_key(None))]);
         page(
             &Source {
                 manifests: &ms,
@@ -853,7 +881,7 @@ mod tests {
             &Source {
                 manifests: &ms,
                 packages: &["translate".to_string()],
-                crashed: &[],
+                crashed: &HashMap::new(),
                 config: &Config::default(),
                 rights: &|_| vec![],
                 ui: &ui,
@@ -878,7 +906,7 @@ mod tests {
             .insert("games".into(), toml::Value::Integer(6));
         let ms = manifests();
         let packages = Vec::new();
-        let crashed: Vec<String> = Vec::new();
+        let crashed = HashMap::new();
         let src = Source {
             manifests: &ms,
             packages: &packages,
@@ -1350,6 +1378,7 @@ mod tests {
                 authors: vec!["Alice".into()],
                 package: false,
                 crashed: true,
+                stopped: Some("memory".into()),
                 rights: vec![],
                 settings: vec![
                     SettingInfo {
@@ -1384,6 +1413,7 @@ mod tests {
                 authors: vec![],
                 package: true,
                 crashed: false,
+                stopped: None,
                 rights: vec!["notify".into()],
                 settings: vec![],
                 layers: vec![],
@@ -1411,7 +1441,11 @@ mod tests {
         let hello = row(&p, "hello_wasm");
         assert_eq!(hello.rights, ["Show notifications"]);
         let t = row(&p, "translate");
-        assert!(t.crashed.is_some());
+        assert!(
+            t.crashed.as_ref().unwrap().contains("32 MB"),
+            "{:?}",
+            t.crashed
+        );
         assert_eq!(t.byline, "1.0.0 · by Alice");
         assert_eq!(t.controls.len(), 1, "an unknown kind is left out");
         assert_eq!(t.controls[0].label, "Target language");

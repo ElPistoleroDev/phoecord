@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-/// Wants `MESSAGE_CREATE`, logs it, passes; `DROPME` is dropped.
+/// Wants `MESSAGE_CREATE`, logs it, passes; `DROPME` is dropped, `BOOM` panics.
 struct Probe(Manifest);
 
 impl Probe {
@@ -27,12 +27,13 @@ impl Plugin for Probe {
         &self.0
     }
     fn wants(&self, k: &EventKind) -> bool {
-        matches!(k, EventKind::Dispatch { name } if *name == "MESSAGE_CREATE" || *name == "DROPME")
+        matches!(k, EventKind::Dispatch { name } if ["MESSAGE_CREATE", "DROPME", "BOOM"].contains(name))
     }
     fn on_event(&self, h: &mut dyn Host, e: Event<'_>) -> Verdict {
         h.kv_set("seen", Val::Int(1));
         if let Event::Dispatch { name, .. } = e {
             h.log(&format!("got {name}"));
+            assert_ne!(name, "BOOM");
             if name == "DROPME" {
                 return Verdict::Drop;
             }
@@ -323,6 +324,9 @@ async fn toggle_flips_the_plugin_in_the_config_and_in_the_chain() {
     assert_eq!(list["result"][0]["enabled"], true);
     assert_eq!(list["result"][0]["source"], "builtin");
 
+    assert_eq!(list["result"][0]["crashed"], false);
+    assert!(list["result"][0].get("stopped").is_none());
+
     let off = command(&r, json!({"cmd": "toggle", "plugin": "probe"})).await;
     assert_eq!(off["result"]["enabled"], false);
     assert!(!Config::load(&r.config).unwrap().is_enabled("probe"));
@@ -339,6 +343,19 @@ async fn toggle_flips_the_plugin_in_the_config_and_in_the_chain() {
     assert_eq!(none["ok"], false);
     let unknown = command(&r, json!({"cmd": "explode"})).await;
     assert_eq!(unknown["ok"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_says_why_a_plugin_stopped() {
+    let r = rig("stopped").await;
+    let mut boom = message(1);
+    boom.set("t", Val::Str("BOOM".into()));
+    r.proxy.on_dispatch(boom);
+    let list = command(&r, json!({"cmd": "plugins"})).await;
+    let probe = &list["result"][0];
+    assert_eq!(probe["crashed"], true);
+    assert_eq!(probe["stopped"], "panic");
+    assert_eq!(probe["stopped_by"], "it panicked");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

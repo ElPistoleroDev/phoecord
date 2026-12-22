@@ -1755,6 +1755,7 @@ mod tests {
                 authors: vec![],
                 package: false,
                 crashed: false,
+                stopped: None,
                 rights: vec![],
                 settings: vec![],
                 layers: vec![],
