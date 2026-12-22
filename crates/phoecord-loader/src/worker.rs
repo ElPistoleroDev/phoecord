@@ -5147,7 +5147,7 @@ pub fn spotify_player_surface(
     };
     let hook = std::sync::Arc::new(hook);
     crate::hooks::user_stack::set_top(hook.clone());
-    #[cfg(windows)]
+    #[cfg(all(windows, target_arch = "x86_64"))]
     panel_room(base, log);
     hooks.add(crate::found::View::AccountPanel, hook);
 }
