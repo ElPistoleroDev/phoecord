@@ -56,6 +56,7 @@ pub fn install_gateway_observer_at(log: &Logger, inflate: Result<u32, String>, b
         match installed {
             Ok(()) => {
                 learn_account(engine.clone());
+                crate::names_fetch::start();
                 crate::start::set_observer(engine);
                 log.log(
                     "gateway observer: read-only gateway inflate hook installed; the loader's plugins see dispatches, the proxy keeps the wire",

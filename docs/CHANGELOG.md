@@ -40,6 +40,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- The first start after a PhoeCord or Discord update (proxy launch): role header colours, the owner's crown, nicknames and the other name features stayed empty until the next start, because PhoeCord was still searching the new build while your accounts logged in. The client's part now gets the servers, roles and names of every account from the proxy as soon as it is ready. Not checked live.
 - Built-in theme **Midnight**: the SpotifyControls card lines up with the user panel; it began left of it and its right end was cut. Not checked live yet.
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
@@ -58,8 +59,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Built-in themes **system24** and **Midnight**: the server's name over a banner picture is light instead of dark on dark, and so is the invite button's icon beside it. Not checked live yet.
 - Theme rules for icons (`#x::icon { color: … }`, `svg { color: … }`) work again on Windows Stable 2.0.101989 and the Canary builds after it, for the solid-colour icons Discord paints with `paint_svg`; the built-in themes' icon colours come back there. The client's function has nine arguments now, more than the hook passed on, so the hook was left out; it now changes the colour's pointer in place and jumps to the function with everything else as Discord left it. Older Windows builds use the same hook; Linux and macOS are unchanged. Not checked live.
 - The hint under the automatic updates switch on the PhoeCord settings page said PhoeCord looks for a release once a day; it looks at most once an hour (every UI language).
-### Fixed
-
 - Discord Phoenix on Linux: 20 more structural targets are found on Stable 2.0.101989 (297 of 309 in `phoecord sigs`, was 277 of 310; #1112, #1216), among them the gateway encoder, the composer's selection, the emoji autocomplete, the channel toolbar, NoMosaic's grid and the favorite media's GIF star (`favorite poster` now reports, as on Windows, that these builds have no inline video star). Most missed because Linux calls `memcpy` and other crates through the GOT and passes the fifth argument in a register. `gateway_send_text` named the connection loop there instead of `send_text`; no Linux hook used it. Windows finds what it found before.
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
