@@ -16,13 +16,18 @@ use time::{Duration, OffsetDateTime};
 
 /// The only names the CA can ever sign for (subdomains included).
 pub const CONSTRAINED_TO: &[&str] = &["discord.com", "discordapp.com", "discord.gg"];
+/// How long a host's certificate is valid.
+const LEAF_VALID: Duration = Duration::days(90);
+/// A kept certificate with less than this left is made again (a proxy can run for months).
+const LEAF_RENEW: Duration = Duration::days(30);
 pub const CA_NAME: &str = "PhoeCord local CA (this computer only)";
 
 pub struct Authority {
     issuer: Issuer<'static, KeyPair>,
     pub ca_der: CertificateDer<'static>,
     pub ca_pem_path: PathBuf,
-    leaves: Mutex<HashMap<String, Arc<CertifiedKey>>>,
+    /// By host, each with the end of its validity.
+    leaves: Mutex<HashMap<String, (Arc<CertifiedKey>, OffsetDateTime)>>,
 }
 
 impl std::fmt::Debug for Authority {
@@ -94,11 +99,17 @@ impl Authority {
         })
     }
 
-    /// A certificate for `host`, made on first use and kept in memory.
+    /// A certificate for `host`, made on first use, kept in memory and renewed in time.
     pub fn leaf(&self, host: &str) -> Result<Arc<CertifiedKey>> {
+        self.leaf_at(host, OffsetDateTime::now_utc())
+    }
+
+    fn leaf_at(&self, host: &str, now: OffsetDateTime) -> Result<Arc<CertifiedKey>> {
         let host = host.to_ascii_lowercase();
-        if let Some(k) = self.leaves.lock().unwrap().get(&host) {
-            return Ok(k.clone());
+        if let Some((kept, until)) = self.leaves.lock().unwrap().get(&host)
+            && *until - now > LEAF_RENEW
+        {
+            return Ok(kept.clone());
         }
         let mut p = CertificateParams::new(vec![host.clone()])?;
         p.distinguished_name.push(DnType::CommonName, host.clone());
@@ -106,9 +117,9 @@ impl Authority {
         p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         p.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         p.use_authority_key_identifier_extension = true;
-        let now = OffsetDateTime::now_utc();
+        let until = now + LEAF_VALID;
         p.not_before = now - Duration::days(1);
-        p.not_after = now + Duration::days(90);
+        p.not_after = until;
         let key = KeyPair::generate()?;
         let cert = p.signed_by(&key, &self.issuer)?;
         let signer = rustls::crypto::ring::sign::any_supported_type(&PrivateKeyDer::Pkcs8(
@@ -118,7 +129,8 @@ impl Authority {
             vec![cert.der().clone(), self.ca_der.clone()],
             signer,
         ));
-        self.leaves.lock().unwrap().insert(host, ck.clone());
+        let kept = (ck.clone(), until);
+        self.leaves.lock().unwrap().insert(host, kept);
         Ok(ck)
     }
 
@@ -224,6 +236,30 @@ mod tests {
             )
             .unwrap_or_else(|e| panic!("{host}: {e}"));
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_leaf_is_kept_and_renewed_before_it_ends() {
+        let dir = std::env::temp_dir().join(format!("phoecord-ca-renew-{}", std::process::id()));
+        let a = Authority::load_or_create(&dir).unwrap();
+        let start = OffsetDateTime::now_utc();
+        let first = a.leaf_at("discord.com", start).unwrap();
+        let later = a.leaf_at("discord.com", start + Duration::days(59));
+        assert!(Arc::ptr_eq(&first, &later.unwrap()));
+        let day = start + Duration::days(61);
+        let renewed = a.leaf_at("discord.com", day).unwrap();
+        assert!(!Arc::ptr_eq(&first, &renewed));
+        let after_the_first = (start + Duration::days(100)).unix_timestamp() as u64;
+        verifier(&a)
+            .verify_server_cert(
+                &renewed.cert[0],
+                &[],
+                &ServerName::try_from("discord.com").unwrap(),
+                &[],
+                UnixTime::since_unix_epoch(std::time::Duration::from_secs(after_the_first)),
+            )
+            .unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 

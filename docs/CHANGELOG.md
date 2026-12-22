@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- A proxy that ran for 90 days without a restart could not serve Discord any more: its certificates for Discord's addresses had ended. They are renewed a month before. Not seen live yet.
 - A file with `;` in its name (`a;b.png`) was uploaded with a broken header when a plugin changed the message it was sent with. Not seen live yet.
 - With two Discords (Stable and Canary) open on one proxy, PhoeCord's menu entries, settings and message extras could stop answering in both, because the proxy took 16 connections from them at most. It takes 64 now. Not seen live yet.
 - ReadAllNotificationsButton: with more than 64 unread channels some kept their unread badge although Discord had marked them read. MessageLogger's redraw after a large bulk deletion lost messages the same way. Not seen live yet.
