@@ -193,3 +193,70 @@ fn a_soundboard_sound_goes_to_the_loader_and_its_answer_comes_back() {
     );
     assert_eq!(sounds.recv().unwrap(), 10);
 }
+
+#[test]
+fn a_loader_that_missed_the_logins_reads_the_proxys_names_in_pieces() {
+    use phoecord_plugins::names::{Fact, Names, shared_names};
+    let (name, _rx, _) = start("names");
+    // Two accounts, 40 servers each, 100 roles and 50 members a server: far over one line.
+    let ready = |user: u64, first: u64| {
+        let servers: Vec<_> = (0..40)
+            .map(|s| {
+                let id = first + s * 1_000;
+                let roles: Vec<_> = (1..=100)
+                    .map(|r| {
+                        serde_json::json!({
+                            "id": (id + r).to_string(), "color": r, "position": r
+                        })
+                    })
+                    .collect();
+                let members: Vec<_> = (0..50)
+                    .map(|m| {
+                        serde_json::json!({
+                            "user": { "id": (user + m).to_string(), "username": format!("u{m}") },
+                            "nick": format!("nick {s} {m}"),
+                            "roles": [(id + 1 + m).to_string()],
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "id": id.to_string(), "owner_id": user.to_string(),
+                    "roles": roles, "members": members,
+                })
+            })
+            .collect();
+        phoecord_core::Val::from_json(serde_json::json!({
+            "user": { "id": user.to_string(), "username": "me" }, "guilds": servers,
+        }))
+    };
+    shared_names().observe("READY", &ready(1_000, 1_000_000));
+    shared_names().observe("READY", &ready(2_000, 9_000_000));
+    let began = std::time::Instant::now();
+    let lines = pipe::request_until(&name, &Msg::NamesGet { id: 1 }, |m| {
+        !matches!(m, Msg::NamesValue { more: true, .. })
+    })
+    .unwrap();
+    let late = Names::default();
+    for line in &lines {
+        let Msg::NamesValue { facts, .. } = line else {
+            panic!("not a names.value");
+        };
+        let facts: Vec<Fact> = facts
+            .iter()
+            .map(|f| serde_json::from_value(f.clone()).unwrap())
+            .collect();
+        late.learn(&facts);
+    }
+    eprintln!("{} lines in {:?}", lines.len(), began.elapsed());
+    assert!(lines.len() > 1);
+    for (user, first) in [(1_000, 1_000_000), (2_000, 9_000_000)] {
+        for s in 0..40 {
+            let server = first + s * 1_000;
+            assert_eq!(late.owner(server), Some(user));
+            assert_eq!(late.role_color_of(server, server + 100), Some(100));
+            assert_eq!(late.role_color(server, user + 49), Some(50));
+            let who = late.who(Some(server), user + 49).unwrap();
+            assert_eq!(who.shown(), format!("nick {s} 49"));
+        }
+    }
+}

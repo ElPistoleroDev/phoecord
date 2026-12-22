@@ -2359,11 +2359,12 @@ fn install_sounds(log: &Logger) -> bool {
             log.log("sounds: off (hook set poisoned)");
             return false;
         };
+        let before = set.len();
         // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
         let Some(on) = (unsafe { sounds::prepare_configured(log, &mut set, base, &config) }) else {
             return false;
         };
-        match set.install_all() {
+        match set.install_since(before) {
             Ok(()) => {
                 log.log(&on);
                 true
