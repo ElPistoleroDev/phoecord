@@ -43,6 +43,13 @@ use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::{Chain, Outcome};
 use std::sync::{Arc, Mutex, RwLock};
 
+/// Translate and what only it is told (its `ID`, `DELETED_MESSAGES`, `LOCAL_UPDATE` and
+/// `LOCAL_MARK`; this crate knows the plugins only in tests, which compare them).
+const TRANSLATE: &str = "translate";
+const TRANSLATE_DELETED: &str = "PHOECORD_TRANSLATE_DELETED_MESSAGES";
+const TRANSLATE_LOCAL_UPDATE: &str = "PHOECORD_LOCAL_MESSAGE_UPDATE";
+const TRANSLATE_MARK: &str = "phoecord_translate";
+
 /// What the chain decided about a REST request.
 #[derive(Debug, PartialEq)]
 pub enum RequestOutcome {
@@ -449,6 +456,31 @@ impl Engine {
         (outcome == Outcome::Changed, effects)
     }
 
+    /// A payload a plugin made for the client is going out now: whether it still should. It waited
+    /// in a queue while gateway events and REST answers went on, so Translate is asked again about
+    /// a `MESSAGE_UPDATE` and may change it. A transport calls this in the order it writes to the
+    /// client.
+    pub fn local_goes_out(&self, payload: &mut Val) -> bool {
+        if payload.str_at(&["t"]) != Some("MESSAGE_UPDATE") {
+            return true;
+        }
+        let cfg = self.cfg();
+        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let outcome = self.chain.dispatch_to(
+            &mut host,
+            TRANSLATE,
+            TRANSLATE_LOCAL_UPDATE,
+            payload,
+            &mut Vec::new(),
+        );
+        match outcome {
+            Some(Outcome::Dropped { .. }) => false,
+            Some(_) => true,
+            // Translate went off meanwhile: nobody tells whether its own update still holds.
+            None => !payload.remove(TRANSLATE_MARK),
+        }
+    }
+
     /// A server → client payload: learn from it, then let plugins change it.
     pub fn on_dispatch(&self, payload: Val) -> DispatchResult {
         self.on_dispatch_as(None, payload)
@@ -520,8 +552,8 @@ impl Engine {
             // MessageLogger can retain the row and consume the original deletion.
             self.chain.dispatch_to(
                 &mut host,
-                "translate",
-                "PHOECORD_TRANSLATE_DELETED_MESSAGES",
+                TRANSLATE,
+                TRANSLATE_DELETED,
                 &mut payload.clone(),
                 &mut Vec::new(),
             );

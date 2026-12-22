@@ -285,6 +285,7 @@ mod tests {
             }
             fn rest(
                 &self,
+                _: Option<u64>,
                 _: &str,
                 _: &str,
                 _: Option<&Val>,
@@ -295,13 +296,14 @@ mod tests {
             }
             fn rest_files(
                 &self,
+                account: Option<u64>,
                 m: &str,
                 r: &str,
                 v: Option<&Val>,
                 _: &[FilePart],
                 u: Option<&str>,
             ) -> Result<HostResponse, String> {
-                self.rest(m, r, v, u)
+                self.rest(account, m, r, v, u)
             }
             fn fetch(
                 &self,
@@ -346,7 +348,8 @@ mod tests {
             std::env::temp_dir().join(format!("phoecord-local-update-{}", std::process::id())),
             net.clone(),
         );
-        let engine = Engine::new(chain, shared, Config::default());
+        let config = toml::from_str("[plugins.translate]\nreplaceText = true").unwrap();
+        let engine = Engine::new(chain, shared, config);
         engine
             .chain
             .set_enabled(["translate".into(), "message_logger".into()]);
@@ -355,10 +358,12 @@ mod tests {
         );
         engine.on_dispatch(input);
         for (entry, expected) in [(MENU_TRANSLATE, "Привет"), (MENU_DISMISS, "Hello")] {
-            let effect = engine.menu_action("translate", entry, msg(8, 5)).unwrap();
+            let mut effect = engine.menu_action("translate", entry, msg(8, 5)).unwrap();
             assert!(effect.frames.is_empty());
             assert_eq!(effect.locals.len(), 1);
-            let update = &effect.locals[0];
+            let update = &mut effect.locals[0];
+            assert!(engine.local_goes_out(update));
+            assert_eq!(update.get(crate::TRANSLATE_MARK), None);
             assert_eq!(update.str_at(&["t"]), Some("MESSAGE_UPDATE"));
             assert_eq!(update.str_at(&["d", "content"]), Some(expected));
             assert_eq!(model.content_of(5).as_deref(), Some("Hello"));
@@ -409,7 +414,46 @@ mod tests {
             assert!(!model.offers(MENU_TRANSLATE, id));
         }
         assert_eq!(net.0.load(Ordering::Relaxed), 3);
+
+        // An edit handled before the queued translation goes out: the edit stays on screen. The
+        // same for the way back.
+        for undo in [false, true] {
+            let id = if undo { 8 } else { 7 };
+            let event = |name: &str, content: &str| {
+                engine.on_dispatch(Val::from_json(serde_json::json!({"op":0,"t":name,"d":{
+                    "id":id.to_string(),"channel_id":"8","content":content,"author":{"id":"3"},"type":0}})));
+            };
+            let act = |entry| {
+                let mut effects = engine.menu_action("translate", entry, msg(8, id)).unwrap();
+                effects.locals.pop().unwrap()
+            };
+            event("MESSAGE_CREATE", "Hello");
+            let mut queued = act(MENU_TRANSLATE);
+            if undo {
+                assert!(engine.local_goes_out(&mut queued));
+                queued = act(MENU_DISMISS);
+            }
+            event("MESSAGE_UPDATE", "Goodbye");
+            assert!(!engine.local_goes_out(&mut queued), "undo: {undo}");
+        }
+        // With the plugin off nobody knows whether its update holds; other payloads go out.
+        engine.chain.set_enabled(["message_logger".into()]);
+        let mut update = Val::from_json(
+            serde_json::json!({"op":0,"t":"MESSAGE_UPDATE","d":{"id":"7","content":"x"}}),
+        );
+        assert!(engine.local_goes_out(&mut update));
+        update.set(crate::TRANSLATE_MARK, Val::Bool(true));
+        assert!(!engine.local_goes_out(&mut update));
         assert_eq!(net.1.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn the_names_translate_is_told_things_by_are_its_own() {
+        use phoecord_plugins::translate;
+        assert_eq!(crate::TRANSLATE, translate::ID);
+        assert_eq!(crate::TRANSLATE_DELETED, translate::DELETED_MESSAGES);
+        assert_eq!(crate::TRANSLATE_LOCAL_UPDATE, translate::LOCAL_UPDATE);
+        assert_eq!(crate::TRANSLATE_MARK, translate::LOCAL_MARK);
     }
 
     #[test]

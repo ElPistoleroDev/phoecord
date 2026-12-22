@@ -838,6 +838,17 @@ mod tests {
         assert!(observe("ru"));
         assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("ru"));
         assert_eq!(sessions.discord_locale(Some(7)), None);
+        assert!(sessions.observe(
+            "discord.com",
+            "/api/v10/users/@me",
+            &headers(&[
+                ("authorization", "Nw.test.test"),
+                ("x-discord-locale", "de"),
+            ]),
+        ));
+        // The client holds two accounts: each keeps its own.
+        assert_eq!(sessions.discord_locale(Some(7)).as_deref(), Some("de"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("ru"));
         assert!(observe("zh-TW"));
         assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("zh-TW"));
         sessions.clear();
