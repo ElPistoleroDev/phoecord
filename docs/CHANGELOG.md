@@ -18,6 +18,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - RelationshipNotifier: with two accounts signed in, being removed from a group DM was told for one of them only. Not seen live yet.
 - QuickReply: with two accounts in the same channel, each new message counted twice, so Ctrl+Up had to be pressed twice for one step. Not seen live yet.
 - NewGuildSettings: a server you create yourself is not muted any more. Not seen live yet.
+- With two accounts signed in, signing in or reconnecting one of them forgot who is in voice in the other one's servers (voice icons, MemberCount's voice number). Not seen live yet.
+- NoBlockedMessages: with two accounts signed in, the messages of people one of them blocked were shown again once the other one connected; each account hides its own blocked people now. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
