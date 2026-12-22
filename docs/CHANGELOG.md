@@ -4,13 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- QuestMaster does the quests that are played inside Discord ("Launch Quest", like Werwulf), the way Equicord's Questify does. It asks before the quest's app gets access to your account, and takes the access away again afterwards. Asked for by Kimmy.
+
 ### Fixed
 
 - PhoeCord Portable: after "Restart now", plugins no longer stop answering (QuestMaster's page said "No answer from the plugin", the Plugins page had no list). The new PhoeCord process asked for its connection to Discord once, while the old one still had it, and every later start used that process. It now asks until it gets it. Found by Kimmy.
 - PhoeCord Portable: `PhoeCord Settings.exe` opens again on PCs where Windows took the settings window for a setup and asked for administrator rights (error 740). Found by Kimmy.
-### Added
-
-- QuestMaster does the quests that are played inside Discord ("Launch Quest", like Werwulf), the way Equicord's Questify does. It asks before the quest's app gets access to your account, and takes the access away again afterwards. Asked for by Kimmy.
 
 ## [1.5.0] - 2026-12-22
 
