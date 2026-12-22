@@ -22,6 +22,7 @@ use super::cssgen::{self, Shade};
 use super::model::Settings;
 use image::RgbaImage;
 use phoecord_loader::theme::{Hsla, Theme};
+use std::path::Path;
 
 /// PDSTheme colour → Phoenix palette token, read off the three surfaces PDSTheme shades in
 /// [`cssgen::derive`] (so the saved colour carries the same opacity the live preview shows) and
@@ -198,6 +199,22 @@ pub fn baked_background(s: &Settings) -> Option<Result<RgbaImage, String>> {
     Some(Ok(brightened(blurred, s.image_brightness)))
 }
 
+/// Writes the baked picture of the theme saved as `<id>.toml` in `dir` and that file again with
+/// the picture's name in it. On a failure (a full disk) both are taken away, so no theme without
+/// its picture is left behind and saving again gets the same name.
+pub fn save_picture(dir: &Path, id: &str, s: &Settings, img: &RgbaImage) -> Result<(), String> {
+    let name = format!("{id}.bg.png");
+    let (picture, theme) = (dir.join(&name), dir.join(format!("{id}.toml")));
+    let saved = img.save(&picture).map_err(|e| e.to_string()).and_then(|()| {
+        std::fs::write(&theme, to_toml(s, Some(&name))).map_err(|e| e.to_string())
+    });
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&picture);
+        let _ = std::fs::remove_file(&theme);
+    }
+    saved
+}
+
 /// `filter: brightness(pct%)` baked into the pixels: every colour channel scaled by
 /// `pct / 100` and clamped, alpha untouched — the same CSS filter `cssgen::build_css` writes
 /// for an Electron client (`filter: blur(…) brightness(…)` on the wallpaper layer), applied here
@@ -365,6 +382,27 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(baked_background(&s), Some(Err(s.bg_image.clone())));
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_saved_is_an_error_and_leaves_no_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s, img) = (Settings::default(), RgbaImage::new(1, 1));
+        let theme = dir.path().join("mine.toml");
+        std::fs::write(&theme, to_toml(&s, None)).unwrap();
+        save_picture(dir.path(), "mine", &s, &img).unwrap();
+        assert!(
+            std::fs::read_to_string(&theme)
+                .unwrap()
+                .contains("mine.bg.png")
+        );
+
+        // A folder in the picture's place: it cannot be written.
+        let theme = dir.path().join("other.toml");
+        std::fs::write(&theme, to_toml(&s, None)).unwrap();
+        std::fs::create_dir(dir.path().join("other.bg.png")).unwrap();
+        assert!(save_picture(dir.path(), "other", &s, &img).is_err());
+        assert!(!theme.exists());
     }
 
     #[test]
