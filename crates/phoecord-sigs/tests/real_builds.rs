@@ -937,7 +937,7 @@ fn the_sound_commands_are_found_on_the_given_builds() {
     }
 }
 
-/// InstantScreenshare (P.94): the client's Go Live start and stop. Prints what each given build
+/// InstantScreenshare (P.94): the client's Go Live start and stop, and its mute and deafen. Prints what each given build
 /// has; a build without it keeps the feature off, so a miss is no failure.
 #[test]
 fn go_live_on_the_given_builds() {
@@ -954,6 +954,11 @@ fn go_live_on_the_given_builds() {
             "{name}: {:x?}",
             phoecord_sigs::locate::go_live::go_live(&ix)
         );
+        let mute = phoecord_sigs::locate::self_mute::self_mute(&ix);
+        eprintln!("{name}: {mute:x?}");
+        if let (Ok(go), Ok(mute)) = (phoecord_sigs::locate::go_live::go_live(&ix), &mute) {
+            assert_eq!(go.connection, mute.connection, "{name}");
+        }
     }
 }
 

@@ -51,6 +51,8 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("edit_users", "1.5.0"),
     ("export_messages", "1.5.0"),
     ("pdf_preview", "1.5.0"),
+    ("voice_channel_log", "1.5.0"),
+    ("voice_rejoin", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

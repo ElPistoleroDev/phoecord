@@ -127,6 +127,8 @@ pub mod scroll;
 #[cfg(desktop_locators)]
 pub mod selectable;
 #[cfg(desktop_locators)]
+pub mod self_mute;
+#[cfg(desktop_locators)]
 pub mod serde_layout;
 #[cfg(desktop_locators)]
 pub mod server_tooltip;
@@ -892,6 +894,12 @@ pub const LOCATORS: &[Locator] = &[
         name: "go live",
         families: DESKTOP,
         run: |ix| go_live::go_live(ix).map(|found| format!("{found:x?}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "self mute",
+        families: DESKTOP,
+        run: |ix| self_mute::self_mute(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {

@@ -23,14 +23,24 @@
 //! - **starting nowhere**: only when the client says it is in a voice channel, and for a join
 //!   only when it is the channel you joined.
 //!
-//! A build where a part is not found keeps all of it off, with a line in `loader.log`.
+//! With `autoMute` or `autoDeafen` you are muted or deafened while a stream of yours runs
+//! ([`Hush`]), by the functions of the client's own two buttons
+//! ([`phoecord_sigs::locate::self_mute`]), called here as the stop is. Whether you stream is asked
+//! of the client every [`HUSH_LOOK`], so it counts for a stream started from Discord's own button
+//! too. Only what this did is undone, and only when it still stands: someone who unmuted
+//! meanwhile, or was muted before, is left as they are.
+//!
+//! A build where a part is not found keeps all of it off, with a line in `loader.log`; without the
+//! two toggles only the two settings do nothing.
 //!
 //! **Not run on Phoenix.**
 
 // The part that calls the client is Windows x64 only; the rest is tested everywhere.
 #![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 
-use phoecord_plugins::instant_screenshare::{DEFAULT_HOTKEY, HOTKEY, PLUGIN_ID, START_ON_JOIN};
+use phoecord_plugins::instant_screenshare::{
+    AUTO_DEAFEN, AUTO_MUTE, DEFAULT_HOTKEY, HOTKEY, PLUGIN_ID, START_ON_JOIN,
+};
 use phoecord_transport::config::Config;
 use std::time::{Duration, Instant};
 
@@ -42,6 +52,11 @@ const JOIN_DELAY: Duration = Duration::from_secs(2);
 const JOIN_EXPIRES: Duration = Duration::from_secs(10);
 /// How long after a start no other start is made.
 const SETTLE: Duration = Duration::from_secs(5);
+/// How often the client is asked whether you stream, for the auto mute.
+const HUSH_LOOK: Duration = Duration::from_millis(500);
+/// How long the stream must be gone before the mute is undone: one that comes back at once (a
+/// lost connection) must not open your microphone in between.
+const HUSH_ENDS: Duration = Duration::from_secs(2);
 
 /// `MOD_ALT`, `MOD_CONTROL`, `MOD_SHIFT` and `MOD_WIN` of `RegisterHotKey`.
 const ALT: u32 = 1;
@@ -102,12 +117,15 @@ pub struct Settings {
     /// The hotkey as written, trimmed; empty for none.
     pub hotkey: String,
     pub start_on_join: bool,
+    pub auto_mute: bool,
+    pub auto_deafen: bool,
 }
 
 impl Settings {
     pub fn of(cfg: &Config) -> Settings {
         let table = cfg.plugins.get(PLUGIN_ID);
         let get = |key: &str| table.and_then(|t| t.get(key));
+        let on = |key: &str| get(key).and_then(toml::Value::as_bool).unwrap_or(false);
         Settings {
             on: cfg.is_enabled(PLUGIN_ID),
             hotkey: get(HOTKEY)
@@ -115,9 +133,9 @@ impl Settings {
                 .unwrap_or_default()
                 .trim()
                 .to_string(),
-            start_on_join: get(START_ON_JOIN)
-                .and_then(toml::Value::as_bool)
-                .unwrap_or(false),
+            start_on_join: on(START_ON_JOIN),
+            auto_mute: on(AUTO_MUTE),
+            auto_deafen: on(AUTO_DEAFEN),
         }
     }
 }
@@ -132,6 +150,120 @@ pub trait Client {
     fn stop(&self) -> bool;
     /// Starts streaming the main screen, or says why not.
     fn start(&self) -> Result<(), String>;
+}
+
+/// How you can silence yourself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    Mute,
+    Deafen,
+}
+
+/// The client's own mute and deafen, as [`Hush`] uses them.
+pub trait Microphone {
+    /// Whether you muted and whether you deafened yourself.
+    fn silenced(&self) -> (bool, bool);
+    /// Presses the client's button for it.
+    fn toggle(&self, what: Silence);
+}
+
+/// Mutes or deafens you while you stream.
+#[derive(Default)]
+pub struct Hush {
+    /// Whether you streamed at the last look; `None` when nobody looked.
+    live: Option<bool>,
+    /// What this did and has to undo.
+    ours: Option<Silence>,
+    /// Since when a stream is gone whose mute is still to be undone.
+    gone: Option<Instant>,
+}
+
+/// What [`Hush::look`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hushed {
+    On(Silence),
+    Off(Silence),
+    /// The client did not do it.
+    Refused(Silence),
+}
+
+impl Hush {
+    /// Whether there is anything to look at with these settings.
+    pub fn idle(&self, settings: (bool, bool)) -> bool {
+        settings == (false, false) && self.ours.is_none()
+    }
+
+    /// Nobody looks from now on: a stream seen next was there before.
+    pub fn rest(&mut self) {
+        self.live = None;
+    }
+
+    /// One look: whether you stream now, with `autoMute` and `autoDeafen` as they are.
+    /// `at_once`: the plugin was switched off, so what it did is undone without a wait.
+    pub fn look(
+        &mut self,
+        mic: &dyn Microphone,
+        live: bool,
+        (mute, deafen): (bool, bool),
+        at_once: bool,
+        now: Instant,
+    ) -> Option<Hushed> {
+        let before = self.live.replace(live);
+        if let Some(what) = self.ours {
+            if !stands(mic.silenced(), what) {
+                // You changed it yourself: it is yours again.
+                self.ours = None;
+                self.gone = None;
+                return None;
+            }
+            if live && !at_once {
+                self.gone = None;
+                return None;
+            }
+            let since = *self.gone.get_or_insert(now);
+            if !at_once && now.saturating_duration_since(since) < HUSH_ENDS {
+                return None;
+            }
+            self.ours = None;
+            self.gone = None;
+            // Deafened by you on top of the mute: unmuting would undo that too.
+            if what == Silence::Mute && mic.silenced().1 {
+                return None;
+            }
+            mic.toggle(what);
+            let done = !stands(mic.silenced(), what);
+            return Some(if done {
+                Hushed::Off(what)
+            } else {
+                Hushed::Refused(what)
+            });
+        }
+        if at_once || !live || before != Some(false) {
+            return None;
+        }
+        let (muted, deafened) = mic.silenced();
+        let what = match (deafen, mute) {
+            (true, _) => Silence::Deafen,
+            (false, true) if !muted => Silence::Mute,
+            _ => return None,
+        };
+        if deafened {
+            return None;
+        }
+        mic.toggle(what);
+        if !stands(mic.silenced(), what) {
+            return Some(Hushed::Refused(what));
+        }
+        self.ours = Some(what);
+        Some(Hushed::On(what))
+    }
+}
+
+fn stands((muted, deafened): (bool, bool), what: Silence) -> bool {
+    match what {
+        Silence::Mute => muted,
+        Silence::Deafen => deafened,
+    }
 }
 
 /// What became of a wish.
@@ -216,11 +348,15 @@ pub use win::{Parts, install, unsupported};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win {
-    use super::{Client, Driver, Due, Outcome, PRESS_WAITS, Settings, due, parse_hotkey};
+    use super::{
+        Client, Driver, Due, HUSH_LOOK, Hush, Microphone, Outcome, PRESS_WAITS, Settings, Silence,
+        due, parse_hotkey,
+    };
     use crate::hooks::frames;
     use phoecord_i18n::Localizer;
     use phoecord_plugins::instant_screenshare::{Joins, shared_joins};
     use phoecord_sigs::locate::go_live::{CHANNEL, CONNECTED, CONNECTION_TEXT, GoLive};
+    use phoecord_sigs::locate::self_mute::{DEAF, MUTE, RESULT, SelfMute};
     use phoecord_transport::config::Config;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -250,6 +386,7 @@ mod win {
     type Get = unsafe extern "C-unwind" fn(usize) -> usize;
     type StopOwn = unsafe extern "C-unwind" fn(*const usize, usize) -> bool;
     type Connection = unsafe extern "C-unwind" fn(*mut usize, *const usize) -> usize;
+    type Toggle = unsafe extern "C-unwind" fn(*mut usize, *const usize) -> usize;
     type OwnStream = unsafe extern "C-unwind" fn(*mut [usize; 3], *const usize, u64) -> usize;
     type Alloc = unsafe extern "C" fn(usize, usize) -> *mut u8;
     type Dealloc = unsafe extern "C" fn(*mut u8, usize, usize);
@@ -258,6 +395,8 @@ mod win {
     #[derive(Clone, Copy)]
     pub struct Parts {
         pub go_live: GoLive,
+        /// The mute and deafen toggles, on a build that has them.
+        pub self_mute: Option<SelfMute>,
         /// `__rust_alloc` and `__rust_dealloc`.
         pub alloc: usize,
         pub dealloc: usize,
@@ -310,6 +449,23 @@ mod win {
             }
         }
 
+        /// What the client's connection getter writes, its text freed.
+        fn connection(&self) -> [usize; CONNECTION_WORDS] {
+            let mut out = [0usize; CONNECTION_WORDS];
+            self.with_voice(|state| {
+                // SAFETY: the client's own getter; `out` is larger than what it writes.
+                unsafe {
+                    std::mem::transmute::<usize, Connection>(self.parts.go_live.connection)(
+                        out.as_mut_ptr(),
+                        state,
+                    );
+                }
+            });
+            let text = CONNECTION_TEXT / 8;
+            self.free([out[text], out[text + 1], out[text + 2]]);
+            out
+        }
+
         /// `text` as a `String` of the client's allocator.
         fn string(&self, text: &str) -> Option<[usize; 3]> {
             // SAFETY: the client's `__rust_alloc`; `text` is not empty and fits the buffer.
@@ -334,18 +490,7 @@ mod win {
 
     impl Client for Live {
         fn channel(&self) -> Option<u64> {
-            let mut out = [0usize; CONNECTION_WORDS];
-            self.with_voice(|state| {
-                // SAFETY: the client's own getter; `out` is larger than what it writes.
-                unsafe {
-                    std::mem::transmute::<usize, Connection>(self.parts.go_live.connection)(
-                        out.as_mut_ptr(),
-                        state,
-                    );
-                }
-            });
-            let text = CONNECTION_TEXT / 8;
-            self.free([out[text], out[text + 1], out[text + 2]]);
+            let out = self.connection();
             (out[CONNECTED / 8] as u32 == 1).then_some(out[CHANNEL / 8] as u64)
         }
 
@@ -396,6 +541,33 @@ mod win {
         }
     }
 
+    /// The client with its two toggles.
+    struct Mic<'a>(&'a Live, SelfMute);
+
+    impl Microphone for Mic<'_> {
+        fn silenced(&self) -> (bool, bool) {
+            let out = self.0.connection();
+            let flag = |at: usize| out[at / 8].to_le_bytes()[at % 8] != 0;
+            (flag(MUTE), flag(DEAF))
+        }
+
+        fn toggle(&self, what: Silence) {
+            let to = match what {
+                Silence::Mute => self.1.mute,
+                Silence::Deafen => self.1.deafen,
+            };
+            let mut out = [0usize; RESULT / 8];
+            self.0.with_voice(|state| {
+                // SAFETY: the client's own toggle with its voice state, called on its UI thread
+                // outside a draw, as its account panel does; `out` is as large as its result. An
+                // error in it may own memory: it is leaked, not guessed at.
+                unsafe {
+                    std::mem::transmute::<usize, Toggle>(to)(out.as_mut_ptr(), state);
+                }
+            });
+        }
+    }
+
     /// What the threads leave for the UI thread.
     #[derive(Default)]
     struct Wishes {
@@ -405,6 +577,8 @@ mod win {
         look: AtomicBool,
         on: AtomicBool,
         start_on_join: AtomicBool,
+        auto_mute: AtomicBool,
+        auto_deafen: AtomicBool,
     }
 
     /// Shows `key` of the interface's language as a toast.
@@ -433,6 +607,8 @@ mod win {
         joins: Arc<Joins>,
         /// The driver, and the join that waits for its time.
         state: Mutex<(Driver, Option<(u64, Instant)>)>,
+        /// The auto mute, and when it last looked.
+        hush: Mutex<(Hush, Option<Instant>)>,
         config: PathBuf,
         log: Log,
     }
@@ -448,6 +624,7 @@ mod win {
             if w.look.swap(false, Ordering::AcqRel) {
                 self.joins.seed(client.channel());
             }
+            self.hush(&client);
             let pressed = w.pressed.try_lock().ok().and_then(|mut p| p.take());
             let join = self.joins.take_join();
             // Never held over a frame inside a frame: the client may draw while it opens.
@@ -494,6 +671,32 @@ mod win {
             }
         }
 
+        /// The auto mute's look, at most every [`HUSH_LOOK`], and none with both settings off.
+        fn hush(&self, client: &Live) {
+            let (Some(parts), Ok(mut hush)) = (self.parts.self_mute, self.hush.try_lock()) else {
+                return;
+            };
+            let (hush, last) = &mut *hush;
+            let w = &self.wishes;
+            let on = w.on.load(Ordering::Acquire);
+            let settings = (
+                on && w.auto_mute.load(Ordering::Acquire),
+                on && w.auto_deafen.load(Ordering::Acquire),
+            );
+            if hush.idle(settings) {
+                return hush.rest();
+            }
+            let now = Instant::now();
+            if last.is_some_and(|at| now.saturating_duration_since(at) < HUSH_LOOK) {
+                return;
+            }
+            *last = Some(now);
+            let live = client.channel().is_some_and(|c| client.streams(c));
+            if let Some(did) = hush.look(&Mic(client, parts), live, settings, !on, now) {
+                (self.log)(&format!("instant_screenshare: auto mute: {did:?}"));
+            }
+        }
+
         fn say(&self, outcome: Outcome, by_join: bool) {
             let by = if by_join { "joining" } else { "hotkey" };
             (self.log)(&format!("instant_screenshare: {by}: {outcome:?}"));
@@ -520,6 +723,7 @@ mod win {
             wishes: wishes.clone(),
             joins: shared_joins(),
             state: Mutex::default(),
+            hush: Mutex::default(),
             config: config.clone(),
             log,
         };
@@ -568,6 +772,8 @@ mod win {
                         wishes
                             .start_on_join
                             .store(now.start_on_join, Ordering::Release);
+                        wishes.auto_mute.store(now.auto_mute, Ordering::Release);
+                        wishes.auto_deafen.store(now.auto_deafen, Ordering::Release);
                         wishes.on.store(now.on, Ordering::Release);
                     }
                 }
@@ -754,11 +960,157 @@ mod tests {
     fn the_settings_are_off_until_asked_for() {
         let of = |text: &str| Settings::of(&toml::from_str(text).unwrap());
         let bare = of("");
-        assert!(!bare.on && !bare.start_on_join);
+        assert!(!bare.on && !bare.start_on_join && !bare.auto_mute && !bare.auto_deafen);
         assert_eq!(bare.hotkey, DEFAULT_HOTKEY);
         let set =
             of("[plugins.instant_screenshare]\nenabled = true\nhotkey = \" \"\nstartOnJoin = true");
         assert!(set.on && set.start_on_join && set.hotkey.is_empty());
+        let mute = of("[plugins.instant_screenshare]\nautoMute = true\nautoDeafen = true");
+        assert!(mute.auto_mute && mute.auto_deafen);
+    }
+
+    /// The client's two flags as its buttons change them.
+    #[derive(Default)]
+    struct Mic {
+        muted: Cell<bool>,
+        deafened: Cell<bool>,
+        refuses: bool,
+        presses: RefCell<Vec<Silence>>,
+    }
+
+    impl Microphone for Mic {
+        fn silenced(&self) -> (bool, bool) {
+            (self.muted.get(), self.deafened.get())
+        }
+        fn toggle(&self, what: Silence) {
+            self.presses.borrow_mut().push(what);
+            if self.refuses {
+                return;
+            }
+            let flag = match what {
+                Silence::Mute => &self.muted,
+                Silence::Deafen => &self.deafened,
+            };
+            flag.set(!flag.get());
+        }
+    }
+
+    const MUTE: (bool, bool) = (true, false);
+    const DEAFEN: (bool, bool) = (false, true);
+
+    /// Looks a second apart, `live` each time; what was done.
+    fn looks(
+        hush: &mut Hush,
+        mic: &Mic,
+        settings: (bool, bool),
+        now: &mut Instant,
+        live: &[bool],
+    ) -> Vec<Hushed> {
+        live.iter()
+            .filter_map(|&live| {
+                *now += Duration::from_secs(1);
+                hush.look(mic, live, settings, false, *now)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_stream_mutes_you_and_its_end_undoes_it() {
+        for (settings, what) in [
+            (MUTE, Silence::Mute),
+            (DEAFEN, Silence::Deafen),
+            ((true, true), Silence::Deafen),
+        ] {
+            let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+            let did = looks(&mut h, &mic, settings, &mut now, &[false, true, true]);
+            assert_eq!(did, [Hushed::On(what)]);
+            // A stream that comes back within a moment opens no microphone.
+            assert!(looks(&mut h, &mic, settings, &mut now, &[false, false, true]).is_empty());
+            let did = looks(&mut h, &mic, settings, &mut now, &[false, false, false]);
+            assert_eq!(did, [Hushed::Off(what)]);
+            assert_eq!(mic.silenced(), (false, false));
+        }
+    }
+
+    #[test]
+    fn what_you_did_yourself_is_left_alone() {
+        let end = [false, false, false, false];
+        // Muted before: nothing to do, nothing to undo.
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        mic.muted.set(true);
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &[false, true]).is_empty());
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &end).is_empty());
+        assert!(mic.muted.get());
+        // Unmuted and muted again during the stream: the mute is yours.
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        mic.muted.set(false);
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &[true]).is_empty());
+        mic.muted.set(true);
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &end).is_empty());
+        assert!(mic.muted.get());
+        // Deafened on top.
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        mic.deafened.set(true);
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &end).is_empty());
+        assert_eq!(mic.silenced(), (true, true));
+        // Deafened before, with `autoDeafen`.
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        mic.deafened.set(true);
+        assert!(
+            looks(
+                &mut h,
+                &mic,
+                DEAFEN,
+                &mut now,
+                &[false, true, false, false, false]
+            )
+            .is_empty()
+        );
+        assert!(mic.presses.borrow().is_empty());
+    }
+
+    #[test]
+    fn off_it_presses_nothing_and_a_stream_already_running_is_left_alone() {
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        assert!(h.idle((false, false)));
+        assert!(
+            looks(
+                &mut h,
+                &mic,
+                (false, false),
+                &mut now,
+                &[false, true, false]
+            )
+            .is_empty()
+        );
+        h.rest();
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &[true, true, false]).is_empty());
+        assert!(mic.presses.borrow().is_empty());
+    }
+
+    #[test]
+    fn switched_off_in_a_stream_it_undoes_its_mute_at_once() {
+        let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        assert!(!h.idle((false, false)));
+        let did = h.look(&mic, true, (false, false), true, now);
+        assert_eq!(did, Some(Hushed::Off(Silence::Mute)));
+        assert!(h.idle((false, false)));
+        assert_eq!(mic.silenced(), (false, false));
+    }
+
+    #[test]
+    fn a_client_that_refuses_is_asked_once() {
+        let mic = Mic {
+            refuses: true,
+            ..Mic::default()
+        };
+        let (mut h, mut now) = (Hush::default(), Instant::now());
+        let did = looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, false]);
+        assert_eq!(did, [Hushed::Refused(Silence::Mute)]);
+        assert_eq!(mic.presses.borrow().len(), 1);
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]

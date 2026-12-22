@@ -236,8 +236,28 @@ pub fn non_voice_channels() -> Vec<u64> {
         .collect()
 }
 
+/// The name of a channel this process saw.
+pub(crate) fn channel_name(id: u64) -> Option<String> {
+    let guilds = shared_guilds().lock().unwrap_or_else(|e| e.into_inner());
+    guilds.channel(id).map(|c| c.name.clone())
+}
+
+/// Notes the channels a dispatch names, for the menu gate and [`channel_name`]. VoiceChannelLog
+/// feeds it too, as this plugin may be off.
+pub(crate) fn note_channels(name: &str, d: &Val) {
+    if is_one_of(name, Guilds::EVENTS) {
+        shared_guilds()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .observe(name, d);
+        if is_one_of(name, CHANNEL_EVENTS) {
+            crate::menu_gate::changed();
+        }
+    }
+}
+
 /// Gateway events that change which channels are known and of which kind.
-const CHANNEL_EVENTS: &[&str] = &[
+pub(crate) const CHANNEL_EVENTS: &[&str] = &[
     "READY",
     "GUILD_CREATE",
     "GUILD_DELETE",
@@ -739,15 +759,7 @@ impl Plugin for VoiceChatUtilities {
                     self.state.lock().step(host, id);
                 }
             } else {
-                if is_one_of(name, Guilds::EVENTS) {
-                    shared_guilds()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .observe(name, d);
-                    if is_one_of(name, CHANNEL_EVENTS) {
-                        crate::menu_gate::changed();
-                    }
-                }
+                note_channels(name, d);
                 self.state.feed(name, d);
             }
         }
