@@ -10,13 +10,13 @@ if (-not $env:GITHUB_ACTIONS) { throw 'for a GitHub runner only' }
 $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue |
     Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
 if (-not $mp) { $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
-function Mp { & $mp @args 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ } }
-Mp -SignatureUpdate | Out-Host
+function Defender { & $mp @args 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ } }
+Defender -SignatureUpdate | Out-Host
 $s = Get-MpComputerStatus
 Write-Host "Defender $($s.AMProductVersion), engine $($s.AMEngineVersion), signatures $($s.AntivirusSignatureVersion) of $($s.AntivirusSignatureLastUpdated)"
 
 function Scan($p) {
-    $out = Mp -Scan -ScanType 3 -File $p -DisableRemediation
+    $out = Defender -Scan -ScanType 3 -File $p -DisableRemediation
     $script:said = $LASTEXITCODE
     $out | ForEach-Object { Write-Host "      $_" }
 }

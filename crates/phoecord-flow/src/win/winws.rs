@@ -100,7 +100,7 @@ impl Winws {
         let (say, hear) = channel();
         forward(child.stdout.take(), say.clone());
         forward(child.stderr.take(), say);
-        let started = wait_ready(&mut child, &hear);
+        let started = wait_ready(&mut child, &hear, SETTLE);
         drop(held);
         match started {
             Ok(()) => {
@@ -142,7 +142,7 @@ fn forward(from: Option<impl Read + Send + 'static>, to: Sender<String>) {
 const DRIVER_BLOCKED: &str = "blocked by security software";
 
 /// Waits until winws2 captures. The error holds the last thing it said.
-fn wait_ready(child: &mut Child, hear: &Receiver<String>) -> Result<(), String> {
+fn wait_ready(child: &mut Child, hear: &Receiver<String>, settle: Duration) -> Result<(), String> {
     let end = Instant::now() + START_LIMIT;
     let mut last = String::new();
     let mut ended = |last: &str| match child.try_wait() {
@@ -169,7 +169,12 @@ fn wait_ready(child: &mut Child, hear: &Receiver<String>) -> Result<(), String> 
             return Err(format!("winws2 does not start: {last}"));
         }
     }
-    std::thread::sleep(SETTLE);
+    let settled = Instant::now() + settle;
+    while Instant::now() < settled && ended("").is_ok() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // What it said at its end comes a moment after it.
+    std::thread::sleep(Duration::from_millis(50));
     while let Ok(l) = hear.try_recv() {
         if !l.is_empty() {
             last = l.chars().take(200).collect();
@@ -223,7 +228,7 @@ pub fn serve(root: PathBuf, stop: &Event, idle: u32) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    fn say(script: &str) -> Result<(), String> {
+    fn say(script: &str, settle: Duration) -> Result<(), String> {
         let mut child = Command::new("cmd")
             .args(["/d", "/c", script])
             .stdout(Stdio::piped())
@@ -234,7 +239,7 @@ mod tests {
         let (tx, rx) = channel();
         forward(child.stdout.take(), tx.clone());
         forward(child.stderr.take(), tx);
-        let r = wait_ready(&mut child, &rx);
+        let r = wait_ready(&mut child, &rx, settle);
         let _ = child.kill();
         let _ = child.wait();
         r
@@ -243,13 +248,19 @@ mod tests {
     #[test]
     fn ready_is_the_line_and_staying_alive() {
         let line = "echo windivert initialized. capture is started.";
-        assert_eq!(say(&format!("{line}& ping -n 4 127.0.0.1 >nul")), Ok(()));
+        // Long, for a busy PC where a short program takes its time to end.
+        let long = Duration::from_secs(20);
+        let stays = format!("{line}& ping -n 9 127.0.0.1 >nul");
+        assert_eq!(say(&stays, SETTLE), Ok(()));
         // Its Lua failed after the driver was up.
-        let e = say(&format!("{line}& echo LUA ERROR 1>&2")).unwrap_err();
+        let e = say(&format!("{line}& echo LUA ERROR 1>&2"), long).unwrap_err();
         assert!(e.contains("ended"), "{e}");
-        let e = say("echo the WinDivert driver is blocked by security software; or 1>&2& exit 1");
+        let e = say(
+            "echo the WinDivert driver is blocked by security software; or 1>&2& exit 1",
+            long,
+        );
         assert!(e.unwrap_err().starts_with("files: "));
-        let e = say("echo bad filter 1>&2& exit 1").unwrap_err();
+        let e = say("echo bad filter 1>&2& exit 1", long).unwrap_err();
         assert!(e.contains("bad filter"), "{e}");
     }
 
