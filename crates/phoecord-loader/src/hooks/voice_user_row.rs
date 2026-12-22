@@ -229,8 +229,14 @@ mod hook {
 mod tests {
     use super::*;
     use crate::hooks::ProcessMemory;
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    use std::sync::{Mutex, PoisonError};
 
     const USER: u64 = 1_315_719_335_662_190_733;
+
+    /// The original and the parts are the process's: the tests that call the detour take turns.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    static TURN: Mutex<()> = Mutex::new(());
 
     /// Readable up to `len` bytes past `at`.
     struct Upto {
@@ -308,6 +314,7 @@ mod tests {
     #[test]
     fn the_builder_draws_from_the_copy_and_the_parts_see_its_element() {
         use std::sync::atomic::{AtomicUsize, Ordering};
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         static SEEN: AtomicUsize = AtomicUsize::new(0);
 
         /// Writes the two flags it was given and the sum of the other arguments to `out`.
@@ -371,5 +378,90 @@ mod tests {
             assert_eq!(SEEN.load(Ordering::SeqCst), flags + 0x1000);
             assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
         }
+    }
+    /// What [`Part::during`] returns lives exactly as long as the builder runs: it is given back
+    /// before any [`Part::after`], and also when the builder unwinds.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn what_a_part_holds_is_given_back_right_after_the_builder() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        use std::sync::atomic::Ordering;
+
+        /// The one user this part looks at, so that it leaves the other test's rows alone.
+        const HELD: u64 = USER ^ 2;
+        /// The second argument that makes the stand-in builder panic.
+        const DIE: usize = 0xdead;
+        static EVENTS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        fn event(name: &'static str) {
+            EVENTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(name);
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        unsafe extern "C-unwind" fn builder(
+            out: usize,
+            a2: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+        ) -> usize {
+            event("built");
+            assert_ne!(a2, DIE, "the test's own panic");
+            out
+        }
+
+        struct Lent;
+        impl Drop for Lent {
+            fn drop(&mut self) {
+                event("given back");
+            }
+        }
+        struct Holds;
+        impl Part for Holds {
+            fn during(&self, row: &Row) -> Option<Box<dyn std::any::Any>> {
+                (row.user == Some(HELD)).then(|| {
+                    event("held");
+                    Box::new(Lent) as Box<dyn std::any::Any>
+                })
+            }
+            unsafe fn after(&self, row: &Row, _: usize) {
+                if row.user == Some(HELD) {
+                    event("after");
+                }
+            }
+        }
+
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(add(Box::new(Holds)));
+        hook::ORIGINAL.store(builder as hook::RowFn as usize, Ordering::SeqCst);
+        let mut mine = record();
+        mine.0[USER_AT..USER_AT + 8].copy_from_slice(&HELD.to_le_bytes());
+        let record = (&raw const mine) as usize;
+        let mut out = [0usize; 2];
+        let at = (&raw mut out) as usize;
+        let call = |a2: usize| {
+            EVENTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+            let returned = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: the stand-in builder over this test's buffers.
+                unsafe { hook::row(at, a2, 0, 0, record, 0, 0, 0, 0, 0, 0, 0) }
+            }));
+            let events = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+            (returned.ok(), events.clone())
+        };
+        let whole = vec!["held", "built", "given back", "after"];
+        assert_eq!(call(0), (Some(at), whole));
+        assert_eq!(call(DIE), (None, vec!["held", "built", "given back"]));
     }
 }

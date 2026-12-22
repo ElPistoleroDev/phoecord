@@ -16,8 +16,8 @@
 //! [`phoecord_plugins::names::Names::voice_guild`]), the slot holds the role's colour while the
 //! original builds the row, and the client's own value is put back right after (also when the
 //! original unwinds). A user the model does not know, or an id that is not one, colours nothing,
-//! so a wrong guess about the arguments is harmless; the loader log names the first rows it saw,
-//! hit or miss, for the live check. A row the client highlights takes another colour
+//! so a wrong guess about the arguments is harmless; the loader log has a line for the first rows,
+//! hit or miss and without ids, for the live check. A row the client highlights takes another colour
 //! (`+0x6ac`) and is left as it is.
 //!
 //! * **Left alone** with `voiceUsers` off, when the palette cannot be reached or the slot does not
@@ -93,7 +93,7 @@ mod install {
     /// `theme(cx) -> &Theme`.
     type ThemeFn = unsafe extern "C-unwind" fn(usize) -> usize;
 
-    /// How many rows the log names.
+    /// How many rows get a line in the log.
     const LOGGED: usize = 12;
 
     struct State {
@@ -194,10 +194,15 @@ mod install {
                         } else {
                             "no role colour"
                         };
-                        let seen = user.and_then(|u| names.voice_guild(u));
-                        (state.log)(&format!(
-                            "{ID}: row user {user:?} server {guild:?} (voice states: {seen:?}): {verdict}"
-                        ));
+                        // No ids: these logs are posted in public.
+                        let server = if guild.is_some() {
+                            "known from the row"
+                        } else if user.is_some_and(|u| names.voice_guild(u).is_some()) {
+                            "known from voice states"
+                        } else {
+                            "unknown"
+                        };
+                        (state.log)(&format!("{ID}: row, server {server}: {verdict}"));
                     }
                     scope.map(|s| Box::new(s) as Box<dyn Any>)
                 },
