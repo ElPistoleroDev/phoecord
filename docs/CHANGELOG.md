@@ -4,6 +4,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- ClientTheme without a PhoeCord theme colours Discord from the start again, not only after Discord's own appearance is switched. Not seen live yet.
+- A `theme.toml` with a mistake in it no longer turns themes, backgrounds and ClientTheme off until the next restart: mending it, or picking another theme, applies at once. Not seen live yet.
+- A theme no longer stops working after many changes of Discord's own colour theme in one run. Not seen live yet.
+- The background picture of a theme saved with "Save to PhoeCord" shows when the theme is picked. Not seen live yet.
+- "Save to PhoeCord" says so when the theme's picture could not be saved, instead of saving the theme without it. Not seen live yet.
+- Importing a Vencord CSS theme that has both dark and light colours takes the dark ones. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
