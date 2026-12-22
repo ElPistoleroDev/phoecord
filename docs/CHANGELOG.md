@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- MessageClickActions: a double click hands Discord only a chat pane handle that points at the app's own reference counts. Before, anything with the pane's type id was taken, also a stale one read from freed memory, and Discord's reply and edit commands write through it. This closes a memory-safety hole that may be the cause of the random crash on a double click reported in #1183; that is not confirmed. The offset is read from the client's code (found on Windows Stable 2.0.101989); on a build where it is not found the old check stays and `loader.log` says so once. `loader.log` also gets a line before and after each reply or edit command (`calling Reply (pane ...)`, `Reply returned ...`), without message text, so a crash inside one is the last line. Not checked live.
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.

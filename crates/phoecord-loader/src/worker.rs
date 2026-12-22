@@ -3351,8 +3351,12 @@ pub fn message_click_surface(
                 base + found.reply,
                 base + found.edit,
                 found.pane_type,
+                found.ref_counts,
             );
             log.log("message row clicks: reply and edit commands found");
+            if found.ref_counts.is_none() {
+                log.log("message row clicks: the app's reference counts are not located on this build: a chat pane is told by its type only");
+            }
         }
         Some(Err(e)) => log.log(&format!("message row clicks: no reply or edit ({e})")),
         None => log.log("message row clicks: no reply or edit (no structural locators)"),
@@ -3365,6 +3369,16 @@ pub fn message_click_surface(
             && let Some((window, app)) = crate::hooks::click::last_context()
             && crate::hooks::message_command::shared().is_configured()
         {
+            // This listener's own app says which pane handles are its own, before one is used.
+            let commands = crate::hooks::message_command::shared();
+            if !commands.learn(&crate::hooks::ProcessMemory, app) && commands.counts_located() {
+                static SAID: std::sync::Once = std::sync::Once::new();
+                SAID.call_once(|| {
+                    Logger::from_env().log(
+                        "message row clicks: the app's reference counts cannot be read where this build keeps them: a chat pane is told by its type only",
+                    );
+                });
+            }
             match in_process() {
                 Some(transport) => {
                     if let Err(e) = transport.message_click(&press) {
@@ -3378,27 +3392,9 @@ pub fn message_click_surface(
                     Err(e) => say_row_click_failed(&e),
                 },
             }
-            // The first command of a run is said before and after it is called, so a crash in it
-            // is the last line of the log.
-            static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            let commands = crate::hooks::message_command::shared();
-            let first =
-                commands.waiting() > 0 && !RAN.swap(true, std::sync::atomic::Ordering::Relaxed);
-            if first {
-                Logger::from_env().log(&format!(
-                    "message row clicks: message {}: calling the client's command (first of this run)",
-                    press.message
-                ));
-            }
             // SAFETY: inside a click listener the client called, on its UI thread, with this
             // window and app; the commands' addresses are the structural locator's.
-            let ran = unsafe { commands.run_pending(window, app) };
-            if first {
-                Logger::from_env().log(&format!(
-                    "message row clicks: message {}: the client's command returned ({ran} run)",
-                    press.message
-                ));
-            }
+            unsafe { commands.run_pending(window, app, &|line| Logger::from_env().log(line)) };
             return;
         }
         let spawned = std::thread::Builder::new()

@@ -55,6 +55,31 @@ fn the_core_targets_are_found_on_the_given_linux_builds() {
     }
 }
 
+/// MessageClickActions (#1183): where the `App` keeps its reference counts is found on each given
+/// build that has the reply and edit commands (`+0x68` on Stable 2.0.101989).
+#[test]
+fn the_apps_reference_counts_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = match phoecord_sigs::locate::chat::pane_commands(&ix) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("{name}: no commands ({e})");
+                continue;
+            }
+        };
+        eprintln!("{name}: reference counts at {:x?}", found.ref_counts);
+        assert!(found.ref_counts.is_some(), "{name}");
+    }
+}
+
 /// RadialStatus (P.85): the avatar's status byte is found next to its size byte on each given
 /// build (`+0x178` before `+0x179` on 0.1.0.2498).
 #[test]
