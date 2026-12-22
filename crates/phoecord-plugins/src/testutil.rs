@@ -82,6 +82,9 @@ pub fn j(s: &str) -> Val {
     Val::from_json(serde_json::from_str(s).unwrap())
 }
 
+/// Runs inside a scripted network call, told what is asked.
+pub type OnCall = Box<dyn Fn(&str) + Send + Sync>;
+
 /// One recorded `fetch_with` call: `("METHOD url", headers, body)`.
 pub type FetchCall = (String, Vec<(String, String)>, Option<Val>);
 
@@ -112,7 +115,7 @@ pub struct Rec {
     pub rest_queue:
         HashMap<String, std::collections::VecDeque<phoecord_core::plugin::HostResponse>>,
     /// Called with `"METHOD route"` on each `rest`: what happens while the answer is awaited.
-    pub on_rest: Option<Box<dyn Fn(&str) + Send + Sync>>,
+    pub on_rest: Option<OnCall>,
     /// Language `Host::t` answers in (`""` = English).
     pub lang: &'static str,
     /// Every `schedule` call as `(after_ms, tag)`, in order (cancelled ones stay listed).

@@ -395,7 +395,7 @@ impl Plugin for Dearrow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Cfg, j};
+    use crate::testutil::{Cfg, OnCall, j};
     use phoecord_core::plugin::HostResponse;
     use phoecord_plugin_runtime::{Chain, Outcome};
 
@@ -407,7 +407,7 @@ mod tests {
         sent: Vec<Val>,
         timers: Vec<u64>,
         /// Called with the URL while the answer is awaited.
-        on_fetch: Option<Box<dyn Fn(&str)>>,
+        on_fetch: Option<OnCall>,
     }
 
     impl Net {
