@@ -523,6 +523,12 @@ impl Hook {
         unsafe { call.invoke(std::mem::transmute::<usize, PassFn>(original)) }
     }
 
+    /// The relocated original, for a detour that jumps to it itself.
+    #[cfg(windows)]
+    pub(crate) fn original(&self) -> usize {
+        self.original.load(Ordering::Acquire)
+    }
+
     /// Puts the hook on `target` in or takes it out: whether that changed it.
     pub(crate) fn set(&self, target: usize, wanted: bool) -> Result<bool, String> {
         let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
@@ -533,7 +539,8 @@ impl Hook {
         if made.is_none() {
             let mut set = HookSet::new();
             // SAFETY: `target` is the function the structural locator found in Discord's image,
-            // checked to take no more than the eight argument places the detour passes on; the
+            // checked to take no more than the eight argument places the detour passes on, or
+            // hooked by a detour that leaves them where they are (`paint_svg` on Win64); the
             // detour passes every place on and returns what the original does.
             let hook = unsafe { set.add(target as *const (), self.detour as *const ()) }
                 .map_err(|e| e.to_string())?;
