@@ -15,6 +15,7 @@ pub mod misc;
 pub mod pictures;
 pub mod settings;
 pub mod views;
+pub mod voice;
 pub mod volume;
 
 /// The table names [`locate`] covers, in the order it reports them.
@@ -356,6 +357,8 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "gif picker start",
     "attach button",
     "dm name",
+    "voice row flags",
+    "voice menu flag",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -469,6 +472,14 @@ pub struct Layouts {
     /// name (`hooks::dm_name`, UserVoiceShow's badge) on 2.0.x Windows; the call as an RVA.
     #[serde(default = "not_decoded")]
     pub dm_name: Found<views::DmName>,
+    /// Where a voice row's member record keeps the mute and deafen flags its icons are drawn by
+    /// (`hooks::voice_user_row`, FakeDeafen's mark on your own row) on 2.0.x Windows.
+    #[serde(default = "not_decoded")]
+    pub voice_row: Found<voice::VoiceRowFlags>,
+    /// Where the options of the user menu's builder (its fifth argument) say that the menu is a
+    /// voice row's (`hooks::context_menu`, FakeDeafen's entry in your own) on 2.0.x Windows.
+    #[serde(default = "not_decoded")]
+    pub voice_menu: Found<usize>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -570,6 +581,8 @@ impl Layouts {
             attach_button: Err(why.to_owned()),
             codec_list: Err(why.to_owned()),
             dm_name: Err(why.to_owned()),
+            voice_row: Err(why.to_owned()),
+            voice_menu: Err(why.to_owned()),
         }
     }
 
@@ -646,6 +659,8 @@ impl Layouts {
                 ..c
             }),
             dm_name: views::dm_name(ix, rva),
+            voice_row: voice::voice_row(ix),
+            voice_menu: voice::voice_menu(ix),
         }
     }
 
@@ -825,6 +840,14 @@ impl Layouts {
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
             ),
+            (
+                "voice row flags",
+                self.voice_row
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            ("voice menu flag", hex(&self.voice_menu)),
         ]
     }
 }
