@@ -98,12 +98,12 @@ fn placeholders(message: &str) -> Vec<(std::ops::Range<usize>, &str)> {
     let mut from = 0;
     while let Some(open) = message[from..].find("{{").map(|i| from + i) {
         let inner_start = open + 2;
-        // `.+?` needs one character before the closing braces.
-        let Some(close) = message
-            .get(inner_start + 1..)
-            .and_then(|s| s.find("}}"))
-            .map(|i| inner_start + 1 + i)
-        else {
+        // `.+?` needs one character before the closing braces, of however many bytes.
+        let Some(first) = message[inner_start..].chars().next() else {
+            break;
+        };
+        let from_close = inner_start + first.len_utf8();
+        let Some(close) = message[from_close..].find("}}").map(|i| from_close + i) else {
             break;
         };
         out.push((open..close + 2, &message[inner_start..close]));
@@ -353,6 +353,15 @@ mod tests {
             "Hi Ann!\nYou feel fine. {{x}}"
         );
         assert_eq!(fill("{{}} {{a}}}", &[]), "{{}} {{a}}}");
+        // A name in another alphabet, and the ones after it.
+        assert_eq!(
+            fill(
+                "{{Имя}}, {{😀=ok}} {{name}} {{и",
+                &typed_args("имя=Аня; name=Ann")
+            ),
+            "Аня, ok Ann {{и"
+        );
+        assert_eq!(fill("a {{", &[]), "a {{");
     }
 
     #[test]
