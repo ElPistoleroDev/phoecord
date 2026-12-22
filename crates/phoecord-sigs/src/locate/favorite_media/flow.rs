@@ -238,6 +238,11 @@ pub fn decode(ix: &Index<'_>, func: Func<'_>) -> Option<Vec<Instruction>> {
     )
 }
 
+/// Whether `code` makes `rbp` its frame pointer; Linux builds mostly keep a plain value in it.
+pub fn frames_rbp(code: &[Instruction]) -> bool {
+    depths(code).1.is_some()
+}
+
 pub fn is_call(insn: &Instruction) -> bool {
     matches!(
         insn.flow_control(),

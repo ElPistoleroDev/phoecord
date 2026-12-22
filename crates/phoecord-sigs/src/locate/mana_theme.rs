@@ -13,6 +13,8 @@
 //! 4-byte `u32` color in its epilogue while `get_mut` returns `&mut u32`
 //! directly.
 
+mod spirv;
+
 use crate::{arm64::Insn, image::Format};
 
 use crate::{
@@ -1194,7 +1196,7 @@ fn verify_quad_layout(ix: &Index<'_>) -> Found<()> {
             (b"border_widths", 144),
         ],
     );
-    if confirmed {
+    if confirmed || spirv::confirms_layouts(ix.image) {
         Ok(())
     } else {
         Err("no shader source or reflection confirms the Quad layout".to_owned())
@@ -1243,7 +1245,7 @@ fn shadow_layout_confirmed(ix: &Index<'_>) -> bool {
             (b"inset", 104),
             (b"pad", 108),
         ],
-    )
+    ) || spirv::confirms_layouts(ix.image)
 }
 
 /// Whether some copy of a shader struct the binary carries lists `wgsl`
