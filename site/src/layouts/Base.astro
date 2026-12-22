@@ -16,11 +16,13 @@ interface Props {
   description?: string;
   /** A class on <body>, e.g. "home". */
   bodyClass?: string;
+  /** A page search engines leave out (404): no canonical address, no other-language twin. */
+  noindex?: boolean;
 }
-const { lang, path, title, description, bodyClass } = Astro.props;
+const { lang, path, title, description, bodyClass, noindex = false } = Astro.props;
 const s = t(lang);
 const other = lang === "en" ? "ru" : "en";
-const otherHref = page((other === "ru" ? "/ru" : "") + path);
+const otherHref = page((other === "ru" ? "/ru" : "") + (noindex ? "/" : path));
 const link = (p: string) => page(s.prefix + p);
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
 const canonical = new URL(link(path), Astro.site).href;
@@ -57,9 +59,13 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
     <meta name="theme-color" content="#0E0A0B" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={new URL(page(path), Astro.site).href} />
-    <link rel="alternate" hreflang="ru" href={new URL(page("/ru" + path), Astro.site).href} />
+    {noindex ? <meta name="robots" content="noindex" /> : (
+      <>
+        <link rel="canonical" href={canonical} />
+        <link rel="alternate" hreflang="en" href={new URL(page(path), Astro.site).href} />
+        <link rel="alternate" hreflang="ru" href={new URL(page("/ru" + path), Astro.site).href} />
+      </>
+    )}
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
