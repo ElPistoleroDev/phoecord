@@ -37,6 +37,14 @@
 //! The copy is bitwise and never dropped: its `Weak` points into the app's own, process-long
 //! reference counts, and a pane that went away just fails the handler's upgrade.
 //!
+//! **The `Weak` must be the app's.** The upgrade writes through it (it takes a strong count), and
+//! a search may read past a struct into freed memory, where a freed handle can keep its type id
+//! while the heap wrote its own pointers over the id and the `Weak`. So a handle is accepted only
+//! when its `Weak` equals the pointer the `App` keeps to its reference counts, at the offset the
+//! locator reads from the client's own effect flush (`PaneCommands::ref_counts`; `+0x68` on
+//! Stable 2.0.101989). Where that offset is not found, or before an `App` was seen
+//! ([`Commands::learn`]), only the shape of the handle is checked, as before.
+//!
 //! The plugin's [`Host::message_command`](phoecord_core::Host::message_command) lands in
 //! [`SharedSink`], which only queues the command ([`Commands::queue`]): the plugin runs inside the
 //! click listener (a double click needs no REST call), and the listener runs the queue once the
@@ -48,6 +56,7 @@ use crate::hooks::abi::Memory;
 use phoecord_core::MessageCommand;
 use phoecord_transport::message_command::MessageCommandSink;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A `WeakEntity<ChatPaneView>`: entity id, `Weak`, `TypeId`.
@@ -76,9 +85,15 @@ pub type Handle = [u8; HANDLE_SIZE];
 /// holding the `&mut App`; what it returns is the client's.
 pub type CommandFn = unsafe extern "C-unwind" fn(*const u8, usize, *const u64, usize) -> usize;
 
+/// Whether `word` can be an aligned address in user space.
+fn is_pointer(word: u64) -> bool {
+    (0x1_0000..0x8000_0000_0000).contains(&word) && word.is_multiple_of(8)
+}
+
 /// Whether `bytes` is a handle of the chat pane: its type id is `pane_type`, its `Weak` is
-/// dangling or an address in user space, and its entity id is not empty.
-fn is_pane_handle(bytes: &[u8], pane_type: &[u8; 16]) -> bool {
+/// dangling or an address in user space, and its entity id is not empty. With the app's reference
+/// `counts` known, its `Weak` must be exactly them.
+fn is_pane_handle(bytes: &[u8], pane_type: &[u8; 16], counts: Option<u64>) -> bool {
     if bytes.len() < HANDLE_SIZE || bytes[HANDLE_TYPE..HANDLE_TYPE + 16] != pane_type[..] {
         return false;
     }
@@ -88,8 +103,10 @@ fn is_pane_handle(bytes: &[u8], pane_type: &[u8; 16]) -> bool {
             .unwrap_or_default(),
     );
     let id = u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default());
-    let plausible =
-        weak == u64::MAX || ((0x1_0000..0x8000_0000_0000).contains(&weak) && weak % 8 == 0);
+    let plausible = match counts {
+        Some(counts) => weak == counts,
+        None => weak == u64::MAX || is_pointer(weak),
+    };
     plausible && id != 0
 }
 
@@ -101,8 +118,9 @@ pub fn find_handle(
     at: usize,
     len: usize,
     pane_type: &[u8; 16],
+    counts: Option<u64>,
 ) -> Option<Handle> {
-    find_handle_in(&read_prefix(memory, at, len), pane_type)
+    find_handle_in(&read_prefix(memory, at, len), pane_type, counts)
 }
 
 /// Up to `len` bytes at `at`, in [`CHUNK`]-byte pieces, stopping at the first unreadable one.
@@ -123,7 +141,7 @@ fn read_prefix(memory: &impl Memory, at: usize, len: usize) -> Vec<u8> {
 }
 
 /// The first handle of the chat pane in `buf`, searched on 8-byte steps.
-fn find_handle_in(buf: &[u8], pane_type: &[u8; 16]) -> Option<Handle> {
+fn find_handle_in(buf: &[u8], pane_type: &[u8; 16], counts: Option<u64>) -> Option<Handle> {
     // The type id sits at `+0x10` of the handle: the handle starts 0x10 before it.
     (HANDLE_TYPE..=buf.len().saturating_sub(16))
         .step_by(8)
@@ -131,7 +149,7 @@ fn find_handle_in(buf: &[u8], pane_type: &[u8; 16]) -> Option<Handle> {
         .find_map(|at| {
             let start = at - HANDLE_TYPE;
             let bytes = buf.get(start..start + HANDLE_SIZE)?;
-            is_pane_handle(bytes, pane_type).then(|| bytes.try_into().ok())?
+            is_pane_handle(bytes, pane_type, counts).then(|| bytes.try_into().ok())?
         })
 }
 
@@ -141,6 +159,14 @@ struct Entries {
     reply: usize,
     edit: usize,
     pane_type: [u8; 16],
+    ref_counts: Option<usize>,
+}
+
+/// A pane handle and where it was found, for the log.
+#[derive(Clone, Copy, Debug)]
+struct Kept {
+    handle: Handle,
+    from: &'static str,
 }
 
 /// A command waiting for the click that runs it.
@@ -150,19 +176,70 @@ type Pending = (MessageCommand, u64);
 #[derive(Default)]
 pub struct Commands {
     entries: OnceLock<Entries>,
-    handle: Mutex<Option<Handle>>,
+    handle: Mutex<Option<Kept>>,
+    /// The address of the app's reference counts, 0 while it is not known.
+    counts: AtomicU64,
     pending: Mutex<VecDeque<Pending>>,
 }
 
 impl Commands {
     /// Says where the commands are: absolute addresses of the client's handlers and the pane's
-    /// type id. A second call changes nothing.
-    pub fn configure(&self, reply: usize, edit: usize, pane_type: [u8; 16]) {
+    /// type id. `ref_counts` is the offset in the `App` of the pointer to its reference counts,
+    /// where the build's was found. A second call changes nothing.
+    pub fn configure(
+        &self,
+        reply: usize,
+        edit: usize,
+        pane_type: [u8; 16],
+        ref_counts: Option<usize>,
+    ) {
         let _ = self.entries.set(Entries {
             reply,
             edit,
             pane_type,
+            ref_counts,
         });
+    }
+
+    fn counts(&self) -> Option<u64> {
+        Some(self.counts.load(Ordering::Acquire)).filter(|&c| c != 0)
+    }
+
+    /// Whether this build's offset of the app's reference counts was found.
+    pub fn counts_located(&self) -> bool {
+        self.entries.get().is_some_and(|e| e.ref_counts.is_some())
+    }
+
+    /// Whether handles are checked against the app's own reference counts by now.
+    pub fn knows_counts(&self) -> bool {
+        self.counts().is_some()
+    }
+
+    /// Reads where the reference counts of the `App` at `app` are; from then on only handles that
+    /// point at them are accepted, and one kept before that does not is forgotten. `false`, with
+    /// the check back to the handle's shape, when this build's offset is not known or what is
+    /// there is no `Arc`.
+    pub fn learn(&self, memory: &impl Memory, app: usize) -> bool {
+        let counts = (|| {
+            let at = app.checked_add(self.entries.get()?.ref_counts?)?;
+            let counts = memory.word(at)?;
+            // An `Arc` starts with its strong and weak counts, both at least one here.
+            let live = |at| {
+                memory
+                    .word(at)
+                    .is_some_and(|n| (1..=0xffff_ffff).contains(&(n as u64)))
+            };
+            (is_pointer(counts as u64) && live(counts) && live(counts + 8)).then_some(counts as u64)
+        })();
+        self.counts.store(counts.unwrap_or(0), Ordering::Release);
+        let (Some(entries), Some(_)) = (self.entries.get(), counts) else {
+            return false;
+        };
+        let mut kept = self.handle.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.is_some_and(|k| !is_pane_handle(&k.handle, &entries.pane_type, counts)) {
+            *kept = None;
+        }
+        true
     }
 
     /// Whether [`Commands::configure`] was called: the build has the commands.
@@ -170,17 +247,19 @@ impl Commands {
         self.entries.get().is_some()
     }
 
-    fn handle(&self) -> Option<Handle> {
+    fn kept(&self) -> Option<Kept> {
         *self.handle.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether a pane handle is known.
     pub fn has_handle(&self) -> bool {
-        self.handle().is_some()
+        self.kept().is_some()
     }
 
-    fn keep(&self, found: Handle) {
-        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+    /// Keeps `handle`, which passed the check in force. The newest hit wins: with the app's counts
+    /// known it is a handle of this app as much as the one before, and the pane may have changed.
+    fn keep(&self, handle: Handle, from: &'static str) {
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(Kept { handle, from });
     }
 
     /// Looks for the chat pane's handle in a row's state at `state`; keeps the last one found.
@@ -189,9 +268,9 @@ impl Commands {
         let Some(entries) = self.entries.get() else {
             return false;
         };
-        match find_handle(memory, state, SCAN_LEN, &entries.pane_type) {
+        match find_handle(memory, state, SCAN_LEN, &entries.pane_type, self.counts()) {
             Some(found) => {
-                self.keep(found);
+                self.keep(found, "a row");
                 true
             }
             None => false,
@@ -202,24 +281,25 @@ impl Commands {
     /// words point to (one level, [`DEEP_LEN`] bytes each, at most [`DEEP_POINTERS`]) are searched
     /// too: the row or the composer may keep the pane in a field of a child struct. This is how the
     /// pane is learnt without any menu being opened. Only reads, through `memory`; a handle is
-    /// taken only with the chat pane's type id.
-    pub fn scan_deep(&self, memory: &impl Memory, state: usize) -> bool {
+    /// taken only with the chat pane's type id. `view` names the view for the log.
+    pub fn scan_deep(&self, memory: &impl Memory, state: usize, view: &'static str) -> bool {
         let Some(entries) = self.entries.get() else {
             return false;
         };
         let buf = read_prefix(memory, state, SCAN_LEN);
-        let found = find_handle_in(&buf, &entries.pane_type).or_else(|| {
+        let counts = self.counts();
+        let found = find_handle_in(&buf, &entries.pane_type, counts).or_else(|| {
             buf.as_chunks::<8>()
                 .0
                 .iter()
                 .map(|w| u64::from_le_bytes(*w) as usize)
-                .filter(|p| (0x1_0000..0x8000_0000_0000).contains(p) && p % 8 == 0)
+                .filter(|p| is_pointer(*p as u64))
                 .take(DEEP_POINTERS)
-                .find_map(|p| find_handle(memory, p, DEEP_LEN, &entries.pane_type))
+                .find_map(|p| find_handle(memory, p, DEEP_LEN, &entries.pane_type, counts))
         });
         match found {
             Some(found) => {
-                self.keep(found);
+                self.keep(found, view);
                 true
             }
             None => false,
@@ -236,10 +316,10 @@ impl Commands {
         if pair < 0x10000 || !memory.read(pair, &mut bytes) {
             return false;
         }
-        if !is_pane_handle(&bytes, &entries.pane_type) {
+        if !is_pane_handle(&bytes, &entries.pane_type, self.counts()) {
             return false;
         }
-        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
+        self.keep(bytes, "a message menu");
         true
     }
 
@@ -263,14 +343,15 @@ impl Commands {
     }
 
     /// Runs what is queued with the window and app of the click listener that is running.
-    /// Returns how many commands were called.
+    /// Returns how many commands were called. `log` gets a line before and after each call, so a
+    /// crash inside one is the last line of the log.
     ///
     /// # Safety
     /// Only from a click listener the client called, on its UI thread, with that listener's
     /// `window` and `app`; the addresses given to [`Commands::configure`] must be the client's
     /// own handlers of this process.
-    pub unsafe fn run_pending(&self, window: usize, app: usize) -> usize {
-        let (Some(entries), Some(handle)) = (self.entries.get(), self.handle()) else {
+    pub unsafe fn run_pending(&self, window: usize, app: usize, log: &dyn Fn(&str)) -> usize {
+        let (Some(entries), Some(Kept { handle, from })) = (self.entries.get(), self.kept()) else {
             return 0;
         };
         let queued: Vec<Pending> = self
@@ -279,9 +360,22 @@ impl Commands {
             .unwrap_or_else(PoisonError::into_inner)
             .drain(..)
             .collect();
-        if app == 0 || window == 0 {
+        let counts = self.counts();
+        if app == 0 || window == 0 || !is_pane_handle(&handle, &entries.pane_type, counts) {
             return 0;
         }
+        let word = |at: usize| {
+            handle[at..at + 8]
+                .iter()
+                .rev()
+                .fold(0, |w, b| w << 8 | u64::from(*b))
+        };
+        let pane = format!(
+            "pane {:#x} from {from}, weak {:#x}, app counts {}",
+            word(0),
+            word(HANDLE_WEAK),
+            counts.map_or("not known".into(), |c| format!("{c:#x}")),
+        );
         // The handler's second argument is a context whose first word is the `&mut App`
         // (`mov r14, [r14]` before `update_entity(app, ..)`, 2.0.101321 and 2.0.101652): the
         // menu's item passes its own context there. A click listener gets the bare `&mut App`, so
@@ -294,14 +388,20 @@ impl Commands {
                 MessageCommand::Edit => entries.edit,
                 _ => continue,
             };
+            log(&format!(
+                "message row clicks: message {message}: calling {command:?} ({pane})"
+            ));
             // SAFETY: `at` is the client's handler with this signature (the locator checked its
             // callers and the menu's own items); `handle` is a pane handle with the chat pane's
             // type id, `message` a local the call reads, `context` a local whose first word is
             // the running click's `app`, `window` the running click's.
-            unsafe {
+            let ret = unsafe {
                 let call: CommandFn = std::mem::transmute::<usize, CommandFn>(at);
-                call(handle.as_ptr(), context.as_ptr() as usize, message, window);
-            }
+                call(handle.as_ptr(), context.as_ptr() as usize, message, window)
+            };
+            log(&format!(
+                "message row clicks: message {message}: {command:?} returned {ret:#x}"
+            ));
         }
         queued.len()
     }
@@ -381,11 +481,14 @@ mod tests {
     fn a_handle_of_the_chat_pane_is_found_in_a_rows_state() {
         let want = handle(5, 0x2000_0000, PANE);
         let row = row_with(0x1d8, want);
-        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(want));
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE, None), Some(want));
         // A dangling weak is still a handle; the client's upgrade fails it.
         let dangling = handle(5, u64::MAX, PANE);
         let row = row_with(0x40, dangling);
-        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(dangling));
+        assert_eq!(
+            find_handle(&row, row.at, SCAN_LEN, &PANE, None),
+            Some(dangling)
+        );
     }
 
     #[test]
@@ -393,7 +496,7 @@ mod tests {
         // The reference mod row: the handle past 0x400.
         let want = handle(5, 0x2000_0000, PANE);
         let row = row_with(0x900, want);
-        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(want));
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE, None), Some(want));
         // A struct of 0x300 readable bytes is searched though 0x1000 are asked for.
         let mut bytes = vec![0x11u8; 0x300];
         bytes[0x200..0x200 + HANDLE_SIZE].copy_from_slice(&want);
@@ -401,7 +504,10 @@ mod tests {
             at: 0x7000_0000,
             bytes,
         };
-        assert_eq!(find_handle(&short, short.at, SCAN_LEN, &PANE), Some(want));
+        assert_eq!(
+            find_handle(&short, short.at, SCAN_LEN, &PANE, None),
+            Some(want)
+        );
     }
 
     /// Two blocks of memory.
@@ -416,7 +522,7 @@ mod tests {
     #[test]
     fn a_handle_one_pointer_away_from_the_state_is_found_deeply_only() {
         let commands = Commands::default();
-        commands.configure(0x1000, 0x2000, PANE);
+        commands.configure(0x1000, 0x2000, PANE, None);
         let mut state = vec![0x11u8; SCAN_LEN];
         state[0x20..0x28].copy_from_slice(&0x7100_0000u64.to_le_bytes());
         let mut child = vec![0x22u8; DEEP_LEN];
@@ -434,14 +540,84 @@ mod tests {
         );
         assert!(!commands.scan(&memory, 0x7000_0000));
         assert!(!commands.has_handle());
-        assert!(commands.scan_deep(&memory, 0x7000_0000));
-        assert_eq!(commands.handle(), Some(want));
+        assert!(commands.scan_deep(&memory, 0x7000_0000, "a row"));
+        assert_eq!(commands.kept().map(|k| k.handle), Some(want));
+    }
+
+    #[test]
+    fn a_handle_whose_weak_is_not_the_apps_counts_is_refused() {
+        // A freed block: the heap wrote its list pointers over the id and the `Weak`, the type
+        // id stayed. The client's upgrade would write through that `Weak`.
+        let mut freed = handle(5, 0x2000_0000, PANE);
+        freed[..8].copy_from_slice(&0x020d_bafc_09f0u64.to_le_bytes());
+        freed[8..16].copy_from_slice(&0x020d_bafc_0150u64.to_le_bytes());
+        assert!(!is_pane_handle(&freed, &PANE, Some(0x2000_0000)));
+        assert!(is_pane_handle(
+            &handle(5, 0x2000_0000, PANE),
+            &PANE,
+            Some(0x2000_0000)
+        ));
+        // The search goes on past it to the live one.
+        let live = handle(6, 0x2000_0000, PANE);
+        let mut row = row_with(0x40, freed);
+        row.bytes[0x200..0x200 + HANDLE_SIZE].copy_from_slice(&live);
+        assert_eq!(
+            find_handle(&row, row.at, SCAN_LEN, &PANE, Some(0x2000_0000)),
+            Some(live)
+        );
+    }
+
+    /// An `App` at 0x7200_0000 whose counts pointer is at `+0x68`, and the counts themselves.
+    fn app(strong: u64) -> Two {
+        let block = |at: usize, words: &[(usize, u64)]| {
+            let mut bytes = vec![0u8; 0x100];
+            for (o, w) in words {
+                bytes[*o..*o + 8].copy_from_slice(&w.to_le_bytes());
+            }
+            Block { at, bytes }
+        };
+        Two(
+            block(0x7200_0000, &[(0x68, 0x2000_0000)]),
+            block(0x2000_0000, &[(0, strong), (8, 40)]),
+        )
+    }
+
+    #[test]
+    fn once_the_apps_counts_are_known_a_foreign_handle_is_dropped_and_never_replaces_a_good_one() {
+        let commands = Commands::default();
+        commands.configure(1, 2, PANE, Some(0x68));
+        let foreign = row_with(0x80, handle(5, 0x3000_0000, PANE));
+        let good = row_with(0x80, handle(6, 0x2000_0000, PANE));
+        // Before an app was seen the shape alone counts.
+        assert!(commands.scan(&foreign, foreign.at));
+        assert!(commands.learn(&app(1), 0x7200_0000));
+        assert!(!commands.has_handle(), "the foreign one is forgotten");
+        assert!(commands.scan(&good, good.at));
+        assert!(!commands.scan(&foreign, foreign.at));
+        assert!(!commands.scan_deep(&foreign, foreign.at, "a row"));
+        assert!(!commands.offer_pair(&foreign, foreign.at + 0x80));
+        assert_eq!(commands.kept().unwrap().handle[0], 6, "the good one stays");
+        assert!(commands.learn(&app(1), 0x7200_0000));
+        assert!(commands.has_handle());
+    }
+
+    #[test]
+    fn without_the_apps_counts_the_shape_is_checked_as_before() {
+        let row = row_with(0x80, handle(5, 0x3000_0000, PANE));
+        // Not located on this build; located, but no live `Arc` is there.
+        for (offset, memory) in [(None, app(1)), (Some(0x68), app(0)), (Some(0x60), app(1))] {
+            let commands = Commands::default();
+            commands.configure(1, 2, PANE, offset);
+            assert!(!commands.learn(&memory, 0x7200_0000));
+            assert!(!commands.knows_counts());
+            assert!(commands.scan(&row, row.at));
+        }
     }
 
     #[test]
     fn other_types_and_odd_handles_are_refused() {
         let row = row_with(0x80, handle(5, 0x2000_0000, OTHER));
-        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), None);
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE, None), None);
         for bad in [
             handle(0, 0x2000_0000, PANE),
             handle(5, 0x20, PANE),
@@ -449,14 +625,18 @@ mod tests {
             handle(5, 0xffff_8000_0000_0000, PANE),
         ] {
             let row = row_with(0x80, bad);
-            assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), None, "{bad:x?}");
+            assert_eq!(
+                find_handle(&row, row.at, SCAN_LEN, &PANE, None),
+                None,
+                "{bad:x?}"
+            );
         }
         // A row that cannot be read is not searched.
         let short = Block {
             at: 0x7000_0000,
             bytes: vec![0; 0x20],
         };
-        assert_eq!(find_handle(&short, short.at, SCAN_LEN, &PANE), None);
+        assert_eq!(find_handle(&short, short.at, SCAN_LEN, &PANE, None), None);
     }
 
     #[test]
@@ -464,12 +644,12 @@ mod tests {
         let commands = Commands::default();
         let pair = row_with(0, handle(9, 0x2000_0000, PANE));
         assert!(!commands.offer_pair(&pair, pair.at), "not configured yet");
-        commands.configure(1, 2, PANE);
+        commands.configure(1, 2, PANE, None);
         assert!(commands.offer_pair(&pair, pair.at));
         assert!(commands.has_handle());
         let wrong = row_with(0, handle(9, 0x2000_0000, OTHER));
         let fresh = Commands::default();
-        fresh.configure(1, 2, PANE);
+        fresh.configure(1, 2, PANE, None);
         assert!(!fresh.offer_pair(&wrong, wrong.at));
         assert!(!fresh.offer_pair(&wrong, 0), "a null pair");
         assert!(!fresh.has_handle());
@@ -480,7 +660,7 @@ mod tests {
         let commands = Commands::default();
         let refused = commands.queue(MessageCommand::Edit, 7).unwrap_err();
         assert!(refused.contains("not found on this build"), "{refused}");
-        commands.configure(1, 2, PANE);
+        commands.configure(1, 2, PANE, None);
         let refused = commands.queue(MessageCommand::Edit, 7).unwrap_err();
         assert!(refused.contains("no chat pane"), "{refused}");
         let row = row_with(0x100, handle(5, 0x2000_0000, PANE));
@@ -560,6 +740,7 @@ mod tests {
             stand_in_reads_app as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
             stand_in_reads_app as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
             PANE,
+            None,
         );
         let row = row_with(0x200, handle(5, 0x2000_0000, PANE));
         assert!(commands.scan(&row, row.at));
@@ -569,14 +750,14 @@ mod tests {
         let window: usize = 0x31D0_0000;
         commands.queue(MessageCommand::Reply, 7).unwrap();
         // SAFETY: the handler is the stand-in above, which reads only the slot it is given.
-        let ran = unsafe { commands.run_pending(window, app) };
+        let ran = unsafe { commands.run_pending(window, app, &|_| ()) };
         assert_eq!(ran, 1);
         assert_eq!(APP_WORD.load(Ordering::SeqCst), app);
         assert_eq!(WINDOW_SEEN.load(Ordering::SeqCst), window);
         // Without a window or an app nothing is called.
         commands.queue(MessageCommand::Reply, 7).unwrap();
         // SAFETY: as above; nothing is called.
-        assert_eq!(unsafe { commands.run_pending(0, app) }, 0);
+        assert_eq!(unsafe { commands.run_pending(0, app, &|_| ()) }, 0);
     }
 
     #[test]
@@ -586,12 +767,21 @@ mod tests {
             stand_in_reply as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
             stand_in_edit as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
             PANE,
+            None,
         );
         let row = row_with(0x200, handle(5, 0x2000_0000, PANE));
         assert!(commands.scan(&row, row.at));
         commands.queue(MessageCommand::Edit, 111).unwrap();
         // SAFETY: the handlers are the stand-ins above.
-        let ran = unsafe { commands.run_pending(0xaaaa, 0xbbbb) };
+        let said = Mutex::new(Vec::<String>::new());
+        // SAFETY: the handlers are the stand-ins above.
+        let ran = unsafe {
+            commands.run_pending(0xaaaa, 0xbbbb, &|l| said.lock().unwrap().push(l.into()))
+        };
+        let said = said.into_inner().unwrap();
+        assert_eq!(said.len(), 2, "one line before the call, one after");
+        assert!(said[0].contains("message 111: calling Edit (pane 0x100000005 from a row"));
+        assert!(said[1].ends_with("message 111: Edit returned 0x0"));
         assert_eq!(ran, 1);
         assert_eq!(EDITED.load(Ordering::SeqCst), 1);
         assert_eq!(REPLIED.load(Ordering::SeqCst), 0);
@@ -601,12 +791,12 @@ mod tests {
         assert_eq!(TYPE_SEEN.load(Ordering::SeqCst), usize::from(PANE[0]));
         commands.queue(MessageCommand::Reply, 222).unwrap();
         // SAFETY: as above.
-        assert_eq!(unsafe { commands.run_pending(1, 2) }, 1);
+        assert_eq!(unsafe { commands.run_pending(1, 2, &|_| ()) }, 1);
         assert_eq!(REPLIED.load(Ordering::SeqCst), 1);
         assert_eq!(ID_SEEN.load(Ordering::SeqCst), 222);
         // Nothing left: a second click calls nothing.
         // SAFETY: as above.
-        assert_eq!(unsafe { commands.run_pending(1, 2) }, 0);
+        assert_eq!(unsafe { commands.run_pending(1, 2, &|_| ()) }, 0);
         assert_eq!(commands.waiting(), 0);
     }
 }

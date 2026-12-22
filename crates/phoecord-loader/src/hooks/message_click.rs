@@ -255,7 +255,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
         if commands.is_configured() {
             let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
             if rescan(nth)
-                && commands.scan_deep(&self.memory, call.state)
+                && commands.scan_deep(&self.memory, call.state, "a row")
                 && !self.pane_said.swap(true, Ordering::Relaxed)
             {
                 (self.log)("message row clicks: chat pane found from a message row");
@@ -324,10 +324,20 @@ pub struct PaneScan<M> {
 impl<M: Memory + Send + Sync + 'static> ViewHook for PaneScan<M> {
     fn after(&self, call: &RenderCall) {
         let commands = crate::hooks::message_command::shared();
-        if commands.is_configured()
-            && !commands.has_handle()
-            && rescan(self.drawn.fetch_add(1, Ordering::Relaxed))
-            && commands.scan_deep(&self.memory, call.state)
+        if !commands.is_configured()
+            || (commands.has_handle() && commands.knows_counts())
+            || !rescan(self.drawn.fetch_add(1, Ordering::Relaxed))
+        {
+            return;
+        }
+        // The composer's context starts with the `&mut App`; a click's own app has the last word.
+        if !commands.knows_counts()
+            && let Some(app) = self.memory.word(call.cx)
+        {
+            commands.learn(&self.memory, app);
+        }
+        if !commands.has_handle()
+            && commands.scan_deep(&self.memory, call.state, "the composer")
             && !self.said.swap(true, Ordering::Relaxed)
         {
             (self.log)("message row clicks: chat pane found from the composer");
