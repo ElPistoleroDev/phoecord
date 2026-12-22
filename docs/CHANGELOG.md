@@ -71,6 +71,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Long sessions: new translations, edit history, settings texts and window labels came out empty once PhoeCord had shown some 8000 different texts, and the title bar buttons, the account panel button and the Spotify card turned themselves off. There is room for 16 times as many texts now, ShowTimeoutDuration's countdown no longer uses it up, and those surfaces come back by themselves. Not seen live yet.
 - Linux and macOS: the times MessageLogger, ReplyTimestamp and the message link previews show are in your time zone, not in UTC. On every system a time from before the clocks changed no longer is an hour off. Not seen live yet.
 - Text fields in plugin windows (Experiments, BetterSessions and others) no longer disappear after some 200 openings in one session. Not seen live yet.
+- Windows, plugins inside Discord: the answer to a request could be handed to the plugins as the answer to an earlier one that Discord had given up on. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
