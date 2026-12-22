@@ -20,6 +20,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterSessions: messages no longer wait at sign-in and at each background check while Discord answers about your sessions, and with two accounts signed in the background check covers both. Not seen live yet.
 - CustomRPC and MusicRichPresence: an image that could not be looked up right at the start (before sign-in, or after too many requests) appears later instead of staying away until a restart. Not seen live yet.
 - CustomRPC and MusicRichPresence with two accounts signed in: refreshing the activity no longer gives one account the other one's status and custom status text. Not seen live yet.
+- CustomRPC on Linux and macOS: the timestamp "since the start of the day" counts from midnight where you are, not from midnight UTC. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
