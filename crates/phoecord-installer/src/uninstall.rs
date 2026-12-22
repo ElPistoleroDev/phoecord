@@ -318,6 +318,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         crate::loader::PRELOAD_LINK,
         // The loader inside Discord: its log, what it found in a build, what is off there.
         "loader.log",
+        "loader.log.old",
         "locators.json",
         "parts-off.json",
         "launch.log",
@@ -574,6 +575,7 @@ mod tests {
             "phoenix-update.lock",
             "ca-bundle.pem",
             "loader.log",
+            "loader.log.old",
             "locators.json",
             "parts-off.json",
         ] {
@@ -598,6 +600,7 @@ mod tests {
             "phoenix-update.lock",
             "ca-bundle.pem",
             "loader.log",
+            "loader.log.old",
             "locators.json",
             "parts-off.json",
         ] {
