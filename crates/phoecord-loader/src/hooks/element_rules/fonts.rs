@@ -15,8 +15,13 @@
 //! old width, its last letters cut. The second detour, on what picks a name's font, names the
 //! theme's family there too: names measured in different fonts are kept apart.
 //!
-//! Until a theme's files are handed over both leave Discord's families alone, so nothing is
-//! measured in a stand-in for a font the text system does not have yet.
+//! Each window also keeps what `resolve_font` answered, by the font asked for, until the text
+//! system is given fonts: some of a window's text stayed in the font from before a theme (all of
+//! it drawn before the hooks went in at a start), and a name could be measured in one and drawn in
+//! the other. So a change of families is handed over like a file, by an `add_fonts` of none.
+//!
+//! Until then both detours keep to the families from before, so nothing is measured in a stand-in
+//! for a font the text system does not have yet, nor kept under the wrong family.
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 
@@ -32,11 +37,13 @@ const LARGEST: u64 = 64 << 20;
 
 /// The main and code families the theme's faces give, `""` keeping Discord's.
 static THEME: RwLock<(&'static str, &'static str)> = RwLock::new(("", ""));
+/// The families that become [`THEME`] when they are handed over.
+static NEXT: Mutex<(&'static str, &'static str)> = Mutex::new(("", ""));
 /// The font files read this run, by path, with the families each holds.
 static LOADED: Mutex<Vec<(PathBuf, Vec<String>)>> = Mutex::new(Vec::new());
 /// Font files read and not yet handed to the text system.
 static PENDING: Mutex<Vec<&'static [u8]>> = Mutex::new(Vec::new());
-/// Whether [`PENDING`] holds any, read without the lock.
+/// Whether [`PENDING`] holds any or the families changed, read without the lock.
 static WAITING: AtomicBool = AtomicBool::new(false);
 /// The `TextSystem` Discord last looked a font up in.
 static SYSTEM: AtomicUsize = AtomicUsize::new(0);
@@ -103,7 +110,7 @@ pub(super) fn start(base: usize, log: &Logger) {
     }
 }
 
-/// Whether font files wait for the text system.
+/// Whether font files, or a change of families, wait for the text system.
 pub(crate) fn waiting() -> bool {
     WAITING.load(Ordering::Acquire)
 }
@@ -161,7 +168,13 @@ pub(super) fn apply(faces: &[Face], dir: Option<&Path>, log: &Logger) {
             *slot = crate::hooks::element::intern(family.trim()).unwrap_or("");
         }
     }
-    *THEME.write().unwrap_or_else(PoisonError::into_inner) = theme;
+    *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = theme;
+    if ADD.load(Ordering::Acquire) == 0 || super::FOUND.get().is_none() {
+        // No `add_fonts`, or no container layout to call it in: the families change at once.
+        *THEME.write().unwrap_or_else(PoisonError::into_inner) = theme;
+    } else if *THEME.read().unwrap_or_else(PoisonError::into_inner) != theme {
+        WAITING.store(true, Ordering::Release);
+    }
     let wanted = theme != ("", "") || waiting();
     if let Err(why) = hook(wanted) {
         log.log(&format!("element rules: @font-face off ({why})"));
@@ -255,7 +268,7 @@ fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
 
 /// Hands the files [`load`] read to the text system: on Discord's UI thread, which owns it, once
 /// `resolve_font` saw it. As borrowed `Cow`s, in a `Vec` from Discord's allocator, which the text
-/// system frees.
+/// system frees; an empty one when only the families changed, for the caches it clears.
 pub(crate) fn hand_over() {
     /// `Cow::Borrowed`, in the capacity word of `Cow::Owned`'s `Vec`.
     const BORROWED: usize = 1 << 63;
@@ -265,25 +278,27 @@ pub(crate) fn hand_over() {
     }
     let mut fonts = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
     WAITING.store(false, Ordering::Release);
+    *THEME.write().unwrap_or_else(PoisonError::into_inner) =
+        *NEXT.lock().unwrap_or_else(PoisonError::into_inner);
     let alloc = super::layout::builders()
         .and_then(|b| b.styling)
         .map(|s| s.alloc);
-    let (Some(alloc), false, false) = (alloc, add == 0, fonts.is_empty()) else {
-        if !fonts.is_empty() {
-            Logger::from_env().log(
-                "element rules: a theme's font files are left out (no add_fonts or allocator)",
-            );
-        }
+    // SAFETY: Discord's own allocator, an entry of three words for each font.
+    let buffer = alloc
+        .filter(|_| add != 0 && !fonts.is_empty())
+        .map(|alloc| unsafe { alloc(fonts.len() * 24, 8) })
+        .filter(|&buffer| buffer != 0);
+    if buffer.is_none() && !fonts.is_empty() {
+        Logger::from_env()
+            .log("element rules: a theme's font files are left out (no add_fonts or allocator)");
         fonts.clear();
-        return;
-    };
-    let count = fonts.len();
-    // SAFETY: Discord's own allocator, `count` entries of three words.
-    let buffer = unsafe { alloc(count * 24, 8) };
-    if buffer == 0 {
-        fonts.clear();
+    }
+    if add == 0 {
         return;
     }
+    let count = fonts.len();
+    // An empty `Vec` owns no buffer: its pointer is its entries' alignment.
+    let buffer = buffer.unwrap_or(8);
     for (index, font) in fonts.drain(..).enumerate() {
         // SAFETY: `buffer` holds `count` entries of three words.
         unsafe {
@@ -303,12 +318,14 @@ pub(crate) fn hand_over() {
     if error != 0 {
         // The `anyhow::Error` is left alone: its vtable is Discord's.
         log.log("element rules: Discord's text system refused a theme's font files");
+    } else if count == 0 {
+        log.log("element rules: the theme's font families changed; fonts are looked up again");
     } else {
         log.log(&format!(
             "element rules: handed {count} font file(s) to the text system"
         ));
     }
-    // What was drawn meanwhile is in Discord's own fonts.
+    // What was drawn meanwhile is in the fonts from before.
     super::refresh::want();
 }
 
@@ -332,15 +349,11 @@ unsafe extern "C" fn on_name_font(out: usize, style: usize, size: usize, cx: usi
     font
 }
 
-/// Names the theme's family in the `SharedString` at `family` if Discord's there stands for it,
-/// once the text system has the theme's files.
+/// Names the theme's family in the `SharedString` at `family` if Discord's there stands for it.
 ///
 /// # Safety
 /// `family` is null or a live `SharedString` the caller may write.
 unsafe fn stand_in(family: usize) {
-    if waiting() {
-        return;
-    }
     let theme = *THEME.read().unwrap_or_else(PoisonError::into_inner);
     // A panic must not unwind into Discord.
     let _ = std::panic::catch_unwind(|| {
@@ -458,10 +471,9 @@ mod tests {
         assert_eq!(Role::of("Figtree"), None);
     }
 
-    /// The name font's detour puts the theme's family in what the original wrote, but not while
-    /// font files wait for the text system.
+    /// The name font's detour puts the theme's family in what the original wrote.
     #[test]
-    fn a_names_font_is_the_themes_once_its_files_are_in() {
+    fn a_names_font_is_the_themes() {
         unsafe extern "C" fn discords(out: usize, _: usize, _: usize, _: usize) -> usize {
             let family = "gg sans";
             // SAFETY: the test's `out`.
@@ -480,10 +492,8 @@ mod tests {
                 .unwrap()
         };
         NAME_ORIGINAL.store(discords as *const () as usize, Ordering::Release);
-        *THEME.write().unwrap() = ("DM Mono", "");
-        WAITING.store(true, Ordering::Release);
         assert_eq!(named(), "gg sans");
-        WAITING.store(false, Ordering::Release);
+        *THEME.write().unwrap() = ("DM Mono", "");
         assert_eq!(named(), "DM Mono");
         *THEME.write().unwrap() = ("", "");
         assert_eq!(named(), "gg sans");
