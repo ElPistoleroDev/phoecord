@@ -29,6 +29,14 @@ pub fn set_data_dir(dir: PathBuf) {
     dirs.truncate(MAX_DATA_DIRS);
 }
 
+/// The one folder said so far; `None` with several, where it is not known which client's it is.
+pub fn only_data_dir() -> Option<PathBuf> {
+    match &DATA_DIRS.lock().unwrap_or_else(PoisonError::into_inner)[..] {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
+}
+
 /// Phoenix's data folder for the client at `exe` (the reference mod `channel::data_dir` and `home`):
 /// `LIBDISCORD_DATA_DIR` when set (PhoeCord sets it for a kept build and in portable mode);
 /// else `<root>\phoenix` for a build Discord's updater unpacked into `<root>\phoenix-<version>`

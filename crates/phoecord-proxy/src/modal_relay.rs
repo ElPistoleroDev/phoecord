@@ -208,10 +208,11 @@ impl ClientLinkSink for ModalRelay {
         let mut state = self.state();
         state.drop_gone();
         let pid = state.place_link(asked.account)?;
-        // The loader checks this for its own client; with one client it can be said here already.
+        // The loader checks this for its own client; with one client, and
+        // one folder said so far, it can be said here already.
         if let ([_], Some(files)) = (
             &state.clients[..],
-            phoecord_transport::phoenix_store::data_dir(),
+            phoecord_transport::phoenix_store::only_data_dir(),
         ) {
             on_screen(Some(&files), &asked)?;
         }
