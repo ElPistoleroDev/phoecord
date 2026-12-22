@@ -32,6 +32,7 @@ use super::header_nodes;
 use super::kit_draw::KitDraw;
 use super::message_body;
 use super::message_row::row_message;
+use super::pending_redraw::PendingRedraws;
 use super::style::{Hsla, Style};
 use super::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::found::View;
@@ -598,6 +599,8 @@ pub struct RowUiHook<M, S> {
     settings: RowSettings,
     source: S,
     shared: Arc<Shared>,
+    /// The rows with a countdown that are to be drawn at the next second.
+    counting: PendingRedraws,
 }
 
 impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
@@ -622,6 +625,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             settings,
             source,
             shared,
+            counting: PendingRedraws::new(),
         }
     }
 }
@@ -1047,6 +1051,8 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let fake = self.source.fake_nitro(id);
         let rickroll = self.source.rickroll(id);
         let role_color = self.source.role_color(id);
+        // Before the time is read: a second that turns in between is drawn at once, not skipped.
+        let next_second = Duration::from_millis(u64::from(1000 - clock::subsec_ms()));
         let now_ms = clock::now() * 1000;
         let mut extras = self.source.extras(id, now_ms);
         // The pronouns go after the name in the header; once that worked, a row whose header
@@ -1242,6 +1248,14 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         if moving && let Some(frames) = self.frames {
             // SAFETY: the client's own functions, with this render's window and context.
             let _ = unsafe { frames.request(&self.memory, call.window, call.cx) };
+        } else if plan.counts
+            && let Some(frames) = &self.frames
+        {
+            // SAFETY: as above.
+            let _ = unsafe {
+                self.counting
+                    .request_in(frames, &self.memory, call.window, call.cx, next_second)
+            };
         }
     }
 }
@@ -1509,6 +1523,78 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// ShowTimeoutDuration's countdown: one request a row until the next second, however often
+    /// the row is rendered, and none while the text is hidden.
+    #[test]
+    fn a_countdown_asks_for_the_next_second_once_per_row() {
+        use crate::hooks::frames::tests::{Direct, frames, setup};
+        struct TimedOut(bool);
+        impl RowSource for TimedOut {
+            fn mark(&self, _: u64) -> Option<Mark> {
+                None
+            }
+            fn translation(&self, _: u64) -> Option<MessageTranslation> {
+                None
+            }
+            fn channel(&self, _: u64) -> Option<u64> {
+                None
+            }
+            fn extras(&self, _: u64, now_ms: i64) -> Extras {
+                Extras {
+                    timeout: Some(Timeout {
+                        until_ms: now_ms + 60_000,
+                        hover_only: self.0,
+                    }),
+                    ..Extras::default()
+                }
+            }
+        }
+        /// The row's words, and the window's list where it really is.
+        struct Both(Words);
+        impl Memory for Both {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                self.0.read(addr, buf) || (addr >= 0x1_0000 && Direct.read(addr, buf))
+            }
+        }
+        // Not across a second, where a new request is right.
+        while clock::subsec_ms() > 500 {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for (hover_only, asked) in [(false, 2), (true, 0)] {
+            let (window, list, _items) = setup();
+            let mut words = Words::default();
+            words.0.insert(STATE + ROW_MESSAGE_ID, ID);
+            words.0.insert(CX + 8, (5u64 << 32) | 42);
+            words.0.insert(CX + 0x108, (5u64 << 32) | 43);
+            // SAFETY: the stand-ins over buffers of this test.
+            let hook = unsafe {
+                RowUiHook::new(
+                    Both(words),
+                    stand_in::BUILDERS,
+                    Some(frames()),
+                    Localizer::new("en"),
+                    RowSettings::default(),
+                    TimedOut(hover_only),
+                    Shared::new(true),
+                )
+            };
+            for _ in 0..10 {
+                for cx in [CX, CX + 0x100] {
+                    let mut out = ORIGINAL;
+                    hook.after(&RenderCall {
+                        view: View::MessageRow,
+                        out: (&raw mut out) as usize,
+                        state: STATE,
+                        window: window.0.as_ptr() as usize,
+                        cx,
+                    });
+                    assert_ne!(out, ORIGINAL, "the text is drawn");
+                }
+            }
+            assert_eq!(list.len, asked, "hover_only: {hover_only}");
+        }
     }
 
     #[test]
