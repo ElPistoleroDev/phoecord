@@ -75,6 +75,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
 - A full disk or a power cut while PhoeCord writes its install log, its certificate or a theme no longer leaves half a file that breaks repair, uninstall or every start. A half-written certificate or built-in theme from before is made again; a theme you edited is never touched.
+- Windows with a space in the user name: an update goes to the folder PhoeCord runs from, also when it was moved.
 
 ## [1.4.3] - 2026-12-20
 

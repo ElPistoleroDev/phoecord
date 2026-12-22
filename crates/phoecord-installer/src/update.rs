@@ -941,7 +941,7 @@ pub fn plan(
     window: &Path,
     autostart: bool,
 ) -> Option<Vec<Action>> {
-    // NSIS `/D=` must be the last argument and is not quoted. It pins the setup to the folder
+    // NSIS `/D=` must be the last argument and is not quoted ([`add_args`]). It pins the setup to the folder
     // of the running install: without it the setup takes the folder from the registry, and a
     // stale entry (an install that was moved or removed) sends the update to the wrong place.
     let spawn = |args: &[&str]| Action::Spawn {
@@ -1010,6 +1010,21 @@ pub fn plan(
     })
 }
 
+/// Adds `args` to `cmd`, `/D=<folder>` as it stands. NSIS takes that switch only right after a space
+/// and reads it to the end of the line, "must not contain any quotes, even if the path contains
+/// spaces" (its manual, 3.2.1; `exehead/Main.c`); `Command::args` puts an argument with a space in
+/// quotes, and the setup then went to the folder in the registry instead.
+fn add_args(cmd: &mut Command, args: &[String]) {
+    for a in args {
+        #[cfg(windows)]
+        if a.starts_with("/D=") {
+            std::os::windows::process::CommandExt::raw_arg(cmd, a);
+            continue;
+        }
+        cmd.arg(a);
+    }
+}
+
 /// Carry out [`plan`]'s actions. `restart_proxy` stops PhoeCord's proxies (the autostart service
 /// starts them again). Returns `true` when the caller must exit now (a spawned installer or a
 /// relaunched window takes over).
@@ -1021,8 +1036,9 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
                 // The setup must not inherit the "this is the copy without a window" mark of a
                 // `phoecord launch` that started it: what it starts has to decide for itself
                 // (`phoecord-cli`'s `detach`).
-                Command::new(program)
-                    .args(args)
+                let mut setup = Command::new(program);
+                add_args(&mut setup, args);
+                setup
                     .env_remove("PHOECORD_DETACHED")
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
@@ -2131,6 +2147,24 @@ mod tests {
                 .join("PhoeCord_0.6.0_x64-setup.exe")
                 .exists()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_install_folder_reaches_the_setup_without_quotes() {
+        // `echo` prints the rest of its command line as it is.
+        let line = |dir: &str| {
+            let mut c = Command::new("cmd");
+            let args = ["/C", "echo", NSIS_SILENT, NSIS_NO_DESKTOP].map(String::from);
+            add_args(&mut c, &args);
+            add_args(&mut c, &[format!("/D={dir}")]);
+            let out = c.output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim_end().to_string()
+        };
+        let spaced = r"C:\Users\John Smith\AppData\Local\PhoeCord";
+        assert_eq!(line(spaced), format!("/S /NODESKTOP /D={spaced}"));
+        let plain = r"C:\Users\john\AppData\Local\PhoeCord";
+        assert_eq!(line(plain), format!("/S /NODESKTOP /D={plain}"));
     }
 
     #[test]
