@@ -132,16 +132,18 @@ impl Avatars {
     }
 
     /// Notes `id`'s avatar, `None` for none. A hash that is not one is not noted.
-    pub fn learn(&self, id: u64, hash: Option<&str>) {
+    /// Whether that changed what is noted.
+    pub fn learn(&self, id: u64, hash: Option<&str>) -> bool {
         if hash.is_some_and(|h| !is_hash(h)) {
-            return;
+            return false;
         }
         let mut users = lock(&self.users);
         let users = users.get_or_insert_with(|| Bounded::new(USERS));
         if users.get(&id).map(Option::as_deref) == Some(hash) {
-            return;
+            return false;
         }
         users.put(id, hash.map(str::to_owned));
+        true
     }
 
     /// The avatar hash noted for `id`: `None` when nothing is, `Some(None)` for a user without
@@ -284,8 +286,12 @@ impl MentionAvatars {
     /// Notes the avatar of every user object in `v` that says what it is.
     fn learn(&self, v: &Val) {
         each_user(v, &mut |id, user| match user.get("avatar") {
-            Some(Val::Str(hash)) => self.avatars.learn(id, Some(hash)),
-            Some(Val::Null) => self.avatars.learn(id, None),
+            Some(Val::Str(hash)) => {
+                self.avatars.learn(id, Some(hash));
+            }
+            Some(Val::Null) => {
+                self.avatars.learn(id, None);
+            }
             _ => {}
         });
     }
