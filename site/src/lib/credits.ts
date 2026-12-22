@@ -66,8 +66,8 @@ export const TEAM: Member[] = [
     name: "buslan",
     role: { en: "Main developer, media manager", ru: "Main developer, медиа-менеджер" },
     area: {
-      en: "Voice and typing plugins (CallTimer, UserVoiceShow, VolumeBooster, VcNarrator, TypingIndicator), the GIF provider switch, and PhoeCord's media.",
-      ru: "Плагины голоса и набора текста (CallTimer, UserVoiceShow, VolumeBooster, VcNarrator, TypingIndicator), выбор источника GIF и медиа PhoeCord.",
+      en: "Voice and typing plugins (CallTimer, UserVoiceShow, VolumeBooster, TypingIndicator), the GIF provider switch, and PhoeCord's media.",
+      ru: "Плагины голоса и набора текста (CallTimer, UserVoiceShow, VolumeBooster, TypingIndicator), выбор источника GIF и медиа PhoeCord.",
     },
     handle: "Buslan07",
     links: [{ label: "GitHub", href: gh("Buslan07") }],
@@ -86,8 +86,8 @@ export const TEAM: Member[] = [
     name: "jinjer",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Pictures and video inside Phoenix (ImageZoom, PictureInPicture, BlurNSFW), StickerPaste, BetterUploadButton, LoadingQuotes and role colours in voice channels.",
-      ru: "Картинки и видео внутри Phoenix (ImageZoom, PictureInPicture, BlurNSFW), StickerPaste, BetterUploadButton, LoadingQuotes и цвета ролей в голосовых каналах.",
+      en: "Pictures and video inside Phoenix (ImageZoom, PictureInPicture, VoiceDownload), StickerPaste, BetterUploadButton, LoadingQuotes and role colours in voice channels.",
+      ru: "Картинки и видео внутри Phoenix (ImageZoom, PictureInPicture, VoiceDownload), StickerPaste, BetterUploadButton, LoadingQuotes и цвета ролей в голосовых каналах.",
     },
     handle: "Jinjer07",
     links: [{ label: "GitHub", href: gh("Jinjer07") }],

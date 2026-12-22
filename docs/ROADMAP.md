@@ -11,13 +11,13 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 
 Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)). The releases since, one file each, are in [`docs/releases/`](releases/), the long history in [`docs/CHANGELOG.md`](CHANGELOG.md).
 
-**Where things stand (22.12.2026, after 1.4.4):**
+**Where things stand (23.12.2026, release 1.5.1):**
 
 | Plan | Tasks | Open |
 |:---|:---|:---|
 | [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
 | [Phase 2](phase-2/README.md) | 79 | 2.4.34, the Linux locators new builds miss (ken) |
-| [Phase 2 plugins](phase-2-plugins/README.md) | 107: 75 done, 7 removed or archived | 4 open, 1 deferred, 1 that needs no plugin (P.99); 19 merged with a live check or a part left |
+| [Phase 2 plugins](phase-2-plugins/README.md) | 107: 93 done, 7 removed or archived, 1 not needed | 2 to do (P.104, P.107), 3 partly done (P.94, P.96, P.98), 1 put off (P.86) |
 | [Phase 3](phase-3/README.md) | 20 | none; 3.4.6 deferred |
 
 ---

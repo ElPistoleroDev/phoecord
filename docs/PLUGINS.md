@@ -196,7 +196,7 @@ The 29 🎨 plugins picked for v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ru
 | WebKeybinds | Keybinds on web | ⛔ N/A | — | web only |
 | WebPWA | Install as a PWA | ⛔ N/A | — | browser only |
 | WebRichPresence (arRPC) | Rich Presence on web | ⛔ N/A | — | web only |
-| WebScreenShare | Screen share options (resolution, frame rate, audio) | 🎨 UI | 1.x | P.104 (meeeooooowwwwwww, assigned 2026-12-19, issue #1130): Go Live's resolution, frame rate, encoding hints and system audio beyond Discord's own choices, on the client's Go Live settings; not built yet (was ⛔ "browser only" until the owner's ruling of 2026-12-19) |
+| WebScreenShare | Screen share options (resolution, frame rate, audio) | 🎨 UI | 1.x | P.104, to do (meeeooooowwwwwww, issue #1130): Go Live's resolution, frame rate, encoding hints and system audio beyond Discord's own choices, on the client's Go Live settings; not built yet (was ⛔ "browser only" until the owner's ruling of 2026-12-19) |
 | WebScreenShareFixes | Screen share bitrate on web | ⛔ N/A | — | web only |
 | WhoReacted | Avatars of who reacted | 🌐 + 🎨 | v1.0 | done: data — `/phoecord reactions <channel> <message> [emoji]`; P.7 — up to five avatars per normal reaction. On Linux x86-64 with the proxy, inside the original button beside its count, including on Stable 2.0.101989 (restart after enabling). The avatars are part of the button, not profile links. Elsewhere (Windows, on both transports; on the proxy one since 2026-12-22, not seen live yet) a separate line under the message with "+N". No super reactions; skips messages with more than ten groups. |
 | XSOverlay | Notifications to XSOverlay in VR | ⛔ N/A | — | out of scope: needs a local UDP or WebSocket right (owner's ruling, 2026-11-26) |
