@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: removing PhoeCord finishes when its autostart unit file was deleted before; until now one step failed every time and stayed on the list. Not seen live yet.
 - Linux: the setup finishes on systems without systemd (Void, Artix, Devuan and others). It stopped at the autostart step; now that step is skipped, and starting Discord through PhoeCord starts everything it needs. Not seen live yet.
 - Linux: running the setup again after PhoeCord's folder was moved, or its autostart unit was deleted, makes the autostart work again. Not seen live yet.
+- Linux: the Flatpak Discord trusts PhoeCord's certificate after the setup; it was put in a folder the Flatpak does not read. Certificates you imported in Chrome yourself no longer seem to be gone after the setup on systems that keep them in the newer folder (`~/.local/share/pki`). Run the setup once more to get this. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

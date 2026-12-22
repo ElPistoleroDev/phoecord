@@ -209,7 +209,26 @@ fn run(cmd: &mut Command) -> Result<()> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn nss_dbs() -> Vec<PathBuf> {
     let home = dirs::home_dir().unwrap_or_default();
-    let mut v = vec![home.join(".pki/nssdb")];
+    let data = dirs::data_dir().unwrap_or_else(|| home.join(".local/share"));
+    nss_dbs_in(&home, &data)
+}
+
+/// [`nss_dbs`] for a home folder and its `$XDG_DATA_HOME`: those that exist, and one to make where
+/// there is none. Chromium takes `~/.pki/nssdb` when that folder exists and `pki/nssdb` of the data
+/// folder when it does not, so making the first beside the second would hide the certificates the
+/// user has there. A Flatpak sees no `.pki` of its own unless its manifest keeps one: its data
+/// folder always counts.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn nss_dbs_in(home: &Path, data: &Path) -> Vec<std::path::PathBuf> {
+    let either = |home: &Path, data: &Path| {
+        let (old, new) = (home.join(".pki/nssdb"), data.join("pki/nssdb"));
+        match (old.is_dir(), new.is_dir()) {
+            (true, true) => vec![old, new],
+            (false, true) => vec![new],
+            _ => vec![old],
+        }
+    };
+    let mut v = either(home, data);
     for app in [
         "com.discordapp.Discord",
         "com.discordapp.DiscordCanary",
@@ -217,12 +236,13 @@ fn nss_dbs() -> Vec<PathBuf> {
     ] {
         let base = home.join(".var/app").join(app);
         if base.exists() {
-            v.push(base.join(".pki/nssdb"));
+            v.push(base.join("data/pki/nssdb"));
+            v.extend(Some(base.join(".pki/nssdb")).filter(|old| old.is_dir()));
         }
     }
     let snap = home.join("snap/discord/current");
     if snap.exists() {
-        v.push(snap.join(".pki/nssdb"));
+        v.extend(either(&snap, &snap.join(".local/share")));
     }
     v
 }
@@ -426,6 +446,46 @@ mod tests {
         assert_eq!(make(Some(&at(BUNDLE_FILE))), pem("system") + &pem("newer"));
         assert!(client_bundle(&at("ca.pem"), &dir, None, &[&gone]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_certificate_goes_where_chromium_looks_on_linux() {
+        let home = std::env::temp_dir().join(format!("phoecord-nss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let data = home.join("share");
+        let make = |p: &str| std::fs::create_dir_all(home.join(p)).unwrap();
+        let dbs = || {
+            nss_dbs_in(&home, &data)
+                .iter()
+                .map(|p| {
+                    p.strip_prefix(&home)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(dbs(), [".pki/nssdb"]);
+        // A newer Chromium made its own: a new `.pki` would hide it.
+        make("share/pki/nssdb");
+        assert_eq!(dbs(), ["share/pki/nssdb"]);
+        make(".pki/nssdb");
+        assert_eq!(dbs(), [".pki/nssdb", "share/pki/nssdb"]);
+        // The Flatpak reads its data folder; the one PhoeCord made before is still cleaned up.
+        let app = ".var/app/com.discordapp.Discord";
+        make(app);
+        assert_eq!(dbs()[2..], [format!("{app}/data/pki/nssdb")]);
+        make(&format!("{app}/.pki/nssdb"));
+        make("snap/discord/current/.local/share/pki/nssdb");
+        assert_eq!(
+            dbs()[2..],
+            [
+                format!("{app}/data/pki/nssdb"),
+                format!("{app}/.pki/nssdb"),
+                "snap/discord/current/.local/share/pki/nssdb".into(),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
