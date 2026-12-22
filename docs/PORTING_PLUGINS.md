@@ -113,7 +113,7 @@ Notification titles and bodies, `/phoecord` answers and anything else the user r
 
 ### 3.4 On screen through the Plugin API
 
-Declare what you add in `Manifest.menu` (or `[[menu]]` in a WASM package); the loader draws it in Phoenix and a click comes back as a `ui:` event to your plugin only. Every kind and event: [`plugins/events.md`](plugins/events.md#ui-events).
+Declare what you add in `Manifest.menu` (or `[[menu]]` in a WASM package); the loader draws it in Phoenix and a click comes back as a `ui:` event to your plugin only. Windows (`Host::open_modal`) are for built-in plugins: WASM packages have no host function for them yet. Every kind and event: [`plugins/events.md`](plugins/events.md#ui-events).
 
 A menu entry that opens a window (the parts that matter):
 

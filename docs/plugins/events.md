@@ -185,7 +185,7 @@ What the user did with a modal your plugin opened with `Host::open_modal` (task 
 - `modal_action`: `{"modal", "action"}`, a button's id;
 - `modal_closed`: `{"modal", "reason"}`, `reason` one of `escape`, `outside`, `button` (after its `modal_action`) and `replaced` (you opened a modal with the same id). A modal you close yourself with `Host::close_modal` says nothing.
 
-List `"ui:modal_field"`, `"ui:modal_action"` and `"ui:modal_closed"` in `events`. Rust: `Event::Ui(UiEvent::ModalField { modal, field, value })`, `ModalAction { modal, action }`, `ModalClosed { modal, reason }`. A new field is empty (the client's text field cannot be given a value). `open_modal` answers `Err` outside an in-process launch on Phoenix and for a modal `Modal::check` refuses; at most 3 modals are open for one plugin and 8 in all. WASM packages have no host function for modals yet.
+List `"ui:modal_field"`, `"ui:modal_action"` and `"ui:modal_closed"` in `events`. Rust: `Event::Ui(UiEvent::ModalField { modal, field, value })`, `ModalAction { modal, action }`, `ModalClosed { modal, reason }`. A new field is empty (the client's text field cannot be given a value). `open_modal` answers `Err` where no Phoenix with PhoeCord's loader can show it (on a proxy launch the loader draws it over the pipe) and for a modal `Modal::check` refuses; at most 3 modals are open for one plugin and 8 in all. WASM packages have no host function for modals yet.
 
 ### `message_click` and `player_action`
 
