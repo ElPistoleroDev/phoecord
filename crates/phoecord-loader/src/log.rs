@@ -68,6 +68,11 @@ pub fn data_dir_from_env() -> Option<PathBuf> {
 /// Default location: from the `LOCALAPPDATA` environment variable on Windows, in PhoeCord's data
 /// folder on Linux.
 pub fn default_log_path() -> Option<PathBuf> {
+    // The unit tests run on a developer's PC: their lines stay out of its real log.
+    if cfg!(test) {
+        let dir = std::env::temp_dir().join("phoecord-loader-tests");
+        return Some(dir.join("loader.log"));
+    }
     if cfg!(any(target_os = "linux", target_os = "macos")) {
         return data_dir_from_env().map(|d| d.join("loader.log"));
     }
