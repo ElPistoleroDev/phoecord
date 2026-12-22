@@ -636,10 +636,10 @@ pub fn cached_or(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn targets(send: usize) -> Targets {
+    pub(crate) fn targets(send: usize) -> Targets {
         fn miss<T>() -> Result<T, String> {
             Err("not in this test".to_string())
         }
