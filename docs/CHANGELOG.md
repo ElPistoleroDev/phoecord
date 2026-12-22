@@ -77,6 +77,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A full disk or a power cut while PhoeCord writes its install log, its certificate or a theme no longer leaves half a file that breaks repair, uninstall or every start. A half-written certificate or built-in theme from before is made again; a theme you edited is never touched.
 - Windows with a space in the user name: an update goes to the folder PhoeCord runs from, also when it was moved.
 - Discord Phoenix on another drive than your user folder: a new Discord build is copied there and used, instead of being downloaded again at every start and never installed. A build that could not be installed yet is kept, not downloaded again.
+- Uninstall on Windows ends a PhoeCord that still runs and removes the loader files earlier updates moved aside, so its folder goes too.
 
 ## [1.4.3] - 2026-12-20
 

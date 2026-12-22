@@ -535,6 +535,25 @@ SectionEnd
   ${EndIf}
 !macroend
 
+; PhoeCord: a program or DLL that is in use cannot be overwritten or deleted, but Windows lets it be
+; renamed: it moves aside into `loader\` as a `.tmp`, which the next setup or the uninstaller
+; deletes. One that is not in use stays as it is.
+!macro PhoeCordMoveAside FILE
+  ${If} ${FileExists} "${FILE}"
+    ClearErrors
+    FileOpen $R1 "${FILE}" a
+    ${If} ${Errors}
+      GetTempFileName $R1 "$INSTDIR\loader"
+      Delete $R1
+      Rename "${FILE}" $R1
+      Delete /REBOOTOK $R1
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
 Section Install
   SetOutPath $INSTDIR
 
@@ -703,6 +722,21 @@ Section Uninstall
     Pop $R0
   ${EndIf}
 
+  ; PhoeCord: `uninstall` stops the proxies it finds. One that still runs keeps its file, and the
+  ; folder with it. Ended by name only then: another copy (PhoeCord Portable) has the same name.
+  ${If} ${FileExists} "$INSTDIR\phoecord.exe"
+    ClearErrors
+    FileOpen $R1 "$INSTDIR\phoecord.exe" a
+    ${If} ${Errors}
+      nsis_tauri_utils::KillProcess "phoecord.exe"
+      Pop $R0
+      Sleep 500
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -732,9 +766,12 @@ Section Uninstall
     !endif
   {{/each}}
 
-  ; PhoeCord: the loader folder.
+  ; PhoeCord: the loader folder, with what updates moved aside. A running Discord keeps the DLL it
+  ; has loaded; that one goes at the next reboot where Windows allows it.
+  Delete "$INSTDIR\loader\*.tmp"
+  !insertmacro PhoeCordMoveAside "$INSTDIR\loader\version.dll"
   Delete "$INSTDIR\loader\version.dll"
-  RMDir "$INSTDIR\loader"
+  RMDir /REBOOTOK "$INSTDIR\loader"
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"
