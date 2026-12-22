@@ -13,7 +13,7 @@
 //!   measure its entries anew when the buttons came or went (the list keeps the height it
 //!   measured for each entry, and Home is taller now). The measuring is skipped, to the next
 //!   render, while the list's state is borrowed (the client would panic). The render also asks for
-//!   itself to be drawn again every few seconds, so a button that appears later is drawn.
+//!   itself to be drawn again every few seconds (one request at a time), so a button that appears later is drawn.
 //!
 //! Checked on Linux x86-64 Stable 2.0.101652: both buttons fit under Home, with the other
 //! entries moved down. The Read All action itself was not invoked.
@@ -27,6 +27,7 @@ use crate::hooks::frames::Frames;
 use crate::hooks::hover_card::{self, Tip};
 use crate::hooks::kit_draw::{KitDraw, surface_style};
 use crate::hooks::menu_sink::{Item, MenuSink};
+use crate::hooks::pending_redraw::PendingRedraws;
 use crate::hooks::style::{Length, Style};
 use crate::ui::kit::{Axis, Node, Press, Size, Surface, Tone};
 use phoecord_core::MenuKind;
@@ -383,6 +384,24 @@ struct Live {
     buttons: Arc<RailButtons>,
     state: ListState,
     frames: Option<Frames>,
+    /// The redraw already asked for: other renders must not start chains of their own.
+    asked: PendingRedraws,
+}
+
+impl Live {
+    /// Asks for the list to be rendered again [`REFRESH`] from now, unless it is to be already.
+    ///
+    /// # Safety
+    /// `window` and `cx` are the ones of the render that is running now, on the UI thread.
+    unsafe fn ask_again(&self, window: usize, cx: usize) {
+        if let Some(frames) = &self.frames {
+            // SAFETY: forwarded from the caller's contract.
+            let _ = unsafe {
+                self.asked
+                    .request_in(frames, self.memory.as_ref(), window, cx, REFRESH)
+            };
+        }
+    }
 }
 
 static LIVE: OnceLock<Live> = OnceLock::new();
@@ -465,10 +484,8 @@ unsafe extern "C-unwind" fn render_detour(
                     None => live.buttons.remeasure_again(),
                 }
             }
-            if let Some(frames) = &live.frames {
-                // SAFETY: a render's own window and context, on the UI thread.
-                let _ = unsafe { frames.request_in(live.memory.as_ref(), window, cx, REFRESH) };
-            }
+            // SAFETY: a render's own window and context, on the UI thread.
+            unsafe { live.ask_again(window, cx) };
         }));
     }
     // SAFETY: `prepare` stored the trampoline before the detour could be installed.
@@ -502,6 +519,7 @@ pub unsafe fn prepare(
             buttons,
             state,
             frames,
+            asked: PendingRedraws::new(),
         })
         .is_err()
     {
@@ -604,6 +622,27 @@ mod tests {
         borrow: 0x10,
         remeasure: 0,
     };
+
+    #[test]
+    fn many_renders_within_the_refresh_leave_one_pending_request() {
+        use crate::hooks::element::stand_in;
+        use crate::hooks::frames::tests::{Direct, frames, setup};
+        let (window, list, _items) = setup();
+        let live = Live {
+            memory: Box::new(Direct),
+            builders: stand_in::BUILDERS,
+            buttons: RailButtons::new(None),
+            state: STATE,
+            frames: Some(frames()),
+            asked: PendingRedraws::new(),
+        };
+        let cx: [u32; 4] = [0, 0, 21, 1];
+        for _ in 0..50 {
+            // SAFETY: stand-ins and buffers of this test.
+            unsafe { live.ask_again(window.0.as_ptr() as usize, cx.as_ptr() as usize) };
+        }
+        assert_eq!(list.len, 1);
+    }
 
     #[test]
     fn only_the_server_list_entries_are_buttons_and_at_most_four() {

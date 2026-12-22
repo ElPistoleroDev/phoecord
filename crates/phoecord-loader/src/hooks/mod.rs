@@ -273,6 +273,8 @@ pub mod patched_entry;
 /// MessageLogger keeps your own deleted message in place: Phoenix's pending delete.
 #[cfg(feature = "dll")]
 pub mod pending_delete;
+/// One pending redraw per view, for the surfaces that ask to be rendered again later.
+pub mod pending_redraw;
 /// USRBG's banners pushed by the proxy for the picture URL hook (#978).
 #[cfg(feature = "dll")]
 pub mod picture_feed;
