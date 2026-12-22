@@ -416,6 +416,25 @@ impl Network for Emojis {
     }
 }
 
+/// A window drawn again (a click that changes it) tells the plugin the old one was replaced: the
+/// new one stays the same account's.
+#[test]
+fn a_window_drawn_again_stays_the_accounts_that_opened_it() {
+    let rig = Rig::new("redrawn");
+    let message = MenuClick::Message {
+        channel_id: 101,
+        message_id: 1,
+    };
+    rig.menu(message, "open");
+    rig.open(SECOND, 201);
+    rig.window(UiEvent::ModalClosed {
+        modal: "w",
+        reason: CloseReason::Replaced,
+    });
+    rig.window(PRESS);
+    assert_eq!(rig.accounts(), [Some(FIRST); 3]);
+}
+
 #[test]
 fn expression_managers_window_changes_emoji_as_the_account_that_opened_it() {
     let plugin = phoecord_plugins::expression_manager::ExpressionManager::new();
