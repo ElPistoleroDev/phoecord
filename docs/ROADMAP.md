@@ -1,15 +1,24 @@
 # PhoeCord roadmap
 
-The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). Tick a box in the same PR that does the work. Task-level detail for the current phase: [`docs/phase-1/`](phase-1/README.md).
+The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). This page is the overview; task status is tracked only in the plans' tables: [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (where the open work is), [`docs/phase-2/`](phase-2/README.md), [`docs/phase-3/`](phase-3/README.md) and the closed [`docs/phase-1/`](phase-1/README.md).
 
 | Phase | When | Goal | Versions |
 |:---|:---|:---|:---|
 | **0. Foundation** | November 2026 | Workspace, docs, CI | ✅ |
 | **1. Before the Phoenix Canary public beta** | until Canary ships | Network layer works on today's Discord, dynamic plugins, installer and loader prototypes, localization | `0.2` – `0.6` |
-| **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0 (checks after the release: 2.5.1) | `0.7` – `1.0` |
-| **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the `1.x` plugins (3.2); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); macOS: discovery (P.92), proxy-only launch (P.93) merged and the UI layer (P.89) closed 2026-12-16, in `docs/phase-2-plugins/` | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
+| **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0; its plugins written from scratch go on in `1.x` ([`docs/phase-2-plugins/`](phase-2-plugins/README.md)) | `0.7` – `1.0`, plugins in `1.x` |
+| **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the site's redesign (3.3); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); the `1.x` plugins (3.2) and macOS (P.89, P.92, P.93, closed) are in `docs/phase-2-plugins/`. Nothing open but the deferred 3.4.6 | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 
-Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)); fixes and new plugins since then shipped in `1.0.1` (12.12.2026), `1.0.2` (12.12.2026), `1.0.3`, `1.0.4` and `1.0.5` (all three 13.12.2026), `1.0.6` to `1.0.8` (13.12.2026 to 14.12.2026), `1.0.9`, `1.0.10` and `1.1.0` (14.12.2026) `1.1.1` (15.12.2026) `1.2.0` and `1.3.0` to `1.3.4` (16.12.2026), `1.3.5` to `1.3.7` (17.12.2026), `1.3.8` (18.12.2026), `1.3.9` and `1.4.0` (both 19.12.2026; release notes [`docs/releases/1.4.0.md`](releases/1.4.0.md) for the newest); what is still open in Phase 2 is 2.4.34 (the rest of Canary's locators and Stable 2.0.101652, ken, 1.x, urgent; on 16.12.2026 the menus of Stable 2.0.101652 on Windows were checked live and work; favorite media/poster, the `+:emoji:` step and Canary are left); the checks of 2.5.1 are closed (owner, 2026-12-13 and 2026-12-15). Task-level detail: [`docs/phase-2/`](phase-2/README.md).
+Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)). The releases since, one file each, are in [`docs/releases/`](releases/), the long history in [`docs/CHANGELOG.md`](CHANGELOG.md).
+
+**Where things stand (22.12.2026, after 1.4.3):**
+
+| Plan | Tasks | Open |
+|:---|:---|:---|
+| [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
+| [Phase 2](phase-2/README.md) | 79 | 2.4.34, the Linux locators new builds miss (ken) |
+| [Phase 2 plugins](phase-2-plugins/README.md) | 107: 75 done, 7 removed or archived | 12 open; 13 merged with a live check or a part left |
+| [Phase 3](phase-3/README.md) | 20 | none; 3.4.6 deferred |
 
 ---
 
@@ -46,7 +55,7 @@ Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2
 - `no_track`
 - `silent_typing`
 - `unindent`
-- `game_activity_toggle` (built in 1.2, removed on 2026-12-13, back on 2026-12-19, P.105)
+- `game_activity_toggle` (built in 1.2, removed on 2026-12-13, back in 1.4.1, P.105)
 - `relationship_notifier`
 - `fake_nitro` (emoji; stickers and stream quality separately)
 - `message_logger` (cache, deleted and edited, `phoecord log`)
@@ -140,20 +149,20 @@ The in-client UI exists only on Phoenix. On today's Electron client PhoeCord sta
 
 ### 2.4 Release v1.0 · `1.0` ✅ released 12.12.2026
 
-The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the PhoeCord settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which must work first:
+The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the PhoeCord settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which had to work first ("checked live": the owner's checks on Stable 2.0.101321, [2.5.1 table](phase-2/README.md)):
 
 | # | Plugin | Layer | Status |
 |---:|:---|:---|:---|
-| 1 | MessageLogger | Network + UI | ✅ network (1.2.6; Phoenix in-process 2.4.1), ✅ UI data, ✅ row drawn (2.4.9, not checked live), ✅ history window (2.4.10, in 0.9.0) |
-| 2 | FakeNitro | Network | ✅ emoji and stickers; the stream quality bypass (`enableStreamQualityBypass`, in 0.10.4) opens the client's own quality gates on Stable 2.0.101321, not checked live; what is sent to the voice gateway is not changed |
+|  1 | MessageLogger | Network + UI | ✅ network (1.2.6; Phoenix in-process 2.4.1), row and history window (2.4.9, 2.4.10); checked live 2026-12-12; its Remove button and "Clear Deleted Messages" (P.101, 1.3.9) not yet |
+|  2 | FakeNitro | Network | ✅ emoji, stickers; checked live 2026-12-12; the stream quality bypass opens the client's own gates (what is sent to the voice gateway is not changed); colour themes and App Icons (P.95, 1.3.5) wait for a check on an account without Nitro |
 | 3 | NoTrack | Network | ✅ |
 | 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
 | 5 | SilentTyping | Network | ✅ |
 | 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
-| 7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate; Phoenix in-process 2.4.1), ✅ UI data, ✅ translation, "Dismiss" and hover button on the row (2.4.9, not checked live), ✅ chat bar button (2.4.11) and window (2.4.10, in 0.9.0) |
-| 8 | PlatformIndicators | Network + UI | ✅ data (`/phoecord platforms`; Phoenix in-process 2.4.1; for the UI, 2.4.9), ✅ pills on the profile and member list (2.4.9, not checked live) |
-| 9 | PermissionsViewer | UI | ✅ data, ✅ chips on the profile (2.4.9, not checked live), ✅ popout and modal (2.4.10, in 0.9.0); the button beside the roles was 2.4.16, now P.1 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (ken) |
-| 10 | ViewIcons | UI | ✅ data, ✅ picture buttons on the profile (2.4.9, not checked live), ✅ image window (2.4.10, in 0.9.0); ✅ a click on the client's own avatar (2.4.16); the banner and group DM icons are P.1 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (ken; the banner click in PR #505) |
+|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button was removed (ruling 2026-12-13); a button in the client's own message toolbar is P.96, in progress |
+|  8 | PlatformIndicators | Network + UI | ✅ data, pills on the profile and the member list (2.4.9); checked live 2026-12-12 |
+|  9 | PermissionsViewer | UI | ✅ data, chips on the profile, popout and two-pane window (2.4.10, 0.10.4); checked live 2026-12-12; the button beside the roles (P.1) was not seen live |
+| 10 | ViewIcons | UI | ✅ picture buttons on the profile, image window, a click on the client's own avatar (checked live 2026-12-12) and on the banner; the group DM icon is not ported (P.1, closed) |
 
 - The plugins above work on Phoenix Canary, network and UI parts (2.4.9, 2.4.10), and their network parts on today's client: every plugin of the v1.0 scope (`docs/PLUGINS.md`, release `v1.0`) is ready before the release; Decor, USRBG and the others marked `—` stay out (owner's rulings, 2026-11-30, 2026-11-26)
 - The rest of the v1.0 scope above
@@ -168,13 +177,13 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 
 ## Phase 3. After v1.0
 
-Planned for after the v1.0 release (owner's ruling, 2026-12-04); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
+Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but for the deferred 3.4.6; the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
 
-### 3.1 PDSTheme in the setup
+### 3.1 PDSTheme in the setup ✅
 
 Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editors and live preview, and his own RE in his own Ghidra for whatever Phoenix needs to draw a theme) and saving as a PhoeCord theme with the mapping onto the 2.3.1 tokens (3.1.3); **Nanda**, everything else (the CSS generator, presets, randomizer and `.pds.json` projects in Rust, the credits and licence notices, the UI sounds' licence).
 
-**PDSTheme in the setup** (owner's words relayed by ken, 2026-11-28: "После релиза: интеграция полного функционала этой программы: https://github.com/PrikolProvider/PDSTheme в наш setup, с указанием в credits в программе и на сайте" (translated: "after the release: integrate the full functionality of this program into our setup, credited in the program and on the site")): [PDSTheme](https://github.com/PrikolProvider/PDSTheme) (MIT, PrikolProvider) is a visual theme studio for Vencord / Vesktop: six editors (general, typography, colours, background, shapes, effects), a live Discord preview, 8 presets, a palette randomizer, `.pds.json` projects, a background image embedded in the CSS, custom CSS on top, CSS export. It is Python + PySide6 / QML; the setup is Rust + egui, so "integrate" means a port into a themes tab of `phoecord-installer-gui` (the CSS generator `pds/cssgen.py`, ~1,500 lines, the presets and the randomizer to Rust; the editors and preview to egui), not bundling Python and Qt. The result is saved as a PhoeCord theme: on Electron clients the CSS works as is (the `phoecord theme` path); on Phoenix there is no CSS, so the theme's values map onto the 2.3.1 token palette, and what has no token there (blur, background image, custom CSS) is Electron only until the theme engine can draw it. Credits: PDSTheme with its MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section (today the repository link alone, per the owner's PR #66 review) and a `THANKS` entry on the site's credits page (`site/src/lib/credits.ts`, en + ru). Open: the licence of PDSTheme's UI sounds (none stated) before any are shipped; its JetBrains Mono Nerd Font is OFL-1.1, the setup already has its own font.
+**PDSTheme in the setup** (owner's words relayed by ken, 2026-11-28: "После релиза: интеграция полного функционала этой программы: https://github.com/PrikolProvider/PDSTheme в наш setup, с указанием в credits в программе и на сайте" (translated: "after the release: integrate the full functionality of this program into our setup, credited in the program and on the site")): [PDSTheme](https://github.com/PrikolProvider/PDSTheme) (MIT, PrikolProvider) is a visual theme studio for Vencord / Vesktop: six editors (general, typography, colours, background, shapes, effects), a live Discord preview, 8 presets, a palette randomizer, `.pds.json` projects, a background image embedded in the CSS, custom CSS on top, CSS export. It is Python + PySide6 / QML; the setup is Rust + egui, so "integrate" means a port into a themes tab of `phoecord-installer-gui` (the CSS generator `pds/cssgen.py`, ~1,500 lines, the presets and the randomizer to Rust; the editors and preview to egui), not bundling Python and Qt. The result is saved as a PhoeCord theme: on Electron clients the CSS works as is (the `phoecord theme` path); on Phoenix there is no CSS, so the theme's values map onto the 2.3.1 token palette, and what has no token there is Electron only, but for the background picture and colours outside the palette, which 3.1.4 draws (blur cannot be drawn). Credits: PDSTheme with its MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section (today the repository link alone, per the owner's PR #66 review) and a `THANKS` entry on the site's credits page (`site/src/lib/credits.ts`, en + ru). The UI sounds are under PDSTheme's MIT licence and ship with the tab (ruling 2026-12-04); its JetBrains Mono Nerd Font is OFL-1.1, the setup already has its own font.
 
 ---
 
@@ -186,7 +195,7 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 - A third-party plugin catalogue with rights and signature checks.
 - UI plugins through WASM: declarative elements the loader turns into GPUI.
-- The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the in-process transport (3.4.6), CharacterCounter's reader (Windows only; the plugin is back since 1.0.2, off by default), streamer mode's automatic switch and the owner crown. The UI layer on macOS (Apple Silicon): P.89 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md), the settings page and the first plugins merged in #884, themes (#887), ColorSighted, DontRoundMyTimestamps and HideNitroClutter's rows (#903) after it, the plugins with x86-64-only locators (the context-menu plugins, member rows, the user panel) still to port.
-- **CSS themes on Phoenix (since 1.2.0; Midnight's layout fixed in 1.3.0):** Midnight's palette is a built-in theme, a theme's `[elements]` CSS rules style Discord's own panels ([`docs/element-rules.md`](element-rules.md), Windows x64 Stable first), `phoecord theme elements on|off|dump|reset|tree` records the element IDs to write them against, and PhoeCord's own overlay containers have IDs. Midnight's selector rules and layout (its islands) are done and checked live on Windows Stable; still to do: the other OSes' locators for the element rules where they miss.
-- More languages after English and Russian.
-- The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: the 59 `1.x` plugins were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).
+- The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the locators new builds miss (2.4.34, ken), the in-process transport (3.4.6, deferred), CharacterCounter's reader (Windows only); streamer mode's automatic switch and the owner crown are not planned (ruling 2026-12-12). The UI layer on macOS (Apple Silicon): P.89 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md), closed 2026-12-16 with themes, settings pages and context-menu entries; plugins whose locators exist for x86-64 only stay off there until ported.
+- **CSS themes on Phoenix (since 1.2.0; Midnight's layout fixed in 1.3.0; Catppuccin, ClearVision and system24 built in since 1.3.9, Cyberpunk since 1.4.1):** Midnight's palette is a built-in theme, a theme's `[elements]` CSS rules style Discord's own panels ([`docs/element-rules.md`](element-rules.md), Windows x64 Stable first), `phoecord theme elements on|off|dump|reset|tree` records the element IDs to write them against, and PhoeCord's own overlay containers have IDs. Midnight's selector rules and layout (its islands) are done and checked live on Windows Stable; still to do: the other OSes' locators for the element rules where they miss.
+- More languages after English, Russian, Polish (1.0.8) and Spanish (1.4.1).
+- The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: they were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 and later of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).
