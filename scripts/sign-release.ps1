@@ -14,7 +14,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$SecretKey = (Join-Path $env:USERPROFILE '.minisign\phoecord-update.key'),
-    [string]$PublicKey = 'crates/phoecord-installer/update-key.pub'
+    # The key of every release since 1.0.0 (update-key.pub was the key up to 0.10.4).
+    [string]$PublicKey = 'crates/phoecord-installer/update-key-2.pub'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
