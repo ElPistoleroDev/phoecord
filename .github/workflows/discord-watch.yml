@@ -10,8 +10,10 @@ name: Discord build watch
 # every locator is found it closes it. Each Windows and Linux result also goes to #discord-builds
 # through the DISCORD_BUILDS_WEBHOOK secret (nothing is posted without it). When every locator is
 # found and a Stable Windows build has a signature table, opens a PR pointing
-# `signatures/discord.json` at it. Builds already checked are remembered in the Actions cache, so
-# a quiet run costs six manifest requests.
+# `signatures/discord.json` at it. Builds already checked are remembered in the
+# `discord-watch-checked` artifact of the last run that checked one, so a quiet run costs six
+# manifest requests. (Not in the Actions cache: the Rust caches fill its 10 GB and push it out,
+# and every current build was then posted as new again: 2026-12-20, 2026-12-21.)
 #
 # By hand (Actions tab, or `gh workflow run discord-watch.yml -f recheck=2.0.101652`):
 # `recheck` checks builds again after a locator fix: `all`, a version, a channel (`stable`) or a
@@ -32,6 +34,7 @@ on:
         default: "main"
 
 permissions:
+  actions: read
   contents: write
   issues: write
   pull-requests: write
@@ -51,11 +54,19 @@ jobs:
       - run: pip install brotli
 
       - name: Builds checked before
-        uses: actions/cache/restore@v4
-        with:
-          path: watch/checked
-          key: discord-watch-${{ github.run_id }}
-          restore-keys: discord-watch-
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Artifacts of this repository's own runs only: a fork's pull request can upload one
+          # under any name. A failed request stops the run, so nothing is posted twice.
+          mkdir -p watch/checked
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=discord-watch-checked&per_page=100" \
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+                  | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [ -n "$run" ]; then
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name discord-watch-checked --dir watch/checked
+          fi
+          echo "$(ls watch/checked | wc -l) builds checked before"
 
       - name: New builds
         id: new
@@ -165,7 +176,8 @@ jobs:
 
       - name: Remember the checked builds
         if: always() && steps.new.outputs.count != '0'
-        uses: actions/cache/save@v4
+        uses: actions/upload-artifact@v7
         with:
+          name: discord-watch-checked
           path: watch/checked
-          key: discord-watch-${{ github.run_id }}
+          retention-days: 90
