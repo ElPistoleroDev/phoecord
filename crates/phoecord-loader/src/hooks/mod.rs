@@ -247,6 +247,9 @@ pub mod member_nodes;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod member_row;
+/// Message alerts for an account the client holds them back for (#1096).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod message_alerts;
 pub mod message_body;
 pub mod message_click;
 pub mod message_command;
