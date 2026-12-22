@@ -478,7 +478,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         log.log(&line);
     }
     let access = s.targets.clone();
-    crate::structural::set_current(s);
+    crate::structural::set_current(s, &build);
     patch_access(&log, header, &access);
     patch_expiry(&log, header, &access);
     patch_tweaks(&log, header, &access);

@@ -132,6 +132,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PhoeCord's Plugins page: 20 more plugins say that Discord must restart when you switch them (BetterSettings, NoMosaic, HideNitroClutter, ImageZoom, MessageLatency and others). AntiRickroll, ShowTimeoutDuration and WhoReacted say it only when it is needed. Not seen live yet.
 - Backup & Restore: restoring a backup that switches a plugin which needs a restart now says so. Not seen live yet.
 - PhoeCord's Plugins page: the tags "On screen" and "Theme" find their plugins, also when the plugins run in the proxy, and a plugin's page and source links open pages that exist. Not seen live yet.
+- On a Discord build PhoeCord does not know yet, a feature turns itself off (with a line in `loader.log`) instead of risking a crash: PhoeCord's own elements, clicks and hover groups, the access check, the text beside names and the menu rows are used only where the build's own code confirms them. On the builds PhoeCord supports nothing changes.
 
 ## [1.4.3] - 2026-12-20
 

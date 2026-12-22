@@ -346,6 +346,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "viewer layout",
     "text field",
     "interactivity",
+    "element writes",
     "modifier state",
     "avatar",
     "member nodes",
@@ -414,6 +415,10 @@ pub struct Layouts {
     /// The `Interactivity` offsets `hooks::element` writes into PhoeCord's divs.
     #[serde(default = "not_decoded")]
     pub interactivity: Found<elements::InteractivityLayout>,
+    /// Where this build keeps what the loader writes into its own divs (`hooks::style`,
+    /// `hooks::element`, `hooks::click`), to compare with the offsets it writes at.
+    #[serde(default = "not_decoded")]
+    pub element: Found<elements::ElementWrites>,
     /// Where `modifier_update` keeps Shift (`hooks::behaviour`, ShowAllMessageButtons): the
     /// argument pointing to the window input state and the Shift byte in it.
     #[serde(default = "not_decoded")]
@@ -567,6 +572,7 @@ impl Layouts {
             viewer_layout: Err(why.to_owned()),
             text_field: Err(why.to_owned()),
             interactivity: Err(why.to_owned()),
+            element: Err(why.to_owned()),
             modifier_state: Err(why.to_owned()),
             avatar: Err(why.to_owned()),
             member_nodes: Err(why.to_owned()),
@@ -620,6 +626,7 @@ impl Layouts {
             viewer_layout: views::viewer_layout(ix),
             text_field: text_field(ix),
             interactivity: elements::interactivity_layout(ix),
+            element: elements::element_writes(ix),
             modifier_state: elements::modifier_update(ix).map(|update| update.state),
             avatar: elements::avatar_layout(ix),
             member_nodes: views::member_nodes(ix, rva),
@@ -748,6 +755,16 @@ impl Layouts {
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
+            ),
+            (
+                "element writes",
+                self.element.as_ref().map_err(Clone::clone).and_then(|e| {
+                    let (clicks, id) = (e.click_listeners.clone()?, e.element_id.clone()?);
+                    Ok(format!(
+                        "clicks {clicks:#x}, id {id:#x}, {:x?}, {:x?}",
+                        e.div, e.style
+                    ))
+                }),
             ),
             (
                 "modifier state",

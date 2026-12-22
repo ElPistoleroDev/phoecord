@@ -38,12 +38,12 @@ const BLOCKED_PAGE: [&str; 2] = ["desktop_access_gate_blocked", "access gate sho
 
 /// The first of [`BLOCKED_PAGE`] this image has exactly once. With neither, the first error that
 /// is not a plain miss (a string seen twice says more than "not found"), else `Missing` naming
-/// both strings.
-fn blocked_page_string(image: &Image<'_>) -> Result<u32, LocatorError> {
+/// both strings. With it, whether it is the log line: such a page also asks for the state it logs.
+fn blocked_page_string(image: &Image<'_>) -> Result<(u32, bool), LocatorError> {
     let mut errors = Vec::new();
     for anchor in BLOCKED_PAGE {
         match image.find_str(anchor) {
-            Ok(rva) => return Ok(rva),
+            Ok(rva) => return Ok((rva, anchor == BLOCKED_PAGE[1])),
             Err(e) => errors.push(e),
         }
     }
@@ -66,7 +66,7 @@ pub struct AccessGateRead {
 
 /// Whether `rva` is a function's own start, by the function table, or (none built) by only
 /// being inside `.text`.
-fn is_function_start(image: &Image<'_>, rva: u32) -> bool {
+pub(crate) fn is_function_start(image: &Image<'_>, rva: u32) -> bool {
     if image.functions.is_empty() {
         image.text.contains(rva)
     } else {
@@ -129,8 +129,8 @@ const CMP_EAX_2: [u8; 3] = [0x83, 0xF8, 0x02];
 /// From Canary 2.0.101917 (Stable 2.0.101989, #1135) the page also compares another function's
 /// answer with 2, the state it writes to the log. The page asks that one once and the gate's
 /// reader twice (`!= 2`, then `test al, 1`), which tells them apart: with more than one
-/// candidate, only those the page calls more than once stay.
-fn inlined_reads(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
+/// candidate, or on such a page (`logs_state`), only those the page calls more than once stay.
+fn inlined_reads(image: &Image<'_>, begin: u32, end: u32, logs_state: bool) -> Vec<u32> {
     let calls = calls_with_tail(image, begin, end);
     let mut reads: Vec<u32> = calls
         .iter()
@@ -139,7 +139,7 @@ fn inlined_reads(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
         .collect();
     reads.sort_unstable();
     reads.dedup();
-    if reads.len() > 1 {
+    if reads.len() > 1 || logs_state {
         reads.retain(|read| calls.iter().filter(|(t, _)| t == read).count() > 1);
     }
     reads
@@ -150,7 +150,7 @@ fn inlined_reads(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
 /// stub of at most 64 bytes whose own first call is the second of the pair. A build whose compiler
 /// inlines that stub away ([`inlined_reads`]) takes over when the shape above finds nothing.
 pub fn find(image: &Image<'_>) -> Result<Found<AccessGateRead>, LocatorError> {
-    let string_rva = blocked_page_string(image)?;
+    let (string_rva, logs_state) = blocked_page_string(image)?;
     let index = CallIndex::build(image);
     let page = exactly_one(
         "function loading the blocked-page string",
@@ -172,7 +172,7 @@ pub fn find(image: &Image<'_>) -> Result<Found<AccessGateRead>, LocatorError> {
         })
         .collect();
     if reads.is_empty() {
-        reads = inlined_reads(image, page_begin, page_end);
+        reads = inlined_reads(image, page_begin, page_end, logs_state);
     }
     // The same stub → reader chain can legitimately show up at more than one adjacent pair of
     // calls (the blocked-page function calling the same stub more than once); that is one
@@ -334,6 +334,16 @@ mod tests {
     fn the_log_line_anchors_the_page_and_the_reader_is_the_call_asked_twice() {
         let found = find(&logged_image()).unwrap();
         assert_eq!(found.value.rva, 0x1060);
+    }
+
+    #[test]
+    fn the_logged_state_is_not_the_reader_when_the_readers_compare_changes() {
+        let mut img = logged_image();
+        let mut text = img.text.bytes.to_vec();
+        // The first `cmp al, 2` becomes `test al, al`: only the state's compare is left.
+        text[0x05..0x07].copy_from_slice(&[0x84, 0xC0]);
+        img.text.bytes = Box::leak(text.into_boxed_slice());
+        assert!(matches!(find(&img), Err(LocatorError::Missing { .. })));
     }
 
     #[test]

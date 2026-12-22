@@ -272,11 +272,13 @@ where
     }
 
     /// Rings the avatar at `at` after its render: first its picture is made smaller (its size
-    /// byte set to [`inset_size`]'s, where the client has such a side), so the ring and the gap
+    /// byte set to [`inset_size`]'s, where the client has such a side and the byte's place is
+    /// known), so the ring and the gap
     /// fit inside the box as in Gibbu's theme.
     fn pend(&self, at: usize, side: u16, tone: Tone) {
-        let inset = inset_size(side).is_some_and(|index| {
-            (self.poke)(at + avatar::layout().size_at, index);
+        let size = inset_size(side).zip(avatar::size_to_write());
+        let inset = size.is_some_and(|(index, size_at)| {
+            (self.poke)(at + size_at, index);
             true
         });
         if inset {

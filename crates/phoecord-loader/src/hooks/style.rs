@@ -4,11 +4,15 @@
 //! No setter of the client is called: a field is a tag and a value at a fixed place. The offsets
 //! and each field's unset tag come from the client's own `StyleRefinement::default`, which the
 //! `element_layout` signature matches whole, so a build that moves one misses
-//! ([`crate::found::ElementLayout`]); what each field means comes from the client's own
+//! ([`crate::found::ElementLayout`]). The structural locator finds that function wherever the
+//! fields sit, so a build it is found on must also decode to these offsets ([`moved`],
+//! `crate::div_layout`). What each field means comes from the client's own
 //! style-to-CSS function. On top of that [`write()`] writes nothing unless every field it is about
 //! to write still holds its unset tag.
 //!
 //! **Not run on Phoenix** (2.5.1).
+
+use phoecord_sigs::locate::gpui_layout::StyleOffsets;
 
 /// Size of a `StyleRefinement`; its alignment is 8.
 const SIZE: usize = 0x280;
@@ -244,6 +248,56 @@ const DIRECTION: usize = 0x278;
 const ALIGN: usize = 0x279;
 const JUSTIFY: usize = 0x27c;
 const CURSOR: usize = 0x27d;
+
+/// The first field a build lays out elsewhere than [`write`] writes it, from its decoded style
+/// ([`StyleOffsets`]). One the locators could not read there says nothing: its neighbours do.
+pub fn moved(at: &StyleOffsets) -> Option<String> {
+    let strike = at.strikethrough.map(|line| line.at);
+    let thickness = at.strikethrough.map(|line| line.at + line.thickness);
+    let single = [
+        ("whole size", Some(at.bytes), SIZE),
+        ("font size", Some(at.font_size), FONT_SIZE),
+        ("text colour", Some(at.text_color), TEXT_COLOR),
+        ("flex grow", at.flex_grow, GROW),
+        ("flex shrink", Some(at.flex_shrink), SHRINK),
+        ("opacity", Some(at.opacity), OPACITY),
+        ("strike-through", strike, STRIKE),
+        ("strike thickness", thickness, STRIKE_THICKNESS),
+        ("background", Some(at.background), BACKGROUND),
+        ("overflow x", Some(at.overflow_x), OVERFLOW_X),
+        ("overflow y", Some(at.overflow_y), OVERFLOW_Y),
+        ("border colour", Some(at.border_color), BORDER_COLOR),
+        ("position", Some(at.position), POSITION),
+        ("flex wrap", Some(at.flex_wrap), WRAP),
+        ("display", Some(at.display), DISPLAY),
+        ("flex direction", Some(at.flex_direction), DIRECTION),
+        ("align items", Some(at.align_items), ALIGN),
+        ("justify content", Some(at.justify_content), JUSTIFY),
+        ("cursor", Some(at.mouse_cursor), CURSOR),
+    ];
+    let single = single
+        .into_iter()
+        .filter_map(|(name, at, ours)| Some((name, at?, ours)));
+    let groups: [(&str, &[usize], &[usize]); 9] = [
+        ("border widths", &at.border_widths, &BORDER_WIDTHS),
+        ("corner radii", &at.corner_radii, &RADII),
+        ("padding", &at.padding, &PADDING),
+        ("margin", &at.margin, &MARGIN),
+        ("insets", &at.inset, &INSETS),
+        ("gap", &at.gap, &GAPS),
+        ("size", &at.size, &[WIDTH, HEIGHT]),
+        ("min size", &at.min_size, &[MIN_WIDTH, MIN_HEIGHT]),
+        ("max height", &at.max_size[1..], &[MAX_HEIGHT]),
+    ];
+    let groups = groups.into_iter().flat_map(|(name, at, ours)| {
+        let pairs = at.iter().zip(ours);
+        pairs.map(move |(&at, &ours)| (name, at, ours))
+    });
+    single
+        .chain(groups)
+        .find(|(_, at, ours)| at != ours)
+        .map(|(name, at, ours)| format!("the style's {name} is {at:#x}, PhoeCord's is {ours:#x}"))
+}
 
 const FLEX: u8 = 1;
 const WRAPPING: u8 = 1;

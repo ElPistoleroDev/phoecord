@@ -1959,10 +1959,11 @@ const GATE_PAGE: [&[u8]; 2] = [b"desktop_access_gate_blocked", b"access gate sho
 pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
     const STUB: usize = 64;
 
-    let page = GATE_PAGE
+    let (page, logs_state) = GATE_PAGE
         .iter()
-        .map(|text| ix.literal(text).one("access gate page"))
-        .reduce(|found, next| found.or(next))
+        .enumerate()
+        .map(|(at, text)| Ok((ix.literal(text).one("access gate page")?, at > 0)))
+        .reduce(|found: Found<_>, next| found.or(next))
         .ok_or("no access gate page text")??;
     let reads = page
         .calls()
@@ -1976,7 +1977,7 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
         .collect::<Vec<Func<'ix>>>();
 
     if reads.is_empty() {
-        return inlined_read(ix, &page);
+        return inlined_read(ix, &page, logs_state);
     }
     crate::one("access gate read", &reads)
 }
@@ -2072,8 +2073,10 @@ pub fn access_gate_compare(ix: &Index<'_>) -> Found<usize> {
 ///
 /// From Canary 2.0.101917 the page also compares another function's answer with `2`, the state
 /// it writes to the log. The page asks that one once and the gate's read twice, which tells
-/// them apart.
-fn inlined_read<'ix>(ix: &'ix Index<'ix>, page: &Func<'ix>) -> Found<Func<'ix>> {
+/// them apart. On such a page (`logs_state`: the one found by its log line) a lone candidate the
+/// page asks once is therefore that state, the read's own compare having changed form. Kept to
+/// Windows, where it was read.
+fn inlined_read<'ix>(ix: &'ix Index<'ix>, page: &Func<'ix>, logs_state: bool) -> Found<Func<'ix>> {
     // Every ISA [`Op`] decodes for here returns a value through its register 0 (`rax`, `x0` or
     // `r0`, the [`Reg`] doc), so a `cmp` right after a call is only about that call's own result
     // when it reads that same register, not some other value the call's bytes happen to sit next
@@ -2094,7 +2097,10 @@ fn inlined_read<'ix>(ix: &'ix Index<'ix>, page: &Func<'ix>) -> Found<Func<'ix>> 
         })
         .filter_map(|target| ix.func(target).ok())
         .collect::<Vec<Func<'ix>>>();
-    if let [read] = reads[..] {
+    let twice = logs_state && ix.isa == crate::index::Isa::X86_64 { win64: true };
+    if let [read] = reads[..]
+        && !twice
+    {
         return Ok(read);
     }
     let asked_again = |read: &Func<'ix>| {
@@ -2319,6 +2325,32 @@ mod access_gate_tests {
         let image = m.image();
         let ix = Index::new(&image, Isa::X86_64 { win64: true });
         is_the_read(access_gate(&ix), reader);
+    }
+
+    #[test]
+    fn the_logged_state_alone_is_not_the_read() {
+        let mut m = Mock::new();
+        let string = m.string(0x00, b"access gate shown blocked");
+        let (page, reader, state) = (TEXT, TEXT + 0x100, TEXT + 0x200);
+        // The read's own compare changed form: only the state is compared with 2.
+        m.func(
+            page,
+            0x40,
+            &[
+                Insn::Call(reader),
+                Insn::Raw(TEST_AL_1),
+                Insn::Call(reader),
+                Insn::Raw(TEST_AL_1),
+                Insn::Call(state),
+                Insn::Raw(CMP_AL_2),
+                Insn::LeaRdx(string),
+            ],
+        );
+        m.func(reader, 0x10, &[]);
+        m.func(state, 0x10, &[]);
+        let image = m.image();
+        let ix = Index::new(&image, Isa::X86_64 { win64: true });
+        assert!(access_gate(&ix).is_err());
     }
 }
 

@@ -129,6 +129,8 @@ impl HttpLayout {
 
 /// What the structural locators found on the running build, once the loader ran them.
 static CURRENT: std::sync::OnceLock<Structural> = std::sync::OnceLock::new();
+/// The version of the build [`CURRENT`] was found on.
+static BUILD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// The running build's structural targets, once [`set_current`] was called (the loader, early in
 /// its start); `None` before, in tools, and on an exe they cannot read.
@@ -136,9 +138,16 @@ pub fn current() -> Option<&'static Structural> {
     CURRENT.get()
 }
 
-/// Makes `s` what [`current`] answers; a second call is ignored.
-pub fn set_current(s: Structural) {
+/// Makes `s`, found on the build of version `build` (empty when it has none), what [`current`]
+/// answers; a second call is ignored.
+pub fn set_current(s: Structural, build: &str) {
+    let _ = BUILD.set(build.to_owned());
     let _ = CURRENT.set(s);
+}
+
+/// The running build's version as [`set_current`] was told, empty when unknown.
+pub fn build() -> &'static str {
+    BUILD.get().map_or("", String::as_str)
 }
 
 /// The struct layouts decoded on the running build ([`phoecord_sigs::table::Layouts`]), for the
@@ -637,10 +646,10 @@ pub fn cached_or(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn targets(send: usize) -> Targets {
+    pub(crate) fn targets(send: usize) -> Targets {
         fn miss<T>() -> Result<T, String> {
             Err("not in this test".to_string())
         }

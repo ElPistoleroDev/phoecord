@@ -25,10 +25,11 @@
 //! client's own startup code runs at all, so every launch felt that same delay in full READY,
 //! member lists, everything (owner, live, 2026-12-05). [`Cache`] fixes this the same way
 //! `crate::structural::Cache` already does for the bigger structural-locator result: the rva is
-//! found once per build and kept in `%LOCALAPPDATA%\PhoeCord\access-gate.json`, keyed by file
-//! version alone (the `.text` hash is not known this early either — the same early-phase trust
-//! `client_state` and `structural::early_tables` already place in a version string, not a new
-//! risk this hook adds).
+//! found once per build and kept in `%LOCALAPPDATA%\PhoeCord\access-gate.json`, by file version
+//! (the `.text` hash is not known this early either). As in `crate::structural::Cache` (#1160), an
+//! entry is used only by the release and the locator code that wrote it, and only while the code at
+//! its rva is still the code that was found: a rebuilt client of the same version, or a damaged
+//! file, is searched again instead of getting a jump at a stale address before it starts.
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use imp::*;
@@ -36,6 +37,7 @@ pub use imp::*;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod imp {
     use crate::hooks::early;
+    use crate::structural::{PHOECORD, PROBE_LEN, PROBE_SKIP};
     use serde::{Deserialize, Serialize};
     use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
@@ -45,14 +47,43 @@ mod imp {
     /// The most builds kept; the oldest go first (same figure as `structural::Cache`).
     const KEEP: usize = 8;
 
-    /// The found rva, by file version, so a repeat launch of the same build skips the scan
-    /// (module doc). `(version, rva)` pairs rather than a map: a handful of entries, read and
-    /// written whole, no need for a `HashMap`'s machinery or its unordered `Serialize`. Same shape
-    /// as `crate::structural::Cache`, kept separate (its own file, `access-gate.json`): that cache
-    /// is keyed to `phoecord_sigs::targets::Targets`, a type this hook does not use (module doc).
+    /// The found rva and what it was found by, so a repeat launch of the same build skips the scan
+    /// (module doc). A file of before 1.4.4 (`[version, rva]` pairs) does not read as this and is
+    /// an empty cache: the reader is searched once more.
+    #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+    struct Entry {
+        version: String,
+        rva: u32,
+        /// The locator code and the PhoeCord release that found it.
+        source: String,
+        phoecord: String,
+        /// The reader's code when it was found ([`code_at`]).
+        code: String,
+    }
+
+    /// Reads the code at an rva as [`Entry::code`] keeps it; `None` where no function starts.
+    pub(crate) type ReadCode<'a> = dyn Fn(u32) -> Option<String> + 'a;
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// [`Entry::code`] of the function at `rva` of the mapped image: its bytes past those a detour
+    /// overwrites (`structural::PROBE_SKIP`), as hex.
+    fn code_at(image: &crate::locators::Image<'_>, rva: u32) -> Option<String> {
+        if !crate::locators::access_gate::is_function_start(image, rva) {
+            return None;
+        }
+        let bytes = image.text.at(rva.checked_add(PROBE_SKIP)?)?;
+        Some(hex(bytes.get(..PROBE_LEN)?))
+    }
+
+    /// A handful of entries, read and written whole. Kept apart from `crate::structural::Cache`
+    /// (its own file, `access-gate.json`): that one holds `phoecord_sigs::targets::Targets`, a type
+    /// this hook does not use (module doc).
     #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
     pub(crate) struct Cache {
-        entries: Vec<(String, u32)>,
+        entries: Vec<Entry>,
     }
 
     impl Cache {
@@ -83,17 +114,31 @@ mod imp {
             std::fs::rename(&tmp, path)
         }
 
-        pub(crate) fn get(&self, version: &str) -> Option<u32> {
+        /// The rva kept for `version`, if this release's locators found it and its code is still
+        /// what `read` reads there.
+        pub(crate) fn get(&self, version: &str, read: &ReadCode<'_>) -> Option<u32> {
             self.entries
                 .iter()
-                .find(|(v, _)| v == version)
-                .map(|(_, rva)| *rva)
+                .find(|e| !version.is_empty() && e.version == version)
+                .filter(|e| e.source == phoecord_sigs::SOURCE && e.phoecord == PHOECORD)
+                .filter(|e| read(e.rva).is_some_and(|code| code == e.code))
+                .map(|e| e.rva)
         }
 
-        /// Remembers `rva` for `version`, replacing that version's older entry.
-        pub(crate) fn put(&mut self, version: &str, rva: u32) {
-            self.entries.retain(|(v, _)| v != version);
-            self.entries.push((version.to_string(), rva));
+        /// Remembers `rva`, whose code is `code`, for `version`, replacing that version's older
+        /// entry. A build without a version is not told from another: nothing is kept for it.
+        pub(crate) fn put(&mut self, version: &str, rva: u32, code: String) {
+            if version.is_empty() {
+                return;
+            }
+            self.entries.retain(|e| e.version != version);
+            self.entries.push(Entry {
+                version: version.to_string(),
+                rva,
+                source: phoecord_sigs::SOURCE.to_string(),
+                phoecord: PHOECORD.to_string(),
+                code,
+            });
             let extra = self.entries.len().saturating_sub(KEEP);
             self.entries.drain(..extra);
         }
@@ -108,15 +153,18 @@ mod imp {
             .unwrap_or_default()
     }
 
-    /// Adds `(version, rva)` to the cache at its default path and saves it; any failure (no
+    /// Adds what was found on `version` to the cache at its default path and saves it; any failure (no
     /// `%LOCALAPPDATA%`, a read-only profile) is silently not fatal, for the reason [`load_cache`]
     /// gives.
-    fn save_rva(version: &str, rva: u32) {
+    fn save_rva(version: &str, rva: u32, code: Option<String>) {
+        let Some(code) = code.filter(|_| !version.is_empty()) else {
+            return;
+        };
         let Some(path) = Cache::default_path(phoecord_core::portable::local_app_data()) else {
             return;
         };
         let mut cache = Cache::load(&path);
-        cache.put(version, rva);
+        cache.put(version, rva, code);
         let _ = cache.save(&path);
     }
 
@@ -160,12 +208,12 @@ mod imp {
 
     fn try_install() -> Result<u32, String> {
         early::with_image(|base, version, image| {
-            let rva = match load_cache().get(version) {
+            let rva = match load_cache().get(version, &|rva| code_at(image, rva)) {
                 Some(rva) => rva,
                 None => {
                     let found =
                         crate::locators::access_gate::find(image).map_err(|e| e.to_string())?;
-                    save_rva(version, found.value.rva);
+                    save_rva(version, found.value.rva, code_at(image, found.value.rva));
                     found.value.rva
                 }
             };
@@ -192,6 +240,16 @@ mod imp {
             .map_err(|e| e.to_string())?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
         set.install_since(before).map_err(|e| e.to_string())
+    }
+
+    /// [`code_at`] of the running client at `base`, for a reader the structural locator found.
+    pub(crate) fn code_in_memory(base: usize, rva: u32) -> Option<String> {
+        use crate::hooks::abi::Memory;
+        let mut bytes = [0u8; PROBE_LEN];
+        let at = base.checked_add(rva.checked_add(PROBE_SKIP)? as usize)?;
+        crate::hooks::ProcessMemory
+            .read(at, &mut bytes)
+            .then(|| hex(&bytes))
     }
 
     /// The worker's second chance (#1135), for when [`early_install`] stayed off: hooks the reader
@@ -223,9 +281,7 @@ mod imp {
         Some(match hook_at(base, rva) {
             Ok(()) => {
                 INSTALLED_RVA.store(rva, Ordering::Release);
-                if !version.is_empty() {
-                    save_rva(version, rva);
-                }
+                save_rva(version, rva, code_in_memory(base, rva));
                 format!(
                     "access_gate: hook in at rva {rva:#x} from the structural locator, late \
                      ({} ms; the early hook was off), cached for the next launch",
@@ -284,23 +340,33 @@ mod imp {
     mod cache_tests {
         use super::*;
 
+        /// A client whose every function's code reads as `code`.
+        fn reads(code: &str) -> impl Fn(u32) -> Option<String> {
+            let code = code.to_string();
+            move |_| Some(code.clone())
+        }
+
+        fn put(cache: &mut Cache, version: &str, rva: u32) {
+            cache.put(version, rva, "aa".into());
+        }
+
         #[test]
         fn a_version_once_put_comes_back_and_a_second_version_does_not_evict_it() {
             let mut cache = Cache::default();
-            assert_eq!(cache.get("0.1.0.2498"), None);
-            cache.put("0.1.0.2498", 0x737cd8d);
-            assert_eq!(cache.get("0.1.0.2498"), Some(0x737cd8d));
-            cache.put("0.1.0.2500", 0x1234);
-            assert_eq!(cache.get("0.1.0.2498"), Some(0x737cd8d));
-            assert_eq!(cache.get("0.1.0.2500"), Some(0x1234));
+            assert_eq!(cache.get("0.1.0.2498", &reads("aa")), None);
+            put(&mut cache, "0.1.0.2498", 0x737cd8d);
+            assert_eq!(cache.get("0.1.0.2498", &reads("aa")), Some(0x737cd8d));
+            put(&mut cache, "0.1.0.2500", 0x1234);
+            assert_eq!(cache.get("0.1.0.2498", &reads("aa")), Some(0x737cd8d));
+            assert_eq!(cache.get("0.1.0.2500", &reads("aa")), Some(0x1234));
         }
 
         #[test]
         fn putting_a_version_again_replaces_its_old_rva() {
             let mut cache = Cache::default();
-            cache.put("0.1.0.2498", 0x1);
-            cache.put("0.1.0.2498", 0x2);
-            assert_eq!(cache.get("0.1.0.2498"), Some(0x2));
+            put(&mut cache, "0.1.0.2498", 0x1);
+            put(&mut cache, "0.1.0.2498", 0x2);
+            assert_eq!(cache.get("0.1.0.2498", &reads("aa")), Some(0x2));
             assert_eq!(
                 cache.entries.len(),
                 1,
@@ -309,28 +375,86 @@ mod imp {
         }
 
         #[test]
+        fn other_code_another_release_or_no_function_there_is_no_hit() {
+            let mut cache = Cache::default();
+            put(&mut cache, "2.0.101989", 0x1000);
+            assert_eq!(cache.get("2.0.101989", &reads("bb")), None, "rebuilt");
+            assert_eq!(cache.get("2.0.101989", &|_| None), None, "no function");
+            cache.entries[0].phoecord = "0.0.1".into();
+            assert_eq!(cache.get("2.0.101989", &reads("aa")), None, "a release");
+            put(&mut cache, "2.0.101989", 0x1000);
+            cache.entries[0].source = "other".into();
+            assert_eq!(cache.get("2.0.101989", &reads("aa")), None, "locators");
+        }
+
+        #[test]
+        fn a_build_without_a_version_is_never_kept_nor_found() {
+            let mut cache = Cache::default();
+            put(&mut cache, "", 0x1000);
+            assert_eq!(cache, Cache::default());
+            put(&mut cache, "2.0.101989", 0x1000);
+            cache.entries[0].version.clear();
+            assert_eq!(cache.get("", &reads("aa")), None);
+        }
+
+        #[test]
+        fn the_code_kept_is_the_functions_own_past_the_patch() {
+            let mut text = vec![0x90u8; 0x100];
+            text[0x40 + PROBE_SKIP as usize..][..PROBE_LEN].fill(0xab);
+            let image = |start| crate::locators::Image {
+                text: crate::locators::Region {
+                    rva: 0x1000,
+                    bytes: &text,
+                },
+                rdata: crate::locators::Region {
+                    rva: 0x8000,
+                    bytes: b"",
+                },
+                functions: vec![(start, start + 0x40)],
+                image_base: 0,
+            };
+            assert_eq!(
+                code_at(&image(0x1040), 0x1040),
+                Some("ab".repeat(PROBE_LEN))
+            );
+            assert_eq!(code_at(&image(0x1000), 0x1040), None, "no function start");
+            assert_eq!(code_at(&image(0x10f0), 0x10f0), None, "past the code");
+            assert_eq!(code_at(&image(0x1040), 0x9000), None, "outside the code");
+        }
+
+        #[test]
         fn only_the_most_recent_builds_are_kept() {
             let mut cache = Cache::default();
             for i in 0..KEEP + 3 {
-                cache.put(&format!("0.1.0.{i}"), i as u32);
+                put(&mut cache, &format!("0.1.0.{i}"), i as u32);
             }
             assert_eq!(cache.entries.len(), KEEP);
-            assert_eq!(cache.get("0.1.0.0"), None, "oldest was evicted");
             assert_eq!(
-                cache.get(&format!("0.1.0.{}", KEEP + 2)),
+                cache.get("0.1.0.0", &reads("aa")),
+                None,
+                "oldest was evicted"
+            );
+            assert_eq!(
+                cache.get(&format!("0.1.0.{}", KEEP + 2), &reads("aa")),
                 Some((KEEP + 2) as u32)
             );
         }
 
         #[test]
-        fn a_round_trip_through_disk_survives_and_a_broken_file_is_an_empty_cache() {
+        fn a_round_trip_through_disk_survives_and_a_broken_or_old_file_is_an_empty_cache() {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("PhoeCord").join("access-gate.json");
             let mut cache = Cache::default();
-            cache.put("0.1.0.2498", 0x737cd8d);
+            put(&mut cache, "0.1.0.2498", 0x737cd8d);
             cache.save(&path).unwrap();
-            assert_eq!(Cache::load(&path).get("0.1.0.2498"), Some(0x737cd8d));
+            assert_eq!(
+                Cache::load(&path).get("0.1.0.2498", &reads("aa")),
+                Some(0x737cd8d)
+            );
             std::fs::write(&path, b"{not json").unwrap();
+            assert_eq!(Cache::load(&path), Cache::default());
+            // Written before 1.4.4.
+            std::fs::write(&path, br#"{"entries":[["2.0.101989",108340624]]}"#).unwrap();
             assert_eq!(Cache::load(&path), Cache::default());
         }
 

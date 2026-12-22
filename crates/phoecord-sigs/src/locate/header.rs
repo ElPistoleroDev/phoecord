@@ -14,7 +14,7 @@ use crate::{
         Index, Isa, Native, Op, Reg, Step, Value,
         flow::{self, Regs, Val},
     },
-    locate::{clears, regs_of, rows},
+    locate::{Func, clears, regs_of, rows},
     one, only,
 };
 
@@ -906,14 +906,28 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
     let push = match child_kind {
         Some(child_kind) => kinded_push(ix, &push_child, child_kind, HEAD, kind_of)?,
         // Every crate keeps a copy of the text push, inlined out of the generic one; the one in
-        // `child_node`'s own crate sits nearest it, as it does where the kind is passed.
-        None => push_child
-            .flat_callers()
-            .iter()
-            .filter(|func| tagged_pushes(ix, &func.flat_steps(), 1).contains(&push_child.start))
-            .map(|func| func.start)
-            .min_by_key(|start| start.abs_diff(child_node.start))
-            .ok_or("node push_text matched 0 times")?,
+        // `child_node`'s own crate sits nearest it, as it does where the kind is passed. Builders
+        // that inline the push (hundreds of calls) and pushes of other texts tag a child 1 too.
+        None => {
+            let nearest = |shape: &dyn Fn(&Func<'_>) -> bool| {
+                push_child
+                    .flat_callers()
+                    .iter()
+                    .filter(|func| {
+                        tagged_pushes(ix, &func.flat_steps(), 1).contains(&push_child.start)
+                    })
+                    .filter(|func| shape(func))
+                    .map(|func| func.start)
+                    .min_by_key(|start| start.abs_diff(child_node.start))
+            };
+            nearest(&|func| moves_text(ix, func))
+                // The shape was read on Windows; elsewhere a miss of it leaves the nearest.
+                .or_else(|| {
+                    let read = isa == crate::index::Isa::X86_64 { win64: true };
+                    (!read).then(|| nearest(&|_| true)).flatten()
+                })
+                .ok_or("node push_text matched 0 times")?
+        }
     };
 
     let builders = builders(header);
@@ -971,6 +985,35 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
     }
     let color = only(shared, "node text_color")?;
     Ok(NodeText { new, color, push })
+}
+
+/// Whether `func` is the text push alone, `(node, &SmolStr) -> node`: small, with no more than the
+/// borrow of the node and the push to call, moving the 24 bytes out of its second argument (the
+/// third word is read through it).
+fn moves_text(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    const SMALL: usize = 0x100;
+    const CALLS: usize = 3;
+    let steps = func.flat_steps();
+    let Some(text) = ix.isa.arg(1) else {
+        return false;
+    };
+    if func.size() > SMALL || steps.iter().filter(|step| flow::calls(step)).count() > CALLS {
+        return false;
+    }
+    let mut moved = false;
+    flow::follow(ix.isa, &steps, text, |step, holds| {
+        moved |= match step.op {
+            Op::Load {
+                base,
+                offset: 0x10,
+                size: 8,
+                ..
+            } => holds(base),
+            Op::LoadPair { base, offset, .. } => holds(base) && offset <= 0x10,
+            _ => false,
+        };
+    });
+    moved
 }
 
 /// The text push where `child_node` passes its node kind: a caller of `push_child` that tags its
@@ -1169,4 +1212,54 @@ fn styles_name(ix: &Index<'_>, func: usize) -> Option<NameStyle> {
             })
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::{Format, test_eh_frame};
+    use crate::image::{Image, Segment};
+    use crate::index::Isa;
+    use crate::index::test_image::{BASE, image};
+
+    /// [`moves_text`] of one Win64 function of `code`.
+    fn moves(code: &[u8]) -> bool {
+        const EH: usize = BASE + 0x1000;
+        let mut img: Image<'_> = image(Format::Elf, code.to_vec());
+        let ranges = [(BASE, BASE + code.len(), None)];
+        img.segments.push(Segment {
+            addr: EH,
+            bytes: test_eh_frame(EH, &ranges).into(),
+            executable: false,
+            writable: false,
+        });
+        img.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&img, Isa::X86_64 { win64: true });
+        moves_text(&ix, &ix.func(BASE).unwrap())
+    }
+
+    const CALL: [u8; 5] = [0xe8, 0, 0, 0, 0];
+
+    #[test]
+    fn only_a_small_function_moving_its_second_argument_is_the_text_push() {
+        // mov rax, [rdx + 10h]
+        let text = [0x48, 0x8b, 0x42, 0x10];
+        let push = [&text[..], &CALL, &CALL, &[0xc3]].concat();
+        assert!(moves(&push));
+        // mov rsi, rdx; mov rax, [rsi + 10h]: through a copy.
+        let copied = [
+            &[0x48, 0x89, 0xd6, 0x48, 0x8b, 0x46, 0x10],
+            &CALL[..],
+            &[0xc3],
+        ]
+        .concat();
+        assert!(moves(&copied));
+        // A push of another text: its second argument is not read.
+        assert!(!moves(&[&CALL[..], &CALL, &[0xc3]].concat()));
+        // A builder that inlines the push calls much more, or is large.
+        let builder = [&text[..], &CALL.repeat(4), &[0xc3]].concat();
+        assert!(!moves(&builder));
+        let large = [&text[..], &[0x90; 0x100], &CALL, &[0xc3]].concat();
+        assert!(!moves(&large));
+    }
 }

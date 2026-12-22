@@ -39,22 +39,26 @@ fn first_time(seen: &std::sync::atomic::AtomicU8, answer: u8) -> bool {
 }
 
 /// The hold's RVA for a gate-only start: what `cache` holds for this exact exe and PhoeCord
-/// release (`build`), else what `locate` finds, remembered there. A miss is not remembered.
+/// release (`build`) while `read` still reads the same code there, else what `locate` finds,
+/// remembered there. A miss is not remembered.
 /// `true` when it came from the cache.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub fn gate_only_rva(
     cache: Option<&Path>,
     build: &str,
+    read: &crate::hooks::access_gate::ReadCode<'_>,
     locate: impl FnOnce() -> Result<usize, String>,
 ) -> Result<(usize, bool), String> {
     use crate::hooks::access_gate::Cache;
     let mut stored = cache.map(Cache::load).unwrap_or_default();
-    if let Some(rva) = stored.get(build) {
+    if let Some(rva) = stored.get(build, read) {
         return Ok((rva as usize, true));
     }
     let rva = locate()?;
-    if let (Some(path), Ok(rva)) = (cache, u32::try_from(rva)) {
-        stored.put(build, rva);
+    if let (Some(path), Ok(at)) = (cache, u32::try_from(rva))
+        && let Some(code) = read(at)
+    {
+        stored.put(build, at, code);
         let _ = stored.save(path);
     }
     Ok((rva, false))
@@ -134,13 +138,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("alert-hold.json");
         let cache = Some(path.as_path());
-        let miss = gate_only_rva(cache, "a", || Err("nothing".into()));
+        let same = |_: u32| Some("aa".to_string());
+        let miss = gate_only_rva(cache, "a", &same, || Err("nothing".into()));
         assert_eq!(miss, Err("nothing".into()));
-        assert_eq!(gate_only_rva(cache, "a", || Ok(0x10)), Ok((0x10, false)));
-        let again = gate_only_rva(cache, "a", || panic!("located twice"));
+        assert_eq!(
+            gate_only_rva(cache, "a", &same, || Ok(0x10)),
+            Ok((0x10, false))
+        );
+        let again = gate_only_rva(cache, "a", &same, || panic!("located twice"));
         assert_eq!(again, Ok((0x10, true)));
-        assert_eq!(gate_only_rva(cache, "b", || Ok(0x20)), Ok((0x20, false)));
-        assert_eq!(gate_only_rva(None, "a", || Ok(0x30)), Ok((0x30, false)));
+        // Other code at that place: located anew.
+        let other = |_: u32| Some("bb".to_string());
+        assert_eq!(
+            gate_only_rva(cache, "a", &other, || Ok(0x11)),
+            Ok((0x11, false))
+        );
+        assert_eq!(
+            gate_only_rva(cache, "b", &same, || Ok(0x20)),
+            Ok((0x20, false))
+        );
+        assert_eq!(
+            gate_only_rva(None, "a", &same, || Ok(0x30)),
+            Ok((0x30, false))
+        );
     }
 
     #[test]

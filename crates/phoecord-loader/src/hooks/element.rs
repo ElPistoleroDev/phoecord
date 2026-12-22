@@ -43,10 +43,12 @@
 //! said in [`Built`]. [`Builders::text_input`] ([`Builders::with_inputs`]) is a child too: the
 //! client's text field ([`crate::hooks::input`]).
 
+use crate::div_layout::{Groups, NAME_LEN};
 use crate::hooks::abi::Memory;
 use crate::hooks::click::Clicks;
 use crate::hooks::input::{Draw, Fields, Inputs};
 use crate::hooks::style::{self, Style};
+use phoecord_sigs::locate::gpui_layout::DivLayout;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -97,55 +99,59 @@ const NO_POSITION: u8 = 2;
 /// 0.1.0.2208 (ken, 2026-12-04): with 1 here a block over the title bar's drag area made
 /// `WM_NCHITTEST` answer "client" and a click reached the switch in it; the byte at 0x4d9
 /// written before did neither.
-const BLOCKS_HITS: usize = 0x4df;
+#[cfg(test)]
+const BLOCKS_HITS: usize = crate::div_layout::FIRST.groups.blocks_hits;
 
 /// Where the running build keeps [`GROUP`], [`GROUP_HOVER`] and [`BLOCKS_HITS`] in a `Div`'s
-/// interactivity: decoded from its code when the three are laid out as on the builds before (the
-/// hover name right after the name, the byte past the hover style), else 0.1.0.2498's.
-/// 2.0.101321 and 2.0.101329 moved the byte to `0x4e7` (the interactivity grew by a word in its
-/// tail); Stable 2.0.101989 moved all three by `0x38` (`0x3f0`, `0x408`, `0x4ef`), where the
-/// fixed offsets wrote over its element id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Groups {
-    group: usize,
-    hover: usize,
-    blocks_hits: usize,
+/// interactivity (`crate::div_layout`); `None`, said once in the log, where that is not known:
+/// then nothing is written there. 2.0.101321 moved the byte to `0x4e7` (the interactivity grew by
+/// a word in its tail), Stable 2.0.101989 all three by `0x38`, where the fixed offsets wrote over
+/// its element id.
+fn groups() -> Option<Groups> {
+    static AT: OnceLock<Option<Groups>> = OnceLock::new();
+    // Before the locators have run, and where they cannot read the client: the signature table's
+    // builds.
+    let Some(layouts) = crate::structural::layouts() else {
+        return Some(crate::div_layout::FIRST.groups);
+    };
+    *AT.get_or_init(|| {
+        crate::div_layout::groups(layouts, crate::structural::build())
+            .map_err(|e| {
+                crate::log::Logger::from_env().log(&format!(
+                    "element: no hover groups and no blocks that stop a click on this build ({e})"
+                ));
+            })
+            .ok()
+    })
 }
 
-fn groups() -> Groups {
-    crate::structural::layouts()
-        .and_then(|layouts| layouts.interactivity.as_ref().ok())
-        .filter(|found| {
-            (0x300..0x500).contains(&found.group)
-                && found.group_hover == found.group + (GROUP_HOVER - GROUP)
-                && found.blocks_hits > found.group_hover + (GROUP_HOVER_STYLE - GROUP_HOVER)
-                && found.blocks_hits < 0x600
-        })
-        .map_or(
-            Groups {
-                group: GROUP,
-                hover: GROUP_HOVER,
-                blocks_hits: BLOCKS_HITS,
-            },
-            |found| Groups {
-                group: found.group,
-                hover: found.group_hover,
-                blocks_hits: found.blocks_hits,
-            },
+/// What keeps this build's `Div` from the handles PhoeCord makes it in, if anything: it is larger
+/// than their room, or keeps its children elsewhere.
+pub fn div_moved(div: &DivLayout) -> Option<String> {
+    if div.size > DIV_ROOM {
+        return Some(format!(
+            "a Div is {:#x} bytes, PhoeCord has room for {DIV_ROOM:#x}",
+            div.size
+        ));
+    }
+    (div.children != CHILDREN).then(|| {
+        format!(
+            "a Div's children are at {:#x}, PhoeCord's are at {CHILDREN:#x}",
+            div.children
         )
+    })
 }
 
-/// [`BLOCKS_HITS`] on the running build ([`groups`]).
-fn blocks_hits() -> usize {
-    groups().blocks_hits
-}
 /// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
 /// unset.
-const GROUP: usize = 0x3b8;
+#[cfg(test)]
+const GROUP: usize = crate::div_layout::FIRST.groups.group;
 /// The group hover style: the group's name, unset as [`GROUP`], then at [`GROUP_HOVER_STYLE`]
 /// a boxed `StyleRefinement`.
-const GROUP_HOVER: usize = 0x3d0;
-const GROUP_HOVER_STYLE: usize = GROUP_HOVER + 24;
+#[cfg(test)]
+const GROUP_HOVER: usize = crate::div_layout::FIRST.groups.hover;
+#[cfg(test)]
+const GROUP_HOVER_STYLE: usize = GROUP_HOVER + NAME_LEN;
 
 /// The group of a marked element and of the lines it reveals. The client keeps a stack for each
 /// name, so every marked element may use the same one.
@@ -427,10 +433,13 @@ impl Styling {
     /// # Safety
     /// `div` is a `Div` `div()` has just made.
     unsafe fn name_group(&self, div: usize, name: &'static str) -> bool {
+        let Some(at) = groups() else {
+            return false;
+        };
         // SAFETY: the caller's contract; the field is 24 bytes inside the interactivity,
         // aligned to 8. An unset name owns nothing, and the static form nothing either.
         unsafe {
-            let group = ((self.interactivity)(div) as *mut u8).add(groups().group);
+            let group = ((self.interactivity)(div) as *mut u8).add(at.group);
             if group.read() != 0xff {
                 return false;
             }
@@ -446,12 +455,15 @@ impl Styling {
     /// # Safety
     /// `div` is a `Div` `div()` has just made, and a `Div` of the group `name` will hold it.
     unsafe fn reveal_on_hover(&self, div: usize, name: &'static str, until: f32) -> bool {
+        let Some(at) = groups() else {
+            return false;
+        };
         // SAFETY: the caller's contract. The fields written are inside the style and the
         // interactivity and own nothing before; the box is the client's own allocation of a
         // `StyleRefinement`, filled by its `default()`, which the client frees with the `Div`.
         unsafe {
             let style = (self.style)(div) as *mut u8;
-            let hover = ((self.interactivity)(div) as *mut u8).add(groups().hover);
+            let hover = ((self.interactivity)(div) as *mut u8).add(at.hover);
             if style.add(STYLE_OPACITY).cast::<u32>().read() != 0 || hover.read() != 0xff {
                 return false;
             }
@@ -462,10 +474,7 @@ impl Styling {
             (self.default_style)(shown as usize);
             set_opacity(shown, 1.0);
             hover.cast::<SharedString>().write(SharedString::of(name));
-            hover
-                .add(GROUP_HOVER_STYLE - GROUP_HOVER)
-                .cast::<*mut u8>()
-                .write(shown);
+            hover.add(NAME_LEN).cast::<*mut u8>().write(shown);
             set_opacity(style, until);
         }
         true
@@ -753,9 +762,12 @@ impl SharedString {
     }
 }
 
-/// Room for a `Div` handle: the client's own temporaries are this far apart, 16-byte aligned.
+/// Room for a `Div` handle: the client's own temporaries are this far apart, 16-byte aligned. A
+/// `Div` is 0x88 bytes on every build read; [`div_moved`] tells a larger one.
+const DIV_ROOM: usize = 0x90;
+
 #[repr(C, align(16))]
-struct DivSlot([u8; 0x90]);
+struct DivSlot([u8; DIV_ROOM]);
 
 /// An `AnyElement`.
 #[repr(C, align(16))]
@@ -1126,7 +1138,7 @@ impl Builders {
     /// # Safety
     /// As [`Builders::styled_div`]: during a draw, on the client's UI thread.
     pub unsafe fn div_shape(&self, interactivity: usize, size: usize) -> Option<(usize, usize)> {
-        let mut div = DivSlot([0; 0x90]);
+        let mut div = DivSlot([0; DIV_ROOM]);
         let mut element = AnySlot([0; 4]);
         // SAFETY: forwarded from the caller's contract; the `Div` is made, read and consumed once,
         // and its element's data is read within the allocation that holds the moved `Div`.
@@ -1161,7 +1173,7 @@ impl Builders {
         if text.is_some() && self.text.is_none() {
             return None;
         }
-        let mut div = DivSlot([0; 0x90]);
+        let mut div = DivSlot([0; DIV_ROOM]);
         let mut element = AnySlot([0; 4]);
         // SAFETY: forwarded from the caller's contract. The `Div` has just been made, so its
         // style is the client's default; the text element is moved once onto its children and
@@ -1249,7 +1261,7 @@ impl Builders {
             return Err(ElementError::NoText);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut holder = DivSlot([0; 0x90]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract; the holder has just been made, and a
         // holder that cannot be pinned is given up unused (it stays in the frame's arena).
         unsafe {
@@ -1352,7 +1364,7 @@ impl Builders {
             }
         }
         if let Some(styling) = struck {
-            let mut wrapper = DivSlot([0; 0x90]);
+            let mut wrapper = DivSlot([0; DIV_ROOM]);
             let mut element = AnySlot([0; 4]);
             // SAFETY: forwarded from the caller's contract. `original` is moved into the
             // wrapper, and the wrapper's element takes its place.
@@ -1364,13 +1376,13 @@ impl Builders {
             }
             original = element;
         }
-        let mut root = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract.
         unsafe { (self.div)(address(&mut root), location) };
         if let Some(styling) = hidden {
             // SAFETY: forwarded from the caller's contract; the root has just been made.
             let grouped = unsafe { styling.name_group(address(&mut root), HOVER_GROUP) };
-            let mut holder = DivSlot([0; 0x90]);
+            let mut holder = DivSlot([0; DIV_ROOM]);
             let mut element = AnySlot([0; 4]);
             // SAFETY: as above. The holder is hidden only when the root, which will hold it,
             // has the group that shows it again.
@@ -1464,7 +1476,7 @@ impl Builders {
         // is moved into the root, or left alone when hidden, before `out` is written over.
         unsafe {
             if let (Some(style), Some(styling)) = (around, styling) {
-                let mut wrapper = DivSlot([0; 0x90]);
+                let mut wrapper = DivSlot([0; DIV_ROOM]);
                 let mut element = AnySlot([0; 4]);
                 (self.div)(address(&mut wrapper), location);
                 // As wide as the slot, like the root below, unless the caller says otherwise.
@@ -1477,7 +1489,7 @@ impl Builders {
                 (self.into_any)(address(&mut element), address(&mut wrapper));
                 original = element;
             }
-            let mut root = DivSlot([0; 0x90]);
+            let mut root = DivSlot([0; DIV_ROOM]);
             (self.div)(address(&mut root), location);
             let mut grouped = false;
             if let Some(styling) = styling {
@@ -1500,7 +1512,7 @@ impl Builders {
             }
             let list = address(&mut root) + CHILDREN;
             if let (Some(color), Some(styling)) = (tint, styling) {
-                let mut layer = DivSlot([0; 0x90]);
+                let mut layer = DivSlot([0; DIV_ROOM]);
                 (self.div)(address(&mut layer), location);
                 style::write(
                     (styling.style)(address(&mut layer)) as *mut u8,
@@ -1520,7 +1532,7 @@ impl Builders {
             }
             match styling {
                 Some(styling) if composed.indent > 0.0 && !made.is_empty() => {
-                    let mut column = DivSlot([0; 0x90]);
+                    let mut column = DivSlot([0; DIV_ROOM]);
                     (self.div)(address(&mut column), location);
                     style::write(
                         (styling.style)(address(&mut column)) as *mut u8,
@@ -1540,7 +1552,7 @@ impl Builders {
                 }
             }
             if let (Some(color), Some(styling)) = (cover, styling) {
-                let mut layer = DivSlot([0; 0x90]);
+                let mut layer = DivSlot([0; DIV_ROOM]);
                 (self.div)(address(&mut layer), location);
                 style::write(
                     (styling.style)(address(&mut layer)) as *mut u8,
@@ -1552,7 +1564,7 @@ impl Builders {
                 (self.push_child)(list, address(&mut element));
             }
             if let (Some((children, at)), Some(styling)) = (pinned, styling) {
-                let mut holder = DivSlot([0; 0x90]);
+                let mut holder = DivSlot([0; DIV_ROOM]);
                 (self.div)(address(&mut holder), location);
                 if styling.pin(address(&mut holder), at) && (grouped || composed.group.is_none()) {
                     for child in children {
@@ -1588,8 +1600,8 @@ impl Builders {
             return Err(ElementError::NotAnElement);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let mut holder = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract; both `Div`s have just been made, and the
         // root, of the group, will hold the holder. Nothing is moved until both took their
         // styles: a `Div` given up here stays in the frame's arena unused.
@@ -1757,8 +1769,8 @@ impl Builders {
             return Err(ElementError::NoText);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let mut holder = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // `align: Center`: the client's own row keeps its height and sits in the middle of the
         // root, which is as high as the taller of it and the children. Stretched (the default),
         // a row shorter than the children's 32 px slots grew with them and its icons (GIF,
@@ -1836,7 +1848,7 @@ impl Builders {
     /// As [`Builders::push_into`].
     pub unsafe fn probe_children(&self, mem: &dyn Memory) -> Result<ChildrenLayout, String> {
         let location = (&raw const LOCATION) as usize;
-        let mut div = DivSlot([0; 0x90]);
+        let mut div = DivSlot([0; DIV_ROOM]);
         let at = address(&mut div);
         let read = || -> Result<Vec<u64>, String> {
             let mut raw = vec![0u8; 8 * CHILD_AREA_WORDS];
@@ -2036,8 +2048,8 @@ impl Builders {
             return Err(ElementError::NoText);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let mut holder = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // The root is a row as large as the element: it neither grows nor shrinks in its parent,
         // and the element sits in its middle should the parent stretch it.
         let root_style = Style {
@@ -2113,7 +2125,7 @@ impl Builders {
             clip: true,
             ..Style::default()
         };
-        let mut root = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
         // style is its own. A `Div` given up here stays in the frame's arena unused.
         let styled = unsafe {
@@ -2158,8 +2170,8 @@ impl Builders {
             return Err(ElementError::NoText);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let mut holder = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract; both `Div`s have just been made. Nothing
         // is moved until both took their styles: a `Div` given up here stays in the frame's
         // arena unused.
@@ -2260,8 +2272,8 @@ impl Builders {
             return Err(ElementError::NoText);
         }
         let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let mut holder = DivSlot([0; 0x90]);
+        let mut root = DivSlot([0; DIV_ROOM]);
+        let mut holder = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract; both `Div`s have just been made. Nothing
         // is moved until both took their styles: a `Div` given up here stays in the frame's
         // arena unused.
@@ -2344,7 +2356,7 @@ impl Builders {
         if matches!(block.hover, Hover::Reveal { .. } | Hover::Lift { .. }) {
             wanted.opacity = None;
         }
-        let mut div = DivSlot([0; 0x90]);
+        let mut div = DivSlot([0; DIV_ROOM]);
         let mut element = AnySlot([0; 4]);
         // SAFETY: forwarded from the caller's contract. The `Div` has just been made, so its
         // style is the client's default and its interactivity empty; each child is moved once,
@@ -2359,9 +2371,10 @@ impl Builders {
             };
             if block.style.blocks_hits
                 && let Some(styling) = self.styling
+                && let Some(at) = groups()
             {
                 let hits =
-                    ((styling.interactivity)(address(&mut div)) as *mut u8).add(blocks_hits());
+                    ((styling.interactivity)(address(&mut div)) as *mut u8).add(at.blocks_hits);
                 if hits.read() == 0 {
                     hits.write(1);
                 }
@@ -2463,7 +2476,7 @@ impl Builders {
         let mut element = AnySlot([0; 4]);
         match child {
             Child::EmptyDiv => {
-                let mut div = DivSlot([0; 0x90]);
+                let mut div = DivSlot([0; DIV_ROOM]);
                 // SAFETY: forwarded from the caller's contract. Both slots are as large as what
                 // is written and aligned as the client aligns them; the `Div` is consumed once.
                 unsafe {
@@ -2496,7 +2509,7 @@ impl Builders {
         if !holds_element(mem, out) {
             return Err(ElementError::NotAnElement);
         }
-        let mut div = DivSlot([0; 0x90]);
+        let mut div = DivSlot([0; DIV_ROOM]);
         // SAFETY: forwarded from the caller's contract: `div` and `into_any` are the client's own,
         // `div` fills the fresh slot and `into_any` moves it into `out`, which the client's render
         // has just written and the caller owns until it returns.

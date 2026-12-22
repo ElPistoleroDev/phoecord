@@ -232,7 +232,9 @@ unsafe fn make_button(target: &State, current: Current) -> Option<usize> {
         .unwrap_or("phoenix-hover-translate");
     let div = button.wrapping_add(0x10);
     let div_off = crate::hooks::click::div_interactivity_offset();
-    let inter = read_usize(div.wrapping_add(div_off)).filter(|&p| p >= 0x10000);
+    let inter = div_off
+        .and_then(|at| read_usize(div.wrapping_add(at)))
+        .filter(|&p| p >= 0x10000);
     // SAFETY: `inter` is the interactivity pointer the button `Div` carries (from this draw).
     let attached = inter.is_some_and(|inter| unsafe {
         target
@@ -241,17 +243,19 @@ unsafe fn make_button(target: &State, current: Current) -> Option<usize> {
     });
     if !attached && !LOGGED.swap(true, Ordering::Relaxed) {
         let id_off = crate::hooks::click::element_id_at();
-        let list_off = crate::hooks::click::CLICK_LISTENERS;
-        let seen = inter.map(|p| {
-            (
-                read_u8(p.wrapping_add(id_off)),
-                read_usize(p.wrapping_add(list_off)),
-                read_usize(p.wrapping_add(list_off + 8)),
-                read_usize(p.wrapping_add(list_off + 16)),
-            )
-        });
+        let list_off = crate::hooks::click::click_listeners_at();
+        let seen = inter
+            .zip(id_off.zip(list_off))
+            .map(|(p, (id_off, list_off))| {
+                (
+                    read_u8(p.wrapping_add(id_off)),
+                    read_usize(p.wrapping_add(list_off)),
+                    read_usize(p.wrapping_add(list_off + 8)),
+                    read_usize(p.wrapping_add(list_off + 16)),
+                )
+            });
         Logger::from_env().log(&format!(
-            "hover bar: Translate button has no click (interactivity {inter:?}, div offset {div_off:#x}, id/list {seen:?})"
+            "hover bar: Translate button has no click (interactivity {inter:?}, div offset {div_off:x?}, id/list {seen:?})"
         ));
     }
     Some(button)

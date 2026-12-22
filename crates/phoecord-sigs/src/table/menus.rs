@@ -454,7 +454,8 @@ fn rows_steps_among(ix: &Index<'_>, callees: Vec<usize>, item_size: usize) -> Ve
     // since on most builds that alone already picks one step out of every callee; a build whose compiler keeps the
     // reference in another register for this particular internal call (2.0.101652's Linux channel
     // builder, `rbx`) falls back to any base, trusting `names_size` alone to tell the read apart
-    // from an unrelated one once `rdx` turns up none or more than one.
+    // from an unrelated one once `rsi` turns up none or more than one. Windows builds keep it in
+    // `rdx`: there another base is another function (Stable 2.0.101989 has some beside the step).
     let reads_len = |head: &[iced_x86::Instruction], any_base: bool| {
         head.iter().take(READS_LEN).any(|insn| {
             insn.mnemonic() == iced_x86::Mnemonic::Mov
@@ -487,7 +488,7 @@ fn rows_steps_among(ix: &Index<'_>, callees: Vec<usize>, item_size: usize) -> Ve
         found
     };
     let strict = pick(false);
-    if strict.is_empty() || strict.len() > 1 {
+    if sysv && strict.len() != 1 {
         pick(true)
     } else {
         strict
@@ -1242,4 +1243,40 @@ fn closure_slot(ix: &Index<'_>, helper: usize) -> Found<usize> {
     slots.sort_unstable();
     slots.dedup();
     crate::one("Copy Link closure's channel slot", &slots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::Format;
+    use crate::index::Isa;
+    use crate::index::test_image::{BASE, image};
+
+    /// [`rows_steps_among`] two functions, each `mov rax, [base + 10h]; imul rax, rax, 38h; ret`
+    /// with the ModRM byte of its base.
+    fn steps(win64: bool, bases: [u8; 2]) -> Vec<usize> {
+        const ITEM: usize = 0x38;
+        let mut code = vec![0xcc; 0x200];
+        for (n, base) in bases.into_iter().enumerate() {
+            let step = [0x48, 0x8b, base, 0x10, 0x48, 0x6b, 0xc0, ITEM as u8, 0xc3];
+            code[n * 0x100..][..step.len()].copy_from_slice(&step);
+        }
+        let image = image(Format::Elf, code);
+        let ix = Index::new(&image, Isa::X86_64 { win64 });
+        rows_steps_among(&ix, vec![BASE, BASE + 0x100], ITEM)
+    }
+
+    #[test]
+    fn another_base_is_the_rows_step_only_on_linux() {
+        const RBX: u8 = 0x43;
+        const RDX: u8 = 0x42;
+        const RSI: u8 = 0x46;
+        assert_eq!(steps(true, [RBX, RDX]), [BASE + 0x100]);
+        assert_eq!(steps(false, [RBX, RSI]), [BASE + 0x100]);
+        // No step keeps the Vec's register: Linux takes the other base, Windows takes none.
+        assert_eq!(steps(true, [RBX, RBX]), [0usize; 0]);
+        assert_eq!(steps(false, [RBX, RBX]), [BASE, BASE + 0x100]);
+        // Two that do stay two, for the caller to refuse.
+        assert_eq!(steps(true, [RDX, RDX]), [BASE, BASE + 0x100]);
+    }
 }

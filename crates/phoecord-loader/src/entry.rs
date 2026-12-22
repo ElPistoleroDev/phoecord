@@ -799,9 +799,12 @@ fn gate_only_message_alerts(log: &Logger) {
             .join("PhoeCord")
             .join("alert-hold.json")
     });
-    let found = crate::hooks::message_alerts::gate_only_rva(cache.as_deref(), &build, || {
-        crate::structural::alert_hold(&pe, image.as_ptr() as usize)
-    });
+    let found = crate::hooks::message_alerts::gate_only_rva(
+        cache.as_deref(),
+        &build,
+        &|rva| crate::hooks::access_gate::code_in_memory(image.as_ptr() as usize, rva),
+        || crate::structural::alert_hold(&pe, image.as_ptr() as usize),
+    );
     if let Ok((_, cached)) = &found {
         log.log(&format!(
             "message_alerts: {} in {} ms",
@@ -5366,7 +5369,7 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
     for line in s.report() {
         log.log(&line);
     }
-    crate::structural::set_current(s);
+    crate::structural::set_current(s, v.file_version.as_deref().unwrap_or(""));
 }
 
 /// `SizeOfImage` of the host exe, 0 when unreadable (every locator then fails as out of image).

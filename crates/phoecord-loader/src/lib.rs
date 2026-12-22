@@ -31,6 +31,7 @@
 pub mod aob;
 pub mod check;
 pub mod choice;
+pub mod div_layout;
 pub mod element_ids;
 /// The typed locators of the in-process hook targets (`hooks::found` is this module). Built without
 /// the `dll` feature too: `phoecord launch` runs the same locators on `Discord.exe` on disk to pick

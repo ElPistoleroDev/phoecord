@@ -228,6 +228,9 @@ pub enum LocatorError {
     Structural(&'static str, String),
     /// The target was found, but a field offset it holds could not be read from its code.
     NoOffset(&'static str, u32),
+    /// The function was found, but this build is not known to lay out what PhoeCord writes into
+    /// what it makes as PhoeCord does.
+    Layout(&'static str, String),
 }
 
 impl fmt::Display for LocatorError {
@@ -242,6 +245,9 @@ impl fmt::Display for LocatorError {
             }
             LocatorError::NoOffset(n, rva) => {
                 write!(f, "{n}: no field offset read from the code at rva {rva:#x}")
+            }
+            LocatorError::Layout(n, why) => {
+                write!(f, "{n}: not used on this build: {why}")
             }
             LocatorError::Disagrees(n, rva) => {
                 write!(
@@ -1208,8 +1214,15 @@ impl Scan<'_> {
 
     /// All three element functions, or none: a half of them cannot leave a valid element.
     pub fn element_builders(&self) -> Result<Found<ElementBuilders>, LocatorError> {
+        let rva = self.rva(ELEMENT_DIV)?;
+        // The `Div` is made in PhoeCord's own room and its children pushed at PhoeCord's offset.
+        #[cfg(feature = "dll")]
+        crate::div_layout::confirm(self.structural, self.build, |at| {
+            crate::hooks::element::div_moved(&at.div)
+        })
+        .map_err(|e| LocatorError::Layout(ELEMENT_DIV, e))?;
         Ok(Found {
-            rva: self.rva(ELEMENT_DIV)?,
+            rva,
             target: ElementBuilders {
                 push_child_rva: self.rva(ELEMENT_PUSH_CHILD)?,
                 into_any_rva: self.rva(ELEMENT_INTO_ANY)?,
@@ -1357,6 +1370,7 @@ impl Scan<'_> {
     /// The style functions with the allocator, or none: a boxed style from the wrong allocator,
     /// or without its default, would corrupt the client's element.
     pub fn element_styling(&self) -> Result<Found<ElementStyling>, LocatorError> {
+        self.style_confirmed()?;
         Ok(Found {
             rva: self.rva(ELEMENT_STYLE)?,
             target: ElementStyling {
@@ -1368,21 +1382,43 @@ impl Scan<'_> {
     }
 
     /// The style layout `crate::hooks::style` writes. It must be the very function
-    /// [`Scan::element_styling`] takes for the default, or the build is not the one read.
+    /// [`Scan::element_styling`] takes for the default, or the build is not the one read, and the
+    /// style decoded from a new build's code must be laid out as PhoeCord writes it.
     pub fn element_layout(&self) -> Result<Found<ElementLayout>, LocatorError> {
         let rva = self.rva(ELEMENT_LAYOUT)?;
         if rva != self.rva(ELEMENT_STYLE_DEFAULT)? {
             return Err(LocatorError::Disagrees(ELEMENT_LAYOUT, rva));
         }
+        self.style_confirmed()?;
         Ok(Found {
             rva,
             target: ElementLayout,
         })
     }
 
+    /// The structural locator finds the style's default wherever its fields sit: whether this
+    /// build has them where PhoeCord writes them.
+    fn style_confirmed(&self) -> Result<(), LocatorError> {
+        #[cfg(feature = "dll")]
+        crate::div_layout::confirm(self.structural, self.build, |at| {
+            crate::hooks::style::moved(&at.style)
+        })
+        .map_err(|e| LocatorError::Layout(ELEMENT_LAYOUT, e))?;
+        Ok(())
+    }
+
     /// Both offsets with the two functions, or none: a listener without an id is never called,
-    /// and its list must come from the client's allocator.
+    /// and its list must come from the client's allocator. Where the structural locators ran, both
+    /// offsets must be known for this build (`crate::div_layout`).
     pub fn element_clicks(&self) -> Result<Found<ElementClicks>, LocatorError> {
+        if let Some(s) = self.structural {
+            let layouts = &s.targets.layouts;
+            let ids = s.targets.element_ids.as_ref().ok();
+            crate::div_layout::click_listeners(layouts, self.build)
+                .map_err(|e| LocatorError::Layout(ELEMENT_CLICK, e))?;
+            crate::div_layout::element_id(layouts, ids.map(|i| i.layout.element_id), self.build)
+                .map_err(|e| LocatorError::Layout(ELEMENT_ID, e))?;
+        }
         Ok(Found {
             rva: self.rva(ELEMENT_CLICK)?,
             target: ElementClicks {
@@ -1961,6 +1997,84 @@ element_layout = { aob = \"AA 21\" }",
         for name in [ELEMENT_LAYOUT, ELEMENT_CLICK, ELEMENT_ID] {
             assert!(sigs.iter().any(|s| s.name == name), "{name}");
         }
+    }
+
+    /// The structural locators find the functions of a new build wherever their fields sit; what
+    /// PhoeCord writes into what they make goes by the decoded layout.
+    #[cfg(feature = "dll")]
+    #[test]
+    fn a_new_builds_element_functions_are_used_only_with_the_known_layout() {
+        use crate::div_layout::tests::{NEW, layouts, stable};
+        use phoecord_sigs::table::elements::ElementWrites;
+        type Element = Result<ElementWrites, String>;
+        let with = |element: Element, build: &'static str| {
+            let mut targets = crate::structural::tests::targets(0x100);
+            targets.layouts = layouts(element);
+            targets.allocator = Ok(phoecord_sigs::targets::Allocator {
+                alloc: 0x110,
+                dealloc: 0x120,
+            });
+            for name in [
+                ELEMENT_DIV,
+                ELEMENT_PUSH_CHILD,
+                ELEMENT_INTO_ANY,
+                ELEMENT_STYLE,
+                ELEMENT_GROUP,
+                ELEMENT_STYLE_DEFAULT,
+                ELEMENT_LAYOUT,
+                ELEMENT_CLICK,
+                ELEMENT_ID,
+            ] {
+                targets.table.push((name.to_owned(), Ok(0x200)));
+            }
+            let structural = crate::structural::Structural { targets };
+            let scan = Scan {
+                sigs: &[],
+                text: &[],
+                text_rva: 0x1000,
+                image_len: 0x2000,
+                structural: Some(&structural),
+                build,
+            };
+            // (the Div, the style, the clicks)
+            [
+                scan.element_builders().map(|_| ()),
+                scan.element_layout()
+                    .and(scan.element_styling().map(|_| ())),
+                scan.element_clicks().map(|_| ()),
+            ]
+            .map(|found| match found {
+                Ok(()) => true,
+                Err(LocatorError::Layout(..)) => false,
+                Err(e) => panic!("{e}"),
+            })
+        };
+        let changed = |change: &dyn Fn(&mut ElementWrites)| {
+            let mut element = stable();
+            change(&mut element);
+            with(Ok(element), NEW)
+        };
+        assert_eq!(changed(&|_| ()), [true, true, true]);
+        // A Div with one more pair of words does not fit the room it is made in.
+        assert_eq!(changed(&|e| e.div.size = 0x98), [false, true, true]);
+        assert_eq!(changed(&|e| e.div.children = 0x48), [false, true, true]);
+        assert_eq!(changed(&|e| e.style.bytes = 0x288), [true, false, true]);
+        assert_eq!(changed(&|e| e.style.size[0] += 8), [true, false, true]);
+        assert_eq!(changed(&|e| e.style.max_size[1] += 8), [true, false, true]);
+        assert_eq!(changed(&|e| e.style.position -= 1), [true, false, true]);
+        // An offset that moved is followed (`div_layout`); one not decoded turns the clicks off.
+        let listeners = |at: Result<usize, String>| changed(&|e| e.click_listeners = at.clone());
+        assert_eq!(listeners(Ok(0x300)), [true, true, true]);
+        let id = changed(&|e| e.element_id = Err("missed".into()));
+        assert_eq!(id, [true, true, false]);
+        // Nothing decoded: off on a new build, as before on one that was read.
+        assert_eq!(with(Err("missed".into()), NEW), [false; 3]);
+        for build in ["0.1.0.2498", "2.0.101652", "2.0.101989", "2.0.102113"] {
+            assert_eq!(with(Err("missed".into()), build), [true; 3], "{build}");
+        }
+        // Between those the id moved; the Div and its style did not.
+        let between = with(Err("missed".into()), "2.0.101722");
+        assert_eq!(between, [true, true, false]);
     }
 
     #[test]
