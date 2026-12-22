@@ -145,7 +145,16 @@ fn rewrite(
                     if hyperlinks {
                         out.push_str(&format!("[{name}]({url})"));
                     } else {
+                        // As Vencord: text right against a bare link would become part of it.
+                        let joins = |c: char| !c.is_whitespace() && !matches!(c, '<' | '>');
+                        if out.chars().next_back().is_some_and(joins) {
+                            out.push(' ');
+                        }
                         out.push_str(&url);
+                        let next = tail[len..].chars().next();
+                        if next.is_some_and(|c| c == '<' || joins(c)) {
+                            out.push(' ');
+                        }
                     }
                 }
                 rest = &tail[len..];
@@ -277,7 +286,7 @@ impl Plugin for FakeNitro {
                 status: 200..=299,
                 body,
             } if matches_self(method, route) => {
-                let unlock = unlocks(&*host);
+                let unlock = unlocks(host);
                 unlock_user(&mut self.state.lock().unwrap(), unlock, body)
             }
             Event::Dispatch {
@@ -683,6 +692,16 @@ mod tests {
         assert_eq!(
             rewrite("<:x:333333>", |_, _| false, 64, false),
             "https://cdn.discordapp.com/emojis/333333.webp?size=64&name=x"
+        );
+    }
+
+    #[test]
+    fn a_bare_link_is_kept_apart_from_the_text_and_the_next_one() {
+        let url =
+            |id, name| format!("https://cdn.discordapp.com/emojis/{id}.webp?size=48&name={name}");
+        assert_eq!(
+            rewrite("hi<:x:333333><:y:444444>!", |_, _| false, 48, false),
+            format!("hi {} {} !", url(333333, "x"), url(444444, "y"))
         );
     }
 
