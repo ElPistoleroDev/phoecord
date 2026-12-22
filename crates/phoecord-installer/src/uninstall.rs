@@ -304,6 +304,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         "dev-token",
         // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
         phoecord_proxy::trust::BUNDLE_FILE,
+        crate::phoenix_release::LOCK_FILE,
         "launch.log",
         "proxy.log",
         "proxy.log.old",
@@ -525,7 +526,13 @@ mod tests {
         phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
-        for f in ["dev-token", "launch.log", "onboarded"] {
+        for f in [
+            "dev-token",
+            "launch.log",
+            "onboarded",
+            "ca-bundle.pem",
+            "phoenix-update.lock",
+        ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
         std::fs::create_dir_all(e.data_dir.join("updates")).unwrap();

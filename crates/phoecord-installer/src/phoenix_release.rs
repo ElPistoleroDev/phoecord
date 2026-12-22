@@ -32,6 +32,8 @@ pub(crate) const UPDATE_DIR: &str = "phoenix-update";
 const AUTO_MARK: &str = ".phoecord-auto";
 /// Where check results are remembered, under PhoeCord's data folder.
 pub(crate) const CHECKS_DIR: &str = "phoenix-checks";
+/// The lock of a download; the file stays on Linux and macOS.
+pub(crate) const LOCK_FILE: &str = "phoenix-update.lock";
 /// The folder beside the builds that holds the data folder of each release.
 const DATA_DIR: &str = "data";
 
@@ -350,7 +352,7 @@ struct Lock {
 impl Lock {
     fn take(data_dir: &Path) -> io::Result<Option<Lock>> {
         fs::create_dir_all(data_dir)?;
-        let path = data_dir.join("phoenix-update.lock");
+        let path = data_dir.join(LOCK_FILE);
         Ok(crate::apply_lock::open(&path)?.map(|file| Lock {
             #[cfg(windows)]
             path,
