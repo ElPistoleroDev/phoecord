@@ -80,6 +80,10 @@ pub fn read_pushes(
                     banners,
                     remove,
                 }) => {
+                    // One frame for the whole push, so a banner on screen changes now.
+                    if reset || !banners.is_empty() || !remove.is_empty() {
+                        crate::hooks::element_rules::refresh::want_frame();
+                    }
                     if let Some(user) = pushed.apply(model, reset, banners, &remove) {
                         log(&format!(
                             "{}: first USRBG banner from the proxy (user {user})",

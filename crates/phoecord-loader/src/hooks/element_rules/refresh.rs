@@ -20,7 +20,7 @@
 
 use crate::hooks::abi::Memory;
 use crate::log::Logger;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// `WindowInvalidator::set_dirty(invalidator, dirty)`, the invalidator being the `Rc` the window
 /// holds, or the address of the window's field holding it ([`Refresh::by_ref`], Canary
@@ -148,6 +148,15 @@ pub fn want() {
     REQUESTS.want();
 }
 
+/// [`want_frame`] asked since the last frame.
+static FRAME: AtomicBool = AtomicBool::new(false);
+
+/// As [`want`], for data that landed rather than a rule change: says nothing in the log, and any
+/// number of asks before the next frame make one refresh.
+pub fn want_frame() {
+    FRAME.store(true, Ordering::Release);
+}
+
 /// The client's `Window::refresh` pieces, once [`start`] found them.
 static REFRESH: std::sync::OnceLock<Refresh> = std::sync::OnceLock::new();
 
@@ -235,6 +244,13 @@ pub fn start(log: &Logger, base: usize) {
         ));
         crate::hooks::frames::add_task(move |_app, window| {
             let log = |line: &str| Logger::from_env().log(line);
+            // SAFETY: as below. A busy window is tried again at the next frame.
+            if FRAME.swap(false, Ordering::AcqRel)
+                && unsafe { refresh.window(&crate::hooks::ProcessMemory, window) }
+                    == Refreshed::Busy
+            {
+                want_frame();
+            }
             // SAFETY: the watch chain runs after a frame, before the next draw, on the client's
             // UI thread with its own window.
             unsafe {

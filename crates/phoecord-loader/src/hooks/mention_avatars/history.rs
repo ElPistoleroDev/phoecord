@@ -20,8 +20,13 @@ fn receive(r: &mut impl BufRead, model: &Avatars) {
                 Logger::from_env().log("mention_avatars: first history update from the proxy")
             });
         }
+        let mut drawn = false;
         for (user, hash) in users {
-            model.learn(user, hash.as_deref());
+            drawn |= model.learn(user, hash.as_deref()) && model.is_shown(user);
+        }
+        // One frame for the push, when it changes an avatar that was drawn.
+        if drawn {
+            crate::hooks::element_rules::refresh::want_frame();
         }
     }
 }

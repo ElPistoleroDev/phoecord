@@ -56,7 +56,7 @@ pub fn mark_of(wire: &WireMark) -> Mark {
     }
 }
 
-/// Messages whose mark a push just made deleted or edited (or edited again), waiting for the
+/// Messages whose mark a push just made deleted or edited (or edited again), or took away, waiting for the
 /// UI thread to ask their rows to draw again ([`take_dirty`]).
 static DIRTY: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 /// The oldest wait no longer when a reset pushes a whole history (rows on screen are few).
@@ -85,7 +85,17 @@ fn needs_repaint(old: Option<&Mark>, new: &Mark) -> bool {
     }
 }
 
-/// Applies one `logger.push` to `marks`. A mark that is newly deleted or edited is queued for
+/// Empties `marks`; whether a row may show one of them (red text, "History").
+fn clear(marks: &Marks) -> bool {
+    let drawn = marks
+        .all()
+        .iter()
+        .any(|(_, mark)| mark.deleted || !mark.changes.is_empty());
+    marks.clear();
+    drawn
+}
+
+/// Applies one `logger.push` to `marks`. A mark that is newly deleted or edited, or taken away, is queued for
 /// [`take_dirty`], so its row is drawn again within a frame, not after a fixed delay.
 pub fn apply(marks: &Marks, reset: bool, put: &[WireMark], remove: &[u64]) {
     apply_queueing(&DIRTY, marks, reset, put, remove);
@@ -99,8 +109,8 @@ fn apply_queueing(
     put: &[WireMark],
     remove: &[u64],
 ) {
-    if reset {
-        marks.clear();
+    if reset && clear(marks) {
+        crate::hooks::element_rules::refresh::want_frame();
     }
     let mut dirty = Vec::new();
     for wire in put {
@@ -111,6 +121,13 @@ fn apply_queueing(
         marks.put(wire.id, mark);
     }
     for id in remove {
+        // Its red text or "History" goes with it.
+        if marks
+            .get(*id)
+            .is_some_and(|mark| mark.deleted || !mark.changes.is_empty())
+        {
+            dirty.push(*id);
+        }
         marks.forget(*id);
     }
     if !dirty.is_empty() {
@@ -197,7 +214,9 @@ fn subscribe_forever() {
                     said = true;
                 }
             }
-            marks.clear();
+            if clear(&marks) {
+                crate::hooks::element_rules::refresh::want_frame();
+            }
         }
         pause = if began.elapsed() > RECONNECT_MAX {
             RECONNECT
@@ -304,6 +323,30 @@ mod tests {
         // A reset (the first push after a connect) draws the marked rows too.
         apply(&marks, true, &[wire(32, true)], &[]);
         assert_eq!(take_dirty(), [32]);
+    }
+
+    #[test]
+    fn a_removed_mark_asks_for_a_repaint() {
+        let marks = Marks::default();
+        let queue = std::sync::Mutex::new(Vec::new());
+        let mut bare = wire(42, false);
+        bare.changes.clear();
+        apply_queueing(&queue, &marks, false, &[wire(41, true), bare], &[]);
+        take(&queue);
+        apply_queueing(&queue, &marks, false, &[], &[41, 42, 43]);
+        assert_eq!(take(&queue), [41], "bare or unknown marks change nothing");
+    }
+
+    #[test]
+    fn clearing_says_whether_a_row_showed_a_mark() {
+        let marks = Marks::default();
+        let mut bare = wire(42, false);
+        bare.changes.clear();
+        apply(&marks, false, &[bare], &[]);
+        assert!(!clear(&marks));
+        apply(&marks, false, &[wire(41, true)], &[]);
+        assert!(clear(&marks));
+        assert!(marks.get(41).is_none());
     }
 
     #[test]

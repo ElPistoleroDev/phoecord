@@ -42,6 +42,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Windows: new messages show a notification and play their sound also on an account Discord has not given Phoenix access to. PhoeCord let such an account in, but the client went on holding its message alerts back without a word in its log. `loader.log` says at the first message what the client had answered (`message_alerts: …`). Works on a gate-only start too. Follows `[phoenix] access_gate`. Not seen live yet. (#1096)
+- A plugin's window opened from a message's line (AntiRickroll), from a profile picture (ViewIcons), or that the plugin needed more than two seconds to send, shows as soon as it arrives, not at the next mouse move. Not seen live yet.
+- MemberCount: the counts appear in the server's tooltip when the proxy answers, without moving the mouse. Not seen live yet.
+- ShowTimeoutDuration, proxy launch: a timeout the proxy answered late shows on its message at once. Not seen live yet.
+- TimezoneDB and WhoReacted on Discord 2.0.x: a clock still being looked up, and the faces that come after the first ones, appear without moving the mouse (tried up to five times, at growing pauses). Not seen live yet.
+- ShowTimeoutDuration on Discord 2.0.x (Windows): the countdown ticks while its message is on screen and the window is not minimized. Not seen live yet.
+- Message rows on Discord 2.0.x: PhoeCord's lines appear whole at once. Their fade-in could not get frames there and could stay invisible or half-way until the next mouse move. Not seen live yet.
+- USRBG banners and MentionAvatars' pictures that arrive after they were drawn, and MessageLogger's marks cleared when its connection to the proxy restarts, change on screen without a mouse move. Not seen live yet.
+- The account panel's and the toolbox's switches are drawn as soon as they are built, not at the next mouse move. Not seen live yet.
+- Message rows on Discord 2.0.x, proxy launch: a translation that arrives by itself, a deletion or edit MessageLogger marks or takes away, AntiRickroll's line, TimezoneDB's clock, WhoReacted's faces and FakeNitro's pictures show as soon as they arrive, not at the next mouse move. Not seen live yet.
 - PhoeCord's Plugins page: a long plugin name wraps between its words (AccountPanel / ServerProfile), no longer in the middle of one. Not seen live yet.
 - Windows: when the "Discord Phoenix (PhoeCord)" shortcut or the start at sign-in fails (a typo in `config.toml`, the port taken, no Discord), a message now says why and where the log is. Before, nothing happened. Not seen live yet.
 - Uninstall also removes PhoeCord's own start and download logs, its Discord downloads waiting to be installed and, on macOS, its copy of Discord. Your config, themes and plugins stay. Not seen live yet.
