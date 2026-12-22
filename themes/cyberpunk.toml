@@ -255,7 +255,8 @@ scrollbar-thin-track = "#00000000"
 [elements]
 # The look's lines and shapes, as element rules (docs/element-rules.md). Selectors name element
 # IDs recorded for the earlier ports (crates/phoecord-loader/src/theme/cyberpunk/
-# element-paths.txt holds the recorded paths they match; a test holds every selector to them).
+# element-paths.txt holds the recorded paths they match, theme/builtin_101989/element-paths.txt
+# those of Stable 2.0.101989; tests hold the selectors to them).
 css = '''
 :root {
     --cp-red: #ff003c;
@@ -301,14 +302,16 @@ css = '''
 #user-panels > SurfaceFill > div { display: none; }
 
 /* Channel header and Friends header: black, a 2px red line under them. */
-#channel-header, #friends-header { background: var(--cp-black); border: 2px solid var(--cp-red); border-width: 0 0 2px 0; border-radius: 0; }
+/* 2.0.101989 draws the Friends header as #friends-main's own child. */
+#channel-header, #friends-header, #friends-main > #el { background: var(--cp-black); border: 2px solid var(--cp-red); border-width: 0 0 2px 0; border-radius: 0; }
 
 /* Chat: the dark end of the wine fade. */
 #chat-pane { background: var(--cp-chat); }
 #chat-messages-document, #chat-messages-section, #chat-messages { background-tint: #00000000; }
 
 /* Chat bar: the wine panel, a red line under it, the cut corner. */
-#composer-area > div:not([id]) { background: var(--cp-wine); border: 1px solid var(--cp-red); border-width: 0 0 1px 0; border-radius: 0 0 var(--cp-cut) 0; }
+/* Not the third child, the empty slot of the typing row. */
+#composer-area > div:not([id]):not(:nth-child(3)) { background: var(--cp-wine); border: 1px solid var(--cp-red); border-width: 0 0 1px 0; border-radius: 0 0 var(--cp-cut) 0; }
 #composer-area ColorLayer::box { border-width: 0; border-radius: 0 0 var(--cp-cut) 0; }
 
 /* Messages and embeds square with the cut corner, pictures square. */

@@ -68,6 +68,13 @@ pub(super) fn matches(rule: &Rule, path: &[&str]) -> bool {
     })
 }
 
+/// Whether `rule` matches `path` itself, not only an ancestor of it.
+pub(super) fn matches_last(rule: &Rule, path: &[&str]) -> bool {
+    let mut at: Vec<Level<'_>> = path.iter().map(|name| level(name)).collect();
+    at.extend(ending(rule.target()));
+    rule.selector.matches(&at)
+}
+
 fn theme() -> Theme {
     let (theme, problems) = Theme::from_toml(MIDNIGHT_TOML, "midnight").expect("midnight.toml");
     assert!(problems.is_empty(), "{problems:?}");
@@ -106,8 +113,9 @@ fn midnight_elements_read_with_no_problem() {
 fn every_midnight_selector_matches_a_recorded_path() {
     let theme = theme();
     let elements = theme.elements.expect("an [elements] table");
-    let recorded = paths(PATHS);
+    let mut recorded = paths(PATHS);
     assert!(!recorded.is_empty());
+    recorded.extend(paths(super::builtin_101989::PATHS));
     let unmatched: Vec<String> = elements
         .dark
         .rules

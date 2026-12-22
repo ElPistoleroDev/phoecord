@@ -52,8 +52,9 @@ fn cyberpunk_reads_with_no_problem() {
 fn every_cyberpunk_selector_matches_a_recorded_path() {
     let theme = theme();
     let elements = theme.elements.expect("an [elements] table");
-    let recorded = paths(PATHS);
+    let mut recorded = paths(PATHS);
     assert!(!recorded.is_empty());
+    recorded.extend(paths(super::builtin_101989::PATHS));
     let unmatched: Vec<String> = elements
         .dark
         .rules

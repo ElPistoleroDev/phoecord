@@ -38,6 +38,12 @@ Changed from the Phoenix file for Windows (Stable 2.0.101652, from the recording
 - Phoenix's own surface fills of the rail, the channel list, the user panel and the frame round the content are hidden, as in Midnight's port: on Windows they drew frame lines in the gaps.
 - Phoenix's own sizes are logical pixels at any Discord zoom, a theme's `px` follow the zoom (Midnight's lesson, #1092): the rail and its rows (68 and 64) and the user panel's 8px offset are `dpx`.
 
+## Stable 2.0.101989
+
+2.0.101989 has no `SurfaceFill` containers, so their siblings' `:nth-child` places moved, and the Friends header has no ID of its own. Changed: the rail's scrollbar strip is the second child, the full-size layer the third, the fade the fourth (cleared by its own rule); every Friends header rule also names `#friends-main > #el`; the input's colour layer and the field's scroller are painted in the panel colour. The rules for `SurfaceFill`s and `#friends-header` are kept for older builds. This replaces the child numbers in the list above.
+
+Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a forum, a thread, a DM's profile, the typing row, APP / OFFICIAL tags, the pending-member notice, the new-messages bar or a server banner. To look at: the column wrapper rule (`#app-body > div > div:not([id]) > div:not([id]):nth-child(1)`, a 12px gap) may now fall on the member panel's slot instead of the header and chat column.
+
 ## Not checked on a running client
 
 Nothing here was tried live. To check, on Windows, Stable 2.0.101652, Discord's Dark appearance, at 100% and another zoom:

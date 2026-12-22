@@ -37,6 +37,12 @@ Needs Discord's Dark appearance (Settings > Appearance).
 | Settings tabs: active tab yellow with a yellow underline | yellow text via `interactive-text-active` | no underline: the tab has no recorded ID |
 | Discord's Light appearance | the dark sheet | the original is dark only too |
 
+## Stable 2.0.101989
+
+2.0.101989 has no `SurfaceFill` containers and draws the Friends header without an ID of its own. Changed: the Friends header is `#friends-main > #el`, and the chat bar's fill and red line no longer go on the typing row's empty slot as well. The rules for `SurfaceFill`s and `#friends-header` are kept for older builds.
+
+Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a DM's profile, a message embed or the new-messages bar.
+
 ## Not checked on a running client
 
 Nothing here was tried live. The selectors use element IDs recorded for the earlier ports (Midnight on Stable 2.0.101321, system24 and ClearVision on 2.0.101652, Windows); a test holds every selector to those paths (`crates/phoecord-loader/src/theme/cyberpunk_elements.rs`, `theme/cyberpunk/element-paths.txt`).
