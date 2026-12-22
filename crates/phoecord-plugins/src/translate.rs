@@ -4,7 +4,8 @@
 //! and contributors; authors Ven, AshtonMemer, koish1). Vencord translates a message you pick
 //! (context menu, hover button; the result shows under the message as "Translated from …") and,
 //! with `autoTranslate`, every message you send. The language pairs are `receivedInput` /
-//! `receivedOutput` (default `auto` → interface language) and `sentInput` / `sentOutput` (`auto` → interface language).
+//! `receivedOutput` (default `auto` → Discord's interface language) and `sentInput` / `sentOutput`
+//! (`auto` → `en`).
 //!
 //! Here, through `Host::fetch_with` to Google's endpoint that Vencord uses
 //! (`translate-pa.googleapis.com`, with Vencord's public key):
@@ -69,7 +70,12 @@ const INTERFACE_LOCALE: &str = "_discord_interface_locale";
 /// Identity used by the loader when filtering native message menu actions.
 pub const ID: &str = PLUGIN_ID;
 /// An original gateway deletion, before another plugin can consume it.
-const DELETED_MESSAGES: &str = "PHOECORD_TRANSLATE_DELETED_MESSAGES";
+pub const DELETED_MESSAGES: &str = "PHOECORD_TRANSLATE_DELETED_MESSAGES";
+/// A `MESSAGE_UPDATE` a plugin made for this client alone, offered at the moment it goes out:
+/// `Drop` withdraws it.
+pub const LOCAL_UPDATE: &str = "PHOECORD_LOCAL_MESSAGE_UPDATE";
+/// The key, beside `op`, `t` and `d`, that marks an update of this plugin until it goes out.
+pub const LOCAL_MARK: &str = "phoecord_translate";
 const HOST: &str = "translate-pa.googleapis.com";
 /// Vencord's "some google API key".
 const GOOGLE_KEY: &str = "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA";
@@ -91,7 +97,7 @@ const LANGUAGES: [(&str, &str, &str); 4] = [
     ("receivedInput", "auto", "setting-received-input"),
     ("receivedOutput", "interface", "setting-received-output"),
     ("sentInput", "auto", "setting-sent-input"),
-    ("sentOutput", "interface", "setting-sent-output"),
+    ("sentOutput", "en", "setting-sent-output"),
 ];
 const MESSAGES: usize = 2_000;
 /// Auto-translated sends whose message id has not come back yet.
@@ -131,6 +137,37 @@ struct Entry {
     about: Option<String>,
     shown: MessageTranslation,
     request: Option<u64>,
+    /// The text the client shows instead of `about`: a [`MessageTranslation::Translated`] with
+    /// `native`.
+    content: Option<String>,
+}
+
+impl Entry {
+    fn replaced(&self) -> bool {
+        matches!(
+            self.shown,
+            MessageTranslation::Translated { native: true, .. }
+        )
+    }
+}
+
+/// Why a message is not translated for its row.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// It is being translated.
+    Busy,
+    /// Its text is replaced already; the text the server knows.
+    Replaced(String),
+    /// Deleted, of another channel, or no room left.
+    Unknown,
+}
+
+/// What became of a message to translate.
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Done(Result<Translation, String>),
+    Refused(Refused),
+    NoText,
 }
 
 #[derive(Clone)]
@@ -170,10 +207,10 @@ impl Messages {
     fn store(&mut self, message: u64, about: Option<String>, shown: MessageTranslation) -> bool {
         // Keep undo text for every native substitution, even if the history cache rolls over.
         if self.entries.len() >= MESSAGES && self.entries.get(&message).is_none() {
-            let expendable = self.entries.iter().find_map(|(&id, e)| {
-                (!matches!(e.shown, MessageTranslation::Translated { native: true, .. }))
-                    .then_some(id)
-            });
+            let expendable = self
+                .entries
+                .iter()
+                .find_map(|(&id, e)| (!e.replaced()).then_some(id));
             let Some(old) = expendable else {
                 return false;
             };
@@ -185,34 +222,39 @@ impl Messages {
                 about,
                 shown,
                 request: None,
+                content: None,
             },
         );
         true
     }
 
-    fn reserve(&mut self, id: u64, channel: u64) -> Option<u64> {
+    fn reserve(&mut self, id: u64, channel: u64) -> Result<u64, Refused> {
         if self.deleted.get(&id).is_some()
             || self
                 .channels
                 .get(&id)
                 .is_some_and(|known| *known != channel)
-            || matches!(
-                self.entries.get(&id).map(|entry| &entry.shown),
-                Some(
-                    MessageTranslation::Translated { native: true, .. }
-                        | MessageTranslation::Translating
-                )
-            )
         {
-            return None;
+            return Err(Refused::Unknown);
+        }
+        if let Some(entry) = self.entries.get(&id) {
+            if entry.replaced() {
+                return Err(entry
+                    .about
+                    .clone()
+                    .map_or(Refused::Unknown, Refused::Replaced));
+            }
+            if entry.shown == MessageTranslation::Translating {
+                return Err(Refused::Busy);
+            }
         }
         let about = self.contents.get(&id).map(|text| text.text.clone());
         if !self.store(id, about, MessageTranslation::Translating) {
-            return None;
+            return Err(Refused::Unknown);
         }
         self.next_request += 1;
         self.entries.get_mut(&id).expect("reserved entry").request = Some(self.next_request);
-        Some(self.next_request)
+        Ok(self.next_request)
     }
 
     fn is_pending(&self, id: u64, request: u64) -> bool {
@@ -285,17 +327,22 @@ impl Translations {
                 if messages.deleted.get(&id).is_some() {
                     return;
                 }
+                // The client takes this text, the original too: a replaced text is gone.
+                let sent = message.get("content").is_some();
                 let stale = messages.entries.get(&id).is_some_and(|e| {
-                    content
-                        .as_ref()
-                        .is_some_and(|c| e.about.as_ref() != Some(&c.text))
-                        && (e.about.is_some() || e.request.is_some())
+                    (sent && e.replaced())
+                        || content
+                            .as_ref()
+                            .is_some_and(|c| e.about.as_ref() != Some(&c.text))
+                            && (e.about.is_some() || e.request.is_some())
                 });
                 if stale {
                     messages.entries.remove(&id);
                 }
                 if let Some(text) = content {
                     messages.contents.insert(id, text);
+                } else if sent {
+                    messages.contents.remove(&id);
                 }
                 for channel in message
                     .get("mention_channels")
@@ -408,10 +455,7 @@ impl Translations {
     /// Dismiss a card without discarding the original text of a replaced message.
     pub fn dismiss_card(&self, message: u64) {
         let mut messages = self.lock();
-        if matches!(
-            messages.entries.get(&message).map(|entry| &entry.shown),
-            Some(MessageTranslation::Translated { native: true, .. })
-        ) {
+        if messages.entries.get(&message).is_some_and(Entry::replaced) {
             return;
         }
         let removed = messages.entries.remove(&message).is_some();
@@ -567,8 +611,10 @@ impl Translations {
             return;
         }
         let stale = messages.entries.get(&id).is_some_and(|e| {
-            now.as_ref()
-                .is_none_or(|c| e.about.as_ref() != Some(&c.text))
+            (e.replaced() && message.get("content").is_some())
+                || now
+                    .as_ref()
+                    .is_none_or(|c| e.about.as_ref() != Some(&c.text))
         });
         if let Some(text) = now {
             messages.contents.insert(id, text);
@@ -580,6 +626,81 @@ impl Translations {
             drop(messages);
             self.bump();
         }
+    }
+
+    /// Hides the translation of `message`. The original when the client shows a text in its place.
+    fn hide(&self, message: u64, channel: u64) -> Option<Option<String>> {
+        let mut messages = self.lock();
+        if messages.channels.get(&message) != Some(&channel)
+            || !matches!(
+                messages.entries.get(&message).map(|e| &e.shown),
+                Some(MessageTranslation::Translated { .. })
+            )
+        {
+            return None;
+        }
+        let entry = messages.entries.remove(&message)?;
+        let original = entry.about.clone().filter(|_| entry.replaced());
+        if let Some(text) = &original
+            && messages.contents.get(&message).is_none()
+        {
+            // What the way back is checked against ([`Translations::going_out`]).
+            let text = CachedText {
+                authored: true,
+                text: text.clone(),
+                from_embed: false,
+            };
+            messages.contents.insert(message, text);
+        }
+        drop(messages);
+        self.bump();
+        Some(original)
+    }
+
+    /// A `MESSAGE_UPDATE` made in this client is about to reach it. One of this plugin's is
+    /// withdrawn when the message was edited, deleted or translated again since it was queued.
+    /// Another plugin's that carries the original keeps the translation; one with another text
+    /// ends it.
+    fn going_out(&self, payload: &mut Val) -> Verdict {
+        let ours = payload.remove(LOCAL_MARK);
+        let Some((id, text)) = payload
+            .get("d")
+            .and_then(|d| Some((d.id_at(&["id"])?, d.str_at(&["content"])?.to_owned())))
+        else {
+            return if ours { Verdict::Drop } else { Verdict::Pass };
+        };
+        let mut messages = self.lock();
+        let replaced = messages.entries.get(&id).filter(|e| e.replaced());
+        if ours {
+            let current = match replaced {
+                Some(entry) => entry.content.as_ref() == Some(&text),
+                None => {
+                    messages.deleted.get(&id).is_none()
+                        && messages.contents.get(&id).is_some_and(|c| c.text == text)
+                }
+            };
+            return if current {
+                Verdict::Changed
+            } else {
+                Verdict::Drop
+            };
+        }
+        let Some(entry) = replaced else {
+            return Verdict::Pass;
+        };
+        if entry.content.as_ref() == Some(&text) {
+            return Verdict::Pass;
+        }
+        if entry.about.as_ref() == Some(&text)
+            && let (Some(shown), Some(d)) = (entry.content.clone(), payload.get_mut("d"))
+        {
+            d.set("content", Val::Str(shown));
+            return Verdict::Changed;
+        }
+        messages.entries.remove(&id);
+        drop(messages);
+        self.bump();
+        Verdict::Pass
     }
 
     fn deleted(&self, event: &Val) {
@@ -637,7 +758,7 @@ impl Translate {
                     env!("CARGO_PKG_VERSION"),
                     "Translate messages, and optionally everything you send",
                 );
-                m.authors = vec!["KAVALDi".into()];
+                m.authors = vec!["Cheterin Group".into(), "KAVALDi".into()];
                 m.vencord = Some("Translate".into());
                 m.fetch = vec![HOST.into()];
                 m.menu = vec![
@@ -919,6 +1040,8 @@ fn local_content(host: &mut dyn Host, channel: u64, id: u64, content: String) {
     frame.set("op", Val::Int(0));
     frame.set("t", Val::Str("MESSAGE_UPDATE".into()));
     frame.set("d", d);
+    // Something newer may reach the client first: checked again when this one goes out.
+    frame.set(LOCAL_MARK, Val::Bool(true));
     host.emit_dispatch(frame);
 }
 
@@ -926,8 +1049,10 @@ fn local_content(host: &mut dyn Host, channel: u64, id: u64, content: String) {
 /// output into a new mention, hyperlink or command. Lost markers use the card.
 fn restore_markdown(text: &str, prefix: &str, originals: &[String]) -> Option<String> {
     fn plain(part: &str) -> bool {
-        !part.contains(['<', '>', '`', '*', '[', ']', '|', '\\', '\n', '\r'])
-            && !part.contains("://")
+        // Underscores went out only in the markers, so one here is a marker that came back changed.
+        !part.contains([
+            '<', '>', '`', '*', '[', ']', '|', '\\', '\n', '\r', '_', '＿',
+        ]) && !part.contains("://")
             && !part.contains("@everyone")
             && !part.contains("@here")
     }
@@ -947,6 +1072,29 @@ fn restore_markdown(text: &str, prefix: &str, originals: &[String]) -> Option<St
     }
     out.push_str(rest);
     (!out.trim().is_empty() && out.chars().count() <= 4000).then_some(out)
+}
+
+/// Puts the text of each marker back for the card. The provider may change a marker (`__ PC0 __`,
+/// `__pc0__`, `__ПК0__`): one still told by its number is replaced too, another left out. The text
+/// went out with no underscore of its own, so whatever stands at one is a marker. One pass: a name
+/// or link that looks like a marker stays.
+fn restore_tokens(text: &str, prefix: &str, values: &[String]) -> String {
+    if values.is_empty() {
+        return text.to_owned();
+    }
+    let markers = regex::Regex::new(&format!(
+        r"{prefix}([0-9]+)__|[_＿]+\s*\p{{L}}{{1,4}}[_＿\s]*([0-9]+)(?:\s*[_＿]{{1,2}})?|\b(?i:PC|ПК|РС)[_＿\s]*([0-9]+)\s*[_＿]{{1,2}}"
+    ))
+    .expect("underscore prefix");
+    markers
+        .replace_all(text, |m: &regex::Captures<'_>| {
+            (1..=3)
+                .find_map(|i| m.get(i))
+                .and_then(|n| values.get(n.as_str().parse::<usize>().ok()?))
+                .cloned()
+                .unwrap_or_default()
+        })
+        .into_owned()
 }
 
 /// Plain GPUI text has no Discord Markdown parser. Keep link destinations
@@ -1138,8 +1286,15 @@ impl Translate {
                     return host.t("translate-bad-message", &[]);
                 };
                 match self.translate_message(host, channel, id, &from, &to, false) {
-                    Some(result) => result,
-                    None => return host.t("translate-no-text", &[]),
+                    Asked::Done(result) => result,
+                    // Its row keeps what it shows; the answer may be in another language.
+                    Asked::Refused(Refused::Replaced(original)) => {
+                        self.provider(host, &original, &from, &to).0
+                    }
+                    Asked::Refused(Refused::Busy) => return host.t("translate-busy", &[]),
+                    Asked::Refused(Refused::Unknown) | Asked::NoText => {
+                        return host.t("translate-no-text", &[]);
+                    }
                 }
             }
             (None, None) => return host.t("translate-need-text", &[]),
@@ -1147,8 +1302,50 @@ impl Translate {
         answer(host, result)
     }
 
-    /// Translates message `id` of `channel` and keeps what goes under it. `None` when it has no
-    /// text that can be read.
+    /// Asks the provider for `raw`: the translation as plain text for the card, and as a message
+    /// text when all of its markup came back in place.
+    fn provider(
+        &self,
+        host: &mut dyn Host,
+        raw: &str,
+        from: &str,
+        to: &str,
+    ) -> (Result<Translation, String>, Option<String>) {
+        // The provider needs the words, not Discord IDs, resolved names or link targets.
+        let mut protected = Vec::new();
+        let mut originals = Vec::new();
+        static MARKUP: OnceLock<regex::Regex> = OnceLock::new();
+        let markup = MARKUP.get_or_init(|| {
+            regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
+                .expect("static message markup")
+        });
+        let mut prefix = "__PC".to_owned();
+        while raw.contains(&prefix) {
+            prefix.push('_');
+        }
+        let text = markup.replace_all(raw, |m: &regex::Captures<'_>| {
+            let key = format!("{prefix}{}__", protected.len());
+            let local = if m[0].starts_with("||") {
+                "▰▰▰".to_owned()
+            } else if m[0].starts_with('<') {
+                self.translations.display_text(&m[0])
+            } else {
+                m[0].to_owned()
+            };
+            originals.push(m[0].to_owned());
+            protected.push(local);
+            key
+        });
+        let mut whole = None;
+        let result = google(host, &text, from, to).map(|mut tr| {
+            whole = restore_markdown(&tr.text, &prefix, &originals);
+            tr.text = restore_tokens(&tr.text, &prefix, &protected);
+            tr
+        });
+        (result, whole)
+    }
+
+    /// Translates message `id` of `channel` and keeps what goes under it.
     fn translate_message(
         &self,
         host: &mut dyn Host,
@@ -1157,7 +1354,7 @@ impl Translate {
         from: &str,
         to: &str,
         local: bool,
-    ) -> Option<Result<Translation, String>> {
+    ) -> Asked {
         let channel = if channel != 0 {
             channel
         } else {
@@ -1166,7 +1363,10 @@ impl Translate {
         // Reserve the entry atomically before doing any provider work.
         let (request, cached) = {
             let mut messages = self.translations.lock();
-            let request = messages.reserve(id, channel)?;
+            let request = match messages.reserve(id, channel) {
+                Ok(request) => request,
+                Err(refused) => return Asked::Refused(refused),
+            };
             let cached = messages
                 .contents
                 .get(&id)
@@ -1197,7 +1397,7 @@ impl Translate {
                 let result = found.ok_or_else(|| host.t("translate-no-text", &[]));
                 let mut messages = self.translations.lock();
                 if !messages.is_pending(id, request) {
-                    return None;
+                    return Asked::NoText;
                 }
                 let text = match result {
                     Ok(text) => text,
@@ -1205,7 +1405,7 @@ impl Translate {
                         messages.store(id, None, MessageTranslation::Failed { error });
                         drop(messages);
                         self.translations.bump();
-                        return None;
+                        return Asked::NoText;
                     }
                 };
                 let raw = (text.text.clone(), text.authored);
@@ -1215,53 +1415,8 @@ impl Translate {
                 raw
             }
         };
-        // The provider needs the words, not Discord IDs, resolved names or link targets.
-        let mut protected = Vec::new();
-        let mut originals = Vec::new();
-        static MARKUP: OnceLock<regex::Regex> = OnceLock::new();
-        let markup = MARKUP.get_or_init(|| {
-            regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_~]+|\[|\]\(|@(?:everyone|here)")
-                .expect("static message markup")
-        });
-        let mut prefix = "__PC".to_owned();
-        while raw.contains(&prefix) {
-            prefix.push('_');
-        }
-        let text = markup.replace_all(&raw, |m: &regex::Captures<'_>| {
-            let key = format!("{prefix}{}__", protected.len());
-            let local = if m[0].starts_with("||") {
-                "▰▰▰".to_owned()
-            } else if m[0].starts_with('<') {
-                self.translations.display_text(&m[0])
-            } else {
-                m[0].to_owned()
-            };
-            originals.push(m[0].to_owned());
-            protected.push((key.clone(), local));
-            key
-        });
-        let mut rendered = None;
-        let result = google(host, &text, from, to).map(|mut tr| {
-            if local && authored && channel != 0 {
-                rendered = restore_markdown(&tr.text, &prefix, &originals);
-            }
-            // Restore in a single pass so a URL or name containing another key
-            // cannot be rewritten by a subsequent substitution.
-            if !protected.is_empty() {
-                let key =
-                    regex::Regex::new(&format!(r"{prefix}([0-9]+)__")).expect("underscore prefix");
-                tr.text = key
-                    .replace_all(&tr.text, |m: &regex::Captures<'_>| {
-                        m[1].parse::<usize>()
-                            .ok()
-                            .and_then(|i| protected.get(i))
-                            .filter(|(k, _)| k == &m[0])
-                            .map_or_else(|| m[0].to_owned(), |(_, value)| value.clone())
-                    })
-                    .into_owned();
-            }
-            tr
-        });
+        let (result, whole) = self.provider(host, &raw, from, to);
+        let rendered = whole.filter(|_| local && authored && channel != 0);
         let native = rendered.is_some();
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
@@ -1289,7 +1444,7 @@ impl Translate {
                     self.translations.bump();
                 }
                 host.log("translate: stale result skipped");
-                return None;
+                return Asked::Done(result);
             }
             messages.channels.insert(id, channel);
             messages.entries.insert(
@@ -1298,6 +1453,7 @@ impl Translate {
                     about: Some(raw),
                     shown,
                     request: None,
+                    content: rendered.clone(),
                 },
             );
         }
@@ -1308,7 +1464,7 @@ impl Translate {
         } else if local {
             host.log("translate: card fallback");
         }
-        Some(result)
+        Asked::Done(result)
     }
 
     /// The menu's "Translate". Without rows that show it, the answer goes into the chat.
@@ -1332,19 +1488,22 @@ impl Translate {
             && host
                 .setting("replaceText")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(true);
+                .unwrap_or(false);
         let result = self.translate_message(host, channel, id, &from, &to, local);
         host.log(match &result {
-            Some(Ok(_)) => "translate: translation ready",
-            Some(Err(_)) => "translate: provider failed",
-            None => "translate: no readable text",
+            Asked::Done(Ok(_)) => "translate: translation ready",
+            Asked::Done(Err(_)) => "translate: provider failed",
+            Asked::Refused(_) => "translate: not translated again",
+            Asked::NoText => "translate: no readable text",
         });
         if self.translations.in_rows() {
             return;
         }
         let text = match result {
-            Some(result) => answer(host, result),
-            None => host.t("translate-no-text", &[]),
+            Asked::Done(result) => answer(host, result),
+            // The click that is being answered says it.
+            Asked::Refused(Refused::Busy) => return,
+            Asked::Refused(_) | Asked::NoText => host.t("translate-no-text", &[]),
         };
         host.emit_dispatch(local_message(channel, &text));
     }
@@ -1363,7 +1522,7 @@ impl Translate {
         };
         let (from, to) = (
             setting(host, "sentInput", "auto"),
-            setting(host, "sentOutput", "interface"),
+            setting(host, "sentOutput", "en"),
         );
         match google(host, &text, &from, &to) {
             Ok(tr) => {
@@ -1412,6 +1571,7 @@ impl Plugin for Translate {
                     "MESSAGE_CREATE"
                         | "MESSAGE_UPDATE"
                         | DELETED_MESSAGES
+                        | LOCAL_UPDATE
                         | "READY"
                         | "GUILD_CREATE"
                         | "CHANNEL_CREATE"
@@ -1451,28 +1611,13 @@ impl Plugin for Translate {
                 message_id,
                 channel_id,
             }) => {
-                let previous = {
-                    let mut messages = self.translations.lock();
-                    if messages.channels.get(&message_id) != Some(&channel_id)
-                        || !matches!(
-                            messages.entries.get(&message_id).map(|e| &e.shown),
-                            Some(MessageTranslation::Translated { .. })
-                        )
-                    {
-                        return Verdict::Pass;
-                    }
-                    messages.entries.remove(&message_id)
+                let Some(replaced) = self.translations.hide(message_id, channel_id) else {
+                    return Verdict::Pass;
                 };
-                if let Some(Entry {
-                    about: Some(original),
-                    shown: MessageTranslation::Translated { native: true, .. },
-                    ..
-                }) = previous
-                {
+                if let Some(original) = replaced {
                     local_content(host, channel_id, message_id, original);
                     host.log("translate: native restore queued");
                 }
-                self.translations.bump();
                 host.log("translate: translation dismissed");
             }
             Event::Ui(UiEvent::ChannelMenuAction {
@@ -1511,6 +1656,7 @@ impl Plugin for Translate {
             Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => self.typed_now().clear(),
             Event::Dispatch { name, payload, .. } => match name {
                 DELETED_MESSAGES => self.translations.deleted(dispatch_data(payload)),
+                LOCAL_UPDATE => return self.translations.going_out(payload),
                 "READY" | "GUILD_CREATE" | "CHANNEL_CREATE" | "CHANNEL_UPDATE"
                 | "THREAD_CREATE" | "THREAD_UPDATE" | "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
                     self.translations.directory(name, dispatch_data(payload))
@@ -1735,13 +1881,15 @@ mod tests {
         }
         let mut h = Rec::default().with(INTERFACE_LOCALE, Val::Str("ru".into()));
         assert_eq!(target(&h, 8), "ru");
-        assert_eq!(setting(&h, "sentOutput", "interface"), "ru");
+        h.settings
+            .insert("sentOutput".into(), Val::Str("interface".into()));
+        assert_eq!(setting(&h, "sentOutput", "en"), "ru");
         h.settings
             .insert("sentOutput".into(), Val::Str("en".into()));
         h.settings
             .insert(INTERFACE_LOCALE.into(), Val::Str("pt-BR".into()));
         assert_eq!(target(&h, 8), "pt");
-        assert_eq!(setting(&h, "sentOutput", "interface"), "en");
+        assert_eq!(setting(&h, "sentOutput", "en"), "en");
         h.kv_set("lang.receivedOutput", Val::Str("de".into()));
         assert_eq!(target(&h, 8), "de");
         h.kv_set("lang.receivedOutput", Val::Str("interface".into()));
@@ -1909,6 +2057,54 @@ mod tests {
                 200,
                 r#"{"translation":"Hello","sourceLanguage":"fr"}"#,
             )
+    }
+
+    fn replacing(h: &mut Rec) {
+        h.settings.insert("replaceText".into(), Val::Bool(true));
+    }
+
+    const ORIGINAL: &str = r#"{"id":"5","channel_id":"8","content":"Bonjour"}"#;
+
+    /// Message 5 of channel 8 seen, translated and shown as "Hello" in place of "Bonjour".
+    fn replaced() -> (Arc<Translations>, Translate, Rec) {
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut h = bonjour();
+        replacing(&mut h);
+        gateway(&p, &mut h, "MESSAGE_CREATE", ORIGINAL);
+        click(&p, &mut h, 5);
+        assert!(model.lock().entries.get(&5).unwrap().replaced());
+        (model, p, h)
+    }
+
+    fn dismiss(p: &Translate, h: &mut Rec) {
+        let event = UiEvent::MenuAction {
+            entry: MENU_DISMISS,
+            channel_id: 8,
+            message_id: 5,
+        };
+        p.on_event(h, Event::Ui(event));
+    }
+
+    /// Offers a queued update as the transport does when it goes out.
+    fn goes_out(p: &Translate, h: &mut Rec, payload: &mut Val) -> Verdict {
+        assert!(p.wants(&EventKind::Dispatch { name: LOCAL_UPDATE }));
+        let event = Event::Dispatch {
+            name: LOCAL_UPDATE,
+            payload,
+            extra: &mut Vec::new(),
+        };
+        p.on_event(h, event)
+    }
+
+    fn history(p: &Translate, h: &mut Rec, page: &str) {
+        let event = Event::RestResponse {
+            method: "GET",
+            route: "/channels/8/messages",
+            status: 200,
+            body: &mut j(page),
+        };
+        assert_eq!(p.on_event(h, event), Verdict::Pass);
     }
 
     fn click(p: &Translate, h: &mut Rec, message_id: u64) {
@@ -2245,6 +2441,7 @@ mod tests {
         let (model, p) = with_model();
         model.show_in_rows();
         let mut h = bonjour();
+        replacing(&mut h);
         gateway(
             &p,
             &mut h,
@@ -2372,6 +2569,7 @@ mod tests {
             200,
             r#"{"translation":"Hello __PC0__ __PC1__ __PC2__","sourceLanguage":"fr"}"#,
         );
+        replacing(&mut h);
         gateway(
             &p,
             &mut h,
@@ -2408,6 +2606,7 @@ mod tests {
         model.show_in_rows();
         let mut h=Rec::default().answer_fetch("GET",&url("auto","en","__PC0__Bonjour__PC1____PC2____PC3____PC4__%20__PC5__%20__PC6__"),200,
             r#"{"translation":"__PC0__Hello__PC1____PC2____PC3____PC4__ __PC5__ __PC6__","sourceLanguage":"fr"}"#);
+        replacing(&mut h);
         gateway(
             &p,
             &mut h,
@@ -2448,11 +2647,10 @@ mod tests {
     }
 
     #[test]
-    fn card_setting_does_not_dispatch_content() {
+    fn the_card_is_the_default_and_dispatches_no_content() {
         let (model, p) = with_model();
         model.show_in_rows();
         let mut h = bonjour();
-        h.settings.insert("replaceText".into(), Val::Bool(false));
         click(&p, &mut h, 5);
         assert!(h.dispatched.is_empty());
         assert_eq!(model.get(5), translated("Hello", "French"));
@@ -2501,6 +2699,7 @@ mod tests {
             200,
             r#"{"translation":"Hello __PC0__ __PC1__","sourceLanguage":"fr"}"#,
         );
+        replacing(&mut h);
         gateway(
             &p,
             &mut h,
@@ -2516,6 +2715,218 @@ mod tests {
             row_text("**See** [here](https://a.org/x) `**ok**`"),
             "See here (https://a.org/x) `**ok**`"
         );
+    }
+
+    /// With no language picked, what you send goes out in English whatever Discord's language is.
+    #[test]
+    fn auto_translate_sends_english_unless_told_otherwise() {
+        let p = Translate::new();
+        let mut h = Rec::default()
+            .with(INTERFACE_LOCALE, Val::Str("ru".into()))
+            .with("autoTranslate", Val::Bool(true))
+            .answer_fetch(
+                "GET",
+                &url("auto", "en", "hola"),
+                200,
+                r#"{"translation":"hi","sourceLanguage":"es"}"#,
+            );
+        let mut body = j(r#"{"content":"hola"}"#);
+        assert!(p.outgoing(&mut h, "/channels/8/messages", &mut body));
+        assert_eq!(body.str_at(&["content"]), Some("hi"));
+        let default = |key: &str| {
+            let specs = crate::settings::specs(PLUGIN_ID);
+            specs.into_iter().find(|s| s.key == key).unwrap().default
+        };
+        for (key, value, _) in LANGUAGES {
+            assert_eq!(default(key), Val::Str(value.into()), "{key}");
+        }
+        assert_eq!(default("sentOutput"), Val::Str("en".into()));
+        assert_eq!(default("replaceText"), Val::Bool(false));
+    }
+
+    /// The client takes what the server sends, the unchanged original too.
+    #[test]
+    fn the_original_sent_again_ends_a_replaced_text() {
+        let full = r#"{"id":"5","channel_id":"8","content":"Bonjour","embeds":[{"title":"x"}]}"#;
+        for again in ["MESSAGE_UPDATE", "MESSAGE_CREATE", "history"] {
+            let (model, p, mut h) = replaced();
+            // An embed's own update has no text: the client keeps the translation.
+            gateway(
+                &p,
+                &mut h,
+                "MESSAGE_UPDATE",
+                r#"{"id":"5","channel_id":"8","embeds":[{"title":"x"}]}"#,
+            );
+            assert!(model.offers(MENU_DISMISS, 5));
+            let generation = model.generation();
+            match again {
+                "history" => history(&p, &mut h, &format!("[{ORIGINAL}]")),
+                name => gateway(&p, &mut h, name, full),
+            }
+            assert_eq!(model.get(5), None, "{again}");
+            assert!(model.offers(MENU_TRANSLATE, 5));
+            assert!(model.generation() > generation, "the row is drawn again");
+        }
+        // A card is about the same text still.
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut h = bonjour();
+        click(&p, &mut h, 5);
+        history(&p, &mut h, &format!("[{ORIGINAL}]"));
+        gateway(&p, &mut h, "MESSAGE_UPDATE", full);
+        assert_eq!(model.get(5), translated("Hello", "French"));
+    }
+
+    #[test]
+    fn a_text_edited_away_while_the_channel_was_closed_is_not_translated_from_memory() {
+        let (model, p, mut h) = replaced();
+        history(
+            &p,
+            &mut h,
+            r#"[{"id":"5","channel_id":"8","content":"","attachments":[{"id":"7"}]}]"#,
+        );
+        assert_eq!((model.get(5), model.content_of(5)), (None, None));
+    }
+
+    /// The update waits in the transport's queue; what the server says meanwhile wins.
+    #[test]
+    fn a_queued_update_is_withdrawn_when_the_message_moved_on() {
+        let edit = r#"{"id":"5","channel_id":"8","content":"Salut"}"#;
+        for restore in [false, true] {
+            let start = || {
+                let (model, p, mut h) = replaced();
+                if restore {
+                    dismiss(&p, &mut h);
+                }
+                let queued = h.dispatched.pop().unwrap();
+                assert_eq!(queued.get(LOCAL_MARK), Some(&Val::Bool(true)));
+                (model, p, h, queued)
+            };
+            let (_model, p, mut h, mut queued) = start();
+            assert_eq!(goes_out(&p, &mut h, &mut queued), Verdict::Changed);
+            assert_eq!(queued.get(LOCAL_MARK), None, "the client never sees it");
+            let text = if restore { "Bonjour" } else { "Hello" };
+            assert_eq!(queued.str_at(&["d", "content"]), Some(text));
+
+            let (_model, p, mut h, mut queued) = start();
+            gateway(&p, &mut h, "MESSAGE_UPDATE", edit);
+            assert_eq!(goes_out(&p, &mut h, &mut queued), Verdict::Drop);
+
+            let (_model, p, mut h, mut queued) = start();
+            gateway(&p, &mut h, DELETED_MESSAGES, r#"{"id":"5"}"#);
+            assert_eq!(goes_out(&p, &mut h, &mut queued), Verdict::Drop);
+        }
+        // Undone before it went out: only the way back does.
+        let (_model, p, mut h) = replaced();
+        dismiss(&p, &mut h);
+        let went: Vec<Verdict> = std::mem::take(&mut h.dispatched)
+            .iter_mut()
+            .map(|queued| goes_out(&p, &mut h, queued))
+            .collect();
+        assert_eq!(went, [Verdict::Drop, Verdict::Changed]);
+        // The text was forgotten while the translation was shown: the way back holds still.
+        let (model, p, mut h) = replaced();
+        model.lock().contents.remove(&5);
+        dismiss(&p, &mut h);
+        let mut queued = h.dispatched.pop().unwrap();
+        assert_eq!(goes_out(&p, &mut h, &mut queued), Verdict::Changed);
+    }
+
+    /// HideMedia, ValidUser and others send whole messages to the client, with the server's text.
+    #[test]
+    fn another_plugins_update_keeps_the_translation_or_ends_it() {
+        let update = |content: &str| {
+            j(&format!(
+                r#"{{"op":0,"t":"MESSAGE_UPDATE","d":{{"id":"5","channel_id":"8","content":"{content}"}}}}"#
+            ))
+        };
+        let (model, p, mut h) = replaced();
+        let mut theirs = update("Bonjour");
+        assert_eq!(goes_out(&p, &mut h, &mut theirs), Verdict::Changed);
+        assert_eq!(theirs.str_at(&["d", "content"]), Some("Hello"));
+        assert!(model.offers(MENU_DISMISS, 5));
+        assert_eq!(
+            goes_out(&p, &mut h, &mut update("Bonjour (edited)")),
+            Verdict::Pass
+        );
+        assert_eq!(model.get(5), None);
+        assert_eq!(goes_out(&p, &mut h, &mut update("Bonjour")), Verdict::Pass);
+    }
+
+    #[test]
+    fn the_command_answers_for_a_message_its_row_already_translates() {
+        let link = "https://discord.com/channels/1/8/5";
+        let (model, p, mut h) = replaced();
+        h = h.answer_fetch(
+            "GET",
+            &url("auto", "de", "Bonjour"),
+            200,
+            r#"{"translation":"Hallo","sourceLanguage":"fr"}"#,
+        );
+        let queued = h.dispatched.len();
+        let said = run(&p, &mut h, "translate", &[("message", link)]);
+        assert!(said.contains("Hello"), "{said}");
+        let said = run(&p, &mut h, "translate", &[("message", link), ("to", "de")]);
+        assert!(said.contains("Hallo"), "{said}");
+        assert_eq!(h.dispatched.len(), queued, "its row stays as it is");
+        assert!(model.lock().entries.get(&5).unwrap().replaced());
+
+        let (model, p) = with_model();
+        gateway(&p, &mut h, "MESSAGE_CREATE", ORIGINAL);
+        model.lock().reserve(5, 8).unwrap();
+        let said = run(&p, &mut h, "translate", &[("message", link)]);
+        assert_eq!(said, tr("", "translate-busy", &[]));
+        assert_ne!(said, "translate-busy");
+        assert_eq!(model.get(5), Some(MessageTranslation::Translating));
+    }
+
+    #[test]
+    fn a_marker_the_provider_changed_is_not_shown_raw() {
+        let values = ["@member".to_owned(), "https://a.org/__PC1__".to_owned()];
+        let card = |text: &str| restore_tokens(text, "__PC", &values);
+        for changed in [
+            "Hi __PC0__!",
+            "Hi __ PC0 __!",
+            "Hi __pc0__!",
+            "Hi __PC 0__!",
+            "Hi _PC0_!",
+            "Hi __PC0!",
+            "Hi PC0__!",
+            "Hi __ПК0__!",
+            "Hi ＿＿PC0＿＿!",
+        ] {
+            assert_eq!(card(changed), "Hi @member!", "{changed}");
+            // Nor put into the message's own text.
+            if changed != "Hi __PC0__!" {
+                let one = ["<@1>".to_owned()];
+                assert_eq!(restore_markdown(changed, "__PC", &one), None, "{changed}");
+                let more = format!("__PC0__ {changed}");
+                assert_eq!(restore_markdown(&more, "__PC", &one), None, "{more}");
+            }
+        }
+        assert_eq!(card("__ PC0 ____PC1__"), "@memberhttps://a.org/__PC1__");
+        assert_eq!(card("a __PC7__b"), "a b", "no such marker went out");
+        assert_eq!(card("my PC 0 is on"), "my PC 0 is on");
+        assert_eq!(restore_tokens("a __b 1", "__PC", &[]), "a __b 1");
+
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut h = Rec::default().answer_fetch(
+            "GET",
+            &url("auto", "en", "Bonjour%20__PC0__"),
+            200,
+            r#"{"translation":"Hello __ PC0 __","sourceLanguage":"fr"}"#,
+        );
+        replacing(&mut h);
+        gateway(
+            &p,
+            &mut h,
+            "MESSAGE_CREATE",
+            r#"{"id":"5","channel_id":"8","content":"Bonjour <@123>","mentions":[{"id":"123","username":"member"}]}"#,
+        );
+        click(&p, &mut h, 5);
+        assert_eq!(model.get(5), translated("Hello @member", "French"));
+        assert!(h.dispatched.is_empty());
     }
 
     #[test]

@@ -1322,7 +1322,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingSpec::new(
                 "replaceText",
                 SettingKind::Bool,
-                Val::Bool(true),
+                Val::Bool(false),
                 "setting-replace-text",
             ),
             SettingSpec::new(
@@ -1340,7 +1340,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingSpec::new(
                 "sentOutput",
                 SettingKind::Text,
-                Val::Str("interface".into()),
+                Val::Str("en".into()),
                 "setting-sent-output",
             ),
             SettingSpec::new(
