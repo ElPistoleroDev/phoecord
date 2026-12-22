@@ -193,7 +193,10 @@ mod tests {
             let before = ticks.load(Ordering::Relaxed);
             std::thread::sleep(std::time::Duration::from_millis(20));
             assert_eq!(ticks.load(Ordering::Relaxed), before);
-            assert!(!held.any_inside(&[0x10], 16));
+            // Not `any_inside`: it says yes for a thread whose state cannot be read, and another
+            // test's thread may be ending right now.
+            let inside = |t| state(t).is_some_and(|s| (0x10..0x20).contains(&s.pc));
+            assert!(!held.held().any(inside));
         }
         let after = ticks.load(Ordering::Relaxed);
         while ticks.load(Ordering::Relaxed) == after {
