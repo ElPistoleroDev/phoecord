@@ -582,7 +582,7 @@ fn element_ids_on(name: &str, ix: &Index<'_>, must: bool) {
 }
 
 /// Element rules (from the reference mod's): everything they hook and write is found on each given Windows
-/// build, the optional parts too, and `add_fonts`. Read on Stable 2.0.101321; on another build a
+/// build, the optional parts too, `add_fonts` and `name_font`. Read on Stable 2.0.101321; on another build a
 /// miss is printed and skipped unless it is a 2.0.x one.
 #[test]
 fn the_element_rules_targets_are_found_on_the_given_builds() {
@@ -688,7 +688,7 @@ fn the_panel_height_is_found_on_the_given_builds() {
 }
 
 fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
-    use phoecord_sigs::locate::{add_fonts, elements::element_rules};
+    use phoecord_sigs::locate::{add_fonts, elements::element_rules, name_font};
     let found = match element_rules(ix) {
         Ok(found) => found,
         Err(why) if !must => {
@@ -700,10 +700,13 @@ fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
     eprintln!("{name}: element rules {found:#x?}");
     let fonts = add_fonts(ix);
     eprintln!("{name}: add_fonts {fonts:x?}");
+    let named = name_font(ix);
+    eprintln!("{name}: name_font {named:x?}");
     if !must {
         return;
     }
     assert!(fonts.is_ok(), "{name}: {fonts:?}");
+    assert!(named.is_ok(), "{name}: {named:?}");
     let styles = found.styles;
     assert_ne!(styles.style, styles.hover, "{name}");
     assert!(

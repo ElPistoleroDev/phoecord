@@ -274,6 +274,11 @@ pub struct Targets {
     /// handed to it. Kept apart from [`Targets::report`] like `element_ids`.
     #[serde(default = "not_run")]
     pub add_fonts: Found<usize>,
+    /// What picks a display name's font (`locate::name_font`): Discord keeps the widths of names by
+    /// the family it names, so a theme's `@font-face` family goes there too. Kept apart from
+    /// [`Targets::report`] like `element_ids`.
+    #[serde(default = "not_run")]
+    pub name_font: Found<usize>,
     /// GPUI's inlined `Window::refresh` (`locate::frames::window_refresh`): `set_dirty` as an RVA,
     /// the window's `invalidator` and `refreshing` offsets. The element rules engine refreshes the
     /// window when its rules change, so views GPUI caches render with them at once. Kept apart from
@@ -961,6 +966,7 @@ impl Targets {
             element_ids: Err(not_x86()),
             element_rules: Err(not_x86()),
             add_fonts: Err(not_x86()),
+            name_font: Err(not_x86()),
             window_refresh: Err(not_x86()),
             panel_height: Err(not_x86()),
             layout_bounds: Err(not_x86()),
@@ -1221,6 +1227,8 @@ impl Targets {
             }),
             element_rules: crate::locate::elements::element_rules(ix).map(|e| e.map_code(rva)),
             add_fonts: crate::locate::add_fonts(ix).map(rva),
+            name_font: crate::locate::name_font(ix)
+                .and_then(|func| crate::locate::hookable(ix, func).map(|_| rva(func))),
             window_refresh: crate::locate::frames::window_refresh(ix).map(|w| WindowRefresh {
                 set_dirty: rva(w.set_dirty),
                 ..w
@@ -1569,6 +1577,13 @@ impl Targets {
             (
                 "add_fonts",
                 self.add_fonts
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "name_font",
+                self.name_font
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
