@@ -46,6 +46,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("soundboard_to_voice", "1.4.4"),
     ("ansi_colors", "1.5.0"),
     ("normalize_message_links", "1.5.0"),
+    ("loading_quotes", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

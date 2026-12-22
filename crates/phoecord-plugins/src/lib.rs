@@ -83,6 +83,7 @@ pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod late;
+pub mod loading_quotes;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
@@ -2449,6 +2450,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/notification_volume.ftl"),
     ),
     (
+        "loading_quotes",
+        "en",
+        include_str!("../i18n/en/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "ru",
+        include_str!("../i18n/ru/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "pl",
+        include_str!("../i18n/pl/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "es",
+        include_str!("../i18n/es/loading_quotes.ftl"),
+    ),
+    (
         "secret_ring_tone_enabler",
         "en",
         include_str!("../i18n/en/secret_ring_tone_enabler.ftl"),
@@ -2890,6 +2911,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(notification_volume::NotificationVolume::new()),
         Box::new(soundboard_to_voice::SoundboardToVoice::new()),
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
+        Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),

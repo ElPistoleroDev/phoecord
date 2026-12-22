@@ -713,12 +713,14 @@ impl Host {
     }
 
     /// What of the config the loader itself holds follows it at once: the plugins' own buttons
-    /// (`showButton`), NotificationVolume's volumes and SecretRingToneEnabler's tone.
+    /// (`showButton`), NotificationVolume's volumes, SecretRingToneEnabler's tone and
+    /// LoadingQuotes' quotes.
     fn apply_now(&self) {
         lock(&self.cache).config = None;
         let config = self.config();
         crate::ui::show_button::apply(&config);
         crate::hooks::sounds::apply(&config);
+        crate::hooks::loading_tip::apply(&config);
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again

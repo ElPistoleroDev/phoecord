@@ -262,6 +262,7 @@ plugin-desc-no_animations = Новые и удалённые сообщения 
 plugin-desc-notification_volume = Уведомления, звонки и другие звуки приложения тише, а голоса как были (Phoenix, нужен перезапуск)
 plugin-desc-soundboard_to_voice = Звуки звуковой панели идут через ваш микрофон, как часть голоса (Phoenix, нужен перезапуск)
 plugin-desc-secret_ring_tone_enabler = Входящий звонок всегда играет одну из двух секретных мелодий Discord (Phoenix, нужен перезапуск)
+plugin-desc-loading_quotes = Ваши цитаты на экране загрузки Discord (Phoenix, Windows, нужен перезапуск)
 plugin-desc-better_settings = Настройки без затухания и меню шестерёнки с подменю (Phoenix)
 plugin-desc-voice_chat_double_click = Заходить в голосовой канал двойным кликом, а не одиночным (Phoenix)
 voice-double-click-hint-title = Голосовой канал

@@ -256,6 +256,7 @@ plugin-desc-no_animations = Muestra los mensajes nuevos y eliminados al instante
 plugin-desc-notification_volume = Baja las notificaciones, los tonos de llamada y otros sonidos de la aplicación, sin tocar las voces (Phoenix, hace falta reiniciar)
 plugin-desc-soundboard_to_voice = Los sonidos del panel de sonidos salen por tu micrófono, como parte de tu voz (Phoenix, hace falta reiniciar)
 plugin-desc-secret_ring_tone_enabler = Las llamadas suenan siempre con uno de los dos tonos secretos de Discord (Phoenix, hace falta reiniciar)
+plugin-desc-loading_quotes = Tus propias citas en la pantalla de carga de Discord (Phoenix, Windows, hace falta reiniciar)
 plugin-desc-better_settings = Ajustes sin fundido y el menú del engranaje con submenús (Phoenix)
 plugin-desc-voice_chat_double_click = Únete a un canal de voz con doble clic en lugar de uno solo (Phoenix)
 voice-double-click-hint-title = Canal de voz
