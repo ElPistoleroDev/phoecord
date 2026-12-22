@@ -9,14 +9,21 @@
 //!
 //! - the pick's send, `POST /channels/{id}/messages` with `sticker_ids` and nothing else (no
 //!   text, no files, no poll), is not sent to Discord. Its stickers are held for that channel and
-//!   the client gets, in place of the sticker message, a notice only you see saying so (as the
-//!   answer to its call and as a gateway message with the same id and nonce);
+//!   the client gets a notice only you see saying so, as the answer to its call and as a gateway
+//!   message;
+//! - the client's own copy of the pick, which it draws as a sent message before Discord answers, is
+//!   taken off with a local `MESSAGE_DELETE`;
 //! - your next message in that channel (text or files) goes out with the held stickers added to
-//!   its `sticker_ids`, at most three in all, and the channel's hold is cleared;
-//! - picking again in the same channel replaces what is held.
+//!   its `sticker_ids`, at most three in all; the channel's hold is cleared and its notice goes;
+//! - picking again in the same channel replaces what is held, and the notice with it.
+//!
+//! Why the copy needs deleting (#1210; read statically on Windows Stable 2.0.101989): Phoenix keeps
+//! the copy under the send's nonce as its message id, and an arriving message takes its place only
+//! with the same nonce **and the same author**. The notice's author is PhoeCord, so it never did,
+//! whatever nonce it carried. A deletion goes by the id alone.
 //!
 //! Differences: no sticker chip in the chat box (the notice stands in for it), and the hold lives
-//! in the proxy's memory only, so a restart drops it. Not checked live.
+//! in the proxy's memory only, so a restart drops it (the notice is the client's memory only too).
 
 use crate::state::Shared;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
@@ -24,13 +31,20 @@ use std::collections::HashMap;
 
 pub const PLUGIN_ID: &str = "sticker_paste";
 
+/// What waits for the next message in a channel.
+struct Held {
+    stickers: Vec<Val>,
+    /// The id of the notice that says so.
+    notice: Option<u64>,
+}
+
 /// The most stickers one message carries (Discord's limit).
 const MAX_STICKERS: usize = 3;
 
 pub struct StickerPaste {
     manifest: Manifest,
-    /// Held sticker ids by channel id.
-    held: Shared<HashMap<u64, Vec<Val>>>,
+    /// By channel id.
+    held: Shared<HashMap<u64, Held>>,
 }
 
 impl StickerPaste {
@@ -55,6 +69,15 @@ impl StickerPaste {
 impl Default for StickerPaste {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Takes a message off the client's screen; one it does not have is a no-op.
+fn take_off(host: &mut dyn Host, channel: u64, message: Option<u64>) {
+    if let Some(message) = message {
+        host.emit_dispatch(crate::message_click_actions::delete_logged(
+            channel, message,
+        ));
     }
 }
 
@@ -108,7 +131,6 @@ impl Plugin for StickerPaste {
         };
         if let Some(stickers) = sticker_only(body) {
             let count = stickers.len();
-            self.held.lock().insert(channel, stickers);
             let text = host.t("sticker_paste-held", &[]);
             let mut frame = crate::commands::local_message(channel, &text);
             let mut reply = frame.get("d").cloned().unwrap_or_else(Val::map);
@@ -116,6 +138,15 @@ impl Plugin for StickerPaste {
                 reply.set("nonce", nonce.clone());
             }
             frame.set("d", reply.clone());
+            let before = self.held.lock().insert(
+                channel,
+                Held {
+                    stickers,
+                    notice: reply.id_at(&["id"]),
+                },
+            );
+            take_off(host, channel, body.id_at(&["nonce"]));
+            take_off(host, channel, before.and_then(|h| h.notice));
             host.emit_dispatch(frame);
             host.log(&format!(
                 "sticker_paste: {count} sticker(s) held for the next message in the channel"
@@ -125,9 +156,16 @@ impl Plugin for StickerPaste {
                 body: Some(reply),
             };
         }
-        let Some(mut stickers) = self.held.lock().remove(&channel) else {
+        // Its own statement: the lock is not held while the host is called.
+        let held = self.held.lock().remove(&channel);
+        let Some(Held {
+            mut stickers,
+            notice,
+        }) = held
+        else {
             return Verdict::Pass;
         };
+        take_off(host, channel, notice);
         for s in body
             .get("sticker_ids")
             .map(|v| v.as_list().to_vec())
@@ -167,6 +205,68 @@ mod tests {
 
     const PICK: &str = r#"{"content":"","nonce":"77","sticker_ids":["111"],"tts":false}"#;
 
+    fn id(message: &Val) -> String {
+        message.str_at(&["id"]).unwrap().to_string()
+    }
+
+    /// `(event, message id)` of every frame the client was given.
+    fn events(h: &Rec) -> Vec<(String, String)> {
+        h.dispatched
+            .iter()
+            .map(|f| (f.str_at(&["t"]).unwrap().into(), id(f.get("d").unwrap())))
+            .collect()
+    }
+
+    #[test]
+    fn a_pick_without_a_nonce_only_shows_the_notice() {
+        let p = StickerPaste::new();
+        let mut h = Rec::default();
+        send(
+            &p,
+            &mut h,
+            "/channels/2/messages",
+            r#"{"sticker_ids":["1"]}"#,
+        );
+        assert_eq!(h.dispatched.len(), 1);
+        assert_eq!(h.dispatched[0].str_at(&["t"]), Some("MESSAGE_CREATE"));
+    }
+
+    #[test]
+    fn a_second_pick_takes_its_own_copy_and_the_first_notice_away() {
+        let p = StickerPaste::new();
+        let mut h = Rec::default();
+        send(&p, &mut h, "/channels/2/messages", PICK);
+        let first = id(h.dispatched[1].get("d").unwrap());
+        h.dispatched.clear();
+        let second = r#"{"nonce":78,"sticker_ids":["222"]}"#;
+        send(&p, &mut h, "/channels/2/messages", second);
+        let seen = events(&h);
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert_eq!(seen[0], ("MESSAGE_DELETE".into(), "78".into()));
+        assert_eq!(seen[1], ("MESSAGE_DELETE".into(), first.clone()));
+        assert_eq!(seen[2].0, "MESSAGE_CREATE");
+        assert_ne!(seen[2].1, first);
+    }
+
+    #[test]
+    fn the_notice_goes_when_the_sticker_does() {
+        let p = StickerPaste::new();
+        let mut h = Rec::default();
+        send(&p, &mut h, "/channels/2/messages", PICK);
+        let notice = id(h.dispatched[1].get("d").unwrap());
+        h.dispatched.clear();
+        // Another channel's message leaves it.
+        send(&p, &mut h, "/channels/3/messages", r#"{"content":"a"}"#);
+        assert!(h.dispatched.is_empty());
+        let body = r#"{"content":"hi","nonce":"80"}"#;
+        send(&p, &mut h, "/channels/2/messages", body);
+        // The message's own copy stays: Discord answers it.
+        assert_eq!(events(&h), [("MESSAGE_DELETE".into(), notice)]);
+        assert_eq!(h.dispatched[0].str_at(&["d", "channel_id"]), Some("2"));
+        send(&p, &mut h, "/channels/2/messages", body);
+        assert_eq!(h.dispatched.len(), 1, "once");
+    }
+
     #[test]
     fn only_message_sends_are_wanted() {
         let p = StickerPaste::new();
@@ -191,8 +291,16 @@ mod tests {
         };
         assert_eq!(reply.get("nonce"), Some(&Val::Str("77".into())));
         assert_eq!(reply.get("channel_id"), Some(&Val::Str("2".into())));
-        assert_eq!(h.dispatched.len(), 1);
-        assert_eq!(h.dispatched[0].get("d"), Some(&reply));
+        // The client's own copy of the pick goes (its id is the nonce), then the notice comes.
+        assert_eq!(
+            events(&h),
+            [
+                ("MESSAGE_DELETE".into(), "77".into()),
+                ("MESSAGE_CREATE".into(), id(&reply)),
+            ]
+        );
+        assert_eq!(h.dispatched[0].str_at(&["d", "channel_id"]), Some("2"));
+        assert_eq!(h.dispatched[1].get("d"), Some(&reply));
         assert!(
             reply
                 .get("content")
