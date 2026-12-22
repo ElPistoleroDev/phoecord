@@ -9,7 +9,7 @@
 //! * MessageLogger's "Remove Deleted Message": messages it kept after their deletion; its
 //!   "Clear Message Logs": messages it kept something of (an edit, a deletion), as the reference mod's
 //!   `action_visible` has them;
-//! * VoiceChatUtilities' "Voice Tools": voice and stage channels;
+//! * VoiceChatUtilities' "Voice Tools" and VoiceChannelLog's entry: voice and stage channels;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
 //!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
 //!   image, and so on. Those are decided from the flags PhoeCord keeps of every message it saw
@@ -23,7 +23,7 @@
 //! is asked per target over the pipe with [`code`] and [`answer`]. An entry nothing here knows is
 //! always drawn.
 
-use crate::{message_logger, voice_chat_utilities, voice_download};
+use crate::{message_logger, voice_channel_log, voice_chat_utilities, voice_download};
 use phoecord_core::MenuWhen;
 use phoecord_core::message_facts::{self, bit};
 use std::time::Duration;
@@ -172,7 +172,8 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
         (voice_download::PLUGIN_ID, voice_download::MENU_DOWNLOAD) => Some(1),
         ("message_logger", message_logger::MENU_REMOVE_DELETED) => Some(2),
         ("message_logger", message_logger::MENU_CLEAR_LOGS) => Some(3),
-        (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS) => Some(4),
+        (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS)
+        | (voice_channel_log::PLUGIN_ID, voice_channel_log::MENU_LOG) => Some(4),
         _ => None,
     }
 }
@@ -223,6 +224,7 @@ mod tests {
             ("message_logger", "remove_deleted_message"),
             ("message_logger", "clear_message_logs"),
             ("voice_chat_utilities", "voice_tools"),
+            ("voice_channel_log", "voice_channel_log"),
         ] {
             assert!(code(p, e).is_some(), "{p}/{e}");
         }

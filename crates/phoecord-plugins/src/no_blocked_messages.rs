@@ -31,7 +31,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 /// Relationship type of a blocked user.
-const BLOCKED: i64 = 2;
+pub(crate) const BLOCKED: i64 = 2;
 
 /// `blocked`/`ignored` plus the two settings this plugin's own history filter needs, cached here
 /// (updated from `Host::setting` only while this plugin's own events run) so `block_keywords`'s
@@ -141,7 +141,7 @@ fn is_history(method: &str, route: &str) -> bool {
 }
 
 /// The user a relationship entry is about: `id`, else `user_id`, else `user.id`.
-fn relationship_user(r: &Val) -> Option<u64> {
+pub(crate) fn relationship_user(r: &Val) -> Option<u64> {
     r.id_at(&["id"])
         .or_else(|| r.id_at(&["user_id"]))
         .or_else(|| r.id_at(&["user", "id"]))
