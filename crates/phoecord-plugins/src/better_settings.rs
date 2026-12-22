@@ -1,4 +1,5 @@
-//! BetterSettings: the settings open and close with no fade (Vencord: BetterSettings, P.76).
+//! BetterSettings: the settings open and close with no fade, and the settings cog's menu has a
+//! submenu per section (Vencord: BetterSettings, P.76).
 //!
 //! Ported from Vencord `src/plugins/betterSettings/index.tsx` (GPL-3.0-or-later, Copyright (c)
 //! 2024 Vendicated and contributors; author Kyuuhachi). Vencord has three settings, each on by
@@ -14,13 +15,14 @@
 //!   every layer down it and skip the sidebar fade. Phoenix has no open or close delay to drop.
 //!   A layer the client draws as a modal over the window (with a scrim) keeps its own opening
 //!   motion.
-//! - **`organizeMenu`** (not ported). Vencord turns each section of the settings cog's right-click
-//!   menu into a submenu. Phoenix has that menu (the account panel gear's right press, the web's
-//!   `UserSettingsMenu`), with section headings over the pages and a few pages already opening
-//!   their own quick-settings submenu. Its builder adds every entry through the client's own menu
-//!   builder calls one at a time; grouping the sections means calling those builder functions
-//!   from outside with layouts read only statically, where one wrong guess takes the client down
-//!   whenever the menu opens. Left for a run on Phoenix with a probe on that builder.
+//! - **`organizeMenu`** (ported on Windows, default false here). Vencord turns the sections of the
+//!   settings cog's right-click menu into submenus. Phoenix has that menu (the account panel gear's
+//!   right press, the web's `UserSettingsMenu`), drawn as one list with section headings. The
+//!   loader takes the menu its builder finished and moves each section's rows into a submenu made
+//!   with the client's own menu functions (`phoecord_loader::hooks::settings_menu`, found by
+//!   `phoecord_sigs::locate::settings_menu`). As in Vencord the first section, which has no
+//!   heading, is "User Settings", a section row only opens its submenu, and a section with no
+//!   name (the last one, with "Log Out") stays as it is.
 //! - **`eagerLoad`** (not ported, nothing to port). Vencord loads the settings pages' lazy
 //!   webpack chunks before the menu opens. Phoenix is native code: its settings pages are in the
 //!   executable and nothing is fetched when they first open.
@@ -43,7 +45,7 @@ impl BetterSettings {
             PLUGIN_ID,
             "BetterSettings",
             env!("CARGO_PKG_VERSION"),
-            "The settings open and close at once, with no fade (Phoenix)",
+            "Settings that open and close with no fade, and the cog's menu in submenus (Phoenix)",
         );
         m.authors = vec!["Cheterin Group".into()];
         BetterSettings { manifest: m }

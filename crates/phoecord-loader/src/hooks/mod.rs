@@ -306,6 +306,8 @@ pub mod server_list;
 pub mod server_tooltip;
 #[cfg(native_hooks)]
 pub mod settings_host;
+/// BetterSettings' sections as submenus in the settings cog's menu (P.76).
+pub mod settings_menu;
 #[cfg(native_hooks)]
 pub mod settings_page;
 /// PhoeCord's section in the settings sidebar (task 2.3.24).

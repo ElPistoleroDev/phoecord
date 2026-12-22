@@ -681,6 +681,7 @@ mod tests {
             member_header: miss(),
             hover_bar: Err("not in this test".into()),
             avatar_viewer: miss(),
+            settings_menu: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),
             settings_page: Err("not in this test".into()),

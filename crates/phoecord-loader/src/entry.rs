@@ -509,6 +509,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_mention_avatars(log, sigs, text, &v);
             patched |= install_member_header(log);
             patched |= install_avatar_viewer(log);
+            patched |= install_settings_menu(log);
         }
         // The element ID recorder waits for `phoecord theme elements record on`; nothing is hooked
         // until then.
@@ -2854,6 +2855,62 @@ fn install_no_mosaic(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// BetterSettings' `organizeMenu` (P.76), if the user switched the plugin and the setting on, from
+/// the structural `settings_menu` target. Returns whether it is in place.
+fn install_settings_menu(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::settings_menu;
+        use phoecord_transport::config::{Config, Paths};
+        let id = "better_settings: organizeMenu";
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        let Some(cfg) = Config::load(&paths.config)
+            .ok()
+            .filter(settings_menu::wanted)
+        else {
+            return false;
+        };
+        let Some(found) = structural().map(|s| &s.targets.settings_menu) else {
+            log.log(&format!("{id} off (no structural locators on this build)"));
+            return false;
+        };
+        let found = match found {
+            Ok(found) => found,
+            Err(e) => {
+                log.log(&format!("{id} off (locator missed: {e})"));
+                return false;
+            }
+        };
+        let lang = crate::ui::settings::language(&cfg);
+        let name = phoecord_i18n::Localizer::new(&lang).t("phoenix-settings-menu-user");
+        let name = crate::hooks::element::intern(&name).unwrap_or("User Settings");
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        // SAFETY: what the structural locator found in this image.
+        match unsafe { settings_menu::install(base, found, name, hook_log) } {
+            Ok(()) => {
+                log.log(&format!("{id} on (rva {:#x})", found.finish_call));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id} off ({e})"));
                 false
             }
         }
