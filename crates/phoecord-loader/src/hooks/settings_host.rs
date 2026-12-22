@@ -147,6 +147,17 @@ impl Host {
         }
     }
 
+    /// [`Host::config`] for a backup: a file that does not read is an error, not the defaults.
+    fn config_as_saved(&self) -> Result<Config, backup::BackupError> {
+        match &self.plugins {
+            Plugins::Engine(_) => Ok(self.config()),
+            // Nothing was ever saved: the defaults are what the user has.
+            Plugins::Proxy(_) if !self.paths.config.exists() => Ok(Config::default()),
+            Plugins::Proxy(_) => Config::load(&self.paths.config)
+                .map_err(|e| backup::BackupError::Config(format!("{e:#}"))),
+        }
+    }
+
     fn strings(&self) -> Localizer {
         Localizer::new(&settings::language(&self.config()))
     }
@@ -748,8 +759,9 @@ impl Host {
         let Some(path) = file_dialog::save(&title, kind, backup::FILE_NAME, "toml") else {
             return;
         };
-        let written =
-            backup::export_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        let written = self.config_as_saved().and_then(|config| {
+            backup::export_file(&path, &config, &self.manifests(), &self.theme_file())
+        });
         match written {
             Ok(done) => {
                 let mut lines = vec![tr.t("phoenix-backup-exported")];
@@ -769,7 +781,9 @@ impl Host {
         let Some(path) = file_dialog::open(&title, ("PhoeCord backup", "*.toml")) else {
             return;
         };
-        let plan = backup::plan_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        let plan = self.config_as_saved().and_then(|config| {
+            backup::plan_file(&path, &config, &self.manifests(), &self.theme_file())
+        });
         match plan {
             Ok(plan) => {
                 let mut state = lock(&self.state);
@@ -1076,6 +1090,18 @@ mod tests {
             paths,
             Arc::new(|_| {}),
         )
+    }
+
+    #[test]
+    fn a_config_that_does_not_read_is_no_backup_of_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = proxy_host(dir.path());
+        assert!(host.config_as_saved().is_ok(), "nothing saved yet");
+        std::fs::write(&host.paths.config, "language = \"ru\"\n[plugins").unwrap();
+        assert!(matches!(
+            host.config_as_saved(),
+            Err(backup::BackupError::Config(_))
+        ));
     }
 
     #[test]
