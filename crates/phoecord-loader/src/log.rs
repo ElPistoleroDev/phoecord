@@ -335,7 +335,12 @@ mod tests {
     fn session(pid: u32, body: usize) -> String {
         line(pid, "portable: root R")
             + &line(pid, "phoecord-loader 1.4.4 started in Discord.exe")
-            + &line(pid, &"x".repeat(body))
+            + &"x"
+                .repeat(body)
+                .as_bytes()
+                .chunks(20)
+                .map(|c| line(pid, &String::from_utf8_lossy(c)))
+                .collect::<String>()
     }
 
     fn after_first_line(path: &Path) -> String {
@@ -347,7 +352,7 @@ mod tests {
     fn a_large_log_is_set_aside_and_its_last_sessions_stay_whole() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loader.log");
-        let last = session(3, 300) + &session(4, 300);
+        let last = session(3, 150) + &session(4, 150);
         let all = session(1, 900) + &session(2, 900) + &last;
         fs::write(&path, &all).unwrap();
         set_aside(&path, all.len() as u64, 1200).unwrap();
@@ -403,16 +408,16 @@ mod tests {
     fn clients_starting_and_writing_at_once_lose_no_line() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("loader.log");
-        let before = session(1, 900) + &session(2, 900) + &session(3, 200);
+        let before = session(1, 1500) + &session(2, 1500) + &session(3, 200);
         fs::write(&path, &before).unwrap();
-        let max = 2000;
+        let max = 3500;
         std::thread::scope(|s| {
             for t in 0..6 {
                 let path = &path;
                 s.spawn(move || {
                     for n in 0..5 {
                         append(path, &format!("line {t}.{n}.")).unwrap();
-                        set_aside(path, max, 800).unwrap();
+                        set_aside(path, max, 1200).unwrap();
                     }
                 });
             }
