@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - ImageZoom's window and FullSearchContext's search results work past the first click: "+", "−" and every line of the menu did nothing after the window was drawn again, so a second zoom step or confirming a delete was not possible. Not seen live yet.
+- BetterSearch works: its filters (`slop:`, `sort_by:` and the others) reached Discord as plain search text, because the plugin looked for the query where it never is. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
