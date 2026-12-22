@@ -3,16 +3,16 @@
 **Goal:** PhoeCord works inside Desktop Phoenix through an in-process transport, with a theme engine, in-client settings, full Vencord parity — network and visual plugins, panels and themes — and ships as v1.0.
 **Spec:** [`spec.md`](spec.md) · **Ledger:** [`ledger.md`](ledger.md) · **For people:** [`../README.md`](../README.md)
 
-Tasks are grouped by stage. Each has files, steps and "done when". Statuses and owners are in the "Tasks" table of [`README.md`](../README.md), the only place status is tracked. Every task PR also does the living-docs steps from `docs/AGENTS.md`; they are not repeated below.
+Tasks are grouped by stage. Each has files, steps and "done when". Statuses and owners are in the "Tasks" table of [`README.md`](../README.md), the only place status is tracked. Tasks 2.4.18 to 2.4.26 and 2.4.30 have no section here: their scope is in their row. Every task PR also does the living-docs steps from `docs/AGENTS.md`; they are not repeated below.
 
 ## Areas
 
 | Area | Owner | Files |
 |:---|:---|:---|
-| All RE: every function found in Ghidra, for every task (ruling 2026-11-27) | **Nanda** | `crates/phoecord-loader/src/hooks/`, `crates/phoecord-loader/src/locators/` |
+| RE | every developer for his own tasks (rulings 2026-11-29 to 2026-12-07); **Nanda** for a contributor's | `crates/phoecord-loader/src/hooks/`, `crates/phoecord-loader/src/locators/` |
 | Proxy, transport, wire | **ken** | `crates/phoecord-proxy/src/`, `crates/phoecord-transport/src/` |
 | Discovery, installer, CLI | **buslan** | `crates/phoecord-installer/src/`, `crates/phoecord-cli/src/`, `signatures/` |
-| Locators and UI hooks from Nanda's findings | **jinjer**, **buslan** | `crates/phoecord-loader/src/locators/`, `crates/phoecord-loader/src/ui/`, `docs/research/` |
+| Locators and UI hooks | **jinjer**, **buslan** | `crates/phoecord-loader/src/locators/`, `crates/phoecord-loader/src/ui/`, `docs/research/` |
 | Plugin API, runtime | **Nanda** | `crates/phoecord-core/src/plugin.rs`, `crates/phoecord-plugin-runtime/` |
 | Plugins | **Contributors** | `crates/phoecord-plugins/src/` |
 | Themes | **jinjer** + contributors | `crates/phoecord-loader/src/theme/`, `themes/` |
@@ -201,7 +201,7 @@ Was task 1.1.9 (moved when Phase 1 closed, ruling 2026-11-26). Coordinate with 2
 
 **Done when:** every hook target from 2.2.2–2.2.4 can be found by a typed locator. Each locator has a test with a mock section.
 
-### 2.2.6. `phoecord check <exe>` (buslan)
+### 2.2.6. `phoecord check <exe>` (Nanda (from matvee, 2026-11-29))
 
 **Files:** `crates/phoecord-cli/src/check.rs`, `crates/phoecord-loader/src/locators/`
 
@@ -286,7 +286,7 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Done when:** editing `theme.toml` changes Discord Phoenix's colors within 2 seconds. The default theme causes no visual change.
 
-### 2.3.2. Built-in themes and Vencord import (contributor)
+### 2.3.2. Built-in themes and Vencord import (Nanda)
 
 **Files:** `themes/*.toml`
 
@@ -308,7 +308,7 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Done when:** a PhoeCord tab appears in Phoenix's settings; plugins can be toggled; a WASM package can be installed with rights displayed.
 
-### 2.3.4. MessageLogger UI (matvee)
+### 2.3.4. MessageLogger UI (Nanda (from matvee, 2026-11-29))
 
 **Files:** `crates/phoecord-loader/src/ui/message_logger.rs`
 
@@ -319,7 +319,7 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Done when:** a deleted message shows struck-through in Phoenix; hovering an edited message shows its history.
 
-### 2.3.5. Message context menu (contributor)
+### 2.3.5. Message context menu (Nanda)
 
 **Files:** `crates/phoecord-loader/src/ui/context_menu.rs`
 
@@ -329,7 +329,7 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Done when:** a test plugin adds a "Copy Raw" entry to the message right-click menu on Phoenix.
 
-### 2.3.6. Optimistic delete hook (contributor)
+### 2.3.6. Optimistic delete hook (Nanda)
 
 **Files:** `crates/phoecord-loader/src/hooks/store.rs`
 
@@ -373,7 +373,7 @@ Was the open part of task 1.2.15 (moved when Phase 1 closed, ruling 2026-11-26).
 
 **Done when:** (ruling, 2026-11-30) in the default mode the client's attachment URL formatter is hooked, an attached image is asked for at its original size up to Vencord's cap and at the cap's area above it, anything else keeps the client's URL, and stand-in tests pass; the live check is in 2.5.1. The default mode stays out of v1.0. The file list and bullets above are the plan as first written.
 
-### 2.3.10. Generic view-render wrap and message-row accessories (matvee)
+### 2.3.10. Generic view-render wrap and message-row accessories (Nanda (from matvee, 2026-11-29))
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -417,7 +417,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** a plugin changes the text, colour and trailing icons of a name in chat, the member list and mentions on Phoenix.
 
-### 2.3.14. Profiles (matvee)
+### 2.3.14. Profiles (Nanda (from matvee, 2026-11-29))
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -428,7 +428,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** a plugin adds a section to the profile popout and the full profile on Phoenix.
 
-### 2.3.15. Chat input (buslan)
+### 2.3.15. Chat input (Nanda (Claude session; from meeeooooowwwwwww, 2026-12-07))
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -461,7 +461,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** a plugin adds an element above the account panel on Phoenix.
 
-### 2.3.18. Media (buslan)
+### 2.3.18. Media (jinjer (the rest, from buslan, 2026-12-07); parts 1–4 buslan)
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -472,7 +472,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** a plugin wraps an image or video element (blur, zoom lens, pop-out) and the stream preview size on Phoenix.
 
-### 2.3.19. Channel and server lists (buslan)
+### 2.3.19. Channel and server lists (meeeooooowwwwwww (from buslan, 2026-12-05))
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -494,7 +494,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** each patch is one located function with its own on/off, and a miss turns off only that patch on Phoenix.
 
-### 2.3.21. Overlay (matvee)
+### 2.3.21. Overlay (Nanda (from matvee, 2026-11-29))
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 
@@ -624,7 +624,7 @@ New task (ruling, 2026-12-04): 2.3.11 closed on the menus alone; none of these t
 
 **Done when:** the code is in for each plugin (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian and tests on stand-ins; the live run is 2.5.1.
 
-### 2.4.15. Theme plugins (ken)
+### 2.4.15. Theme plugins (meeeooooowwwwwww (from ken, 2026-12-05))
 
 New task (ruling, 2026-12-04): no task had them (`docs/PLUGINS.md` said only "2.3"). In v1.0 (every plugin before the release, ruling 2026-11-30).
 
@@ -785,9 +785,15 @@ Canary 2.0.101349 finds 66 of 111 targets: the structural locators of 2.4.31 hol
 
 On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group PhoeCord's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows PhoeCord's entries once, in one submenu, with icons, and the live check is written in the ledger. **Start from:** branch `nanda/server-menu-copy-pass`, commit afc81b0c (a menu's anchor matched by its push's return address where known), a fix for the double-drawn entries that is not verified live.
 
+### 2.4.34. The locators new Phoenix builds still miss (ken: Linux, since 2026-12-22)
+
+The rest of 2.4.32 and issue #868. **Scope now:** the Linux misses of the build watch: Canary 2.0.102086 (issue #1216) and Stable 2.0.101989 (issue #1112), 277 of 310 on both; the issue lists each miss with its reason. Windows is done (302 of 302 on Stable 2.0.101989 and Canary 2.0.102037). **Steps:** run `phoecord sigs` on the Linux ELF of the build; for each miss, tell a drifted anchor (fix the locator, a second route rather than a new offset) from a target the Linux build does not have or the Linux loader does not use (then it belongs in the optional list, so the watch does not count it); check that no other cached build loses a target. **Done when:** the build watch finds everything it needs on the newest Linux Stable and Canary, the issues close, and `docs/RUNBOOK.md` and the plugins' rows name no Linux miss that is fixed.
+
 ## Stage 2.5. Checks after the release
 
 ### 2.5.1. Every check, after the release (Nanda, ken, buslan, matvee, jinjer)
+
+**Closed 2026-12-13** (owner's ruling), what was not checked stays unchecked; what was seen is in the README's 2.5.1 table. The text below is the plan.
 
 Ruling, 2026-11-29: every check is done after v1.0, by everyone together. Tasks whose code was done and only checks were left are closed; their checks are here.
 
