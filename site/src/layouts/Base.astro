@@ -64,6 +64,12 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PhoeCord" />
+    <meta property="og:image" content={new URL("/social.png", Astro.site).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={s.title} />
+    <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={jsonLd}></script>
     <style is:inline set:html={tokens}></style>
   </head>
