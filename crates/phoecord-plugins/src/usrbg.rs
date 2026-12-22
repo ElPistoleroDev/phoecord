@@ -189,6 +189,7 @@ impl Usrbg {
                     env!("CARGO_PKG_VERSION"),
                     "Displays user banners from USRBG, allowing anyone to get a banner without Nitro",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec![
                     "AutumnVN".into(),
                     "katlyn".into(),

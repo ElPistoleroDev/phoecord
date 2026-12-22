@@ -31,6 +31,7 @@ impl NoMosaic {
             env!("CARGO_PKG_VERSION"),
             "Removes Discord image mosaic",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("NoMosaic".into());
         NoMosaic { manifest: m }

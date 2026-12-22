@@ -1705,6 +1705,8 @@ mod tests {
                 crashed: false,
                 rights: vec![],
                 settings: vec![],
+                layers: vec![],
+                vencord: None,
             }]
         }
     }

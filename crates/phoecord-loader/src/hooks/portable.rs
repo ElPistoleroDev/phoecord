@@ -168,10 +168,11 @@ mod imp {
         ROOT.get().map(|r| store::store_path(r))
     }
 
+    /// `f` on the store; `None`, `f` not run and nothing written, when it cannot be read.
     fn with_store<R>(f: impl FnOnce(&mut Store, &std::path::Path) -> R) -> Option<R> {
         let path = store_file()?;
         let _guard = FILE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut s = Store::load(&path);
+        let mut s = Store::load(&path).ok()?;
         Some(f(&mut s, &path))
     }
 
@@ -187,20 +188,24 @@ mod imp {
         let name = unsafe { wstr(target) };
         match name {
             Some(n) if store::is_ours(&n) && !out.is_null() => {
-                let found = std::panic::catch_unwind(|| {
-                    with_store(|s, _| s.read(&n, kind).cloned()).flatten()
-                })
-                .ok()
-                .flatten();
+                let found =
+                    std::panic::catch_unwind(|| with_store(|s, _| s.read(&n, kind).cloned()))
+                        .ok()
+                        .flatten();
                 // SAFETY: `SetLastError` has no preconditions.
                 unsafe {
                     match found {
-                        Some(c) => {
+                        Some(Some(c)) => {
                             *out = hand_out(&c);
                             1
                         }
-                        None => {
+                        Some(None) => {
                             SetLastError(store::ERROR_NOT_FOUND);
+                            0
+                        }
+                        // The store cannot be read now: not the same as no such login.
+                        None => {
+                            SetLastError(ERROR_GEN_FAILURE);
                             0
                         }
                     }
@@ -438,24 +443,22 @@ mod imp {
             Some(n) if store::is_ours(&n) => {
                 let removed = std::panic::catch_unwind(|| {
                     with_store(|s, path| {
-                        let r = s.delete(&n, kind);
-                        if r { s.save(path).is_ok() } else { false }
-                            .then_some(())
-                            .map(|()| r)
-                            .or(Some(false))
+                        if !s.delete(&n, kind) {
+                            return Err(store::ERROR_NOT_FOUND);
+                        }
+                        s.save(path).map_err(|_| ERROR_GEN_FAILURE)
                     })
-                    .flatten()
                 })
                 .ok()
                 .flatten()
-                .unwrap_or(false);
+                .unwrap_or(Err(ERROR_GEN_FAILURE));
                 // SAFETY: `SetLastError` has no preconditions.
                 unsafe {
-                    if !removed {
-                        SetLastError(store::ERROR_NOT_FOUND);
+                    if let Err(code) = removed {
+                        SetLastError(code);
                     }
                 }
-                BOOL::from(removed)
+                BOOL::from(removed.is_ok())
             }
             _ => {
                 // SAFETY: the saved import has this signature; arguments are the caller's own.

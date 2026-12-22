@@ -273,6 +273,7 @@ impl MentionAvatars {
             env!("CARGO_PKG_VERSION"),
             "A user's avatar beside their @mention in messages (Phoenix, needs a restart)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("MentionAvatars".into());
         MentionAvatars {

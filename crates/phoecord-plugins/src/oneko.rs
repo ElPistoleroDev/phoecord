@@ -26,6 +26,7 @@ impl Oneko {
             env!("CARGO_PKG_VERSION"),
             "cat follow mouse (real)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("oneko".into());
         Oneko { manifest: m }

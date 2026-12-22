@@ -119,6 +119,7 @@ impl ReviewDb {
                     env!("CARGO_PKG_VERSION"),
                     "Read the reviews people left on a user with /phoecord reviews",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ReviewDB".into());
                 m.fetch = vec![HOST.into()];

@@ -25,6 +25,7 @@ impl NoAccidentalCalls {
             env!("CARGO_PKG_VERSION"),
             "Hides the DM header's call buttons; call from the \"+\" menu or a right-click instead (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         NoAccidentalCalls { manifest: m }
     }

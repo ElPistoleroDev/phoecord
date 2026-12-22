@@ -27,6 +27,7 @@ impl HideComposerButtons {
             env!("CARGO_PKG_VERSION"),
             "Hides the Nitro Gift button in the message bar (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         HideComposerButtons { manifest: m }
     }

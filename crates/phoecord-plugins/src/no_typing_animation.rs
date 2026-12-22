@@ -71,6 +71,7 @@ impl NoTypingAnimation {
             env!("CARGO_PKG_VERSION"),
             "Disables the CPU-intensive typing dots animation",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["AutumnVN".into()];
         m.vencord = Some("NoTypingAnimation".into());
         NoTypingAnimation {

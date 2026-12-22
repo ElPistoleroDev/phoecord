@@ -30,6 +30,7 @@ impl BetterGifPicker {
             env!("CARGO_PKG_VERSION"),
             "The GIF picker opens on your favourites (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Samwich".into()];
         m.vencord = Some("BetterGifPicker".into());
         BetterGifPicker { manifest: m }

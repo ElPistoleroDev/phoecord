@@ -116,6 +116,7 @@ impl ShowTimeoutDuration {
             env!("CARGO_PKG_VERSION"),
             "Shows how much longer a user's timeout will last",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Ven".into(), "Sqaaakoi".into()];
         manifest.vencord = Some("ShowTimeoutDuration".into());
         ShowTimeoutDuration { manifest, timeouts }

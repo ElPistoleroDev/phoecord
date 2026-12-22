@@ -321,6 +321,7 @@ impl ShowConnections {
             env!("CARGO_PKG_VERSION"),
             "Show connected accounts in user popouts and the DM sidebar",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["TheKodeToad".into()];
         m.vencord = Some("ShowConnections".into());
         ShowConnections { manifest: m, model }

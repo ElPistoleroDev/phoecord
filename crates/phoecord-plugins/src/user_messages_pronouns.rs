@@ -219,6 +219,7 @@ impl UserMessagesPronouns {
             env!("CARGO_PKG_VERSION"),
             "Adds pronouns to chat user messages",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec![
             "Tyman".into(),
             "TheKodeToad".into(),

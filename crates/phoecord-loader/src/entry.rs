@@ -5271,6 +5271,7 @@ fn install_view_wraps(
                     {
                         crate::hooks::translations::start();
                     }
+                    crate::ui::restart::message_rows_are_in();
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     // In this process the plugin learns here that the client keeps your own
                     // deleted messages (on the proxy transport, with the marks' subscription).

@@ -292,6 +292,7 @@ impl MessageLatency {
                     env!("CARGO_PKG_VERSION"),
                     "Logs messages that took a while to send",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("MessageLatency".into());
                 m

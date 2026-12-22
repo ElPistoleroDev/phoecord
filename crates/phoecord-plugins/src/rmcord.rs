@@ -2003,6 +2003,7 @@ impl Rmcord {
                     env!("CARGO_PKG_VERSION"),
                     "Bulk delete your own Discord messages (search, filters, schedule)",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("rmcord".into());
                 m.menu = vec![

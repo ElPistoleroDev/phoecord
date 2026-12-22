@@ -383,6 +383,7 @@ impl GifProviderSwitcher {
                     env!("CARGO_PKG_VERSION"),
                     "Tenor or Giphy for GIF search instead of Klipy",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Lunascape".into(), "Ven".into()];
                 m.vencord = Some("GifProviderSwitcher".into());
                 m.fetch = vec![TENOR_HOST.into(), GIPHY_HOST.into()];

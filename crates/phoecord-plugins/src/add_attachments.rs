@@ -126,6 +126,7 @@ impl AddAttachments {
             env!("CARGO_PKG_VERSION"),
             "Allows you to add new attachments while editing messages",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Lumap".into()];
         m.vencord = Some("AddAttachments".into());
         m.menu = vec![MenuEntry::new(MENU_ADD, "menu-add-attachments").with_icon("Image")];

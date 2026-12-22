@@ -1064,6 +1064,7 @@ impl PermissionsViewer {
             env!("CARGO_PKG_VERSION"),
             "What users, channels and roles are allowed to do",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("PermissionsViewer".into());
         m.menu = vec![

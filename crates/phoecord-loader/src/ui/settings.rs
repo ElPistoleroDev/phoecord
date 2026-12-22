@@ -568,6 +568,15 @@ pub fn from_ipc(infos: &[crate::ipc::PluginInfo]) -> FromIpc {
     for i in infos {
         let mut m = Manifest::new(&i.id, &i.name, &i.version, &i.description);
         m.authors = i.authors.clone();
+        m.vencord = i.vencord.clone();
+        // An older proxy names no layer: the manifest's default then.
+        if !i.layers.is_empty() {
+            m.layers = i
+                .layers
+                .iter()
+                .filter_map(|l| crate::ipc::layer_named(l))
+                .collect();
+        }
         m.settings = i
             .settings
             .iter()
@@ -1309,6 +1318,8 @@ mod tests {
                         max: None,
                     },
                 ],
+                layers: vec!["network".into(), "ui".into(), "from_a_newer_proxy".into()],
+                vencord: Some("Translate+".into()),
             },
             PluginInfo {
                 id: "hello_wasm".into(),
@@ -1320,8 +1331,21 @@ mod tests {
                 crashed: false,
                 rights: vec!["notify".into()],
                 settings: vec![],
+                layers: vec![],
+                vencord: None,
             },
         ]
+    }
+
+    #[test]
+    fn the_proxy_list_keeps_layers_and_vencords_name() {
+        use phoecord_core::Layer;
+        let list = from_ipc(&infos()).manifests;
+        assert_eq!(list[0].layers, [Layer::Network, Layer::Ui]);
+        assert_eq!(list[0].vencord.as_deref(), Some("Translate+"));
+        // As from an older proxy.
+        assert_eq!(list[1].layers, [Layer::Network]);
+        assert_eq!(list[1].vencord, None);
     }
 
     #[test]

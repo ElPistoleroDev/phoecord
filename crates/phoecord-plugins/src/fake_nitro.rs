@@ -66,6 +66,7 @@ impl FakeNitro {
                     env!("CARGO_PKG_VERSION"),
                     "Send any emoji without Nitro (as linked images)",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeNitro".into());
                 m

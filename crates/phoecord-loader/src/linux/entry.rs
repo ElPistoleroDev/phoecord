@@ -498,6 +498,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 {
                     crate::hooks::translations::start();
                 }
+                crate::ui::restart::message_rows_are_in();
                 phoecord_plugins::message_logger::shared_marks().show_in_rows();
                 phoecord_plugins::translate::shared_translations().show_in_rows();
                 phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();

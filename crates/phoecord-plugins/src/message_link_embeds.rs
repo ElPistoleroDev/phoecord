@@ -215,6 +215,7 @@ impl MessageLinkEmbeds {
                     env!("CARGO_PKG_VERSION"),
                     "Previews of linked Discord messages",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("MessageLinkEmbeds".into());
                 m

@@ -88,6 +88,7 @@ impl BetterRoleDot {
             env!("CARGO_PKG_VERSION"),
             "Copies a role's colour when its dot is clicked, and can show the dot with the coloured name.",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into(), "Cyn".into()];
         m.vencord = Some("BetterRoleDot".into());
         BetterRoleDot { manifest: m, names }

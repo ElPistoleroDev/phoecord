@@ -238,6 +238,7 @@ impl CallTimer {
             env!("CARGO_PKG_VERSION"),
             "Show how long you have been in a voice call",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Ven".into()];
         manifest.vencord = Some("CallTimer".into());
         CallTimer { manifest, call }

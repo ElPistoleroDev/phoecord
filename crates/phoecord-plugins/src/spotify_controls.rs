@@ -185,6 +185,7 @@ impl SpotifyControls {
             env!("CARGO_PKG_VERSION"),
             "Show the Spotify track you are playing above the account panel",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Ven".into(), "adryd".into()];
         manifest.vencord = Some("SpotifyControls".into());
         manifest.fetch = vec!["api.spotify.com".into()];

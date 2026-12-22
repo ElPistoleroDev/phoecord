@@ -1998,15 +1998,15 @@ impl crate::hooks::menu_sink::MenuSink for InProcessMenu {
     }
 }
 
-/// The client's image functions (2.4.12), for the surfaces that draw pictures.
+/// The client's image functions (2.4.12), for the surfaces that draw pictures. An error where the
+/// client's own image element is not located (arm64): the surface then says so and draws a link,
+/// a glyph or nothing. GPUI's `img` is no stand-in there, as it takes the app, which only the
+/// background has ([`background_images`]).
 pub fn located_images(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
 ) -> Result<crate::hooks::image::Images, String> {
-    let found = match scan.element_image() {
-        Ok(found) => found,
-        Err(e) => return located_img_images(base).map_err(|why| format!("{e}; {why}")),
-    };
+    let found = scan.element_image().map_err(|e| e.to_string())?;
     let abs = |rva: u32| base + rva as usize;
     // SAFETY: each address is the unique match of that function's locator in this image, and the
     // constructor's style default was checked to be the located `element_layout`.
@@ -2019,10 +2019,17 @@ pub fn located_images(
     })
 }
 
-/// GPUI's `img(&str)` as the picture builder, where the client's own image element is not located
-/// (arm64): it loads a URL through the client's HTTP client.
-fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String> {
-    located_img_picture(base).map(crate::hooks::image::Images::from_img)
+/// The theme's background picture's builders: GPUI's `img(&str)` alone where the client's own
+/// image element is not located (arm64); it loads a URL through the client's HTTP client.
+fn background_images(
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> Result<crate::hooks::image::Images, String> {
+    located_images(scan, base).or_else(|e| {
+        located_img_picture(base)
+            .map(crate::hooks::image::Images::from_img)
+            .map_err(|why| format!("{e}; {why}"))
+    })
 }
 
 /// GPUI's `img(&str)` and `Img::into_any_element` as the structural locators found them.
@@ -4483,7 +4490,7 @@ pub fn background_surface(
         let builders = scan.element_builders().map_err(|e| e.to_string())?;
         let styling = scan.element_styling().map_err(|e| e.to_string())?;
         scan.element_layout().map_err(|e| e.to_string())?;
-        let mut images = located_images(scan, base)?;
+        let mut images = background_images(scan, base)?;
         // The picture is built with GPUI's `img` where that is located too: its `object_fit` can
         // be set to cover (the client's image element, which built it alone on Windows Stable
         // 2.0.101989, always fits whole), #1151.

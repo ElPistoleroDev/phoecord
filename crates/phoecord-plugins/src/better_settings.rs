@@ -47,6 +47,7 @@ impl BetterSettings {
             env!("CARGO_PKG_VERSION"),
             "Settings that open and close with no fade, and the cog's menu in submenus (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         BetterSettings { manifest: m }
     }

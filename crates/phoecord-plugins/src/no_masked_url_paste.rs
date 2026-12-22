@@ -32,6 +32,7 @@ impl NoMaskedUrlPaste {
             env!("CARGO_PKG_VERSION"),
             "Pasting a link while text is selected in the message box pastes the plain link, not a masked link",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["CatNoir".into()];
         m.vencord = Some("NoMaskedUrlPaste".into());
         NoMaskedUrlPaste { manifest: m }

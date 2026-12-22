@@ -160,6 +160,7 @@ impl HideMedia {
             env!("CARGO_PKG_VERSION"),
             "Hide attachments and embeds for individual messages via hover button",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into(), "c0nnorgg".into()];
         m.vencord = Some("HideMedia".into());
         m.menu = vec![

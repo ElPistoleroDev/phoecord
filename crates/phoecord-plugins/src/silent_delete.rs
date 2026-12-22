@@ -650,6 +650,7 @@ impl SilentDelete {
                     env!("CARGO_PKG_VERSION"),
                     "\"Silently\" delete a message: replace it with a placeholder first",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentDelete".into());
                 m.menu = vec![

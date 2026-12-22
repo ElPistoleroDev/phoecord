@@ -28,6 +28,7 @@ impl SuperReactionTweaks {
             env!("CARGO_PKG_VERSION"),
             "The reaction picker opens with Super Reaction on",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["FieryFlames".into(), "ant0n".into()];
         m.vencord = Some("SuperReactionTweaks".into());
         SuperReactionTweaks { manifest: m }

@@ -144,6 +144,7 @@ impl ReplaceGoogleSearch {
             env!("CARGO_PKG_VERSION"),
             "Replaces the Google search with different Engine(s)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Moxxie".into(), "Ethan".into()];
         m.vencord = Some("ReplaceGoogleSearch".into());
         m.menu = vec![MenuEntry::new(MENU_SEARCH, "menu-search-text").with_icon("MagnifyingGlass")];

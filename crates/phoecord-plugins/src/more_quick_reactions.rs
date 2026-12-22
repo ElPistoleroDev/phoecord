@@ -28,6 +28,7 @@ impl MoreQuickReactions {
             env!("CARGO_PKG_VERSION"),
             "Increases the number of reactions available in the Quick React hover menu",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["iamme".into()];
         m.vencord = Some("MoreQuickReactions".into());
         MoreQuickReactions { manifest: m }

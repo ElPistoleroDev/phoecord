@@ -25,6 +25,7 @@ impl GifPaste {
             env!("CARGO_PKG_VERSION"),
             "Put a GIF chosen in the picker into the message box instead of sending it",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Vendicated".into()];
         m.vencord = Some("GifPaste".into());
         GifPaste { manifest: m }

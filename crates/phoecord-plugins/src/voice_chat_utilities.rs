@@ -550,6 +550,7 @@ impl VoiceChatUtilities {
                     env!("CARGO_PKG_VERSION"),
                     "Move, mute, deafen or disconnect everyone in a voice channel",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("VoiceChatUtilities".into());
                 m.menu = vec![

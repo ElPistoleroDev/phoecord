@@ -31,6 +31,7 @@ impl AccountPanelServerProfile {
             env!("CARGO_PKG_VERSION"),
             "Right click your account panel to view your profile for the current server",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Nuckyz".into(), "relitrix".into()];
         manifest.vencord = Some("AccountPanelServerProfile".into());
         AccountPanelServerProfile { manifest }

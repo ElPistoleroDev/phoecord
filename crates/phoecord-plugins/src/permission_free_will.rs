@@ -296,6 +296,7 @@ impl PermissionFreeWill {
             env!("CARGO_PKG_VERSION"),
             "Disables the client-side restrictions for channel permission management.",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["lewisakura".into()];
         m.vencord = Some("PermissionFreeWill".into());
         m.menu = vec![

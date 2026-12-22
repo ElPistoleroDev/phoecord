@@ -88,6 +88,7 @@ impl ReplyTimestamp {
             env!("CARGO_PKG_VERSION"),
             "Shows a timestamp on replied-message previews",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Kyuuhachi".into()];
         manifest.vencord = Some("ReplyTimestamp".into());
         ReplyTimestamp { manifest, replies }

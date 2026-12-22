@@ -39,6 +39,7 @@ impl SpotifyTweaks {
             env!("CARGO_PKG_VERSION"),
             "Keeps Spotify playing while you talk in voice, keeps its activity while you are idle, and can offer Listen Along without Premium (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         SpotifyTweaks { manifest: m }
     }

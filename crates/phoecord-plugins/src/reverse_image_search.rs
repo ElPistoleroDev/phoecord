@@ -196,6 +196,7 @@ impl ReverseImageSearch {
             env!("CARGO_PKG_VERSION"),
             "Adds ImageSearch to image context menus",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into(), "Nuckyz".into()];
         m.vencord = Some("ReverseImageSearch".into());
         m.menu = vec![

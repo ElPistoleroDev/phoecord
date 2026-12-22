@@ -35,6 +35,7 @@ impl CopyUserUrls {
             env!("CARGO_PKG_VERSION"),
             "Adds a 'Copy User URL' option to the user context menu.",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["castdrian".into()];
         m.vencord = Some("CopyUserURLs".into());
         m.menu = vec![

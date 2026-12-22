@@ -84,6 +84,7 @@ impl NoServerEmojis {
             env!("CARGO_PKG_VERSION"),
             "Server emoji are left out of the emoji autocomplete",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["UlyssesZhan".into()];
         m.vencord = Some("NoServerEmojis".into());
         NoServerEmojis { manifest: m }

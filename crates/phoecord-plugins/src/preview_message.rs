@@ -65,6 +65,7 @@ impl PreviewMessage {
             env!("CARGO_PKG_VERSION"),
             "Lets you preview your message before sending it.",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Aria".into()];
         m.vencord = Some("PreviewMessage".into());
         m.menu = vec![

@@ -154,6 +154,7 @@ impl CopyEmojiMarkdown {
             env!("CARGO_PKG_VERSION"),
             "Allows you to copy emojis as formatted string (<:blobcatcozy:1026533070955872337>)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["HappyEnderman".into(), "Vishnya".into()];
         m.vencord = Some("CopyEmojiMarkdown".into());
         m.menu = vec![

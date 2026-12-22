@@ -35,6 +35,7 @@ impl ClientTheme {
             env!("CARGO_PKG_VERSION"),
             "Recreation of the old client theme experiment. Add a color to your Discord client theme",
         );
+        m.layers = vec![phoecord_core::Layer::Theme];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("ClientTheme".into());
         ClientTheme { manifest: m }

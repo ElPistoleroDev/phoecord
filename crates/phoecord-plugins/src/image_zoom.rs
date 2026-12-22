@@ -123,6 +123,7 @@ impl ImageZoom {
             env!("CARGO_PKG_VERSION"),
             "Lets you zoom in to images",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Aria".into()];
         m.vencord = Some("ImageZoom".into());
         m.menu = vec![

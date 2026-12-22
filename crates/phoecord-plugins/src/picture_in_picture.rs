@@ -106,6 +106,7 @@ impl PictureInPicture {
             env!("CARGO_PKG_VERSION"),
             "Adds picture in picture to videos",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Lumap".into()];
         m.vencord = Some("PictureInPicture".into());
         m.menu = vec![

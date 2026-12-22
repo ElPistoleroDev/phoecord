@@ -176,6 +176,7 @@ impl RevealAllSpoilers {
             env!("CARGO_PKG_VERSION"),
             "Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shift-click",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["whqwert".into()];
         m.vencord = Some("RevealAllSpoilers".into());
         m.menu = vec![

@@ -1130,6 +1130,7 @@ impl MessageLogger {
                     env!("CARGO_PKG_VERSION"),
                     "Keeps deleted messages and edit history",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("MessageLogger".into());
                 m.menu = vec![

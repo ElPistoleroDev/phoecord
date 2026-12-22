@@ -30,6 +30,7 @@ impl DontRoundMyTimestamps {
             env!("CARGO_PKG_VERSION"),
             "Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("DontRoundMyTimestamps".into());
         DontRoundMyTimestamps { manifest: m }

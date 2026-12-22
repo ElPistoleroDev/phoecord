@@ -88,6 +88,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Discord Phoenix on another drive than your user folder: a new Discord build is copied there and used, instead of being downloaded again at every start and never installed. A build that could not be installed yet is kept, not downloaded again.
 - Uninstall on Windows ends a PhoeCord that still runs and removes the loader files earlier updates moved aside, so its folder goes too.
 - Two starts at once during a PhoeCord update (a second click on the shortcut, or PhoeCord and Discord both starting at sign-in) no longer run two setups that end each other: the second start waits and Discord opens when the update is done.
+- macOS on Apple Silicon: a picture in a pop-up, a message row, a profile or on the SpotifyControls card could crash Discord. Until Discord's own picture element is found there, these places show their text or icon instead; the theme's background picture is still drawn. Not seen live yet.
+- PictureInPicture on Windows: the player opens also when the WebView2 runtime is installed for your user alone. Not seen live yet.
+- PhoeCord Portable (Windows): a moment when the saved logins could not be read (an antivirus or a sync program held the file) no longer wipes them at the next save. A damaged file is kept beside the new one as `credentials.bin.damaged`. Not seen live yet.
+- PhoeCord's Plugins page: "Show New" lists the plugins of the last three releases again; since 1.4.0 it showed those of 1.3.6 to 1.3.9 and left out the newer ones. Not seen live yet.
+- PhoeCord's Plugins page: 20 more plugins say that Discord must restart when you switch them (BetterSettings, NoMosaic, HideNitroClutter, ImageZoom, MessageLatency and others). AntiRickroll, ShowTimeoutDuration and WhoReacted say it only when it is needed. Not seen live yet.
+- Backup & Restore: restoring a backup that switches a plugin which needs a restart now says so. Not seen live yet.
+- PhoeCord's Plugins page: the tags "On screen" and "Theme" find their plugins, also when the plugins run in the proxy, and a plugin's page and source links open pages that exist. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 

@@ -696,6 +696,7 @@ impl ReadAllNotificationsButton {
                     env!("CARGO_PKG_VERSION"),
                     "Read all server notifications at once",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ReadAllNotificationsButton".into());
                 m.menu = vec![

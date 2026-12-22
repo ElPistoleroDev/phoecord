@@ -154,6 +154,7 @@ impl CharacterCounter {
             env!("CARGO_PKG_VERSION"),
             "Adds a character counter to the chat input",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["thororen".into(), "creations".into()];
         m.vencord = Some("CharacterCounter".into());
         CharacterCounter { manifest: m, tier }

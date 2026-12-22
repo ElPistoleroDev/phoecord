@@ -2354,6 +2354,7 @@ impl QuestMaster {
                               act against the account",
                 );
                 m.authors = vec!["Cheterin Group".into()];
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.vencord = Some("QuestMaster".into());
                 m.fetch = vec!["*.discordsays.com".into()];
                 m.menu = vec![

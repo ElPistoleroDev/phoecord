@@ -36,6 +36,7 @@ impl StreamerModeOnStream {
             env!("CARGO_PKG_VERSION"),
             "Automatically enables streamer mode when you start streaming in Discord",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("StreamerModeOnStream".into());
         StreamerModeOnStream {

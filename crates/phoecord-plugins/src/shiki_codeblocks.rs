@@ -938,6 +938,7 @@ impl ShikiCodeblocks {
             env!("CARGO_PKG_VERSION"),
             "Brings vscode-style codeblocks into Discord, powered by Shiki",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Vap".into()];
         manifest.vencord = Some("ShikiCodeblocks".into());
         ShikiCodeblocks { manifest, code }

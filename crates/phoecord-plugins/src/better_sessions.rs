@@ -91,6 +91,7 @@ impl BetterSessions {
                     env!("CARGO_PKG_VERSION"),
                     "Exact timestamps for sessions and alerts about new ones",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("BetterSessions".into());
                 m.menu = vec![

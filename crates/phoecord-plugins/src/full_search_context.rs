@@ -160,6 +160,7 @@ impl FullSearchContext {
             env!("CARGO_PKG_VERSION"),
             "Makes the message context menu in message search results have all options you'd expect",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into(), "Aria".into()];
         m.vencord = Some("FullSearchContext".into());
         m.menu = vec![MenuEntry::new(BUTTON, "fsc-button").in_menu(MenuKind::ServerList)];

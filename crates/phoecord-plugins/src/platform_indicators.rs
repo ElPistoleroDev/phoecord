@@ -401,6 +401,7 @@ impl PlatformIndicators {
                     env!("CARGO_PKG_VERSION"),
                     "Desktop, mobile and web indicators (collects client status)",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("PlatformIndicators".into());
                 m

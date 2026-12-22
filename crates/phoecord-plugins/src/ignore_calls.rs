@@ -118,6 +118,7 @@ impl IgnoreCalls {
             env!("CARGO_PKG_VERSION"),
             "Silences incoming calls from people or DMs you pick, or every call",
         );
+        m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.menu = vec![
             MenuEntry::new(MENU_IGNORE, "menu-ignore-calls")

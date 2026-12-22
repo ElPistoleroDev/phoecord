@@ -32,6 +32,7 @@ impl NotificationVolume {
             env!("CARGO_PKG_VERSION"),
             "Turn down notifications, call tones and other app sounds, apart from voices",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("NotificationVolume".into());
         NotificationVolume { manifest: m }

@@ -892,6 +892,29 @@ pub struct PluginInfo {
     pub rights: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<SettingInfo>,
+    /// Where it works ([`layer_name`]): the Plugins page's tags. Empty from an older proxy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<String>,
+    /// The Vencord plugin it mirrors, which names its page on the site; absent from an older proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vencord: Option<String>,
+}
+
+const LAYERS: [(phoecord_core::Layer, &str); 3] = [
+    (phoecord_core::Layer::Network, "network"),
+    (phoecord_core::Layer::Theme, "theme"),
+    (phoecord_core::Layer::Ui, "ui"),
+];
+
+/// How a layer is called in [`PluginInfo::layers`], as in a package's `plugin.toml`; `None` for
+/// one this build has no name for.
+pub fn layer_name(layer: phoecord_core::Layer) -> Option<&'static str> {
+    LAYERS.iter().find(|(l, _)| *l == layer).map(|(_, n)| *n)
+}
+
+/// The layer called `name`; `None` for one of a newer proxy.
+pub fn layer_named(name: &str) -> Option<phoecord_core::Layer> {
+    LAYERS.iter().find(|(_, n)| *n == name).map(|(l, _)| *l)
 }
 
 /// One setting as `SettingSpec` describes it; `kind` is `SettingKind::name`.
@@ -1880,7 +1903,30 @@ mod tests {
                 min: None,
                 max: None,
             }],
+            layers: vec![],
+            vencord: None,
         }
+    }
+
+    /// An older proxy sends neither field, and an older loader does not know them.
+    #[test]
+    fn a_plugins_layers_and_vencord_name_are_optional() {
+        let old = serde_json::to_value(info("a", 1)).unwrap();
+        assert!(old.get("layers").is_none() && old.get("vencord").is_none());
+        assert_eq!(
+            serde_json::from_value::<PluginInfo>(old).unwrap(),
+            info("a", 1)
+        );
+        let mut new = info("a", 1);
+        new.layers = vec!["network".into(), "ui".into()];
+        new.vencord = Some("A".into());
+        let sent = serde_json::to_value(&new).unwrap();
+        assert_eq!(serde_json::from_value::<PluginInfo>(sent).unwrap(), new);
+        for (layer, name) in LAYERS {
+            assert_eq!(layer_name(layer), Some(name));
+            assert_eq!(layer_named(name), Some(layer));
+        }
+        assert_eq!(layer_named("sound"), None);
     }
 
     #[test]

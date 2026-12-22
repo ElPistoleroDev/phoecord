@@ -49,6 +49,7 @@ impl VoiceChatDoubleClick {
             env!("CARGO_PKG_VERSION"),
             "Join a voice channel with a double click instead of a single one (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Vendicated".into(), "D3SOX".into(), "BitokuSH".into()];
         m.vencord = Some("VoiceChatDoubleClick".into());
         VoiceChatDoubleClick {
