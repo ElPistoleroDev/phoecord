@@ -1,5 +1,5 @@
 //! The client's own sounds, changed on their way to the thread that plays them:
-//! NotificationVolume (P.103) and SecretRingToneEnabler (P.71).
+//! NotificationVolume (P.103), SecretRingToneEnabler (P.71) and CustomSounds.
 //!
 //! Phoenix asks its sound thread for a sound with a command built on the caller's stack and one
 //! `send` function (`phoecord_sigs::locate::sounds`). The detour on `send` looks at the command's
@@ -16,9 +16,13 @@
 //! name's text and starts over when the text changes, so one tone is kept until the ringing stops.
 //! The Halloween and winter packs' tones and the outgoing call's have other names and stay.
 //!
-//! Windows x64 and Linux x86-64. `[plugins.notification_volume]` and
-//! `[plugins.secret_ring_tone_enabler]`, off by default: `enabled` is read when the client starts,
-//! the other settings again after each edit of the settings page.
+//! CustomSounds (Windows only): a sound with a file of the user's own is asked for at volume 0, and
+//! `custom_sounds` plays the file at the volume it would have had. Its call tone goes on until the
+//! client asks for silence or another tone.
+//!
+//! Windows x64 and Linux x86-64. `[plugins.notification_volume]`,
+//! `[plugins.secret_ring_tone_enabler]` and `[plugins.custom_sounds]`, off by default: `enabled` is
+//! read when the client starts, the other settings again after each edit of the settings page.
 
 use phoecord_sigs::locate::sounds::{SECRET_TONES, SoundCommands};
 use phoecord_transport::config::Config;
@@ -28,6 +32,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 pub const ID: &str = "notification_volume";
 /// SecretRingToneEnabler's table in `config.toml`.
 pub const RING_ID: &str = "secret_ring_tone_enabler";
+/// CustomSounds' table in `config.toml`.
+pub const CUSTOM_ID: &str = phoecord_plugins::custom_sounds::PLUGIN_ID;
+/// Whether PhoeCord can play a file of its own here.
+pub const PLAYS_FILES: bool = cfg!(all(windows, target_arch = "x86_64"));
 
 /// What a sound is for; each kind has its own volume setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +161,8 @@ fn coin() -> bool {
 
 /// Takes the settings of `config`.
 pub fn apply(config: &Config) {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    crate::custom_sounds::apply(config);
     let secret = if BUNDLED.load(Ordering::Relaxed) {
         secret_in(config)
     } else {
@@ -164,7 +174,8 @@ pub fn apply(config: &Config) {
     }
 }
 
-fn share(kind: Kind) -> u8 {
+/// The percent the sounds of `kind` play at.
+pub fn share(kind: Kind) -> u8 {
     SHARES[kind as usize].load(Ordering::Relaxed)
 }
 
@@ -172,6 +183,53 @@ fn share(kind: Kind) -> u8 {
 /// client would ask for.
 pub fn scaled(volume: f32, percent: u8) -> Option<f32> {
     ((0.0..=1.0).contains(&volume) && percent < 100).then(|| volume * f32::from(percent) / 100.0)
+}
+
+/// Why the user's file for the sound `index` of CustomSounds cannot be used.
+pub fn file_problem(index: usize) -> Option<String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        crate::custom_sounds::problem(index)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = index;
+        None
+    }
+}
+
+/// Plays the user's own sound in place of the one-shot sound `name` at `volume`; `false` when
+/// there is none and the client's own is to play.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn own_sound(name: &str, volume: f32) -> bool {
+    use phoecord_plugins::custom_sounds::{index_of, shared_mentions, sound_of};
+    let Some(sound) = sound_of(name) else {
+        return false;
+    };
+    // The client has one sound for a message, with or without a mention.
+    let is_message = Kind::of(name) == Kind::Notification;
+    let mention = (is_message && shared_mentions().take(std::time::Instant::now()))
+        .then(|| index_of("mention"))
+        .flatten();
+    mention.is_some_and(|own| crate::custom_sounds::play(own, volume))
+        || crate::custom_sounds::play(sound, volume)
+}
+
+/// [`own_sound`] for the call tone, which rings until it is asked for as `None`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn own_ring(name: Option<&str>, volume: f32) -> bool {
+    let sound = name.and_then(phoecord_plugins::custom_sounds::sound_of);
+    crate::custom_sounds::ring(sound, volume)
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn own_sound(_: &str, _: f32) -> bool {
+    false
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn own_ring(_: Option<&str>, _: f32) -> bool {
+    false
 }
 
 /// The most a command is long.
@@ -204,7 +262,8 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) }).ok()
 }
 
-/// Gives a call tone in `command` its secret name and turns the volume down to its kind's share.
+/// Gives a call tone in `command` its secret name and turns the volume down to its kind's share,
+/// or to nothing where the user's own sound plays instead.
 ///
 /// # Safety
 /// `command` must be a live command of the client, laid out as `at` says, and `at` must [`fits`].
@@ -217,6 +276,8 @@ pub unsafe fn change(at: &SoundCommands, command: *mut u8) {
     unsafe {
         let word = |offset: usize| command.add(offset).cast::<usize>().read_unaligned();
         let tag = command.cast::<u64>().read_unaligned();
+        let own: &dyn Fn(f32) -> bool;
+        let (ring, play);
         let (kind, volume) = if tag == at.ring.tag {
             // An `Option<&'static str>`: pointer, length.
             let name = text(word(at.ring.name) as *const u8, word(at.ring.name + 8));
@@ -229,6 +290,8 @@ pub unsafe fn change(at: &SoundCommands, command: *mut u8) {
                 field.write_unaligned(secret.as_ptr() as usize);
                 field.add(1).write_unaligned(secret.len());
             }
+            ring = move |volume| own_ring(name, volume);
+            own = &ring;
             (Kind::Call, at.ring.volume)
         } else if tag == at.play.tag {
             // A `String`: capacity, pointer, length.
@@ -236,12 +299,19 @@ pub unsafe fn change(at: &SoundCommands, command: *mut u8) {
             let Some(name) = name.and_then(|n| n.strip_prefix("sounds/")) else {
                 return;
             };
+            play = move |volume| own_sound(name, volume);
+            own = &play;
             (Kind::of(name), at.play.volume)
         } else {
             return;
         };
         let volume = command.add(volume).cast::<f32>();
-        if let Some(turned) = scaled(volume.read_unaligned(), share(kind)) {
+        let asked = volume.read_unaligned();
+        let turned = scaled(asked, share(kind));
+        // A volume that is none the client would ask for is left alone, own sound or not.
+        if (0.0..=1.0).contains(&asked) && own(turned.unwrap_or(asked)) {
+            volume.write_unaligned(0.0);
+        } else if let Some(turned) = turned {
             volume.write_unaligned(turned);
         }
     }
@@ -252,7 +322,7 @@ pub use install::prepare_configured;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod install {
-    use super::{ID, Kind, RING_ID, Secret};
+    use super::{CUSTOM_ID, ID, Kind, PLAYS_FILES, RING_ID, Secret};
     use crate::hook::{HookError, HookSet};
     use crate::log::Logger;
     use phoecord_sigs::locate::sounds::SoundCommands;
@@ -283,9 +353,9 @@ mod install {
         base: usize,
         config: &Config,
     ) -> Option<String> {
-        let ids = [ID, RING_ID]
+        let ids = [ID, RING_ID, CUSTOM_ID]
             .into_iter()
-            .filter(|id| config.is_enabled(id))
+            .filter(|id| config.is_enabled(id) && (PLAYS_FILES || *id != CUSTOM_ID))
             .collect::<Vec<_>>();
         if ids.is_empty() || crate::hooks::skip::skipped("sounds") {
             return None;
@@ -630,6 +700,42 @@ mod tests {
         apply(&Config::default());
         assert_eq!(sent(Some("call_ringing")), Some("call_ringing"));
         BUNDLED.store(false, Ordering::Relaxed);
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_sound_with_a_file_is_silent_in_the_client_and_plays_at_the_same_volume() {
+        use phoecord_plugins::custom_sounds::index_of;
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        apply(&config(
+            "[plugins.notification_volume]\nenabled = true\nnotificationVolume = 50",
+        ));
+        let index = |key| index_of(key).unwrap();
+        let heard = crate::custom_sounds::testing::ready(&[index("message"), index("callRinging")]);
+        let play = |name, volume| Command::play(name, volume).sent(AT.play.volume);
+        assert!(close(play("sounds/lofi_message1", 0.8), 0.0));
+        assert_eq!(heard.all(), [Some((false, 0.4))]);
+        // Without a file of its own the client's sound stays.
+        assert!(close(play("sounds/user_join", 0.8), 0.8));
+        assert!(close(play("sounds/message3", 0.8), 0.4));
+        assert!(close(play("sounds/message1", 7.0), 7.0), "no volume");
+        assert_eq!(heard.all(), []);
+
+        let ring = |name, volume| Command::ring(name, volume).sent(AT.ring.volume);
+        assert!(close(ring(Some("call_ringing"), 0.6), 0.0));
+        assert!(close(ring(Some("call_ringing"), 0.3), 0.0));
+        ring(None, 0.3);
+        assert!(close(ring(Some("call_calling"), 0.6), 0.6));
+        assert_eq!(
+            heard.all(),
+            [Some((true, 0.6)), Some((true, 0.3)), None, None]
+        );
+
+        // Switched off: nothing is left of it.
+        apply(&Config::default());
+        assert!(close(play("sounds/message1", 0.8), 0.8));
+        assert_eq!(heard.all(), []);
+        crate::custom_sounds::testing::end();
     }
 
     #[test]

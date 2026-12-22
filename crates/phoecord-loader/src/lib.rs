@@ -119,6 +119,9 @@ pub mod shell;
 #[cfg(feature = "dll")]
 pub mod start;
 
+/// CustomSounds: the user's own files in place of the client's sounds.
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod custom_sounds;
 #[cfg(all(windows, feature = "dll"))]
 pub mod entry;
 #[cfg(all(

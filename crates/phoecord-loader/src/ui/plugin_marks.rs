@@ -44,6 +44,8 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("notification_volume", "1.4.4"),
     ("secret_ring_tone_enabler", "1.4.4"),
     ("soundboard_to_voice", "1.4.4"),
+    ("active_account_notifications", "1.5.0"),
+    ("custom_sounds", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

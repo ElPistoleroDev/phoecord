@@ -57,6 +57,13 @@ pub const KEYS: &[&str] = &[
     "phoenix-section-restart-required",
     "phoenix-section-restart-apply",
     "phoenix-section-restart-note",
+    "phoenix-sound-choose",
+    "phoenix-sound-play",
+    "phoenix-sound-own",
+    "phoenix-sound-pick",
+    "phoenix-sound-bad",
+    "phoenix-sound-windows-only",
+    "phoenix-accounts-none",
     "phoenix-section-removed",
     "phoenix-section-theme-imported",
     "phoenix-section-theme-skipped",
@@ -354,6 +361,19 @@ pub enum Press {
         plugin: String,
         action: String,
     },
+    /// CustomSounds: pick the file of the sound with this setting.
+    SoundPick(String),
+    /// CustomSounds: hear the file at this path as the sound with this setting.
+    SoundPlay {
+        key: String,
+        path: String,
+    },
+    /// Writes `text` into a setting, as if it was typed.
+    Put {
+        plugin: String,
+        key: String,
+        text: String,
+    },
 }
 
 /// What the host has to do for a click.
@@ -375,6 +395,13 @@ pub enum Effect {
         plugin: String,
         key: String,
         text: String,
+    },
+    /// [`Press::SoundPick`].
+    SoundPick(String),
+    /// [`Press::SoundPlay`].
+    SoundPlay {
+        key: String,
+        path: String,
     },
     Install,
     /// A favourite added or taken away: the host keeps them.
@@ -599,6 +626,16 @@ impl State {
                 plugin: plugin.clone(),
                 key: key.clone(),
             }),
+            Press::SoundPick(key) => Effect::SoundPick(key.clone()),
+            Press::SoundPlay { key, path } => Effect::SoundPlay {
+                key: key.clone(),
+                path: path.clone(),
+            },
+            Press::Put { plugin, key, text } => Effect::Typed {
+                plugin: plugin.clone(),
+                key: key.clone(),
+                text: text.clone(),
+            },
             Press::Install => Effect::Install,
             Press::AskRemove { id, name } => {
                 self.pending = Some(Pending::Remove {
@@ -1305,6 +1342,26 @@ fn settings_modal(
             languages.draw(&mut children, &key, &control.text, ui);
             continue;
         }
+        if plugin == phoecord_plugins::custom_sounds::PLUGIN_ID {
+            sound_row(&mut children, control, reset, ui);
+            continue;
+        }
+        if plugin == phoecord_plugins::active_account_notifications::PLUGIN_ID
+            && key == phoecord_plugins::active_account_notifications::ALWAYS
+        {
+            children.push(Node::Label {
+                text: control.label,
+                reset,
+            });
+            account_switches(
+                &mut children,
+                (&plugin, &key),
+                &control.text,
+                &super::accounts::named(),
+                ui,
+            );
+            continue;
+        }
         match control.kind {
             SettingKind::Bool => {
                 let press = Press::Flag {
@@ -1426,6 +1483,81 @@ fn settings_modal(
         links,
         children,
     })
+}
+
+/// A sound of CustomSounds: its file's name (Discord's own sound without one), why the file cannot
+/// be used, and the buttons to pick one and to hear it.
+fn sound_row(children: &mut Vec<Node>, control: Control, reset: Option<Press>, ui: Ui<'_>) {
+    let plain = |key: &str| ui(key, &[]);
+    let path = control.text.trim().trim_matches('"').to_owned();
+    let file = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let shown = if file.is_empty() {
+        plain("phoenix-sound-own")
+    } else {
+        file.to_owned()
+    };
+    children.push(Node::Label {
+        text: format!("{}: {shown}", control.label),
+        reset,
+    });
+    if !crate::hooks::sounds::PLAYS_FILES {
+        children.push(Node::Muted(plain("phoenix-sound-windows-only")));
+        return;
+    }
+    let why = phoecord_plugins::custom_sounds::index_of(&control.key)
+        .filter(|_| !path.is_empty())
+        .and_then(crate::hooks::sounds::file_problem);
+    children.extend(why.map(|why| Node::Alert(ui("phoenix-sound-bad", &[("why", &why)]))));
+    let mut buttons = vec![button(
+        plain("phoenix-sound-choose"),
+        ButtonTone::Plain,
+        Press::SoundPick(control.key.clone()),
+    )];
+    if !path.is_empty() {
+        let key = control.key;
+        buttons.push(button(
+            plain("phoenix-sound-play"),
+            ButtonTone::Plain,
+            Press::SoundPlay { key, path },
+        ));
+    }
+    children.push(Node::Buttons(buttons));
+}
+
+/// A switch for each of `accounts` in a list setting of account ids, one id per line in `text`.
+/// Ids of accounts not signed in now stay in the list.
+fn account_switches(
+    children: &mut Vec<Node>,
+    (plugin, key): (&str, &str),
+    text: &str,
+    accounts: &[(u64, String)],
+    ui: Ui<'_>,
+) {
+    if accounts.is_empty() {
+        children.push(Node::Muted(ui("phoenix-accounts-none", &[])));
+    }
+    let listed: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
+    for (id, name) in accounts {
+        let id = id.to_string();
+        let on = listed.contains(&id.as_str());
+        let mut after: Vec<&str> = listed.iter().copied().filter(|l| *l != id).collect();
+        if !on {
+            after.push(&id);
+        }
+        children.push(Node::Switch {
+            label: name.clone(),
+            on,
+            press: Press::Put {
+                plugin: plugin.to_owned(),
+                key: key.to_owned(),
+                text: after.join("\n"),
+            },
+        });
+    }
 }
 
 /// The Themes page, from its model, after Vencord's: the actions as tiles, then the themes as

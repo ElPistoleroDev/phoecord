@@ -31,6 +31,7 @@ pub mod menu;
 pub mod message_command;
 pub mod modal;
 pub mod net_rules;
+pub mod on_screen;
 pub mod parts;
 pub mod phoenix_store;
 pub mod streamer_mode;

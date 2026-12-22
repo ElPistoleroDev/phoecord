@@ -911,3 +911,72 @@ fn every_plugins_layers_are_those_of_the_docs() {
         }
     }
 }
+
+#[test]
+fn an_accounts_switch_changes_only_its_own_id_in_the_list() {
+    let accounts = [(1, "main".to_string()), (2, "alt".to_string())];
+    let rows = |text: &str| {
+        let mut out = Vec::new();
+        account_switches(&mut out, ("p", "k"), text, &accounts, &ui);
+        out.into_iter()
+            .map(|node| match node {
+                Node::Switch {
+                    label,
+                    on,
+                    press: Press::Put { text, .. },
+                } => (label, on, text),
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    // 77 is an account that is not signed in now.
+    assert_eq!(
+        rows("77\n2"),
+        [
+            ("main".to_string(), false, "77\n2\n1".to_string()),
+            ("alt".to_string(), true, "77".to_string()),
+        ]
+    );
+    let mut none = Vec::new();
+    account_switches(&mut none, ("p", "k"), "", &[], &ui);
+    assert!(matches!(none[..], [Node::Muted(_)]));
+}
+
+#[test]
+fn a_sounds_row_names_its_file_and_plays_only_one_that_is_set() {
+    let row = |path: &str| {
+        let control = settings::Control {
+            key: "message".into(),
+            label: "New message".into(),
+            kind: SettingKind::Text,
+            value: Val::Str(path.into()),
+            default: Val::Str(String::new()),
+            options: Vec::new(),
+            stored: Stored::Set,
+            text: path.into(),
+            min: None,
+            max: None,
+        };
+        let mut out = Vec::new();
+        sound_row(&mut out, control, None, &ui);
+        out
+    };
+    let named = |nodes: &[Node], text: &str| words(nodes)[0] == format!("New message: {text}");
+    let presses = |nodes: &[Node]| match nodes.last() {
+        Some(Node::Buttons(b)) => b.iter().map(|b| b.press.clone()).collect(),
+        _ => Vec::new(),
+    };
+    let own = row("");
+    assert!(named(&own, "phoenix-sound-own"));
+    let set = row(r"C:\sounds\ping.mp3");
+    assert!(named(&set, "ping.mp3"));
+    if crate::hooks::sounds::PLAYS_FILES {
+        let pick = Press::SoundPick("message".into());
+        assert_eq!(presses(&own), [pick.clone()]);
+        let play = Press::SoundPlay {
+            key: "message".into(),
+            path: r"C:\sounds\ping.mp3".into(),
+        };
+        assert_eq!(presses(&set), [pick, play]);
+    }
+}

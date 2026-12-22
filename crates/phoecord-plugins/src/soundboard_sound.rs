@@ -1,5 +1,6 @@
 //! SoundboardToVoice's decoder (P.72): a soundboard file as Discord's CDN gives it, MP3 or Ogg
-//! (Vorbis or Opus), to stereo samples at 48 kHz, the voice engine's rate.
+//! (Vorbis or Opus), to stereo samples at 48 kHz, the voice engine's rate. CustomSounds reads the
+//! user's own files with it, WAV too, within [`Limits`] of its own.
 //!
 //! It runs where the click is handled, never on the audio thread. The file is not trusted: its
 //! size and length are bounded ([`MAX_BYTES`], [`MAX_FRAMES`]), and what cannot be read is an
@@ -27,9 +28,29 @@ pub const MAX_FRAMES: usize = 6 * RATE as usize;
 /// Rates a file may have.
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 
-/// Decodes `file`: left and right, from -1 to 1, at [`RATE`].
+/// What a file may have at most.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub bytes: usize,
+    /// Samples of each side at [`RATE`].
+    pub frames: usize,
+}
+
+/// A soundboard sound's.
+const SOUNDBOARD: Limits = Limits {
+    bytes: MAX_BYTES,
+    frames: MAX_FRAMES,
+};
+
+/// Decodes the soundboard file `file`: left and right, from -1 to 1, at [`RATE`].
 pub fn decode(file: &[u8]) -> Result<Vec<[f32; 2]>, String> {
-    if file.len() > MAX_BYTES {
+    decode_within(file, SOUNDBOARD)
+}
+
+/// [`decode`] for a file within `limits`.
+pub fn decode_within(file: &[u8], limits: Limits) -> Result<Vec<[f32; 2]>, String> {
+    let max = limits.frames;
+    if file.len() > limits.bytes {
         return Err(format!("the file has {} bytes", file.len()));
     }
     // An Ogg file's first page holds the codec's name.
@@ -38,16 +59,16 @@ pub fn decode(file: &[u8]) -> Result<Vec<[f32; 2]>, String> {
             .windows(8)
             .any(|w| w == b"OpusHead");
     let (samples, rate) = if opus {
-        (decode_opus(file)?, RATE)
+        (decode_opus(file, max)?, RATE)
     } else {
-        decode_other(file)?
+        decode_other(file, max)?
     };
     if samples.is_empty() {
         return Err("the file has no sound".into());
     }
     let samples = resample(&samples, rate)?;
-    if samples.len() > MAX_FRAMES {
-        return Err(too_long());
+    if samples.len() > max {
+        return Err(too_long(max));
     }
     Ok(samples
         .into_iter()
@@ -63,8 +84,8 @@ pub fn decode(file: &[u8]) -> Result<Vec<[f32; 2]>, String> {
         .collect())
 }
 
-fn too_long() -> String {
-    format!("the sound is over {} seconds", MAX_FRAMES / RATE as usize)
+fn too_long(max: usize) -> String {
+    format!("the sound is over {} seconds", max / RATE as usize)
 }
 
 /// Left and right of interleaved `samples`: one channel is both, of more than two the first two.
@@ -76,7 +97,7 @@ fn stereo(samples: &[f32], channels: usize, out: &mut Vec<[f32; 2]>) {
     );
 }
 
-fn decode_opus(file: &[u8]) -> Result<Vec<[f32; 2]>, String> {
+fn decode_opus(file: &[u8], max: usize) -> Result<Vec<[f32; 2]>, String> {
     let text = |e: opus_pure::Error| e.to_string();
     let mut reader = OggOpusReader::new(Cursor::new(file)).map_err(text)?;
     let head = reader.head().clone();
@@ -94,15 +115,15 @@ fn decode_opus(file: &[u8]) -> Result<Vec<[f32; 2]>, String> {
             channels,
             &mut out,
         );
-        if out.len() > MAX_FRAMES {
-            return Err(too_long());
+        if out.len() > max {
+            return Err(too_long(max));
         }
     }
     Ok(out)
 }
 
-/// MP3 and Ogg Vorbis: the samples and their rate.
-fn decode_other(file: &[u8]) -> Result<(Vec<[f32; 2]>, u32), String> {
+/// MP3, WAV and Ogg Vorbis: the samples and their rate.
+fn decode_other(file: &[u8], max: usize) -> Result<(Vec<[f32; 2]>, u32), String> {
     let source = MediaSourceStream::new(Box::new(Cursor::new(file.to_vec())), Default::default());
     let mut format = symphonia::default::get_probe()
         .format(
@@ -154,8 +175,8 @@ fn decode_other(file: &[u8]) -> Result<(Vec<[f32; 2]>, u32), String> {
         let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         samples.copy_interleaved_ref(decoded);
         stereo(samples.samples(), spec.channels.count(), &mut out);
-        if out.len() as u64 * u64::from(RATE) > (MAX_FRAMES as u64 + 1) * u64::from(spec.rate) {
-            return Err(too_long());
+        if out.len() as u64 * u64::from(RATE) > (max as u64 + 1) * u64::from(spec.rate) {
+            return Err(too_long(max));
         }
     }
     match (rate, last_error) {
@@ -277,6 +298,40 @@ mod tests {
         assert!(tone(&decode(VORBIS).unwrap(), 0, 880.0) < 0.02);
     }
 
+    /// A 16-bit stereo WAV of `ms` milliseconds.
+    fn wav(ms: u32) -> Vec<u8> {
+        let data = 48 * ms * 4;
+        let mut file = b"RIFF".to_vec();
+        file.extend((36 + data).to_le_bytes());
+        file.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+        file.extend(RATE.to_le_bytes());
+        file.extend((RATE * 4).to_le_bytes());
+        file.extend(b"\x04\0\x10\0data");
+        file.extend(data.to_le_bytes());
+        for _ in 0..48 * ms {
+            file.extend(16384i16.to_le_bytes());
+            file.extend((-8192i16).to_le_bytes());
+        }
+        file
+    }
+
+    #[test]
+    fn a_wav_is_read_and_each_reader_has_its_own_limit() {
+        let samples = decode(&wav(100)).unwrap();
+        assert_eq!(samples.len(), 4800);
+        assert_eq!(samples[2000], [0.5, -0.25]);
+        let short = Limits {
+            bytes: MAX_BYTES,
+            frames: 4000,
+        };
+        assert_eq!(decode_within(&wav(100), short).err(), Some(too_long(4000)));
+        let small = Limits {
+            bytes: 1000,
+            frames: MAX_FRAMES,
+        };
+        assert!(decode_within(&wav(100), small).is_err());
+    }
+
     #[test]
     fn what_is_no_sound_is_an_error() {
         for file in [
@@ -324,7 +379,7 @@ mod tests {
             }
         }
         let long = once.repeat(40);
-        assert_eq!(decode(&long).err(), Some(too_long()));
+        assert_eq!(decode(&long).err(), Some(too_long(MAX_FRAMES)));
     }
 
     #[test]

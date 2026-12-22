@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ActiveAccountNotifications (`[plugins.active_account_notifications]`, off by default, needs a client restart): with several accounts signed in, only the one on screen shows and plays message notifications; the others' messages still count as unread. `keep` lets their direct messages and mentions through, and each account can be set to always notify. Not seen live yet.
+- CustomSounds (`[plugins.custom_sounds]`, off by default, needs a client restart; Windows x64), after Equicord's: your own MP3, WAV or Ogg file for messages, mentions, incoming and outgoing calls, joining and leaving voice, muting, streams and push to talk, with a preview and a reset. It follows NotificationVolume, and a file that cannot be used leaves Discord's sound. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

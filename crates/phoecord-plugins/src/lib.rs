@@ -8,6 +8,7 @@
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
 pub mod account_panel_server_profile;
+pub mod active_account_notifications;
 pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
@@ -38,6 +39,7 @@ pub mod copy_user_urls;
 pub mod ctrl_enter_send;
 pub mod custom_commands;
 pub mod custom_rpc;
+pub mod custom_sounds;
 pub mod dearrow;
 pub mod decor;
 pub mod direct_file_download;
@@ -693,6 +695,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_file_contents",
         "es",
         include_str!("../i18n/es/copy_file_contents.ftl"),
+    ),
+    (
+        "active_account_notifications",
+        "en",
+        include_str!("../i18n/en/active_account_notifications.ftl"),
+    ),
+    (
+        "active_account_notifications",
+        "ru",
+        include_str!("../i18n/ru/active_account_notifications.ftl"),
+    ),
+    (
+        "active_account_notifications",
+        "pl",
+        include_str!("../i18n/pl/active_account_notifications.ftl"),
+    ),
+    (
+        "active_account_notifications",
+        "es",
+        include_str!("../i18n/es/active_account_notifications.ftl"),
+    ),
+    (
+        "custom_sounds",
+        "en",
+        include_str!("../i18n/en/custom_sounds.ftl"),
+    ),
+    (
+        "custom_sounds",
+        "ru",
+        include_str!("../i18n/ru/custom_sounds.ftl"),
+    ),
+    (
+        "custom_sounds",
+        "pl",
+        include_str!("../i18n/pl/custom_sounds.ftl"),
+    ),
+    (
+        "custom_sounds",
+        "es",
+        include_str!("../i18n/es/custom_sounds.ftl"),
     ),
     (
         "one_ping_per_dm",
@@ -2628,6 +2670,8 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "message_latency",
     "anti_rickroll",
     "instant_screenshare",
+    // Which message sound is a mention's, for the loader's sounds.
+    "custom_sounds",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -2863,6 +2907,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(custom_sounds::CustomSounds::new()),
+        Box::new(active_account_notifications::ActiveAccountNotifications::new()),
         Box::new(soundboard_to_voice::SoundboardToVoice::new()),
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),

@@ -102,7 +102,7 @@ fn read_states(ready: &Val) -> &[Val] {
 
 /// The client-only `MESSAGE_UPDATE` that gives the message its flags back, and only them, as
 /// Discord's own partial updates carry only what they change.
-fn restore_flags(channel: u64, message: u64, flags: i64) -> Val {
+pub(crate) fn restore_flags(channel: u64, message: u64, flags: i64) -> Val {
     let mut d = Val::map();
     d.set("id", Val::Str(message.to_string()));
     d.set("channel_id", Val::Str(channel.to_string()));

@@ -174,6 +174,8 @@ pub mod reaction_nodes;
 /// WhoReacted's reactions on the proxy transport, asked of the proxy for the drawn rows.
 #[cfg(native_hooks)]
 pub mod reactions;
+/// The account this client window shows, read off the account panel (ActiveAccountNotifications).
+pub mod shown_account;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub mod status_bubble_probe;

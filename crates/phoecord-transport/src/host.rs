@@ -694,6 +694,14 @@ impl Host for ProxyHost<'_> {
         ids
     }
 
+    fn shown_accounts(&self) -> Vec<u64> {
+        let (known, asked) = {
+            let account = self.shared.account.lock().unwrap();
+            (account.known_ids.clone(), account.account_at(None, None))
+        };
+        crate::on_screen::shown(&known, asked)
+    }
+
     fn request_query(&self) -> Option<String> {
         self.query.clone()
     }

@@ -538,6 +538,10 @@ impl Host {
                     self.with_source(|src| section::typed_setting(src, &plugin, &key, &text));
                 self.save(edit);
             }
+            Effect::SoundPick(key) => self.background(move |host| host.pick_sound(&key)),
+            Effect::SoundPlay { key, path } => {
+                self.background(move |host| host.play_sound(&key, &path));
+            }
             Effect::Install => self.background(|host| host.install()),
             Effect::Favorite(id) => {
                 self.marks();
@@ -702,6 +706,45 @@ impl Host {
             },
             themes_page::Action::ImportCss => self.background(|host| host.import_theme()),
         }
+    }
+
+    /// CustomSounds: the file for the sound `key`. One that cannot be used is kept too, and its
+    /// row says why Discord's own sound plays.
+    fn pick_sound(&self, key: &str) {
+        use phoecord_plugins::custom_sounds::PLUGIN_ID;
+        let title = self.strings().t("phoenix-sound-pick");
+        let kind = ("MP3, WAV, Ogg", "*.mp3;*.wav;*.ogg;*.oga;*.opus");
+        let Some(path) = file_dialog::open(&title, kind) else {
+            return;
+        };
+        let path = path.display().to_string();
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Some(index) = phoecord_plugins::custom_sounds::index_of(key) {
+            crate::custom_sounds::picked(index, &path);
+        }
+        let edit = self.with_source(|src| section::typed_setting(src, PLUGIN_ID, key, &path));
+        self.save(edit);
+    }
+
+    /// CustomSounds: plays the file at `path` once, as loud as NotificationVolume leaves the
+    /// sound `key`.
+    fn play_sound(&self, key: &str, path: &str) {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            use crate::hooks::sounds::{Kind, share};
+            let sounds = phoecord_plugins::custom_sounds::SOUNDS.iter();
+            let name = sounds
+                .filter(|(k, _)| *k == key)
+                .find_map(|(_, n)| n.first());
+            let percent = name.map_or(100, |name| share(Kind::of(name)));
+            if let Err(why) = crate::custom_sounds::preview(path, f32::from(percent) / 100.0) {
+                let tr = self.strings();
+                let ui = packages::localized(&tr);
+                self.tell(true, vec![ui("phoenix-sound-bad", &[("why", &why)])]);
+            }
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        let _ = (key, path);
     }
 
     fn import_theme(&self) {

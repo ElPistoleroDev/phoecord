@@ -15,8 +15,8 @@ phoecord-i18n = { path = "../phoecord-i18n" }
 image.workspace = true
 # VoiceMessages: encoding a recorded take (pure Rust, BSD-3-Clause).
 opus-pure = "0.2"
-# SoundboardToVoice: decoding a soundboard's MP3 and Ogg Vorbis files (pure Rust, MPL-2.0).
-symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "ogg", "vorbis"] }
+# SoundboardToVoice and CustomSounds: decoding MP3, Ogg Vorbis and WAV files (pure Rust, MPL-2.0).
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm"] }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

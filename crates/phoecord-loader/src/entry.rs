@@ -5130,6 +5130,7 @@ fn install_view_wraps(
         // (Stable 2.0.101989 started without one, and without the time on the voice panel).
         crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
         crate::worker::account_profile_surface(&mut hooks, &scan, base, log);
+        crate::worker::shown_account_surface(&mut hooks, log);
         // The plugins' buttons beside mute and deafen (#1159): pinned onto the panel stack, which
         // needs no settings page either.
         crate::worker::panel_buttons_surface(&mut hooks, &scan, base, log);
