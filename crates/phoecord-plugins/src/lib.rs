@@ -181,10 +181,12 @@ pub mod valid_reply;
 pub mod valid_user;
 pub mod view_icons;
 pub mod view_raw;
+pub mod voice_channel_log;
 pub mod voice_chat_double_click;
 pub mod voice_chat_utilities;
 pub mod voice_download;
 pub mod voice_messages;
+pub mod voice_rejoin;
 pub mod volume_booster;
 pub mod who_reacted;
 
@@ -2248,6 +2250,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/instant_screenshare.ftl"),
     ),
     (
+        "voice_channel_log",
+        "en",
+        include_str!("../i18n/en/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "ru",
+        include_str!("../i18n/ru/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "pl",
+        include_str!("../i18n/pl/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "es",
+        include_str!("../i18n/es/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "en",
+        include_str!("../i18n/en/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "ru",
+        include_str!("../i18n/ru/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "pl",
+        include_str!("../i18n/pl/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "es",
+        include_str!("../i18n/es/voice_rejoin.ftl"),
+    ),
+    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -2875,6 +2917,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(usrbg::Usrbg::new()),
         Box::new(decor::Decor::new()),
         Box::new(voice_chat_utilities),
+        Box::new(voice_channel_log::VoiceChannelLog::new()),
+        Box::new(voice_rejoin::VoiceRejoin::new()),
         Box::new(rmcord),
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),

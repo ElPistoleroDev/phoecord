@@ -65,7 +65,9 @@ pub const KNOWN: &[&str] = &[
     "translate",
     "valid_reply",
     "valid_user",
+    "voice_channel_log",
     "voice_chat_utilities",
+    "voice_rejoin",
     "volume_booster",
     "unlocked_avatar_zoom",
     "image_zoom",
@@ -1385,6 +1387,70 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-max-per-minute",
             ),
         ],
+        "voice_channel_log" => [
+            (
+                crate::voice_channel_log::JOIN_LEAVE,
+                true,
+                "setting-voice-log-join-leave",
+            ),
+            (
+                crate::voice_channel_log::MUTE_DEAFEN,
+                true,
+                "setting-voice-log-mute-deafen",
+            ),
+            (
+                crate::voice_channel_log::VIDEO,
+                true,
+                "setting-voice-log-video",
+            ),
+            (
+                crate::voice_channel_log::STREAM,
+                true,
+                "setting-voice-log-stream",
+            ),
+            (
+                crate::voice_channel_log::IGNORE_BLOCKED,
+                false,
+                "setting-voice-log-ignore-blocked",
+            ),
+            (
+                crate::voice_channel_log::KEEP,
+                false,
+                "setting-voice-log-keep",
+            ),
+        ]
+        .map(|(key, on, label)| SettingSpec::new(key, SettingKind::Bool, Val::Bool(on), label))
+        .to_vec(),
+        "voice_rejoin" => vec![
+            SettingSpec::new(
+                crate::voice_rejoin::DELAY,
+                SettingKind::Number,
+                Val::Int(crate::voice_rejoin::DEFAULT_DELAY),
+                "setting-voice-rejoin-delay",
+            )
+            .ranged(1.0, 10.0),
+            SettingSpec::new(
+                crate::voice_rejoin::TIMEOUT,
+                SettingKind::Number,
+                Val::Int(crate::voice_rejoin::DEFAULT_TIMEOUT),
+                "setting-voice-rejoin-timeout",
+            )
+            .ranged(5.0, 600.0),
+            SettingSpec::choice(
+                crate::voice_rejoin::PREVENT,
+                ["none", "dms", "servers", "both"]
+                    .map(|v| Val::Str(v.into()))
+                    .to_vec(),
+                Val::Str("both".into()),
+                "setting-voice-rejoin-prevent",
+            ),
+            SettingSpec::new(
+                crate::voice_rejoin::ONLY_DMS,
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-voice-rejoin-only-dms",
+            ),
+        ],
         "voice_chat_utilities" => vec![
             SettingSpec::new(
                 "waitAfter",
@@ -1886,6 +1952,18 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-instant-screenshare-join",
+            ),
+            SettingSpec::new(
+                "autoMute",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-instant-screenshare-mute",
+            ),
+            SettingSpec::new(
+                "autoDeafen",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-instant-screenshare-deafen",
             ),
         ],
         "voice_chat_double_click" => vec![
