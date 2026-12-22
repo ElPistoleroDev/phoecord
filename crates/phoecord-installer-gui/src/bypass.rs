@@ -287,6 +287,7 @@ mod tests {
             tried: 3,
             of: 12,
             at: NOW,
+            ..Status::default()
         };
         let f = parse(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(f.phase, Known::Is(Phase::Checking));
