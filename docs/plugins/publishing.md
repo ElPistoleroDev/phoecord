@@ -52,11 +52,18 @@ fetch = []
 [[menu]]
 id = "copy_raw"
 label = "menu-copy-raw"
+
+[[setting]]
+key = "mode"
+kind = "choice"
+default = "fast"
+options = ["fast", "exact"]
+label = "setting-mode"
 ```
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `id` | yes | `snake_case`: lower-case letters, digits and `_`, starting with a letter. Unique, equal to the folder name, and the section name `[plugins.<id>]` in the user's `config.toml`. At most 64 characters in the catalog. **A built-in plugin with the same id wins over your package**, so pick a distinct one (the WASM example is `clear_urls_wasm` for that reason) |
+| `id` | yes | `snake_case`: lower-case letters, digits and `_`, starting with a letter. Unique, equal to the folder name, and the section name `[plugins.<id>]` in the user's `config.toml`. At most 64 characters in the catalog. **The id of a built-in plugin is refused**, so pick a distinct one (the WASM example is `clear_urls_wasm` for that reason) |
 | `name` | yes | Display name |
 | `version` | yes | Your plugin's version. The catalog requires [semver](https://semver.org/) and the same version in `plugin.toml` as in its entry |
 | `description` | no | One English sentence |
@@ -68,11 +75,12 @@ label = "menu-copy-raw"
 | `rights` | no, default none | Which `Host` calls you may make; [Rights](rights.md). An unknown name fails to load |
 | `fetch` | no | Outside hosts for the `fetch` right: `"api.example.com"` or `"*.example.com"` (exactly one more label). Needs `rights = ["fetch", …]` too |
 | `[[menu]]` | no | One table per message context-menu entry (Phoenix, task 2.3.5): `id` (`snake_case`, unique in the plugin), `label` (a key of your `i18n/<lang>.ftl`, not empty) optionally `icon` (a client icon name: the entry's icon, and since 1.0.3 the face of a `chat_bar` or `server_list` button, the label then being its tooltip), optionally `when` (a message entry shown only on messages that fit, 1.0.3: [Events](events.md#menu_action)) and optionally `kind`: `message` (default), `user`, `channel` or `server` (task 2.3.11), `chat_bar` for a button over the chat input (task 2.3.15, event `ui:chat_bar_action`), `server_list` for a button under Home in the server list (task 2.4.24, event `ui:server_list_action`), `title_bar` for a button in the window's title bar (#541, event `ui:title_bar_action`; built-in plugins only switch it on for now), `settings_page` for a page of your plugin in PhoeCord's settings section (event `ui:settings_page_action`; built-in plugins only for now), or `shortcut` for a key in the chat whose `id` names it, such as `ctrl_up` (task 2.3.15, event `ui:shortcut_action`). Also list `"ui:menu_action"` in `events` to receive the clicks ([Events](events.md#menu_action)) |
+| `[[setting]]` | no | One table per setting shown in PhoeCord's settings, in this order: `key` (the config key, unique in the plugin), `kind` (`bool`, `number`, `text`, `choice` or `list`, a list of strings), `default` (must fit the kind), `label` (a key of your `i18n/<lang>.ftl`) and, for a `choice`, `options` (strings or numbers, the default is one of them). It only describes the setting: `setting(key)` answers `None` until the user has set it, so fall back to the same default in your code |
 
 Things that are **not** in `plugin.toml`:
 
 - **No `[i18n]` table.** Strings are `i18n/<lang>.ftl` files next to the manifest ([Localization](localization.md)). `name` and `description` are English; they are not translated.
-- **No `[settings]` table.** A plugin cannot declare settings today. The user sets them under `[plugins.<id>]` in `config.toml` and you read them with `setting(key)` (`None` when unset, so keep your defaults in code and describe the keys in your README).
+- **No `[settings]` table.** Each setting is a `[[setting]]` table (above). What the user chose is stored under `[plugins.<id>]` in `config.toml`, not in the package.
 - **No WIT `manifest` fields for `fetch` or `menu`.** The WIT `manifest` record is frozen (`id`, `name`, `version`, `description`, `authors`, `vencord`, `layers`, `api`); the rest comes from `plugin.toml`, which also wins over what your `manifest()` returns.
 
 ## Versioning
@@ -117,7 +125,7 @@ What it means for you:
 | From the catalog | `phoecord catalog`, then `phoecord install <id>` | Reviewed; the download is checked against the listed SHA-256 **before it is unpacked**; the package must have the entry's `id` and `version` and may not ask for a right the entry does not list |
 | From a link | `phoecord install https://…/my_plugin.zip` | Not reviewed, hash not checked: PhoeCord warns |
 | From a file or folder | `phoecord install ./my_plugin.zip` or `./my_plugin/` | Same warning |
-| By hand | copy `plugin.toml` and `plugin.wasm` to `plugins/<id>/` (`phoecord paths`) and set `enabled = true` under `[plugins.<id>]` | Hot-loaded, no restart |
+| By hand | copy `plugin.toml` and `plugin.wasm` to `plugins/<id>/` (`phoecord paths`) and set `enabled = true` under `[plugins.<id>]` | Hot-loaded, no restart, when Discord runs through PhoeCord's proxy; otherwise restart Discord ([Quick start](quick-start.md#5-install-and-enable)) |
 | From the installer window | Plugins tab: the Catalog list, and a zip or folder picker | The same checks and the same rights dialog |
 
 Every install shows what the plugin sees and can do and asks first ([Rights](rights.md), "What the user sees"); `--yes` skips the question. `phoecord update [id]` installs newer catalog versions of what came from the catalog; `phoecord remove <id>` deletes the package and its data. A first install switches the plugin on; an update keeps it as it was.

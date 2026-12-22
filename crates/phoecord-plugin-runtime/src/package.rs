@@ -25,7 +25,8 @@
 //! [[menu]]
 //! id = "copy_raw"              # snake_case, unique in the plugin
 //! label = "menu-copy-raw"      # a key of the plugin's own i18n/<lang>.ftl
-//! kind = "message"             # optional: message (default), user, channel or server
+//! kind = "message"             # optional: message (default), user, channel, server, chat_bar, shortcut,
+//!                              # server_list; title_bar and settings_page show for built-in plugins only
 //! icon = "Copy"                # optional: a client icon (icons/<Name>.svg); none by default
 //! when = "has_images"          # optional, message menu: always (default), own_message, has_attachments,
 //!                              # has_images, has_videos, has_text_files, has_custom_emoji, has_media
@@ -41,7 +42,8 @@
 //! ```
 //!
 //! Rights (`rights = [...]`): a call without its right is an error for the guest and one log line
-//! per right. `setting`, `self_id` and `log` need none.
+//! per right. `setting`, `self_id`, `log`, `t`, `schedule`, `cancel_schedule` and
+//! `request_query` need none.
 //!
 //! | right           | `Host` methods                                    |
 //! |:----------------|:--------------------------------------------------|
@@ -50,12 +52,10 @@
 //! | `emit_send`     | `emit_send` (client to server frames)             |
 //! | `emit_dispatch` | `emit_dispatch` (server to client frames, local)  |
 //! | `guilds`        | `guild_emojis`, `channel_guild`                   |
-//! | `fetch`         | `fetch` (HTTPS to external services)              |
-//! | `rest`          | `rest` (Discord API on the user's behalf)         |
+//! | `fetch`         | `fetch`, `fetch_with` (HTTPS to external services)|
+//! | `rest`          | `rest`, `rest_files` (Discord API as the user)    |
 //! | `plugins`       | `plugin_enabled`, `set_plugin_enabled`            |
 //! | `data`          | `append_data` (`data/plugins/<id>/<file>`)        |
-//!
-//! `t` (the plugin's own strings) needs no right.
 //!
 //! Strings: an optional `i18n/<lang>.ftl` (Fluent; `<lang>` is `en` or `ru`) next to the manifest
 //! holds the plugin's own messages. `Host::t` reads them in the user's language, falling back to
@@ -141,7 +141,7 @@ fn toml_to_val(v: &toml::Value) -> Option<Val> {
 struct RawMenuEntry {
     id: String,
     label: String,
-    /// `message` (default), `user`, `channel` or `server`.
+    /// A [`MenuKind`] by name; `message` by default.
     #[serde(default)]
     kind: Option<String>,
     /// The client icon beside it, by the name of its `icons/<Name>.svg` (`Copy`, `Trash`).
@@ -223,8 +223,9 @@ impl PackageManifest {
                 None => MenuKind::Message,
                 Some(k) => MenuKind::from_name(k).ok_or_else(|| {
                     format!(
-                        "menu entry {:?}: kind {k:?} is not message, user, channel or server",
-                        entry.id
+                        "menu entry {:?}: kind {k:?} is not one of {}",
+                        entry.id,
+                        MenuKind::ALL.map(MenuKind::name).join(", ")
                     )
                 })?,
             };
@@ -653,7 +654,6 @@ impl PackagePlugin {
             Err(e) => Some(not_reloaded(&self.manifest.id, &e)),
         }
     }
-}
 
     /// Whether the files differ from the ones last looked at (which these now are).
     fn files_changed(&self) -> bool {
@@ -669,6 +669,7 @@ fn not_reloaded(id: &str, why: &str) -> String {
     format!(
         "plugin {id} was changed on disk but not reloaded (the old version keeps running): {why}"
     )
+}
 
 impl Plugin for PackagePlugin {
     fn manifest(&self) -> &Manifest {
@@ -834,11 +835,20 @@ impl PackageSet {
                         Err(e) => logs.push(not_reloaded(name, &e)),
                     }
                 }
-                continue;
                 next.push(p.clone());
+                continue;
             }
             let now = stamp(dir);
             if self.failed.get(name) == Some(&now) {
+                continue;
+            }
+            // Before loading it: its strings would replace the built-in plugin's.
+            if chain.is_builtin(name) {
+                self.failed.insert(name.clone(), now);
+                logs.push(format!(
+                    "plugin package {} not loaded: {name} is a built-in plugin, the package needs another id",
+                    dir.display()
+                ));
                 continue;
             }
             match PackagePlugin::load_with(&self.runtime, dir, self.strings.clone()) {
@@ -857,15 +867,6 @@ impl PackageSet {
         self.loaded.retain(|name, _| present.contains(name));
         for p in &running {
             if !present.contains(&p.manifest().id) {
-            // Before loading it: its strings would replace the built-in plugin's.
-            if chain.is_builtin(name) {
-                self.failed.insert(name.clone(), now);
-                logs.push(format!(
-                    "plugin package {} not loaded: {name} is a built-in plugin, the package needs another id",
-                    dir.display()
-                ));
-                continue;
-            }
                 if let Some(s) = &self.strings {
                     s.remove_plugin(&p.manifest().id);
                 }

@@ -15,7 +15,7 @@ For every event the host walks the plugin chain in load order (built-in plugins 
 3. your `wants(kind)` returns true (a cheap second filter; the SDK's default says yes);
 4. the plugin is not disabled after a fault (a trap, a memory limit, repeated overruns).
 
-Then `on-event(event)` runs and returns an **outcome**: a verdict, an optional replacement payload and extra gateway frames. The chain stops at the first `Drop` or `Reply`; `Changed` from any plugin means the event is re-encoded with the changed payload. A plugin that panics or traps is disabled until restart and counts as `Pass`.
+Then `on-event(event)` runs and returns an **outcome**: a verdict, an optional replacement payload and extra gateway frames. The chain stops at the first `Drop` or `Reply`; `Changed` from any plugin means the event is re-encoded with the changed payload. A plugin that panics or traps counts as `Pass` and is disabled until its package is reloaded or PhoeCord restarts.
 
 Payloads are **copies** in a WIT `tree` (an arena of nodes, root at `nodes[0]`; see `tree` in the WIT, and `Tree::at`, `str_at` and `id_at` in the Rust SDK). To change an event, put the new tree in `outcome.payload` and answer `changed`. The tree is read only when the verdict is `changed`.
 
@@ -52,7 +52,7 @@ The Rust enums `Event`, `EventKind`, `UiEvent`, `Verdict` and `Layer` are `#[non
 
 | Verdict | Meaning | `rest_request` | `rest_response` | `dispatch` | `send` | `ui` |
 |:---|:---|:---|:---|:---|:---|:---|
-| `pass` | Not interested, nothing changed | forwarded as is | unchanged | unchanged | unchanged | – |
+| `pass` | Not interested, nothing changed | forwarded as is | unchanged | unchanged | unchanged | ignored |
 | `changed` | `outcome.payload` replaces the payload | the request goes out with the new body | the client gets the new body | the client gets the new frame | Discord gets the new frame | ignored |
 | `drop` | Swallow it; stops the chain | the call never reaches Discord; the client gets an empty `204` | **no effect**: the chain stops and the client gets Discord's answer unchanged | the client never sees the frame | Discord never gets the frame | ignored |
 | `reply(status, body)` | Answer locally; stops the chain | the client gets this `status` and `body` at once; nothing reaches Discord | **no effect**, as `drop` | acts as `drop` | acts as `drop` | ignored |
@@ -106,7 +106,7 @@ Discord never sends these; PhoeCord injects them as ordinary `dispatch` events, 
 
 - Delivered only while the plugin is enabled, and only if both `events` lists `dispatch:PHOECORD_TIMER` (or a glob that matches it) and `wants` says yes.
 - A delay under 50 ms is raised to 50 ms; more than 24 h is an error; at most 64 timers may be pending per plugin (the 65th is an error). The same tag twice gives two timers. `cancel-schedule(tag)` drops your pending timers with that tag.
-- Timers live in memory: a restart forgets them. They are for delays (a pause between deletes, a heartbeat), not for schedules.
+- Timers live in memory: a restart forgets them. A reload of your package does not: the new version gets the timers the old one set, but starts with fresh fields, so keep in the tag or in `kv` what a timer needs. They are for delays (a pause between deletes, a heartbeat), not for schedules.
 - Anything you queue while handling a timer (`emit_send`, `emit_dispatch`) goes out at once. A plugin that sends from a timer should list a `dispatch:` pattern (the timer one counts), otherwise the gateway connection can be a plain passthrough and the send is dropped with a log line.
 
 ### `PHOECORD_LOCAL_DELETE`
@@ -121,7 +121,7 @@ Discord never sends these; PhoeCord injects them as ordinary `dispatch` events, 
 
 ## UI events
 
-UI events come from the Phoenix loader's hooks and are **read-only**: whatever you return counts as `Pass`, so no plugin can stop one reaching the next. They come from the Phoenix loader, so they do not fire where the loader's UI layer is off (on Electron clients it is always off). In Rust they are `Event::Ui(UiEvent { name, payload })`; in TypeScript `{ tag: "ui", val: { name, payload } }`. Always match by `name` and ignore names you do not know: more will be added without a new WIT case.
+UI events come from the Phoenix loader's hooks and are **read-only**: whatever you return counts as `Pass`, so no plugin can stop one reaching the next. They come from the Phoenix loader, so they do not fire where the loader's UI layer is off (on Electron clients it is always off). In Rust they are `Event::Ui(UiEvent { name, payload })`; in TypeScript `{ tag: "ui", val: { name, payload } }`. The forms `UiEvent::MenuAction { … }`, `MenuEntry::…` and `Modal::…` named below are the Rust types of PhoeCord's built-in plugins: a package does not have them, it declares entries in `plugin.toml` and reads `payload` as in the example under [`menu_action`](#menu_action). Always match by `name` and ignore names you do not know: more will be added without a new WIT case.
 
 ### `menu_action`
 
@@ -175,7 +175,7 @@ The user opened your plugin's page in PhoeCord's settings section: a `[[menu]]` 
 
 A key your plugin answers in Phoenix's chat (task 2.3.15): a `[[menu]]` entry with `kind = "shortcut"` (`MenuEntry::in_menu(MenuKind::Shortcut)` in Rust) whose `id` is the key: the modifiers `ctrl`, `shift`, `alt` that are held, in that order, then `up` or `down`, joined by `_` (`ctrl_up`, `ctrl_shift_down`). Only arrows with at least one modifier can be taken; the label says what the key does. While a channel is shown the key is taken from the client and delivered only to the plugin that declared it, with the channel shown. Payload: `{"entry", "channel_id"?}`. List `"ui:shortcut_action"` in `events`. Rust: `Event::Ui(UiEvent::ShortcutAction { entry, channel_id })`.
 
-To change the message that is sent next, keep a state the click sets and change the body of `POST /channels/{id}/messages` in a `rest:request` handler (SilentMessageToggle does so). The draft in the chat input itself is not reachable yet.
+To change the message that is sent next, keep a state the click sets and change the body of `POST /channels/{id}/messages` in a `rest_request` handler (SilentMessageToggle does so). The draft in the chat input itself is not reachable yet.
 
 ### `modal_field`, `modal_action`, `modal_closed`
 
