@@ -36,8 +36,10 @@
 //!
 //! The host's REST limiter allows 5 calls per 5 s per plugin and a silent delete is three calls,
 //! so a purge is slower here than in the browser. A local refusal ("rate limited: ... retry in
-//! X.Xs") is waited out and the same step is tried again; the script has no such wait (it has no
-//! limiter), and it still treats a Discord 429 as a plain failure.
+//! X.Xs") is waited out and the same step is tried again. So is a Discord 429, by its
+//! `retry_after`, at most [`MAX_LIMITED_MS`] at a time and [`MAX_LIMITED`] times in a row for one
+//! step; then the message counts as failed and a purge goes on with the next. The script has no
+//! such waits: it treats a 429 as a plain failure, which left the placeholder in the channel.
 //!
 //! Not ported: the message popover button, the context menu item and the icon, `accentColor`
 //! (only colours that icon, kept so the config maps 1:1), and `silentDeleteOnEmptyEdit`, which
@@ -46,6 +48,7 @@
 
 use crate::commands::{APP_ID, Args, FnCmd, Subcommand};
 use crate::state::Shared;
+use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, TIMER_EVENT, UiEvent, Val,
     Verdict,
@@ -60,6 +63,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "silent_delete";
 const SUPPRESS_NOTIFICATIONS: i64 = 1 << 12;
+/// The longest wait for one Discord 429, and how many in a row one step waits out.
+const MAX_LIMITED_MS: u64 = 60_000;
+const MAX_LIMITED: u8 = 5;
+/// The wait for a 429 that does not say how long.
+const LIMITED_MS: u64 = 5_000;
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,6 +88,8 @@ struct Job {
     reply_id: Option<String>,
     stage: Stage,
     purge: Option<u64>,
+    /// Discord's 429s in a row for this step.
+    limited: u8,
 }
 
 enum Phase {
@@ -97,6 +107,8 @@ struct Purge {
     phase: Phase,
     i: usize,
     success: u64,
+    /// Discord's 429s in a row while collecting.
+    limited: u8,
 }
 
 #[derive(Default)]
@@ -233,14 +245,44 @@ fn schedule(host: &mut dyn Host, after_ms: u64, tag: &str) -> bool {
 
 enum Rest {
     Done(u16, Option<Val>),
-    /// The host's limiter said to come back in this many ms.
+    /// The host's limiter, or Discord's, said to come back in this many ms.
     Wait(u64),
     Failed(String),
 }
 
-fn rest(host: &mut dyn Host, method: &str, route: &str, body: Option<&Val>) -> Rest {
+/// How long a Discord 429 asks to wait: `retry_after` in seconds, from the body or the header.
+fn retry_after(r: &HostResponse) -> u64 {
+    let header = || {
+        let (_, v) = r.headers.iter().find(|(k, _)| k == "retry-after")?;
+        v.trim().parse().ok()
+    };
+    let asked = r.body.as_ref().and_then(|b| b.get("retry_after"));
+    match asked.and_then(num).or_else(header) {
+        Some(secs) => ms(secs * 1000.0).min(MAX_LIMITED_MS),
+        None => LIMITED_MS,
+    }
+}
+
+/// One call. `limited` counts Discord's 429s in a row; one more than [`MAX_LIMITED`] is an answer
+/// like any other.
+fn rest(
+    host: &mut dyn Host,
+    method: &str,
+    route: &str,
+    body: Option<&Val>,
+    limited: &mut u8,
+) -> Rest {
     match host.rest(method, route, body) {
-        Ok(r) => Rest::Done(r.status, r.body),
+        Ok(r) if r.status == 429 && *limited < MAX_LIMITED => {
+            *limited += 1;
+            let wait = retry_after(&r);
+            host.log(&format!("SilentDelete: rate limited, waiting {wait} ms"));
+            Rest::Wait(wait)
+        }
+        Ok(r) => {
+            *limited = 0;
+            Rest::Done(r.status, r.body)
+        }
         Err(e) => match retry_in(&e) {
             Some(x) => Rest::Wait(ms(x * 1000.0)),
             None => Rest::Failed(e),
@@ -341,6 +383,7 @@ fn new_job(
             reply_id: None,
             stage: Stage::Post,
             purge,
+            limited: 0,
         },
     );
     id
@@ -403,6 +446,7 @@ fn job_step(host: &mut dyn Host, st: &mut State, id: u64) {
                 "POST",
                 &format!("/channels/{}/messages", job.channel),
                 Some(&body),
+                &mut job.limited,
             ) {
                 Rest::Wait(w) => {
                     if schedule(host, w, &tag) {
@@ -444,6 +488,7 @@ fn job_step(host: &mut dyn Host, st: &mut State, id: u64) {
                 "DELETE",
                 &format!("/channels/{}/messages/{target}", job.channel),
                 None,
+                &mut job.limited,
             ) {
                 Rest::Wait(w) => {
                     if schedule(host, w, &tag) {
@@ -494,7 +539,7 @@ fn purge_step(host: &mut dyn Host, st: &mut State, pid: u64) {
             Some(b) => format!("/channels/{}/messages?limit=100&before={b}", p.channel),
             None => format!("/channels/{}/messages?limit=100", p.channel),
         };
-        match rest(host, "GET", &route, None) {
+        match rest(host, "GET", &route, None, &mut p.limited) {
             Rest::Wait(w) => {
                 if schedule(host, w, &tag) {
                     st.purges.insert(pid, p);
@@ -615,6 +660,7 @@ fn handle(
                     phase: Phase::Collect,
                     i: 0,
                     success: 0,
+                    limited: 0,
                 },
             );
             Some(host.t("silent_delete-purge-started", &[("count", &js_num(count))]))
@@ -993,6 +1039,59 @@ mod tests {
         let mut anon = Rec::default();
         assert!(!command(&p, "silentpurge", &mut anon, &[("count", "1")]).is_empty());
         assert!(!command(&p, "silentdelete", &mut h, &[("message", "x/y")]).is_empty());
+    }
+
+    #[test]
+    fn discords_rate_limit_is_waited_out_and_a_purge_goes_on_after_too_many() {
+        const LIMITED: &str = r#"{"message":"x","retry_after":1.25,"global":false}"#;
+        let p = SilentDelete::new();
+        let mut h = host()
+            .answer("POST", "/channels/9/messages", 200, r#"{"id":"500"}"#)
+            .answer_once("DELETE", "/channels/9/messages/500", 429, LIMITED)
+            .answer_once("DELETE", "/channels/9/messages/500", 204, "null")
+            .answer("DELETE", "/channels/9/messages/42", 204, "null");
+        command(&p, "silentdelete", &mut h, &[("message", "42")]);
+        tick(&p, &mut h, "job:1");
+        tick(&p, &mut h, "job:1");
+        assert_eq!(h.scheduled.last(), Some(&(1250, "job:1".to_string())));
+        tick(&p, &mut h, "job:1");
+        tick(&p, &mut h, "job:1");
+        assert_eq!(h.rest_calls.len(), 4, "{:?}", h.rest_calls);
+        assert_eq!(h.rest_calls[3].0, "DELETE /channels/9/messages/42");
+
+        // A purge whose first message is limited for ever: bounded waits, then the second one.
+        let p = SilentDelete::new();
+        let page = r#"[{"id":"42","author":{"id":"5"}},{"id":"41","author":{"id":"5"}}]"#;
+        let mut h = host()
+            .answer_once("GET", "/channels/9/messages?limit=100", 429, "{}")
+            .answer("GET", "/channels/9/messages?limit=100", 200, page)
+            .answer(
+                "POST",
+                "/channels/9/messages",
+                429,
+                r#"{"retry_after":9000}"#,
+            );
+        command(&p, "silentpurge", &mut h, &[("count", "2")]);
+        for _ in 0..40 {
+            let Some((_, tag)) = h.scheduled.last().cloned() else {
+                break;
+            };
+            h.scheduled.clear();
+            tick(&p, &mut h, &tag);
+            for (wait, _) in &h.scheduled {
+                assert!(*wait <= MAX_LIMITED_MS);
+            }
+        }
+        let posts: Vec<_> = h
+            .rest_calls
+            .iter()
+            .filter(|c| c.0.contains("POST"))
+            .collect();
+        let tries = usize::from(MAX_LIMITED) + 1;
+        assert_eq!(posts.len(), 2 * tries);
+        let nonce = |i: usize| posts[i].1.as_ref().and_then(|b| b.str_at(&["nonce"]));
+        assert_eq!((nonce(0), nonce(tries)), (Some("42"), Some("41")));
+        assert_eq!(h.dispatched.len(), 1, "the purge ended and said so");
     }
 
     #[test]
