@@ -1,17 +1,18 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 3
 
-Phase 3 brings PDSTheme's full functionality into PhoeCord's setup; the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) ship with v1.0, 3.1.4 after it (ruling, 2026-12-04). Owner: Nanda.
+Phase 3 brought PDSTheme's full functionality into PhoeCord's setup, the site's redesign and Discord Phoenix on Linux. Every task is closed or moved; only 3.4.6 (the in-process transport on Linux) is left, deferred by the owner. Owner: Nanda.
 
 ## Step 0: ask who the developer is
 
 At the start of every new session, before reading code or changing anything, ask:
 
-> Who is the developer: **Nanda**, **ken** or a contributor?
+> Who is the developer: **Nanda**, **ken**, **ctyzc** or a contributor?
 
 | Developer | Who | Area | Tasks |
 |:---|:---|:---|:---|
 | **Nanda** | owner: decisions, review and merging; everything in 3.1 except the UI, the RE, 3.1.1 and 3.1.3 (rulings, 2026-12-04) | credits and licences | 3.1.5 |
 | **ken** | the UI and the RE, and 3.1.1 and 3.1.3 (rulings, 2026-12-04); his own RE in his own Ghidra | the theme core in Rust; the setup's themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping; Phoenix RE for what has no token | 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
+| **ctyzc** | community pictures and the site | 3.2.7 (USRBG, Decor), the site's plugin pages and redesign | 3.2.7, 3.3.1, 3.3.2 |
 | **Contributor** | anyone, through a PR that Nanda merges | no task assigned; ask Nanda before taking one | — |
 
 If unsure, stop and ask the human to check `docs/phase-3/README.md`.
@@ -30,7 +31,7 @@ If unsure, stop and ask the human to check `docs/phase-3/README.md`.
 - Branches: `feat/<short>`, `fix/<short>`, `docs/<short>` from a fresh `origin/main`. One task per PR. **A PR delivers a whole task**: one PR per task that meets the task's "done when". Nanda merges with **Rebase and merge** after green CI; every PR keeps all its commits, never squash-merged.
 - Before pushing: `bash scripts/check.sh` (Windows: `powershell -File scripts/check.ps1`).
 - Code ported from PDSTheme (MIT) carries a header naming PDSTheme, its author PrikolProvider, the source file and the MIT licence. PDSTheme's notice stays in `NOTICE` and `LICENSES/` (3.1.5).
-- No PDSTheme UI sounds ship until their licence is known (3.1.5).
+- PDSTheme's UI sounds are under its MIT licence (ruling 2026-12-04, 3.1.5); its JetBrains Mono Nerd Font is not shipped.
 - User-facing strings through `.ftl` files (English source, Russian translation), never hard-coded.
 - `unsafe` only in `crates/phoecord-loader`, each block with a `// SAFETY:` comment.
 - Tests never touch the network and never need a Discord token.

@@ -39,5 +39,5 @@ At the end of Phase 3, PhoeCord's setup holds PDSTheme's full functionality ([gi
 ## 4. What is not in Phase 3
 
 - Bundling Python, PySide6 or Qt.
-- PDSTheme's UI sounds while their licence is unknown.
+- ~~PDSTheme's UI sounds while their licence is unknown.~~ They are MIT (ruling 2026-12-04) and ship with the themes tab.
 - PDSTheme's JetBrains Mono Nerd Font (the setup has its own font).

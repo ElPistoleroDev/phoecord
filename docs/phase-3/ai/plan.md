@@ -77,7 +77,7 @@ Tasks are grouped by stage. Each has files, steps and "done when". Statuses and 
 
 After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-process. Each one is ported from Vencord's source (the plugin's settings and behaviour; names and keys as in Vencord, so `phoecord import-vencord` carries them over), on the surfaces and hooks Phase 2 built (2.3.x, 2.4.9, 2.4.12). A plugin that needs a new surface gets its RE by the task's owner, in their own Ghidra. Live runs on Phoenix are part of each task (Phase 2's after-release rule, 2.5.1, does not carry over).
 
-### 3.2.1. Chat input and messages (owner: not assigned)
+### 3.2.1. Chat input and messages (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.26–P.45 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -87,7 +87,7 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
-### 3.2.2. Media, embeds and links (owner: not assigned)
+### 3.2.2. Media, embeds and links (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.46–P.56 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -97,7 +97,7 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
-### 3.2.3. Servers, channels, members and friends (owner: not assigned)
+### 3.2.3. Servers, channels, members and friends (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.57–P.68 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -107,7 +107,7 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
-### 3.2.4. Account, profiles and activities (owner: not assigned)
+### 3.2.4. Account, profiles and activities (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.69–P.70 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -117,7 +117,7 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
-### 3.2.5. Voice, calls and sounds (owner: not assigned)
+### 3.2.5. Voice, calls and sounds (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.71–P.74 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -127,7 +127,7 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
-### 3.2.6. Search, settings and the rest (owner: not assigned)
+### 3.2.6. Search, settings and the rest (moved to `docs/phase-2-plugins/`, 2026-12-07)
 
 **Moved (ruling 2026-12-07):** these plugins are now tasks P.75–P.79 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
@@ -184,23 +184,23 @@ New task (ruling, 2026-12-06), after v1.0. The whole site (`site/`, Astro + Type
 
 New stage (ruling, 2026-12-11), after v1.0. What is known is in the README's stage text (a community tester's Arch install of Stable 2.0.101321). Order: 3.4.1 and 3.4.2 first (no code on screen until `phoecord sigs` finds the core targets in the ELF), then 3.4.3, 3.4.4, 3.4.5.
 
-### 3.4.1. Recon (owner: not assigned)
+### 3.4.1. Recon (Nanda070/Claude)
 
 **Done when:** `docs/research/phoenix-linux.md` says where each channel installs, how Discord's launcher starts it, how to download a build from Discord's manifest for Linux, whether the client takes `HTTPS_PROXY` and the system CA store (so the proxy works), and X11/Wayland behaviour; a build is downloadable by `phoecord phoenix install` on Linux.
 
-### 3.4.2. ELF in `phoecord-sigs` (owner: not assigned)
+### 3.4.2. ELF in `phoecord-sigs` (Nanda070/Claude)
 
 **Done when:** `phoecord sigs` on `bin/discord-phoenix` of Stable 2.0.101321 reports the same core targets it finds on Windows (http transport, gateway, settings layouts, builders), with tests on stand-ins; the Windows results unchanged.
 
-### 3.4.3. The Linux loader (owner: not assigned)
+### 3.4.3. The Linux loader (Claude, Nanda's session)
 
 **Done when:** `phoecord launch --channel phoenix` on Linux starts the client with the loader preloaded, `loader.log` shows it started and found its targets, the proxy sees the gateway; no crash on a build it cannot hook (it stays out).
 
-### 3.4.4. Core hooks and plugins on Linux (owner: not assigned)
+### 3.4.4. Core hooks and plugins on Linux (Claude, Nanda's session)
 
 **Done when:** PhoeCord's settings section, menus and the plugins that work on Windows Phoenix work on Linux Phoenix, checked live by a Linux tester.
 
-### 3.4.5. Installer and app on Linux (owner: not assigned)
+### 3.4.5. Installer and app on Linux (Claude, Nanda's session)
 
 **Done when:** the packages ship the loader, the app shows the Linux Phoenix and starts it, a `.desktop` entry "Discord Phoenix (PhoeCord)" exists, uninstall removes it.
 
