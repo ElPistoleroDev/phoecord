@@ -27,7 +27,7 @@
 //! Vencord's `ignoreMessages` has no separate switch here: dropping the live message is always on.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// Relationship type of a blocked user.
@@ -37,17 +37,23 @@ const BLOCKED: i64 = 2;
 /// (updated from `Host::setting` only while this plugin's own events run) so `block_keywords`'s
 /// combined filter can read them too without a `Host` of its own ([`State::hides_in_history`]).
 pub(crate) struct State {
-    blocked: HashSet<u64>,
-    ignored: HashSet<u64>,
+    /// By account: the client may hold several, and each has its own list.
+    people: HashMap<Option<u64>, People>,
     filter_history: bool,
     with_ignored: bool,
+}
+
+/// Whom one account blocked or ignored.
+#[derive(Default)]
+struct People {
+    blocked: HashSet<u64>,
+    ignored: HashSet<u64>,
 }
 
 impl Default for State {
     fn default() -> State {
         State {
-            blocked: HashSet::new(),
-            ignored: HashSet::new(),
+            people: HashMap::new(),
             filter_history: false,
             with_ignored: true,
         }
@@ -105,7 +111,7 @@ impl NoBlockedMessages {
     fn combined_hide(&self, message: &Val, me: Option<u64>, other: bool) -> bool {
         let own = self
             .lock()
-            .hides_in_history(message.id_at(&["author", "id"]));
+            .hides_in_history(message.id_at(&["author", "id"]), me);
         own || other && {
             let mut bk = self
                 .block_keywords
@@ -147,7 +153,7 @@ fn relationship_user(r: &Val) -> Option<u64> {
         .or_else(|| r.id_at(&["user", "id"]))
 }
 
-impl State {
+impl People {
     fn set(&mut self, r: &Val) {
         let Some(id) = relationship_user(r) else {
             return;
@@ -185,18 +191,22 @@ impl State {
             _ => {}
         }
     }
+}
 
-    fn hides(&self, author: Option<u64>, with_ignored: bool) -> bool {
-        author.is_some_and(|a| {
-            self.blocked.contains(&a) || (with_ignored && self.ignored.contains(&a))
-        })
+impl State {
+    /// Whether the account `me` hides what `author` writes.
+    fn hides(&self, author: Option<u64>, me: Option<u64>, with_ignored: bool) -> bool {
+        let Some((author, people)) = author.zip(self.people.get(&me)) else {
+            return false;
+        };
+        people.blocked.contains(&author) || (with_ignored && people.ignored.contains(&author))
     }
 
     /// [`State::hides`] with this plugin's own cached settings; `false` for everyone while
     /// `filter_history` is off, so `block_keywords`'s combined filter sees nothing from a
     /// disabled or history-untouched NoBlockedMessages.
-    pub(crate) fn hides_in_history(&self, author: Option<u64>) -> bool {
-        self.filter_history && self.hides(author, self.with_ignored)
+    pub(crate) fn hides_in_history(&self, author: Option<u64>, me: Option<u64>) -> bool {
+        self.filter_history && self.hides(author, me, self.with_ignored)
     }
 }
 
@@ -235,17 +245,18 @@ impl Plugin for NoBlockedMessages {
                 let Some(d) = payload.get("d") else {
                     return Verdict::Pass;
                 };
+                let me = host.self_id();
                 let mut st = self.lock();
                 match name {
                     "MESSAGE_CREATE" | "MESSAGE_UPDATE" => {
-                        if st.hides(d.id_at(&["author", "id"]), with_ignored(host)) {
+                        if st.hides(d.id_at(&["author", "id"]), me, with_ignored(host)) {
                             Verdict::Drop
                         } else {
                             Verdict::Pass
                         }
                     }
                     _ => {
-                        st.track(name, d);
+                        st.people.entry(me).or_default().track(name, d);
                         Verdict::Pass
                     }
                 }
@@ -374,8 +385,9 @@ mod tests {
         );
         {
             let st = p.state.lock().unwrap();
-            assert!(st.blocked.contains(&10) && !st.blocked.contains(&11));
-            assert!(st.ignored.contains(&12));
+            let people = &st.people[&None];
+            assert!(people.blocked.contains(&10) && !people.blocked.contains(&11));
+            assert!(people.ignored.contains(&12));
         }
         let mut add = j(r#"{"d":{"id":"11","type":2}}"#);
         p.on_event(
@@ -386,7 +398,7 @@ mod tests {
                 extra: &mut Vec::new(),
             },
         );
-        assert!(p.state.lock().unwrap().blocked.contains(&11));
+        assert!(p.state.lock().unwrap().people[&None].blocked.contains(&11));
         let mut rm = j(r#"{"d":{"id":"10","type":2}}"#);
         p.on_event(
             &mut h,
@@ -396,7 +408,30 @@ mod tests {
                 extra: &mut Vec::new(),
             },
         );
-        assert!(!p.state.lock().unwrap().blocked.contains(&10));
+        assert!(!p.state.lock().unwrap().people[&None].blocked.contains(&10));
+    }
+
+    #[test]
+    fn each_account_hides_whom_it_blocked_itself() {
+        let chain = Chain::new(vec![Box::new(NoBlockedMessages::new())]);
+        let mut first = crate::testutil::Rec {
+            self_id: Some(1),
+            ..Default::default()
+        };
+        let mut second = crate::testutil::Rec {
+            self_id: Some(2),
+            ..Default::default()
+        };
+        dispatch(&chain, &mut first, READY);
+        let other = r#"{"op":0,"t":"READY","d":{"relationships":[{"id":"20","type":2}]}}"#;
+        dispatch(&chain, &mut second, other);
+        let (ten, twenty) = (msg("MESSAGE_CREATE", "10"), msg("MESSAGE_CREATE", "20"));
+        let mut dropped = |h: &mut crate::testutil::Rec, m: &str| {
+            matches!(dispatch(&chain, h, m), Outcome::Dropped { .. })
+        };
+        assert!(dropped(&mut first, &ten), "gone with the second login");
+        assert!(!dropped(&mut first, &twenty));
+        assert!(dropped(&mut second, &twenty) && !dropped(&mut second, &ten));
     }
 
     #[test]

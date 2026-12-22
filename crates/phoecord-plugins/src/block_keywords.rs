@@ -327,7 +327,7 @@ impl BlockKeywords {
                 self.no_blocked
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .hides_in_history(author)
+                    .hides_in_history(author, me)
             }
     }
 
