@@ -3698,7 +3698,9 @@ name = "phoecord-catalog"
 version = "1.4.4"
 dependencies = [
  "anyhow",
+ "phoecord-core",
  "phoecord-plugin-runtime",
+ "phoecord-plugins",
  "phoecord-transport",
  "semver",
  "serde",
