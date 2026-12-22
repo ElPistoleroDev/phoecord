@@ -8,8 +8,8 @@
 //! colour-image link with `copyRoleColorInEmbed`). It hooks the same builder as the permissions
 //! button ([`View::ProfileRoles`], signature `profile_roles_render`), so the two stack.
 //!
-//! * **Whose roles:** as [`crate::hooks::role_button::member`]: the `ProfileView`'s user, the
-//!   server the client's profile request named. The colours come from the names model
+//! * **Whose roles:** as the button's ([`crate::hooks::role_button`]): the server and user the
+//!   roles builder reads from the `ProfileView`. The colours come from the names model
 //!   ([`phoecord_plugins::names::Names::role_colors`], fed by the plugin from the gateway); a
 //!   member with no coloured role, or one whose roles are not known, gets nothing.
 //! * **Drawing:** after the builder, the section and the row go into a column `div`, written over
@@ -22,7 +22,7 @@ use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Block, Builders, Child, Click, ElementError, intern};
 use crate::hooks::guard::LogFn;
-use crate::hooks::role_button::{Member, log_first_read, member, now_ms, profile_guild};
+use crate::hooks::role_button::{Member, Reads, log_first_read, now_ms, profile_guild};
 use crate::hooks::style::{Align, Direction, Edges, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::actions::Actions;
@@ -115,7 +115,9 @@ pub struct RoleDots<M> {
     names: Arc<Names>,
     log: LogFn,
     off: AtomicBool,
-    logged: AtomicBool,
+    logged: [AtomicBool; 2],
+    /// A member with no colour to draw was reported (once).
+    none_said: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> RoleDots<M> {
@@ -137,7 +139,8 @@ impl<M: Memory + Send + Sync + 'static> RoleDots<M> {
             names,
             log,
             off: AtomicBool::new(false),
-            logged: AtomicBool::new(false),
+            logged: Default::default(),
+            none_said: AtomicBool::new(false),
         }
     }
 
@@ -232,15 +235,15 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RoleDots<M> {
         if self.off.load(Ordering::Acquire) {
             return;
         }
-        let user_at = crate::hooks::view_layout::current().profile_user;
-        let found = member(&self.memory, call.state, user_at, now_ms(), profile_guild);
+        let reads = Reads::current();
+        let found = reads.member(&self.memory, call.state, now_ms(), profile_guild);
         log_first_read(
             &self.logged,
             &self.log,
             "role dots",
             &self.memory,
             call,
-            user_at,
+            reads,
             found,
         );
         let Some(member) = found else {
@@ -248,6 +251,11 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RoleDots<M> {
         };
         let colors = colors(&self.names, member);
         if colors.is_empty() {
+            if !self.none_said.swap(true, Ordering::AcqRel) {
+                (self.log)(
+                    "role dots: a member with no coloured role, or whose roles are not known, gets none",
+                );
+            }
             return;
         }
         // SAFETY: what `new` requires, right after the builder wrote `out`.

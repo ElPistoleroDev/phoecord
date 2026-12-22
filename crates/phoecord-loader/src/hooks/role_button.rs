@@ -6,7 +6,12 @@
 //! loads "Collapse Roles" ([`View::ProfileRoles`], signature `profile_roles_render`). It is no view
 //! render but has a render's first arguments: `out`, then the `ProfileView` being drawn.
 //!
-//! * **Whose roles:** the `ProfileView` keeps the viewed user's id where the running build's
+//! * **Whose roles, 2.0.x:** the `ProfileView` holds the member it draws, its server (an
+//!   `Option<u64>`, none for a profile opened outside a server) and the viewed user's id, at the
+//!   offsets the roles builder itself reads them from
+//!   ([`phoecord_sigs::locate::profile_roles::roles_member`]); they move with nearly every build
+//!   and differ between Windows and Linux.
+//! * **Whose roles, 0.1.0.x** (and a build whose builder does not tell): the `ProfileView` keeps the viewed user's id where the running build's
 //!   layout says (`view_layout::current().profile_user`: `0x1018` on 0.1.0.2208, checked live on
 //!   the member popout; `0x10a0` on 0.1.0.2498); a value that is no snowflake draws nothing. The server is the one the
 //!   client's profile request named ([`crate::hooks::profile::seen`]); without one, nothing.
@@ -36,6 +41,7 @@ use crate::hooks::profile::{ProfileMenu, is_snowflake};
 use crate::hooks::style::{Align, Direction, Edges, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::actions::Actions;
+use phoecord_sigs::locate::profile_roles::RolesMember;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -69,6 +75,69 @@ impl Member {
     }
 }
 
+/// Where a surface reads the member of the `ProfileView` it is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// Both the server and the user, where the roles builder reads them (2.0.x).
+    Builder(RolesMember),
+    /// The user at this offset (0: not decoded on this build), the server from the client's
+    /// profile request.
+    Profile(usize),
+}
+
+impl Reads {
+    /// The running build's.
+    pub(crate) fn current() -> Reads {
+        let decoded = crate::structural::layouts()
+            .and_then(|l| l.view_layout.as_ref().ok())
+            .and_then(|v| v.roles_member.as_ref().ok());
+        match decoded {
+            Some(at) => Reads::Builder(*at),
+            None => Reads::Profile(crate::hooks::view_layout::current().profile_user),
+        }
+    }
+
+    /// The member `view` draws at `now_ms`; `guild_of` names the server where the view's is not
+    /// known.
+    pub(crate) fn member(
+        self,
+        mem: &dyn Memory,
+        view: usize,
+        now_ms: u64,
+        guild_of: impl Fn(u64) -> Option<u64>,
+    ) -> Option<Member> {
+        match self {
+            Reads::Builder(at) => member_at(mem, view, at, now_ms),
+            Reads::Profile(user_at) => member(mem, view, user_at, now_ms, guild_of),
+        }
+    }
+
+    fn user_at(self) -> usize {
+        match self {
+            Reads::Builder(at) => at.user,
+            Reads::Profile(user_at) => user_at,
+        }
+    }
+}
+
+/// The member of `view`, its server and user where `at` says; `None` outside a server or when
+/// either is no snowflake at `now_ms`.
+fn member_at(mem: &dyn Memory, view: usize, at: RolesMember, now_ms: u64) -> Option<Member> {
+    let guild_at = view.checked_add(at.guild)?;
+    let mut tag = [0u8; 4];
+    if !mem.read(guild_at, &mut tag) || u32::from_le_bytes(tag) != 1 {
+        return None;
+    }
+    let id = |at: usize| {
+        let id = mem.word(at)? as u64;
+        is_snowflake(id, now_ms).then_some(id)
+    };
+    Some(Member {
+        guild: id(guild_at.checked_add(8)?)?,
+        user: id(view.checked_add(at.user)?)?,
+    })
+}
+
 /// The member whose profile `view` (a `ProfileView`) shows, its id at `user_at` in the view (the
 /// running build's, `view_layout::current().profile_user`; 0 when not decoded), with the server
 /// `guild_of` names for that user, when the id is a snowflake at `now_ms`.
@@ -92,23 +161,25 @@ pub fn member(
     })
 }
 
-/// Logs, once per surface (`logged`), what it reads of the roles section builder's call: `out`
+/// Logs, once per surface (`logged`) for a profile it draws on and once for one it does not, what
+/// it reads of the roles section builder's call: `out`
 /// (argument 0, where the builder wrote the section's three words and a flag) and the
-/// `ProfileView` (argument 1) with the viewed user's id at `user_at`. The other arguments (13 on
+/// `ProfileView` (argument 1) with the viewed user's id where `reads` says. The other arguments (13 on
 /// Stable 2.0.101321, its window and context the last two) are passed on by the view wrap and
 /// never read here.
 pub(crate) fn log_first_read(
-    logged: &AtomicBool,
+    logged: &[AtomicBool; 2],
     log: &LogFn,
     surface: &str,
     mem: &dyn Memory,
     call: &RenderCall,
-    user_at: usize,
+    reads: Reads,
     member: Option<Member>,
 ) {
-    if logged.swap(true, Ordering::AcqRel) {
+    if logged[usize::from(member.is_some())].swap(true, Ordering::AcqRel) {
         return;
     }
+    let user_at = reads.user_at();
     let user = match call.state.checked_add(user_at).and_then(|at| mem.word(at)) {
         _ if user_at == 0 => "not decoded on this build".to_string(),
         Some(user) if is_snowflake(user as u64, now_ms()) => "a user id".to_string(),
@@ -126,7 +197,7 @@ pub(crate) fn log_first_read(
         if member.is_some() {
             "with a known server"
         } else {
-            "not drawn for"
+            "not drawn for (no server or no user)"
         },
     ));
 }
@@ -202,7 +273,7 @@ pub struct RoleButton<M> {
     clicks: Arc<RoleClicks>,
     log: LogFn,
     off: AtomicBool,
-    logged: AtomicBool,
+    logged: [AtomicBool; 2],
 }
 
 impl<M: Memory + Send + Sync + 'static> RoleButton<M> {
@@ -222,7 +293,7 @@ impl<M: Memory + Send + Sync + 'static> RoleButton<M> {
             clicks,
             log,
             off: AtomicBool::new(false),
-            logged: AtomicBool::new(false),
+            logged: Default::default(),
         }
     }
 
@@ -306,15 +377,15 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RoleButton<M> {
         if self.off.load(Ordering::Acquire) || !self.clicks.has_menu() {
             return;
         }
-        let user_at = crate::hooks::view_layout::current().profile_user;
-        let found = member(&self.memory, call.state, user_at, now_ms(), profile_guild);
+        let reads = Reads::current();
+        let found = reads.member(&self.memory, call.state, now_ms(), profile_guild);
         log_first_read(
             &self.logged,
             &self.log,
             "role pills button",
             &self.memory,
             call,
-            user_at,
+            reads,
             found,
         );
         let Some(member) = found else {
@@ -411,6 +482,72 @@ mod tests {
         );
         // A build whose profile layout was not decoded reads nothing.
         assert_eq!(member(&view(USER), VIEW, 0, NOW, |_| Some(3)), None);
+    }
+
+    const GUILD: u64 = 600_000_000_000_000_003;
+    /// Where Stable 2.0.101989's roles builder reads them.
+    const AT: RolesMember = RolesMember {
+        guild: 0,
+        user: 0x2660,
+    };
+
+    /// A 2.0.x `ProfileView`: its server's tag and id, then the user's.
+    fn view_2_0(tag: u64, guild: u64, user: u64) -> Bytes {
+        let mut mem = Bytes::default();
+        for (at, word) in [(0, tag), (8, guild), (AT.user, user)] {
+            for (i, b) in word.to_le_bytes().into_iter().enumerate() {
+                mem.0.insert(VIEW + at + i, b);
+            }
+        }
+        mem
+    }
+
+    #[test]
+    fn the_roles_builders_own_offsets_give_the_member_without_a_profile_request() {
+        let got = Reads::Builder(AT).member(&view_2_0(1, GUILD, USER), VIEW, NOW, |_| None);
+        assert_eq!(
+            got,
+            Some(Member {
+                user: USER,
+                guild: GUILD
+            })
+        );
+    }
+
+    #[test]
+    fn a_profile_outside_a_server_or_with_no_ids_has_no_member() {
+        let read = |mem: &Bytes| Reads::Builder(AT).member(mem, VIEW, NOW, |_| Some(GUILD));
+        assert_eq!(read(&view_2_0(0, GUILD, USER)), None);
+        assert_eq!(read(&view_2_0(1, 42, USER)), None);
+        assert_eq!(read(&view_2_0(1, GUILD, 0)), None);
+        assert_eq!(read(&Bytes::default()), None);
+    }
+
+    #[test]
+    fn a_drawn_and_a_left_out_profile_are_logged_once_each() {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let seen = lines.clone();
+        let log: LogFn = Arc::new(move |line: &str| seen.lock().unwrap().push(line.to_owned()));
+        let logged = Default::default();
+        let call = RenderCall {
+            view: View::ProfileRoles,
+            out: 0,
+            state: VIEW,
+            window: 0,
+            cx: 0,
+        };
+        for tag in [0, 1, 0, 1] {
+            let mem = view_2_0(tag, GUILD, USER);
+            let reads = Reads::Builder(AT);
+            let found = reads.member(&mem, VIEW, NOW, |_| None);
+            log_first_read(&logged, &log, "role dots", &mem, &call, reads, found);
+        }
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("+0x2660 holds a user id, member not drawn for"));
+        assert!(lines[1].contains("+0x2660 holds a user id, member with a known server"));
+        // No id is ever written to the log.
+        assert!(lines.iter().all(|l| !l.contains(&USER.to_string())));
     }
 
     #[test]
