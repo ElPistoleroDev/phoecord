@@ -26,7 +26,7 @@ use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer,
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -105,8 +105,8 @@ pub struct ReviewDb {
     manifest: Manifest,
     kept: Kept,
     model: Arc<Reviews>,
-    /// Users you blocked, from the gateway.
-    blocked: Mutex<HashSet<u64>>,
+    /// Users you blocked, from the gateway, by account.
+    blocked: Mutex<HashMap<Option<u64>, HashSet<u64>>>,
 }
 
 impl ReviewDb {
@@ -127,7 +127,7 @@ impl ReviewDb {
             },
             kept: Kept::default(),
             model: shared_reviews(),
-            blocked: Mutex::new(HashSet::new()),
+            blocked: Mutex::default(),
         }
     }
 
@@ -139,13 +139,14 @@ impl ReviewDb {
         }
     }
 
-    fn blocked(&self) -> MutexGuard<'_, HashSet<u64>> {
+    fn blocked(&self) -> MutexGuard<'_, HashMap<Option<u64>, HashSet<u64>>> {
         self.blocked.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn track(&self, name: &str, d: &Val) {
+    fn track(&self, me: Option<u64>, name: &str, d: &Val) {
         let user = |r: &Val| r.id_at(&["id"]).or_else(|| r.id_at(&["user", "id"]));
         let mut blocked = self.blocked();
+        let blocked = blocked.entry(me).or_default();
         match name {
             "READY" => {
                 blocked.clear();
@@ -190,7 +191,11 @@ impl ReviewDb {
             _ => return,
         };
         let hide = flag(host, "hideBlockedUsers", true);
-        let blocked = self.blocked().clone();
+        let blocked = self
+            .blocked()
+            .get(&host.self_id())
+            .cloned()
+            .unwrap_or_default();
         let reviews = if data.get("hasOptedOut").and_then(Val::as_bool) == Some(true) {
             Vec::new()
         } else {
@@ -433,7 +438,7 @@ impl Plugin for ReviewDb {
                 return Verdict::Pass;
             }
             Event::Dispatch { name, payload, .. } => {
-                self.track(name, dispatch_data(payload));
+                self.track(host.self_id(), name, dispatch_data(payload));
                 return Verdict::Pass;
             }
             _ => {}
@@ -569,6 +574,18 @@ mod tests {
         let out = run(&p, &mut h, r#"{"type":3,"name":"user","value":"5"}"#);
         assert!(out.chars().count() <= MAX_LEN, "{}", out.len());
         assert!(out.contains("(cut") && out.ends_with("page:2`"), "{out}");
+    }
+
+    #[test]
+    fn a_second_login_keeps_the_first_accounts_blocked() {
+        let p = ReviewDb::with_model(Arc::new(Reviews::default()));
+        for (me, theirs) in [(1, "8"), (2, "9")] {
+            let ready = format!(r#"{{"relationships":[{{"id":"{theirs}","type":2}}]}}"#);
+            p.track(Some(me), "READY", &j(&ready));
+        }
+        let blocked = p.blocked();
+        assert_eq!(blocked[&Some(1)], HashSet::from([8]));
+        assert_eq!(blocked[&Some(2)], HashSet::from([9]));
     }
 
     #[test]
