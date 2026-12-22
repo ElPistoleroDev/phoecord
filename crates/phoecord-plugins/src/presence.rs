@@ -11,7 +11,8 @@
 //! send that remembered presence again with `Host::emit_send`, which passes the plugin chain too,
 //! so every plugin adds and filters as usual.
 
-use phoecord_core::Val;
+use phoecord_core::{Host, Val};
+use std::collections::HashMap;
 
 /// Gateway opcode of identify.
 pub const IDENTIFY: i64 = 2;
@@ -89,14 +90,15 @@ pub struct Owned {
     pub added: Option<Val>,
     /// The activity to add from now on.
     pub current: Option<Val>,
-    /// The last presence that passed, without this plugin's activity: what to send again.
-    pub base: Option<Val>,
+    /// The last presence of each account that passed, without this plugin's activity: what to
+    /// send again. An identify does not say whose it is yet: `None`.
+    bases: HashMap<Option<u64>, Val>,
 }
 
 impl Owned {
-    /// Rewrite one presence: drop the old activity, remember the rest, add the current one.
-    /// Whether the presence changed.
-    pub fn apply(&mut self, presence: &mut Val) -> bool {
+    /// Rewrite one presence, sent by `host`'s account as `op`: drop the old activity, remember
+    /// the rest, add the current one. Whether the presence changed.
+    pub fn apply(&mut self, host: &dyn Host, op: i64, presence: &mut Val) -> bool {
         let Some(list) = activities_mut(presence) else {
             return false;
         };
@@ -105,7 +107,8 @@ impl Owned {
             list.retain(|a| a != old);
         }
         let removed = list.len() != before;
-        self.base = Some(presence.clone());
+        let account = host.self_id().filter(|_| op != IDENTIFY);
+        self.bases.insert(account, presence.clone());
         let list = activities_mut(presence).expect("created above");
         match &self.current {
             Some(a) => {
@@ -120,10 +123,17 @@ impl Owned {
         }
     }
 
-    /// The presence to send again now that `current` changed (the update's `d`: `emit_send`
-    /// frames it as op 3 itself), or `None` before the client has sent a presence.
-    pub fn resend(&self) -> Option<Val> {
-        self.base.clone()
+    /// The last presence of `host`'s account, without this plugin's activity.
+    pub fn base(&self, host: &dyn Host) -> Option<&Val> {
+        self.bases
+            .get(&host.self_id())
+            .or_else(|| self.bases.get(&None))
+    }
+
+    /// The presence to send again as `host`'s account now that `current` changed (the update's
+    /// `d`: `emit_send` frames it as op 3 itself), or `None` before the client has sent one.
+    pub fn resend(&self, host: &dyn Host) -> Option<Val> {
+        self.base(host).cloned()
     }
 }
 
@@ -270,24 +280,50 @@ mod tests {
     }
 
     #[test]
+    fn each_account_gets_its_own_presence_again() {
+        let mut own = Owned::default();
+        let mut h = crate::testutil::Rec {
+            self_id: Some(1),
+            ..Default::default()
+        };
+        own.apply(&h, PRESENCE, &mut j(r#"{"status":"dnd","activities":[]}"#));
+        // The second account signs in while events still speak for the first.
+        own.apply(
+            &h,
+            IDENTIFY,
+            &mut j(r#"{"status":"unknown","activities":[]}"#),
+        );
+        h.self_id = Some(2);
+        assert_eq!(
+            own.resend(&h).unwrap().str_at(&["status"]),
+            Some("unknown"),
+            "all that is known of it"
+        );
+        own.apply(&h, PRESENCE, &mut j(r#"{"status":"idle","activities":[]}"#));
+        assert_eq!(own.resend(&h).unwrap().str_at(&["status"]), Some("idle"));
+        h.self_id = Some(1);
+        assert_eq!(own.resend(&h).unwrap().str_at(&["status"]), Some("dnd"));
+    }
+
+    #[test]
     fn owned_activity_is_replaced_not_stacked() {
+        let h = crate::testutil::Rec::default();
         let mut own = Owned {
             current: Some(j(r#"{"type":0,"name":"Mine"}"#)),
             ..Owned::default()
         };
         let mut p = j(r#"{"status":"online","activities":[{"type":4,"name":"Custom Status"}]}"#);
-        assert!(own.apply(&mut p));
+        assert!(own.apply(&h, PRESENCE, &mut p));
         assert_eq!(p.at(&["activities"]).unwrap().as_list().len(), 2);
         // The resent presence passes again: still one copy, base without it.
         // `emit_send` frames the payload itself: a frame here would go out as `d` of another.
-        let resent = own.resend().unwrap();
+        let resent = own.resend(&h).unwrap();
         assert!(resent.at(&["op"]).is_none());
         let mut again = update_frame(resent);
-        assert!(own.apply(presence_mut(&mut again).unwrap()));
+        assert!(own.apply(&h, PRESENCE, presence_mut(&mut again).unwrap()));
         assert_eq!(again.at(&["d", "activities"]).unwrap().as_list().len(), 2);
         assert_eq!(
-            own.base
-                .as_ref()
+            own.base(&h)
                 .unwrap()
                 .at(&["activities"])
                 .unwrap()
@@ -298,12 +334,12 @@ mod tests {
         // Switched off: the old copy is removed once, then nothing changes.
         own.current = None;
         let mut with_old = again.get("d").unwrap().clone();
-        assert!(own.apply(&mut with_old));
+        assert!(own.apply(&h, PRESENCE, &mut with_old));
         assert_eq!(with_old.at(&["activities"]).unwrap().as_list().len(), 1);
         let mut clean = with_old.clone();
-        assert!(!own.apply(&mut clean));
+        assert!(!own.apply(&h, PRESENCE, &mut clean));
         let mut none = j(r#"{"status":"online"}"#);
-        assert!(!own.apply(&mut none));
+        assert!(!own.apply(&h, PRESENCE, &mut none));
         assert_eq!(none.at(&["activities"]).unwrap().as_list().len(), 0);
     }
 }

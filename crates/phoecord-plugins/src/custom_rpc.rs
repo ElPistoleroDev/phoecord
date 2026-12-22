@@ -417,10 +417,10 @@ impl CustomRpc {
         }
     }
 
-    fn on_presence(&self, host: &mut dyn Host, p: &mut Val) -> bool {
+    fn on_presence(&self, host: &mut dyn Host, op: i64, p: &mut Val) -> bool {
         let mut st = self.state.lock();
         st.owned.current = build(host, &mut st);
-        st.owned.apply(p)
+        st.owned.apply(&*host, op, p)
     }
 
     fn refresh(&self, host: &mut dyn Host) -> String {
@@ -429,7 +429,7 @@ impl CustomRpc {
         st.assets.clear();
         st.owned.current = build(host, &mut st);
         let shown = st.owned.current.is_some();
-        let Some(presence) = st.owned.resend() else {
+        let Some(presence) = st.owned.resend(&*host) else {
             return host.t("custom_rpc-no-presence", &[]);
         };
         drop(st);
@@ -471,7 +471,7 @@ impl Plugin for CustomRpc {
             }
             Event::Send { op, payload } if presence::carries_presence(op) => {
                 let changed =
-                    presence::presence_mut(payload).is_some_and(|p| self.on_presence(host, p));
+                    presence::presence_mut(payload).is_some_and(|p| self.on_presence(host, op, p));
                 if changed {
                     Verdict::Changed
                 } else {
