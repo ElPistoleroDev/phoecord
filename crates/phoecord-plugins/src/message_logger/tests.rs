@@ -7,6 +7,8 @@ struct TestHost {
     settings: HashMap<String, Val>,
     kv: HashMap<String, Val>,
     me: Option<u64>,
+    /// The client's other accounts.
+    others: Vec<u64>,
     lines: Vec<String>,
     /// The sizes `trim_data` was asked for, and what it answers instead of doing it.
     trims: Vec<u64>,
@@ -36,6 +38,11 @@ impl Host for TestHost {
     }
     fn self_id(&self) -> Option<u64> {
         self.me
+    }
+    fn self_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.me.into_iter().chain(self.others.clone()).collect();
+        ids.sort_unstable();
+        ids
     }
     fn notify(&mut self, _: &str, body: &str) {
         self.notes.push(body.into());
@@ -490,6 +497,36 @@ fn own_deletions_are_kept_unless_ignore_self() {
     create(&p, &mut h, 93, 9, 1, "x");
     assert_eq!(delete(&p, &mut h, 93, 9).0, Verdict::Changed);
     assert!(marks.get(90).is_some(), "shown again");
+}
+
+/// With two accounts connected each event belongs to one of them in turn: that is no change of
+/// the account, and the marks the rows draw from are left alone.
+#[test]
+fn two_accounts_do_not_make_the_marks_again_with_every_event() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.others = vec![7];
+    create(&p, &mut h, 90, 9, 2, "gone");
+    delete(&p, &mut h, 90, 9);
+    assert!(marks.is_deleted(90));
+    // Taken out here, so that making every mark again would show.
+    marks.clear();
+    (h.me, h.others) = (Some(7), vec![1]);
+    create(&p, &mut h, 91, 9, 2, "other");
+    assert!(marks.get(90).is_none(), "made again for the other account");
+}
+
+/// `ignoreSelf` is about you, whichever of your accounts wrote the message.
+#[test]
+fn ignore_self_covers_the_other_account_too() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    h.others = vec![7];
+    h.settings.insert("ignoreSelf".into(), Val::Bool(true));
+    create(&p, &mut h, 92, 9, 7, "mine, from the other account");
+    assert_eq!(delete(&p, &mut h, 92, 9).0, Verdict::Pass);
+    create(&p, &mut h, 93, 9, 2, "someone else's");
+    assert_eq!(delete(&p, &mut h, 93, 9).0, Verdict::Drop);
 }
 
 /// Your own message deleted with no `DELETE` request seen (live on 2.0.101321: your deletions
