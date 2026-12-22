@@ -540,13 +540,18 @@ impl Host {
     }
 
     fn commit(&self, edit: &settings::Edit) -> Result<(), EditError> {
-        match &self.plugins {
+        let saved = match &self.plugins {
             Plugins::Engine(engine) => settings::engine_commit(engine, edit),
             Plugins::Proxy(_) => {
                 let infos = lock(&self.cache).infos.clone().unwrap_or_default();
                 settings::file_commit(&self.paths.config, &infos, edit).map(drop)
             }
+        };
+        if saved.is_ok() {
+            // The plugins' own buttons follow their `showButton` switch at once.
+            crate::ui::show_button::apply(&self.config());
         }
+        saved
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
@@ -812,6 +817,10 @@ impl crate::hooks::account::Source for Arc<Host> {
 }
 
 impl crate::hooks::panel_buttons::Toggles for Arc<Host> {
+    fn shown(&self, plugin: &str) -> bool {
+        !crate::ui::show_button::off(plugin)
+    }
+
     fn enabled(&self, plugin: &str) -> Option<bool> {
         Host::items(self).iter().find_map(|item| match item {
             Item::Switch {

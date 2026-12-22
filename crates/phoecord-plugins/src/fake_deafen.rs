@@ -15,16 +15,16 @@
 //! argument flips it) and starts off, like the script's `enabled = false`.
 //!
 //! Settings (`[plugins.fake_deafen]`, the script's names and defaults): `fakeMute` (`true`),
-//! `fakeDeafen` (`true`).
+//! `fakeDeafen` (`true`), and the loader's `showButton` (`true`, the chat bar button).
 //!
 //! The refresh the script sends the moment the switch flips is sent by the command at once
 //! (`emit_send` from a REST event goes out immediately). It carries your real state; the op 4
 //! handler below sees it like any other send and puts the fake on top while the switch is on.
 //!
-//! The switch is a 🕶
-//! icon in the chat bar next to the client's own, red while on, labelled by what a click does as
-//! its tooltip (`showButton = false` hides it); it is in no context menu. Vencord has it on the account panel, whose layout cannot be
-//! read on 0.1.0.2498.
+//! The switch is also a button in the chat bar next to the client's own: its headphones, struck
+//! with a red line while on, labelled by what a click does as its tooltip (`showButton = false`
+//! hides it, at once from the settings page); it is in no context menu. Vencord has it on the
+//! account panel, whose layout cannot be read on 0.1.0.2498.
 //!
 //! Not ported: the keybind and `enableKeybind`.
 

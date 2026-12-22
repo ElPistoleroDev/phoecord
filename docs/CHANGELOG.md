@@ -25,6 +25,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Built-in themes **Midnight**, **system24**, **ClearVision** and **Cyberpunk** on Stable 2.0.101989: the server list's scrollbar and fade, the Friends header and the message box's typing row get their own rules again (Discord no longer draws its `SurfaceFill` containers, which moved their neighbours).
 - Theme rules for icons (`#x::icon { color: … }`, `svg { color: … }`) work again on Windows Stable 2.0.101989 and the Canary builds after it, for the solid-colour icons Discord paints with `paint_svg`; the built-in themes' icon colours come back there. The client's function has nine arguments now, more than the hook passed on, so the hook was left out; it now changes the colour's pointer in place and jumps to the function with everything else as Discord left it. Older Windows builds use the same hook; Linux and macOS are unchanged. Not checked live.
 - The hint under the automatic updates switch on the PhoeCord settings page said PhoeCord looks for a release once a day; it looks at most once an hour (every UI language).
+### Added
+
+- FakeDeafen and GameActivityToggle: a switch on each plugin's card shows or hides its button (`showButton`, on by default; the chat bar's and the account panel's). It applies at once.
+
+### Changed
+
+- FakeDeafen's chat bar button is the client's headphones icon, struck with a red line while on, in place of the 🕶 emoji that was hard to see on dark themes (P.98).
 
 ## [1.4.3] - 2026-12-20
 
