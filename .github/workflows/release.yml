@@ -1,14 +1,14 @@
 name: Release
 
-# A `v*` tag builds the CLI (and the loader `version.dll` on Windows) for Linux, Windows and macOS,
-# calls package.yml for the native installers (.exe, .dmg, .deb, .rpm), writes SHA256SUMS over every
-# file and leaves a draft GitHub release. The owner then signs SHA256SUMS with the offline minisign
+# A `v*` tag calls package.yml, which builds everything once for Linux, Windows and macOS and packs the
+# native installers (.exe, .dmg, .deb, .rpm), the Windows zip and the command-line archives; then it
+# writes SHA256SUMS over every file and leaves a draft GitHub release. The owner then signs SHA256SUMS with the offline minisign
 # key and publishes it (scripts/sign-release.ps1, audit A1 of 2.4.6); installed copies pick up only
 # signed releases as an automatic update (2.4.5). No code signing; CI uses only GITHUB_TOKEN and never
 # sees the signing key.
 # `workflow_dispatch` with dry_run builds and checksums but publishes nothing.
 # A push to main (code, not docs or the site) runs the same build without publishing: it keeps the
-# Rust caches of the `binaries` and `installers` jobs warm on main, where a tag run can restore them
+# Rust caches of package.yml warm on main, where a tag run can restore them
 # (a tag cannot read another tag's or a PR's cache), so a release no longer compiles from scratch.
 # Tags are pushed by the owner only (docs/GOVERNANCE.md, "Releases"). A tag with `-` is a prerelease.
 
@@ -71,73 +71,6 @@ jobs:
             echo "::warning::crates/phoecord-installer/update-key.pub has no key yet"
           fi
 
-  binaries:
-    name: binaries (${{ matrix.name }})
-    needs: version
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, name: linux-x86_64, windows: false }
-          - { os: windows-latest, name: windows-x86_64, windows: true }
-          - { os: macos-latest, name: macos-aarch64, windows: false }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Release tag
-        id: tag
-        shell: bash
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag="dev-${GITHUB_SHA::7}"; fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Build the CLI
-        run: cargo build --release --locked -p phoecord-cli
-      - name: Build the loader (version.dll, libphoecord_loader.so)
-        if: matrix.windows || runner.os == 'Linux'
-        run: cargo build --release --locked -p phoecord-loader
-      - name: Build the settings window (phoecord-installer.exe, in the portable zip)
-        if: matrix.windows
-        run: cargo build --release --locked -p phoecord-installer-gui
-      - name: Archive
-        shell: bash
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          NAME: ${{ matrix.name }}
-          WINDOWS: ${{ matrix.windows }}
-        run: |
-          base="phoecord-$TAG-$NAME"
-          mkdir -p "dist/$base"
-          if [ "$WINDOWS" = true ]; then
-            # The Windows zip is also the app\ folder of PhoeCord Portable (github.com/Nanda070/
-            # phoecord-portable): its launcher matches `^phoecord-.*-windows-x86_64\.zip$`, so the
-            # name and the layout (no top folder, loader\version.dll) are a contract. Own script.
-            mkdir -p out
-            bash scripts/package/windows-zip.sh "$TAG" out
-            ls -l out
-            exit 0
-          fi
-          cp target/release/phoecord "dist/$base/"
-          # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
-          if [ -f target/release/libphoecord_loader.so ]; then
-            cp target/release/libphoecord_loader.so "dist/$base/"
-          fi
-          for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
-            if [ -f "$f" ]; then cp "$f" "dist/$base/"; fi
-          done
-          if [ -d LICENSES ]; then cp -R LICENSES "dist/$base/"; fi
-          mkdir -p out
-          cd dist
-          tar -czf "../out/$base.tar.gz" "$base"
-          ls -l ../out
-      - uses: actions/upload-artifact@v7
-        with:
-          name: phoecord-binaries-${{ matrix.name }}
-          path: out/*
-          if-no-files-found: error
-          retention-days: 14
-
   installers:
     name: installers
     needs: version
@@ -145,7 +78,7 @@ jobs:
 
   checksums:
     name: SHA256SUMS
-    needs: [binaries, installers]
+    needs: installers
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

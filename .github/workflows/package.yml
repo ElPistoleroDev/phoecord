@@ -28,39 +28,122 @@ env:
   GENERATE_RPM_VERSION: "0.21.1"
 
 jobs:
+  # The three products are built once, here; the installers, the zip and the archives are all packed
+  # from these files by `package` below. Two jobs per OS, because one took 15-20 minutes on Windows:
+  # nearly all of it is our own crates' optimized code and the link-time optimization of each program.
+  # Every job selects all three packages and only narrows the targets, so cargo unifies the same
+  # features and builds exactly the units of one `cargo build -p … -p … -p …` (the packager's
+  # before-packaging-command).
+  build:
+    name: build (${{ matrix.os }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.04, not latest: its glibc (2.35) is old enough for Debian 12 and Ubuntu 22.04.
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+        part: [window, cli-loader]
+        include:
+          - { part: window, targets: "--bin phoecord-installer" }
+          - { part: cli-loader, targets: "--lib --bin phoecord" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # One cache per OS for both parts, written by the window's job (it has all but some twenty
+          # small dependencies of the CLI). Only a run on main writes it: a tag's copy can never be
+          # read again and pushed main's caches out of the repository's 10 GB, and what a release
+          # restores was then compiled from merged code only, never by a PR or a branch run.
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'window' }}
+          cache-bin: false
+      - name: ALSA headers (the setup's UI sounds, rodio / cpal)
+        if: runner.os == 'Linux' && matrix.part == 'window'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build
+        shell: bash
+        run: >-
+          cargo build --release --locked
+          -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader ${{ matrix.targets }}
+      - name: Collect
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) exe=.exe; loader=phoecord_loader.dll ;;
+            macOS) exe=; loader=libphoecord_loader.dylib ;;
+            *) exe=; loader=libphoecord_loader.so ;;
+          esac
+          if [ "${{ matrix.part }}" = window ]; then files=("phoecord-installer$exe"); else files=("phoecord$exe" "$loader"); fi
+          # A tar keeps the executable bits, which an artifact loses.
+          tar -cf "built-${{ matrix.part }}.tar" -C target/release "${files[@]}"
+      # Not named `phoecord-*`: release.yml publishes everything that matches it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.os }}-${{ matrix.part }}
+          path: built-${{ matrix.part }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
   package:
     name: installers (${{ matrix.os }})
+    needs: build
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            formats: nsis
-          # 22.04, not latest: its glibc (2.35) is old enough for Debian 12 and Ubuntu 22.04.
-          - os: ubuntu-22.04
-            formats: deb
-          - os: macos-latest
-            formats: app dmg
+          - { os: windows-latest, formats: nsis, name: windows-x86_64 }
+          - { os: ubuntu-22.04, formats: deb, name: linux-x86_64 }
+          - { os: macos-latest, formats: app dmg, name: macos-aarch64 }
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-packager
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: built-${{ matrix.os }}-*
+          path: built
+          merge-multiple: true
+      - name: Unpack the built files
         shell: bash
-        run: cargo install cargo-packager --locked --version "$PACKAGER_VERSION"
-      - name: ALSA headers (the setup's UI sounds, rodio / cpal)
+        run: |
+          mkdir -p target/release
+          for f in window cli-loader; do tar -xf "built/built-$f.tar" -C target/release; done
+          ls -l target/release
+      - name: Packaging tools from the cache
+        id: tools
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cargo-tools
+          key: packaging-tools-${{ matrix.os }}-${{ env.PACKAGER_VERSION }}-${{ env.GENERATE_RPM_VERSION }}
+      - name: Install cargo-packager (and cargo-generate-rpm)
+        if: steps.tools.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cargo install cargo-packager --locked --version "$PACKAGER_VERSION" --root ~/.cargo-tools
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo install cargo-generate-rpm --locked --version "$GENERATE_RPM_VERSION" --root ~/.cargo-tools
+          fi
+      # Only main writes this cache too (see `build`).
+      - name: Keep the packaging tools
+        if: steps.tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cargo-tools
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+      - name: Put the tools on PATH
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w ~/.cargo-tools/bin; else echo ~/.cargo-tools/bin; fi >> "$GITHUB_PATH"
+      - name: ALSA (cargo-generate-rpm looks at the libraries the window links)
         if: runner.os == 'Linux'
-        shell: bash
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Install cargo-generate-rpm
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo install cargo-generate-rpm --locked --version "$GENERATE_RPM_VERSION"
       - name: Build the installers
         shell: bash
         working-directory: crates/phoecord-installer-gui
         run: |
+          # The files are built already: without this line the packager does not run cargo again.
+          grep -q '^before-packaging-command = ' Cargo.toml
+          sed -i.bak '/^before-packaging-command = /d' Cargo.toml && rm Cargo.toml.bak
           args=()
           for f in ${{ matrix.formats }}; do args+=(-f "$f"); done
           cargo packager --release "${args[@]}"
@@ -128,6 +211,39 @@ jobs:
           if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
           find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) \
             -exec $sum {} + | sed 's#\./##' | tee SHA256SUMS-${{ matrix.os }}.txt
+      # The files without an installer: the zip for PhoeCord Portable, the command-line archives.
+      - name: Archive
+        shell: bash
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag="dev-${GITHUB_SHA::7}"; fi
+          mkdir -p out
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The Windows zip is also the app\ folder of PhoeCord Portable (github.com/Nanda070/
+            # phoecord-portable): its launcher matches `^phoecord-.*-windows-x86_64\.zip$`, so the
+            # name and the layout (no top folder, loader\version.dll) are a contract. Own script.
+            bash scripts/package/windows-zip.sh "$tag" out
+            ls -l out
+            exit 0
+          fi
+          base="phoecord-$tag-$NAME"
+          mkdir -p "dist/$base"
+          cp target/release/phoecord "dist/$base/"
+          # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
+          if [ "$RUNNER_OS" = Linux ]; then cp target/release/libphoecord_loader.so "dist/$base/"; fi
+          for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
+            if [ -f "$f" ]; then cp "$f" "dist/$base/"; fi
+          done
+          if [ -d LICENSES ]; then cp -R LICENSES "dist/$base/"; fi
+          tar -czf "out/$base.tar.gz" -C dist "$base"
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phoecord-binaries-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
           name: phoecord-installers-${{ matrix.os }}
