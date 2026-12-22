@@ -241,6 +241,11 @@ mod imp {
         ENABLED.store(on, Ordering::Release);
     }
 
+    /// Whether `[phoenix] access_gate` is on (after [`configure`]).
+    pub fn enabled() -> bool {
+        ENABLED.load(Ordering::Acquire)
+    }
+
     /// Whether the early hook is in.
     pub fn installed() -> bool {
         INSTALLED_RVA.load(Ordering::Acquire) != 0

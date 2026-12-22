@@ -2,6 +2,8 @@
 //! every binary of its [`Family`], whatever the ISA.
 
 #[cfg(desktop_locators)]
+pub mod alert_hold;
+#[cfg(desktop_locators)]
 pub mod animate;
 #[cfg(desktop_locators)]
 pub mod app;

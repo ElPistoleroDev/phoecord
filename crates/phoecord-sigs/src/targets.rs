@@ -251,6 +251,11 @@ pub struct Targets {
     /// its alerts. Kept apart from [`Targets::report`] like `access_gate`.
     #[serde(default = "access_gate_not_run")]
     pub access_enforced: Found<usize>,
+    /// The access module's "are message alerts held?" (`locate::alert_hold`), an RVA: on Windows
+    /// the loader answers it with "no", so an account past the access screen still gets its
+    /// alerts (#1096). Kept apart from [`Targets::report`] like `access_gate`.
+    #[serde(default = "access_gate_not_run")]
+    pub alert_hold: Found<usize>,
     /// The inlined copies of `client_access::enforced` when it has no function of its own
     /// (arm64 2.0.101652, `locate::access_enforced_inlined`), as the RVAs of the `ldrb` of the
     /// flag in each: the loader rewrites each with [`crate::locate::flag_set`].
@@ -1018,6 +1023,7 @@ impl Targets {
             settings_page: Err(not_x86()),
             access_gate: Err(not_x86()),
             access_enforced: Err(not_x86()),
+            alert_hold: Err(not_x86()),
             access_enforced_inlined: Err(not_x86()),
             build_expiry: Err(not_x86()),
             element_ids: Err(not_x86()),
@@ -1270,6 +1276,7 @@ impl Targets {
                 .map(|f| rva(f.start))
                 .or_else(|_| crate::locate::access_gate_compare(ix).map(rva)),
             access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
+            alert_hold: crate::locate::alert_hold::alert_hold(ix).map(rva),
             access_enforced_inlined: crate::locate::access_enforced_inlined(ix)
                 .map(|sites| sites.into_iter().map(&rva).collect()),
             build_expiry: crate::locate::build_expiry::state(ix).map(|e| {
@@ -1601,6 +1608,13 @@ impl Targets {
             (
                 "access_enforced",
                 self.access_enforced
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "alert_hold",
+                self.alert_hold
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),

@@ -398,6 +398,13 @@ fn analyze(log: &Logger) -> Option<Report> {
     // it as early as the worker can make it.
     #[cfg(target_arch = "x86_64")]
     late_access_gate(log, &v);
+    #[cfg(target_arch = "x86_64")]
+    if version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
+        == version::ClientKind::Phoenix
+        && !crate::hooks::skip::skipped("patches")
+    {
+        install_message_alerts(log);
+    }
     // NoSystemBadge goes in first, before the signatures and the UI hooks (over a second on
     // 2.0.x, longer when the locators run): the client draws its unread badge as soon as it knows
     // the count and draws it again only when the count changes, so a later detour left the badge
@@ -712,6 +719,36 @@ fn late_access_gate(log: &Logger, v: &version::ClientVersion) {
     if let Some(line) = crate::hooks::access_gate::late_install(base, version, structural) {
         log.log(&line);
     }
+}
+
+/// Lets message alerts through on an account the client holds them back for
+/// (`hooks::message_alerts`, #1096). A build where the hold is not found keeps the client's answer.
+#[cfg(target_arch = "x86_64")]
+fn install_message_alerts(log: &Logger) {
+    use crate::hooks::{access_gate, message_alerts};
+    if !access_gate::enabled() {
+        return log.log("message_alerts: left as they are ([phoenix] access_gate = false)");
+    }
+    let rva = match structural().map(|s| &s.targets.alert_hold) {
+        Some(Ok(rva)) => *rva,
+        Some(Err(e)) => return log.log(&format!("message_alerts: off (not found: {e})")),
+        None => return log.log("message_alerts: off (the structural locators did not run)"),
+    };
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+    if base == 0 {
+        return log.log("message_alerts: off (cannot get the host module)");
+    }
+    let installed = match crate::hook::global().lock() {
+        // SAFETY: `base + rva` is the unique match of the structural locator in this image: the
+        // access module's function in the client's table of "are alerts held?" functions.
+        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, base + rva) }),
+        Err(_) => return log.log("message_alerts: off (hook set poisoned)"),
+    };
+    log.log(&match installed {
+        Ok(()) => format!("message_alerts: hook in at rva {rva:#x}, held alerts are let through"),
+        Err(e) => format!("message_alerts: off (rva {rva:#x}: {e})"),
+    });
 }
 
 /// How long the worker waits to report the first emptied `IDENTIFY`.
