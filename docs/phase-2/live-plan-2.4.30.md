@@ -21,7 +21,6 @@ SWAP BY HAND (instead of the app's picker, if preferred). Discord closed, PowerS
   python -c "import brotli,tarfile,io,sys;t=tarfile.open(fileobj=io.BytesIO(brotli.decompress(open(sys.argv[1],'rb').read())));[t.extract(m,sys.argv[2]) for m in t.getmembers() if m.name.startswith('files/') and '..' not in m.name]" "$env:TEMP\phx-2.0.101081.distro" "$env:TEMP\phx-2.0.101081"
   Rename-Item "$env:LOCALAPPDATA\DiscordPhoenix\app" app-2498
   Move-Item "$env:TEMP\phx-2.0.101081\files" "$env:LOCALAPPDATA\DiscordPhoenix\app"
- It's also already unpacked: copy the contents of C:\Users\adnan\AppData\Local\Temp\claude\s\888931748485\scratchpad\dl\dev\app instead of downloading.
 RESTORE BY HAND: close Discord (by path only: Get-Process | ? Path -like "*DiscordPhoenix\app\*" | Stop-Process), then
   Remove-Item -Recurse "$env:LOCALAPPDATA\DiscordPhoenix\app"; Rename-Item "$env:LOCALAPPDATA\DiscordPhoenix\app-2498" app
  and run T1 again. access-gate.json and locators.json in %LOCALAPPDATA%\PhoeCord are keyed by build, so they need no cleanup.
