@@ -8,7 +8,7 @@
 //! anything but a message, and all other text, stays as it is.
 
 use crate::clear_urls::is_message_send;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 use regex::Regex;
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -134,7 +134,7 @@ mod tests {
     fn sends_and_edits_change_and_an_off_plugin_does_nothing() {
         let chain = Chain::new(vec![Box::new(NormalizeMessageLinks::new())]);
         let text = r#"{"content":"https://ptb.discord.com/channels/1/2/3","nonce":"1"}"#;
-        let mut run = |method, route| {
+        let run = |method, route| {
             let mut body = j(text);
             let out = chain.rest_request(&mut Cfg::default(), method, route, Some(&mut body));
             (out, body)

@@ -9,7 +9,7 @@
 //! doubles once Discord fixes the box.
 
 use crate::clear_urls::is_message_send;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
@@ -131,6 +131,7 @@ impl Plugin for AnsiColors {
 mod tests {
     use super::*;
     use crate::testutil::{Rec, j};
+    use phoecord_core::Val;
     use phoecord_plugin_runtime::{Chain, Outcome};
 
     #[test]
@@ -182,7 +183,7 @@ mod tests {
     #[test]
     fn sends_and_edits_change_and_an_off_plugin_does_nothing() {
         let chain = Chain::new(vec![Box::new(AnsiColors::new())]);
-        let mut run = |method, route| {
+        let run = |method, route| {
             let mut body = j(r#"{"content":"```ansi\n[31mx```","nonce":"1"}"#);
             let out = chain.rest_request(&mut Rec::default(), method, route, Some(&mut body));
             (out, body)
