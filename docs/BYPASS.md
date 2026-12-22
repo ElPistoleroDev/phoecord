@@ -71,4 +71,4 @@ Flow is not inside the installer, so that an antivirus that dislikes WinDivert n
 | `pause_for_games` | `false` | stop Flow while Valorant or FACEIT runs |
 | `pick` | `0` | raised by "Pick again" |
 
-The proxy writes `bypass-status.json` for the setup window, and `bypass-networks.json` as its memory. No addresses and no network names in logs.
+The proxy writes `bypass-status.json` for the setup window, and `bypass-networks.json` as its memory. `report` in the status file is the story in words (each step tried, how each part failed, voice, Flow): it survives a restart and the switch, and [`BYPASS-TESTERS.md`](BYPASS-TESTERS.md) says how to read it. No addresses and no network names in logs or in these files.

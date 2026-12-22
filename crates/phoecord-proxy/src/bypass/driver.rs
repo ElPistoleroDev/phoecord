@@ -2,14 +2,17 @@
 //! the way of Discord's connections, writes the status and the memory. One task for the proxy's
 //! life; with the mode off it only waits for the config to change.
 
-use super::check::{How, Net};
+use super::check::{How, Net, part_name};
 use super::dns::Doh;
 use super::flow::{self, Client, Failure, Neighbours, Pipe};
 use super::ladder::{Ask, Found, Ladder, Want};
 use super::memory::Memory;
+use super::report::{Report, step_name};
 use super::{Active, network, set_active, shape};
 use crate::{Proxy, bypass_voice};
-use phoecord_bypass::{MEMORY_FILE, Part, Phase, STATUS_FILE, STATUS_STALE_SECS, Settings, Status};
+use phoecord_bypass::{
+    DNS_STEP, MEMORY_FILE, Part, Phase, STATUS_FILE, STATUS_STALE_SECS, Settings, Status, Step,
+};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -85,8 +88,14 @@ pub(super) async fn follow(
 async fn say_off(path: &Path) {
     let old = tokio::fs::read(path).await.ok();
     let old = old.and_then(|b| serde_json::from_slice::<Status>(&b).ok());
-    if old.is_some_and(|s| s.phase != Phase::Off) {
-        write_status(path, Status::default()).await;
+    if let Some(Status { phase, report, .. }) = old
+        && phase != Phase::Off
+    {
+        let status = Status {
+            report,
+            ..Status::default()
+        };
+        write_status(path, status).await;
     }
 }
 
@@ -115,7 +124,8 @@ fn epoch() -> u64 {
 
 /// A finished piece of work.
 enum Done {
-    Checked(u64, Found),
+    /// What was checked and what each part did, in words.
+    Checked(u64, Found, String),
     Flow(Option<Client<Pipe>>, Act, Result<Vec<String>, Failure>),
     Network(Option<Vec<u8>>),
     Neighbours(Neighbours),
@@ -194,18 +204,24 @@ struct Driver {
     looked_neighbours: Option<Instant>,
     voice_seen: Option<Instant>,
     written: Option<(Status, Instant)>,
+    report: Report,
+    /// The phase and the steps the report has last.
+    said: Option<(Phase, Option<Step>, Option<Step>)>,
 }
 
 impl Driver {
     fn new(net: Net, data: PathBuf, proxy: Weak<Proxy>) -> Driver {
         let recipes = shape::RECIPES.iter().map(|r| r.name.to_string()).collect();
         let memory_path = data.join(MEMORY_FILE);
+        let status_path = data.join(STATUS_FILE);
         Driver {
             ladder: Ladder::new(recipes, Memory::load(&memory_path)),
             net: Arc::new(net),
             proxy,
             began: Instant::now(),
-            status_path: data.join(STATUS_FILE),
+            report: Report::load(&status_path),
+            said: None,
+            status_path,
             memory_path,
             strikes: mpsc::unbounded_channel(),
             done: mpsc::unbounded_channel(),
@@ -231,6 +247,7 @@ impl Driver {
     async fn run(mut self, set: Settings, reloads: &mut watch::Receiver<u64>) -> bool {
         // Where are we, and who else is here: the ladder starts right with that. A router that
         // does not answer is not waited for.
+        self.report.begin(&set);
         self.look(true);
         let known = tokio::time::Instant::now() + Duration::from_secs(3);
         for _ in 0..2 {
@@ -254,9 +271,16 @@ impl Driver {
                     let Some(proxy) = self.proxy.upgrade().filter(|_| changed.is_ok()) else {
                         break false;
                     };
-                    self.ladder.settings(settings(&proxy), self.now());
+                    let set = settings(&proxy);
+                    self.report.settings(&set);
+                    self.ladder.settings(set, self.now());
                 }
-                Some(part) = self.strikes.1.recv() => self.ladder.strike(part, self.now()),
+                Some(part) = self.strikes.1.recv() => {
+                    if self.ladder.strike(part, self.now()) {
+                        let part = part_name(part);
+                        self.report.add(&format!("a connection for {part} died like a blocked one"));
+                    }
+                }
                 Some(done) = self.done.1.recv() => self.finish(done),
                 _ = tick.tick() => {
                     self.ladder.tick(self.now(), epoch());
@@ -267,7 +291,11 @@ impl Driver {
         };
         set_active(None);
         if !alive {
-            write_status(&self.status_path, Status::default()).await;
+            let status = Status {
+                report: self.report.lines(),
+                ..Status::default()
+            };
+            write_status(&self.status_path, status).await;
         }
         alive
     }
@@ -302,17 +330,39 @@ impl Driver {
         if self.voice_seen != Some(outcome.at) {
             self.voice_seen = Some(outcome.at);
             let at = outcome.at.saturating_duration_since(self.began);
-            self.ladder.voice(outcome.works, at, self.now());
+            let step = self.ladder.status().voice_step;
+            if self.ladder.voice(outcome.works, at, self.now()) {
+                let step = step.as_ref().map_or("direct".into(), step_name);
+                self.report.add(&format!(
+                    "voice with {step}: the server {}",
+                    if outcome.works {
+                        "answers"
+                    } else {
+                        "does not answer"
+                    }
+                ));
+            }
         }
     }
 
     fn finish(&mut self, done: Done) {
         let now = self.now();
         match done {
-            Done::Checked(id, found) => self.ladder.checked(id, found, now),
+            Done::Checked(id, found, said) => {
+                self.report.add(&said);
+                self.ladder.checked(id, found, now);
+            }
             Done::Network(traits) => {
                 let name = traits.map(|t| self.ladder.memory().name_of(&t));
-                self.ladder.network(name, now);
+                let known = name
+                    .as_ref()
+                    .is_some_and(|n| self.ladder.memory().networks.contains_key(n));
+                if self.ladder.network(name, now) {
+                    self.report.add(match known {
+                        true => "a network that is known from before",
+                        false => "a network that is new",
+                    });
+                }
             }
             Done::Neighbours(seen) => {
                 let told = self
@@ -328,8 +378,13 @@ impl Driver {
                 }
                 self.asking = None;
                 self.client = client;
-                if let Err(e) = &result {
-                    tracing::info!("bypass: flow: {act:?}: {e:?}");
+                match (&act, &result) {
+                    (Act::Strategies(_), Ok(names)) => {
+                        self.report
+                            .add(&format!("flow has {} strategies", names.len()));
+                    }
+                    (_, Err(e)) => self.report.add(&format!("flow: {act:?}: {e:?}")),
+                    _ => {}
                 }
                 match (act, result) {
                     (Act::Start(name), Ok(_)) => {
@@ -455,9 +510,22 @@ impl Driver {
                 }
                 let how = how(light.as_deref(), want.doh, want.flow.is_some());
                 let (net, done, id) = (self.net.clone(), self.done.0.clone(), job.id);
+                let steps = [
+                    want.doh.then(|| DNS_STEP.to_string()),
+                    light.clone(),
+                    want.flow.as_ref().map(|name| format!("flow {name}")),
+                ];
+                let mut name = steps.into_iter().flatten().collect::<Vec<_>>().join("+");
+                if name.is_empty() {
+                    name = "direct".into();
+                }
                 let sure = self.ladder.needs_to_be_sure();
                 let task = tokio::spawn(async move {
-                    let _ = done.send(Done::Checked(id, net.check(how, sure).await));
+                    let began = Instant::now();
+                    let (found, said) = net.look(how, sure).await;
+                    let took = began.elapsed().as_secs_f32();
+                    let said = format!("tried {name} ({took:.1} s): {said}");
+                    let _ = done.send(Done::Checked(id, found, said));
                 });
                 self.check = Some((id, Task(task.abort_handle())));
             }
@@ -472,21 +540,29 @@ impl Driver {
                 tracing::warn!("bypass: what worked is not remembered: {e}");
             }
         }
-        let status = self.ladder.status();
+        let mut status = self.ladder.status();
+        let now = (status.phase, status.step.clone(), status.voice_step.clone());
+        // While it climbs, each step has a line of its own once it was checked.
+        if self
+            .said
+            .as_ref()
+            .is_none_or(|said| said.0 != now.0 || (now.0 != Phase::Checking && *said != now))
+        {
+            let name = |s: &Option<Step>| s.as_ref().map_or("none".into(), step_name);
+            self.report.add(&match status.phase {
+                Phase::Off | Phase::Checking => format!("now {:?}", now.0),
+                phase => format!(
+                    "now {phase:?}, step {}, voice {}",
+                    name(&now.1),
+                    name(&now.2)
+                ),
+            });
+            self.said = Some(now);
+        }
+        status.report = self.report.lines();
         let told = self.written.as_ref();
         if told.is_some_and(|(old, at)| *old == status && at.elapsed() < REFRESH) {
             return;
-        }
-        if told.is_none_or(|(old, _)| {
-            (old.phase, &old.step, &old.voice_step)
-                != (status.phase, &status.step, &status.voice_step)
-        }) {
-            tracing::info!(
-                "bypass: {:?}, step {:?}, voice {:?}",
-                status.phase,
-                status.step,
-                status.voice_step
-            );
         }
         if write_status(&self.status_path, status.clone()).await {
             self.written = Some((status, Instant::now()));

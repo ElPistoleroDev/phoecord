@@ -43,6 +43,7 @@ pub struct Out {
     tcp: TcpStream,
     shape: Option<Box<Shape>>,
     watch: Option<Watch>,
+    received: u64,
 }
 
 impl std::fmt::Debug for Out {
@@ -57,6 +58,7 @@ impl From<TcpStream> for Out {
             tcp,
             shape: None,
             watch: None,
+            received: 0,
         }
     }
 }
@@ -64,6 +66,11 @@ impl From<TcpStream> for Out {
 impl Out {
     pub fn set_nodelay(&self, on: bool) -> io::Result<()> {
         self.tcp.set_nodelay(on)
+    }
+
+    /// Bytes from the network so far, as a filter counts them: with TLS's own.
+    pub(super) fn received(&self) -> u64 {
+        self.received
     }
 
     /// Starts this connection by `recipe`.
@@ -269,8 +276,10 @@ impl AsyncRead for Out {
         }
         let (before, wanted) = (buf.filled().len(), buf.remaining() > 0);
         let result = ready!(Pin::new(&mut me.tcp).poll_read(cx, buf));
+        let bytes = buf.filled().len() - before;
+        me.received += bytes as u64;
         if let Some(watch) = &mut me.watch {
-            watch.read(&result, buf.filled().len() - before, wanted);
+            watch.read(&result, bytes, wanted);
         }
         Poll::Ready(result)
     }

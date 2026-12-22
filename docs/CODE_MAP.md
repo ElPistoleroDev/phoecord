@@ -147,13 +147,14 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/bypass/shape.rs` | The light recipes: where a ClientHello is cut into packets and TLS records (ByeDPI's methods, `LICENSES/MIT-byedpi.txt`) | A recipe's name is stored per network. One urgent byte per connection at most |
 | `src/bypass/conn.rs` | `Out`: sends the start of a connection by its recipe (TTL and urgent byte on an ordinary socket), and reports a connection that died like a blocked one | The start is held until the whole ClientHello is there |
 | `src/bypass/dns.rs` | `Doh`: Discord's addresses over DNS-over-HTTPS from resolvers reached by address; `is_lie`, whether the system's DNS lied | Certificates are checked for the resolver's address |
-| `src/bypass/check.rs` | `Net::check`: login, chat and media with more than 32 KB each; blocked, lying DNS, no internet and "Discord is down" told apart | Reads past the 16 to 20 KB where filters freeze a connection |
+| `src/bypass/check.rs` | `Net::look`: login, chat and media with more than 32 KB each; blocked, lying DNS, no internet and "Discord is down" told apart, and in words for the report | Reads past the 16 to 20 KB where filters freeze a connection |
 | `src/bypass/ladder.rs` | `Ladder`: the state machine, no I/O: events in, `Want` out; voice climbs by itself; growing pauses | A voice step's failure is told once by the loader: `Voice::failed` keeps it |
 | `src/bypass/memory.rs` | `bypass-networks.json`: the step that worked per network, by a salted hash | No name and no address in it |
 | `src/bypass/network.rs` | What tells one network from another (the router's hardware address), on each OS | |
 | `src/bypass/flow.rs` | The flow service's client; which games and other tools run | The pipe's other end is checked before anything is sent |
 | `src/bypass/win.rs` | Windows: processes, the flow service's state and account, the route in use | Questions only, and one start of PhoeCord's own service |
 | `src/bypass/driver.rs` | The task that makes the ladder's wishes so and writes `bypass-status.json`; started by `Proxy::spawn_reloader` | The status is written anew every 30 s: an old one reads as "not running" |
+| `src/bypass/report.rs` | `Report`: what was tried and how it ended, in words, the `report` of `bypass-status.json`; every line is logged too | Testers send the file: no address and no network name in a line |
 | `src/bypass/tests.rs` | All of it against a stand-in for Discord behind a stand-in for a filter; `live` (ignored) tries every recipe on the real Discord | |
 | `src/bypass_voice.rs` | The latest outcome of a voice connection, as the loader reports it, for the bypass ladder (experimental) | |
 | `src/modal_relay.rs` | `ModalRelay`: queues the proxy plugins' modals per client process; the loader takes them with `modal.poll` and sends the answers back; a window goes to the client whose click is handled (`ipc::served_client`), else where it is open, else to its account's client or the newest | The proxy cannot draw |
