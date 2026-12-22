@@ -15,6 +15,7 @@
 
 use crate::state::{Bounded, Members, dispatch_data, is_one_of};
 use phoecord_core::Val;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -109,6 +110,43 @@ struct Member {
     nick: Option<String>,
     /// `None` until a member object with `roles` was seen.
     roles: Option<Vec<u64>>,
+}
+
+/// One thing a model knows, as the proxy tells it to a loader whose observer went in after the
+/// `READY`s ([`Names::facts`], [`Names::learn`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fact {
+    /// A signed-in account and the servers its newest `READY` named; `me`: the newest login.
+    Account {
+        id: u64,
+        servers: Vec<u64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        me: bool,
+    },
+    Server {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<u64>,
+        /// Id, colour and position of each role.
+        roles: Vec<(u64, u32, i64)>,
+    },
+    Member {
+        server: u64,
+        user: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nick: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        roles: Option<Vec<u64>>,
+    },
+    User {
+        id: u64,
+        username: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        global_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        avatar: Option<String>,
+    },
 }
 
 struct State {
@@ -271,6 +309,66 @@ impl State {
         self.channels.retain(|_, guild| !gone.contains(guild));
     }
 
+    fn learn(&mut self, fact: &Fact) {
+        match fact {
+            Fact::Account { id, servers, me } => {
+                self.accounts
+                    .entry(*id)
+                    .or_insert_with(|| servers.iter().copied().collect());
+                if *me {
+                    self.me.get_or_insert(*id);
+                }
+            }
+            Fact::Server { id, owner, roles } => {
+                let server = self.servers.entry(*id).or_default();
+                server.owner = server.owner.or(*owner);
+                for &(role, color, position) in roles {
+                    server.roles.entry(role).or_insert(Role { color, position });
+                }
+            }
+            Fact::Member {
+                server,
+                user,
+                nick,
+                roles,
+            } => {
+                let key = (*server, *user);
+                // What the dispatches told is never pushed out by what is told here.
+                if self.members.get(&key).is_none() && self.members.is_full() {
+                    return;
+                }
+                let member = self.members.or_default(key);
+                // With its roles known the member was read whole, its nickname too.
+                if member.roles.is_none() {
+                    member.roles.clone_from(roles);
+                    if member.nick.is_none() {
+                        member.nick.clone_from(nick);
+                    }
+                }
+            }
+            Fact::User {
+                id,
+                username,
+                global_name,
+                avatar,
+            } => {
+                if self.users.get(id).is_some() || self.users.is_full() {
+                    return;
+                }
+                self.users.insert(
+                    *id,
+                    User {
+                        username: username.clone(),
+                        global_name: global_name.clone(),
+                    },
+                );
+                if let Some(hash) = avatar.as_ref().filter(|h| plausible_hash(h)) {
+                    self.avatars.insert(*id, hash.clone());
+                }
+            }
+        }
+    }
+
     fn observe(&mut self, name: &str, d: &Val) {
         if name == "READY" {
             let account = d.id_at(&["user", "id"]);
@@ -401,6 +499,56 @@ impl Names {
     pub fn observe(&self, name: &str, payload: &Val) {
         if is_one_of(name, EVENTS) {
             self.lock().observe(name, dispatch_data(payload));
+        }
+    }
+
+    /// Everything known of accounts, servers, members and users, for another process's model
+    /// ([`Names::learn`]): the accounts first, so that a `READY` coming in between clears only its
+    /// own account's servers there. Nicknames are the users' own, not ShowMeYourName's.
+    pub fn facts(&self) -> Vec<Fact> {
+        let state = self.lock();
+        let accounts = state.accounts.iter().map(|(&id, servers)| Fact::Account {
+            id,
+            servers: servers.iter().copied().collect(),
+            me: state.me == Some(id),
+        });
+        let servers = state.servers.iter().map(|(&id, server)| Fact::Server {
+            id,
+            owner: server.owner,
+            roles: server
+                .roles
+                .iter()
+                .map(|(&role, r)| (role, r.color, r.position))
+                .collect(),
+        });
+        let members = state
+            .members
+            .oldest_first()
+            .map(|(&(server, user), m)| Fact::Member {
+                server,
+                user,
+                nick: m.nick.clone(),
+                roles: m.roles.clone(),
+            });
+        let users = state.users.oldest_first().map(|(&id, u)| Fact::User {
+            id,
+            username: u.username.clone(),
+            global_name: u.global_name.clone(),
+            avatar: state.avatars.get(&id).cloned(),
+        });
+        accounts
+            .chain(servers)
+            .chain(members)
+            .chain(users)
+            .collect()
+    }
+
+    /// Takes [`Names::facts`] of another process's model. It only fills gaps: what the dispatches
+    /// told here stays.
+    pub fn learn(&self, facts: &[Fact]) {
+        let mut state = self.lock();
+        for fact in facts {
+            state.learn(fact);
         }
     }
 
@@ -696,6 +844,51 @@ mod tests {
         assert_eq!(names.role_color(10, ALICE), Some(255));
         assert_eq!(names.owner(10), Some(ALICE));
         assert_eq!(names.owner(30), Some(BOB));
+    }
+
+    #[test]
+    fn a_model_that_missed_both_readys_learns_both_accounts_from_another() {
+        let told = Names::default();
+        told.observe("READY", &ready());
+        told.observe("READY", &ready_of(BOB, &[30]));
+        let late = Names::default();
+        late.learn(&told.facts());
+        assert_eq!(late.who(Some(G), BOB).unwrap().shown(), "Bobby");
+        assert_eq!(late.role_color(G, BOB), Some(0x0000ff));
+        assert_eq!(late.owner(G), Some(BOB));
+        assert_eq!(late.role_color_anywhere(31), Some(255));
+        assert_eq!(late.owner(30), Some(BOB));
+        assert_eq!(late.who(None, ALICE).unwrap().shown(), "Alice");
+        // The accounts came too: one's new login leaves the other's servers.
+        late.observe("READY", &ready_of(BOB, &[40]));
+        assert_eq!(late.role_color(G, BOB), Some(0x0000ff));
+        assert_eq!(late.owner(30), None);
+        assert_eq!(late.owner(40), Some(BOB));
+    }
+
+    #[test]
+    fn learning_fills_gaps_only() {
+        let told = Names::default();
+        told.observe("READY", &ready());
+        let names = Names::default();
+        names.observe(
+            "GUILD_MEMBER_UPDATE",
+            &j(&format!(
+                r#"{{"guild_id":"{G}","user":{{"id":"{BOB}","username":"new"}},"nick":null,"roles":["301"]}}"#
+            )),
+        );
+        names.observe(
+            "GUILD_ROLE_UPDATE",
+            &j(&format!(
+                r#"{{"guild_id":"{G}","role":{{"id":"301","color":65280,"position":2}}}}"#
+            )),
+        );
+        names.learn(&told.facts());
+        assert_eq!(names.who(Some(G), BOB).unwrap().shown(), "new");
+        assert_eq!(names.role_color(G, BOB), Some(0x00ff00));
+        // The rest of the server came from the other model.
+        assert_eq!(names.role_color_of(G, 302), Some(0x0000ff));
+        assert_eq!(names.owner(G), Some(BOB));
     }
 
     #[test]

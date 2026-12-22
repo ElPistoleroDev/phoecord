@@ -637,6 +637,17 @@ impl<K: Copy + Eq + std::hash::Hash, V> Bounded<K, V> {
         self.items.iter().map(|(k, (_, v))| (k, v))
     }
 
+    /// Every entry, the oldest first: the order they go in when the cap is reached.
+    pub fn oldest_first(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.order
+            .values()
+            .filter_map(|k| self.items.get(k).map(|(_, v)| (k, v)))
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.items.len() >= self.cap
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }
