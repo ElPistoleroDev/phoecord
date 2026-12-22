@@ -7,7 +7,7 @@ Read them with care:
 - **Each note is about one build.** Addresses (RVAs) and struct offsets are for the build the note names (mostly 0.1.0.2208 and 0.1.0.2498, Development builds PhoeCord no longer supports). PhoeCord never hard-codes them: the loader finds every target structurally on each build (`crates/phoecord-sigs`). Use a note for the idea and the shape, then find the target again on the build in front of you (`phoecord sigs <exe>`).
 - **They are notes, not documentation.** Some conclusions were later revised; the code and [`ARCHITECTURE.md`](../../ARCHITECTURE.md) win where they disagree. Open questions are marked as such.
 - **Kept out:** disassembly and decompiler listings (Discord's code), raw dumps and logs, and personal data (account and server ids are replaced by `<id>`).
-- Plugins never need these addresses: they work through the Plugin API ([`docs/PLUGINS.md`](../PLUGINS.md), `wit/`).
+- Plugins never need these addresses: they work through the Plugin API ([`docs/PLUGINS.md`](../../PLUGINS.md), `wit/`).
 
 | Note | What it is about |
 |:---|:---|
@@ -32,6 +32,7 @@ Read them with care:
 | [`modal-stack-2026-11-27.md`](modal-stack-2026-11-27.md) | 2.3.12 modals: the `Layers` stack (RE, 2026-11-27, static, Phoenix not run) |
 | [`modal-stack-2026-12-03.md`](modal-stack-2026-12-03.md) | 2.3.12 modals: what PhoeCord does and why (Nanda; static, 2026-12-03) |
 | [`phoenix-recon.md`](phoenix-recon.md) | Desktop Phoenix reconnaissance (stage 2.1) |
+| [`plan-status-2026-12-19.md`](plan-status-2026-12-19.md) | Not reverse engineering: the old status paragraphs of the Phase 2, Phase 2 plugins and Phase 3 plans, up to 2026-12-19 |
 | [`probes-2.3.13-names.md`](probes-2.3.13-names.md) | 2.3.13 user names probe, v4 (jinjer, 2026-12-03) |
 | [`probes-2.3.3-settings.md`](probes-2.3.3-settings.md) | 2.3.3 settings page probe, for Nanda (from ken, 2026-11-27) |
 | [`probes-p15-p16-media.md`](probes-p15-p16-media.md) | P.15 / P.16 / 2.3.18 / P.53 media probe (jinjer, 2026-12-07) |

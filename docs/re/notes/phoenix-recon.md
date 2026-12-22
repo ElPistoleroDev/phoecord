@@ -4,11 +4,11 @@ Checked against code: not applicable (no PhoeCord code touches Phoenix yet); aga
 
 Findings about an official Phoenix build, and the steps that produce them. Part 1 holds tasks **2.1.2** (binary inspection), **2.1.5** and **2.1.6** (allocator, HTTP transport, gateway dispatcher); part 2 holds **2.1.3** (proxy behavior), **2.1.4** (gateway wire format) and **2.3.7** (degradation). Task 2.1.9 completes the report: loading path and the decisions for 2.2–2.4.
 
-**Status: partly run (2026-11-25, Windows, signed out at the login screen).** Proxy settings from the environment and the command line, and certificate verification, have results. In the tables below the system proxy, a trusted CA, the gateway and degradation still read "not run"; newer results for all but degradation are under "Later results". What an unrun step expects is a hypothesis, not a finding. What the study of another loader says about Phoenix is in [`phoenix-desktop.md`](phoenix-desktop.md).
+**Status: partly run (2026-11-25, Windows, signed out at the login screen).** Proxy settings from the environment and the command line, and certificate verification, have results. In the tables below the system proxy, a trusted CA, the gateway and degradation still read "not run"; newer results for all but degradation are under "Later results". What an unrun step expects is a hypothesis, not a finding. What the study of another loader says about Phoenix is in [`phoenix-desktop.md`](../../research/phoenix-desktop.md).
 
 # Part 1. The binary (2.1.2, 2.1.5, 2.1.6)
 
-Facts in part 1 come from a local install, read with read-only tools (`phoecord dev inspect-pe`, PowerShell, `Get-AuthenticodeSignature`, resource APIs used only to read the manifest). No the reference mod code or binaries are reproduced (see [`phoenix-desktop.md`](phoenix-desktop.md) §0).
+Facts in part 1 come from a local install, read with read-only tools (`phoecord dev inspect-pe`, PowerShell, `Get-AuthenticodeSignature`, resource APIs used only to read the manifest). No the reference mod code or binaries are reproduced (see [`phoenix-desktop.md`](../../research/phoenix-desktop.md) §0).
 
 ## Binary inspection (2.1.2)
 
@@ -84,11 +84,11 @@ DiscordPhoenix/
 
 ## Method and ground rules for §2.1.5–§2.1.7
 
-These three sections close the binary-inspection parts of tasks 2.1.5 (allocator + HTTP transport) and 2.1.6 (gateway dispatcher ABI). They are derived from a local Ghidra dump of `Discord.exe` `0.1.0.2208` (`local_dumps/transport_dump.txt`), produced on the owner's machine and **gitignored**: it is a traffic/disassembly artefact that [`docs/AGENTS.md`](../AGENTS.md) ("Never commit … disassembly") and [`signatures/README.md`](../../signatures/README.md) forbid in-tree.
+These three sections close the binary-inspection parts of tasks 2.1.5 (allocator + HTTP transport) and 2.1.6 (gateway dispatcher ABI). They are derived from a local Ghidra dump of `Discord.exe` `0.1.0.2208` (`local_dumps/transport_dump.txt`), produced on the owner's machine and **gitignored**: it is a traffic/disassembly artefact that [`docs/AGENTS.md`](../../AGENTS.md) ("Never commit … disassembly") and [`signatures/README.md`](../../../signatures/README.md) forbid in-tree.
 
 Consequences for what this note may contain, and does:
 
-- **No raw bytes, no decompilation are reproduced here.** Every locator is given as a *masked* AOB signature — the allowed form, "a short byte mask plus a name" — derived from the dumped prologue by wildcarding each RIP-relative displacement, `call`/`jcc` rel32 and build-specific immediate. These are ready to become `signatures/*.toml` entries and to resolve through [`Found<T>`](../../crates/phoecord-loader/src/hooks/found.rs); `rip` is the byte offset of the operand to follow (signatures/README §Format).
+- **No raw bytes, no decompilation are reproduced here.** Every locator is given as a *masked* AOB signature — the allowed form, "a short byte mask plus a name" — derived from the dumped prologue by wildcarding each RIP-relative displacement, `call`/`jcc` rel32 and build-specific immediate. These are ready to become `signatures/*.toml` entries and to resolve through [`Found<T>`](../../../crates/phoecord-loader/src/hooks/found.rs); `rip` is the byte offset of the operand to follow (signatures/README §Format).
 - **Addresses** are VAs from the dump with the RVA alongside (image base `0x140000000`, so `RVA = VA − 0x140000000`). RVAs are what a `signatures` entry resolves to.
 - **Absent ⇒ `unverified`.** This dump was sliced around the gateway event strings (`GUILD_CREATE`, `MESSAGE_CREATE`, `x-super-properties`): 24 functions, 39 string hits. It contains **no** `Transport`, `Request`, `Method`, `HeaderMap`, `reqwest`, `handle_alloc_error` or `__rust_dealloc` symbol. Anything the task asked for that is not physically in this dump is marked `unverified` and left for a wider dump, never guessed.
 
@@ -257,7 +257,7 @@ The numbers agree with known Gateway opcodes (3 presence, 4 voice state, 8 reque
 
 ## Before you start
 
-- **Risk.** These steps run a modified network path against a live account. Client modification and traffic interception break Discord's Terms ([`TERMS.md`](../../TERMS.md)). Use an account you can afford to lose.
+- **Risk.** These steps run a modified network path against a live account. Client modification and traffic interception break Discord's Terms ([`TERMS.md`](../../../TERMS.md)). Use an account you can afford to lose.
 - **Secrets.** Captured traffic contains the account token and personal data. Keep captures in a folder outside the repository and delete them when the findings are written down.
 - **Trusted certificates.** The mitmproxy CA, unlike PhoeCord's, has no name constraint: while it is trusted, whoever holds its key can impersonate any site to you. Remove it as soon as the CA steps are done.
 - **One client.** Quit Discord completely (tray icon too) before every launch. A second start hands over to the running process, which keeps its old environment.
@@ -431,7 +431,7 @@ Reported by Kennurken in a [comment on PR #104](https://github.com/Nanda070/phoe
 
 ## Gateway wire format
 
-This section matters for the proxy fallback only: in-process, the registry hands out decoded JSON ([`phoenix-desktop.md`](phoenix-desktop.md) §3.2).
+This section matters for the proxy fallback only: in-process, the registry hands out decoded JSON ([`phoenix-desktop.md`](../../research/phoenix-desktop.md) §3.2).
 
 ### Encoding and compression
 
