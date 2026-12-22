@@ -60,6 +60,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
   </div>
 </section>
 
+<noscript><style is:inline>.catalogue .side > .search, .catalogue .side > .fgroup, .catalogue .mfilters { display: none; }</style></noscript>
 <div class="wrap catalogue">
   <aside class="side" aria-label={s.filtersButton}>
     <input class="search" data-search type="search" placeholder={s.search} aria-label={s.search} autocomplete="off" />
