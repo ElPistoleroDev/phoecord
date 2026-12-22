@@ -136,6 +136,14 @@ impl Pool {
             .clone()
     }
 
+    /// Closes the kept connections (an answer still coming is read to its end): the way out
+    /// changed (`bypass`), and one opened the old way may be frozen.
+    pub fn forget_kept(&self) {
+        for pool in self.hosts.lock().unwrap().values() {
+            pool.idle.lock().unwrap().clear();
+        }
+    }
+
     /// Connect to a plain HTTP server on loopback instead of the real hosts. **Tests only.**
     pub fn set_test_target(&self, addr: Option<SocketAddr>) {
         *self.test.lock().unwrap() = addr;

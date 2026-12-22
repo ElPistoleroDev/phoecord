@@ -125,6 +125,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
              as everything else, not a separate early hook; a full start",
         );
     }
+    crate::voice_flow::start(&log, false);
     if let Some(r) = analyze(&log, launched.as_ref()) {
         report_to_proxy(&log, &r);
     }

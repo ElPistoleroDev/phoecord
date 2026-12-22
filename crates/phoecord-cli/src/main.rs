@@ -1717,6 +1717,21 @@ fn build_env(build: Option<&str>, data: Option<&Path>) -> Vec<(String, String)> 
     vars
 }
 
+/// The transport asked for; the bypass (`docs/BYPASS.md`) lives in the proxy, so with it on `auto`
+/// is the proxy, and a forced in-process says what is missing.
+fn launch_transport(l: &Launch, cfg: &Config) -> PhoenixTransport {
+    let transport = cfg.launch_transport(l.transport);
+    if cfg.bypass.may_go_light() {
+        match transport {
+            PhoenixTransport::InProcess => tracing::warn!(
+                "[bypass] is on but does nothing on this start: the in-process transport was asked for, and the bypass needs the proxy"
+            ),
+            _ => tracing::info!("[bypass] is on: Discord goes through the proxy"),
+        }
+    }
+    transport
+}
+
 /// The start of the Phoenix in `client`: gate-only, or the transport [`phoenix::choose`] picks.
 #[cfg(not(unix))]
 fn phoenix_start(
@@ -1758,7 +1773,7 @@ fn phoenix_start(
     let cache = paths.data.join(phoenix::CACHE_FILE);
     let inputs = phoenix::Inputs {
         os: env.os,
-        requested: l.transport.unwrap_or(cfg.phoenix.transport),
+        requested: launch_transport(l, cfg),
         exe: &client.exe,
         loader: &loader,
         signatures: signatures.as_deref(),
@@ -1853,7 +1868,7 @@ fn phoenix_start(
     if gate_only {
         println!("{}", l10n.t(unix_key("no-gate")));
     }
-    let requested = l.transport.unwrap_or(cfg.phoenix.transport);
+    let requested = launch_transport(l, cfg);
     let Some(mode) = linux_launch::mode(requested, has_loader) else {
         anyhow::bail!(tf(
             l10n,
