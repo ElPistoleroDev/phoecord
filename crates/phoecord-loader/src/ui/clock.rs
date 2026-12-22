@@ -82,6 +82,13 @@ pub fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// How far into the current second it is, in milliseconds.
+pub fn subsec_ms() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis())
+}
+
 /// The local time's offset from UTC, in seconds, rounded to a quarter hour; 0 when unknown.
 pub fn local_offset() -> i64 {
     #[cfg(windows)]

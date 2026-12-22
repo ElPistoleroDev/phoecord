@@ -71,9 +71,6 @@ impl Extras {
     }
 }
 
-/// How often the countdown is redrawn: the row asks for frames for this long after each draw.
-const TICK: Duration = Duration::from_millis(50);
-
 fn t1(tr: &Localizer, key: &str, name: &str, value: &str) -> String {
     let mut args = Args::new();
     args.set(name.to_string(), value.to_string());
@@ -195,11 +192,13 @@ pub fn add(
                 group: ROW_GROUP,
                 until: 0.0,
             });
+            // Hidden, it needs no redraws: the client renders the row when the pointer comes
+            // over it or leaves it, so what is revealed is the time left at that moment.
             plan.reveals = true;
+        } else {
+            plan.counts = true;
         }
         plan.below.push(line);
-        // The time left changes by the second: keep asking for frames while it is drawn.
-        motions.hold(now + TICK);
     }
     for preview in &extras.links {
         plan.below.push(link_preview(preview, tr, now_ms, offset));
@@ -429,9 +428,10 @@ mod tests {
             ]
         );
         assert!(!plan.reveals);
+        assert!(plan.counts, "the countdown asks for the next second");
         assert!(
-            motions.moving(Instant::now()),
-            "the countdown asks for frames"
+            !motions.moving(Instant::now()),
+            "and not for every frame until then"
         );
         for lang in ["en", "ru"] {
             let tr = Localizer::new(lang);
@@ -450,8 +450,14 @@ mod tests {
             }),
             ..Extras::default()
         };
-        let plan = plan_of(&extras, 0, &mut Motions::new(false));
+        let mut motions = Motions::new(true);
+        let plan = plan_of(&extras, 0, &mut motions);
         assert!(plan.reveals);
+        // Nothing is asked for while it is hidden; a render on hover shows the time left then.
+        assert!(!plan.counts);
+        assert!(!motions.moving(Instant::now()));
+        let hovered = plan_of(&extras, 4_000, &mut motions);
+        assert_eq!(hovered.below[0].texts(), ["6s timeout remaining"]);
         let node = plan.below[0]
             .boxed()
             .expect("hover wraps the text in a box");

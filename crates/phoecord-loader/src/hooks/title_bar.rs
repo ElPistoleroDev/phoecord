@@ -6,8 +6,8 @@
 //!
 //! The buttons are asked of the [`MenuSink`] every few seconds, as the chat bar's and the server
 //! list's are, on a thread of their own; a frame only reads what the last ask brought. The title
-//! bar is drawn rarely, so each of its renders asks to be rendered again a few seconds later
-//! ([`Frames::request_in`]): a button that comes after the first render still shows. A click
+//! bar is drawn rarely, so it asks to be rendered again a few seconds later, one request at a time
+//! ([`PendingRedraws`]): a button that comes after the first render still shows. A click
 //! delivers `UiEvent::TitleBarAction` to the declaring plugin on a thread of its own, with the
 //! channel shown when the loader knows it.
 //!
@@ -25,6 +25,7 @@ use crate::hooks::frames::Frames;
 use crate::hooks::guard::LogFn;
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::{Item, MenuSink};
+use crate::hooks::pending_redraw::PendingRedraws;
 use crate::hooks::style::{Align, Direction, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::kit::{Node, Press, Tone};
@@ -223,6 +224,8 @@ pub struct TitleBarHook<M> {
     builders: Builders,
     buttons: Arc<TitleButtons>,
     frames: Option<Frames>,
+    /// The redraw already asked for: other renders must not start chains of their own.
+    asked: PendingRedraws,
     log: LogFn,
     off: AtomicBool,
 }
@@ -243,6 +246,7 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
             builders,
             buttons,
             frames,
+            asked: PendingRedraws::new(),
             log,
             off: AtomicBool::new(false),
         }
@@ -317,7 +321,10 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for TitleBarHook<M> {
         if let Some(frames) = &self.frames {
             // SAFETY: a render's own window and context, on the UI thread: the title bar is
             // rendered again in a few seconds, so buttons that come later show.
-            let _ = unsafe { frames.request_in(&self.memory, call.window, call.cx, REFRESH) };
+            let _ = unsafe {
+                self.asked
+                    .request_in(frames, &self.memory, call.window, call.cx, REFRESH)
+            };
         }
         let nodes = self.buttons.now();
         if nodes.is_empty() {
@@ -402,6 +409,35 @@ mod tests {
         // SAFETY: the functions are the stand-ins; nothing is registered in a client.
         let hook = unsafe { TitleBarHook::new(Out(out), stand_in::BUILDERS, buttons, None, log) };
         (hook, lines)
+    }
+
+    #[test]
+    fn many_renders_within_the_refresh_leave_one_pending_request() {
+        use crate::hooks::frames::tests::{Direct, frames, setup};
+        let (window, list, _items) = setup();
+        let buttons = TitleButtons::new(None, || None);
+        let log: LogFn = Arc::new(|_: &str| {});
+        // SAFETY: stand-ins; nothing is registered in a client.
+        let hook =
+            unsafe { TitleBarHook::new(Direct, stand_in::BUILDERS, buttons, Some(frames()), log) };
+        let cx: [u32; 4] = [0, 0, 11, 1];
+        let render = |cx: &[u32; 4]| {
+            hook.after(&RenderCall {
+                window: window.0.as_ptr() as usize,
+                cx: cx.as_ptr() as usize,
+                ..call(0)
+            })
+        };
+        for _ in 0..50 {
+            render(&cx);
+        }
+        assert_eq!(list.len, 1);
+        // The title bar built anew is another view: the request above never renders it.
+        let rebuilt: [u32; 4] = [0, 0, 11, 3];
+        for _ in 0..10 {
+            render(&rebuilt);
+        }
+        assert_eq!(list.len, 2);
     }
 
     #[test]

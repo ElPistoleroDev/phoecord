@@ -295,6 +295,9 @@ pub struct RowPlan {
     pub pinned: Option<Node>,
     /// Something below is shown only while the row is hovered: the row is the hover group.
     pub reveals: bool,
+    /// Something shown changes once a second (a countdown): the row is drawn again at the next
+    /// whole second.
+    pub counts: bool,
     /// A deleted message shown (not folded): its media get MessageLogger's red, in both
     /// `deleteStyle`s.
     pub deleted: bool,

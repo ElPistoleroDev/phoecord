@@ -690,7 +690,7 @@ impl Frames {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::hooks::abi::Memory;
     use std::sync::Mutex;
@@ -699,7 +699,7 @@ mod tests {
     const NEXT_FRAME_CALLBACKS: usize = 0x3558;
 
     /// This process's own memory, unchecked: the tests only hand it valid addresses.
-    struct Direct;
+    pub(crate) struct Direct;
     impl Memory for Direct {
         fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
             // SAFETY: test addresses only.
@@ -711,17 +711,17 @@ mod tests {
     }
 
     #[repr(C)]
-    struct RcList {
+    pub(crate) struct RcList {
         strong: usize,
         weak: usize,
         borrow: isize,
         cap: usize,
         ptr: *mut [usize; 2],
-        len: usize,
+        pub(crate) len: usize,
     }
 
     #[repr(C, align(8))]
-    struct Window([u8; NEXT_FRAME_CALLBACKS + 8]);
+    pub(crate) struct Window(pub(crate) [u8; NEXT_FRAME_CALLBACKS + 8]);
 
     /// The client's drop glue for its closure: nothing to drop.
     unsafe extern "C-unwind" fn their_drop(_data: usize) {}
@@ -748,14 +748,15 @@ mod tests {
         NOTIFIED.lock().unwrap().push((app, index, version));
     }
 
-    fn setup() -> (Box<Window>, Box<RcList>, Vec<[usize; 2]>) {
+    /// A window with an empty next-frame list with room for 64 callbacks.
+    pub(crate) fn setup() -> (Box<Window>, Box<RcList>, Vec<[usize; 2]>) {
         THEIRS.lock().unwrap()[0] = their_drop as unsafe extern "C-unwind" fn(usize) as usize;
-        let mut items = vec![[0usize; 2]; 4];
+        let mut items = vec![[0usize; 2]; 64];
         let list = Box::new(RcList {
             strong: 1,
             weak: 1,
             borrow: 0,
-            cap: 4,
+            cap: 64,
             ptr: items.as_mut_ptr(),
             len: 0,
         });
@@ -765,7 +766,7 @@ mod tests {
         (window, list, items)
     }
 
-    fn frames() -> Frames {
+    pub(crate) fn frames() -> Frames {
         // SAFETY: stand-ins with the client functions' signatures.
         unsafe {
             Frames::at(
