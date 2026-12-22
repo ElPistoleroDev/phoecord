@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- NotificationVolume is back (`[plugins.notification_volume]`, off by default, needs a client restart; Windows x64 and Linux x86-64), asked in #1116: message notifications, call tones and the other app sounds (joining, muting, streams) each play at their own share of Discord's volume (`notificationVolume`, `callVolume`, `otherVolume`, 0 to 100 percent), while voices, streams and soundboard sounds keep theirs. A change of a volume applies from the next sound. Not checked live yet (P.103)
 - TimezoneDB: a person's context menu has "Local time" with their time in it ("Local time: 14:05"). A click shows the time and the zone in a notification. Someone who set no zone gets no entry; while the service is still being asked, the entry stands without a time. English, Russian, Polish and Spanish. Not seen live yet.
 - FakeNitro on Windows Stable: received fake emoji and stickers are drawn as pictures under the message (up to 16 emoji and 3 stickers), and Discord's own preview of the link is hidden, as FakeNitro already did where plugins run inside Discord. The link itself stays in the message's text. `transformEmojis`, `transformStickers`, `transformCompoundSentence` or the plugin turned off take the pictures away within a few seconds; Discord's previews are back once the messages are loaded again. FakeNitro alone now also turns the message rows on. Not seen live yet.
 
