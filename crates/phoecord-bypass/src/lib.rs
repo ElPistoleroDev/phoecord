@@ -13,6 +13,9 @@ pub const MEMORY_FILE: &str = "bypass-networks.json";
 pub const SERVICE: &str = "PhoeCordFlow";
 /// The service's pipe: one JSON [`FlowRequest`] a line, one [`FlowReply`] a line back.
 pub const PIPE: &str = r"\\.\pipe\PhoeCordFlow";
+/// How [`FlowReply::error`] starts when somebody else's zapret, GoodbyeDPI or WinDivert program runs
+/// ([`Phase::OtherTool`]). Every other error means that this start failed.
+pub const FLOW_OTHER_TOOL: &str = "other-tool";
 
 /// How far PhoeCord may go by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
