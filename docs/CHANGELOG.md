@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-22
+
+QuestMaster does the quests played inside Discord; fixes for PhoeCord Portable and for several signed-in accounts.
+
 ### Added
 
 - QuestMaster does the quests that are played inside Discord ("Launch Quest", like Werwulf), the way Equicord's Questify does. It asks before the quest's app gets access to your account, and takes the access away again afterwards. Asked for by Kimmy.
