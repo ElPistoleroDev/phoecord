@@ -402,16 +402,98 @@ pub fn install_beside(data_dir: &Path, app: &Path) -> Result<Option<(String, Pat
     let root = beside_root(app);
     fs::create_dir_all(&root)?;
     let dest = root.join(&version);
+    if dest.exists() && client(&dest).as_deref().is_some_and(in_use) {
+        bail!("Discord {version} is running from {}", dest.display());
+    }
+    // On the target's drive before anything there is touched: a copy that fails changes nothing.
+    let near = near(&staged, &root)?;
     if dest.exists() {
-        if client(&dest).as_deref().is_some_and(in_use) {
-            bail!("Discord {version} is running from {}", dest.display());
-        }
         fs::remove_dir_all(&dest)?;
     }
-    fs::rename(&staged, &dest)
-        .with_context(|| format!("moving {} to {}", staged.display(), dest.display()))?;
-    let _ = fs::remove_file(chosen_marker(data_dir, &version));
+    fs::rename(&near, &dest)
+        .with_context(|| format!("moving {} to {}", near.display(), dest.display()))?;
+    forget_staged(data_dir, &version);
     Ok(Some((version, dest)))
+}
+
+/// The folder beside `phoecord-builds` a staged build is copied to when it was staged on another
+/// drive. Not in `phoecord-builds`: everything there with a client in it is a build to start.
+const INCOMING: &str = "phoecord-incoming";
+
+/// `staged` in a place from which a rename reaches `target`: itself on the same drive (the usual
+/// case), else a copy in [`INCOMING`] beside `target`. `target`'s parent must exist. A copy that
+/// fails (a full disk) is removed again, and `staged` stays for the next try.
+pub(crate) fn near(staged: &Path, target: &Path) -> Result<PathBuf> {
+    let parent = target.parent().unwrap_or(target);
+    if same_drive(staged, parent) {
+        return Ok(staged.to_path_buf());
+    }
+    copy_near(staged, parent)
+}
+
+fn copy_near(staged: &Path, parent: &Path) -> Result<PathBuf> {
+    let copy = parent.join(INCOMING);
+    let _ = fs::remove_dir_all(&copy);
+    if let Err(e) = copy_tree(staged, &copy) {
+        let _ = fs::remove_dir_all(&copy);
+        return Err(e)
+            .with_context(|| format!("copying {} to {}", staged.display(), parent.display()));
+    }
+    Ok(copy)
+}
+
+/// Whether a rename works from beside `staged` to `dir`, tried with an empty file. `true` when it
+/// cannot be tried: the real rename then says what is wrong.
+fn same_drive(staged: &Path, dir: &Path) -> bool {
+    let name = format!(".phoecord-probe-{}", std::process::id());
+    let (from, to) = (staged.with_file_name(&name), dir.join(&name));
+    if fs::write(&from, b"").is_err() {
+        return true;
+    }
+    let r = fs::rename(&from, &to);
+    let _ = fs::remove_file(&from);
+    let _ = fs::remove_file(&to);
+    !r.is_err_and(|e| e.kind() == io::ErrorKind::CrossesDevices)
+}
+
+/// Copies the folder `from` to the new folder `to`, links as links.
+fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (src, dest) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_tree(&src, &dest)?;
+            continue;
+        }
+        #[cfg(unix)]
+        if kind.is_symlink() {
+            std::os::unix::fs::symlink(fs::read_link(&src)?, &dest)?;
+            continue;
+        }
+        fs::copy(&src, &dest)?;
+    }
+    Ok(())
+}
+
+/// Next to a staged build: the hash of the package it was unpacked from, written once it is whole.
+fn verified_marker(data_dir: &Path, version: &str) -> PathBuf {
+    staging_dir(data_dir).join(format!("{version}.sha256"))
+}
+
+/// The staged build of `distro`, when an earlier [`stage`] finished it.
+fn staged_before(data_dir: &Path, distro: &Distro) -> Option<PathBuf> {
+    let ready = staging_dir(data_dir).join(&distro.version);
+    let hash = fs::read_to_string(verified_marker(data_dir, &distro.version)).ok()?;
+    (hash.trim().eq_ignore_ascii_case(&distro.sha256) && client(&ready).is_some()).then_some(ready)
+}
+
+/// The staged `version` went in (or is not wanted): removes what is left of it.
+pub(crate) fn forget_staged(data_dir: &Path, version: &str) {
+    let _ = fs::remove_dir_all(staging_dir(data_dir).join(version));
+    let _ = fs::remove_file(chosen_marker(data_dir, version));
+    let _ = fs::remove_file(verified_marker(data_dir, version));
 }
 
 /// The builds beside `app`, `(version, executable)`, newest first; a folder without a client is
@@ -548,6 +630,10 @@ pub fn download(
     fs::create_dir_all(dir)?;
     let part = dir.join(format!("{}.distro.part", distro.version));
     let done_path = dir.join(format!("{}.distro", distro.version));
+    // A whole package an earlier run had no room to unpack: checked again below, not fetched again.
+    if !part.exists() && done_path.is_file() {
+        fs::rename(&done_path, &part)?;
+    }
     let mut hash = Sha256::new();
     let mut done = 0u64;
     let mut file = OpenOptions::new()
@@ -769,6 +855,7 @@ fn under_files(path: &Path) -> Result<Option<PathBuf>, Error> {
 
 /// Downloads, checks and unpacks `distro` into `<data>/discord/<version>`, then removes the package
 /// and any other staged build. A cancel keeps the partial download (and the build staged before).
+/// A build of the same package staged before (it could not be installed then) is used as it is.
 pub fn stage(
     http: &dyn Http,
     distro: &Distro,
@@ -777,6 +864,10 @@ pub fn stage(
     retry_wait: Duration,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<PathBuf, Error> {
+    distro.check().map_err(Error::Refused)?;
+    if let Some(ready) = staged_before(data_dir, distro) {
+        return Ok(ready);
+    }
     let dir = staging_dir(data_dir);
     let total = distro.size;
     let package = download(http, distro, &dir, cancel, retry_wait, &mut |done| {
@@ -785,12 +876,17 @@ pub fn stage(
     progress(Progress::Unpacking);
     let partial = dir.join(format!("{}.unpacking", distro.version));
     let ready = dir.join(&distro.version);
+    let marker = verified_marker(data_dir, &distro.version);
+    let _ = fs::remove_file(&marker);
     let _ = fs::remove_dir_all(&partial);
     let unpacked = unpack(&package, &partial, cancel).and_then(|()| {
         let _ = fs::remove_dir_all(&ready);
         fs::rename(&partial, &ready).map_err(Error::from)
     });
-    let _ = fs::remove_file(&package);
+    // With no room to unpack it, the package waits for the next try.
+    if !matches!(unpacked, Err(Error::DiskFull)) {
+        let _ = fs::remove_file(&package);
+    }
     if let Err(e) = unpacked {
         let _ = fs::remove_dir_all(&partial);
         return Err(e);
@@ -802,6 +898,7 @@ pub fn stage(
             let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
         }
     }
+    let _ = fs::write(&marker, &distro.sha256);
     Ok(ready)
 }
 
@@ -982,15 +1079,22 @@ pub fn apply(data_dir: &Path, app: &Path) -> Result<Applied> {
         }
     };
     if !newer {
-        let _ = fs::remove_dir_all(&staged);
-        let _ = fs::remove_file(chosen_marker(data_dir, &version));
+        forget_staged(data_dir, &version);
         return Ok(Applied::Kept(version));
     }
     // The build's own executable, read before its files move: a package without
     // `discord-packaging.json` (0.1.0.2498's) must not leave a newer build's naming another exe.
     let new_name = client(&staged).and_then(|exe| exe.file_name().map(ToOwned::to_owned));
     let stale_packaging = !staged.join(PACKAGING).is_file();
-    swap(&staged, app)?;
+    if let Some(parent) = app.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let near = near(&staged, app)?;
+    let swapped = swap(&near, app);
+    if near != staged {
+        let _ = fs::remove_dir_all(&near);
+    }
+    swapped?;
     if stale_packaging {
         let _ = fs::remove_file(app.join(PACKAGING));
     }
@@ -1000,8 +1104,7 @@ pub fn apply(data_dir: &Path, app: &Path) -> Result<Applied> {
     {
         let _ = fs::remove_file(old);
     }
-    let _ = fs::remove_dir_all(&staged);
-    let _ = fs::remove_file(chosen_marker(data_dir, &version));
+    forget_staged(data_dir, &version);
     Ok(Applied::Installed(version))
 }
 
@@ -1597,6 +1700,68 @@ mod tests {
     }
 
     #[test]
+    fn a_build_that_could_not_be_installed_is_not_downloaded_again() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let exe = pe_version::fake_pe(Some((0, 1, 0, 2498)));
+        let pkg = package(&[("files/Discord.exe", &exe)]);
+        let d = distro(&pkg);
+        let no = AtomicBool::new(false);
+        let get = |http: &Fake, d: &Distro| stage(http, d, &data, &no, Duration::ZERO, &mut |_| {});
+        let ready = get(&Fake::new(pkg.clone()), &d).unwrap();
+        // An empty server: a download would fail.
+        assert_eq!(get(&Fake::new(Vec::new()), &d).unwrap(), ready);
+        // Not without the mark (unpacked by an older PhoeCord), nor for another package.
+        let mut other = d.clone();
+        other.sha256 = "0".repeat(64);
+        assert!(get(&Fake::new(Vec::new()), &other).is_err());
+        assert!(get(&Fake::new(pkg.clone()), &d).is_ok());
+        fs::remove_file(verified_marker(&data, &d.version)).unwrap();
+        assert!(get(&Fake::new(Vec::new()), &d).is_err());
+        // A whole package that could not be unpacked for lack of room is used too.
+        forget_staged(&data, &d.version);
+        fs::write(
+            staging_dir(&data).join(format!("{}.distro", d.version)),
+            &pkg,
+        )
+        .unwrap();
+        assert!(get(&Fake::new(Vec::new()), &d).is_ok());
+        // Installed: nothing of it is left behind.
+        get(&Fake::new(pkg), &d).unwrap();
+        install_beside(&data, &t.path().join("DiscordPhoenix/app"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read_dir(staging_dir(&data)).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_copy_to_another_drive_is_whole_or_not_there() {
+        let t = tempfile::tempdir().unwrap();
+        let staged = t.path().join("staged");
+        fs::create_dir_all(staged.join("modules/deep")).unwrap();
+        fs::write(staged.join("Discord.exe"), b"exe").unwrap();
+        fs::write(staged.join("modules/deep/m.dll"), b"m").unwrap();
+        let parent = t.path().join("DiscordPhoenix");
+        // Leftovers of a copy that was cut off do not get into the next one.
+        fs::create_dir_all(parent.join(INCOMING)).unwrap();
+        fs::write(parent.join(INCOMING).join("old"), b"x").unwrap();
+        let copy = copy_near(&staged, &parent).unwrap();
+        assert_eq!(fs::read(copy.join("modules/deep/m.dll")).unwrap(), b"m");
+        assert!(!copy.join("old").exists());
+        assert!(
+            staged.join("Discord.exe").is_file(),
+            "kept for the next try"
+        );
+        // The copy is no build to start.
+        assert!(beside_builds(&parent.join("app")).is_empty());
+        // A failed copy leaves nothing.
+        assert!(copy_near(&t.path().join("missing"), &parent).is_err());
+        assert!(!parent.join(INCOMING).exists());
+        // One drive: no copy.
+        assert_eq!(near(&staged, &parent.join("app")).unwrap(), staged);
+    }
+
+    #[test]
     fn stage_then_apply_installs_a_newer_build_only() {
         let t = tempfile::tempdir().unwrap();
         let data = t.path().join("data");
@@ -1621,8 +1786,8 @@ mod tests {
         .unwrap();
         assert_eq!(ready, staging_dir(&data).join("0.1.0.2498"));
         assert_eq!(events.last(), Some(&Progress::Unpacking));
-        // Only the staged folder is left: no package, no `.part`.
-        assert_eq!(fs::read_dir(staging_dir(&data)).unwrap().count(), 1);
+        // Only the staged folder and its mark are left: no package, no `.part`.
+        assert_eq!(fs::read_dir(staging_dir(&data)).unwrap().count(), 2);
         assert_eq!(staged(&data).map(|s| s.0).as_deref(), Some("0.1.0.2498"));
 
         // An older installed build is replaced; files the package lacks stay.

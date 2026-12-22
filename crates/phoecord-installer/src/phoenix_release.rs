@@ -298,7 +298,8 @@ pub fn install_fresh(
     if let Some(parent) = app.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::rename(&staged, app)?;
+    fs::rename(discord_build::near(&staged, app)?, app)?;
+    discord_build::forget_staged(&staging, &distro.version);
     Ok(distro.version)
 }
 
