@@ -3750,6 +3750,7 @@ version = "1.4.4"
 dependencies = [
  "anyhow",
  "flate2",
+ "serde",
  "serde_json",
 ]
 
