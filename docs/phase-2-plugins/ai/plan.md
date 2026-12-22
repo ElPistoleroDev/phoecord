@@ -322,9 +322,22 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 **Left:** the live check. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
-### P.72. SoundboardToVoice (owner: buslan (ruling 2026-12-15); 1.x)
+### P.72. SoundboardToVoice (owner: Nanda, taken over from buslan 2026-12-22; 1.x)
 
-**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+**What it is:** the owner's Vencord userplugin [SoundboardToVoice](https://github.com/Nanda070/SoundboardToVoice) (GPL-3.0-or-later): a click on a soundboard sound mixes it into your microphone, so others hear it as your voice, without Nitro or the Use Soundboard permission. On the web client it switches voice to the WebRTC engine, where the microphone is a Web Audio stream it can wrap. Phoenix has no such engine to switch to, so none of that code carries over but its rules (volume, hear it yourself, play while muted, push to talk).
+
+**Judged 2026-12-22 (static, Windows Stable 2.0.101989): large, not started.** The microphone lives in the voice engine, `discord_media_core.dll`, which can also run in a process of its own, `discord_media.exe`. The client talks to it with requests; none hands it sound for the microphone: its sound requests (`PlaySound`, `PlaySoundFile`, `PlaySamples`) play on the output, and its microphone file option (`fake_audio_file`) belongs to the engine's options and stands in for the device instead of adding to it.
+
+**Missing:**
+
+1. The place in `discord_media_core.dll` where a captured block is raw samples, after noise suppression and before the voice detector and the encoder: a structural locator over that library (only `media_gain` reads it today) and the block's layout, rate and channels.
+2. PhoeCord inside `discord_media.exe` when the engine runs there (the loader is only in the client), with a channel to send it the samples.
+3. A mixer called on the audio thread, with no locks or allocation, and a decoder for the soundboard's files (MP3 and OGG).
+4. The rules around it: the speaking state, sending while muted, push to talk and voice activity, each a state of the engine.
+5. The click: the request `send-soundboard-sound` can be answered by the plugin chain, but sounds the client shows as locked never send it, so unlocking them is a client hook of its own.
+6. A second account in a call to hear the result; a mistake here is heard by everyone in the channel or silences the microphone.
+
+**Where:** voice, calls, sounds. **From:** 3.2.5.
 
 ### P.73. StreamerModeOnStream (owner: ken; 1.x)
 
