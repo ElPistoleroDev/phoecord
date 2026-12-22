@@ -7,15 +7,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Not seen live yet. Asked by MacroLogic.
-- Community plugins: a plugin that calls PhoeCord while it starts (reads a setting in `new()`, say) hung the install, and PhoeCord's own plugin loading with it. It now loads, and the log says what is wrong. Not seen live yet.
-- Community plugins: after an update or an edit of `plugin.toml`, the new sites it may connect to, menu entries, settings and version count at once, not after a restart; and an update no longer holds up Discord while the old version waits for a slow site. Not seen live yet.
-- Community plugins: a package with the id of a built-in plugin replaced that plugin's texts with bare keys, and removing it deleted the built-in plugin's settings. Such a package is refused now. Not seen live yet.
-- Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
-- Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
-- With no community plugin installed, PhoeCord no longer wakes the processor a thousand times a second for them. Not seen live yet.
 - For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, when hot reload works). Not seen live yet.
 - For plugin authors: `HashMap` and `HashSet` work in a community plugin; the first one used to stop it. Their seed is a fixed number, so not for secrets. Not seen live yet.
-- Community plugins: one that failed, hung, was too slow or needed too much memory is shown as stopped, with the reason, on PhoeCord's Plugins page and in the dev console; it looked as if it still ran. Not seen live yet.
 - With a theme that has element rules, PhoeCord's own pages, buttons and windows no longer draw slower the longer Discord runs. Not seen live yet.
 - Restoring a backup applies NotificationVolume's volumes, SecretRingToneEnabler's tone and the plugins' `showButton` switches at once, as changing them on the page does. Not seen live yet.
 - Exporting a backup while `config.toml` cannot be read says so, instead of saving a backup of the default settings. Not seen live yet.
@@ -171,6 +164,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - VoiceChannelLog (`[plugins.voice_channel_log]`, off by default), from Equicord: "View Voice Channel Logs" in a voice channel's menu lists who joined, left, moved, was muted by the server, turned the camera on or streamed there, with times. Kept in memory only, for each account on its own; `keepOnDisk` keeps it over a restart. Not seen live yet.
 - VoiceRejoin (`[plugins.voice_rejoin]`, off by default), from Equicord: after Discord restarted or crashed you are back in the voice channel you were in, if that was in the last three minutes (`rejoinTimeout`) and someone is still there. Never after you left it yourself, and never with two accounts at once. Not seen live yet.
 - InstantScreenshare `autoMute` and `autoDeafen` (off by default, Windows x64), asked in #feature-request: you are muted or deafened while you stream, and back to how you were after it. Not seen live yet.
+- Community plugins: a plugin that calls PhoeCord while it starts (reads a setting in `new()`, say) hung the install, and PhoeCord's own plugin loading with it. It now loads, and the log says what is wrong. Not seen live yet.
+- Community plugins: after an update or an edit of `plugin.toml`, the new sites it may connect to, menu entries, settings and version count at once, not after a restart; and an update no longer holds up Discord while the old version waits for a slow site. Not seen live yet.
+- Community plugins: a package with the id of a built-in plugin replaced that plugin's texts with bare keys, and removing it deleted the built-in plugin's settings. Such a package is refused now. Not seen live yet.
+- Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
+- Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
+- Community plugins: one that failed, hung, was too slow or needed too much memory is shown as stopped, with the reason, on PhoeCord's Plugins page and in the dev console; it looked as if it still ran. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
