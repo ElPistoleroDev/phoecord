@@ -545,13 +545,21 @@ impl Theme {
     /// The theme the hook starts with: the file at `path`, or an empty theme (the client's own
     /// colours) when there is no file yet. The hook goes on either way and the watcher picks up
     /// the file when the themes picker writes it, so the first pick applies without a restart
-    /// (2.3.22). A file that is there but cannot be read or parsed is still an error.
-    pub fn at_start(path: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
+    /// (2.3.22). A file that is there but cannot be read or parsed is an empty theme too, with the
+    /// reason as its problem: the hook goes on, so mending the file or picking a theme applies.
+    pub fn at_start(path: &Path) -> (Theme, Vec<Problem>) {
         match Theme::load(path) {
+            Ok(read) => read,
             Err(ThemeError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                Ok((Theme::default(), Vec::new()))
+                (Theme::default(), Vec::new())
             }
-            other => other,
+            Err(e) => {
+                let problem = Problem {
+                    key: "not applied".into(),
+                    reason: e.to_string(),
+                };
+                (Theme::default(), vec![problem])
+            }
         }
     }
 }
@@ -734,23 +742,25 @@ mod tests {
     }
 
     #[test]
-    fn at_start_a_missing_file_is_an_empty_theme_and_a_broken_one_an_error() {
+    fn at_start_a_missing_or_broken_file_is_an_empty_theme() {
         let dir = std::env::temp_dir().join(format!("phoecord-theme-start-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("theme.toml");
 
-        let (theme, problems) = Theme::at_start(&path).unwrap();
+        let (theme, problems) = Theme::at_start(&path);
         assert_eq!(theme, Theme::default());
         assert!(problems.is_empty());
 
         std::fs::write(&path, "name = \"Mine\"\n[colors]\nwhite = \"#000\"\n").unwrap();
-        let (theme, _) = Theme::at_start(&path).unwrap();
+        let (theme, _) = Theme::at_start(&path);
         assert_eq!(theme.name, "Mine");
         assert_eq!(theme.colors.len(), 1);
 
         std::fs::write(&path, "not toml [").unwrap();
-        assert!(Theme::at_start(&path).is_err());
+        let (theme, problems) = Theme::at_start(&path);
+        assert_eq!(theme, Theme::default());
+        assert_eq!(problems.len(), 1, "{problems:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
