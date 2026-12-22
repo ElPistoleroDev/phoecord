@@ -7,16 +7,19 @@ The third-party files are not in this repository: they are downloaded from the c
 pinned in packaging/flow/flow.json and checked by SHA-256 (scripts/gen_flow.py --fetch). A file that
 is gone or was changed upstream stops the build. Nothing downloaded is run.
 
+The zip is plain deflate, as small as 7-Zip makes it: every antivirus can look into it.
 phoecord_flow::package::unpack accepts exactly this layout: files at the top, licences in licenses/.
 """
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -69,18 +72,24 @@ def main():
 
         out.mkdir(parents=True, exist_ok=True)
         path = out / f"phoecord-flow-{version}.zip"
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            for f in sorted(p for p in stage.rglob("*") if p.is_file()):
-                # One date for all: the same input gives the same zip.
-                info = zipfile.ZipInfo(f.relative_to(stage).as_posix(), (2026, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                z.writestr(info, f.read_bytes())
+        path.unlink(missing_ok=True)
+        # One date for all: the same input gives the same zip.
+        when = time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1))
+        for f in stage.rglob("*"):
+            os.utime(f, (when, when))
+        done = subprocess.run(
+            ["7z", "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-mtc=off", "-bd", str(path.resolve()), "*"],
+            cwd=stage,
+            stdout=subprocess.DEVNULL,
+        )
+        if done.returncode:
+            fail("7z could not write the zip")
 
     with zipfile.ZipFile(path) as z:
         for f in json.loads((FLOW / "flow.json").read_text(encoding="utf-8"))["files"]:
             if hashlib.sha256(z.read(f["name"])).hexdigest() != f["sha256"]:
                 fail(f"{f['name']} in the zip is not the pinned file")
-        print("\n".join(f"{i.file_size:>9}  {i.filename}" for i in z.infolist()))
+        print("\n".join(f"{i.file_size:>9} {i.compress_size:>9}  {i.filename}" for i in z.infolist()))
     print(f"wrote {path} ({path.stat().st_size} bytes)")
 
 

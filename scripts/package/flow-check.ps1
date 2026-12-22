@@ -2,10 +2,11 @@
 # runs its strategies, takes the client away in every way, and removes it. It loads a kernel driver
 # and makes a local user: never run it on a PC somebody uses.
 #
-# Usage: flow-check.ps1 -Flow <flow.exe, the installer's example> -Stage <folder of the package's files>
+# Usage: flow-check.ps1 -Flow <flow.exe, the installer's example> -Stage <folder of the package's files> -Pkg <folder of the zip>
 param(
     [Parameter(Mandatory = $true)][string]$Flow,
-    [Parameter(Mandatory = $true)][string]$Stage
+    [Parameter(Mandatory = $true)][string]$Stage,
+    [Parameter(Mandatory = $true)][string]$Pkg
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'for a GitHub runner only' }
@@ -89,13 +90,23 @@ except Exception as e:
 '@ | Set-Content $script
 function Web-Timestamps($host_, $path) { & $probe -I $script $host_ $path }
 
+# With Defender watching ("Defender watches" in the workflow): what it did to us, if anything.
+$since = Get-Date
+$watching = (Get-MpComputerStatus).RealTimeProtectionEnabled
+function Defender-Finds {
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1007, 1015, 1116, 1117, 1121; StartTime = $since } -ErrorAction SilentlyContinue)
+}
+
 Say 'before'
+Check 'Defender watches' $watching
 Check 'the probe with timestamps works' ((Web-Timestamps 'discord.com' '/api/v10/gateway') -eq '200')
 Check 'nothing installed' ((Flow-Tool 'status') -eq 0 -and -not (Test-Path $root))
 Check 'discord.com answers without Flow' ((Web $asPhoecord 'https://discord.com/api/v10/gateway') -eq '200')
 Check 'no driver' (-not (Driver))
 
 Say 'install'
+$sum = & $Flow size; Write-Host "      package_size(): $sum"
+Check 'the size is known before' ([long]$sum -eq (Get-Item (Join-Path $Pkg '*.zip')).Length)
 Check 'install' ((Flow-Tool 'install') -eq 0)
 & icacls $root | Out-Host
 & icacls "$bin\winws2.exe" | Out-Host
@@ -224,6 +235,29 @@ Start-Flow; $c = [Client]::new(); $r = $c.Start('ALT')
 Check "refused: $($r.error)" (-not $r.ok -and $r.error -like 'files:*stun2.bin*' -and -not (Winws))
 $c.Close(); [IO.File]::WriteAllBytes($f, $keep)
 
+Say 'an antivirus takes a file'
+$f = "$bin\winws2.exe"; $keep = [IO.File]::ReadAllBytes($f); Remove-Item $f
+$said = (& $Flow status) -join ' '; Write-Host "      $said"
+Check 'the missing file is told' ($said -like '*missing: winws2.exe*')
+Start-Flow; $c = [Client]::new(); $r = $c.Start('ALT')
+Check "refused: $($r.error)" (-not $r.ok -and $r.error -like 'files: winws2.exe*antivirus*')
+$c.Close(); [IO.File]::WriteAllBytes($f, $keep)
+# Defender itself: its test file (in pieces, see av-scan.ps1) in the place of one of ours.
+$before = @(Defender-Finds).Count
+Check 'Defender found nothing of Flow so far' ($before -eq 0)
+Defender-Finds | ForEach-Object { Write-Host "      $($_.Id) $($_.Message)" }
+$f = "$bin\stun2.bin"; $keep = [IO.File]::ReadAllBytes($f)
+try { [IO.File]::WriteAllText($f, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STAND' + 'ARD-ANTIVIRUS-TEST-FILE!$H+H*') } catch { Write-Host "      $_" }
+Start-Flow; $c = [Client]::new(); $r = $c.Start('ALT')
+Check "refused: $($r.error)" (-not $r.ok -and $r.error -like 'files: stun2.bin*antivirus*')
+$c.Close()
+$t = 0; while (@(Defender-Finds).Count -eq 0 -and $t++ -lt 30) { Start-Sleep 1 }
+$since = (Get-Date).AddSeconds(5); Start-Sleep 6
+
+Say 'installing repairs it'
+Check 'install' ((Flow-Tool 'install') -eq 0)
+Start-Flow; $c = [Client]::new(); Check 'runs' $c.Start('ALT').ok; $c.Close(); $null = Wait-Gone 10
+
 Say 'install over a running one'
 Start-Flow; $c = [Client]::new(); Check 'runs' $c.Start('GENERAL').ok
 Check 'installs' ((Flow-Tool 'install') -eq 0)
@@ -280,6 +314,11 @@ Check 'a site outside the networks never reached winws2' (-not $seen)
 $udpSeen = @($text | Select-String '^packet: .*outbound' | Select-String 'len=102').Count
 Write-Host "      voice-sized packets captured: $udpSeen (sent: 1 discovery, 1 other)"
 Check 'only the discovery packet was captured' ($udpSeen -eq 1)
+
+Say 'Defender, after all of it'
+$finds = Defender-Finds
+$finds | ForEach-Object { Write-Host "      $($_.Id) $($_.Message)" }
+Check 'Defender watched and found nothing of Flow' ((Get-MpComputerStatus).RealTimeProtectionEnabled -and @($finds).Count -eq 0)
 
 if ($failed) { throw "$failed checks failed" }
 Write-Host "`nall checks passed"
