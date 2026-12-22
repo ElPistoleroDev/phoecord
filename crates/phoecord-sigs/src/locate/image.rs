@@ -432,7 +432,7 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
             })
         })
     };
-    path_sites
+    let builders = path_sites
         .into_iter()
         .map(|(callee, mut callers)| {
             callers.sort_unstable();
@@ -442,8 +442,8 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
         .filter(|(callee, callers)| {
             callers.len() >= MIN_PATH_SITES && copies_interactivity(*callee)
         })
-        .max_by_key(|(_, callers)| callers.len())
-        .ok_or_else(|| "no element builder takes asset paths".to_owned())
+        .map(|(callee, callers)| (callers.len(), (callee, callers)));
+    super::busiest("the element builder that takes asset paths", builders)
 }
 
 /// The type name the image element's `into_any_element` loads (#438).
