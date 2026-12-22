@@ -6,7 +6,7 @@ The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request.
 
 ## Status
 
-**Phase 1 is closed** (26.11.2026, owner's ruling). 69 of 75 tasks are done and 1.4.11 is cancelled. The rest moved to Phase 2: 1.1.9 as 2.1.10, 1.4.10 as 2.4.8, 1.5.9 as 2.2.11, the USRBG and Decor part of 1.2.14 as 2.3.8, and FixImagesQuality's default mode from 1.2.15 as 2.3.9. This plan and its ledger stay as history; new work goes to [Phase 2](../phase-2/README.md).
+**Phase 1 is closed** (26.11.2026, owner's ruling). Of 75 tasks 69 are done in full, 2 are done with a part moved (1.2.14, 1.2.15), 3 moved whole (1.1.9, 1.4.10, 1.5.9) and 1.4.11 is cancelled. Moved to Phase 2, and closed there since: 1.1.9 as 2.1.10, 1.4.10 as 2.4.8, 1.5.9 as 2.2.11, the USRBG and Decor part of 1.2.14 as 2.3.8, and FixImagesQuality's default mode from 1.2.15 as 2.3.9. Live checks the rows put "after the release" were part of Phase 2's 2.5.1, closed on 2026-12-13; what its notes do not name was not checked. This plan and its ledger stay as history (a row is touched only when a plugin it names is removed or comes back); new work goes to [Phase 2](../phase-2/README.md).
 
 ## What we get
 
@@ -41,7 +41,7 @@ none
 | | Nanda | Contributors |
 |:---|:---|:---|
 | Area | core, Plugin API, proxy, CA and trust, loader, installer, runtime, releases, review and merging | plugins, SDK examples, tests and fixtures, translations, docs, research |
-| Tasks | 1.0.1, 1.0.2, 1.1.1, 1.1.2, 1.1.3, 1.1.4, 1.1.5, 1.1.6, 1.1.7, 1.1.8, 1.1.10, 1.1.12, 1.1.13, 1.2.3, 1.2.4, 1.2.5, 1.2.6, 1.2.8, 1.2.10, 1.2.11, 1.3.1, 1.3.2, 1.3.3, 1.3.4, 1.3.5, 1.3.8, 1.4.1, 1.4.2, 1.4.4, 1.4.6, 1.4.7, 1.4.8, 1.4.9, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.5.7, 1.5.8, 1.6.1, 1.6.2, 1.6.3, 1.6.4, 1.6.5, 1.7.1, 1.7.2, 1.7.3, 1.7.4, 1.7.5, 1.3.9, 1.3.10, 1.3.11 | 1.2.1, 1.2.2, 1.2.7, 1.2.12, 1.2.13, 1.2.17, 1.3.7, 1.1.9 (matvee; open: 1.1.9); 1.1.11, 1.2.9, 1.2.15, 1.3.6, 1.2.14 (buslan07; open: 1.2.15, 1.2.14); 1.2.16, 1.2.18, 1.2.19, 1.4.3, 1.4.5, 1.5.6, 1.4.10, 1.4.11, 1.5.9 (Kennurken) |
+| Tasks | 1.0.1, 1.0.2, 1.1.1, 1.1.2, 1.1.3, 1.1.4, 1.1.5, 1.1.6, 1.1.7, 1.1.8, 1.1.10, 1.1.12, 1.1.13, 1.2.3, 1.2.4, 1.2.5, 1.2.6, 1.2.8, 1.2.10, 1.2.11, 1.3.1, 1.3.2, 1.3.3, 1.3.4, 1.3.5, 1.3.8, 1.4.1, 1.4.2, 1.4.4, 1.4.6, 1.4.7, 1.4.8, 1.4.9, 1.5.1, 1.5.2, 1.5.3, 1.5.4, 1.5.5, 1.5.7, 1.5.8, 1.6.1, 1.6.2, 1.6.3, 1.6.4, 1.6.5, 1.7.1, 1.7.2, 1.7.3, 1.7.4, 1.7.5, 1.3.9, 1.3.10, 1.3.11 | 1.2.1, 1.2.2, 1.2.7, 1.2.12, 1.2.13, 1.2.17, 1.3.7, 1.1.9 (matvee; 1.1.9 moved); 1.1.11, 1.2.9, 1.2.15, 1.3.6, 1.2.14 (buslan07); 1.2.16, 1.2.18, 1.2.19, 1.4.3, 1.4.5, 1.5.6, 1.4.10, 1.4.11, 1.5.9 (Kennurken) |
 
 Plugin API changes (`phoecord-core::plugin`) are made by Nanda only: contributor plugins are written against an API that is already merged.
 
@@ -68,7 +68,7 @@ Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is th
 | **1.1.13** 🔴 | `Host::rest` (Discord API calls as the user's own client session) and `Host::fetch` (listed outside HTTPS hosts) | Nanda | ✅ 24.11, PR #59 |
 | **1.2.1** 🔴 | `silent_typing` | matvee | ✅ 23.11, PR #19 |
 | **1.2.2** 🟡 | `unindent` | matvee | ✅ 25.11, PR #81 (sent and edited messages; messages with files through their `payload_json` via the proxy, up to 64 MiB, not yet in-process) |
-| **1.2.3** 🟡 | `game_activity_toggle` (removed 2026-12-13) | Nanda | ✅ 23.11, PR #21 |
+| **1.2.3** 🟡 | `game_activity_toggle` (removed 2026-12-13, back in 1.4.1, P.105) | Nanda | ✅ 23.11, PR #21 |
 | **1.2.4** 🟡 | `relationship_notifier` | Nanda | ✅ 23.11, PR #21 |
 | **1.2.5** 🔴 | `fake_nitro` (emoji) | Nanda | ✅ 23.11, PR #21 |
 | **1.2.6** 🔴 | `message_logger` and `phoecord log` | Nanda | ✅ 23.11, PR #22 |
@@ -150,7 +150,7 @@ Order: 1.0 → 1.1 → (1.2 and 1.3 in parallel) → 1.4. Stages 1.5 and 1.6 do 
 
 ## How to start
 
-Read [`AGENTS.md`](AGENTS.md), then [`ai/spec.md`](ai/spec.md) and your task in [`ai/plan.md`](ai/plan.md). Branch from a fresh `main` with a prefix from [`CONTRIBUTING.md`](../../CONTRIBUTING.md). Open for contributors: 1.1.9 (fixtures), 1.2.9 (`import-vencord`), 1.2.10–1.2.15 (Vencord network plugins), 1.3.6 (SDK). Pick one, write a `claimed` line in the ledger and set yourself as "Who" in the table.
+Read [`AGENTS.md`](AGENTS.md), then [`ai/spec.md`](ai/spec.md) and your task in [`ai/plan.md`](ai/plan.md). Branch from a fresh `main` with a prefix from [`CONTRIBUTING.md`](../../CONTRIBUTING.md). Nothing is open in this phase; open tasks are in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md).
 
 ## Where things are
 
