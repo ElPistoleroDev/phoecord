@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: `phoecord uninstall` finishes when its systemd unit was already removed; it said "incomplete" every time. Not seen live yet.
 - "Collect logs": the name of your Windows user folder is hidden in the install log as well. Not seen live yet.
 - Installing Discord Phoenix from PhoeCord: when it stopped after the download (a typo in `config.toml`, a refused shortcut), trying again finishes it instead of saying "already installed", and settings changed during `phoecord phoenix install` are kept. Not seen live yet.
+- Downloading Discord Phoenix or a PhoeCord update no longer fails when an antivirus holds a new file for a moment, and a cancel while unpacking keeps the downloaded package. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

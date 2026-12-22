@@ -736,7 +736,7 @@ impl<'a> Updater<'a> {
         }
         let tmp = self.dir.join(format!("{name}.part"));
         std::fs::write(&tmp, &bytes).with_context(|| format!("writing {}", tmp.display()))?;
-        std::fs::rename(&tmp, self.dir.join(&name))?;
+        crate::discord_build::rename_held(&tmp, &self.dir.join(&name))?;
         let p = Pending {
             version,
             from: self.current.to_string(),
