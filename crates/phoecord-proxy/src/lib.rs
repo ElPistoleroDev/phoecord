@@ -14,6 +14,7 @@ pub mod hostnet;
 pub mod ipc;
 pub mod live;
 pub mod message_relay;
+pub mod mic_relay;
 pub mod modal_relay;
 pub mod multipart;
 pub mod pool;

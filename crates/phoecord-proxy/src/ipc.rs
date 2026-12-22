@@ -26,9 +26,9 @@ pub const SECTION: &str = "loader";
 /// Longest setting key.
 const MAX_KEY: usize = 64;
 
-/// Most loader connections served at once. One client holds up to six for as long as it runs
-/// (the windows' poll and the pushes of the menu gate, MessageLogger, Translate, MentionAvatars
-/// and USRBG) and opens short ones beside them for what its rows ask.
+/// Most loader connections served at once. One client holds up to eight for as long as it runs
+/// (the windows' poll and the pushes of the menu gate, MessageLogger, Translate, MentionAvatars,
+/// USRBG, FakeNitro and SoundboardToVoice) and opens short ones beside them for what its rows ask.
 #[cfg(any(windows, unix))]
 const MAX_CONNECTIONS: usize = 16;
 
@@ -497,6 +497,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     GATE_TICK,
                 );
             }
+            Msg::MicSub => break crate::mic_relay::shared().serve(&mut writer, GATE_TICK),
+            Msg::MicDone { id, mic, full } => crate::mic_relay::shared().done(id, mic, full),
             Msg::FakeNitroSub => {
                 break serve_fake_nitro(
                     &mut writer,
@@ -529,6 +531,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::PicturesPush { .. }
             | Msg::TranslatePush { .. }
             | Msg::FakeNitroPush { .. }
+            | Msg::MicPush { .. }
             | Msg::ProfileData { .. }
             | Msg::MessageCommands { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
@@ -1121,7 +1124,7 @@ fn message_click_reply(
     }
 }
 
-fn reply_to<W: Write>(w: &mut W, m: &Msg) -> std::io::Result<()> {
+pub(crate) fn reply_to<W: Write>(w: &mut W, m: &Msg) -> std::io::Result<()> {
     let line = ipc::encode_line(m).map_err(std::io::Error::other)?;
     w.write_all(&line)?;
     w.flush()
@@ -1131,6 +1134,8 @@ fn reply_to<W: Write>(w: &mut W, m: &Msg) -> std::io::Result<()> {
 /// A failure to create it (another `phoecord run` owns it) is logged and the proxy goes on without
 /// IPC.
 pub fn spawn(config: PathBuf) {
+    // SoundboardToVoice's way to the microphone in the client (P.72).
+    phoecord_plugins::soundboard_to_voice::set_mixer(crate::mic_relay::shared());
     #[cfg(any(windows, unix))]
     {
         let sink: Sink = Arc::new(|line| tracing::info!("{line}"));

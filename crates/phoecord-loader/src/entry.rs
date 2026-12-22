@@ -215,6 +215,7 @@ fn run() {
     configure_taskbar(&log);
     #[cfg(target_arch = "x86_64")]
     start_oneko(&log);
+    start_soundboard_to_voice(&log);
     #[cfg(target_arch = "x86_64")]
     configure_full_ready(&log);
     #[cfg(target_arch = "x86_64")]
@@ -660,6 +661,21 @@ fn start_oneko(log: &Logger) {
         crate::oneko_window::start();
     } else {
         log.log("oneko: off");
+    }
+}
+
+/// SoundboardToVoice (P.72) on a proxy launch, when it is on at start: the plugin runs in the
+/// proxy, the microphone is here. In an in-process launch `start::engine_from` does it.
+#[cfg(target_arch = "x86_64")]
+fn start_soundboard_to_voice(log: &Logger) {
+    use crate::hooks::mic_block::{Plugins, watch};
+    use phoecord_transport::config::{Config, Paths};
+    let in_process = crate::choice::Launched::from_env()
+        .is_some_and(|l| l.mode == crate::choice::Mode::InProcess);
+    let on = Config::load(&Paths::resolve().config)
+        .is_ok_and(|c| c.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID));
+    if on && !in_process {
+        watch(&|line| log.log(line), Plugins::InProxy);
     }
 }
 

@@ -252,6 +252,9 @@ pub mod message_row;
 /// SoundboardToVoice's detour in the media engine (P.72): the microphone's block.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod mic_block;
+/// SoundboardToVoice's sounds from the proxy's plugin (P.72).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod mic_feed;
 /// NoMiddleClickPaste (P.38): a middle click does not paste the primary selection (Linux).
 pub mod middle_paste;
 /// The modals plugins open, over the layer stack (task 2.3.12).

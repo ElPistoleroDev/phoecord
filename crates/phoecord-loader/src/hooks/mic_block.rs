@@ -53,14 +53,26 @@ fn now_ms() -> u64 {
     unsafe { GetTickCount64() }
 }
 
-/// Lends the plugin its mixer and waits for the engine's library on a thread of its own.
-pub fn watch(log: &dyn Fn(&str)) {
+/// Where the plugin that plays the sounds runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plugins {
+    /// In this process: it is lent the mixer.
+    Here,
+    /// In the proxy: the sounds come over the loader's pipe ([`super::mic_feed`]).
+    InProxy,
+}
+
+/// Waits for the engine's library on a thread of its own, puts the detour in and gives the plugin
+/// the mixer.
+pub fn watch(log: &dyn Fn(&str), plugins: Plugins) {
     static STARTED: AtomicBool = AtomicBool::new(false);
     if STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
     let mixer = Arc::new(Mixer::new(now_ms));
-    soundboard_to_voice::set_mixer(mixer.clone());
+    if plugins == Plugins::Here {
+        soundboard_to_voice::set_mixer(mixer.clone());
+    }
     let started = std::thread::Builder::new()
         .name("phoecord-mic-block".into())
         .spawn(move || {
@@ -68,14 +80,18 @@ pub fn watch(log: &dyn Fn(&str)) {
             let done = panic::catch_unwind(AssertUnwindSafe(|| {
                 let base = wait_for_engine();
                 let started = Instant::now();
-                install(base, mixer).map(|()| started.elapsed().as_millis())
+                install(base, mixer.clone()).map(|()| started.elapsed().as_millis())
             }));
-            match done {
+            match &done {
                 Ok(Ok(ms)) => log.log(&format!(
                     "{PLUGIN_ID}: in the microphone of {MODULE} ({ms} ms)"
                 )),
                 Ok(Err(e)) => log.log(&format!("{PLUGIN_ID}: off ({e})")),
                 Err(_) => log.log(&format!("{PLUGIN_ID}: off (the install panicked)")),
+            }
+            // Only with the detour in: without it the proxy leaves the sounds to Discord.
+            if plugins == Plugins::InProxy && matches!(done, Ok(Ok(_))) {
+                super::mic_feed::serve_forever(&*mixer, &log);
             }
         });
     match started {

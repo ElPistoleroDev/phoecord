@@ -91,7 +91,7 @@ pub fn engine_from(
     // SoundboardToVoice adds sounds to the microphone inside the voice engine (P.72).
     if soundboard {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        crate::hooks::mic_block::watch(log);
+        crate::hooks::mic_block::watch(log, crate::hooks::mic_block::Plugins::Here);
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         log("soundboard_to_voice: off (Windows x64 only)");
     }

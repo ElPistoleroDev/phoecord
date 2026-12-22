@@ -10,8 +10,9 @@
 //! can reach the microphone ([`set_mixer`]) and it is live, this plugin answers that request
 //! itself: it loads the file from Discord's CDN (the last [`KEPT`] are kept), decodes it
 //! ([`crate::soundboard_sound`]) and hands the samples to the loader, which adds them to the
-//! microphone inside the voice engine (`phoecord_loader::mic_mixer`). When the microphone is out
-//! of reach (a proxy launch, a voice engine in a process of its own, an unknown build, no voice
+//! microphone inside the voice engine (`phoecord_loader::mic_mixer`). On a proxy launch the
+//! plugin runs in the proxy, and the samples go to the loader in the client over their pipe
+//! (`phoecord_proxy::mic_relay`). When the microphone is out of reach (a voice engine in a process of its own, an unknown build, no voice
 //! running) the request goes on to Discord as if the plugin was off.
 //!
 //! **Muted, nothing is sent**: the click is answered with a notification. Vencord's
@@ -84,6 +85,30 @@ static MIXER: OnceLock<Arc<dyn VoiceMixer>> = OnceLock::new();
 /// The loader lends its mixer once, before the plugin runs.
 pub fn set_mixer(mixer: Arc<dyn VoiceMixer>) {
     let _ = MIXER.set(mixer);
+}
+
+/// `sound` as text, for the way from the proxy to the loader: base64 of 16-bit samples, left and
+/// right, little-endian.
+pub fn pack(sound: &[[f32; 2]]) -> String {
+    let bytes: Vec<u8> = sound
+        .iter()
+        .flatten()
+        .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+        .collect();
+    crate::volume_booster::base64::encode(&bytes)
+}
+
+/// What [`pack`] wrote; `None` for anything else.
+pub fn unpack(text: &str) -> Option<Vec<[f32; 2]>> {
+    let bytes = crate::volume_booster::base64::decode(text)?;
+    let (frames, rest) = bytes.as_chunks::<4>();
+    let side = |l, h| f32::from(i16::from_le_bytes([l, h])).max(-32767.0) / 32767.0;
+    rest.is_empty().then(|| {
+        frames
+            .iter()
+            .map(|&[a, b, c, d]| [side(a, b), side(c, d)])
+            .collect()
+    })
 }
 
 /// Sound files by id, the last used one at the back.
@@ -449,6 +474,18 @@ mod tests {
         assert_eq!(click(&p, &mut host), done());
         assert_eq!(host.fetch_calls.len(), 1);
         assert_eq!(lock(&mic.played).len(), 2);
+    }
+
+    #[test]
+    fn samples_survive_the_way_to_the_loader() {
+        let sound = [[0.0, 1.0], [-1.0, 0.5], [2.0, f32::NAN]];
+        let back = unpack(&pack(&sound)).unwrap();
+        for (a, b) in back.iter().flatten().zip([0.0, 1.0, -1.0, 0.5, 1.0, 0.0]) {
+            assert!((a - b).abs() < 1e-4, "{back:?}");
+        }
+        assert_eq!(unpack("AAA="), None, "half a frame");
+        assert_eq!(unpack("*"), None);
+        assert_eq!(unpack(""), Some(Vec::new()));
     }
 
     #[test]

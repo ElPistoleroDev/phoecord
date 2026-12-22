@@ -45,11 +45,15 @@
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //! | `pictures.sub` | loader → proxy | `banner` (the picture URL hook's banner detour is in); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
 //! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one); see [`pictures_lines`] |
+//! | `mic.sub` | loader → proxy | the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
+//! | `mic.push` | proxy → loader | `id`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
+//! | `mic.done` | loader → proxy | `id`, `mic` ([`WireMic`]), `full?` (the answer, on its own connection) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
 //! error, and the receiver drops the connection.
 
 use phoecord_core::{ButtonTone, CloseReason, Modal, ModalButton, ModalItem, UiEvent};
+use phoecord_plugins::soundboard_to_voice::Mic;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, BufRead, Read};
@@ -403,6 +407,34 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         channels: Vec<(u64, u64)>,
     },
+    /// The loader is in the voice engine and can add sounds to the microphone (SoundboardToVoice,
+    /// P.72): on a proxy launch the plugin runs in the proxy. The proxy keeps this connection and
+    /// pushes `mic.push` lines on it. An older proxy drops it (an unknown `type`).
+    #[serde(rename = "mic.sub")]
+    MicSub,
+    /// A question to the loader's mixer (pushed on `mic.sub`), answered with `mic.done` on a
+    /// connection of its own. No `gain`: what is the microphone doing? With one: play this sound
+    /// that much louder; `samples` ([`phoecord_plugins::soundboard_to_voice::pack`]) go on in the
+    /// next line while `more`. `id` 0 is a keep-alive.
+    #[serde(rename = "mic.push")]
+    MicPush {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gain: Option<f32>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        samples: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
+    },
+    /// The answer to `mic.push` `id` (loader → proxy; one line, no answer). A sound was taken when
+    /// the microphone is `live` and the mixer not `full`.
+    #[serde(rename = "mic.done")]
+    MicDone {
+        id: u64,
+        mic: WireMic,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        full: bool,
+    },
     /// Subscribe to the emoji and stickers FakeNitro found in received messages: the loader's rows
     /// draw them as pictures, and while this connection stays open the proxy's plugin hides the
     /// embeds that would show them twice (`View::show_images`).
@@ -419,6 +451,56 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<u64>,
     },
+}
+
+/// `phoecord_plugins::soundboard_to_voice::Mic` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireMic {
+    OutOfReach,
+    Silent,
+    Muted,
+    Live,
+}
+
+impl From<Mic> for WireMic {
+    fn from(mic: Mic) -> WireMic {
+        match mic {
+            Mic::OutOfReach => WireMic::OutOfReach,
+            Mic::Silent => WireMic::Silent,
+            Mic::Muted => WireMic::Muted,
+            Mic::Live => WireMic::Live,
+        }
+    }
+}
+
+impl From<WireMic> for Mic {
+    fn from(mic: WireMic) -> Mic {
+        match mic {
+            WireMic::OutOfReach => Mic::OutOfReach,
+            WireMic::Silent => Mic::Silent,
+            WireMic::Muted => Mic::Muted,
+            WireMic::Live => Mic::Live,
+        }
+    }
+}
+
+/// The samples of one `mic.push` line: four bytes each before base64, well under [`MAX_LINE`].
+pub const MIC_FRAMES: usize = 10_000;
+
+/// The `mic.push` lines that play `sound`.
+pub fn mic_lines(id: u64, sound: &[[f32; 2]], gain: f32) -> Vec<Msg> {
+    let count = sound.len().div_ceil(MIC_FRAMES);
+    sound
+        .chunks(MIC_FRAMES)
+        .enumerate()
+        .map(|(i, part)| Msg::MicPush {
+            id,
+            gain: Some(gain),
+            samples: phoecord_plugins::soundboard_to_voice::pack(part),
+            more: i + 1 < count,
+        })
+        .collect()
 }
 
 /// The most emoji and stickers of one message a row draws, and a [`WireFake`] carries.
