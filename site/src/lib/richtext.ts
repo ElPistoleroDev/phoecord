@@ -8,7 +8,7 @@ export function inline(text: string): string {
   return escapeHtml(text)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)/g, (_m, label: string, href: string) => {
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|[\/#][^)\s]*)\)/g, (_m, label: string, href: string) => {
       const external = href.startsWith("http");
       return `<a href="${href}"${external ? ' rel="noopener"' : ""}>${label}</a>`;
     });
