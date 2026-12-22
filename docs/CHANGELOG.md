@@ -17,6 +17,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - TypingIndicator shows typing again in a channel whose mute for a time has run out. Not seen live yet.
 - ShowHiddenThings: the moderator view no longer stays empty for new people after a long session in big servers. Not seen live yet.
 - ShikiCodeblocks: the first line of a code block keeps its indentation, a first line of one non-English word stays in the code, and three backticks that are never closed are plain text. Not seen live yet.
+- SendTimestamps: times on the day the clocks change are no longer an hour off. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
