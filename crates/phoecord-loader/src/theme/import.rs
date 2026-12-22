@@ -436,7 +436,9 @@ mod tests {
         assert_eq!(r.colors["text-link"], "#0000ff");
         assert_eq!(import(light).colors["background-base-low"], "#ffffff");
         // A block for both appearances is not a light one.
-        let both = import(".theme-dark { --text-link: #111; } .theme-dark, .theme-light { --text-link: #222; }");
+        let both = import(
+            ".theme-dark { --text-link: #111; } .theme-dark, .theme-light { --text-link: #222; }",
+        );
         assert_eq!(both.colors["text-link"], "#222");
     }
 

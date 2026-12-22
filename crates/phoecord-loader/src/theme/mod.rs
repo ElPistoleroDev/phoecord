@@ -535,16 +535,22 @@ impl Theme {
 
     /// Read a theme file.
     pub fn load(path: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
-        let themes = phoecord_transport::config::Paths::resolve()
-            .data
-            .join("themes");
-        Theme::load_with(path, &themes)
+        #[cfg(feature = "dll")]
+        let themes = Some(
+            phoecord_transport::config::Paths::resolve()
+                .data
+                .join("themes"),
+        );
+        // Only the client's loader draws the picture.
+        #[cfg(not(feature = "dll"))]
+        let themes: Option<PathBuf> = None;
+        Theme::load_with(path, themes.as_deref())
     }
 
     /// [`Theme::load`], a picture that is not next to the file looked for in `themes`: the picker
     /// copies only the theme file out of PhoeCord's themes folder, and what the setup saves
     /// ("Save to PhoeCord") keeps its picture there.
-    fn load_with(path: &Path, themes: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
+    fn load_with(path: &Path, themes: Option<&Path>) -> Result<(Theme, Vec<Problem>), ThemeError> {
         let text = std::fs::read_to_string(path).map_err(ThemeError::Io)?;
         let fallback = path
             .file_stem()
@@ -554,6 +560,7 @@ impl Theme {
             image: Picture::File(file),
             ..
         }) = &mut theme.background
+            && let Some(themes) = themes
             && !file.is_file()
             && let Some(name) = path.parent().and_then(|dir| file.strip_prefix(dir).ok())
         {
@@ -798,7 +805,7 @@ mod tests {
         let path = cfg.join("theme.toml");
         std::fs::write(&path, "[background]\nimage = \"mine.bg.png\"\n").unwrap();
         let picture = || {
-            let (theme, _) = Theme::load_with(&path, &themes).unwrap();
+            let (theme, _) = Theme::load_with(&path, Some(&themes)).unwrap();
             theme.background.unwrap().image
         };
         // Nowhere: the place the documentation names is the one the log then gives.

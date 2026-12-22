@@ -205,9 +205,10 @@ pub fn baked_background(s: &Settings) -> Option<Result<RgbaImage, String>> {
 pub fn save_picture(dir: &Path, id: &str, s: &Settings, img: &RgbaImage) -> Result<(), String> {
     let name = format!("{id}.bg.png");
     let (picture, theme) = (dir.join(&name), dir.join(format!("{id}.toml")));
-    let saved = img.save(&picture).map_err(|e| e.to_string()).and_then(|()| {
-        std::fs::write(&theme, to_toml(s, Some(&name))).map_err(|e| e.to_string())
-    });
+    let saved = img
+        .save(&picture)
+        .map_err(|e| e.to_string())
+        .and_then(|()| std::fs::write(&theme, to_toml(s, Some(&name))).map_err(|e| e.to_string()));
     if saved.is_err() {
         let _ = std::fs::remove_file(&picture);
         let _ = std::fs::remove_file(&theme);
