@@ -137,7 +137,8 @@ pub fn gateway_frames(ix: &Index<'_>) -> Found<GatewayFrames> {
 }
 
 /// The outgoing frame encoder: the first call of the function that logs [`BACKGROUND_DROPPED`],
-/// which calls it on both of its paths.
+/// which calls it on both of its paths. A function called from all over the client (its log and
+/// tracing helpers, 7076 calls on Stable 2.0.101989) is not it, however often this one calls it.
 pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
     let sender = loader_of(ix, BACKGROUND_DROPPED, "background request sender")?;
     let calls = sender
@@ -148,7 +149,10 @@ pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
     let encoder = *calls
         .first()
         .ok_or_else(|| format!("{sender:?} calls nothing"))?;
-    if calls.iter().filter(|&&callee| callee == encoder).count() >= 2 {
+    const FEW: usize = 64;
+    if calls.iter().filter(|&&callee| callee == encoder).count() >= 2
+        && ix.call_sites(encoder).len() <= FEW
+    {
         return Ok(encoder);
     }
     // 2.0.x queues the typed command and encodes it later: the encoder is then called from the
@@ -962,6 +966,15 @@ mod tests {
         let image = empty.image();
         let ix = Index::new(&image, Isa::X86_64 { win64: true });
         assert!(gateway_frames(&ix).is_err());
+    }
+
+    #[test]
+    fn a_helper_called_from_everywhere_is_not_the_encoder() {
+        let mut m = gateway();
+        m.func(TEXT + 0x3000, 0x400, &[Insn::Call(TEXT + 0x300); 100]);
+        let image = m.image();
+        let ix = Index::new(&image, Isa::X86_64 { win64: true });
+        assert!(gateway_send(&ix).is_err());
     }
 
     /// The Linux build's connection loop: `send_text` logs the redacted URL itself and takes the
