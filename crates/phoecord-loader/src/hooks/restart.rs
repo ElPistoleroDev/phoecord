@@ -16,7 +16,9 @@
 //! exactly as the settings page's "Restart Discord" does (`ui::system`, 2.3.24): the new launch
 //! waits for this process (and its launch's proxy) to be gone, picks the transport from
 //! `config.toml` and injects the loader before Phoenix runs. Every other spawn passes through
-//! untouched. Phoenix's own restart arguments are not repeated (as with "Restart Discord").
+//! untouched, except in portable mode, where a program of the PC (the browser) gets the PC's own
+//! folders ([`super::portable_env`]). Phoenix's own restart arguments are not repeated (as with
+//! "Restart Discord").
 //!
 //! Only a client a `phoecord launch` started is changed: without [`crate::choice::ENV_LAUNCHER`]
 //! the restart goes through PowerShell as before. **Not run on Phoenix** (2.5.1).
@@ -36,7 +38,7 @@ const OLD_PREFIX: &str = "ZED_";
 const NEW_PREFIX: &str = "GPUI_";
 
 /// Whether the variable `name` is the restart variable `var`, under either prefix.
-fn restart_var(name: &str, var: &str) -> bool {
+pub(crate) fn restart_var(name: &str, var: &str) -> bool {
     let rest = var.strip_prefix(OLD_PREFIX).unwrap_or(var);
     [OLD_PREFIX, NEW_PREFIX].iter().any(|prefix| {
         name.get(..prefix.len())
@@ -189,12 +191,14 @@ pub use imp::*;
 mod imp {
     use super::{Plan, encode_block, parse_block, plan, plan_relauncher};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::portable_env::Outside;
     use std::ffi::{OsStr, c_void};
     use std::os::windows::ffi::OsStrExt;
     use std::path::PathBuf;
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use windows_sys::Win32::Foundation::{FALSE, HANDLE};
+    use windows_sys::Win32::Globalization::{CP_ACP, MultiByteToWideChar};
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
     use windows_sys::Win32::System::Environment::{
         FreeEnvironmentStringsW, GetEnvironmentStringsW,
@@ -227,10 +231,13 @@ mod imp {
 
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
-    /// Who relaunches this client, set once at [`prepare`].
+    /// What the detour does, set once at [`prepare`].
     struct Setup {
-        launcher: PathBuf,
+        /// Who relaunches this client; `None` leaves its restarts alone.
+        launcher: Option<PathBuf>,
         proxy: bool,
+        /// Portable mode: what a program of the PC gets.
+        outside: Option<Outside>,
         log: Option<PathBuf>,
     }
     static SETUP: OnceLock<Setup> = OnceLock::new();
@@ -286,17 +293,68 @@ mod imp {
         }
     }
 
+    /// The variables of the ANSI block at `p`; `None` when Windows cannot convert it.
+    ///
+    /// # Safety
+    /// `p` is an environment block in the system's code page, ended by two NULs in a row.
+    unsafe fn ansi_vars(p: *const u8) -> Option<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
+        let mut n = 0usize;
+        // SAFETY: reading stops at the block's end, as the caller promises one.
+        let bytes = unsafe {
+            while n < (4 << 20) && !(*p.add(n) == 0 && (n == 0 || *p.add(n - 1) == 0)) {
+                n += 1;
+            }
+            std::slice::from_raw_parts(p, n + 1)
+        };
+        let len = i32::try_from(bytes.len()).ok()?;
+        // A character of a code page is never more UTF-16 units than bytes.
+        let mut units = vec![0u16; bytes.len()];
+        // SAFETY: both buffers live through the call and their lengths are passed.
+        let n =
+            unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, units.as_mut_ptr(), len) };
+        (n > 0).then(|| parse_block(&units[..n as usize]))
+    }
+
+    /// Portable mode: the program and the UTF-16 block a spawn gets instead of its own
+    /// environment, when it is a program of the PC ([`Outside::environment`]).
+    ///
+    /// # Safety
+    /// As [`spawn_vars`], also for an ANSI block; `app` and `cmd` are null or NUL-terminated.
+    unsafe fn pc_environment(
+        app: *const u16,
+        cmd: *const u16,
+        env: *const c_void,
+        flags: PROCESS_CREATION_FLAGS,
+    ) -> Option<(PathBuf, Vec<u16>)> {
+        let outside = SETUP.get()?.outside.as_ref()?;
+        // SAFETY: forwarded.
+        let (app, line, vars) = unsafe {
+            let vars = if env.is_null() || flags & CREATE_UNICODE_ENVIRONMENT != 0 {
+                spawn_vars(env, flags)
+            } else {
+                ansi_vars(env.cast())
+            }?;
+            (line_of(app), line_of(cmd), vars)
+        };
+        let (program, vars) = outside.environment(&app, &line, &vars)?;
+        Some((program, encode_block(&vars)))
+    }
+
+    /// Programs logged as started with the PC's folders: the first few say enough.
+    static OUTSIDE_LOGGED: AtomicUsize = AtomicUsize::new(0);
+
     /// The relaunch for this spawn, if it is the restart.
     ///
     /// # Safety
     /// As [`spawn_vars`].
     unsafe fn decide(env: *const c_void, flags: PROCESS_CREATION_FLAGS, cmd: &str) -> Option<Plan> {
         let setup = SETUP.get()?;
+        let launcher = setup.launcher.as_deref()?;
         // SAFETY: forwarded.
         let vars = unsafe { spawn_vars(env, flags) }?;
         let pid = std::process::id();
-        plan_relauncher(cmd, &vars, &setup.launcher, pid, setup.proxy)
-            .or_else(|| plan(&vars, &setup.launcher, pid, setup.proxy))
+        plan_relauncher(cmd, &vars, launcher, pid, setup.proxy)
+            .or_else(|| plan(&vars, launcher, pid, setup.proxy))
     }
 
     fn log(line: &str) {
@@ -395,7 +453,28 @@ mod imp {
                     ));
                 }
             });
-            // SAFETY: the caller's own arguments, unchanged.
+            // A panic here also leaves the spawn as it came.
+            let outside = std::panic::catch_unwind(|| {
+                // SAFETY: the caller's own strings and block, as its flags describe them.
+                let (program, block) = unsafe { pc_environment(app, cmd, env, flags) }?;
+                // Before the spawn, so writing the log cannot change its last error. Only the
+                // program's name: the line holds the link.
+                if OUTSIDE_LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
+                    log(&format!(
+                        "portable: {} starts with the PC's own folders",
+                        program.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                }
+                Some(block)
+            })
+            .ok()
+            .flatten();
+            // `outside` lives until the call returns; its block is UTF-16, as the flag then says.
+            let (env, flags) = match &outside {
+                Some(block) => (block.as_ptr().cast(), flags | CREATE_UNICODE_ENVIRONMENT),
+                None => (env, flags),
+            };
+            // SAFETY: the caller's own arguments, unchanged but for a valid environment block.
             return unsafe {
                 original(
                     token, app, cmd, pa, ta, inherit, flags, env, cwd, si, pi, new_token,
@@ -472,11 +551,13 @@ mod imp {
     }
 
     /// Prepares the detour (active after `set.install_all()`): restarts of this process go through
-    /// `launcher`. `proxy` drops the proxy variables from the relaunch; `log` is `loader.log`.
+    /// `launcher`, and in portable mode programs of the PC get what `outside` says. `proxy` drops
+    /// the proxy variables from the relaunch; `log` is `loader.log`.
     pub fn prepare(
         set: &mut HookSet,
-        launcher: PathBuf,
+        launcher: Option<PathBuf>,
         proxy: bool,
+        outside: Option<Outside>,
         log: Option<PathBuf>,
     ) -> Result<(), String> {
         let target = target()?;
@@ -484,6 +565,7 @@ mod imp {
             .set(Setup {
                 launcher,
                 proxy,
+                outside,
                 log,
             })
             .map_err(|_| "already prepared".to_string())?;
