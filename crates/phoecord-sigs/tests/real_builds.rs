@@ -335,6 +335,34 @@ fn the_profile_roles_builder_is_found_on_the_given_builds() {
     }
 }
 
+/// The profile's roles section names its member (P.1, P.58): the server at the view's start and the
+/// viewed user's id, which the builder of every 2.0.x build reads from the view (`+0x22e0` on
+/// Stable 2.0.101321, `+0x2660` on 2.0.101989 for Windows, `+0x2630` for Linux).
+#[test]
+fn the_profile_roles_member_is_found_on_the_given_builds() {
+    let builds = ["PHOECORD_PHOENIX_EXE", "PHOECORD_PHOENIX_ELF"].map(std::env::var_os);
+    for path in builds.iter().flatten().flat_map(std::env::split_paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        let found = phoecord_sigs::locate::profile_roles::roles_member(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!("{name}: {found:x?}");
+        assert_eq!(found.guild, 0, "{name}");
+        let win64 = isa == Isa::X86_64 { win64: true };
+        for (build, on, user) in [
+            ("2.0.101321", true, 0x22e0),
+            ("2.0.101989", true, 0x2660),
+            ("2.0.101989", false, 0x2630),
+        ] {
+            let same = on == win64 && name.contains(build);
+            assert!(!same || found.user == user, "{name}");
+        }
+    }
+}
+
 /// The member list's platform icons on Discord 2.0.x: wherever a build's rows are UI nodes, the
 /// node SVG leaf is found with them (0.1.0.2498's rows are GPUI views and are skipped).
 #[test]
