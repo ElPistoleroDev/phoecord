@@ -1123,6 +1123,14 @@ pub(crate) mod win64 {
         pub fn enter();
         #[link_name = "phoecord_element_ids_forward"]
         fn phoecord_element_ids_forward(target: PassFn, call: &Call) -> usize;
+        /// Entered by a detour with its `extern "C" fn(places: *mut usize) -> usize` in `rax`,
+        /// which must not unwind. It is given the caller's argument places in order, the four
+        /// of the registers in their home space and the rest where the caller put them, may
+        /// change those the hooked function has, and returns the relocated original, which is
+        /// jumped to on the caller's own frame. So a function of any number of arguments gets
+        /// all of them, and returns or unwinds straight to its caller.
+        #[link_name = "phoecord_element_ids_enter_in_place"]
+        pub fn enter_in_place();
     }
 
     /// Calls `target` with the places of `call`.
@@ -1198,6 +1206,39 @@ pub(crate) mod win64 {
         "call rax",
         "add rsp, 0x48",
         "ret",
+        ".seh_endproc",
+        "",
+        ".globl phoecord_element_ids_enter_in_place",
+        ".def phoecord_element_ids_enter_in_place; .scl 2; .type 32; .endef",
+        ".p2align 4",
+        ".seh_proc phoecord_element_ids_enter_in_place",
+        "phoecord_element_ids_enter_in_place:",
+        // Home space and the float registers whole, aligned for the call.
+        "sub rsp, 0x68",
+        ".seh_stackalloc 0x68",
+        ".seh_endprologue",
+        // The caller's home space, under its stack arguments: places zero to three.
+        "mov [rsp + 0x70], rcx",
+        "mov [rsp + 0x78], rdx",
+        "mov [rsp + 0x80], r8",
+        "mov [rsp + 0x88], r9",
+        "movaps xmmword ptr [rsp + 0x20], xmm0",
+        "movaps xmmword ptr [rsp + 0x30], xmm1",
+        "movaps xmmword ptr [rsp + 0x40], xmm2",
+        "movaps xmmword ptr [rsp + 0x50], xmm3",
+        "lea rcx, [rsp + 0x70]",
+        "call rax",
+        "movaps xmm0, xmmword ptr [rsp + 0x20]",
+        "movaps xmm1, xmmword ptr [rsp + 0x30]",
+        "movaps xmm2, xmmword ptr [rsp + 0x40]",
+        "movaps xmm3, xmmword ptr [rsp + 0x50]",
+        "mov rcx, [rsp + 0x70]",
+        "mov rdx, [rsp + 0x78]",
+        "mov r8, [rsp + 0x80]",
+        "mov r9, [rsp + 0x88]",
+        "add rsp, 0x68",
+        // `rex64 jmp rax`, the form the unwinder knows as an epilogue's tail call.
+        ".byte 0x48, 0xff, 0xe0",
         ".seh_endproc",
     );
 }

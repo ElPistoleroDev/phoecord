@@ -29,6 +29,9 @@ pub(super) const ENDINGS: [Target; 4] = [Target::Text, Target::Image, Target::Ic
 pub(super) static HOOKS: [Hook; 4] = [
     hook!("paint glyph", painted::<GLYPH>),
     hook!("paint image", painted::<IMAGE>),
+    #[cfg(windows)]
+    Hook::new("paint svg", svg_detour),
+    #[cfg(not(windows))]
     hook!("paint svg", painted::<SVG>),
     hook!("paint quad", painted::<QUAD>),
 ];
@@ -61,6 +64,48 @@ unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
     guard("painting", || unsafe { repaint(KIND, &mut call.x) });
     // SAFETY: the caller's call, its subject at most swapped for a copy.
     unsafe { HOOKS[KIND].pass(&call) }
+}
+
+/// `paint_svg`'s detour on Win64, where it can take more arguments than a [`Call`] holds (nine on
+/// Stable 2.0.101989): the colour's pointer is changed where the caller put it and the original
+/// jumped to, so every other argument stays untouched, however many there are.
+#[cfg(windows)]
+#[unsafe(naked)]
+unsafe extern "C" fn svg_detour() {
+    core::arch::naked_asm!(
+        "lea rax, [rip + {run}]",
+        "jmp {enter}",
+        run = sym svg_in_place,
+        enter = sym crate::hooks::element_ids::win64::enter_in_place,
+    );
+}
+
+#[cfg(windows)]
+unsafe extern "C" fn svg_in_place(places: *mut usize) -> usize {
+    // SAFETY: Discord's own call of `paint_svg`, its places as `enter_in_place` gives them.
+    guard("painting", || unsafe {
+        in_place(places, |x| repaint(SVG, x));
+    });
+    HOOKS[SVG].original()
+}
+
+/// Runs `change` on a copy of the first eight argument places and writes back only those it
+/// changed.
+///
+/// # Safety
+/// `places` are readable for eight words, and those `change` changes are the callee's arguments.
+#[cfg(windows)]
+unsafe fn in_place(places: *mut usize, change: impl FnOnce(&mut [usize; 8])) {
+    // SAFETY: the caller's readable places.
+    let before = unsafe { places.cast::<[usize; 8]>().read() };
+    let mut now = before;
+    change(&mut now);
+    for (at, (now, before)) in now.into_iter().zip(before).enumerate() {
+        if now != before {
+            // SAFETY: an argument of the hooked function, whose place belongs to the callee.
+            unsafe { places.add(at).write(now) };
+        }
+    }
 }
 
 /// Points the call's argument at a changed copy when rules match.
@@ -291,6 +336,131 @@ mod tests {
             Stack::new(&stack(&[Some("b")])),
         );
         assert_eq!(memo.rules, Vec::<u32>::new());
+    }
+
+    /// `paint_svg` as Stable 2.0.101989 has it: nine places, the colour's the eighth. `path`
+    /// of 0 panics, as a call that unwinds.
+    #[cfg(windows)]
+    type PaintSvg = unsafe extern "C-unwind" fn(
+        usize,
+        *const Floats,
+        usize,
+        usize,
+        usize,
+        *const Floats,
+        usize,
+        *const Floats,
+        usize,
+    ) -> usize;
+
+    #[cfg(windows)]
+    thread_local! {
+        /// What the stand-in was called with.
+        static GOT: Cell<([usize; 6], [Floats; 3])> = const { Cell::new(([0; 6], [[0.0; 4]; 3])) };
+    }
+
+    #[cfg(windows)]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn paint_svg(
+        window: usize,
+        bounds: *const Floats,
+        path: usize,
+        data: usize,
+        len: usize,
+        transform: *const Floats,
+        mask: usize,
+        color: *const Floats,
+        cx: usize,
+    ) -> usize {
+        // SAFETY: the test's own floats, or the detour's copy.
+        let floats = unsafe { [*bounds, *transform, *color] };
+        GOT.set(([window, path, data, len, mask, cx], floats));
+        assert_ne!(path, 0, "unwinds");
+        std::hint::black_box(window + cx + len)
+    }
+
+    #[cfg(windows)]
+    static NINE: Hook = Hook::new("nine places", nine_detour);
+
+    #[cfg(windows)]
+    #[unsafe(naked)]
+    unsafe extern "C" fn nine_detour() {
+        core::arch::naked_asm!(
+            "lea rax, [rip + {run}]",
+            "jmp {enter}",
+            run = sym nine_in_place,
+            enter = sym crate::hooks::element_ids::win64::enter_in_place,
+        );
+    }
+
+    #[cfg(windows)]
+    unsafe extern "C" fn nine_in_place(places: *mut usize) -> usize {
+        // SAFETY: the test's call of `paint_svg`.
+        unsafe {
+            in_place(places, |x| {
+                x[7] = FLOATS.with(|cell| {
+                    cell.set([0.6, 0.5, 0.4, 0.3]);
+                    cell.as_ptr() as usize
+                });
+            });
+        }
+        NINE.original()
+    }
+
+    /// The Win64 `paint_svg` detour on a function of nine arguments: the colour alone is
+    /// swapped, for a copy, every other argument and the result pass, an unwind goes
+    /// through to the caller, and out it leaves the function as it was.
+    #[cfg(windows)]
+    #[test]
+    fn nine_arguments_pass_and_only_the_colour_changes() {
+        let (bounds, transform, color) = ([1.0; 4], [2.0; 4], [0.1, 0.2, 0.3, 0.4]);
+        let call = |path: usize| {
+            let f = std::hint::black_box(paint_svg as PaintSvg);
+            // SAFETY: the stand-in reads the three sets of floats only.
+            unsafe { f(1, &bounds, path, 3, 4, &transform, 6, &color, 8) }
+        };
+        let got = |color| ([1, 2, 3, 4, 6, 8], [bounds, transform, color]);
+        assert_eq!(call(2), 13);
+        assert_eq!(GOT.get(), got(color));
+        let target = paint_svg as PaintSvg as *const () as usize;
+        NINE.set(target, true).expect("hooked");
+        for _ in 0..3 {
+            assert_eq!(call(2), 13);
+            assert_eq!(GOT.get(), got([0.6, 0.5, 0.4, 0.3]));
+        }
+        assert_eq!(color, [0.1, 0.2, 0.3, 0.4], "Discord's own is not written");
+        assert!(std::panic::catch_unwind(|| call(0)).is_err());
+        assert_eq!(GOT.get().0, [1, 0, 3, 4, 6, 8]);
+        NINE.set(target, false).expect("taken out");
+        assert_eq!(call(2), 13);
+        assert_eq!(GOT.get(), got(color));
+    }
+
+    /// The float registers pass whole, and a register argument can be changed as well.
+    #[cfg(windows)]
+    #[test]
+    fn the_float_registers_pass_in_place() {
+        extern "C" fn mixed(a: f64, b: usize, c: f64, d: f64, e: f32, f: usize) -> f64 {
+            std::hint::black_box(a + b as f64 * 10.0 + c + d + f64::from(e) + f as f64 * 100.0)
+        }
+        unsafe extern "C" fn run(places: *mut usize) -> usize {
+            // SAFETY: the test's call of `mixed`, eight readable words of its caller's frame.
+            unsafe { in_place(places, |x| x[1] += 1) };
+            mixed as *const () as usize
+        }
+        #[unsafe(naked)]
+        unsafe extern "C" fn detour(a: f64, b: usize, c: f64, d: f64, e: f32, f: usize) -> f64 {
+            core::arch::naked_asm!(
+                "lea rax, [rip + {run}]",
+                "jmp {enter}",
+                run = sym run,
+                enter = sym crate::hooks::element_ids::win64::enter_in_place,
+            );
+        }
+        // SAFETY: `detour` has `mixed`'s own shape and jumps to it.
+        let sum = unsafe { detour(0.5, 1, 0.25, 0.125, 4.0, 3) };
+        assert_eq!(sum, 0.875 + 20.0 + 4.0 + 300.0);
     }
 
     fn quad(background: Floats, widths: Floats) -> Quad {

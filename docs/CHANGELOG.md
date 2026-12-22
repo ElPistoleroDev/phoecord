@@ -23,6 +23,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Built-in themes **Midnight**, **system24**, **ClearVision** and **Cyberpunk** on Stable 2.0.101989: the server list's scrollbar and fade, the Friends header and the message box's typing row get their own rules again (Discord no longer draws its `SurfaceFill` containers, which moved their neighbours).
+- Theme rules for icons (`#x::icon { color: … }`, `svg { color: … }`) work again on Windows Stable 2.0.101989 and the Canary builds after it, for the solid-colour icons Discord paints with `paint_svg`; the built-in themes' icon colours come back there. The client's function has nine arguments now, more than the hook passed on, so the hook was left out; it now changes the colour's pointer in place and jumps to the function with everything else as Discord left it. Older Windows builds use the same hook; Linux and macOS are unchanged. Not checked live.
 
 ## [1.4.3] - 2026-12-20
 
