@@ -60,6 +60,9 @@ const BLOCK: usize = 3_500;
 /// Lines in the notification where no window can be drawn.
 const NOTE_LINES: usize = 8;
 
+/// What one person did, each with the channel it was in.
+type Changes = Vec<(u64, What)>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum What {
     Join,
@@ -386,7 +389,7 @@ impl State {
             accounts, names, ..
         } = self;
         let account = accounts.entry(me).or_default();
-        let mut changes: Vec<(u64, String, Vec<(u64, What)>)> = Vec::new();
+        let mut changes: Vec<(u64, String, Changes)> = Vec::new();
         let mut note = |account: &mut Account, v: &Val, guild: u64| {
             let Some(user) = v.id_at(&["user_id"]) else {
                 return;
