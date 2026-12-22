@@ -136,7 +136,7 @@ pub struct Button {
 
 /// SilentMessageToggle's plugin id: its button is an icon, as in Vencord.
 const SILENT: &str = "silent_message_toggle";
-/// FakeDeafen's plugin id: an icon too, with a red slash over it while on.
+/// FakeDeafen's plugin id: headphones, with a red slash over them while on.
 const DEAFEN: &str = "fake_deafen";
 /// SilentTyping's plugin id: a keyboard, with a red slash over it while on.
 const SILENT_TYPING: &str = "silent_typing";
@@ -166,8 +166,13 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         key: KEY_PLUGIN + index,
     };
     if b.plugin == DEAFEN {
-        let glyph = Node::text("\u{1F576}", Tone::Text, crate::ui::kit::Size::Body);
-        return struck(glyph, on == Some(true)).press(press);
+        let icon = Node::Icon {
+            path: "icons/Headphones.svg",
+            size: ICON_SIZE,
+            color: ICON_GREY,
+            text: "\u{1F576}".into(),
+        };
+        return struck(icon, on == Some(true)).press(press);
     }
     if b.plugin == SILENT_TYPING {
         let icon = Node::Icon {
@@ -1371,6 +1376,11 @@ mod tests {
             let shown = format!("{:?}", plugin_button(0, &button, Some(on)));
             assert!(!shown.contains("Turn it"), "{shown}");
             assert_eq!(shown.contains("Danger"), on, "{shown}");
+            assert_eq!(shown.contains("Slash {"), on, "{shown}");
+            assert!(shown.contains("icons/Headphones.svg"), "{shown}");
+            assert!(shown.contains("11909825"), "grey: {shown}");
+            // The old glyph only where the client's icon cannot be built.
+            assert!(shown.contains("text: \"\u{1F576}\""), "{shown}");
         }
         let (bar, _clicks) = plugin_bar(
             vec![item(DEAFEN, "toggle", "Turn it", "chat_bar")],
