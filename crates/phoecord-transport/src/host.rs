@@ -521,6 +521,11 @@ impl<'a> ProxyHost<'a> {
         self
     }
 
+    /// The account the event belongs to, when it is known.
+    pub(crate) fn account(&self) -> Option<u64> {
+        self.session
+    }
+
     /// The account what this event starts belongs to.
     fn actor(&self) -> Option<u64> {
         self.session.filter(|_| self.acting)
@@ -690,7 +695,7 @@ impl Host for ProxyHost<'_> {
         }
         self.shared
             .timers
-            .schedule(&self.plugin, after_ms, tag, Instant::now())
+            .schedule_as(self.actor(), &self.plugin, after_ms, tag, Instant::now())
     }
 
     fn cancel_schedule(&mut self, tag: &str) {

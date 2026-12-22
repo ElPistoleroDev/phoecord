@@ -14,6 +14,7 @@ use phoecord_core::{
 use phoecord_plugin_runtime::Chain;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const FIRST: u64 = 101;
 const SECOND: u64 = 202;
@@ -255,4 +256,34 @@ fn an_account_alone_in_a_channel_owns_its_messages_there_before_it_is_opened() {
     let frame = json!({"op": 0, "t": "MESSAGE_CREATE", "d": d});
     rig.engine.on_dispatch(j(frame));
     assert!(message_facts::shared().has(id, bit::OWN));
+}
+
+#[test]
+fn what_a_click_starts_stays_its_accounts() {
+    let rig = Rig::new("started");
+    rig.open(FIRST, 101);
+    let effects = rig.menu(MenuClick::ServerList, "send");
+    assert_eq!((effects.account, effects.frames.len()), (Some(FIRST), 1));
+    rig.menu(MenuClick::ServerList, "later");
+    rig.open(SECOND, 201);
+    rig.accounts();
+    // The timer, and the one it sets, are the first's though the second is on screen now.
+    let mut now = Instant::now();
+    for _ in 0..2 {
+        now += Duration::from_secs(1);
+        for (account, plugin, tag) in rig.engine.shared.timers.take_due(now) {
+            let effects = rig.engine.fire_timer_as(account, &plugin, &tag);
+            assert_eq!(effects.account, Some(FIRST));
+        }
+    }
+    assert_eq!(rig.accounts(), [Some(FIRST); 2]);
+}
+
+#[test]
+fn a_resume_names_its_account_as_an_identify_does() {
+    // base64 of 101: what a user token starts with.
+    let frame = |op: i64| j(json!({"op": op, "d": {"token": "MTAx.a.b"}}));
+    assert_eq!(crate::identify_account(&frame(2)), Some(FIRST));
+    assert_eq!(crate::identify_account(&frame(6)), Some(FIRST));
+    assert_eq!(crate::identify_account(&frame(3)), None);
 }

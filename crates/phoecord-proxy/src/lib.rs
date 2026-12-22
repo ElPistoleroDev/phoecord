@@ -285,14 +285,24 @@ impl Proxy {
 
     /// A due timer: what the plugin queues goes out at once (see [`Engine::fire_timer`]).
     pub fn fire_timer(&self, plugin: &str, tag: &str) {
-        let effects = self.engine.fire_timer(plugin, tag);
+        self.fire_timer_as(None, plugin, tag);
+    }
+
+    /// [`Proxy::fire_timer`] for a timer set by something the user did as `account`.
+    pub fn fire_timer_as(&self, account: Option<u64>, plugin: &str, tag: &str) {
+        let effects = self.engine.fire_timer_as(account, plugin, tag);
         self.deliver(effects);
     }
 
     /// Run sends plugins queued with `Host::emit_send` through the Send chain once and return
     /// the frames to send, in order (see [`Engine::chain_queued`]).
     pub fn chain_queued(&self, sends: Vec<(i64, Val)>) -> Vec<Val> {
-        let effects = self.engine.chain_queued(sends);
+        self.chain_queued_as(None, sends)
+    }
+
+    /// [`Proxy::chain_queued`] for the gateway connection of one account.
+    pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Vec<Val> {
+        let effects = self.engine.chain_queued_as(account, sends);
         self.publish(effects.locals);
         effects.frames
     }
@@ -311,10 +321,11 @@ impl Proxy {
     }
 
     /// Hand what plugins queued outside a gateway frame to the connections: payloads to the
-    /// client, frames to the newest live gateway connection (none: dropped with a log line).
+    /// client, frames to the live gateway connection of the event's account (none: dropped with a
+    /// log line).
     fn deliver(&self, effects: Effects) {
         self.publish(effects.locals);
-        self.live.push(effects.frames);
+        self.live.push(effects.account, effects.frames);
     }
 
     pub fn gateway_active(&self) -> bool {

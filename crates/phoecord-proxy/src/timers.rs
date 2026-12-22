@@ -1,5 +1,5 @@
 //! The proxy's timer driver: a task that sleeps until the earliest plugin timer
-//! (`Host::schedule`) is due and fires it through [`Proxy::fire_timer`]. The store of pending
+//! (`Host::schedule`) is due and fires it through [`Proxy::fire_timer_as`]. The store of pending
 //! timers is [`phoecord_transport::timers::Timers`].
 
 use crate::Proxy;
@@ -26,8 +26,8 @@ pub(crate) async fn drive(proxy: Weak<Proxy>, timers: Arc<Timers>) {
             }
         }
         let Some(proxy) = proxy.upgrade() else { return };
-        for (plugin, tag) in timers.take_due(Instant::now()) {
-            proxy.fire_timer(&plugin, &tag);
+        for (account, plugin, tag) in timers.take_due(Instant::now()) {
+            proxy.fire_timer_as(account, &plugin, &tag);
         }
     }
 }

@@ -77,10 +77,13 @@ pub struct SendResult {
 /// at once.
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
+    /// The account of the event that queued them: `frames` go on its gateway connection and no
+    /// other account's. `None`: unknown.
+    pub account: Option<u64>,
     /// Server → client payloads (`Host::emit_dispatch`): to the client's gateway connection.
     pub locals: Vec<Val>,
-    /// Client → server frames (`{"op":…,"d":…}`), already through the Send chain: to the newest
-    /// live gateway connection (none: dropped).
+    /// Client → server frames (`{"op":…,"d":…}`), already through the Send chain: to the live
+    /// gateway connection of `account` (unknown: the newest one; none: dropped).
     pub frames: Vec<Val>,
 }
 
@@ -318,7 +321,7 @@ impl Engine {
             .record_request(method, route, body.as_ref());
         let mut host = ProxyHost::new(&self.shared, &cfg)
             .with_query(query)
-            .with_session(session);
+            .acting_as(session);
         let outcome = self
             .chain
             .rest_request(&mut host, method, route, body.as_mut());
@@ -426,7 +429,7 @@ impl Engine {
             });
         let mut host = ProxyHost::new(&self.shared, &cfg)
             .with_query(query)
-            .with_session(session);
+            .acting_as(session);
         let outcome = self
             .chain
             .rest_response(&mut host, method, route, status, body);
@@ -614,10 +617,16 @@ impl Engine {
     /// A due timer: a [`TIMER_EVENT`] dispatch for `plugin` alone (skipped when it is off or does
     /// not want it). What it queues is returned for the transport to deliver at once.
     pub fn fire_timer(&self, plugin: &str, tag: &str) -> Effects {
+        self.fire_timer_as(None, plugin, tag)
+    }
+
+    /// [`Engine::fire_timer`] for a timer set by something the user did as `account`: it, and the
+    /// timers it sets, stay that account's.
+    pub fn fire_timer_as(&self, account: Option<u64>, plugin: &str, tag: &str) -> Effects {
         let cfg = self.cfg();
         let mut payload = timers::timer_payload(tag);
         let mut extra = Vec::new();
-        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let mut host = ProxyHost::new(&self.shared, &cfg).acting_as(account);
         let ran = self
             .chain
             .dispatch_to(&mut host, plugin, TIMER_EVENT, &mut payload, &mut extra);
@@ -638,14 +647,22 @@ impl Engine {
     /// the way. A send the chain drops is left out; sends plugins queue while this runs follow the
     /// frame as they are (never chained again, so a plugin cannot loop).
     pub fn chain_queued(&self, sends: Vec<(i64, Val)>) -> Effects {
-        let mut out = Effects::default();
+        self.chain_queued_as(None, sends)
+    }
+
+    /// [`Engine::chain_queued`] for sends queued by an event of `account`.
+    pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Effects {
+        let mut out = Effects {
+            account,
+            ..Effects::default()
+        };
         if sends.is_empty() {
             return out;
         }
         let cfg = self.cfg();
         for (op, payload) in sends {
             let mut frame = queued_frame(op, payload);
-            let mut host = ProxyHost::new(&self.shared, &cfg);
+            let mut host = ProxyHost::new(&self.shared, &cfg).with_session(account);
             let outcome = self.chain.send(&mut host, op, &mut frame);
             out.locals.append(&mut host.locals);
             if !matches!(outcome, Outcome::Dropped { .. } | Outcome::Replied { .. }) {
@@ -660,13 +677,10 @@ impl Engine {
     /// The effects of one event outside a gateway frame: its local payloads, and its queued
     /// sends through the Send chain.
     fn finish(&self, mut host: ProxyHost<'_>) -> Effects {
-        let mut effects = Effects {
-            locals: std::mem::take(&mut host.locals),
-            frames: Vec::new(),
-        };
-        let mut chained = self.chain_queued(host.sends);
-        effects.locals.append(&mut chained.locals);
-        effects.frames = chained.frames;
+        let mut locals = std::mem::take(&mut host.locals);
+        let mut effects = self.chain_queued_as(host.account(), host.sends);
+        locals.append(&mut effects.locals);
+        effects.locals = locals;
         effects
     }
 }
@@ -718,9 +732,10 @@ fn ready_user_of(name: &str, payload: &Val) -> Option<u64> {
         .flatten()
 }
 
-/// The account an `IDENTIFY` (op 2) frame's token belongs to; remembered as a known account.
+/// The account the token of an `IDENTIFY` (op 2) or a `RESUME` (op 6, which gets no `READY`)
+/// belongs to; remembered as a known account.
 pub fn identify_account(payload: &Val) -> Option<u64> {
-    if payload.get("op").and_then(Val::as_i64) != Some(2) {
+    if !matches!(payload.get("op").and_then(Val::as_i64), Some(2 | 6)) {
         return None;
     }
     payload

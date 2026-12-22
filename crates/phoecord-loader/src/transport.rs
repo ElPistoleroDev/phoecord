@@ -113,8 +113,8 @@ impl Delivery {
         }
     }
 
-    fn fire(&self, plugin: &str, tag: &str) {
-        self.effects(self.engine.fire_timer(plugin, tag));
+    fn fire(&self, account: Option<u64>, plugin: &str, tag: &str) {
+        self.effects(self.engine.fire_timer_as(account, plugin, tag));
     }
 
     fn queue(&self) -> MutexGuard<'_, VecDeque<Val>> {
@@ -566,8 +566,8 @@ fn tick(delivery: &Delivery, stop: &AtomicBool) {
                 &delivery.log,
                 || (),
                 || {
-                    for (plugin, tag) in timers.take_due(now) {
-                        delivery.fire(&plugin, &tag);
+                    for (account, plugin, tag) in timers.take_due(now) {
+                        delivery.fire(account, &plugin, &tag);
                     }
                 },
             ),
