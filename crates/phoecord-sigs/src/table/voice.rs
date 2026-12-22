@@ -42,7 +42,8 @@ pub struct VoiceRowFlags {
 
 /// [`VoiceRowFlags`] of the row builder ([`super::views::voice_user_row`]): decoded from the one
 /// function naming all four icons that reads its flags through a pointer ([`flags_of`]), and
-/// taken only when the row builder reads the same four bytes of its own record.
+/// taken only when the row builder reads the same four bytes of its own record and writes none of
+/// it (so that it can be handed a copy).
 pub fn voice_row(ix: &Index<'_>) -> Found<VoiceRowFlags> {
     windows(ix)?;
     let row = super::views::voice_user_row(ix)?;
@@ -67,6 +68,10 @@ pub fn voice_row(ix: &Index<'_>) -> Found<VoiceRowFlags> {
     let flags = one("the voice icons' flags", &found)?;
     let row = code(ix, row)?;
     let slot = stack_slot(&row, ARG5).ok_or("the voice row's record argument is not decoded")?;
+    if let Some(at) = written(&row, slot) {
+        // A copy handed to it instead would keep what it writes.
+        return Err(format!("the voice row writes its record at +{at:#x}"));
+    }
     let read = bytes_read(&row, slot);
     let four = [
         flags.self_mute,
@@ -132,14 +137,21 @@ fn code(ix: &Index<'_>, start: usize) -> Found<Vec<Instruction>> {
 
 /// Where a function that keeps a frame in `rbp` finds the stack argument at `[rsp + arg]` of its
 /// entry: the displacement from `rbp`, by a prologue of pushes, `sub rsp, n` and
-/// `lea rbp, [rsp + m]`.
+/// `lea rbp, [rsp + m]`; a frame of a page or more is `mov eax, n`, a probe and `sub rsp, rax`.
 pub(super) fn stack_slot(code: &[Instruction], arg: i64) -> Option<i64> {
-    let (mut pushed, mut sub) = (0_i64, 0_i64);
+    let (mut pushed, mut sub, mut eax) = (0_i64, 0_i64, None);
     for insn in code {
         match insn.mnemonic() {
             Mnemonic::Push => pushed += 8,
             Mnemonic::Sub if insn.op0_register() == Register::RSP => {
-                sub = insn.immediate(1) as i64;
+                sub = if insn.op1_register() == Register::RAX {
+                    eax?
+                } else {
+                    insn.try_immediate(1).ok()? as i64
+                };
+            }
+            Mnemonic::Mov if insn.op0_register() == Register::EAX => {
+                eax = insn.try_immediate(1).ok().map(|n| n as i64);
             }
             Mnemonic::Lea
                 if insn.op0_register() == Register::RBP && insn.memory_base() == Register::RSP =>
@@ -303,14 +315,33 @@ fn bytes_read(code: &[Instruction], slot: i64) -> BTreeSet<u64> {
     let mut read = BTreeSet::new();
     for insn in code {
         // `or r11b, [record + n]` and `cmp` read a flag too.
-        let writes = insn.op0_kind() == OpKind::Memory
-            && !matches!(insn.mnemonic(), Mnemonic::Cmp | Mnemonic::Test);
-        if insn.memory_size().size() == 1 && !writes && track.through(insn) {
+        if insn.memory_size().size() == 1 && !writes(insn) && track.through(insn) {
             read.insert(insn.memory_displacement64());
         }
         track.step(insn, loads_slot(insn, slot));
     }
     read
+}
+
+/// Whether `insn` writes its memory operand.
+fn writes(insn: &Instruction) -> bool {
+    insn.op0_kind() == OpKind::Memory
+        && !matches!(
+            insn.mnemonic(),
+            Mnemonic::Cmp | Mnemonic::Test | Mnemonic::Push | Mnemonic::Call | Mnemonic::Jmp
+        )
+}
+
+/// The first offset `code` writes at, through the pointer it finds at `[rbp + slot]`.
+fn written(code: &[Instruction], slot: i64) -> Option<u64> {
+    let mut track = Track::default();
+    for insn in code {
+        if writes(insn) && track.through(insn) {
+            return Some(insn.memory_displacement64());
+        }
+        track.step(insn, loads_slot(insn, slot));
+    }
+    None
 }
 
 /// Whether `insn` is `mov reg, [rbp + slot]` (8 bytes).
@@ -466,6 +497,13 @@ mod tests {
         ]);
         assert_eq!(stack_slot(&code, ARG5), Some(0x40));
         assert_eq!(stack_slot(&code[..2], ARG5), None, "no frame register");
+        let big = insns(&[
+            0x55, // push rbp
+            0xb8, 0x00, 0x20, 0, 0, // mov eax, 0x2000
+            0x48, 0x29, 0xc4, // sub rsp, rax
+            0x48, 0x8d, 0x6c, 0x24, 0x20, // lea rbp, [rsp + 0x20]
+        ]);
+        assert_eq!(stack_slot(&big, ARG5), Some(0x2010));
     }
 
     #[test]
@@ -481,6 +519,12 @@ mod tests {
             bytes_read(&code, 0x40).into_iter().collect::<Vec<_>>(),
             [0x72, 0x74]
         );
+        assert_eq!(written(&code, 0x40), None);
+        let code = insns(&[
+            0x48, 0x8b, 0x45, 0x40, // mov rax, [rbp + 0x40]
+            0x88, 0x48, 0x72, // mov [rax + 0x72], cl
+        ]);
+        assert_eq!(written(&code, 0x40), Some(0x72));
     }
 
     #[test]
