@@ -468,6 +468,8 @@ pub mod fake {
         pub check_fails: RefCell<bool>,
         /// The Run key "in the registry": `run_key_set` and `run_key_delete` change it.
         pub run_values: RefCell<Vec<(String, String)>>,
+        /// `systemctl` is not there.
+        pub no_systemd: RefCell<bool>,
         /// `StartupApproved\Run` "in the registry".
         pub approved: RefCell<Vec<(String, Vec<u8>)>>,
     }
@@ -547,6 +549,10 @@ pub mod fake {
             self.hit(format!("launchctl_unload {}", plist.display()))
         }
         fn systemd_enable(&self, unit: &str) -> Result<()> {
+            if *self.no_systemd.borrow() {
+                return Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+                    .context("running systemctl");
+            }
             self.hit(format!("systemd_enable {unit}"))
         }
         fn systemd_disable(&self, unit: &str) -> Result<()> {

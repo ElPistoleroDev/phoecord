@@ -11,6 +11,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: links and copied texts from the plugins' menu entries work after a restart of the computer too. The PhoeCord that starts at sign-in starts before the desktop does, so it could not reach your browser or the clipboard; it takes the display from the running Discord now. Not seen live yet.
 - Linux: MessageLogger can again show a message that was deleted before PhoeCord saw it, from Discord's own cache; it looked for the cache in the wrong folder. Not seen live yet.
 - Linux: removing PhoeCord finishes when its autostart unit file was deleted before; until now one step failed every time and stayed on the list. Not seen live yet.
+- Linux: the setup finishes on systems without systemd (Void, Artix, Devuan and others). It stopped at the autostart step; now that step is skipped, and starting Discord through PhoeCord starts everything it needs. Not seen live yet.
+- Linux: running the setup again after PhoeCord's folder was moved, or its autostart unit was deleted, makes the autostart work again. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
