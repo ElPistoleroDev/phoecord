@@ -183,6 +183,9 @@ pub mod status_bubble_probe;
 pub mod toolbar;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
+/// RoleColorEverywhere's `voiceUsers`: a voice user's row in the channel list takes their role
+/// colour (P.97).
+pub mod voice_user_color;
 pub use crate::found;
 /// MessageLogger's red text where the client takes the body's colour: the body builder.
 #[cfg(feature = "dll")]
