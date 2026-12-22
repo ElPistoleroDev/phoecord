@@ -177,7 +177,7 @@ fn encoder_before_send_text(ix: &Index<'_>, sender: &Func<'_>) -> Found<usize> {
     let send_text = gateway_send_text(ix)?;
     let mut sites = HashMap::<usize, usize>::new();
     for caller in sender.callers().iter() {
-        for encoder in frame_sites(ix, &caller, send_text)?.into_iter().flatten() {
+        for encoder in frame_sites(ix, caller, send_text)?.into_iter().flatten() {
             *sites.entry(encoder).or_default() += 1;
         }
     }
