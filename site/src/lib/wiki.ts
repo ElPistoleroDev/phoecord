@@ -210,7 +210,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Turn on **Get through to Discord when it is blocked**. Leave **How far to go** on **Without a driver** for now.",
               "Close Discord completely, also in the tray, and open it from the PhoeCord window.",
               "Keep the **Bypass** tab open: it shows what PhoeCord is trying and what works. The first search can take a few minutes.",
-              "Join a voice channel once. If nobody hears you or it keeps connecting, stay for half a minute, leave and join again: PhoeCord tries another method for voice after a failed attempt.",
+              "Join a voice channel once. If nobody hears you or it keeps connecting, stay for a minute, leave and join again: PhoeCord tries another method for voice after a failed attempt.",
             ] },
             { p: "**Flow (Windows only).** When the methods without a driver are not enough, choose **All the way, with Flow** and press **Install the driver**. Windows asks for administrator rights once. This adds a service that PhoeCord starts only when it is needed, and WinDivert, a driver that can change network packets. An antivirus may object to WinDivert, and a game's anti-cheat may not accept it; PhoeCord can pause Flow while Valorant or FACEIT runs." },
             {
@@ -763,7 +763,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Включите **Пробиваться к Discord, если он заблокирован**. В пункте **Как далеко заходить** пока оставьте **Без драйвера**.",
               "Полностью закройте Discord, в том числе в трее, и откройте его из окна PhoeCord.",
               "Не закрывайте вкладку **Обход блокировок**: на ней видно, что PhoeCord пробует и что работает. Первый поиск может занять несколько минут.",
-              "Один раз зайдите в голосовой канал. Если вас не слышно или подключение не заканчивается, подождите полминуты, выйдите и зайдите снова: после неудачной попытки PhoeCord пробует для голоса другой способ.",
+              "Один раз зайдите в голосовой канал. Если вас не слышно или подключение не заканчивается, подождите минуту, выйдите и зайдите снова: после неудачной попытки PhoeCord пробует для голоса другой способ.",
             ] },
             { p: "**Flow (только Windows).** Если способов без драйвера мало, выберите **До конца, с Flow** и нажмите **Установить драйвер**. Windows один раз спросит права администратора. Появятся служба, которую PhoeCord запускает только при необходимости, и WinDivert, драйвер, который умеет менять сетевые пакеты. Антивирус может ругаться на WinDivert, а античит игры может его не принять; PhoeCord умеет останавливать Flow, пока запущен Valorant или FACEIT." },
             {

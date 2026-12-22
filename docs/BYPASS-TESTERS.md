@@ -35,6 +35,8 @@ How a part failed tells the kind of filter:
 
 The `voice flow:` lines are needed because the file cannot say that the voice hook never went in: `off (…)` names the reason, `in discord_media_core.dll` means it is in, `fakes "<recipe>"` what was sent. No `voice with` line in the file and no `the voice server …` line in the log: no call was judged.
 
+Voice climbs one step for each connection that failed, the four light recipes before Flow. Ten minutes may end before Flow had its turn for voice: then the last `voice with` line names a light step, and the result says nothing about Flow and voice.
+
 Not in either: what Discord does before its window opens (its updater), and how a voice call sounds. The volunteer writes both.
 
 ---
@@ -53,14 +55,14 @@ Not in either: what Discord does before its window opens (its updater), and how 
 
 1. В окне PhoeCord откройте вкладку **Обход блокировок** и включите **Пробиваться к Discord, если он заблокирован**. **Как далеко заходить**: **Без драйвера**.
 2. Откройте Discord из окна PhoeCord. Подождите до 3 минут, пока на вкладке не появится **Discord отвечает** или **В этой сети ничего не сработало**.
-3. Если отвечает: откройте чат с картинками, потом зайдите в голосовой канал на полминуты. Не подключается? Выйдите и зайдите ещё раз, до трёх раз.
+3. Если отвечает: откройте чат с картинками, потом зайдите в голосовой канал. Не подключается? Побудьте в нём минуту: PhoeCord за это время пробует другие способы. Потом выйдите и зайдите ещё раз.
 
 Всё работает, и голос тоже? Переходите к шагу 3.
 
 **Шаг 2. С драйвером (5 минут).** Нужны права администратора. Не хотите ставить драйвер, пропустите этот шаг.
 
 1. **Как далеко заходить**: **До конца, с Flow**. Нажмите **Установить драйвер** и разрешите.
-2. Подождите до 4 минут, потом снова проверьте чат, картинки и голос.
+2. Подождите до 4 минут, потом снова проверьте чат и картинки. С голосом так же: минута в канале, выйти, зайти ещё раз.
 
 **Шаг 3. Что прислать (1 минута)**
 
@@ -93,14 +95,14 @@ Not in either: what Discord does before its window opens (its updater), and how 
 
 1. PhoeCord penceresinde **Bypass** sekmesini açın ve **Get through to Discord when it is blocked** seçeneğini açın. **How far to go**: **Without a driver**.
 2. Discord'u PhoeCord penceresinden açın. Sekmede **Discord answers** veya **Nothing worked on this network** yazana kadar en fazla 3 dakika bekleyin.
-3. Yanıt veriyorsa: içinde resim olan bir sohbet açın, sonra yarım dakikalığına bir ses kanalına girin. Bağlanmıyor mu? Çıkıp yeniden girin, en fazla üç kez.
+3. Yanıt veriyorsa: içinde resim olan bir sohbet açın, sonra bir ses kanalına girin. Bağlanmıyor mu? Bir dakika kanalda kalın: PhoeCord bu sırada başka yöntemler dener. Sonra çıkıp bir kez daha girin.
 
 Ses dahil her şey çalışıyor mu? 3. adıma geçin.
 
 **2. Adım: sürücüyle (5 dakika).** Yönetici izni gerekir. Sürücü kurmak istemiyorsanız bu adımı atlayın.
 
 1. **How far to go**: **All the way, with Flow**. **Install the driver** düğmesine basın ve izin verin.
-2. En fazla 4 dakika bekleyin, sonra sohbeti, resimleri ve sesi yeniden deneyin.
+2. En fazla 4 dakika bekleyin, sonra sohbeti ve resimleri yeniden deneyin. Ses için de aynısı: kanalda bir dakika kalın, çıkın, bir kez daha girin.
 
 **3. Adım: ne göndereceksiniz (1 dakika)**
 
@@ -133,14 +135,14 @@ Dosyada ve bu satırlarda mesajlarınız, adınız, hesabınız, IP adresleriniz
 
 1. In the PhoeCord window open the **Bypass** tab and turn on **Get through to Discord when it is blocked**. **How far to go**: **Without a driver**.
 2. Open Discord from the PhoeCord window. Wait up to 3 minutes until the tab says **Discord answers** or **Nothing worked on this network**.
-3. If it answers: open a chat with pictures, then join a voice channel for half a minute. It does not connect? Leave and join again, up to three times.
+3. If it answers: open a chat with pictures, then join a voice channel. It does not connect? Stay in it for a minute: PhoeCord tries other methods meanwhile. Then leave and join once more.
 
 Everything works, voice too? Go to step 3.
 
 **Step 2. With the driver (5 minutes).** It needs administrator rights. If you do not want to install a driver, skip this step.
 
 1. **How far to go**: **All the way, with Flow**. Press **Install the driver** and allow it.
-2. Wait up to 4 minutes, then try chat, pictures and voice again.
+2. Wait up to 4 minutes, then try chat and pictures again. The same for voice: a minute in the channel, leave, join once more.
 
 **Step 3. What to send (1 minute)**
 
