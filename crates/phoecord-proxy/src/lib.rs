@@ -1090,6 +1090,7 @@ mod tests {
                 if slow {
                     tokio::task::block_in_place(|| std::thread::sleep(HOLD));
                     host.cancel_schedule("next");
+                    self.1.lock().unwrap().push("done".into());
                 }
             }
             Verdict::Pass
@@ -1108,23 +1109,28 @@ mod tests {
         p.apply(cfg);
         let (_guard, mut rx) = p.live.register();
         p.spawn_timers();
-        let started = std::time::Instant::now();
         schedule_for(&p, "other", 0, "slow");
+        while waits.1.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let started = std::time::Instant::now();
         schedule_for(&p, "other", 200, "next");
         schedule_for(&p, "other", 201, "last");
         schedule_for(&p, "ticker", 100, "click");
         assert_eq!(next(&mut rx).await.str_at(&["d", "tag"]), Some("click"));
         let took = started.elapsed();
         println!("another plugin's timer, due after 100 ms, fired after {took:?}");
-        assert!(took < HOLD, "it waited for the slow one: {took:?}");
+        assert_eq!(
+            *waits.1.lock().unwrap(),
+            ["slow"],
+            "it waited for the slow one"
+        );
         // The plugin's own ones wait, and the slow one could still cancel what was due meanwhile.
-        assert_eq!(*waits.1.lock().unwrap(), ["slow"]);
-        while waits.1.lock().unwrap().len() < 2 {
+        while waits.1.lock().unwrap().len() < 3 {
             assert!(started.elapsed() < HOLD * 10);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(started.elapsed() >= HOLD);
-        assert_eq!(*waits.1.lock().unwrap(), ["slow", "last"]);
+        assert_eq!(*waits.1.lock().unwrap(), ["slow", "done", "last"]);
     }
 
     /// Two plugins' late updates of one message build on each other: the second one's timer waits
