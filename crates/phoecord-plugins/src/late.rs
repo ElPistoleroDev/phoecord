@@ -94,6 +94,33 @@ pub fn update(msg: &Val, keys: &[&str]) -> Val {
     frame
 }
 
+/// A plugin's own timer that is not set twice, for work with no message to it. The host drops a
+/// timer that falls due while its plugin is off, so one that is overdue counts as not set: a mere
+/// flag would then hold the plugin's work up until the next start.
+#[derive(Debug, Default)]
+pub struct Alarm(Option<Instant>);
+
+impl Alarm {
+    pub fn is_set(&self) -> bool {
+        self.0.is_some_and(|due| Instant::now() < due + LOST)
+    }
+
+    /// The timer was scheduled, or its work runs and takes at most `ms`.
+    pub fn set(&mut self, ms: u64) {
+        self.0 = Some(Instant::now() + Duration::from_millis(ms));
+    }
+
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    /// As it stands once the timer was due with the plugin off.
+    #[cfg(test)]
+    pub fn lose(&mut self) {
+        self.0 = Instant::now().checked_sub(LOST);
+    }
+}
+
 impl Late {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)

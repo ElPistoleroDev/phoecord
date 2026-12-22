@@ -19,6 +19,7 @@
 //! can be shown (the proxy transport's `phoecord.exe`) a notification says so.
 
 use crate::copy_file_contents::fetch_message;
+use crate::late::Alarm;
 use crate::outside::{self, Pick};
 use phoecord_core::plugin::{FilePart, HostResponse, TIMER_EVENT};
 use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
@@ -111,6 +112,8 @@ struct Waiting {
     message: u64,
     picked: Arc<Mutex<Option<Pick>>>,
     polls: u32,
+    /// The timer that looks for the file.
+    timer: Alarm,
 }
 
 pub struct AddAttachments {
@@ -147,7 +150,7 @@ impl AddAttachments {
     }
 
     fn menu(&self, host: &mut dyn Host, channel: u64, message: u64) {
-        if self.waiting().is_some() {
+        if self.waiting().as_ref().is_some_and(|w| w.timer.is_set()) {
             Self::tell(host, "add-attachments-busy", &[]);
             return;
         }
@@ -173,11 +176,14 @@ impl AddAttachments {
             Self::tell(host, "add-attachments-no-dialog", &[]);
             return;
         }
+        let mut timer = Alarm::default();
+        timer.set(POLL_MS);
         *self.waiting() = Some(Waiting {
             channel,
             message,
             picked,
             polls: 0,
+            timer,
         });
     }
 
@@ -195,6 +201,7 @@ impl AddAttachments {
             None => {
                 waiting.polls += 1;
                 if waiting.polls < MOST_POLLS && host.schedule(POLL_MS, TIMER_TAG).is_ok() {
+                    waiting.timer.set(POLL_MS);
                     *self.waiting() = Some(waiting);
                 }
             }
@@ -409,12 +416,28 @@ mod tests {
     }
 
     fn waiting_for(p: &AddAttachments, pick: Option<Pick>) {
+        let mut timer = Alarm::default();
+        timer.set(POLL_MS);
         *p.waiting() = Some(Waiting {
             channel: CH,
             message: MSG,
             picked: Arc::new(Mutex::new(pick)),
             polls: 0,
+            timer,
         });
+    }
+
+    #[test]
+    fn a_dialog_open_when_the_plugin_went_off_does_not_keep_it_busy() {
+        let p = AddAttachments::new();
+        let mut h = host_with(message(ME, ""));
+        h.rest_answers.clear();
+        waiting_for(&p, None);
+        click(&p, &mut h);
+        assert!(h.rest_calls.is_empty(), "busy with the open dialog");
+        p.waiting().as_mut().unwrap().timer.lose();
+        click(&p, &mut h);
+        assert_eq!(h.rest_calls.len(), 1);
     }
 
     #[test]

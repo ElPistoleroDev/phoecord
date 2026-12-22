@@ -26,11 +26,12 @@
 //! `removeGameActivityStatus` (the client's own activity line has no hook) and the tooltips
 //! (`hideTooltip`; no hover on pinned icons).
 
+use crate::late::Alarm;
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "better_activities";
@@ -417,7 +418,7 @@ pub fn icon_options(host: &dyn Host) -> IconOptions {
 pub struct BetterActivities {
     manifest: Manifest,
     model: Arc<Activities>,
-    ticking: AtomicBool,
+    ticking: Mutex<Alarm>,
 }
 
 impl BetterActivities {
@@ -438,8 +439,12 @@ impl BetterActivities {
         BetterActivities {
             manifest: m,
             model,
-            ticking: AtomicBool::new(false),
+            ticking: Mutex::default(),
         }
+    }
+
+    fn ticking(&self) -> MutexGuard<'_, Alarm> {
+        self.ticking.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Asks for up to [`PER_TICK`] queued applications' icons.
@@ -497,7 +502,7 @@ impl Plugin for BetterActivities {
             return Verdict::Pass;
         };
         if name == TIMER_EVENT {
-            self.ticking.store(false, Ordering::Relaxed);
+            self.ticking().clear();
             self.fetch(host);
         } else {
             let (me, only) = (host.self_id(), host.self_ids().len() < 2);
@@ -506,12 +511,11 @@ impl Plugin for BetterActivities {
                 .observe(name, dispatch_data(payload), me, only);
         }
         let queued = !self.model.lock().apps.queue.is_empty();
-        if queued
-            && !self.ticking.swap(true, Ordering::Relaxed)
-            && host.schedule(TICK_MS, TICK_TAG).is_err()
-        {
-            self.ticking.store(false, Ordering::Relaxed);
+        let mut ticking = self.ticking();
+        if queued && !ticking.is_set() && host.schedule(TICK_MS, TICK_TAG).is_ok() {
+            ticking.set(TICK_MS);
         }
+        drop(ticking);
         Verdict::Pass
     }
 }
@@ -741,6 +745,19 @@ mod tests {
         dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
         dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
         assert!(model.icons(5, IconOptions::default())[0].url.is_some());
+    }
+
+    #[test]
+    fn a_tick_lost_while_the_plugin_was_off_does_not_stop_the_icons() {
+        let p = BetterActivities::with_model(Arc::default());
+        let mut h = Rec::default();
+        let game = r#"{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G","application_id":"7"}]}"#;
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        assert_eq!(h.scheduled.len(), 1);
+        p.ticking().lose();
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        assert_eq!(h.scheduled.len(), 2);
     }
 
     #[test]
