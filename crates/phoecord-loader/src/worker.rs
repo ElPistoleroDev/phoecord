@@ -362,6 +362,30 @@ pub fn rail_surface(
     true
 }
 
+/// The parts of plugins that are off on a Linux client ([`phoecord_transport::parts::REQUIRES`]):
+/// the hooks only the Windows loader puts (the marks and role headers of the 2.0.x member list,
+/// ImageZoom's viewer), what the view layout of the build does not know (`member`, `profile`) and
+/// the views in `failed`.
+pub fn linux_parts_off(member: bool, profile: bool, failed: &[&str]) -> Vec<String> {
+    use phoecord_transport::parts;
+    let mut off = vec![
+        parts::MEMBER_NODES,
+        parts::MEMBER_HEADER,
+        parts::IMAGE_VIEWER,
+    ];
+    if !member {
+        off.push(parts::MEMBER_ROW);
+    }
+    if !profile {
+        off.push(parts::PROFILE_USER);
+    }
+    off.extend(failed);
+    off.into_iter()
+        .map(str::to_owned)
+        .chain(parts::runtime_off())
+        .collect()
+}
+
 /// The view wraps checked on Linux (3.4.4), on the root view's render: the overlay (toasts,
 /// PhoeCord's notices) for now, prepared in `set` (active once it is installed). Returns the
 /// views prepared. Each view stands alone: one whose render is not located, or whose prologue the
@@ -503,8 +527,21 @@ pub fn prepare_linux_views(
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
     }
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
+    // For the plugin list, as on Windows: which plugins are on with a part off here (#1154).
+    let tell_parts = |failed: &[&str]| {
+        use phoecord_transport::{config::Paths, parts};
+        let off = linux_parts_off(
+            views.is_some_and(|l| l.member_known()),
+            views.is_some_and(|l| l.profile_known()),
+            failed,
+        );
+        let status = parts::Status::new(scan.build.to_string(), off);
+        parts::write(&Paths::resolve().data, &status);
+        parts::set_current(status);
+    };
     if hooks.is_empty() && !hover_bar {
         log.log("view wrap: off (no surface on this build)");
+        tell_parts(&[]);
         return Vec::new();
     }
     let locate = |view| match (&row, view) {
@@ -522,15 +559,20 @@ pub fn prepare_linux_views(
     // SAFETY: each address is the unique match of that view's render locator in this image.
     let results = unsafe { view_wrap::prepare(set, hooks, locate, &hook_log) };
     let mut on = Vec::new();
+    let mut failed = Vec::new();
     if hover_bar {
         on.push("hover_bar");
     }
     for (view, result) in results {
         match result {
             Ok(()) => on.push(view.signature()),
-            Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
+            Err(e) => {
+                log.log(&format!("view wrap: {} off ({e})", view.signature()));
+                failed.push(view.signature());
+            }
         }
     }
+    tell_parts(&failed);
     on
 }
 
@@ -6905,6 +6947,34 @@ mod tests {
     }
 
     /// Each plugin that draws in the message rows turns them on by itself.
+    #[test]
+    fn the_plugin_list_on_linux_says_what_is_off() {
+        use phoecord_transport::parts::{MEMBER_ROW, State, Status, VIDEO_PLAYER, state};
+        // Discord 2.0.x: no member row view, the profile's user known.
+        let on = Status::new(
+            "2.0.101989".into(),
+            super::linux_parts_off(false, true, &[]),
+        );
+        assert!(matches!(
+            state("platform_indicators", &on),
+            Some(State::Inactive { .. })
+        ));
+        for partly in ["user_voice_show", "role_color_everywhere", "image_zoom"] {
+            assert!(
+                matches!(state(partly, &on), Some(State::Partly { .. })),
+                "{partly}"
+            );
+        }
+        for whole in ["picture_in_picture", "view_icons", "hide_nitro_clutter"] {
+            assert_eq!(state(whole, &on), None, "{whole}");
+        }
+        let failed = super::linux_parts_off(true, false, &[VIDEO_PLAYER]);
+        assert!(!failed.iter().any(|p| p == MEMBER_ROW));
+        let on = Status::new("2.0.1".into(), failed);
+        assert!(state("picture_in_picture", &on).is_some());
+        assert!(state("view_icons", &on).is_some());
+    }
+
     #[test]
     fn any_plugin_with_a_mark_in_the_rows_turns_them_on() {
         for id in [
