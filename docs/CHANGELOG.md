@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - With two accounts signed in, the SpotifyControls card and the Spotify share commands no longer lose the track when the account without Spotify updates its status. Not seen live yet.
 - SilentTyping: a click on its chat bar button holds from the first letter; before, typing right after it could switch it back. Not seen live yet.
 - StickerPaste: a forward or a voice message sent while a sticker waits goes out, and the sticker waits for your next message; before, Discord refused the send and the sticker was lost. Not seen live yet.
+- TypingIndicator shows typing again in a channel whose mute for a time has run out. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
