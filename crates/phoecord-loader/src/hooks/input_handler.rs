@@ -101,6 +101,8 @@ const STATE_SCAN: usize = 0x1000;
 const BLOCK_SCAN: usize = 0x400;
 /// How many blocks the search for the handler reads at most.
 const READS: usize = 40_000;
+/// How long one round of the search may take on the UI thread; the next round goes on from there.
+const SEARCH_BUDGET: Duration = Duration::from_millis(2);
 /// How often the handler is looked for while no editor is known, and after many misses.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 const SLOW_EVERY: Duration = Duration::from_secs(5);
@@ -380,45 +382,77 @@ fn vtable_like(mem: &dyn Memory, image: &Range<usize>, vt: usize) -> bool {
         && (0..6).all(|i| w(3 + i).is_some_and(|f| image.contains(&f)))
 }
 
-/// Every place, reachable from the window within two hops, that holds a
+/// The search for every place, reachable from the window within two hops, that holds a
 /// `PlatformInputHandler`'s `Box<dyn InputHandler>`: the client's `handle_ime_composition`
 /// (image+0xd411410) and the wrapper it calls (image+0x9de5d00) read the app's cell in the first
 /// word and the `(data, vtable)` pair at `+0x90`, kept in the window's state at `+0x220`.
-/// Reads only.
-pub fn locate(mem: &dyn Memory, image: &Range<usize>, window: usize, app: usize) -> Vec<usize> {
-    let mut queue = VecDeque::from([(window, 0usize)]);
-    let mut seen = HashSet::from([window]);
-    let mut found = Vec::new();
-    let (mut reads, mut buf) = (0usize, vec![0u8; WINDOW_SCAN]);
-    while let Some((base, depth)) = queue.pop_front() {
-        let n = [WINDOW_SCAN, STATE_SCAN, BLOCK_SCAN][depth];
-        if reads >= READS || !mem.read(base, &mut buf[..n]) {
-            continue;
+/// Reads only, a slice at a time ([`Locate::go_on`]): the window may be closed between two, and
+/// every address is read through [`Memory`] and every find checked again before it is used.
+struct Locate {
+    window: usize,
+    app: usize,
+    queue: VecDeque<(usize, usize)>,
+    seen: HashSet<usize>,
+    found: Vec<usize>,
+    reads: usize,
+    buf: Vec<u8>,
+}
+
+impl Locate {
+    fn new(window: usize, app: usize) -> Locate {
+        Locate {
+            window,
+            app,
+            queue: VecDeque::from([(window, 0)]),
+            seen: HashSet::from([window]),
+            found: Vec::new(),
+            reads: 0,
+            buf: vec![0; WINDOW_SCAN],
         }
-        reads += 1;
-        let word = |i: usize| word_at(&buf, i);
+    }
+
+    /// Reads blocks for about `budget`, at least one; whether the search is over.
+    fn go_on(&mut self, mem: &dyn Memory, image: &Range<usize>, budget: Duration) -> bool {
+        let started = Instant::now();
+        while self.reads < READS
+            && let Some((base, depth)) = self.queue.pop_front()
+        {
+            self.block(mem, image, base, depth);
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        self.reads >= READS || self.queue.is_empty()
+    }
+
+    fn block(&mut self, mem: &dyn Memory, image: &Range<usize>, base: usize, depth: usize) {
+        let n = [WINDOW_SCAN, STATE_SCAN, BLOCK_SCAN][depth];
+        if !mem.read(base, &mut self.buf[..n]) {
+            return;
+        }
+        self.reads += 1;
+        let word = |i: usize| word_at(&self.buf, i);
         for off in (HANDLER_PAIR..n - 8).step_by(8) {
             let (d, vt) = (word(off), word(off + 8));
             if pointer_like(d)
                 && !image.contains(&d)
                 && image.contains(&vt)
-                && is_app_cell(word(off - HANDLER_PAIR), app)
-                && !found.contains(&(base + off))
+                && is_app_cell(word(off - HANDLER_PAIR), self.app)
+                && !self.found.contains(&(base + off))
                 && vtable_like(mem, image, vt)
             {
-                found.push(base + off);
+                self.found.push(base + off);
             }
         }
         if depth + 1 < 3 {
             for off in (0..n).step_by(8) {
                 let w = word(off);
-                if pointer_like(w) && !image.contains(&w) && seen.insert(w) {
-                    queue.push_back((w, depth + 1));
+                if pointer_like(w) && !image.contains(&w) && self.seen.insert(w) {
+                    self.queue.push_back((w, depth + 1));
                 }
             }
         }
     }
-    found
 }
 
 /// What the kill switch asks for.
@@ -482,6 +516,8 @@ pub struct DraftReader {
     /// Where the handler pair was found, read first on every round.
     home: Option<usize>,
     searched: Option<Instant>,
+    /// The search under way.
+    search: Option<Locate>,
     tries: u32,
     logged: HashSet<String>,
     lines: HashMap<&'static str, u32>,
@@ -505,6 +541,7 @@ impl DraftReader {
             verdicts: HashMap::new(),
             home: None,
             searched: None,
+            search: None,
             tries: 0,
             logged: HashSet::new(),
             lines: HashMap::new(),
@@ -596,6 +633,7 @@ impl DraftReader {
         if self.mode == Mode::AnyEditor || self.composers(found.id) {
             self.editor = Some(found);
             self.pending = None;
+            self.tries = 0;
             self.once(log, format!("editor: entity {:#x}", found.id));
         } else {
             self.pending = Some(found);
@@ -627,6 +665,7 @@ impl DraftReader {
             Reach::Found(path) => {
                 self.editor = Some(p);
                 self.pending = None;
+                self.tries = 0;
                 self.once(
                     log,
                     format!("editor: entity {:#x}, reached from the composer at{path}", p.id),
@@ -655,6 +694,8 @@ impl DraftReader {
         }
         if self.editor.is_none() {
             self.search(mem, app, window, log);
+        } else {
+            self.search = None;
         }
         let Some(editor) = self.editor else {
             return Draft::Nothing;
@@ -696,22 +737,41 @@ impl DraftReader {
         }
     }
 
-    /// Looks for the handler's slot from the window, at most every [`SEARCH_EVERY`].
+    /// Looks for the handler's slot from the window, a new search at most every [`SEARCH_EVERY`],
+    /// each spread over rounds of [`SEARCH_BUDGET`].
     fn search(&mut self, mem: &dyn Memory, app: usize, window: usize, log: &LogFn) {
         if window == 0 {
             return;
         }
-        let every = if self.tries >= SLOW_AFTER {
-            SLOW_EVERY
-        } else {
-            SEARCH_EVERY
+        let mut search = match self.search.take() {
+            Some(search) if (search.window, search.app) == (window, app) => search,
+            _ => {
+                let every = if self.tries >= SLOW_AFTER {
+                    SLOW_EVERY
+                } else {
+                    SEARCH_EVERY
+                };
+                if self.searched.is_some_and(|t| t.elapsed() < every) {
+                    return;
+                }
+                self.tries = self.tries.saturating_add(1);
+                Locate::new(window, app)
+            }
         };
-        if self.searched.is_some_and(|t| t.elapsed() < every) {
-            return;
+        let known = search.found.len();
+        let over = search.go_on(mem, &self.image, SEARCH_BUDGET);
+        // What a slice finds is used at once; the search goes on for the composer's own.
+        let all = if over || search.found.len() > known {
+            search.found.clone()
+        } else {
+            Vec::new()
+        };
+        if over {
+            // Counted from its end: a long search is not followed by the next at once.
+            self.searched = Some(Instant::now());
+        } else {
+            self.search = Some(search);
         }
-        self.searched = Some(Instant::now());
-        self.tries = self.tries.saturating_add(1);
-        let all = locate(mem, &self.image, window, app);
         let mut best = None;
         for loc in all {
             if let Some(found) = self.editor_at(mem, app, loc) {
@@ -730,10 +790,12 @@ impl DraftReader {
         }
         match best {
             Some((loc, found)) => {
+                // Only the composer's own editor ends the tries (`consider`): one held for the
+                // composer's check would have the search start over every second for ever.
                 self.home = Some(loc);
-                self.tries = 0;
                 self.consider(found, log);
             }
+            None if !over => {}
             None => {
                 if self.tries == 1 || self.tries.is_power_of_two() {
                     self.once(
@@ -1075,10 +1137,53 @@ mod tests {
     #[test]
     fn the_handler_slot_is_found_from_the_window() {
         let w = World::new();
-        assert_eq!(
-            locate(&w.mem, &w.image(), w.window(), w.app()),
-            [w.window() + CELL_AT + HANDLER_PAIR]
-        );
+        let mut search = Locate::new(w.window(), w.app());
+        assert!(search.go_on(&w.mem, &w.image(), Duration::from_secs(60)));
+        assert_eq!(search.found, [w.window() + CELL_AT + HANDLER_PAIR]);
+    }
+
+    /// With no time at all a round still reads one block, and the rounds together find what one
+    /// long search does.
+    #[test]
+    fn a_search_out_of_time_goes_on_where_it_stopped() {
+        let mut w = World::new();
+        // The handler two hops away: window -> state -> block.
+        put(&mut w.window[..], CELL_AT, 0);
+        let mut block: Box<[u64; BLOCK_SCAN / 8]> = Box::new([0; BLOCK_SCAN / 8]);
+        put(&mut block[..], CELL_AT, w.app() - 0x80);
+        for at in [HANDLER_PAIR, HANDLER_PAIR + 8] {
+            block[(CELL_AT + at) / 8] = w.window[(CELL_AT + at) / 8];
+        }
+        let mut state: Box<[u64; STATE_SCAN / 8]> = Box::new([0; STATE_SCAN / 8]);
+        put(&mut state[..], 0x40, block.as_ptr() as usize);
+        put(&mut w.window[..], 0x20, state.as_ptr() as usize);
+        w.mem.add(&*block);
+        w.mem.add(&*state);
+        let mut search = Locate::new(w.window(), w.app());
+        let mut rounds = 1;
+        while !search.go_on(&w.mem, &w.image(), Duration::ZERO) {
+            rounds += 1;
+        }
+        assert!(rounds >= 3, "{rounds}");
+        let at = block.as_ptr() as usize + CELL_AT + HANDLER_PAIR;
+        assert_eq!(search.found, [at]);
+    }
+
+    /// An editor no composer reaches (a search field's) must not keep the search at its fast
+    /// pace: the tries go on counting until the composer's own is known.
+    #[test]
+    fn an_editor_held_for_the_check_does_not_start_the_tries_over() {
+        let w = World::new();
+        let (log, _) = log();
+        let (app, window, view) = (w.app(), w.window(), w.view());
+        let mut r = w.reader(Mode::Composer);
+        for n in 1..=3 {
+            r.searched = None;
+            assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+            assert_eq!(r.tries, n);
+        }
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(r.tries, 0, "known: the next search is a fast one again");
     }
 
     #[test]
