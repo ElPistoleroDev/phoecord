@@ -3585,6 +3585,8 @@ fn install_picture_hook(
                 filled.refused
             ));
         }
+        // EditUsers' pictures are in the settings; its observer copy follows them from here on.
+        crate::hooks::row_ui::start_edits(&cfg);
         // USRBG and Decor fill the model later, from their databases. AlwaysAnimate (P.46)
         // needs the hook without any picture to swap.
         let animate = cfg.is_enabled(cdn::ANIMATE_PLUGIN);
@@ -3627,7 +3629,7 @@ fn install_picture_hook(
         };
         let before = set.len();
         let mut on = Vec::new();
-        for builder in cdn::builders(swap, animate) {
+        for builder in cdn::builders(swap, cfg.is_enabled(cdn::EDIT_USERS), animate) {
             let name = builder.name();
             let prepared = match builder.locate(&scan) {
                 // SAFETY: `attach` has the client's allocator; the target is the unique match
@@ -3653,9 +3655,9 @@ fn install_picture_hook(
                 if swap {
                     cdn::mark_hooked(&model, &on);
                     // On a proxy launch USRBG runs in the proxy: its banners come over the pipe
-                    // (#978).
+                    // (#978). The proxy also learns this way that EditUsers' banners can be shown.
                     if on.contains(&cdn::Builder::UserBanner)
-                        && cfg.is_enabled("usrbg")
+                        && (cfg.is_enabled("usrbg") || cfg.is_enabled(cdn::EDIT_USERS))
                         && crate::worker::in_process().is_none()
                     {
                         crate::hooks::picture_feed::start(&|l: &str| log.log(l));

@@ -623,3 +623,88 @@ fn your_own_accounts_get_a_colour_and_nothing_else() {
         assert_eq!(m.str_at(&["nick"]), Some("Mine"));
     }
 }
+
+#[test]
+fn pictures_go_to_the_hook_and_a_servers_own_give_way() {
+    let model: Arc<Model> = Arc::default();
+    let mut p = EditUsers::with(Arc::default(), model.clone());
+    p.pictures = true;
+    let mut h = host();
+    open(&p, &mut h, ANN);
+    field(&p, &mut h, "avatar", "http://e.org/a.png");
+    click(&p, &mut h, "save");
+    assert!(h.written.is_empty(), "https only");
+    field(&p, &mut h, "avatar", "https://e.org/a.png");
+    field(&p, &mut h, "banner", "https://e.org/b.gif");
+    click(&p, &mut h, "keep-banner");
+    assert!(h.modals.last().unwrap().check().is_ok());
+    click(&p, &mut h, "save");
+    applied(&mut h);
+    let pictures = &model.pictures;
+    assert_eq!(pictures.avatar(ANN).as_deref(), Some("https://e.org/a.png"));
+    assert_eq!(pictures.banner(ANN).as_deref(), Some("https://e.org/b.gif"));
+
+    let shown = |p: &EditUsers, h: &mut Rec| {
+        let mut m = member(ANN, "ann", r#""Annie""#);
+        m.set("avatar", Val::Str("aa".into()));
+        m.set("banner", Val::Str("bb".into()));
+        send(p, h, "GUILD_MEMBER_UPDATE", &mut m);
+        m
+    };
+    let m = shown(&p, &mut h);
+    assert_eq!(m.get("avatar"), Some(&Val::Null));
+    assert_eq!(m.str_at(&["banner"]), Some("bb"), "kept as asked");
+    // Where the loader has no such hook, the server's picture stays.
+    p.pictures = false;
+    assert_eq!(shown(&p, &mut h).str_at(&["avatar"]), Some("aa"));
+
+    // Reset gives the user's own back.
+    p.pictures = true;
+    open(&p, &mut h, ANN);
+    click(&p, &mut h, "reset");
+    assert_eq!((pictures.avatar(ANN), pictures.banner(ANN)), (None, None));
+    assert_eq!(shown(&p, &mut h).str_at(&["avatar"]), Some("aa"));
+}
+
+#[test]
+fn a_profile_gets_a_banner_to_swap_only_while_the_hook_is_in() {
+    let model: Arc<Model> = Arc::default();
+    let mut p = EditUsers::with(Arc::default(), model.clone());
+    p.pictures = true;
+    let line = |user: u64| format!(r#"{{"id":"{user}","banner":"https://e.org/b.png"}}"#);
+    let mut h = host().with(SETTING, users(&[&line(BOB), &line(ME)]));
+    let profile = |user: u64, banner: &str| {
+        j(&format!(
+            r#"{{"user":{{"id":"{user}","username":"u","banner":{banner}}},
+                "user_profile":{{"banner":{banner}}},"guild_member_profile":{{"banner":"srv"}}}}"#
+        ))
+    };
+    let mut get = |user: u64, banner: &str| {
+        let mut body = profile(user, banner);
+        let route = format!("/users/{user}/profile");
+        answered(&p, &mut h, "GET", &route, &mut body);
+        body
+    };
+    assert_eq!(
+        get(BOB, "null"),
+        profile(BOB, "null"),
+        "nobody would swap it"
+    );
+    model.pictures.mark_hooked(Picture::Banner);
+    let body = get(BOB, "null");
+    for part in ["user", "user_profile"] {
+        assert_eq!(body.str_at(&[part, "banner"]), Some(crate::usrbg::STAND_IN));
+    }
+    assert_eq!(
+        body.at(&["guild_member_profile", "banner"]),
+        Some(&Val::Null)
+    );
+    let body = get(BOB, r#""own""#);
+    assert_eq!(body.str_at(&["user", "banner"]), Some("own"));
+    assert_eq!(
+        get(ME, "null"),
+        profile(ME, "null"),
+        "never your own account"
+    );
+    assert_eq!(model.pictures.banner(ME), None);
+}

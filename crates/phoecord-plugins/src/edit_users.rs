@@ -1,4 +1,4 @@
-//! EditUsers: your own name and name colour for any user, seen only by you (Vencord: EditUsers).
+//! EditUsers: your own name, name colour, avatar and banner for any user, seen only by you (Vencord: EditUsers).
 //!
 //! Adapted from Vencord `src/plugins/editUsers/` (GPL-3.0-or-later, Copyright (c) 2024 Vendicated
 //! and contributors; author Ven). A user's right-click menu has "Edit User", which opens a window
@@ -18,6 +18,14 @@
 //! on, as in Vencord. Read when the client starts, so the colour needs a client restart after the
 //! plugin is switched on; Windows x64 on Discord 2.0.x. The member list is not coloured.
 //!
+//! **Avatar and banner.** An `https` address each, loaded by the client itself (so that site sees
+//! your IP address). The loader's picture URL hook (task 2.3.8, `hooks/cdn.rs`) puts it in place of
+//! the address the client builds ([`PictureOverrides::set_edited`]). A server's own avatar or banner
+//! is another picture: its hash is taken out of what the client is given, unless
+//! `keepServerAvatar` / `keepServerBanner` is on, as in Vencord. A user with no banner gets USRBG's
+//! stand-in hash in their profile, only while the hook's banner detour is in. Windows x64, and the
+//! hook too is put in when the client starts.
+//!
 //! **Never sent back.** What you set must not leave this PC:
 //!
 //! * `PATCH /guilds/{guild}/members/{user}` (and `@me`), which the client fills with the nickname it
@@ -31,11 +39,14 @@
 //! * names you changed or took away are still remembered for all of these ([`KV_OLD`]), since the
 //!   client may show them until it is told the member again.
 //!
-//! Your own accounts only get a colour, never a name: their profile is what the client saves.
+//! Your own accounts only get a colour, never a name or a picture: their profile is what the client
+//! saves, and its avatar editor may load the picture it shows.
 //!
-//! needs: Vencord's pronouns, tags, shop cosmetics, `disableNicks` and pictures from a file.
+//! needs: Vencord's pronouns, tags, shop cosmetics, banner colour, `disableNicks`, the default avatar
+//! switch and pictures from a file (the client loads `https` addresses only).
 
 use crate::names::{Names, shared_names};
+use crate::picture_overrides::{Picture, PictureOverrides, shared_pictures, usable};
 use crate::show_me_your_name::{RestKind, query_guild, rest_members_mut, rest_shape};
 use crate::state::{Bounded, Members, Shared, dispatch_data_mut, is_one_of};
 use phoecord_core::{
@@ -82,12 +93,26 @@ pub struct Edit {
     /// `color` goes over a role's colour too.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub override_role_color: bool,
+    /// `https` addresses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
+    /// The user's own avatar on a server wins over `avatar`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_server_avatar: bool,
+    /// The user's own banner on a server wins over `banner`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_server_banner: bool,
 }
 
 impl Edit {
     /// Whether nothing is set (switches alone change nothing).
     pub fn is_empty(&self) -> bool {
-        self.name.is_none() && self.color.is_none()
+        self.name.is_none()
+            && self.color.is_none()
+            && self.avatar.is_none()
+            && self.banner.is_none()
     }
 
     /// What of it applies to one of your own accounts.
@@ -103,6 +128,8 @@ impl Edit {
     fn checked(mut self) -> Edit {
         self.name = self.name.and_then(|n| clean_name(&n));
         self.color = self.color.and_then(|c| clean_color(&c));
+        self.avatar = self.avatar.and_then(|u| clean_url(&u));
+        self.banner = self.banner.and_then(|u| clean_url(&u));
         self
     }
 }
@@ -173,6 +200,12 @@ fn clean_color(text: &str) -> Option<String> {
     }
 }
 
+/// An address the picture hook takes.
+fn clean_url(text: &str) -> Option<String> {
+    let url = text.trim();
+    usable(url).then(|| url.to_string())
+}
+
 /// A checked colour as `0xRRGGBB`.
 fn rgb(color: &str) -> Option<u32> {
     u32::from_str_radix(color, 16).ok()
@@ -184,6 +217,8 @@ pub struct Model {
     edits: RwLock<Arc<Edits>>,
     /// The plugin has read them, knowing your accounts.
     read: AtomicBool,
+    /// Where the picture URL hook looks.
+    pictures: Arc<PictureOverrides>,
 }
 
 impl Model {
@@ -218,6 +253,13 @@ impl Model {
         }
         edits.retain(|_, e| !e.is_empty());
         self.read.store(true, Ordering::Release);
+        self.pictures.set_edited(
+            edits
+                .iter()
+                .filter(|(_, e)| e.avatar.is_some() || e.banner.is_some())
+                .map(|(id, e)| (*id, (e.avatar.clone(), e.banner.clone())))
+                .collect(),
+        );
         *self.edits.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(edits);
     }
 }
@@ -225,7 +267,14 @@ impl Model {
 /// The model of this process.
 pub fn shared_edits() -> Arc<Model> {
     static SHARED: OnceLock<Arc<Model>> = OnceLock::new();
-    SHARED.get_or_init(Arc::default).clone()
+    SHARED
+        .get_or_init(|| {
+            Arc::new(Model {
+                pictures: shared_pictures(),
+                ..Model::default()
+            })
+        })
+        .clone()
 }
 
 /// A user's own names, for the text that must not carry the given one.
@@ -425,6 +474,7 @@ impl State {
     fn member(
         &mut self,
         edits: &Edits,
+        pictures: bool,
         names: &Names,
         guild: Option<u64>,
         owner: Option<&Val>,
@@ -453,7 +503,18 @@ impl State {
             };
             self.own.insert(id, own);
         }
-        self.name(edit, names, guild, id, member)
+        let mut changed = self.name(edit, names, guild, id, member);
+        // The server's own picture gives way to the user's, which the hook swaps.
+        for (key, gone) in [
+            ("avatar", edit.avatar.is_some() && !edit.keep_server_avatar),
+            ("banner", edit.banner.is_some() && !edit.keep_server_banner),
+        ] {
+            if pictures && gone && member.str_at(&[key]).is_some() {
+                member.set(key, Val::Null);
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn name(
@@ -551,6 +612,8 @@ pub struct EditUsers {
     state: Shared<State>,
     /// In the loader behind a proxy that already rewrote the traffic: only the model is kept.
     observing: bool,
+    /// The loader has the picture URL hook on this system.
+    pictures: bool,
 }
 
 impl EditUsers {
@@ -571,7 +634,7 @@ impl EditUsers {
             PLUGIN_ID,
             "EditUsers",
             env!("CARGO_PKG_VERSION"),
-            "Give any user your own name and colour, seen only by you",
+            "Give any user your own name, colour, avatar and banner, seen only by you",
         );
         m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into()];
@@ -587,7 +650,48 @@ impl EditUsers {
             model,
             state: Shared::default(),
             observing: false,
+            pictures: cfg!(all(windows, target_arch = "x86_64")),
         }
+    }
+
+    /// The banner in the answer to `GET /users/{id}/profile`: a hash to swap where there is none,
+    /// and no server's own. Whether it changed.
+    fn profile_banner(&self, edits: &Edits, body: &mut Val) -> bool {
+        let Some(edit) = body
+            .id_at(&["user", "id"])
+            .and_then(|id| edits.get(&id))
+            .filter(|e| e.banner.is_some())
+        else {
+            return false;
+        };
+        if !self.pictures || !self.model.pictures.hooked(Picture::Banner) {
+            return false;
+        }
+        let has = |part: &str| {
+            body.str_at(&[part, "banner"])
+                .is_some_and(|h| !h.is_empty())
+        };
+        let (own, server) = (
+            has("user") || has("user_profile"),
+            has("guild_member_profile"),
+        );
+        let mut changed = false;
+        if !own {
+            for part in ["user", "user_profile"] {
+                if let Some(obj @ Val::Map(_)) = body.get_mut(part) {
+                    obj.set("banner", Val::Str(crate::usrbg::STAND_IN.into()));
+                    changed = true;
+                }
+            }
+        }
+        if server
+            && !edit.keep_server_banner
+            && let Some(profile) = body.get_mut("guild_member_profile")
+        {
+            profile.set("banner", Val::Null);
+            changed = true;
+        }
+        changed
     }
 
     fn on_request(&self, host: &dyn Host, request: Request, body: &mut Val) -> bool {
@@ -737,6 +841,8 @@ impl Draft {
             let (slot, clean, problem) = match field.as_str() {
                 "name" => (&mut self.edit.name, clean_name(text), "window-bad-name"),
                 "color" => (&mut self.edit.color, clean_color(text), "window-bad-color"),
+                "avatar" => (&mut self.edit.avatar, clean_url(text), "window-bad-picture"),
+                "banner" => (&mut self.edit.banner, clean_url(text), "window-bad-picture"),
                 _ => continue,
             };
             match clean {
@@ -754,6 +860,10 @@ impl Draft {
             "prefer-nicks" => self.edit.prefer_server_nicks ^= true,
             "remove-color" => self.edit.color = None,
             "over-role" => self.edit.override_role_color ^= true,
+            "remove-avatar" => self.edit.avatar = None,
+            "keep-avatar" => self.edit.keep_server_avatar ^= true,
+            "remove-banner" => self.edit.banner = None,
+            "keep-banner" => self.edit.keep_server_banner ^= true,
             _ => {}
         }
     }
@@ -825,6 +935,29 @@ fn draw(host: &mut dyn Host, st: &mut State) {
             host.t("window-over-role", &[]),
             edit.override_role_color,
         ));
+    if !draft.own {
+        modal = modal.with(ModalItem::Muted(host.t("window-pictures", &[])));
+        for (kind, url, keep, size) in [
+            ("avatar", &edit.avatar, edit.keep_server_avatar, (80, 80)),
+            ("banner", &edit.banner, edit.keep_server_banner, (240, 85)),
+        ] {
+            if let Some(url) = url {
+                let label = host.t(&format!("window-remove-{kind}"), &[]);
+                modal = modal.image(url.as_str(), size.0, size.1).with(line(
+                    &format!("remove-{kind}"),
+                    label,
+                    false,
+                ));
+            }
+            modal = modal
+                .field(kind, host.t(&format!("window-{kind}"), &[]))
+                .with(switch(
+                    &format!("keep-{kind}"),
+                    host.t(&format!("window-keep-{kind}"), &[]),
+                    keep,
+                ));
+        }
+    }
     let modal = modal
         .button(
             ModalButton::new("save", host.t("window-save", &[]))
@@ -912,7 +1045,14 @@ impl Plugin for EditUsers {
                 }
                 let mut changed = false;
                 Members::each_mut(name, dispatch_data_mut(payload), |guild, owner, member| {
-                    changed |= st.member(&edits, &self.names, Some(guild), owner, member);
+                    changed |= st.member(
+                        &edits,
+                        self.pictures,
+                        &self.names,
+                        Some(guild),
+                        owner,
+                        member,
+                    );
                 });
                 if changed && !std::mem::replace(&mut st.told, true) {
                     host.log("edit users: first member shown as edited");
@@ -939,8 +1079,11 @@ impl Plugin for EditUsers {
                 }
                 let mut changed = false;
                 rest_members_mut(kind, body, &mut |owner, member| {
-                    changed |= st.member(&edits, &self.names, guild, owner, member);
+                    changed |= st.member(&edits, self.pictures, &self.names, guild, owner, member);
                 });
+                if kind == RestKind::Profile {
+                    changed |= self.profile_banner(&edits, body);
+                }
                 changed
             }
             Event::RestRequest {

@@ -18,8 +18,8 @@
 //! seen keeps the client's colour.
 //!
 //! Not ported: the gradient role colours (`ENHANCED_ROLE_COLORS`): the model keeps the primary
-//! colour only; the name colours EditUsers sets (`getNameColor`), a Vencord plugin PhoeCord has
-//! no counterpart of.
+//! colour only; the name colours EditUsers sets (`getNameColor`): here they are drawn in a message's
+//! header only.
 
 use crate::names::{Names, shared_names};
 use crate::role_colors;

@@ -30,11 +30,16 @@ pub enum Picture {
     Decoration,
 }
 
+/// The avatar and the banner EditUsers shows for a user.
+pub type Edited = (Option<String>, Option<String>);
+
 /// Replacement picture URLs: banners by user id, decorations by the decoration's asset.
 #[derive(Debug, Default)]
 pub struct PictureOverrides {
     banners: RwLock<HashMap<u64, String>>,
     decorations: RwLock<HashMap<String, String>>,
+    /// EditUsers' pictures by user id: before any other of that user's.
+    edited: RwLock<HashMap<u64, Edited>>,
     banner_hooked: AtomicBool,
     decoration_hooked: AtomicBool,
     /// Loaders whose detour of that kind reads a copy of these overrides (a proxy launch).
@@ -60,7 +65,7 @@ impl Drop for RemoteHook {
 }
 
 /// An `https` URL with a host part, no spaces or control characters, at most [`MAX_URL`] bytes.
-fn usable(url: &str) -> bool {
+pub(crate) fn usable(url: &str) -> bool {
     url.len() <= MAX_URL
         && url.strip_prefix("https://").is_some_and(|r| !r.is_empty())
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
@@ -93,7 +98,37 @@ impl PictureOverrides {
         }
     }
 
+    /// Takes EditUsers' pictures, all of them. They are not in [`PictureOverrides::banners`], which
+    /// is pushed to a loader: each process reads them from the settings itself.
+    pub fn set_edited(&self, mut edited: HashMap<u64, Edited>) {
+        for (avatar, banner) in edited.values_mut() {
+            for url in [avatar, banner] {
+                if url.as_deref().is_some_and(|u| !usable(u)) {
+                    *url = None;
+                }
+            }
+        }
+        *self.edited.write().unwrap_or_else(PoisonError::into_inner) = edited;
+    }
+
+    fn edited(&self, user: u64) -> Edited {
+        self.edited
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&user)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// EditUsers' avatar of `user`.
+    pub fn avatar(&self, user: u64) -> Option<String> {
+        self.edited(user).0
+    }
+
     pub fn banner(&self, user: u64) -> Option<String> {
+        if let Some(url) = self.edited(user).1 {
+            return Some(url);
+        }
         self.banners
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -251,6 +286,32 @@ mod tests {
         assert_eq!(p.banner(7), None);
         p.remove_decoration("a_asset");
         assert_eq!(p.decoration("a_asset"), None);
+    }
+
+    #[test]
+    fn an_edited_users_pictures_go_first_and_are_not_pushed() {
+        let p = PictureOverrides::default();
+        assert!(p.set_banner(7, "https://example.org/usrbg.png"));
+        let g = p.generation();
+        let edited = (
+            Some("https://example.org/a.png".to_string()),
+            Some("https://example.org/b.png".to_string()),
+        );
+        p.set_edited([(7, edited), (8, (Some("http://x".into()), None))].into());
+        assert_eq!(p.avatar(7).as_deref(), Some("https://example.org/a.png"));
+        assert_eq!(p.banner(7).as_deref(), Some("https://example.org/b.png"));
+        assert_eq!(p.avatar(8), None, "https only");
+        assert_eq!(
+            p.banners(),
+            [(7, "https://example.org/usrbg.png".to_string())]
+        );
+        assert_eq!(p.generation(), g);
+        p.set_edited(HashMap::new());
+        assert_eq!(p.avatar(7), None);
+        assert_eq!(
+            p.banner(7).as_deref(),
+            Some("https://example.org/usrbg.png")
+        );
     }
 
     #[test]

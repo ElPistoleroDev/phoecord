@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
+- EditUsers (`[plugins.edit_users]`, off by default, from Vencord): "Edit User" in a user's right-click menu gives them your own name, name colour, avatar and banner, seen only by you, with a reset. The name shows on servers (in direct messages Discord has its own friend nickname); the colour in chat and the pictures need Windows x64 and a client restart. Nothing of it is sent to Discord: nickname changes, messages, threads and commands get the real name back. English, Russian, Polish and Spanish. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
