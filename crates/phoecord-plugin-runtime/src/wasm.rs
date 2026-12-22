@@ -7,14 +7,14 @@
 //! every `host` import the guest makes to the caller, who answers it with the real [`Host`].
 
 use crate::package::{EventFilter, PackageManifest};
+use crate::{StopKind, Stopped};
 use phoecord_core::{
     Event, EventKind, FilePart, Host, HostResponse, Layer, Manifest, Plugin, Val, Verdict,
     plugin::API_VERSION,
 };
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -277,7 +277,7 @@ enum Down {
 enum Up {
     Host(HostCall),
     /// The outcome and how long the guest itself ran (host calls excluded).
-    Done(Result<wit::Outcome, String>, Duration),
+    Done(Result<wit::Outcome, Fault>, Duration),
 }
 
 struct Job {
@@ -581,6 +581,61 @@ impl wit_host::Host for State {
         self.allow(Right::Fetch)?;
         let body = body.as_ref().map(tree_to_val).transpose()?;
         self.call_response(HostCall::FetchWith(method, url, headers, body))
+    }
+}
+
+/// What every guest's `HashMap` and `HashSet` are seeded with: the same in every run, so it is no
+/// source of randomness and nothing secret may come from it.
+const HASH_SEED: (u64, u64) = (0x70_686f_6563_6f72, 0x6420_706c_7567_696e);
+
+/// `wasi:random/insecure-seed`, the one WASI call a guest gets: without it the first `HashMap` of
+/// a Rust plugin would stop it. The component names the version of WASI it was built for.
+fn define_hash_seed(linker: &mut Linker<State>, component: &Component) -> Result<(), Error> {
+    let ty = component.component_type();
+    for (name, _) in ty.imports(component.engine()) {
+        if name.starts_with("wasi:random/insecure-seed@0.2.") {
+            linker
+                .instance(name)?
+                .func_wrap("insecure-seed", |_, ()| Ok((HASH_SEED,)))?;
+        }
+    }
+    Ok(())
+}
+
+/// The [`Stopped`] of an error the guest's call ended with.
+fn stopped_by(e: &Error) -> Stopped {
+    let cause = e.root_cause().to_string();
+    let kind = if matches!(e.downcast_ref::<Trap>(), Some(Trap::Interrupt)) {
+        StopKind::Endless
+    } else if ["forcing trap when growing", "over the limit of"]
+        .iter()
+        .any(|limit| cause.starts_with(limit))
+    {
+        StopKind::Memory
+    } else {
+        StopKind::Trap
+    };
+    Stopped {
+        kind,
+        detail: cause.lines().next().unwrap_or_default().to_string(),
+    }
+}
+
+/// Why a job has no outcome: what the user is told, and the whole text for the log.
+struct Fault {
+    stopped: Stopped,
+    log: String,
+}
+
+impl Fault {
+    fn new(kind: StopKind, why: String) -> Fault {
+        Fault {
+            stopped: Stopped {
+                kind,
+                detail: why.clone(),
+            },
+            log: why,
+        }
     }
 }
 
@@ -929,7 +984,8 @@ pub struct WasmPlugin {
     manifest: Manifest,
     events: EventFilter,
     worker: Mutex<Worker>,
-    disabled: AtomicBool,
+    /// Set once a fault switched the plugin off.
+    stopped: OnceLock<Stopped>,
     limits: WasmLimits,
     /// When recent overruns happened.
     overruns: Mutex<VecDeque<Instant>>,
@@ -945,10 +1001,12 @@ impl WasmPlugin {
     pub fn new(runtime: &Arc<WasmRuntime>, wasm: &[u8], setup: Setup) -> Result<WasmPlugin, Error> {
         let component = Component::new(&runtime.engine, wasm)?;
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
-        // The guest links `std`, which imports WASI. No WASI is provided: any call traps. These
+        // The guest links `std`, which imports WASI. No WASI is provided but the seed of `std`'s
+        // hash maps ([`define_hash_seed`]): any other call traps. These
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
         linker.define_unknown_imports_as_traps(&component)?;
+        define_hash_seed(&mut linker, &component)?;
         wit_host::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
         // A component built against another WIT (a package for PhoeCord 0.5 or earlier, before
         // the v1 freeze added the `ui` event) fails these type checks.
@@ -1040,7 +1098,10 @@ impl WasmPlugin {
                                 })
                             }
                         })
-                        .map_err(|e| format!("{e:#}"));
+                        .map_err(|e| Fault {
+                            stopped: stopped_by(&e),
+                            log: format!("{e:#}"),
+                        });
                     drop(running);
                     let failed = result.is_err();
                     let s = store.data();
@@ -1071,7 +1132,7 @@ impl WasmPlugin {
                 up: up_rx,
                 thread: Some(thread),
             }),
-            disabled: AtomicBool::new(false),
+            stopped: OnceLock::new(),
             limits,
             overruns: Mutex::new(VecDeque::new()),
         })
@@ -1079,14 +1140,20 @@ impl WasmPlugin {
 
     /// Whether a fault (trap, limit, bad answer) switched this plugin off.
     pub fn is_disabled(&self) -> bool {
-        self.disabled.load(Ordering::Relaxed)
+        self.stopped.get().is_some()
+    }
+
+    /// Why it is switched off, if it is.
+    pub fn stopped(&self) -> Option<Stopped> {
+        self.stopped.get().cloned()
     }
 
     /// Send one job to the worker and serve its host calls until it answers.
-    fn run_job(&self, host: &mut dyn Host, job: Job) -> Result<wit::Outcome, String> {
+    fn run_job(&self, host: &mut dyn Host, job: Job) -> Result<wit::Outcome, Fault> {
         let (outcome, guest_time) = self.run_timed(host, job)?;
         if guest_time > self.limits.event_timeout {
-            self.overrun(host, guest_time)?;
+            self.overrun(host, guest_time)
+                .map_err(|why| Fault::new(StopKind::Slow, why))?;
         }
         Ok(outcome)
     }
@@ -1117,26 +1184,27 @@ impl WasmPlugin {
         }
     }
 
-    fn run_timed(&self, host: &mut dyn Host, job: Job) -> Result<(wit::Outcome, Duration), String> {
+    fn run_timed(&self, host: &mut dyn Host, job: Job) -> Result<(wit::Outcome, Duration), Fault> {
+        let gone = |why: String| Fault::new(StopKind::Trap, why);
         let worker = self
             .worker
             .lock()
-            .map_err(|_| "worker lock poisoned".to_string())?;
-        worker.send(Down::Job(Box::new(job)))?;
+            .map_err(|_| gone("worker lock poisoned".to_string()))?;
+        worker.send(Down::Job(Box::new(job))).map_err(gone)?;
         loop {
             match worker.up.recv() {
-                Ok(Up::Host(call)) => worker.send(Down::Reply(serve(host, call)))?,
+                Ok(Up::Host(call)) => worker.send(Down::Reply(serve(host, call))).map_err(gone)?,
                 Ok(Up::Done(result, took)) => return result.map(|o| (o, took)),
-                Err(_) => return Err("the plugin worker is gone".into()),
+                Err(_) => return Err(gone("the plugin worker is gone".into())),
             }
         }
     }
 
-    fn disable(&self, host: &mut dyn Host, why: &str) {
-        self.disabled.store(true, Ordering::Relaxed);
+    fn disable(&self, host: &mut dyn Host, fault: Fault) {
+        let _ = self.stopped.set(fault.stopped);
         host.log(&format!(
-            "plugin {} is disabled until restart: {why}",
-            self.manifest.id
+            "plugin {} is disabled until restart: {}",
+            self.manifest.id, fault.log
         ));
     }
 }
@@ -1169,10 +1237,13 @@ impl Plugin for WasmPlugin {
             kind,
             event: wit_event,
         };
-        let decoded = match self.run_job(host, job).and_then(decode_outcome) {
+        let decoded = match self
+            .run_job(host, job)
+            .and_then(|o| decode_outcome(o).map_err(|why| Fault::new(StopKind::BadAnswer, why)))
+        {
             Ok(d) => d,
-            Err(why) => {
-                self.disable(host, &why);
+            Err(fault) => {
+                self.disable(host, fault);
                 return Verdict::Pass;
             }
         };

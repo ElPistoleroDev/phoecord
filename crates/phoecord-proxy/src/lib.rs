@@ -765,6 +765,7 @@ impl ipc::UiHost for Proxy {
                         Vec::new()
                     },
                     crashed: chain.is_crashed(&m.id),
+                    stopped: chain.stopped(&m.id).map(|s| s.kind.name().to_string()),
                     layers: m
                         .layers
                         .iter()

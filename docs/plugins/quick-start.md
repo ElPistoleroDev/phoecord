@@ -293,6 +293,6 @@ The repository checks the template with `cargo test --release -p phoecord-plugin
 | the log says `the host answers no calls while the plugin starts` | the plugin calls the host in `new()` or `manifest()`: do it in `on_event` ([Rights](rights.md#the-rights)) |
 | it loads, but nothing arrives | `events` does not list what you expect (see the filter syntax in [Events](events.md)), the plugin is not enabled, or the gateway connection predates it: Ctrl+R in Discord |
 | the log says `this plugin has no `x` right` | add `x` to `rights` |
-| the log says `unknown import: wasi:…` | the plugin used something PhoeCord gives no plugin: `println!`, the clock, files, a `HashMap` ([Rights](rights.md#limits-on-the-guest)) |
+| the log says `unknown import: wasi:…` | the plugin used something PhoeCord gives no plugin: `println!`, the clock, files, random numbers ([Rights](rights.md#limits-on-the-guest)) |
 | the log says `panicked at src/lib.rs:…` | your code panicked there (an SDK plugin logs the place, not the panic's text: it can quote a message) |
-| the plugin stopped | it was disabled after a trap, a memory limit or repeated time overruns ([Rights](rights.md), "Limits"); fix it and reload the package, or restart |
+| the plugin stopped | it was disabled after a trap, a memory limit or repeated time overruns; `plugins` in the dev console says which, and the error ([Rights](rights.md), "Limits"); fix it and reload the package, or restart |

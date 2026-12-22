@@ -225,8 +225,13 @@ pub struct PluginInfo {
     /// `builtin` (part of the binary) or `package` (a WASM package that can be reloaded).
     pub source: &'static str,
     pub enabled: bool,
-    /// Disabled for the session by a panic.
+    /// Disabled for the session by a panic or a package's fault.
     pub crashed: bool,
+    /// Why: a [`StopKind`](phoecord_plugin_runtime::StopKind) by name, and a line for its author.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_by: Option<String>,
 }
 
 /// What a replay did. Nothing a plugin queued (sends, local payloads) is delivered.
@@ -264,9 +269,12 @@ impl Engine {
         self.chain
             .manifests()
             .into_iter()
-            .map(|m| PluginInfo {
+            .map(|m| (self.chain.stopped(&m.id), m))
+            .map(|(stopped, m)| PluginInfo {
                 enabled: cfg.is_enabled(&m.id),
-                crashed: self.chain.is_crashed(&m.id),
+                crashed: stopped.is_some(),
+                stopped: stopped.as_ref().map(|s| s.kind.name()),
+                stopped_by: stopped.map(|s| s.detail),
                 source: if self.chain.is_dynamic(&m.id) {
                     "package"
                 } else {

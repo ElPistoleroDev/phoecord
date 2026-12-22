@@ -55,6 +55,12 @@ fn dispatch(name: &str) -> Outcome {
     match name {
         // No host call, no change: measures the cost of the WASM path alone.
         "NOOP" => outcome(Verdict::Pass),
+        // Changed, with a payload that is no tree.
+        "BAD_TREE" => Outcome {
+            verdict: Verdict::Changed,
+            payload: Some(Tree { nodes: vec![] }),
+            extra: vec![],
+        },
         "PANIC" => panic!("guest panic"),
         "LOOP" => {
             let mut n = 0u64;
@@ -210,9 +216,11 @@ impl TextOf for Tree {
         let Some(Node::Map(pairs)) = self.nodes.first() else {
             return None;
         };
-        pairs.iter().find_map(|(k, v)| match (self.nodes.get(*k as usize)?, self.nodes.get(*v as usize)?) {
-            (Node::String(k), Node::String(v)) if k == key => Some(v.clone()),
-            _ => None,
+        pairs.iter().find_map(|(k, v)| {
+            match (self.nodes.get(*k as usize)?, self.nodes.get(*v as usize)?) {
+                (Node::String(k), Node::String(v)) if k == key => Some(v.clone()),
+                _ => None,
+            }
         })
     }
 }

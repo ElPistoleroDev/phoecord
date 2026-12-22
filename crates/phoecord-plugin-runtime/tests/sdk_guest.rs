@@ -56,10 +56,20 @@ fn a_panic_is_logged_with_its_place_and_not_its_words() {
 
 /// What `docs/plugins/rights.md` ("Limits on the guest") warns authors of.
 #[test]
-fn a_hash_map_a_print_and_the_clock_need_wasi_and_disable_the_plugin() {
-    for event in ["HASHMAP", "PRINT", "TIME"] {
+fn a_print_and_the_clock_and_real_randomness_need_wasi_and_disable_the_plugin() {
+    for event in ["PRINT", "TIME", "RANDOM"] {
         let logs = logs(&chain(), event).join("\n");
         assert!(logs.contains("is disabled"), "{event}: {logs}");
         assert!(logs.contains("unknown import: `wasi:"), "{event}: {logs}");
     }
+}
+
+#[test]
+fn a_hash_map_works_and_has_the_same_order_in_every_run() {
+    let order = |chain: &Chain| logs(chain, "HASHMAP").pop().unwrap();
+    let (a, b) = (chain(), chain());
+    let first = order(&a);
+    assert!(first.starts_with("map of 20: "), "{first}");
+    assert_eq!(first, order(&b));
+    assert_eq!(logs(&a, "ANY"), ["early false later false"], "still runs");
 }

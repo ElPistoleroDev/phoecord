@@ -13,7 +13,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
 - Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
 - With no community plugin installed, PhoeCord no longer wakes the processor a thousand times a second for them. Not seen live yet.
-- For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, `HashMap`, when hot reload works). Not seen live yet.
+- For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, when hot reload works). Not seen live yet.
+- For plugin authors: `HashMap` and `HashSet` work in a community plugin; the first one used to stop it. Their seed is a fixed number, so not for secrets. Not seen live yet.
+- Community plugins: one that failed, hung, was too slow or needed too much memory is shown as stopped, with the reason, on PhoeCord's Plugins page and in the dev console; it looked as if it still ran. Not seen live yet.
 - With a theme that has element rules, PhoeCord's own pages, buttons and windows no longer draw slower the longer Discord runs. Not seen live yet.
 - Restoring a backup applies NotificationVolume's volumes, SecretRingToneEnabler's tone and the plugins' `showButton` switches at once, as changing them on the page does. Not seen live yet.
 - Exporting a backup while `config.toml` cannot be read says so, instead of saving a backup of the default settings. Not seen live yet.

@@ -353,4 +353,54 @@ mod live {
         assert_eq!(logs.expect("the reload waits"), vec!["plugin hot reloaded"]);
         assert!(matches!(busy.join().unwrap(), Outcome::Replied { .. }));
     }
+
+    #[test]
+    fn a_stopped_package_says_why_until_it_is_reloaded() {
+        use phoecord_plugin_runtime::StopKind;
+        use phoecord_plugin_runtime::wasm::{WasmLimits, WasmRuntime};
+        let slow = || {
+            WasmRuntime::with_limits(WasmLimits {
+                event_timeout: Duration::ZERO,
+                max_overruns: 1,
+                ..WasmLimits::default()
+            })
+            .unwrap()
+        };
+        for (event, kind, detail, rt) in [
+            ("PANIC", StopKind::Trap, "", common::quick_runtime()),
+            (
+                "LOOP",
+                StopKind::Endless,
+                "interrupt",
+                common::quick_runtime(),
+            ),
+            ("HOG", StopKind::Memory, "memory", common::runtime()),
+            ("NOOP", StopKind::Slow, "overruns", slow()),
+            ("BAD_TREE", StopKind::BadAnswer, "empty", common::runtime()),
+        ] {
+            let root = TempDir::new();
+            write_package(&root.0, "hot", 1, "events = [\"dispatch\"]");
+            let chain = Chain::default();
+            let mut set = PackageSet::new(rt, root.0.clone());
+            set.sync(&chain);
+            assert!(chain.stopped("hot").is_none() && chain.crashed_ids().is_empty());
+            let mut host = NullHost::default();
+            chain.dispatch(&mut host, event, &mut Val::map(), &mut vec![]);
+            let stopped = chain.stopped("hot").expect(event);
+            assert_eq!(stopped.kind, kind, "{event}: {stopped:?}");
+            assert!(stopped.detail.contains(detail), "{event}: {stopped:?}");
+            assert!(!stopped.detail.contains('\n'), "{event}: {stopped:?}");
+            assert!(chain.is_crashed("hot"));
+            assert_eq!(chain.crashed_ids(), ["hot"]);
+            assert!(chain.enabled_ids().is_empty(), "{event}: its menu goes too");
+
+            set.reload(&chain, "hot").unwrap();
+            assert!(chain.stopped("hot").is_none(), "{event}: a fresh start");
+            write_package(&root.0, "hot", 1, "events = [\"dispatch\"] # new");
+            chain.dispatch(&mut host, event, &mut Val::map(), &mut vec![]);
+            assert!(chain.is_crashed("hot"), "{event}");
+            set.sync(&chain);
+            assert!(!chain.is_crashed("hot"), "{event}");
+        }
+    }
 }

@@ -890,9 +890,12 @@ pub struct PluginInfo {
     /// A WASM package (else built in).
     #[serde(default)]
     pub package: bool,
-    /// Turned off for this run by a panic.
+    /// Turned off for this run by a panic or a package's fault.
     #[serde(default)]
     pub crashed: bool,
+    /// Why (`phoecord_plugin_runtime::StopKind` by name); absent from an older proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
     /// The rights a package's `plugin.toml` asks for, as written there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rights: Vec<String>,
@@ -1936,6 +1939,7 @@ mod tests {
             authors: vec![],
             package: false,
             crashed: false,
+            stopped: None,
             rights: vec![],
             settings: vec![SettingInfo {
                 option_labels: Vec::new(),
