@@ -462,8 +462,8 @@ pub enum Msg {
         full: bool,
     },
     /// Whether the voice server answered this client, for the bypass ladder (`docs/BYPASS.md`).
-    /// Sent only when that changes, or under another step. No address. One line, no answer; an
-    /// older proxy drops the connection.
+    /// Sent once for each voice connection. No address. One line, no answer; an older proxy drops
+    /// the connection.
     #[serde(rename = "voice.outcome")]
     VoiceOutcome { works: bool },
     /// Subscribe to the emoji and stickers FakeNitro found in received messages: the loader's rows
