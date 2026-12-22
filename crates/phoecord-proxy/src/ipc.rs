@@ -578,6 +578,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 break crate::mic_relay::shared().serve(&mut writer, pid, GATE_TICK);
             }
             Msg::MicDone { id, mic, full } => crate::mic_relay::shared().done(id, mic, full),
+            Msg::VoiceOutcome { works } => crate::bypass_voice::report(works),
             Msg::FakeNitroSub => {
                 break serve_fake_nitro(
                     &mut writer,
@@ -1320,6 +1321,17 @@ mod tests {
             .collect();
         let logged = logged.lock().unwrap().clone();
         (end, logged, replies)
+    }
+
+    #[test]
+    fn the_loaders_voice_outcome_reaches_the_ladder() {
+        let settings = ConfigSettings::new(temp("voice-outcome"));
+        for works in [false, true] {
+            let (end, _, replies) = run(script(&[Msg::VoiceOutcome { works }]), &settings);
+            assert_eq!(end, "closed");
+            assert!(replies.is_empty());
+            assert_eq!(crate::bypass_voice::latest().map(|o| o.works), Some(works));
+        }
     }
 
     fn sets(

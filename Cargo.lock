@@ -3837,6 +3837,7 @@ dependencies = [
  "image",
  "libc",
  "memchr",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",

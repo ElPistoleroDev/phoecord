@@ -50,6 +50,7 @@
 //! | `mic.sub` | loader → proxy | `pid?`; the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
 //! | `mic.push` | proxy → loader | `id`, `until?`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
 //! | `mic.done` | loader → proxy | `id`, `mic` ([`WireMic`]), `full?` (the answer, on its own connection) |
+//! | `voice.outcome` | loader → proxy | `works` (whether the voice server answered, for the bypass ladder) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
 //! error, and the receiver drops the connection.
@@ -460,6 +461,11 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full: bool,
     },
+    /// Whether the voice server answered this client, for the bypass ladder (`docs/BYPASS.md`).
+    /// Sent only when that changes, or under another step. No address. One line, no answer; an
+    /// older proxy drops the connection.
+    #[serde(rename = "voice.outcome")]
+    VoiceOutcome { works: bool },
     /// Subscribe to the emoji and stickers FakeNitro found in received messages: the loader's rows
     /// draw them as pictures, and while this connection stays open the proxy's plugin hides the
     /// embeds that would show them twice (`View::show_images`).

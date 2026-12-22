@@ -445,6 +445,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     if gate_only {
         log.log("gate-only asked, ignored: macOS Phoenix has no access screen; a full start");
     }
+    crate::voice_flow::start(&log, false);
     let Some(header) = main_header() else {
         return log.log("cannot find the client's image in dyld's list");
     };
