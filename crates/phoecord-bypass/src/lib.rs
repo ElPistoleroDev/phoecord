@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 pub const STATUS_FILE: &str = "bypass-status.json";
 /// The step that worked, per network, in PhoeCord's data folder.
 pub const MEMORY_FILE: &str = "bypass-networks.json";
+/// The light step's voice recipes, in the order to try them: the names `Status::voice_step` may
+/// hold in `Step::Light`. What each sends is in the loader's `voice_flow`.
+pub const VOICE_RECIPES: [&str; 4] = ["steam", "steam-google", "google", "stun-steam"];
 /// The Windows service that runs Flowseal's `winws2.exe`.
 pub const SERVICE: &str = "PhoeCordFlow";
 /// The service's pipe: one JSON [`FlowRequest`] a line, one [`FlowReply`] a line back.
