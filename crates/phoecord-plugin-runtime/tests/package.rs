@@ -227,15 +227,130 @@ mod live {
         write_package(&root.0, "free", 1, "events = [\"dispatch\"]");
         let manifest = |id: &str| Manifest::new(id, id, "0", String::new());
         let chain = Chain::new(vec![Box::new(Builtin(manifest("taken"))) as Box<dyn Plugin>]);
-        let mut set = PackageSet::new(common::runtime(), root.0.clone());
+        let strings = std::sync::Arc::new(phoecord_i18n::PluginStrings::new());
+        strings.set("taken", "en", "title = Built in");
+        let mut set =
+            PackageSet::new(common::runtime(), root.0.clone()).with_strings(strings.clone());
         let logs = set.sync(&chain);
+        assert_eq!(strings.t("taken", "en", "title", &[]), "Built in");
         assert_eq!(ids(&chain), vec!["taken", "free"]);
         assert!(
             logs.iter().any(|l| l.contains("taken not loaded")),
             "{logs:?}"
         );
+        // Said once: the package is not compiled again on every later scan.
+        assert!(set.sync(&chain).is_empty());
         // Enabling still works across both segments.
         chain.set_enabled(["free".to_string()]);
         assert_eq!(chain.enabled_ids(), vec!["free"]);
+    }
+
+    /// What a package update or an author's edit changes in `plugin.toml` counts at once, not
+    /// only its events and rights.
+    #[test]
+    fn a_changed_manifest_is_the_running_one() {
+        let root = TempDir::new();
+        write_package(&root.0, "hot", 1, "events = [\"dispatch\"]");
+        let chain = Chain::default();
+        let mut set = PackageSet::new(common::runtime(), root.0.clone());
+        set.sync(&chain);
+        write_package(
+            &root.0,
+            "hot",
+            1,
+            "events = [\"dispatch\"]\nfetch = [\"api.example.com\"]\n\
+             [[menu]]\nid = \"a\"\nlabel = \"a\"\n\
+             [[setting]]\nkey = \"s\"\nkind = \"bool\"\ndefault = true\nlabel = \"s\"",
+        );
+        let logs = set.sync(&chain);
+        assert_eq!(logs, vec!["plugin hot reloaded"]);
+        let m = &chain.manifests()[0];
+        assert_eq!(m.fetch, vec!["api.example.com"]);
+        assert_eq!((m.menu.len(), m.settings.len()), (1, 1));
+        assert!(set.sync(&chain).is_empty());
+
+        // A broken edit: said once, the last good one stays.
+        write_package(&root.0, "hot", 1, "events = [\"nonsense\"]");
+        let logs = set.sync(&chain);
+        assert!(
+            logs.len() == 1 && logs[0].contains("not reloaded"),
+            "{logs:?}"
+        );
+        assert_eq!(chain.manifests()[0].fetch, vec!["api.example.com"]);
+        assert!(set.sync(&chain).is_empty());
+    }
+
+    /// A plugin that waits for a slow site while its package changes: the swap waits for nobody
+    /// and other events are not held up.
+    #[test]
+    fn a_reload_does_not_wait_for_an_event_in_flight() {
+        use phoecord_core::{Host, HostResponse};
+        use std::sync::mpsc::{Receiver, Sender, channel};
+        use std::time::Duration;
+        struct Slow(NullHost, Sender<()>, Receiver<()>);
+        impl Host for Slow {
+            fn setting(&self, _: &str) -> Option<Val> {
+                None
+            }
+            fn kv_get(&self, _: &str) -> Option<Val> {
+                None
+            }
+            fn kv_set(&mut self, _: &str, _: Val) {}
+            fn self_id(&self) -> Option<u64> {
+                None
+            }
+            fn notify(&mut self, _: &str, _: &str) {}
+            fn log(&mut self, m: &str) {
+                self.0.log(m);
+            }
+            fn emit_send(&mut self, _: i64, _: Val) {}
+            fn guild_emojis(&self, _: u64) -> Vec<u64> {
+                Vec::new()
+            }
+            fn channel_guild(&self, _: u64) -> Option<u64> {
+                None
+            }
+            fn fetch_with(
+                &mut self,
+                _: &str,
+                _: &str,
+                _: &[(&str, &str)],
+                _: Option<&Val>,
+            ) -> Result<HostResponse, String> {
+                self.1.send(()).unwrap();
+                let _ = self.2.recv_timeout(Duration::from_secs(20));
+                Ok(HostResponse::new(204))
+            }
+        }
+        impl phoecord_core::ChainHost for Slow {}
+
+        let extra = "events = [\"dispatch\"]\nrights = [\"fetch\"]";
+        let root = TempDir::new();
+        write_package(&root.0, "hot", 1, extra);
+        let chain = std::sync::Arc::new(Chain::default());
+        let mut set = PackageSet::new(common::runtime(), root.0.clone());
+        set.sync(&chain);
+
+        let (asked_tx, asked) = channel();
+        let (answer, answer_rx) = channel();
+        let c = chain.clone();
+        let busy = std::thread::spawn(move || {
+            let mut host = Slow(NullHost::default(), asked_tx, answer_rx);
+            c.dispatch(&mut host, "FETCH_WITH", &mut Val::map(), &mut vec![])
+        });
+        asked.recv_timeout(Duration::from_secs(20)).unwrap();
+        write_package(&root.0, "hot", 1, &format!("{extra} # new"));
+        let (done_tx, done) = channel();
+        let c = chain.clone();
+        std::thread::spawn(move || {
+            let logs = set.sync(&c);
+            let mut host = NullHost::default();
+            c.dispatch(&mut host, "MESSAGE_CREATE", &mut Val::map(), &mut vec![]);
+            let _ = done_tx.send(logs);
+        });
+        let logs = done.recv_timeout(Duration::from_secs(15));
+        let _ = answer.send(());
+        assert_eq!(logs.expect("the reload waits"), vec!["plugin hot reloaded"]);
+        assert!(matches!(busy.join().unwrap(), Outcome::Replied { .. }));
     }
 }

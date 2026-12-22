@@ -173,7 +173,16 @@ impl Engine {
     /// Compiling a WASM package takes a while, so call this off an async executor's threads.
     pub fn sync_packages(&self) -> bool {
         let logs = match self.packages.lock().unwrap().as_mut() {
-            Some(set) => set.sync(&self.chain),
+            Some(set) => {
+                let before = self.chain.dynamic_plugins();
+                let logs = set.sync(&self.chain);
+                for p in &before {
+                    if !self.chain.is_dynamic(&p.manifest().id) {
+                        self.shared.forget_plugin(&p.manifest().id);
+                    }
+                }
+                logs
+            }
             None => return false,
         };
         if logs.is_empty() {

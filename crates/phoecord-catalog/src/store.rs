@@ -180,8 +180,11 @@ impl Store {
         std::fs::create_dir_all(&self.staging)?;
         for n in 0u32.. {
             let d = self.staging.join(format!("{}-{n}", std::process::id()));
-            if std::fs::create_dir(&d).is_ok() {
-                return Ok(d);
+            match std::fs::create_dir(&d) {
+                Ok(()) => return Ok(d),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                // Any other reason (a full disk, no permission) holds for the next name too.
+                Err(e) => return Err(e.into()),
             }
         }
         unreachable!()
@@ -360,6 +363,14 @@ impl Store {
             let text = std::fs::read_to_string(unpacked.join("plugin.toml"))
                 .map_err(|_| Error::Manifest("plugin.toml is not UTF-8 text".into()))?;
             let manifest = PackageManifest::parse(&text).map_err(Error::Manifest)?;
+            let id = &manifest.manifest.id;
+            if is_builtin(id) {
+                // It would never run (the built-in plugin wins), and installing or removing it
+                // would switch the built-in one.
+                return Err(Error::Manifest(format!(
+                    "the id {id} belongs to a built-in plugin of PhoeCord, the package needs another one"
+                )));
+            }
             let asks: Asks = toml::from_str(&text).unwrap_or_default();
             let dir = work.join(&manifest.manifest.id);
             std::fs::rename(&unpacked, &dir)?;
@@ -443,7 +454,8 @@ impl Store {
         Ok(id)
     }
 
-    /// Delete `plugins/<id>` (the package and the data it kept there) and its config entry.
+    /// Delete `plugins/<id>` (the package and the data it kept there) and its config entry; that of
+    /// a built-in plugin with the same id stays.
     pub fn remove(&self, id: &str) -> Result<String, Error> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             return Err(Error::Io(format!("invalid plugin id {id:?}")));
@@ -454,7 +466,8 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
-        if let Ok(mut cfg) = Config::load(&self.config)
+        if !is_builtin(id)
+            && let Ok(mut cfg) = Config::load(&self.config)
             && cfg.plugins.remove(id).is_some()
         {
             cfg.plugins_off.retain(|off| off != id);
@@ -470,6 +483,22 @@ impl Store {
         cfg.set_enabled(id, on).map_err(io)?;
         cfg.save(&self.config).map_err(io)
     }
+}
+
+/// Whether `id` is a plugin of PhoeCord's own, one that runs or one that was retired.
+fn is_builtin(id: &str) -> bool {
+    use std::sync::OnceLock;
+    static IDS: OnceLock<Vec<String>> = OnceLock::new();
+    phoecord_core::archived::reason(id).is_some()
+        || IDS
+            .get_or_init(|| {
+                phoecord_plugins::builtin()
+                    .iter()
+                    .map(|p| p.manifest().id.clone())
+                    .collect()
+            })
+            .iter()
+            .any(|b| b == id)
 }
 
 /// Is `name` (a top-level entry of a package folder) part of the package, not the plugin's data?
@@ -788,6 +817,27 @@ fetch = ["api.example.com"]
                 .contains_key("hello_wasm")
         );
         assert!(s.remove("../x").is_err());
+    }
+
+    #[test]
+    fn a_built_in_plugins_id_is_refused_and_its_settings_survive_a_remove() {
+        let t = tempfile::tempdir().unwrap();
+        let s = store(t.path());
+        let toml = TOML.replace("hello_wasm", "translate");
+        let z = zip_of(&[("plugin.toml", toml.as_bytes()), ("plugin.wasm", b"x")]);
+        let Err(Error::Manifest(why)) = s.stage_zip(&z, &ok) else {
+            panic!("staged");
+        };
+        assert!(why.contains("built-in"), "{why}");
+        assert!(!s.staging.exists());
+
+        // One copied in by hand: removing it leaves the built-in plugin's settings alone.
+        std::fs::create_dir_all(s.root.join("translate")).unwrap();
+        std::fs::write(s.root.join("translate/plugin.toml"), toml).unwrap();
+        s.set_enabled("translate", true).unwrap();
+        s.remove("translate").unwrap();
+        assert!(!s.root.join("translate").exists());
+        assert!(Config::load(&s.config).unwrap().is_enabled("translate"));
     }
 
     #[test]

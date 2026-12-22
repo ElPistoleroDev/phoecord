@@ -72,6 +72,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Not seen live yet. Asked by MacroLogic.
+- Community plugins: a plugin that calls PhoeCord while it starts (reads a setting in `new()`, say) hung the install, and PhoeCord's own plugin loading with it. It now loads, and the log says what is wrong. Not seen live yet.
+- Community plugins: after an update or an edit of `plugin.toml`, the new sites it may connect to, menu entries, settings and version count at once, not after a restart; and an update no longer holds up Discord while the old version waits for a slow site. Not seen live yet.
+- Community plugins: a package with the id of a built-in plugin replaced that plugin's texts with bare keys, and removing it deleted the built-in plugin's settings. Such a package is refused now. Not seen live yet.
+- Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
+- Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
+- With no community plugin installed, PhoeCord no longer wakes the processor a thousand times a second for them. Not seen live yet.
+- For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, `HashMap`, when hot reload works). Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

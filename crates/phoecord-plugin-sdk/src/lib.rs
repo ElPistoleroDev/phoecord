@@ -25,8 +25,9 @@
 //! Plugin API v1 is frozen: a plugin built with this SDK keeps loading in later 1.x hosts. Later
 //! UI events arrive as new names in [`Event::Ui`] (a [`UiEvent`] with a `name` and a `payload`
 //! tree), never as new [`Event`] cases, so match `Event::Ui` by name and ignore names you do not
-//! know. Today there is one: `menu_action` (`{"entry", "channel_id", "message_id"}`, ids as
-//! strings), sent when the user clicks one of the plugin's `[[menu]]` entries of `plugin.toml`.
+//! know. The first one was `menu_action` (`{"entry", "channel_id", "message_id"}`, ids as
+//! strings), sent when the user clicks one of the plugin's `[[menu]]` entries of `plugin.toml`;
+//! all of them are in `docs/plugins/events.md`.
 
 /// The bindings generated from `wit/phoecord.wit`, for anything the re-exports below leave out.
 #[allow(clippy::too_many_arguments)]
@@ -53,6 +54,8 @@ pub const API_VERSION: u32 = 1;
 /// What a plugin implements. There is one instance per loaded component; it is made on first use
 /// and keeps its fields between events (until the package is reloaded).
 pub trait Plugin: 'static {
+    /// Runs while the plugin loads, before the host answers calls: [`host`] gives nothing here
+    /// nor in [`Plugin::manifest`]. Read settings in [`Plugin::on_event`].
     fn new() -> Self;
     fn manifest(&mut self) -> Manifest;
     /// Cheap pre-filter over the events the `events` list of `plugin.toml` lets through.
@@ -141,6 +144,20 @@ fn text(node: &Node) -> Option<&str> {
     }
 }
 
+/// Log where a panic happened. The standard hook prints to a stderr no plugin has, so the author
+/// would read about a missing WASI import instead. Only the place: the panic's own words can quote
+/// a message, and people post this log.
+#[doc(hidden)]
+pub fn __report_panics() {
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map(ToString::to_string);
+        host::log(&format!(
+            "panicked at {}",
+            place.as_deref().unwrap_or("an unknown place")
+        ));
+    }));
+}
+
 /// What `#[phoecord::plugin]` expands to. Not public API.
 #[doc(hidden)]
 #[macro_export]
@@ -154,9 +171,10 @@ macro_rules! __export {
 
             fn with<R>(f: impl ::std::ops::FnOnce(&mut $plugin) -> R) -> R {
                 INSTANCE.with(|slot| {
-                    f(slot
-                        .borrow_mut()
-                        .get_or_insert_with(<$plugin as $crate::Plugin>::new))
+                    f(slot.borrow_mut().get_or_insert_with(|| {
+                        $crate::__report_panics();
+                        <$plugin as $crate::Plugin>::new()
+                    }))
                 })
             }
 

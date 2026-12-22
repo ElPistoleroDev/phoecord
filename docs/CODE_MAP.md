@@ -61,7 +61,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-cli` | `crates/phoecord-cli/` | bin `phoecord` | catalog, core, proxy, transport, plugin-runtime, plugins |
 | `phoecord-i18n` | `crates/phoecord-i18n/` | lib | none |
 | `phoecord-sigs` | `crates/phoecord-sigs/` | lib (no `unsafe`) | none |
-| `phoecord-catalog` | `crates/phoecord-catalog/` | lib | plugin-runtime, transport |
+| `phoecord-catalog` | `crates/phoecord-catalog/` | lib | core, plugin-runtime, plugins, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
 
 ## 3. Files by crate
@@ -146,10 +146,11 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 |:---|:---|:---|
 | `src/lib.rs` | `Chain` (takes a `ChainHost`; `set_observer` for the dev console, `run_to` for one plugin, `ui` / `ui_to` for UI events, `swap_dynamic`; built-in segment, then a dynamic segment swapped by `replace_dynamic`; first `Drop`/`Reply` stops), `Outcome`, `NullHost` for tests | The stop rule is part of the API semantics; the lock is never held while a plugin runs |
 | `src/wasm.rs` | `WasmRuntime` (engine + epoch clock), `WasmLimits`, `WasmPlugin`, `Right`, `Setup`, `tree` ↔ `Val` | Guest trees are untrusted: keep the bounds, depth and single-use checks |
-| `src/package.rs` | `plugin.toml` format (`ui:<name>` event filters, `[[menu]]` entries, `[[setting]]` specs) and rights table (documented at the top), `PackagePlugin` with reload, `load_dir`, `PackageSet::sync` (load new folders, unload removed ones, reload changed ones at once through `reload_if_changed`), `PackageSet::reload` (forced reload of one package, the old one stays if the new one fails); `i18n/<lang>.ftl` of a package go to `PluginStrings` on load and reload (`PackageSet::with_strings`) | A broken new version must leave the old one running; the `.ftl` files are part of the reload stamp |
+| `src/package.rs` | `plugin.toml` format (`ui:<name>` event filters, `[[menu]]` entries, `[[setting]]` specs) and rights table (documented at the top), `PackagePlugin` with reload, `load_dir`, `PackageSet::sync` (load new folders, unload removed ones, put a new instance in the place of a changed one), `PackageSet::reload` (forced reload of one package, the old one stays if the new one fails); `i18n/<lang>.ftl` of a package go to `PluginStrings` on load and reload (`PackageSet::with_strings`) | A broken new version must leave the old one running; the `.ftl` files are part of the reload stamp |
 | `src/watch.rs` | `DebouncedWatcher` (`notify`, trailing-edge debounce, `is_healthy`), `is_package_file`; used by the proxy for `plugins/` and by `phoecord dev watch` for sources | A burst is cut after 2 s; callbacks run on a background thread |
 | `tests/watch.rs`, `tests/watch_latency.rs` | Change/add/remove/debounce and a notified `PackageSet::sync`; the latency measurement (`--ignored`, release) | The latency test builds the clear_urls example |
 | `tests/guest/` | A separate workspace: the test guest, built for `wasm32-wasip2` by the tests (CI installs the target) | Slow-event tests use a zero soft limit so they do not depend on machine speed |
+| `tests/sdk-guest/`, `tests/sdk_guest.rs` | A separate workspace: a guest written with the SDK that calls the host from `new`, panics, prints and uses a `HashMap`; what the author then reads in the log | Pins what `docs/plugins/rights.md` says about WASI |
 | `tests/compat-guest/` | A separate workspace: a guest built against `wit/frozen/`, standing in for plugins already built against v1 | Never point it at `wit/phoecord.wit` |
 | `tests/frozen_wit.rs` | The v1 freeze: `interface types` and the world equal `wit/frozen/`, host functions only grow, the compat guest loads and gets every event, the SDK's `API_VERSION` equals core's | A failure means a WIT change would break built plugins |
 | `tests/strings.rs` | `Host::t` for packages: a string from the package's own `.ftl`, English fallback, hot reload of an edited `.ftl`, unload | Uses the guest's `STRINGS` dispatch |
