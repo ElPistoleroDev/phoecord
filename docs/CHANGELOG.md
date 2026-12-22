@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MusicRichPresence and CustomRPC: a picture Discord could not be asked about once (no network, a rate limit, not signed in yet) stayed missing until a restart; it is asked for again now. Not seen live yet.
 - MusicRichPresence: a slow answer of Last.fm or ListenBrainz held up the client's own presence and sign-in; switched off and on again it could stop following the music; and with two accounts signed in one's status and activities were sent as the other's. Not seen live yet.
 - `/phoecord readall`: with more than 100 unread channels (or when Discord asked to wait) only the first part was marked and the rest never followed; the button in the server list was not affected. Not seen live yet.
+- MemberCount: switched off for a few minutes and on again, the member and online counts were not updated any more until a restart. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
