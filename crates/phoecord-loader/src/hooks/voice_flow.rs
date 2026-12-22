@@ -427,9 +427,11 @@ impl Follow {
         set_recipe(recipe);
         let now = now_ms();
         let events = EVENTS.drain(&mut self.read, now);
+        // These packets left, or came, under the step known until now: they are its own, and say
+        // nothing about a new one.
+        events.into_iter().for_each(|e| self.judge.see(e));
         self.judge.set_step(wanted.step);
         if wanted.on {
-            events.into_iter().for_each(|e| self.judge.see(e));
             self.judge.tick(now);
         } else {
             self.judge = Judge::default();
