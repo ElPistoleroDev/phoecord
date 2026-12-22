@@ -1,11 +1,11 @@
 name: Release
 
-# A `v*` tag calls package.yml, which builds everything once for Linux, Windows and macOS and packs the
-# native installers (.exe, .dmg, .deb, .rpm), the Windows zip and the command-line archives; then it
-# writes SHA256SUMS over every file and leaves a draft GitHub release. The owner then signs SHA256SUMS with the offline minisign
-# key and publishes it (scripts/sign-release.ps1, audit A1 of 2.4.6); installed copies pick up only
-# signed releases as an automatic update (2.4.5). No code signing; CI uses only GITHUB_TOKEN and never
-# sees the signing key.
+# A `v*` tag calls package.yml, which builds everything once for Linux, Windows and macOS and packs
+# the native installers (.exe, .dmg, .deb, .rpm), the Windows zip and the command-line archives; then
+# this workflow writes SHA256SUMS over every file and leaves a draft GitHub release. The owner then
+# signs SHA256SUMS with the offline minisign key and publishes it (scripts/sign-release.ps1, audit A1
+# of 2.4.6); installed copies pick up only signed releases as an automatic update (2.4.5). No code
+# signing; CI uses only GITHUB_TOKEN and never sees the signing key.
 # `workflow_dispatch` with dry_run builds and checksums but publishes nothing.
 # A push to main (code, not docs or the site) runs the same build without publishing: it keeps the
 # Rust caches of package.yml warm on main, where a tag run can restore them
