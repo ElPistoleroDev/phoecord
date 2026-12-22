@@ -542,17 +542,26 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     model.get(message),
                     Some(MessageTranslation::Translated { native: true, .. })
                 ) {
-                    if let (Some(ui), Some(channel_id)) = (UI.get(), model.channel_of(message)) {
-                        let _ = ui.menu_action(
-                            ID,
-                            MENU_DISMISS,
-                            &ipc::Click {
-                                menu: "message".into(),
-                                channel_id: Some(channel_id),
-                                message_id: Some(message),
-                                ..Default::default()
-                            },
-                        );
+                    let undone =
+                        UI.get()
+                            .zip(model.channel_of(message))
+                            .is_some_and(|(ui, channel_id)| {
+                                ui.menu_action(
+                                    ID,
+                                    MENU_DISMISS,
+                                    &ipc::Click {
+                                        menu: "message".into(),
+                                        channel_id: Some(channel_id),
+                                        message_id: Some(message),
+                                        ..Default::default()
+                                    },
+                                )
+                                .is_ok()
+                            });
+                    // Translate was switched off meanwhile: at least its caption goes away, and
+                    // the original text is back when the channel is opened again.
+                    if !undone {
+                        model.dismiss(message);
                     }
                 } else {
                     model.dismiss_card(message);
