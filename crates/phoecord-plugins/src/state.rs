@@ -976,6 +976,24 @@ mod tests {
     }
 
     #[test]
+    fn a_second_accounts_login_keeps_the_first_ones_calls() {
+        let mut v = VoiceStates::default();
+        let login = |guild: u64, user: u64| {
+            j(&format!(
+                r#"{{"guilds":[{{"id":"{guild}","voice_states":[{{"user_id":"{user}","channel_id":"{guild}0"}}]}}]}}"#
+            ))
+        };
+        v.observe("READY_SUPPLEMENTAL", &login(1, 5));
+        v.observe("READY_SUPPLEMENTAL", &login(2, 6));
+        assert_eq!(v.channel_of(5), Some(10));
+        assert_eq!(v.channel_of(6), Some(20));
+        // The same account again: who left while it was away is gone.
+        v.observe("READY_SUPPLEMENTAL", &login(1, 7));
+        assert_eq!(v.channel_of(5), None);
+        assert_eq!(v.channel_of(6), Some(20));
+    }
+
+    #[test]
     fn dispatch_data_reads_d_or_the_bare_payload() {
         let frame = j(r#"{"op":0,"t":"X","s":1,"d":{"id":"5"}}"#);
         assert_eq!(dispatch_data(&frame).str_at(&["id"]), Some("5"));

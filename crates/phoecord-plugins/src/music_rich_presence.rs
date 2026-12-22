@@ -543,7 +543,7 @@ impl MusicRichPresence {
             st.polling = false;
             // Nobody to ask about any more: the last song goes too.
             if st.owned.current.take().is_some()
-                && let Some(presence) = st.owned.resend()
+                && let Some(presence) = st.owned.resend(&*host)
             {
                 drop(st);
                 host.emit_send(presence::PRESENCE, presence);
@@ -551,7 +551,7 @@ impl MusicRichPresence {
             return;
         }
         let backend = setting_str(host, "scrobblerBackend", "lastfm");
-        let next = if hidden_by_others(host, st.owned.base.as_ref()) {
+        let next = if hidden_by_others(host, st.owned.base(host)) {
             None
         } else {
             let track = match backend.as_str() {
@@ -567,7 +567,7 @@ impl MusicRichPresence {
         st.polling = host.schedule(POLL_MS, TAG).is_ok();
         if next != st.owned.current {
             st.owned.current = next;
-            if let Some(presence) = st.owned.resend() {
+            if let Some(presence) = st.owned.resend(&*host) {
                 drop(st);
                 host.emit_send(presence::PRESENCE, presence);
             }
@@ -596,7 +596,8 @@ impl Plugin for MusicRichPresence {
         match event {
             Event::Send { op, payload } if presence::carries_presence(op) => {
                 let mut st = self.state.lock();
-                let changed = presence::presence_mut(payload).is_some_and(|p| st.owned.apply(p));
+                let changed =
+                    presence::presence_mut(payload).is_some_and(|p| st.owned.apply(&*host, op, p));
                 let start = !st.polling;
                 drop(st);
                 if start {

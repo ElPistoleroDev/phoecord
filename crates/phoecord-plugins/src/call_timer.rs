@@ -48,7 +48,8 @@ type Stay = (u64, Option<Instant>);
 
 /// Since when you are connected, and to which channel; and the same for everyone seen in voice.
 pub struct Call {
-    connected: Mutex<Option<(u64, Instant)>>,
+    /// The channel, since when, and which of your accounts is in it.
+    connected: Mutex<Option<(u64, Instant, u64)>>,
     /// The gateway sessions the `READY`s of this client gave, with their account, newest last.
     sessions: Mutex<Vec<(String, u64)>>,
     /// Why the last voice state of yours went as it did, for the log of a process whose plugin
@@ -92,7 +93,7 @@ impl Default for Call {
 }
 
 impl Call {
-    fn lock(&self) -> MutexGuard<'_, Option<(u64, Instant)>> {
+    fn lock(&self) -> MutexGuard<'_, Option<(u64, Instant, u64)>> {
         self.connected
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -100,12 +101,12 @@ impl Call {
 
     /// How long you have been connected; `None` when you are not.
     pub fn elapsed(&self) -> Option<Duration> {
-        self.lock().map(|(_, since)| since.elapsed())
+        self.lock().map(|(_, since, _)| since.elapsed())
     }
 
     /// The channel of the call you are in; `None` when you are not.
     pub fn channel(&self) -> Option<u64> {
-        self.lock().map(|(channel, _)| channel)
+        self.lock().map(|(channel, ..)| channel)
     }
 
     /// Whether you share your screen in the call you are in.
@@ -113,13 +114,18 @@ impl Call {
         self.lock().is_some() && self.streaming.load(Ordering::Acquire)
     }
 
-    /// Notes a connection to `channel`: the timer keeps running in the same channel and starts
-    /// again in another.
-    fn join(&self, channel: u64) {
+    /// Notes a connection of your account `me` to `channel`: the timer keeps running in the same
+    /// channel and starts again in another.
+    fn join(&self, channel: u64, me: u64) {
         let mut connected = self.lock();
-        if connected.is_none_or(|(known, _)| known != channel) {
-            *connected = Some((channel, Instant::now()));
+        if connected.is_none_or(|(known, _, who)| (known, who) != (channel, me)) {
+            *connected = Some((channel, Instant::now(), me));
         }
+    }
+
+    /// Whether the call you are in is another account's than `me`.
+    fn is_anothers(&self, me: u64) -> bool {
+        self.lock().is_some_and(|(.., who)| who != me)
     }
 
     fn users(&self) -> MutexGuard<'_, Bounded<u64, Stay>> {
@@ -179,8 +185,24 @@ impl Call {
             let extra = sessions.len().saturating_sub(MAX_SESSIONS);
             sessions.drain(..extra);
         }
-        if user.is_none() || me.is_none() || user == me {
-            self.leave();
+        let Some(me) = me.filter(|me| user.is_none_or(|user| user == *me)) else {
+            if me.is_none() {
+                self.leave();
+            }
+            return;
+        };
+        // With a second account signed in, its call and what it saw go on.
+        if !self.is_anothers(me) {
+            self.end();
+        }
+        let alone = self
+            .sessions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .all(|(_, known)| *known == me);
+        if alone {
+            self.users().clear();
         }
     }
 
@@ -288,7 +310,7 @@ impl CallTimer {
         }
         match state.id_at(&["channel_id"]) {
             Some(channel) => {
-                self.call.join(channel);
+                self.call.join(channel, me);
                 self.call.say("joined");
                 if self.call.first(Said::Joined) {
                     host.log("call timer: joined, the timer runs");
@@ -301,7 +323,9 @@ impl CallTimer {
             }
             None if leaving => {
                 self.call.say("left");
-                self.call.end();
+                if !self.call.is_anothers(me) {
+                    self.call.end();
+                }
             }
             None => {}
         }
@@ -456,6 +480,48 @@ mod tests {
             Some(21),
             "its note is kept, its call is not"
         );
+    }
+
+    #[test]
+    fn the_other_accounts_login_or_leave_does_not_stop_the_timer() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"a","user":{"id":"7"}}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","session_id":"a","channel_id":"20"}"#,
+        );
+        // An event speaks for the account of its own connection.
+        h.self_id = Some(8);
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"b","user":{"id":"8"}}"#,
+        );
+        assert_eq!(call.channel(), Some(20));
+        assert_eq!(call.channel_of(7), Some(20));
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"8","session_id":"b","channel_id":null}"#,
+        );
+        assert_eq!(call.channel(), Some(20));
+        h.self_id = Some(7);
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","session_id":"a","channel_id":null}"#,
+        );
+        assert_eq!(call.channel(), None);
     }
 
     #[test]
@@ -651,7 +717,7 @@ mod tests {
         let long_ago = Instant::now()
             .checked_sub(Duration::from_secs(600))
             .expect("a clock that has run for ten minutes");
-        *call.lock() = Some((20, long_ago));
+        *call.lock() = Some((20, long_ago, 7));
         // A mute or a deafen is a voice state update too.
         dispatch(
             &p,

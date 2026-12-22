@@ -116,6 +116,9 @@ pub struct Rec {
         HashMap<String, std::collections::VecDeque<phoecord_core::plugin::HostResponse>>,
     /// Called with `"METHOD route"` on each `rest`: what happens while the answer is awaited.
     pub on_rest: Option<OnCall>,
+    /// Why `rest` refuses, when it does (the host's own limits); such a call is not in
+    /// [`Rec::rest_calls`].
+    pub rest_refused: Option<String>,
     /// Language `Host::t` answers in (`""` = English).
     pub lang: &'static str,
     /// Every `schedule` call as `(after_ms, tag)`, in order (cancelled ones stay listed).
@@ -269,6 +272,9 @@ impl Host for Rec {
         route: &str,
         body: Option<&Val>,
     ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        if let Some(why) = &self.rest_refused {
+            return Err(why.clone());
+        }
         let key = format!("{method} {route}");
         self.rest_calls.push((key.clone(), body.cloned()));
         if let Some(f) = &self.on_rest {

@@ -26,6 +26,7 @@
 //! picture on another host needs the picture URL hook (2.3.8) to learn badge icons; until then the
 //! badge shows with its name and link and no picture. Needs a live Phoenix run (2.5.1).
 
+use crate::late::Alarm;
 use crate::state::Shared;
 use phoecord_core::{
     Event, EventKind, Host, HostResponse, Manifest, Plugin, TIMER_EVENT, Val, Verdict,
@@ -183,7 +184,7 @@ fn parse(entries: &[Val]) -> Vec<Badge> {
 struct State {
     users: HashMap<u64, Vec<Badge>>,
     /// A refresh is scheduled or running.
-    pending: bool,
+    pending: Alarm,
 }
 
 /// The user of `GET /users/{id or @me}/profile`.
@@ -224,13 +225,13 @@ impl GlobalBadges {
 
     fn schedule(&self, host: &mut dyn Host, after_ms: u64) {
         let mut st = self.state.lock();
-        if !st.pending && host.schedule(after_ms, TAG).is_ok() {
-            st.pending = true;
+        if !st.pending.is_set() && host.schedule(after_ms, TAG).is_ok() {
+            st.pending.set(after_ms);
         }
     }
 
     fn refresh(&self, host: &mut dyn Host) {
-        self.state.lock().pending = false;
+        self.state.lock().pending.clear();
         let list = match host.fetch_with("GET", API, &[("Accept", "application/json")], None) {
             Ok(HostResponse {
                 status: 200..=299,
@@ -294,9 +295,8 @@ impl Plugin for GlobalBadges {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name: "READY", .. } => {
-                if self.state.lock().users.is_empty() {
-                    self.schedule(host, 0);
-                }
+                // Also when a refresh of a list already here fell due with the plugin off.
+                self.schedule(host, 0);
                 Verdict::Pass
             }
             Event::Dispatch {
@@ -327,7 +327,7 @@ impl Plugin for GlobalBadges {
                     .unwrap_or(false);
                 let extra: Vec<Val> = {
                     let st = self.state.lock();
-                    if st.users.is_empty() && !st.pending {
+                    if st.users.is_empty() && !st.pending.is_set() {
                         drop(st);
                         // The list never arrived (the plugin was switched on after READY).
                         self.schedule(host, 0);
@@ -403,6 +403,21 @@ mod tests {
             },
         );
         (v, b)
+    }
+
+    #[test]
+    fn a_refresh_lost_while_the_plugin_was_off_is_made_up_for() {
+        let p = GlobalBadges::new();
+        let mut h = Rec::default().answer_fetch("GET", API, 200, LIST);
+        let ready = r#"{"op":0,"t":"READY","d":{}}"#;
+        ev(&p, &mut h, "READY", ready);
+        // Off when it was due: the next login, or a profile, asks again.
+        p.state.lock().pending.lose();
+        ev(&p, &mut h, "READY", ready);
+        assert_eq!(h.scheduled.len(), 2);
+        p.state.lock().pending.lose();
+        profile(&p, &mut h, "/users/5/profile", "{}");
+        assert_eq!(h.scheduled.len(), 3);
     }
 
     #[test]

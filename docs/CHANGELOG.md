@@ -47,6 +47,27 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - ImageZoom: the lens also shows for people who swapped their mouse buttons in Windows. It waited for the other button. Not seen live yet.
 - macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
 - macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
+- ImageZoom's window and FullSearchContext's search results work past the first click: "+", "−" and every line of the menu did nothing after the window was drawn again, so a second zoom step or confirming a delete was not possible. Not seen live yet.
+- BetterSearch works: its filters (`slop:`, `sort_by:` and the others) reached Discord as plain search text, because the plugin looked for the query where it never is. Not seen live yet.
+- ClearURLs no longer breaks a message with Markdown links: `[https://a.com/?utm_source=x](https://b.com)`, or two such links side by side, lost everything after the removed parameter. Not seen live yet.
+- AnonymiseFileNames: a picture you marked as a spoiler is sent as a spoiler. The new name dropped the mark, so everyone saw the picture at once. Not seen live yet.
+- With two accounts signed in, plugins that read who is in voice (IgnoreCalls, VoiceChatUtilities and others) no longer forget the first account's servers when the second one connects or reconnects. Not seen live yet.
+- BiggerStreamPreview with two accounts signed in: a stream on the first account's servers opens after the second one connected, instead of "not streaming". Not seen live yet.
+- CallTimer with two accounts signed in: the timer of the call you are in no longer stops when the other account connects, reconnects or leaves a call. Not seen live yet.
+- FakeDeafen: after someone moved or disconnected you, switching it on or off no longer pulls you back into the voice channel you were in before. Not seen live yet.
+- BetterActivities with two accounts signed in: each account's own row shows what it is doing, not what the other one does, and the friends of the first account keep their icons after the second one connected. Not seen live yet.
+- BetterActivities: games without a picture of their own get their icon even when many friends play at once. After five lookups the rest was dropped and kept the plain icon. Not seen live yet.
+- BetterActivities, Decor, GlobalBadges and AddAttachments keep working after you switch them off and on again: turned off at the wrong moment, they fetched nothing more (or said they were busy) until Discord was restarted. Not seen live yet.
+- BetterSessions: messages no longer wait at sign-in and at each background check while Discord answers about your sessions, and with two accounts signed in the background check covers both. Not seen live yet.
+- CustomRPC and MusicRichPresence: an image that could not be looked up right at the start (before sign-in, or after too many requests) appears later instead of staying away until a restart. Not seen live yet.
+- CustomRPC and MusicRichPresence with two accounts signed in: refreshing the activity no longer gives one account the other one's status and custom status text. Not seen live yet.
+- CustomRPC on Linux and macOS: the timestamp "since the start of the day" counts from midnight where you are, not from midnight UTC. Not seen live yet.
+- FakeNitro with two accounts signed in, one of them with Nitro: the Nitro account sends its emoji as real emoji and the other one as pictures, whichever connected last. Not seen live yet.
+- FakeNitro with `hyperlinks` off: an emoji right next to a word or to another emoji shows as a picture; the links ran together into one broken address. Not seen live yet.
+- FakeNitro: an emoji's text inside code (`<:name:id>` between backticks) is sent as you typed it instead of turning into a link. Not seen live yet.
+- FavoriteEmojiFirst with two accounts signed in: saving the emoji you used most puts back the scores of the account that saves, not the other one's, so its real scores are not overwritten. Not seen live yet.
+- ExpressionManager: cloning a message with more than about three emoji clones them all; the later ones failed with "rate limited". Not seen live yet.
+- ExpressionManager: the emoji of a forwarded message can be cloned; the menu entry was there, but its window said there were none. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
