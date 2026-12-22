@@ -142,6 +142,9 @@ pub struct Status {
     pub doh: bool,
     /// Seconds since the epoch; an old status with no proxy running means "off".
     pub at: u64,
+    /// What was tried and how it ended, oldest first, for a person to send in. It outlives a
+    /// restart and the mode "off". No addresses and no network names.
+    pub report: Vec<String>,
 }
 
 /// A request to the flow service. It takes a strategy's NAME only: paths and arguments from a user
