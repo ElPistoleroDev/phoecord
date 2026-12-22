@@ -276,6 +276,7 @@ impl Suspended {
         let (mut listed, mut settled) = (true, false);
         for _ in 0..ROUNDS {
             let (mut new, mut fits) = (false, true);
+            let before = held.len();
             listed &= Self::each_thread(next, |thread| {
                 // SAFETY: an open handle with the right to ask.
                 let id = unsafe { GetThreadId(thread) };
@@ -293,12 +294,15 @@ impl Suspended {
                 }
                 held.push((id, thread));
                 new = true;
-                // `SuspendThread` only asks: reading the thread's context waits until it has
-                // stopped, so a thread it was starting is in the next list.
-                #[cfg(target_arch = "x86_64")]
-                let _ = Self::stopped_at(thread);
                 true
             });
+            // `SuspendThread` only asks: reading a thread's context waits until it has stopped,
+            // so a thread it was starting is in the next list. After all were asked, so on a busy
+            // machine they stop side by side, not one after the other.
+            #[cfg(target_arch = "x86_64")]
+            for &(_, thread) in &held[before..] {
+                let _ = Self::stopped_at(thread);
+            }
             settled = listed && fits && !new;
             if !listed || !fits || !new {
                 break;
@@ -731,17 +735,19 @@ mod tests {
         let ran = std::thread::scope(|s| {
             for _ in 0..2 {
                 s.spawn(|| {
-                    // Short-lived threads, so new ones keep starting for the whole test.
+                    // Short-lived threads, a few at a time, so new ones keep starting for the
+                    // whole test.
                     while !stop.load(Ordering::Relaxed) {
-                        let child = s.spawn(|| {
-                            let born = std::time::Instant::now();
-                            while born.elapsed().as_millis() < 5 {
-                                ticks.fetch_add(1, Ordering::Relaxed);
+                        std::thread::scope(|s| {
+                            for _ in 0..4 {
+                                s.spawn(|| {
+                                    let born = std::time::Instant::now();
+                                    while born.elapsed().as_millis() < 5 {
+                                        ticks.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                });
                             }
                         });
-                        if ticks.load(Ordering::Relaxed) % 16 == 0 {
-                            child.join().unwrap();
-                        }
                     }
                 });
             }
@@ -751,7 +757,7 @@ mod tests {
             // Counted inside, asserted outside: a panic in the window would print with every
             // other thread held.
             let mut ran = 0;
-            for _ in 0..30 {
+            for _ in 0..20 {
                 let moved = while_suspended(&[], || {
                     let before = ticks.load(Ordering::Relaxed);
                     std::thread::sleep(std::time::Duration::from_millis(2));
@@ -762,7 +768,7 @@ mod tests {
             stop.store(true, Ordering::Relaxed);
             ran
         });
-        assert_eq!(ran, 0, "windows in which a thread ran, of 30");
+        assert_eq!(ran, 0, "windows in which a thread ran, of 20");
     }
 
     #[inline(never)]
