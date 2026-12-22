@@ -440,7 +440,7 @@ mod tests {
         std::thread::scope(|s| {
             s.spawn(|| relay.serve(&mut Pipe(one), Some(1), TICK));
             let first = s.spawn(loader(ones));
-            while relay.state().loaders.len() < 1 {
+            while relay.state().loaders.is_empty() {
                 std::thread::yield_now();
             }
             // Another client's click, with only the first one's loader there.

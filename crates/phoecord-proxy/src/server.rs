@@ -163,10 +163,7 @@ async fn mitm(app: Arc<Proxy>, io: TokioIo<hyper::upgrade::Upgraded>, host: Stri
 mod tests {
     use super::*;
     use crate::config::{Config, Paths};
-    use crate::mic_relay::MicRelay;
-    use phoecord_loader::ipc::{self, Msg};
     use phoecord_plugin_runtime::Chain;
-    use phoecord_plugins::soundboard_to_voice::{Mic, VoiceMixer};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
 
@@ -298,110 +295,117 @@ mod tests {
         assert!(out.ends_with(&identity_body()), "{out}");
     }
 
-    /// Answers with what the microphone of the asking client does.
-    struct AsksTheMic(phoecord_core::Manifest, Arc<MicRelay>);
-
-    impl phoecord_core::Plugin for AsksTheMic {
-        fn manifest(&self) -> &phoecord_core::Manifest {
-            &self.0
-        }
-        fn wants(&self, event: &phoecord_core::EventKind) -> bool {
-            matches!(event, phoecord_core::EventKind::RestRequest { .. })
-        }
-        fn on_event(
-            &self,
-            _: &mut dyn phoecord_core::Host,
-            _: phoecord_core::Event<'_>,
-        ) -> phoecord_core::Verdict {
-            phoecord_core::Verdict::Reply {
-                status: if self.1.microphone() == Mic::Muted {
-                    299
-                } else {
-                    298
-                },
-                body: None,
-            }
-        }
-    }
-
-    /// A loader that answers every question with "muted".
-    struct Muted(Arc<MicRelay>);
-
-    impl std::io::Write for Muted {
-        fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
-            if let Ok(Msg::MicPush { id, .. }) = ipc::decode_line(line.trim_ascii_end()) {
-                self.0.done(id, ipc::WireMic::Muted, false);
-            }
-            Ok(line.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// Through the whole proxy: the plugin that answers a request reaches the loader of the
-    /// process that sent it, and no other (SoundboardToVoice with several clients).
     #[cfg(windows)]
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_plugin_reaches_the_microphone_of_the_client_that_asked() {
-        let dir =
-            std::env::temp_dir().join(format!("phoecord-test-server4-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let paths = Paths {
-            config: dir.join("config.toml"),
-            data: dir.join("data"),
-        };
-        let relay = Arc::new(MicRelay::new(std::time::Duration::from_secs(2)));
-        // This process's loader, and another client's.
-        for pid in [std::process::id(), 1] {
-            let relay = relay.clone();
-            std::thread::spawn(move || {
-                let tick = std::time::Duration::from_millis(20);
-                relay.serve(&mut Muted(relay.clone()), Some(pid), tick)
-            });
-        }
-        let manifest = phoecord_core::Manifest::new("asks", "Asks", "1", "");
-        let config: Config = toml::from_str("[plugins.asks]\nenabled = true").unwrap();
-        let chain = Chain::new(vec![Box::new(AsksTheMic(manifest, relay.clone()))]);
-        let proxy = Proxy::new(paths, config, chain, false).unwrap();
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(proxy.ca.ca_der.clone()).unwrap();
-        let listener = bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve(proxy, listener));
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    mod asking_client {
+        use super::*;
+        use crate::mic_relay::MicRelay;
+        use phoecord_loader::ipc::{self, Msg};
+        use phoecord_plugins::soundboard_to_voice::{Mic, VoiceMixer};
 
-        let mut c = TcpStream::connect(addr).await.unwrap();
-        c.write_all(b"CONNECT discord.com:443 HTTP/1.1\r\nHost: discord.com:443\r\n\r\n")
-            .await
-            .unwrap();
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            head.push(c.read_u8().await.unwrap());
+        /// Answers with what the microphone of the asking client does.
+        struct AsksTheMic(phoecord_core::Manifest, Arc<MicRelay>);
+
+        impl phoecord_core::Plugin for AsksTheMic {
+            fn manifest(&self) -> &phoecord_core::Manifest {
+                &self.0
+            }
+            fn wants(&self, event: &phoecord_core::EventKind) -> bool {
+                matches!(event, phoecord_core::EventKind::RestRequest { .. })
+            }
+            fn on_event(
+                &self,
+                _: &mut dyn phoecord_core::Host,
+                _: phoecord_core::Event<'_>,
+            ) -> phoecord_core::Verdict {
+                phoecord_core::Verdict::Reply {
+                    status: if self.1.microphone() == Mic::Muted {
+                        299
+                    } else {
+                        298
+                    },
+                    body: None,
+                }
+            }
         }
-        let tls =
-            rustls::ClientConfig::builder_with_provider(Arc::new(crate::ca::crypto_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_root_certificates(roots)
-                .with_no_client_auth();
-        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(tls))
-            .connect("discord.com".try_into().unwrap(), c)
+
+        /// A loader that answers every question with "muted".
+        struct Muted(Arc<MicRelay>);
+
+        impl std::io::Write for Muted {
+            fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+                if let Ok(Msg::MicPush { id, .. }) = ipc::decode_line(line.trim_ascii_end()) {
+                    self.0.done(id, ipc::WireMic::Muted, false);
+                }
+                Ok(line.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        /// Through the whole proxy: the plugin that answers a request reaches the loader of the
+        /// process that sent it, and no other (SoundboardToVoice with several clients).
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn a_plugin_reaches_the_microphone_of_the_client_that_asked() {
+            let dir =
+                std::env::temp_dir().join(format!("phoecord-test-server4-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let paths = Paths {
+                config: dir.join("config.toml"),
+                data: dir.join("data"),
+            };
+            let relay = Arc::new(MicRelay::new(std::time::Duration::from_secs(2)));
+            // This process's loader, and another client's.
+            for pid in [std::process::id(), 1] {
+                let relay = relay.clone();
+                std::thread::spawn(move || {
+                    let tick = std::time::Duration::from_millis(20);
+                    relay.serve(&mut Muted(relay.clone()), Some(pid), tick)
+                });
+            }
+            let manifest = phoecord_core::Manifest::new("asks", "Asks", "1", "");
+            let config: Config = toml::from_str("[plugins.asks]\nenabled = true").unwrap();
+            let chain = Chain::new(vec![Box::new(AsksTheMic(manifest, relay.clone()))]);
+            let proxy = Proxy::new(paths, config, chain, false).unwrap();
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(proxy.ca.ca_der.clone()).unwrap();
+            let listener = bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(serve(proxy, listener));
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+            let mut c = TcpStream::connect(addr).await.unwrap();
+            c.write_all(b"CONNECT discord.com:443 HTTP/1.1\r\nHost: discord.com:443\r\n\r\n")
+                .await
+                .unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                head.push(c.read_u8().await.unwrap());
+            }
+            let tls =
+                rustls::ClientConfig::builder_with_provider(Arc::new(crate::ca::crypto_provider()))
+                    .with_safe_default_protocol_versions()
+                    .unwrap()
+                    .with_root_certificates(roots)
+                    .with_no_client_auth();
+            let mut tls = tokio_rustls::TlsConnector::from(Arc::new(tls))
+                .connect("discord.com".try_into().unwrap(), c)
+                .await
+                .unwrap();
+            tls.write_all(
+            b"POST /api/v9/channels/1/send-soundboard-sound HTTP/1.1\r\nHost: discord.com\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
             .await
             .unwrap();
-        tls.write_all(
-            b"POST /api/v9/channels/1/send-soundboard-sound HTTP/1.1\r\nHost: discord.com\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )
-        .await
-        .unwrap();
-        let mut status = [0u8; 12];
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            tls.read_exact(&mut status),
-        )
-        .await
-        .expect("proxy answered")
-        .unwrap();
-        assert_eq!(&status, b"HTTP/1.1 299");
+            let mut status = [0u8; 12];
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                tls.read_exact(&mut status),
+            )
+            .await
+            .expect("proxy answered")
+            .unwrap();
+            assert_eq!(&status, b"HTTP/1.1 299");
+        }
     }
 }
