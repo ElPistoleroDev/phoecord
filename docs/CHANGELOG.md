@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MemberCount: after one failed request (no network for a moment, or too many plugins asking at once) the online and total counts stood still until the next start. They are asked for again at the next 5-minute turn. Not seen live yet.
 - A proxy that ran for 90 days without a restart could not serve Discord any more: its certificates for Discord's addresses had ended. They are renewed a month before. Not seen live yet.
 - A file with `;` in its name (`a;b.png`) was uploaded with a broken header when a plugin changed the message it was sent with. Not seen live yet.
 - With two Discords (Stable and Canary) open on one proxy, PhoeCord's menu entries, settings and message extras could stop answering in both, because the proxy took 16 connections from them at most. It takes 64 now. Not seen live yet.
