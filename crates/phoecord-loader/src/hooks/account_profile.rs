@@ -81,14 +81,18 @@ pub struct Client {
     pub workspace_type: [u8; 16],
 }
 
+/// [`Ask::own_user`].
+pub type Choose = dyn Fn(Option<u64>, Option<u64>) -> Option<(u64, &'static str)> + Send + Sync;
+
 /// What the surface asks PhoeCord.
 pub struct Ask {
     pub enabled: Box<dyn Fn() -> bool + Send + Sync>,
     pub left_too: Box<dyn Fn() -> bool + Send + Sync>,
     /// Every account signed in this run.
     pub known_users: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
-    /// The account to take where the panel does not tell, for the open server.
-    pub own_user: Box<dyn Fn(Option<u64>) -> Option<u64> + Send + Sync>,
+    /// The account to take where the panel does not tell, for the open server and the server
+    /// last open, and what decided it (for the log).
+    pub own_user: Box<Choose>,
     pub open_server: Box<dyn Fn() -> Option<u64> + Send + Sync>,
 }
 
@@ -106,6 +110,8 @@ struct Shared {
     memory: Box<dyn Memory + Send + Sync>,
     /// The account panel's state at its latest render (0: not rendered).
     panel: AtomicUsize,
+    /// The server last seen open at a render (0: none yet).
+    last_server: AtomicU64,
     log: LogFn,
 }
 
@@ -189,21 +195,22 @@ fn panel_user(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<u64> {
     found
 }
 
-/// The account whose popout to open, and whether the panel at `panel` told it.
+/// The account whose popout to open, and what decided it: the panel at `panel` first.
 fn shown_user(
     mem: &dyn Memory,
     panel: usize,
     ask: &Ask,
     server: Option<u64>,
-) -> Option<(u64, bool)> {
+    last: Option<u64>,
+) -> Option<(u64, &'static str)> {
     let known = (ask.known_users)();
     if known.len() > 1
         && panel != 0
         && let Some(user) = panel_user(mem, panel, &known)
     {
-        return Some((user, true));
+        return Some((user, "the panel"));
     }
-    (ask.own_user)(server).map(|user| (user, false))
+    (ask.own_user)(server, last)
 }
 
 /// Whether a press is one to open the popout for.
@@ -293,20 +300,23 @@ unsafe fn press(
         return;
     }
     let panel = shared.panel.load(Ordering::Acquire);
-    let (Some((user, from_panel)), Some(handle)) = (
-        shown_user(shared.memory.as_ref(), panel, &shared.ask, server),
+    let (Some((user, source)), Some(handle)) = (
+        shown_user(
+            shared.memory.as_ref(),
+            panel,
+            &shared.ask,
+            server,
+            Some(shared.last_server.load(Ordering::Relaxed)).filter(|&id| id != 0),
+        ),
         *shared.handle.lock().unwrap_or_else(PoisonError::into_inner),
     ) else {
         (shared.log)("account panel profile: the user or the workspace is not known yet");
         return;
     };
-    if (shared.ask.known_users)().len() > 1 {
-        (shared.log)(if from_panel {
-            "account panel profile: the account is the one in the panel"
-        } else {
-            "account panel profile: the panel does not tell the account"
-        });
-    }
+    (shared.log)(&format!(
+        "account panel profile: account from {source} ({} known)",
+        (shared.ask.known_users)().len()
+    ));
     let args = arguments(
         server,
         user,
@@ -399,6 +409,7 @@ pub unsafe fn hooks<M: Memory + Clone + Send + Sync + 'static>(
         handle: Mutex::new(None),
         memory: Box::new(memory.clone()),
         panel: AtomicUsize::new(0),
+        last_server: AtomicU64::new(0),
         log,
     });
     SHARED.set(shared.clone()).ok()?;
@@ -486,6 +497,9 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for Hook<M> {
             return;
         }
         self.look(call.state);
+        if let Some(server) = (self.shared.ask.open_server)() {
+            self.shared.last_server.store(server, Ordering::Relaxed);
+        }
         if self.view == View::AccountPanel {
             self.shared.panel.store(call.state, Ordering::Release);
             self.pin(call.out);
@@ -569,14 +583,18 @@ mod tests {
             enabled: Box::new(|| true),
             left_too: Box::new(|| false),
             known_users: Box::new(|| known.to_vec()),
-            own_user: Box::new(|_| Some(SECOND)),
+            own_user: Box::new(|_, _| Some((SECOND, "fallback"))),
             open_server: Box::new(|| None),
         }
     }
 
-    fn shown(state: &[usize], boxed: &[usize], known: &'static [u64]) -> Option<(u64, bool)> {
+    fn shown(
+        state: &[usize],
+        boxed: &[usize],
+        known: &'static [u64],
+    ) -> Option<(u64, &'static str)> {
         let mem = Ranges(vec![range(state), range(boxed)]);
-        shown_user(&mem, range(state).0, &ask(known), Some(5))
+        shown_user(&mem, range(state).0, &ask(known), Some(5), None)
     }
 
     #[test]
@@ -586,13 +604,19 @@ mod tests {
         state[5] = FIRST as usize;
         // Twice the same id is still one account.
         state[9] = FIRST as usize;
-        assert_eq!(shown(&state, &none, &[FIRST, SECOND]), Some((FIRST, true)));
+        assert_eq!(
+            shown(&state, &none, &[FIRST, SECOND]),
+            Some((FIRST, "the panel"))
+        );
 
         let mut boxed = vec![0usize; 16];
         boxed[3] = FIRST as usize;
         let mut state = vec![0usize; 16];
         state[2] = boxed.as_ptr() as usize;
-        assert_eq!(shown(&state, &boxed, &[FIRST, SECOND]), Some((FIRST, true)));
+        assert_eq!(
+            shown(&state, &boxed, &[FIRST, SECOND]),
+            Some((FIRST, "the panel"))
+        );
     }
 
     #[test]
@@ -601,13 +625,13 @@ mod tests {
         let mut state = vec![0usize; 16];
         assert_eq!(
             shown(&state, &none, &[FIRST, SECOND]),
-            Some((SECOND, false))
+            Some((SECOND, "fallback"))
         );
         state[1] = FIRST as usize;
         state[2] = SECOND as usize;
         assert_eq!(
             shown(&state, &none, &[FIRST, SECOND]),
-            Some((SECOND, false))
+            Some((SECOND, "fallback"))
         );
     }
 
@@ -616,10 +640,10 @@ mod tests {
         let none = vec![0usize; 16];
         let mut state = vec![0usize; 16];
         state[5] = FIRST as usize;
-        assert_eq!(shown(&state, &none, &[FIRST]), Some((SECOND, false)));
+        assert_eq!(shown(&state, &none, &[FIRST]), Some((SECOND, "fallback")));
         assert_eq!(
-            shown_user(&Ranges(Vec::new()), 0, &ask(&[FIRST, SECOND]), None),
-            Some((SECOND, false))
+            shown_user(&Ranges(Vec::new()), 0, &ask(&[FIRST, SECOND]), None, None),
+            Some((SECOND, "fallback"))
         );
     }
 
@@ -630,12 +654,12 @@ mod tests {
         state[5] = FIRST as usize;
         assert_eq!(
             shown(&state, &counts, &[FIRST, SECOND]),
-            Some((FIRST, true))
+            Some((FIRST, "the panel"))
         );
         state[5] = SECOND as usize;
         assert_eq!(
             shown(&state, &counts, &[FIRST, SECOND]),
-            Some((SECOND, true))
+            Some((SECOND, "the panel"))
         );
     }
 

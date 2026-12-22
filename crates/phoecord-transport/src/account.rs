@@ -14,6 +14,8 @@ pub struct Account {
     pub user_id: Option<u64>,
     /// Every account a `READY` or an `IDENTIFY` token named this run.
     pub known_ids: std::collections::BTreeSet<u64>,
+    /// The account of the first `READY` of this run.
+    first_ready: Option<u64>,
     /// The real Nitro tier (0 = none), before Fake Nitro changes what the client sees.
     pub premium_type: i64,
     pub guild_emojis: HashMap<u64, HashSet<u64>>,
@@ -62,6 +64,14 @@ impl Places {
         self.channels
             .extend(list.iter().filter_map(|c| c.id_at(&["id"])));
     }
+}
+
+/// [`Account::told_of`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    pub accounts: Vec<(u64, Vec<u64>)>,
+    pub shown: Option<u64>,
+    pub first: Option<u64>,
 }
 
 /// The channel and the server a gateway event is about.
@@ -254,6 +264,61 @@ impl Account {
             .or(self.user_id)
     }
 
+    /// Every known account with the servers it was seen to have, the one that last opened a
+    /// channel and the one of the first `READY`: what a proxy tells the loader, whose observer may
+    /// have missed their `READY`s.
+    pub fn told_of(&self) -> Told {
+        let accounts = self.known_ids.iter().map(|&id| {
+            let guilds = self.places.get(&id).into_iter().flat_map(|p| &p.guilds);
+            let mut guilds: Vec<u64> = guilds.copied().collect();
+            guilds.sort_unstable();
+            (id, guilds)
+        });
+        Told {
+            accounts: accounts.collect(),
+            shown: self.shown,
+            first: self.first_ready,
+        }
+    }
+
+    /// Takes [`Account::told_of`] of another process. An account told without servers keeps the
+    /// ones it has here; `shown` and `first` are taken as told, the teller seeing the client's
+    /// requests and every `READY`.
+    pub fn told(&mut self, told: &Told) {
+        for (id, guilds) in &told.accounts {
+            self.known_ids.insert(*id);
+            if !guilds.is_empty() {
+                self.places.entry(*id).or_default().guilds = guilds.iter().copied().collect();
+            }
+        }
+        self.shown = told.shown.or(self.shown);
+        self.first_ready = told.first.or(self.first_ready);
+    }
+
+    /// The account to open for where the client does not show which, and what decided it: the
+    /// open server `guild`; else (Home, or a server several have) the account a channel was last
+    /// opened as, else the one that has `last`, the server last open in this run. Where nothing
+    /// says, the first `READY`'s: a guess, the client's own login coming before the others'.
+    pub fn profile_account(
+        &self,
+        guild: Option<u64>,
+        last: Option<u64>,
+    ) -> Option<(u64, &'static str)> {
+        if self.known_ids.len() <= 1 {
+            return self.user_id.map(|id| (id, "the only account known"));
+        }
+        let shown = self.shown.map(|id| (id, "the last channel opened"));
+        let holder = |g: Option<u64>| g.and_then(|g| self.account_at(None, Some(g)));
+        let open = holder(guild).map(|id| match shown {
+            Some((other, source)) if other == id => (id, source),
+            _ => (id, "the open server"),
+        });
+        open.or(shown)
+            .or_else(|| holder(last).map(|id| (id, "the last open server")))
+            .or_else(|| self.first_ready.map(|id| (id, "the first login (a guess)")))
+            .or_else(|| self.user_id.map(|id| (id, "the newest login")))
+    }
+
     /// What a dispatch on `account`'s own connection says of the places it has.
     pub fn saw(&mut self, account: u64, t: &str, d: &Val) {
         if t == "READY" {
@@ -355,6 +420,7 @@ impl Account {
                 if let Some(u) = d.get("user") {
                     self.user_id = u.id_at(&["id"]);
                     self.known_ids.extend(self.user_id);
+                    self.first_ready = self.first_ready.or(self.user_id);
                     self.premium_type = u.at(&["premium_type"]).and_then(Val::as_i64).unwrap_or(0);
                     self.user(u);
                 }

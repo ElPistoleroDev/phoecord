@@ -211,6 +211,15 @@ pub enum Msg {
         id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user_id: Option<u64>,
+        /// Every account the proxy saw, with its servers (the account switcher).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        accounts: Vec<(u64, Vec<u64>)>,
+        /// The account that last opened a channel.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shown: Option<u64>,
+        /// The account of the proxy's first `READY`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        first: Option<u64>,
     },
     /// Ask who owns a server: the loader's names model reads the gateway only, and a server it
     /// never read an owner for has no crown. The proxy reads the REST answers too.

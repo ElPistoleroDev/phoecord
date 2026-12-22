@@ -286,6 +286,7 @@ impl ObserverSink {
             && let Ok(mut account) = self.engine.shared.account.lock()
         {
             account.user_id = Some(id);
+            account.known_ids.insert(id);
         }
     }
 
@@ -373,6 +374,44 @@ impl crate::hooks::gateway_recv::DispatchSink for ObserverSink {
 
 #[cfg(test)]
 mod tests {
+    /// The observer's own path, as a proxy launch builds it: each account's `READY` adds its id
+    /// and its servers.
+    #[test]
+    fn two_accounts_readys_leave_both_ids_and_their_servers_known() {
+        let mut cfg = Config::default();
+        cfg.set_enabled("role_color_everywhere", true).unwrap();
+        let mut shared = phoecord_transport::host::Shared::new(std::env::temp_dir());
+        shared.config_path = std::env::temp_dir().join("phoecord-observer-two.toml");
+        let engine = Engine::new(Chain::new(phoecord_plugins::builtin()), shared, cfg);
+        let sink = ObserverSink::new(Arc::new(engine));
+        sink.dispatch(
+            "READY",
+            br#"{"session_id":"a","user":{"id":"101","username":"a"},"guilds":[{"id":"11"}]}"#,
+        );
+        sink.dispatch(
+            "READY",
+            br#"{"session_id":"b","user":{"id":"202","username":"b"},"guilds":[{"id":"22"}]}"#,
+        );
+        let account = sink.engine.shared.account.lock().unwrap();
+        assert_eq!(
+            account.told_of().accounts,
+            [(101, vec![11]), (202, vec![22])]
+        );
+        assert_eq!(
+            account.profile_account(Some(11), None),
+            Some((101, "the open server"))
+        );
+        // Home, before any channel was opened: the last open server, else the first login.
+        assert_eq!(
+            account.profile_account(None, Some(22)),
+            Some((202, "the last open server"))
+        );
+        assert_eq!(
+            account.profile_account(None, None),
+            Some((101, "the first login (a guess)"))
+        );
+    }
+
     #[test]
     fn server_dispatches_say_which_servers_have_an_owner() {
         let ready = br#"{"guilds":[

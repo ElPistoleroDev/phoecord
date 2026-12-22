@@ -66,9 +66,10 @@ pub fn install_gateway_observer_at(log: &Logger, inflate: Result<u32, String>, b
     }
 }
 
-/// Gives the observer an account id from the proxy when it has none: the launch's `READY` can
-/// pass before the read-only hook is in, and without the id no voice state is known to be this
-/// account's. It never replaces an id the observer's own `READY` set.
+/// Gives the observer what the proxy knows of the accounts: the launch's `READY`s can pass before
+/// the read-only hook is in (the locators of a new build take a while), and without the ids no
+/// voice state is known to be this account's and two accounts look like one. It never replaces an
+/// id the observer's own `READY` set.
 fn learn_account(engine: std::sync::Arc<phoecord_transport::Engine>) {
     let spawned = std::thread::Builder::new()
         .name("phoecord-account".into())
@@ -77,29 +78,52 @@ fn learn_account(engine: std::sync::Arc<phoecord_transport::Engine>) {
             loop {
                 let answer = pipe::current_pipe_name()
                     .and_then(|name| pipe::request(&name, &Msg::AccountGet { id: 1 }));
-                let found = match answer {
-                    Ok(Msg::AccountValue {
-                        user_id: Some(id), ..
-                    }) => engine.shared.account.lock().is_ok_and(|mut account| {
-                        // Only fills a gap: the client's own `READY` (the observer) names the
-                        // active account, and the proxy's last one may be another account's
-                        // (the switcher) or another connection's.
-                        account.user_id.get_or_insert(id);
-                        true
-                    }),
-                    _ => false,
-                };
+                let (found, several) = answer.map_or((false, false), |m| take_account(&engine, &m));
                 if found && !said {
                     said = true;
                     Logger::from_env().log("gateway observer: account id from the proxy");
                 }
-                // Often until it is known, then now and then: another account may log in.
-                std::thread::sleep(Duration::from_secs(if found { 30 } else { 2 }));
+                // Often until it is known and while several accounts take turns, else now and
+                // then: another account may log in.
+                let wait = match (found, several) {
+                    (false, _) | (_, true) => 2,
+                    _ => 10,
+                };
+                std::thread::sleep(Duration::from_secs(wait));
             }
         });
     if let Err(e) = spawned {
         Logger::from_env().log(&format!("gateway observer: no account thread ({e})"));
     }
+}
+
+/// Puts an `account.value` into the observer's account: whether it named one, and whether there
+/// are several.
+fn take_account(engine: &phoecord_transport::Engine, answer: &Msg) -> (bool, bool) {
+    let Msg::AccountValue {
+        user_id,
+        accounts,
+        shown,
+        first,
+        ..
+    } = answer
+    else {
+        return (false, false);
+    };
+    let Ok(mut account) = engine.shared.account.lock() else {
+        return (false, false);
+    };
+    account.told(&phoecord_transport::account::Told {
+        accounts: accounts.clone(),
+        shown: *shown,
+        first: *first,
+    });
+    // Only fills a gap: the client's own `READY` (the observer) names the active account, and the
+    // proxy's last one may be another account's (the switcher) or another connection's.
+    if let Some(id) = *user_id {
+        account.user_id.get_or_insert(id);
+    }
+    (user_id.is_some(), account.known_ids.len() > 1)
 }
 
 /// The overlay (2.3.21): registered when the functions it wraps with are found. Its language is
@@ -4711,15 +4735,9 @@ pub fn account_profile_surface(
                 })
                 .unwrap_or_default()
         }),
-        own_user: Box::new(|server| {
-            crate::start::engine().and_then(|e| {
-                let account = e.shared.account.lock().ok()?;
-                if account.known_ids.len() > 1 {
-                    account.account_or_shown(None, server)
-                } else {
-                    account.user_id
-                }
-            })
+        own_user: Box::new(|server, last| {
+            crate::start::engine()
+                .and_then(|e| e.shared.account.lock().ok()?.profile_account(server, last))
         }),
         open_server: Box::new(crate::hooks::open_server::current),
     };
@@ -6809,5 +6827,48 @@ mod tests {
         assert_eq!(row_settings(&unset).edit_style, EditStyle::Below);
         let none = config("");
         assert_eq!(row_settings(&none).edit_style, EditStyle::Below);
+    }
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    /// An observer that missed both `READY`s learns the two accounts from the proxy's answer.
+    #[test]
+    fn the_proxys_answer_brings_both_accounts_to_an_observer_that_missed_their_readys() {
+        let shared = phoecord_transport::host::Shared::new(std::env::temp_dir());
+        let engine = phoecord_transport::Engine::new(
+            phoecord_plugin_runtime::Chain::new(Vec::new()),
+            shared,
+            phoecord_transport::config::Config::default(),
+        );
+        let answer = |accounts: Vec<(u64, Vec<u64>)>, shown| Msg::AccountValue {
+            id: 1,
+            user_id: Some(202),
+            accounts,
+            shown,
+            first: Some(101),
+        };
+        let one = answer(vec![(202, vec![22])], None);
+        assert_eq!(take_account(&engine, &one), (true, false));
+        let both = answer(vec![(101, vec![11, 33]), (202, vec![22, 33])], Some(101));
+        assert_eq!(take_account(&engine, &both), (true, true));
+        let line = crate::ipc::encode_line(&both).unwrap();
+        assert_eq!(crate::ipc::decode_line(&line).unwrap(), both);
+        let account = engine.shared.account.lock().unwrap();
+        assert_eq!(account.user_id, Some(202));
+        assert_eq!(
+            account.profile_account(Some(22), None),
+            Some((202, "the open server"))
+        );
+        assert_eq!(
+            account.profile_account(Some(33), None),
+            Some((101, "the last channel opened"))
+        );
+        assert_eq!(
+            account.profile_account(None, Some(22)),
+            Some((101, "the last channel opened"))
+        );
     }
 }
