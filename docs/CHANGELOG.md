@@ -35,6 +35,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Built-in theme **Midnight**: the SpotifyControls card lines up with the user panel; it began left of it and its right end was cut. Not checked live yet.
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
 - AccountPanelServerProfile with two accounts connected: a click on the account panel opened the profile of the account that connected last, not of the one the panel shows. The account is now taken from the panel itself at the click; where it does not tell, from the open server, on Home from the account a channel was last opened as, else the server last open, else the account that logged in first. With one account nothing changes. On a proxy launch the client's plugins now learn every account, its servers and the one last used from the proxy, so this also holds after a launch whose logins passed before PhoeCord was ready (the first one after an update). Not checked live.
