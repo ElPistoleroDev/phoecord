@@ -32,6 +32,7 @@ use crate::fake_nitro_view::{self, Rules, View};
 use crate::state::{dispatch_data, dispatch_data_mut};
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// What the client is told its tier is while the pickers are unlocked (Nitro).
@@ -40,9 +41,19 @@ const DEFAULT_EMOJI_SIZE: u32 = 48;
 
 #[derive(Default)]
 struct State {
+    /// The account of the newest `READY`.
     user_id: Option<u64>,
-    /// The real tier (0 = none), as seen in `READY` / `USER_UPDATE` before this plugin edits them.
-    premium_type: Option<i64>,
+    /// Each account's real tier (0 = none), as seen in `READY` / `USER_UPDATE` before this plugin
+    /// edits them.
+    tiers: HashMap<u64, i64>,
+}
+
+impl State {
+    /// The account `host` speaks for, and its real tier once known.
+    fn account(&self, host: &dyn Host) -> (Option<u64>, Option<i64>) {
+        let user = host.self_id().or(self.user_id);
+        (user, user.and_then(|id| self.tiers.get(&id).copied()))
+    }
 }
 
 pub struct FakeNitro {
@@ -266,7 +277,7 @@ impl Plugin for FakeNitro {
                 status: 200..=299,
                 body,
             } if matches_self(method, route) => {
-                let unlock = unlocks(host);
+                let unlock = unlocks(&*host);
                 unlock_user(&mut self.state.lock().unwrap(), unlock, body)
             }
             Event::Dispatch {
@@ -309,7 +320,7 @@ impl Plugin for FakeNitro {
 
 fn rewrite_message(p: &FakeNitro, host: &dyn Host, route: &str, body: &mut Val) -> Verdict {
     // Until READY has been seen the account is unknown: leave messages alone.
-    let premium = p.state.lock().unwrap().premium_type;
+    let (_, premium) = p.state.lock().unwrap().account(host);
     if host.self_id().is_none() || premium.is_none_or(|t| t > 0) {
         return Verdict::Pass;
     }
@@ -350,9 +361,9 @@ fn rewrite_message(p: &FakeNitro, host: &dyn Host, route: &str, body: &mut Val) 
 
 /// The settings on their way to the account: an account without Nitro keeps its client theme here.
 fn keep_theme_here(p: &FakeNitro, host: &mut dyn Host, body: &mut Val) -> Verdict {
-    let user = {
-        let st = p.state.lock().unwrap();
-        (st.premium_type == Some(0)).then_some(st.user_id).flatten()
+    let user = match p.state.lock().unwrap().account(&*host) {
+        (user, Some(0)) => user,
+        _ => None,
     };
     let (Some(user), Some(settings)) = (user, body.get_mut("settings")) else {
         return Verdict::Pass;
@@ -372,10 +383,7 @@ fn put_theme_back(
     settings: Option<&mut Val>,
     partial: bool,
 ) -> Verdict {
-    let (user, premium) = {
-        let st = p.state.lock().unwrap();
-        (st.user_id, st.premium_type)
-    };
+    let (user, premium) = p.state.lock().unwrap().account(host);
     let Some(settings) = settings else {
         return Verdict::Pass;
     };
@@ -402,10 +410,13 @@ fn unlock_pickers(p: &FakeNitro, host: &dyn Host, name: &str, frame: &mut Val) -
     let Some(user) = user_of(name, frame) else {
         return Verdict::Pass;
     };
+    let id = user.id_at(&["id"]);
     if name == "READY" {
-        st.user_id = user.id_at(&["id"]);
-        st.premium_type = Some(0); // until the user object says more
-    } else if user.id_at(&["id"]).is_none() || user.id_at(&["id"]) != st.user_id {
+        st.user_id = id;
+        if let Some(id) = id {
+            st.tiers.insert(id, 0); // until the user object says more
+        }
+    } else if id.is_none_or(|id| !st.tiers.contains_key(&id)) {
         return Verdict::Pass; // somebody else's USER_UPDATE
     }
     unlock_user(&mut st, unlock, user)
@@ -415,11 +426,14 @@ fn unlock_pickers(p: &FakeNitro, host: &dyn Host, name: &str, frame: &mut Val) -
 /// one. Phoenix decides every premium feature (the pickers, the client themes, the app icons) by
 /// these fields, so each copy of the object it reads has to say the same.
 fn unlock_user(st: &mut State, unlock: bool, user: &mut Val) -> Verdict {
+    let Some(id) = user.id_at(&["id"]) else {
+        return Verdict::Pass;
+    };
     // Remember the real tier before anything is edited; never send it anywhere.
     if let Some(t) = user.at(&["premium_type"]).and_then(Val::as_i64) {
-        st.premium_type = Some(t);
+        st.tiers.insert(id, t);
     }
-    if unlock && st.premium_type == Some(0) {
+    if unlock && st.tiers.get(&id) == Some(&0) {
         user.set("premium_type", Val::Int(FAKE_PREMIUM));
         // Phoenix's premium check reads the server's `perks` before the tier, and an account
         // without Nitro gets ones with nothing in them; without them it goes by the tier.
@@ -446,6 +460,8 @@ mod tests {
     struct TestHost {
         settings: Vec<(&'static str, Val)>,
         signed_in: bool,
+        /// Account 2 is the one asked for instead of 1.
+        second: bool,
         kv: Vec<(String, Val)>,
     }
 
@@ -467,7 +483,7 @@ mod tests {
             self.kv.push((key.into(), val));
         }
         fn self_id(&self) -> Option<u64> {
-            self.signed_in.then_some(1)
+            self.signed_in.then_some(if self.second { 2 } else { 1 })
         }
         fn notify(&mut self, _: &str, _: &str) {}
         fn log(&mut self, _: &str) {}
@@ -775,6 +791,30 @@ mod tests {
         );
         assert_eq!(out, Outcome::Untouched);
         assert_eq!(body.str_at(&["content"]), Some("<:other:999999>"));
+    }
+
+    #[test]
+    fn each_account_goes_by_its_own_tier() {
+        let chain = Chain::new(vec![Box::new(FakeNitro::new())]);
+        let mut host = TestHost {
+            signed_in: true,
+            ..TestHost::default()
+        };
+        chain.dispatch(&mut host, "READY", &mut ready(2), &mut Vec::new());
+        host.second = true;
+        let mut other = json(r#"{"op":0,"t":"READY","d":{"user":{"id":"2","premium_type":0}}}"#);
+        chain.dispatch(&mut host, "READY", &mut other, &mut Vec::new());
+        let route = "/channels/11/messages";
+        assert_eq!(
+            send(&chain, &mut host, route, "<:other:999999>").0,
+            Outcome::Changed
+        );
+        host.second = false;
+        assert_eq!(
+            send(&chain, &mut host, route, "<:other:999999>").0,
+            Outcome::Untouched,
+            "account 1 has Nitro"
+        );
     }
 
     #[test]

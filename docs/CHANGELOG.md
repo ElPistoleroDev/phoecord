@@ -21,6 +21,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - CustomRPC and MusicRichPresence: an image that could not be looked up right at the start (before sign-in, or after too many requests) appears later instead of staying away until a restart. Not seen live yet.
 - CustomRPC and MusicRichPresence with two accounts signed in: refreshing the activity no longer gives one account the other one's status and custom status text. Not seen live yet.
 - CustomRPC on Linux and macOS: the timestamp "since the start of the day" counts from midnight where you are, not from midnight UTC. Not seen live yet.
+- FakeNitro with two accounts signed in, one of them with Nitro: the Nitro account sends its emoji as real emoji and the other one as pictures, whichever connected last. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
