@@ -374,8 +374,10 @@ mod tests {
     fn two_accounts_readys_leave_both_ids_and_their_servers_known() {
         let mut cfg = Config::default();
         cfg.set_enabled("role_color_everywhere", true).unwrap();
-        let mut shared = phoecord_transport::host::Shared::new(std::env::temp_dir());
-        shared.config_path = std::env::temp_dir().join("phoecord-observer-two.toml");
+        // Every plugin runs: their stores must not be another run's.
+        let dir = std::env::temp_dir().join(format!("phoecord-observer-{}", std::process::id()));
+        let mut shared = phoecord_transport::host::Shared::new(dir.join("plugins"));
+        shared.config_path = dir.join("config.toml");
         let engine = Engine::new(Chain::new(phoecord_plugins::builtin()), shared, cfg);
         let sink = ObserverSink::new(Arc::new(engine));
         sink.dispatch(

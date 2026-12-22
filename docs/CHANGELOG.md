@@ -31,6 +31,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - MessageLogger's "History" and "Reveal" under a message open at once on Discord 2.0.x; before, some opened only when the mouse moved. Not seen live yet.
+- With two accounts signed in, the second one's login no longer mixes up the first one's blocked people in ReviewDB, its list in ImplicitRelationships, or the online count in the server list. Not seen live yet.
+- MemberCount asks for the member counts of every signed-in account's servers, not only the newest one's. Not seen live yet.
+- RelationshipNotifier says each thing once when the same account is open in two clients. Not seen live yet.
+- A plugin's damaged `kv.json` is kept beside the new one as `kv.json.damaged`. Not seen live yet.
 - MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
 - Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.
 - `/phoecord reactions` lists a message's reactions again: it asked in a way Discord closed to user accounts, so the answer was always an error. Not seen live yet.

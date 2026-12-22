@@ -226,7 +226,15 @@ impl KvStore {
     ) -> std::io::Result<&mut serde_json::Map<String, serde_json::Value>> {
         if !self.cache.contains_key(id) {
             let loaded = match std::fs::read(self.file(id)) {
-                Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+                Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                    tracing::warn!("{id}: its stored values are damaged ({e}); it starts anew");
+                    if self.persist {
+                        // The next save would write over what may still be told from it.
+                        let file = self.file(id);
+                        let _ = std::fs::rename(&file, file.with_extension("json.damaged"));
+                    }
+                    Default::default()
+                }),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
                 Err(e) => return Err(e),
             };
@@ -1128,6 +1136,22 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert_eq!(h2.kv_get("n"), Some(Val::Int(7)));
         assert!(dir.join("a").join("kv.json").exists());
         assert!(!dir.join("a").join("kv.json.tmp").exists());
+    }
+
+    #[test]
+    fn a_damaged_store_is_put_aside() {
+        let dir = temp("kv-damaged");
+        let file = dir.join("a/kv.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"pins":[1,2"#).unwrap();
+        let mut seen = KvStore::memory_only(dir.clone());
+        assert_eq!(seen.get("a", "pins"), None);
+        assert!(file.exists(), "a read-only host moves nothing");
+        let mut kv = KvStore::new(dir.clone());
+        kv.set("a", "n", &Val::Int(1)).unwrap();
+        let aside = std::fs::read_to_string(dir.join("a/kv.json.damaged")).unwrap();
+        assert_eq!(aside, r#"{"pins":[1,2"#);
+        assert_eq!(KvStore::new(dir).get("a", "n"), Some(Val::Int(1)));
     }
 
     /// A `kv.json` another program holds at the first read keeps what is in it.

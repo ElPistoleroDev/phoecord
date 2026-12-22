@@ -240,8 +240,9 @@ pub fn shared_counts() -> Tooltips {
 pub struct MemberCount {
     manifest: Manifest,
     state: Shared<State>,
-    /// When the timer that asks for the counts is due; `None` while none is set.
-    due: Mutex<Option<Instant>>,
+    /// When the timer that asks for the counts of an account's servers is due; each account knows
+    /// only its own.
+    due: Mutex<HashMap<Option<u64>, Instant>>,
 }
 
 impl MemberCount {
@@ -269,7 +270,7 @@ impl MemberCount {
                 m
             },
             state,
-            due: Mutex::new(None),
+            due: Mutex::default(),
         }
     }
 
@@ -346,10 +347,13 @@ impl Plugin for MemberCount {
             }
             let ticked = name == TIMER_EVENT;
             let mut due = self.due.lock().unwrap_or_else(PoisonError::into_inner);
-            if ticked || due.is_none_or(|d| d.elapsed() > LOST) {
+            let me = host.self_id();
+            if ticked || due.get(&me).is_none_or(|d| d.elapsed() > LOST) {
                 let after = if ticked { EVERY_MS } else { FIRST_MS };
-                let set = host.schedule(after, TICK_TAG).is_ok();
-                *due = set.then(|| Instant::now() + Duration::from_millis(after));
+                due.remove(&me);
+                if host.schedule_as_event(after, TICK_TAG).is_ok() {
+                    due.insert(me, Instant::now() + Duration::from_millis(after));
+                }
             }
         }
         Verdict::Pass
@@ -502,7 +506,8 @@ mod tests {
         event(&mut h);
         event(&mut h);
         assert_eq!(h.scheduled.len(), 1);
-        *p.due.lock().unwrap() = Instant::now().checked_sub(LOST * 2);
+        let past = Instant::now().checked_sub(LOST * 2).unwrap();
+        p.due.lock().unwrap().insert(None, past);
         event(&mut h);
         assert_eq!(h.scheduled.len(), 2);
     }
@@ -660,5 +665,15 @@ mod tests {
         let mut h = Cfg::default();
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(cmd.run(&mut h, &args(None)).contains("is off"));
+    }
+    #[test]
+    fn every_account_asks_for_the_counts_of_its_own_servers() {
+        let p = MemberCount::new();
+        for me in [1, 2] {
+            let h = crate::testutil::as_account(&p, me, "READY", r#"{"guilds":[]}"#);
+            assert_eq!(h.scheduled.len(), 1, "account {me}");
+            let h = crate::testutil::as_account(&p, me, "READY", r#"{"guilds":[]}"#);
+            assert!(h.scheduled.is_empty(), "one timer for each");
+        }
     }
 }
