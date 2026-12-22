@@ -8,6 +8,9 @@ struct TestHost {
     kv: HashMap<String, Val>,
     me: Option<u64>,
     lines: Vec<String>,
+    /// The sizes `trim_data` was asked for, and what it answers instead of doing it.
+    trims: Vec<u64>,
+    trim_error: Option<String>,
     /// What was shown to the client alone.
     local: Vec<Val>,
     draws_modals: bool,
@@ -77,6 +80,17 @@ impl Host for TestHost {
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
         assert_eq!(file, LOG_FILE);
         self.lines.push(line.to_string());
+        Ok(())
+    }
+    fn trim_data(&mut self, file: &str, max_bytes: u64) -> Result<(), String> {
+        assert_eq!(file, LOG_FILE);
+        self.trims.push(max_bytes);
+        if let Some(e) = &self.trim_error {
+            return Err(e.clone());
+        }
+        if max_bytes == 0 {
+            self.lines.clear();
+        }
         Ok(())
     }
 }
@@ -1166,6 +1180,34 @@ fn the_newest_live_message_before_a_deleted_one_is_known() {
     delete(&p, &mut h, 50, 9);
     assert_eq!(marks.newest_live_before(9, 60), Some(40));
     assert_eq!(marks.newest_live_before(9, 40), None);
+}
+
+#[test]
+fn the_log_file_is_cleared_with_the_rest_and_kept_to_its_size() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    h.settings.insert("write_log".into(), Val::Bool(true));
+    let edits = LOG_CHECK as u64 + 1;
+    create(&p, &mut h, 245, 9, 2, "a");
+    for i in 0..edits {
+        edit(&p, &mut h, 245, 9, &format!("v{i}"));
+    }
+    assert_eq!(h.lines.len() as u64, edits);
+    assert_eq!(h.trims, [LOG_MAX, LOG_MAX], "not on every message");
+    // Written before the setting was turned off: still cleared.
+    h.settings.insert("write_log".into(), Val::Bool(false));
+    menu(&p, &mut h, MENU_CLEAR_LOGS, 245);
+    assert!(h.lines.is_empty());
+    assert_eq!(h.trims.last(), Some(&0));
+    assert_eq!(h.notes.len(), 1, "cleared");
+    // It could not be deleted: said, not only logged.
+    h.trim_error = Some("in use".into());
+    menu(&p, &mut h, MENU_CLEAR_LOGS, 245);
+    assert!(
+        h.notes.iter().any(|n| n.contains(LOG_FILE)),
+        "{:?}",
+        h.notes
+    );
 }
 
 #[test]

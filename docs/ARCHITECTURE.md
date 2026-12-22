@@ -149,7 +149,7 @@ pub enum Event<'a>   { RestRequest{..}, RestResponse{..}, Dispatch{..}, Send{..}
 pub enum UiEvent<'a> { MenuAction { entry, channel_id, message_id } }
 pub enum Verdict     { Pass, Changed, Drop, Reply { status, body } }
 pub trait Host       { setting, kv_get, kv_set, self_id, notify, log, emit_send, emit_dispatch,
-                       plugin_enabled, set_plugin_enabled, set_setting, append_data, guild_emojis, channel_guild, rest, fetch,
+                       plugin_enabled, set_plugin_enabled, set_setting, append_data, trim_data, guild_emojis, channel_guild, rest, fetch,
                        t, schedule, cancel_schedule, fetch_with, request_query }
 pub trait ChainHost: Host { begin_plugin, set_fetch_hosts }   // host side, only the chain calls it
 ```

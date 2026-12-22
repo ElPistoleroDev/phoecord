@@ -31,6 +31,7 @@ confirm-body = Забудет все удалённые сообщения и и
 confirm-clear = Очистить
 confirm-cancel = Отмена
 cleared = Журнал сообщений очищен.
+log-not-cleared = Не удалось удалить { $file }. Причина в phoecord.log.
 none-to-clear = Удалённых сообщений этого пользователя нет.
 
 # Lines under a message, written into its text where the row cannot draw them
