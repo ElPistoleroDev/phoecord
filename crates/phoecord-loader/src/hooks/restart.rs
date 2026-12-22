@@ -134,6 +134,11 @@ pub fn plan(vars: &[(OsString, OsString)], launcher: &Path, pid: u32, proxy: boo
     Some(relaunch(vars, launcher, pid, proxy, dropped_arguments))
 }
 
+/// `line` for the log, without the link after `--url`: it says which chat the user opened.
+fn without_link(line: &str) -> &str {
+    line.find("--url").map_or(line, |at| &line[..at + 5])
+}
+
 /// The flag of Phoenix's own relauncher: on 0.1.0.2498 Ctrl+R starts its exe again as
 /// `Discord.exe --phoenix-relaunch <this process> <its own arguments>`, which waits for this
 /// process to end and starts Phoenix with those arguments (seen live, 2026-12-08); no PowerShell.
@@ -443,6 +448,7 @@ mod imp {
                         || s.contains("discord.exe")
                 };
                 if (shell(&a) || shell(&c)) && SHELLS_LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
+                    let c = super::without_link(&c);
                     log(&format!(
                         "restart: a shell or the client itself was started and passed through: app {a:?}, line {c:?}, environment {}",
                         if env.is_null() {
@@ -587,6 +593,13 @@ mod tests {
             .iter()
             .map(|(n, v)| ((*n).into(), (*v).into()))
             .collect()
+    }
+
+    #[test]
+    fn a_link_handed_to_the_client_stays_out_of_the_log() {
+        let line = r#""C:\D\Discord.exe" --url -- discord://-/channels/1/2/3"#;
+        assert_eq!(without_link(line), r#""C:\D\Discord.exe" --url"#);
+        assert_eq!(without_link("cmd /c dir"), "cmd /c dir");
     }
 
     #[test]

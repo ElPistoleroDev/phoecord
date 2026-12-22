@@ -20,7 +20,7 @@ Static only: Stable `Discord.exe` 2.0.101989, compared with Canary 2.0.102113. T
 
 ## Accounts
 
-The hand-off carries no account: `--account` does not travel with a link, it makes the start a client of its own. The link opens as the account of the window used last. `desktop.main_account` in `device_prefs.json` is the account switched to last (`phoenix_store::main_account`), so with several accounts PhoeCord hands a link over only when the asking account is that one. Not covered: a second account in a window of its own (`--open-account`) that was used last.
+The hand-off carries no account: `--account` does not travel with a link, it makes the start a client of its own. The link opens as the account of the window the client picks (above). `desktop.main_account` in `device_prefs.json` is the account switched to last (`phoenix_store::main_account`), so with several accounts PhoeCord hands a link over only when the asking account is that one. Not covered: a second account in a window of its own (`--open-account`) that was used last.
 
 ## Other ways, not taken
 

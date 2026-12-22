@@ -119,6 +119,10 @@ pub mod shell;
 #[cfg(feature = "dll")]
 pub mod start;
 
+/// A plugin's channel or message link, handed to the client this runs in.
+#[cfg(feature = "dll")]
+pub mod client_link;
+
 #[cfg(all(windows, feature = "dll"))]
 pub mod entry;
 #[cfg(all(
