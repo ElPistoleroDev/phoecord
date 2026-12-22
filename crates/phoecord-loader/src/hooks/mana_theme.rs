@@ -827,9 +827,7 @@ impl Engine {
 }
 
 #[cfg(native_hooks)]
-pub use install::{
-    Targets, action_icon, apply_now, log_line, on_frame, prepare, set_theme, settings_opened,
-};
+pub use install::{Targets, apply_now, log_line, on_frame, prepare, set_theme, settings_opened};
 
 /// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
 /// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
@@ -844,6 +842,7 @@ mod install {
     #[cfg(windows)]
     use crate::hooks::abi::Memory;
     use crate::hooks::guard::LogFn;
+    use crate::hooks::icon_colour;
     use crate::theme::Theme;
     use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -955,24 +954,21 @@ mod install {
         }
     }
 
-    static ACTION_ICON: AtomicU32 = AtomicU32::new(0);
-    /// Last interactive icon token, resolved by Phoenix for this build.
-    pub fn action_icon() -> Option<u32> {
-        let rgba = ACTION_ICON.load(Ordering::Relaxed);
-        (rgba != 0).then_some(rgba >> 8)
-    }
-    fn remember_icon(state: &State, engine: &Engine, at: usize) {
-        if let Some(slot) = state.icon_slot
-            && let ReadBack::Read {
-                probe: Some(rgba), ..
-            } = engine.read_back(&state.live, at, Some(slot))
-        {
-            ACTION_ICON.store(rgba, Ordering::Relaxed);
-        }
+    /// The theme's icon colours ([`icon_colour`]), from the table the engine paints.
+    fn remember_icons(state: &State, engine: &Engine, at: usize) {
+        let [rest, hover] =
+            state.icon_slots.map(
+                |slot| match engine.read_back(&state.live, at, Some(slot?)) {
+                    ReadBack::Read { probe, .. } => probe,
+                    _ => None,
+                },
+            );
+        icon_colour::remember(rest, hover);
     }
 
     struct State {
-        icon_slot: Option<usize>,
+        /// The slots of [`icon_colour::REST_TOKEN`] and [`icon_colour::HOVER_TOKEN`].
+        icon_slots: [Option<usize>; 2],
         engine: Mutex<Engine>,
         tokens: Tokens,
         /// The slot of [`PROBE`] in this build's table, for the read-back.
@@ -1049,10 +1045,8 @@ mod install {
                 .map_err(|e| HookError::Detour(format!("get_mut refused its test: {e}")))?;
         let palette = tokens.resolve(theme);
         let unknown = palette.unknown.clone();
-        let icon_slot = tokens.offset_in(
-            &mut Buf::filled(shape.colors_size, 0),
-            "interactive-icon-default",
-        );
+        let icon_slots = [icon_colour::REST_TOKEN, icon_colour::HOVER_TOKEN]
+            .map(|name| tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), name));
         let probe = tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), PROBE);
         PENDING.store(!palette.is_empty(), Ordering::Release);
         // SAFETY: the caller's contract: each is that function of the client.
@@ -1067,7 +1061,7 @@ mod install {
             engine: Mutex::new(Engine::new(shape, palette)),
             tokens,
             probe,
-            icon_slot,
+            icon_slots,
             checked: Mutex::new(None),
             checks: AtomicUsize::new(0),
             checked_at: AtomicU32::new(0),
@@ -1175,7 +1169,7 @@ mod install {
         // The client's value goes in as it came, its colour tables painted first.
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let done = engine.on_set_global(&state.live, incoming);
-            remember_icon(state, &engine, incoming);
+            remember_icons(state, &engine, incoming);
             done
         }));
         PENDING.store(engine.pending(), Ordering::Release);
@@ -1369,7 +1363,7 @@ mod install {
             if at == 0 {
                 return ReadBack::Unreadable("no installed theme".into());
             }
-            remember_icon(state, engine, at);
+            remember_icons(state, engine, at);
             engine.read_back(&state.live, at, state.probe)
         }))
         .unwrap_or_else(|_| ReadBack::Unreadable("App::global panicked".into()));
