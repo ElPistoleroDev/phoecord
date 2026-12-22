@@ -22,7 +22,7 @@ fn main() {
         _ => Err(Exit::Usage),
     };
     if let Err(e) = done {
-        std::process::exit(e as i32);
+        std::process::exit(e.code() as i32);
     }
 }
 

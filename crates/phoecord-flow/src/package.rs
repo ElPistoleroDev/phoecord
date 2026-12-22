@@ -97,11 +97,50 @@ fn is_notice(name: &str) -> bool {
     name == "THIRD-PARTY.txt" || name.strip_prefix("licenses/").is_some_and(plain)
 }
 
+fn open(zip: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, Bad> {
+    zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| Bad::Content(e.to_string()))
+}
+
+/// PhoeCord's own program out of a package that passed [`verify`]. What else is in there is checked
+/// by that program, which has the hashes; the installer carries none of them.
+pub fn service(zip: &[u8]) -> Result<Vec<u8>, Bad> {
+    let mut archive = open(zip)?;
+    let f = archive
+        .by_name(EXE)
+        .map_err(|_| Bad::Content(format!("{EXE} is missing")))?;
+    let mut bytes = Vec::new();
+    f.take(FILE_LIMIT)
+        .read_to_end(&mut bytes)
+        .map_err(|e| Bad::Content(format!("{EXE}: {e}")))?;
+    Ok(bytes)
+}
+
+/// The names of the package's files without the licences, sorted: the elevated step names a blocked
+/// one by its place in here ([`crate::Exit::Blocked`]).
+pub fn parts<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut v: Vec<String> = names
+        .into_iter()
+        .filter(|n| !is_notice(n))
+        .map(str::to_string)
+        .collect();
+    v.sort();
+    v
+}
+
+/// [`parts`] of a package.
+pub fn parts_of(zip: &[u8]) -> Vec<String> {
+    let Ok(archive) = open(zip) else {
+        return vec![];
+    };
+    let names: Vec<_> = archive.file_names().flatten().collect();
+    parts(names.iter().map(|n| n.as_ref()))
+}
+
 /// The package's files. Every pinned file is there with its hash, PhoeCord's own program too, and
 /// apart from the licences there is nothing else.
 pub fn unpack(zip: &[u8], table: &Table) -> Result<BTreeMap<String, Vec<u8>>, Bad> {
     let bad = |why: String| Bad::Content(why);
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| bad(e.to_string()))?;
+    let mut archive = open(zip)?;
     if archive.len() > 200 {
         return Err(bad("too many files".into()));
     }
@@ -228,7 +267,13 @@ pub(crate) mod tests {
     #[test]
     fn a_package_with_anything_else_in_it_is_refused() {
         let t = small_table();
-        assert_eq!(unpack(&good_zip(), &t).unwrap().len(), 3);
+        let all = unpack(&good_zip(), &t).unwrap();
+        assert_eq!(all.len(), 3);
+        // Both sides of the administrator question count the same way.
+        assert_eq!(parts_of(&good_zip()), [EXE, "winws2.exe"]);
+        assert_eq!(parts(all.keys().map(String::as_str)), parts_of(&good_zip()));
+        assert_eq!(service(&good_zip()).unwrap(), b"service");
+        assert!(service(&zip_of(&[("winws2.exe", b"winws")])).is_err());
         let base: [(&str, &[u8]); 2] = [("winws2.exe", b"winws"), (EXE, b"service")];
         for bad in [
             "version.dll",

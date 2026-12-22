@@ -1,5 +1,5 @@
 //! `phoecord_installer::flow` from the command line, for the "Flow" workflow
-//! (`scripts/package/flow-check.ps1`): `install`, `uninstall` or `status`.
+//! (`scripts/package/flow-check.ps1`): `install`, `uninstall`, `status` or `size`.
 
 use phoecord_installer::flow;
 
@@ -10,13 +10,18 @@ fn main() -> anyhow::Result<()> {
             Some(folder) => println!("removed {}", folder.display()),
             None => println!("nothing to remove"),
         },
+        Some("size") => {
+            println!("{}", flow::package_size()?);
+            return Ok(());
+        }
         Some("status") => {}
-        _ => anyhow::bail!("usage: flow install|uninstall|status"),
+        _ => anyhow::bail!("usage: flow install|uninstall|status|size"),
     }
     println!(
-        "installed: {}, outdated: {}",
+        "installed: {}, outdated: {}, missing: {}",
         flow::installed().as_deref().unwrap_or("no"),
-        flow::outdated()
+        flow::outdated(),
+        flow::missing().as_deref().unwrap_or("nothing")
     );
     Ok(())
 }

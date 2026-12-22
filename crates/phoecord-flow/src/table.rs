@@ -155,6 +155,32 @@ mod tests {
         }
     }
 
+    /// The download holds nothing that no strategy reads.
+    #[test]
+    fn every_pinned_file_is_used() {
+        let t = table();
+        for f in &t.files {
+            let used = |a: &String| {
+                let v = a.split_once('=').map_or("", |(_, v)| v);
+                v == f.name || v.split_once('@').is_some_and(|(_, n)| n == f.name)
+            };
+            // winws2 and what it loads itself.
+            let program = [
+                "winws2.exe",
+                "cygwin1.dll",
+                "WinDivert.dll",
+                "WinDivert64.sys",
+            ];
+            assert!(
+                program.contains(&f.name.as_str())
+                    || t.common.iter().any(used)
+                    || t.strategies.iter().any(|s| s.args.iter().any(used)),
+                "{} is not used",
+                f.name
+            );
+        }
+    }
+
     #[test]
     fn the_committed_files_are_the_pinned_ones() {
         for (name, bytes) in [

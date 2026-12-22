@@ -49,16 +49,56 @@ fn hash(file: &mut File) -> io::Result<String> {
     }
 }
 
+/// What an antivirus did to `name`, if this error looks like it. Windows says it outright for a file
+/// found infected (225, 226); one that vanished, or that even an administrator may not open, was most
+/// likely taken by one too, and that is how it is said.
+pub fn blocked(name: &str, e: &io::Error) -> Option<String> {
+    const VIRUS_INFECTED: i32 = 225;
+    const VIRUS_DELETED: i32 = 226;
+    if cfg!(windows) && matches!(e.raw_os_error(), Some(VIRUS_INFECTED | VIRUS_DELETED)) {
+        return Some(format!("{name} was blocked by an antivirus"));
+    }
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+    )
+    .then(|| format!("{name} was blocked or removed, most likely by an antivirus"))
+}
+
+/// A file that is not as it was installed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Broken {
+    pub name: String,
+    /// By an antivirus, as far as can be told ([`blocked`]).
+    pub blocked: bool,
+    /// For the user; names the file.
+    pub why: String,
+}
+
+impl Broken {
+    pub fn new(name: &str, e: &io::Error) -> Broken {
+        let taken = blocked(name, e);
+        Broken {
+            name: name.to_string(),
+            blocked: taken.is_some(),
+            why: taken.unwrap_or_else(|| format!("{name} cannot be read: {e}")),
+        }
+    }
+}
+
 /// Checks every pinned file in `dir`. The handles keep the files as they are: hold them until winws2
-/// has started. The error is for the user: it names the file.
-pub fn check_all(dir: &Path, table: &Table) -> Result<Vec<File>, String> {
+/// has started.
+pub fn check_all(dir: &Path, table: &Table) -> Result<Vec<File>, Broken> {
     let mut held = Vec::new();
     for f in &table.files {
-        let mut file = open_locked(&dir.join(&f.name))
-            .map_err(|e| format!("{} cannot be read (an antivirus?): {e}", f.name))?;
-        let got = hash(&mut file).map_err(|e| format!("{} cannot be read: {e}", f.name))?;
-        if got != f.sha256 {
-            return Err(format!("{} is not the file PhoeCord installed", f.name));
+        let bad = |e| Broken::new(&f.name, &e);
+        let mut file = open_locked(&dir.join(&f.name)).map_err(bad)?;
+        if hash(&mut file).map_err(bad)? != f.sha256 {
+            return Err(Broken {
+                name: f.name.clone(),
+                blocked: false,
+                why: format!("{} is not the file PhoeCord installed", f.name),
+            });
         }
         held.push(file);
     }
@@ -90,11 +130,29 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let t = table_of(&[("a.exe", b"one"), ("b.sys", b"two")]);
         std::fs::write(d.path().join("a.exe"), b"one").unwrap();
-        assert!(check_all(d.path(), &t).unwrap_err().contains("b.sys"));
+        let e = check_all(d.path(), &t).unwrap_err();
+        assert_eq!((e.name.as_str(), e.blocked), ("b.sys", true));
+        assert!(e.why.contains("b.sys") && e.why.contains("antivirus"));
         std::fs::write(d.path().join("b.sys"), b"twO").unwrap();
-        assert!(check_all(d.path(), &t).unwrap_err().contains("b.sys"));
+        // Changed is not blocked: no antivirus is blamed for it.
+        let e = check_all(d.path(), &t).unwrap_err();
+        assert_eq!((e.name.as_str(), e.blocked), ("b.sys", false));
+        assert!(e.why.contains("b.sys") && !e.why.contains("antivirus"));
         std::fs::write(d.path().join("b.sys"), b"two").unwrap();
         assert_eq!(check_all(d.path(), &t).unwrap().len(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_own_word_for_it_is_told_as_certain() {
+        for code in [225, 226] {
+            let t = blocked("winws2.exe", &io::Error::from_raw_os_error(code)).unwrap();
+            assert_eq!(t, "winws2.exe was blocked by an antivirus");
+        }
+        let denied = blocked("winws2.exe", &io::Error::from_raw_os_error(5)).unwrap();
+        assert!(denied.contains("most likely"));
+        // A full disk is not an antivirus.
+        assert_eq!(blocked("x", &io::Error::from_raw_os_error(112)), None);
     }
 
     #[cfg(windows)]

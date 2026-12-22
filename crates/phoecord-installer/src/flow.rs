@@ -12,7 +12,7 @@
 //! carries a newer Flow, [`outdated`] says so, and [`install`] replaces the old one (one more
 //! administrator question, so never by itself).
 
-use crate::update::{self, Fetch};
+use crate::update;
 use anyhow::{Context, Result, bail};
 use phoecord_flow::package;
 use std::path::{Path, PathBuf};
@@ -34,7 +34,23 @@ pub fn installed() -> Option<String> {
 pub fn outdated() -> bool {
     root()
         .and_then(|r| installed_in(&r))
-        .is_some_and(|(_, revision)| revision < phoecord_flow::table::table().revision)
+        .is_some_and(|(_, revision)| revision < phoecord_flow::REVISION)
+}
+
+/// How many bytes [`install`] will download, from the release of the running version. One request,
+/// so not for the UI thread; for showing before the user decides.
+pub fn package_size() -> Result<u64> {
+    let version = phoecord_flow::VERSION;
+    let url = format!("{}/{}", base_url(version), package::asset_name(version));
+    update::http_size(&url, SMALL_LIMIT).context("the size of Flow could not be looked up")
+}
+
+/// A file of the installed Flow that is gone, for when the service does not start: most likely an
+/// antivirus removed it, and [`install`] brings it back. Reads names only.
+pub fn missing() -> Option<String> {
+    let root = root()?;
+    let text = std::fs::read_to_string(root.join(phoecord_flow::VERSION_FILE)).ok()?;
+    phoecord_flow::missing_file(&text, &root.join(phoecord_flow::BIN))
 }
 
 fn installed_in(root: &Path) -> Option<(String, u32)> {
@@ -52,17 +68,27 @@ fn root() -> Option<PathBuf> {
     None
 }
 
-/// The release files, each with its own time limit.
-struct FlowFetch;
+/// Gets a release file of at most so many bytes, and tells how many are there and of how many.
+type Get<'a> = &'a dyn Fn(&str, u64, &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>>;
 
-impl Fetch for FlowFetch {
-    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let time = if limit >= package::ZIP_LIMIT {
-            PACKAGE_LIMIT
-        } else {
-            SMALL_LIMIT
-        };
-        update::http_get(url, limit, time)
+/// The network, each file with its own time limit.
+fn from_network(url: &str, limit: u64, told: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>> {
+    let time = if limit >= package::ZIP_LIMIT {
+        PACKAGE_LIMIT
+    } else {
+        SMALL_LIMIT
+    };
+    update::http_get_told(url, limit, time, told)
+}
+
+/// Where the download of the package lies in `install`'s 0 to 100.
+const DOWNLOAD: std::ops::RangeInclusive<u8> = 5..=85;
+
+fn part_of(got: u64, total: Option<u64>) -> u8 {
+    let (from, to) = (*DOWNLOAD.start(), *DOWNLOAD.end());
+    match total {
+        Some(t) if t > 0 => from + (u64::from(to - from) * got.min(t) / t) as u8,
+        _ => from,
     }
 }
 
@@ -77,31 +103,27 @@ struct Package {
 }
 
 /// Fetches the package of `version` from `base` and checks it.
-fn fetch(
-    fetch: &dyn Fetch,
-    base: &str,
-    key: &str,
-    version: &str,
-    table: &phoecord_flow::table::Table,
-    progress: &dyn Fn(u8),
-) -> Result<Package> {
+fn fetch(get: Get, base: &str, key: &str, version: &str, progress: &dyn Fn(u8)) -> Result<Package> {
     let name = package::asset_name(version);
-    let get = |file: &str, limit| {
-        fetch
-            .get(&format!("{base}/{file}"), limit)
+    let file = |file: &str, limit, told: &dyn Fn(u64, Option<u64>)| {
+        get(&format!("{base}/{file}"), limit, told)
             .context("Flow could not be downloaded from PhoeCord's release")
     };
-    let sums = get(package::SUMS, package::SUMS_LIMIT)?;
-    let sig = get(package::SUMS_SIG, package::SIG_LIMIT)?;
-    progress(10);
+    let sums = file(package::SUMS, package::SUMS_LIMIT, &|_, _| {})?;
+    let sig = file(package::SUMS_SIG, package::SIG_LIMIT, &|_, _| {})?;
+    progress(*DOWNLOAD.start());
     // Before the big file: a release without Flow says so at once.
     package::signed_hash(key, &sums, &sig, version)?;
-    let zip = get(&name, package::ZIP_LIMIT)?;
-    progress(60);
+    let last = std::cell::Cell::new(*DOWNLOAD.start());
+    let zip = file(&name, package::ZIP_LIMIT, &|got, total| {
+        let now = part_of(got, total);
+        if now > last.replace(now) {
+            progress(now);
+        }
+    })?;
+    progress(*DOWNLOAD.end());
     package::verify(key, &sums, &sig, &zip, version)?;
-    let exe = package::unpack(&zip, table)?
-        .remove(phoecord_flow::EXE)
-        .context("the package has no service")?;
+    let exe = package::service(&zip)?;
     Ok(Package {
         sums,
         sig,
@@ -122,7 +144,7 @@ fn base_url(version: &str) -> String {
 }
 
 /// Fetches PhoeCord's own signed flow package, checks it and installs the service, or replaces the
-/// one that is there. `progress` gets 0 to 100. Every step has a time limit. The error is one short
+/// one that is there. `progress` gets 0 to 100, most of it the download as it comes in. Every step has a time limit. The error is one short
 /// text for the user.
 pub fn install(progress: &dyn Fn(u8)) -> Result<()> {
     if phoecord_core::portable::current().is_some() {
@@ -132,11 +154,10 @@ pub fn install(progress: &dyn Fn(u8)) -> Result<()> {
     progress(0);
     let version = phoecord_flow::VERSION;
     let p = fetch(
-        &FlowFetch,
+        &from_network,
         &base_url(version),
         package::key(),
         version,
-        phoecord_flow::table::table(),
         progress,
     )?;
     on_windows::install(&p, version, progress)
@@ -168,17 +189,29 @@ mod on_windows {
         Ok(())
     }
 
-    /// Runs the elevated step and turns its answer into words.
-    fn elevated(exe: &Path, args: &OsStr) -> Result<()> {
+    /// Runs the elevated step and turns its answer into words. `parts`: the package's files, for the
+    /// name of a blocked one.
+    fn elevated(exe: &Path, args: &OsStr, parts: &[String]) -> Result<()> {
         match elevate::run(exe, args) {
             Ok(0) => Ok(()),
-            Ok(code) => bail!(Exit::from_code(code).map_or_else(
-                || format!("the administrator step failed (code {code})"),
-                |e| e.text().to_string()
-            )),
+            Ok(code) => bail!(match Exit::from_code(code) {
+                Some(Exit::Blocked(n)) if parts.get(usize::from(n)).is_some() => format!(
+                    "{} was blocked or removed, most likely by an antivirus",
+                    parts[usize::from(n)]
+                ),
+                Some(e) => e.text().to_string(),
+                None => format!("the administrator step failed (code {code})"),
+            }),
             Err(Failed::Refused) => bail!("the administrator question was declined"),
             Err(Failed::TimedOut) => bail!("the administrator step took too long"),
-            Err(Failed::Other(e)) => bail!("the administrator step could not be started: {e}"),
+            Err(Failed::Other(e)) => {
+                let name = exe.file_name().unwrap_or_default().to_string_lossy();
+                bail!(
+                    files::blocked(&name, &e).unwrap_or_else(|| format!(
+                        "the administrator step could not be started: {e}"
+                    ))
+                )
+            }
         }
     }
 
@@ -202,6 +235,14 @@ mod on_windows {
         }
     }
 
+    /// A file error in words, an antivirus's work by its name.
+    fn told(name: &str, e: std::io::Error) -> anyhow::Error {
+        match files::blocked(name, &e) {
+            Some(why) => anyhow::anyhow!(why),
+            None => anyhow::Error::new(e).context(format!("writing {name}")),
+        }
+    }
+
     pub fn install(p: &Package, version: &str, progress: &dyn Fn(u8)) -> Result<()> {
         let dir = Temp::new()?;
         let zip = package::asset_name(version);
@@ -211,18 +252,18 @@ mod on_windows {
             (&zip, &p.zip),
             (EXE, &p.exe),
         ] {
-            std::fs::write(dir.0.join(name), bytes).context("writing the package")?;
+            std::fs::write(dir.0.join(name), bytes).map_err(|e| told(name, e))?;
         }
         let exe = dir.0.join(EXE);
         // Locked, then read again: what runs with administrator rights is what was signed.
-        let locked = files::open_locked(&exe).context("opening the service")?;
-        let again = files::read_limited(&exe, package::ZIP_LIMIT)?;
+        let locked = files::open_locked(&exe).map_err(|e| told(EXE, e))?;
+        let again = files::read_limited(&exe, package::ZIP_LIMIT).map_err(|e| told(EXE, e))?;
         if again != p.exe {
             bail!("the downloaded service was changed by another program");
         }
-        progress(70);
+        progress(90);
         let args = OsString::from(format!("install \"{}\"", dir.0.display()));
-        let done = elevated(&exe, &args);
+        let done = elevated(&exe, &args, &package::parts_of(&p.zip));
         drop(locked);
         done?;
         if installed().is_none() {
@@ -240,11 +281,11 @@ mod on_windows {
         }
         let exe = root.join(BIN).join(EXE);
         let done = if exe.is_file() {
-            elevated(&exe, OsStr::new("uninstall"))
+            elevated(&exe, OsStr::new("uninstall"), &[])
         } else {
             // Its own program is gone (an antivirus, a hand): Windows' tools do it.
             let system = system32().context("no System32 folder")?;
-            elevated(&system.join("cmd.exe"), &by_hand(&system, &root))
+            elevated(&system.join("cmd.exe"), &by_hand(&system, &root), &[])
         };
         if there() || service_exists() {
             done?;
@@ -312,7 +353,6 @@ mod on_windows {
 mod tests {
     use super::*;
     use crate::flow_signer as signer;
-    use phoecord_flow::table::{PinnedFile, Table};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::io::Write as _;
@@ -324,24 +364,16 @@ mod tests {
         asked: RefCell<Vec<String>>,
     }
 
-    impl Fetch for Fake {
-        fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
+    impl Fake {
+        fn get(&self, url: &str, limit: u64, told: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>> {
             self.asked.borrow_mut().push(url.to_string());
             let b = self.files.get(url).context("404")?;
-            assert!(b.len() as u64 <= limit);
+            let all = b.len() as u64;
+            assert!(all <= limit);
+            for part in [0, all / 2, all] {
+                told(part, Some(all));
+            }
             Ok(b.clone())
-        }
-    }
-
-    fn table() -> Table {
-        Table {
-            revision: 1,
-            common: vec![],
-            strategies: vec![],
-            files: vec![PinnedFile {
-                name: "winws2.exe".into(),
-                sha256: update::sha256_hex(b"winws"),
-            }],
         }
     }
 
@@ -374,7 +406,17 @@ mod tests {
     }
 
     fn get(f: &Fake, key: &str) -> Result<Package> {
-        fetch(f, "https://x.test", key, "1.5.0", &table(), &|_| {})
+        fetch_telling(f, key, &|_| {})
+    }
+
+    fn fetch_telling(f: &Fake, key: &str, progress: &dyn Fn(u8)) -> Result<Package> {
+        fetch(
+            &|url, limit, told| f.get(url, limit, told),
+            "https://x.test",
+            key,
+            "1.5.0",
+            progress,
+        )
     }
 
     #[test]
@@ -382,6 +424,19 @@ mod tests {
         let f = release();
         assert_eq!(get(&f, KEY).unwrap().exe, b"exe");
         assert_eq!(f.asked.borrow().len(), 3);
+    }
+
+    #[test]
+    fn the_progress_is_the_download() {
+        let seen = RefCell::new(vec![]);
+        fetch_telling(&release(), KEY, &|p| seen.borrow_mut().push(p)).unwrap();
+        let seen = seen.into_inner();
+        assert!(seen.is_sorted(), "{seen:?}");
+        assert_eq!((seen[0], *seen.last().unwrap()), (5, 85));
+        assert!(seen.iter().any(|p| (44..=45).contains(p)), "{seen:?}");
+        assert_eq!(part_of(100, None), 5);
+        assert_eq!(part_of(9, Some(0)), 5);
+        assert_eq!(part_of(9, Some(3)), 85);
     }
 
     #[test]
@@ -426,7 +481,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(installed_in(d.path()), None);
         let f = d.path().join(phoecord_flow::VERSION_FILE);
-        std::fs::write(&f, phoecord_flow::version_text("1.5.0", 2)).unwrap();
+        std::fs::write(&f, phoecord_flow::version_text("1.5.0", 2, [])).unwrap();
         assert_eq!(installed_in(d.path()), Some(("1.5.0".into(), 2)));
     }
 

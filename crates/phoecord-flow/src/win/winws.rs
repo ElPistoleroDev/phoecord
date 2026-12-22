@@ -80,7 +80,7 @@ impl Winws {
         let args = table().args(name).ok_or("unknown-strategy")?;
         let system = super::system32().ok_or("no System32")?;
         // Held until winws2 runs: what was checked is what is loaded.
-        let held = files::check_all(&self.bin, table()).map_err(|e| format!("files: {e}"))?;
+        let held = files::check_all(&self.bin, table()).map_err(|e| format!("files: {}", e.why))?;
         self.driver = true;
         let mut child = Command::new(self.bin.join("winws2.exe"))
             .args(args)
@@ -93,7 +93,10 @@ impl Winws {
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("winws2 cannot be started: {e}"))?;
+            .map_err(|e| match files::blocked("winws2.exe", &e) {
+                Some(why) => format!("files: {why}"),
+                None => format!("winws2 cannot be started: {e}"),
+            })?;
         let (say, hear) = channel();
         forward(child.stdout.take(), say.clone());
         forward(child.stderr.take(), say);
@@ -107,7 +110,11 @@ impl Winws {
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                Err(e)
+                // Taken away while it started: that is the reason, not what winws2 said.
+                match files::check_all(&self.bin, table()) {
+                    Err(b) => Err(format!("files: {}", b.why)),
+                    Ok(_) => Err(e),
+                }
             }
         }
     }
@@ -131,6 +138,9 @@ fn forward(from: Option<impl Read + Send + 'static>, to: Sender<String>) {
     });
 }
 
+/// In winws2's words when Windows does not load the driver (its error 1275).
+const DRIVER_BLOCKED: &str = "blocked by security software";
+
 /// Waits until winws2 captures. The error holds the last thing it said.
 fn wait_ready(child: &mut Child, hear: &Receiver<String>) -> Result<(), String> {
     let end = Instant::now() + START_LIMIT;
@@ -143,6 +153,11 @@ fn wait_ready(child: &mut Child, hear: &Receiver<String>) -> Result<(), String> 
         match hear.recv_timeout(Duration::from_millis(100)) {
             Ok(l) if l.contains(READY) => break,
             Ok(l) if l.is_empty() => {}
+            Ok(l) if l.contains(DRIVER_BLOCKED) => {
+                return Err(
+                    "files: Windows or an antivirus blocked the driver WinDivert64.sys".into(),
+                );
+            }
             Ok(l) => last = l.chars().take(200).collect(),
             Err(RecvTimeoutError::Timeout) => ended(&last)?,
             Err(RecvTimeoutError::Disconnected) => {
@@ -232,6 +247,8 @@ mod tests {
         // Its Lua failed after the driver was up.
         let e = say(&format!("{line}& echo LUA ERROR 1>&2")).unwrap_err();
         assert!(e.contains("ended"), "{e}");
+        let e = say("echo the WinDivert driver is blocked by security software; or 1>&2& exit 1");
+        assert!(e.unwrap_err().starts_with("files: "));
         let e = say("echo bad filter 1>&2& exit 1").unwrap_err();
         assert!(e.contains("bad filter"), "{e}");
     }

@@ -22,6 +22,8 @@ pub trait Host {
     /// Ends a winws2 of `root` that outlived its service, and unloads the driver if it is `root`'s
     /// and nobody else uses it.
     fn clean_up(&self, root: &Path);
+    /// The files have just been written into `bin`; tests take one away here, as an antivirus would.
+    fn written(&self, _bin: &Path) {}
     /// Deletes `root`, also when the running program is in it. No folder is fine.
     fn remove(&self, root: &Path) -> io::Result<()>;
 }
@@ -65,11 +67,16 @@ fn place(
     gone(std::fs::remove_dir_all(new)).map_err(folder)?;
     std::fs::create_dir(new).map_err(folder)?;
     let name = package::asset_name(version);
+    let taken = |file: &str, e: io::Error, or: Exit| match files::blocked(file, &e) {
+        Some(_) => Exit::Taken,
+        None => or,
+    };
     let copy = |file: &str, limit: u64| {
-        let bytes = files::read_limited(&from.join(file), limit).map_err(|_| Exit::Copy)?;
-        std::fs::write(new.join(file), bytes).map_err(folder)?;
+        let bytes =
+            files::read_limited(&from.join(file), limit).map_err(|e| taken(file, e, Exit::Copy))?;
+        std::fs::write(new.join(file), bytes).map_err(|e| taken(file, e, Exit::Folder))?;
         // Read again from the protected folder.
-        files::read_limited(&new.join(file), limit).map_err(folder)
+        files::read_limited(&new.join(file), limit).map_err(|e| taken(file, e, Exit::Folder))
     };
     let sums = copy(package::SUMS, package::SUMS_LIMIT)?;
     let sig = copy(package::SUMS_SIG, package::SIG_LIMIT)?;
@@ -81,11 +88,22 @@ fn place(
     let unpacked = package::unpack(&zip, table).map_err(|_| Exit::Package)?;
     let bin_new = new.join(BIN);
     std::fs::create_dir_all(bin_new.join("licenses")).map_err(folder)?;
+    let parts = package::parts(unpacked.keys().map(String::as_str));
+    let broken = |b: files::Broken| match parts.iter().position(|p| *p == b.name) {
+        Some(n) if b.blocked => Exit::Blocked(n as u8),
+        _ => Exit::Folder,
+    };
     for (file, bytes) in &unpacked {
-        std::fs::write(bin_new.join(file), bytes).map_err(folder)?;
+        std::fs::write(bin_new.join(file), bytes)
+            .map_err(|e| broken(files::Broken::new(file, &e)))?;
     }
+    host.written(&bin_new);
     // An antivirus may have taken one of them on the way in.
-    drop(files::check_all(&bin_new, table).map_err(|_| Exit::Folder)?);
+    let there = |bin: &Path| {
+        files::check_all(bin, table).map_err(broken)?;
+        files::open_locked(&bin.join(EXE)).map_err(|e| broken(files::Broken::new(EXE, &e)))
+    };
+    drop(there(&bin_new)?);
 
     host.stop_service().map_err(|_| Exit::Stop)?;
     host.clean_up(root);
@@ -97,11 +115,10 @@ fn place(
     std::fs::rename(&bin_new, &bin).map_err(folder)?;
     host.create_service(&bin.join(EXE))
         .map_err(|_| Exit::Service)?;
-    std::fs::write(
-        root.join(VERSION_FILE),
-        version_text(version, table.revision),
-    )
-    .map_err(folder)?;
+    // Once more where they stay: with a file gone Flow is not installed, and all of it goes.
+    drop(there(&bin)?);
+    let text = version_text(version, table.revision, parts.iter().map(String::as_str));
+    std::fs::write(root.join(VERSION_FILE), text).map_err(folder)?;
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
 }
@@ -140,6 +157,9 @@ mod tests {
         no_stop: bool,
         no_service: bool,
         no_folder: bool,
+        /// Taken away by the "antivirus": before anything was touched, or after the service was made.
+        virus_early: Option<&'static str>,
+        virus_late: Option<&'static str>,
     }
 
     impl Fake {
@@ -171,6 +191,9 @@ mod tests {
         fn create_service(&self, exe: &Path) -> Result<(), String> {
             self.say("create");
             assert!(exe.is_file());
+            if let Some(f) = self.virus_late {
+                std::fs::remove_file(exe.with_file_name(f)).unwrap();
+            }
             if self.no_service {
                 Err("no".into())
             } else {
@@ -179,6 +202,11 @@ mod tests {
         }
         fn clean_up(&self, _: &Path) {
             self.say("clean");
+        }
+        fn written(&self, bin: &Path) {
+            if let Some(f) = self.virus_early {
+                std::fs::remove_file(bin.join(f)).unwrap();
+            }
         }
         fn remove(&self, root: &Path) -> io::Result<()> {
             self.say("remove");
@@ -224,7 +252,7 @@ mod tests {
         assert!(p.root.join(BIN).join("licenses/zlib.txt").is_file());
         assert_eq!(
             std::fs::read_to_string(p.root.join(VERSION_FILE)).unwrap(),
-            "1.5.0\nrevision 4\n"
+            "1.5.0\nrevision 4\nfile phoecord-flow.exe\nfile winws2.exe\n"
         );
         let left: Vec<_> = std::fs::read_dir(&p.root).unwrap().collect();
         assert_eq!(left.len(), 2);
@@ -297,6 +325,42 @@ mod tests {
         let p = place_with(&zip, V);
         assert_eq!(run(&Fake::default(), &p, V), Err(Exit::Package));
         assert!(!p.root.exists());
+    }
+
+    #[test]
+    fn a_file_an_antivirus_takes_is_named_and_nothing_is_left() {
+        let p = place_with(&good_zip(), V);
+        let names = package::parts_of(&good_zip());
+        for (n, file) in [(0, EXE), (1, "winws2.exe")] {
+            assert_eq!(names[n], file);
+            let early = Fake {
+                virus_early: Some(file),
+                ..Fake::default()
+            };
+            assert_eq!(run(&early, &p, V), Err(Exit::Blocked(n as u8)));
+            // No service was made, and nothing stays.
+            assert!(!early.log.borrow().contains(&"create"));
+            assert!(!p.root.exists());
+            let late = Fake {
+                virus_late: Some(file),
+                ..Fake::default()
+            };
+            assert_eq!(run(&late, &p, V), Err(Exit::Blocked(n as u8)));
+            assert!(late.log.borrow().ends_with(&["delete", "remove"]));
+            assert!(!p.root.exists());
+        }
+        // The one that worked before stays when the new one is blocked at once.
+        run(&Fake::default(), &p, V).unwrap();
+        let early = Fake {
+            virus_early: Some("winws2.exe"),
+            ..Fake::default()
+        };
+        assert_eq!(run(&early, &p, V), Err(Exit::Blocked(1)));
+        assert!(p.root.join(VERSION_FILE).is_file());
+        assert!(p.root.join(BIN).join("winws2.exe").is_file());
+        // The package itself.
+        std::fs::remove_file(p.from.join(package::asset_name(V))).unwrap();
+        assert_eq!(run(&Fake::default(), &p, V), Err(Exit::Taken));
     }
 
     #[test]

@@ -26,6 +26,9 @@ fn main() {
     res.set_icon(ICON)
         .set("ProductName", "PhoeCord")
         .set("FileDescription", "PhoeCord Flow")
+        .set("CompanyName", "Cheterin Group")
+        .set("InternalName", "phoecord-flow")
+        .set("OriginalFilename", "phoecord-flow.exe")
         .set(
             "LegalCopyright",
             "Copyright (C) 2026 Cheterin Group. GPL-3.0-or-later.",

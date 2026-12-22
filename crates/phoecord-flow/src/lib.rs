@@ -29,9 +29,29 @@ pub const EXE: &str = "phoecord-flow.exe";
 /// The version of this build.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The text of [`VERSION_FILE`].
-pub fn version_text(version: &str, revision: u32) -> String {
-    format!("{version}\nrevision {revision}\n")
+/// `revision` of `packaging/flow/flow.json`, for PhoeCord's own programs: they carry nothing of that
+/// file (`scripts/package/flow-outside.py` checks the finished installers).
+pub const REVISION: u32 = 1;
+
+/// The text of [`VERSION_FILE`]; `files` are the names in [`BIN`] that Flow needs.
+pub fn version_text<'a>(
+    version: &str,
+    revision: u32,
+    files: impl IntoIterator<Item = &'a str>,
+) -> String {
+    let mut t = format!("{version}\nrevision {revision}\n");
+    for f in files {
+        t.push_str(&format!("file {f}\n"));
+    }
+    t
+}
+
+/// The first file named in [`VERSION_FILE`]'s text that is no longer in `bin`.
+pub fn missing_file(text: &str, bin: &std::path::Path) -> Option<String> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("file "))
+        .find(|f| !bin.join(f).is_file())
+        .map(str::to_string)
 }
 
 /// The version and the revision in [`VERSION_FILE`]. A revision that cannot be read is 0: old.
@@ -53,26 +73,30 @@ pub fn parse_version(text: &str) -> Option<(String, u32)> {
 /// answers with its exit code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    Usage = 10,
-    NotAdmin = 11,
+    Usage,
+    NotAdmin,
     /// The files could not be copied into the protected folder.
-    Copy = 12,
+    Copy,
     /// Not signed by PhoeCord, or for another version.
-    Signature = 13,
+    Signature,
     /// The package is not the signed one, or holds something it should not.
-    Package = 14,
+    Package,
     /// The protected folder could not be made or replaced.
-    Folder = 15,
+    Folder,
     /// The service of an older version does not stop.
-    Stop = 16,
+    Stop,
     /// Windows did not take the service.
-    Service = 17,
+    Service,
     /// Something stayed behind.
-    Remove = 18,
+    Remove,
+    /// The downloaded package cannot be read any more, most likely because of an antivirus.
+    Taken,
+    /// As [`Exit::Taken`], for one file of the package: its place in [`package::parts`].
+    Blocked(u8),
 }
 
 impl Exit {
-    const ALL: [Exit; 9] = [
+    const ALL: [Exit; 10] = [
         Exit::Usage,
         Exit::NotAdmin,
         Exit::Copy,
@@ -82,10 +106,23 @@ impl Exit {
         Exit::Stop,
         Exit::Service,
         Exit::Remove,
+        Exit::Taken,
     ];
+    /// The codes from here on name a file.
+    const FIRST_BLOCKED: u32 = 100;
+
+    pub fn code(self) -> u32 {
+        match self {
+            Exit::Blocked(n) => Self::FIRST_BLOCKED + u32::from(n),
+            e => 10 + Exit::ALL.iter().position(|a| *a == e).unwrap_or(0) as u32,
+        }
+    }
 
     pub fn from_code(code: u32) -> Option<Exit> {
-        Exit::ALL.into_iter().find(|e| *e as u32 == code)
+        if let Some(n) = code.checked_sub(Self::FIRST_BLOCKED) {
+            return u8::try_from(n).ok().map(Exit::Blocked);
+        }
+        Exit::ALL.into_iter().find(|e| e.code() == code)
     }
 
     pub fn text(self) -> &'static str {
@@ -95,10 +132,14 @@ impl Exit {
             Exit::Copy => "the files could not be copied into Program Files",
             Exit::Signature => "the package is not signed by PhoeCord for this version",
             Exit::Package => "the package is damaged or was changed",
-            Exit::Folder => "the folder in Program Files could not be written (an antivirus?)",
+            Exit::Folder => "the folder in Program Files could not be written",
             Exit::Stop => "the old Flow service does not stop; restart Windows and try again",
             Exit::Service => "Windows did not accept the service; restart Windows and try again",
             Exit::Remove => "some of Flow could not be removed; restart Windows and try again",
+            Exit::Taken => {
+                "the downloaded package was blocked or removed, most likely by an antivirus"
+            }
+            Exit::Blocked(_) => "a file was blocked or removed, most likely by an antivirus",
         }
     }
 }
@@ -109,17 +150,23 @@ mod tests {
 
     #[test]
     fn the_version_file_reads_back() {
-        let t = version_text("1.5.0", 3);
+        let t = version_text("1.5.0", 3, ["a.exe", "b.sys"]);
         assert_eq!(parse_version(&t), Some(("1.5.0".into(), 3)));
         assert_eq!(parse_version("1.5.0"), Some(("1.5.0".into(), 0)));
         assert_eq!(parse_version("\n"), None);
         assert_eq!(parse_version(""), None);
+        assert_eq!(REVISION, table::table().revision);
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.exe"), "").unwrap();
+        assert_eq!(missing_file(&t, d.path()).as_deref(), Some("b.sys"));
+        std::fs::write(d.path().join("b.sys"), "").unwrap();
+        assert_eq!(missing_file(&t, d.path()), None);
     }
 
     #[test]
     fn every_exit_code_reads_back() {
-        for e in Exit::ALL {
-            assert_eq!(Exit::from_code(e as u32), Some(e));
+        for e in Exit::ALL.into_iter().chain([0, 7, 155].map(Exit::Blocked)) {
+            assert_eq!(Exit::from_code(e.code()), Some(e));
             assert!(!e.text().is_empty());
         }
         assert_eq!(Exit::from_code(0), None);
