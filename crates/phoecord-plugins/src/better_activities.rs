@@ -454,7 +454,14 @@ impl BetterActivities {
                     .as_ref()
                     .and_then(|b| b.str_at(&["icon"]))
                     .map(str::to_owned),
+                // Busy or broken for now: no answer about this one, it is asked again when seen.
+                Ok(r) if r.status == 429 || r.status >= 500 => return,
                 Ok(_) => None,
+                // Too many calls in a short time: the rest waits for the next ticks.
+                Err(e) if e.starts_with("rate limited") => {
+                    self.model.lock().apps.queue.push_front(app);
+                    return;
+                }
                 Err(_) => {
                     // No network on this host: leave the rest queued for none, and stop asking.
                     self.model.lock().apps.queue.clear();
@@ -711,6 +718,29 @@ mod tests {
         // App 8 answered 404: the default icon, and it is not asked again.
         assert_eq!(model.icons(8, IconOptions::default())[0].url, None);
         assert_eq!(h.scheduled.len(), 2, "one more tick for app 9");
+    }
+
+    /// The host lets a plugin make five calls in five seconds, and refuses the next.
+    #[test]
+    fn a_refused_or_failed_lookup_is_not_an_application_without_an_icon() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let game = r#"{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G","application_id":"7"}]}"#;
+        let mut h = Rec {
+            rest_refused: Some("rate limited: at most 5, retry in 2.0s".into()),
+            ..Rec::default()
+        };
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        assert_eq!(h.scheduled.len(), 2, "asked again at the next tick");
+        h.rest_refused = None;
+        let mut h = h
+            .answer_once("GET", "/applications/7/rpc", 503, "{}")
+            .answer("GET", "/applications/7/rpc", 200, r#"{"icon":"abc"}"#);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        assert!(model.icons(5, IconOptions::default())[0].url.is_some());
     }
 
     #[test]
