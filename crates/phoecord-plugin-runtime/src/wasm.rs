@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap, UpdateDeadline};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -285,11 +285,71 @@ struct Job {
     event: wit::Event,
 }
 
+/// Most table elements (function pointers) a guest may have in all its tables.
+const MAX_TABLE_ELEMENTS: usize = 1 << 20;
+
+/// What a guest may take of the host's memory: all its linear memories together, and all its
+/// tables together (a component can declare many of each). Past a limit the guest traps.
+struct Limits {
+    memory: usize,
+    memory_used: usize,
+    elements_used: usize,
+}
+
+impl Limits {
+    fn new(memory: usize) -> Limits {
+        Limits {
+            memory,
+            memory_used: 0,
+            elements_used: 0,
+        }
+    }
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> Result<bool, Error> {
+        let used = self
+            .memory_used
+            .saturating_add(desired.saturating_sub(current));
+        if used > self.memory {
+            return Err(Error::msg(format!(
+                "over the limit of {} bytes of memory",
+                self.memory
+            )));
+        }
+        self.memory_used = used;
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> Result<bool, Error> {
+        let used = self
+            .elements_used
+            .saturating_add(desired.saturating_sub(current));
+        if used > MAX_TABLE_ELEMENTS {
+            return Err(Error::msg(format!(
+                "over the limit of {MAX_TABLE_ELEMENTS} table elements"
+            )));
+        }
+        self.elements_used = used;
+        Ok(true)
+    }
+}
+
 /// The data of one plugin's `Store`.
 struct State {
     up: Sender<Up>,
     down: Receiver<Down>,
-    limits: StoreLimits,
+    limits: Limits,
     /// When the current job started, and how long it has spent waiting for the host since.
     started: Instant,
     host_wait: Duration,
@@ -588,7 +648,7 @@ pub struct WasmLimits {
     pub max_overruns: usize,
     /// How far back overruns count.
     pub overrun_window: Duration,
-    /// Most linear memory a guest may grow to, in bytes.
+    /// Most linear memory a guest may grow to, in bytes, all its memories together.
     pub memory: usize,
 }
 
@@ -831,10 +891,7 @@ impl WasmPlugin {
                     State {
                         up: up_tx,
                         down: down_rx,
-                        limits: StoreLimitsBuilder::new()
-                            .memory_size(limits.memory)
-                            .trap_on_grow_failure(true)
-                            .build(),
+                        limits: Limits::new(limits.memory),
                         started: Instant::now(),
                         host_wait: Duration::ZERO,
                         hard_timeout: limits.hard_timeout,
@@ -1066,6 +1123,28 @@ mod tests {
             (Val::Bin(vec![1, 2]), Val::Charlist(vec![104, 105])),
         ]);
         assert_eq!(tree_to_val(&val_to_tree(&v)).unwrap(), v);
+    }
+
+    /// Instantiates the module `wat` under a 32 MiB limit.
+    fn instantiate(wat: &str) -> Result<(), String> {
+        let engine = Engine::default();
+        let module = wasmtime::Module::new(&engine, wat).map_err(|e| format!("{e:#}"))?;
+        let mut store = Store::new(&engine, Limits::new(32 << 20));
+        store.limiter(|l| l);
+        wasmtime::Instance::new(&mut store, &module, &[])
+            .map(drop)
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    #[test]
+    fn the_memory_limit_is_for_all_memories_and_tables_together() {
+        // 20 MiB is 320 pages.
+        assert_eq!(instantiate("(module (memory 320))"), Ok(()));
+        let two = instantiate("(module (memory 320) (memory 320))").unwrap_err();
+        assert!(two.contains("bytes of memory"), "{two}");
+        assert_eq!(instantiate("(module (table 1000 funcref))"), Ok(()));
+        let table = instantiate("(module (table 5000000 funcref))").unwrap_err();
+        assert!(table.contains("table elements"), "{table}");
     }
 
     #[test]
