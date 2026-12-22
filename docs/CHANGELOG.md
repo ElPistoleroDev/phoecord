@@ -30,6 +30,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A PhoeCord theme no longer turns off until a restart after Discord's own theme was switched some 30 times. Not seen live yet.
 - Hovering one of PhoeCord's buttons in the server list no longer answers for the button next to it. Not seen live yet.
 
+### Changed
+
+- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
+
 ### Fixed
 
 - MessageLogger's "History" and "Reveal" under a message open at once on Discord 2.0.x; before, some opened only when the mouse moved. Not seen live yet.
@@ -136,12 +140,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Removing PhoeCord also removes the log and the caches its loader wrote in the data folder. Not seen live yet.
 - NormalizeMessageLinks (`[plugins.normalize_message_links]`, off by default; from Equicord): `canary.` and `ptb.` are removed from the message links in messages you send and edit. English, Russian, Polish and Spanish. Not seen live yet.
 - AnsiColors (`[plugins.ansi_colors]`, off by default): coloured text in `ansi` code blocks works in messages you send and edit; Discord's new message box dropped the character the colour codes need. English, Russian, Polish and Spanish. Not seen live yet.
-
-### Changed
-
-- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
-### Fixed
-
 - ClientTheme without a PhoeCord theme colours Discord from the start again, not only after Discord's own appearance is switched. Not seen live yet.
 - A `theme.toml` with a mistake in it no longer turns themes, backgrounds and ClientTheme off until the next restart: mending it, or picking another theme, applies at once. Not seen live yet.
 - A theme no longer stops working after many changes of Discord's own colour theme in one run. Not seen live yet.
@@ -149,20 +147,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - "Save to PhoeCord" says so when the theme's picture could not be saved, instead of saving the theme without it. Not seen live yet.
 - Importing a Vencord CSS theme that has both dark and light colours takes the dark ones. Not seen live yet.
 - Themes: Discord's red notices can be read in Midnight and system24; so can blue and green buttons and the unread badges in Catppuccin Mocha, Macchiato and Frappé. High Contrast and Discord Light now also colour names, headings, channels, icons, text fields and code, and High Contrast's buttons have black text on the accent colour. A theme file you edited is left as it is. Not seen live yet.
-### Fixed
-
 - PictureInPicture on Discord 2.0.x: videos in the chat no longer stay black under the ⧉ button while the plugin is on. Not seen live yet.
-### Fixed
-
 - A community plugin that calls PhoeCord while it is still starting no longer hangs PhoeCord; the call gets an error. Not seen live yet.
 - A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
 - "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
 - DirectFileDownload marks saved files as downloaded from the internet, as browsers do, so Windows checks a program before it runs. Not seen live yet.
-### Fixed
-
 - MoreQuickReactions on Canary (Windows, 2.0.102020 and later): the number of quick reactions in the hover bar changes again. The plugin rewrote the level of one of Discord's log lines instead of the count. Not seen live yet.
-### Fixed
-
 - A plugin that waits for Discord or downloads a list no longer holds up the other plugins: what they do a moment later (an answer to a click, a clock, a cleaned-up message) could come up to 2.5 seconds late while ValidUser looked people up. Not seen live yet.
 - QuestMaster: while it asks Discord about a quest, messages no longer wait behind your status change, and Discord's own quest list no longer comes half a second late at start. Not seen live yet.
 - BetterActivities: with more than five games to look up at once, the rest get their icons too. Not seen live yet.
