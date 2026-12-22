@@ -51,7 +51,7 @@ mod imp {
     /// as `crate::structural::Cache`, kept separate (its own file, `access-gate.json`): that cache
     /// is keyed to `phoecord_sigs::targets::Targets`, a type this hook does not use (module doc).
     #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-    struct Cache {
+    pub(crate) struct Cache {
         entries: Vec<(String, u32)>,
     }
 
@@ -66,7 +66,7 @@ mod imp {
         }
 
         /// The cache at `path`; a missing or unreadable file is an empty cache.
-        fn load(path: &Path) -> Cache {
+        pub(crate) fn load(path: &Path) -> Cache {
             std::fs::read(path)
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
@@ -74,7 +74,7 @@ mod imp {
         }
 
         /// Writes through a temporary file, so a crash never leaves half a file.
-        fn save(&self, path: &Path) -> std::io::Result<()> {
+        pub(crate) fn save(&self, path: &Path) -> std::io::Result<()> {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
@@ -83,7 +83,7 @@ mod imp {
             std::fs::rename(&tmp, path)
         }
 
-        fn get(&self, version: &str) -> Option<u32> {
+        pub(crate) fn get(&self, version: &str) -> Option<u32> {
             self.entries
                 .iter()
                 .find(|(v, _)| v == version)
@@ -91,7 +91,7 @@ mod imp {
         }
 
         /// Remembers `rva` for `version`, replacing that version's older entry.
-        fn put(&mut self, version: &str, rva: u32) {
+        pub(crate) fn put(&mut self, version: &str, rva: u32) {
             self.entries.retain(|(v, _)| v != version);
             self.entries.push((version.to_string(), rva));
             let extra = self.entries.len().saturating_sub(KEEP);
