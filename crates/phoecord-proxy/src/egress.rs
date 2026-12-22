@@ -56,10 +56,19 @@ pub(crate) async fn connect_any(addrs: Vec<SocketAddr>, what: &str) -> Result<Tc
     if addrs.len() == 1 {
         return Ok(TcpStream::connect(addrs[0]).await?);
     }
-    let mut tries = FuturesUnordered::new();
-    for addr in addrs {
-        tries.push(async move { TcpStream::connect(addr).await });
-    }
+    first_of(addrs, what, TcpStream::connect).await
+}
+
+/// The first of `addrs` that `open` connects to, all tried at once.
+pub(crate) async fn first_of<F>(
+    addrs: Vec<SocketAddr>,
+    what: &str,
+    open: impl Fn(SocketAddr) -> F,
+) -> Result<TcpStream>
+where
+    F: Future<Output = std::io::Result<TcpStream>>,
+{
+    let mut tries: FuturesUnordered<_> = addrs.into_iter().map(open).collect();
     let mut last = None;
     while let Some(result) = tries.next().await {
         match result {

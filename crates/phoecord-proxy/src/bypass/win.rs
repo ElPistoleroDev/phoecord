@@ -8,7 +8,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetBestRoute2, GetIpNetEntry2, MIB_IPFORWARD_ROW2, MIB_IPNET_ROW2, ResolveIpNetEntry2,
 };
-use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR_INET};
+use windows_sys::Win32::Networking::WinSock::{
+    AF_INET, AF_INET6, IPPROTO_TCP, SOCKADDR_INET, SOCKET, TCP_TIMESTAMPS, setsockopt,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -177,6 +179,25 @@ pub fn is_the_service(
         && service_account(name)?.eq_ignore_ascii_case("LocalSystem"))
 }
 
+/// Asks for TCP timestamps on `socket`, which is not connected yet.
+pub fn stamp(socket: &impl std::os::windows::io::AsRawSocket) -> io::Result<()> {
+    let on = 1u32;
+    // SAFETY: an open socket; the value is a number of the size given.
+    let failed = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as SOCKET,
+            IPPROTO_TCP,
+            TCP_TIMESTAMPS,
+            (&raw const on).cast(),
+            size_of::<u32>() as i32,
+        )
+    };
+    if failed != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// What tells the network in use from others: its router's hardware address, or the adapter and
 /// the next hop where there is none (a VPN). `None` without a way to the internet. Nothing is
 /// sent, except the question for a router's address that Windows does not know yet.
@@ -283,6 +304,15 @@ mod tests {
             assert!(!is_the_service(&client, "Schedule").unwrap());
             assert!(is_the_service(&client, "PhoeCordNoSuchService").is_err());
         });
+    }
+
+    #[tokio::test]
+    async fn stamps_a_socket_without_rights() {
+        stamp(&tokio::net::TcpSocket::new_v4().unwrap()).unwrap();
+        stamp(&tokio::net::TcpSocket::new_v6().unwrap()).unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = l.local_addr().unwrap();
+        super::super::conn::connect_stamped(to).await.unwrap();
     }
 
     #[test]

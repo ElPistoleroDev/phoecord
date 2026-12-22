@@ -4,11 +4,11 @@
 //! with a checked certificate, and a failure is told apart: DNS lies, the connection is cut,
 //! there is no internet, Discord is down.
 
-use super::conn::Out;
+use super::conn::{Out, connect_stamped};
 use super::dns::{Doh, is_lie};
 use super::ladder::Found;
 use super::shape::Recipe;
-use crate::egress::connect_any;
+use crate::egress::{connect_any, first_of};
 use anyhow::{Context, Result, bail};
 use futures_util::future::join_all;
 use phoecord_bypass::Part;
@@ -82,6 +82,22 @@ pub struct How {
     pub recipe: Option<&'static Recipe>,
     /// Discord's names over DNS-over-HTTPS.
     pub doh: bool,
+    /// Flow runs, and some of its strategies need TCP timestamps.
+    pub stamps: bool,
+}
+
+impl How {
+    async fn dial(self, addresses: Vec<SocketAddr>, what: &str) -> Result<Out> {
+        let tcp = match self.stamps {
+            true => first_of(addresses, what, connect_stamped).await?,
+            false => connect_any(addresses, what).await?,
+        };
+        let out = Out::from(tcp);
+        Ok(match self.recipe {
+            Some(recipe) => out.shaped(recipe),
+            None => out,
+        })
+    }
 }
 
 /// Why a check failed.
@@ -148,13 +164,9 @@ impl Net {
         if addresses.is_empty() {
             return Err(Why::NoAddress);
         }
-        let tcp = connect_any(addresses, host).await.map_err(|_| Why::Cut)?;
-        tcp.set_nodelay(true).ok();
-        let out = Out::from(tcp);
-        Ok(match how.recipe {
-            Some(recipe) => out.shaped(recipe),
-            None => out,
-        })
+        let out = how.dial(addresses, host).await.map_err(|_| Why::Cut)?;
+        out.set_nodelay(true).ok();
+        Ok(out)
     }
 
     async fn open_tls(
@@ -403,9 +415,5 @@ pub(super) async fn connect(doh: &Doh, host: &str, port: u16, how: How) -> Resul
     if addresses.is_empty() {
         bail!("{host} has no addresses");
     }
-    let out = Out::from(connect_any(addresses, &format!("{host}:{port}")).await?);
-    Ok(match how.recipe {
-        Some(recipe) => out.shaped(recipe),
-        None => out,
-    })
+    how.dial(addresses, &format!("{host}:{port}")).await
 }

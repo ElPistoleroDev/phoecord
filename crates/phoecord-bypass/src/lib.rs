@@ -15,6 +15,9 @@ pub const MEMORY_FILE: &str = "bypass-networks.json";
 /// The light step's voice recipes, in the order to try them: the names `Status::voice_step` may
 /// hold in `Step::Light`. What each sends is in the loader's `voice_flow`.
 pub const VOICE_RECIPES: [&str; 4] = ["steam", "steam-google", "google", "stun-steam"];
+/// The light step that only resolves Discord's names over DNS-over-HTTPS. In front of a recipe
+/// (`dns+record`) it means both.
+pub const DNS_STEP: &str = "dns";
 /// The Windows service that runs Flowseal's `winws2.exe`.
 pub const SERVICE: &str = "PhoeCordFlow";
 /// The service's pipe: one JSON [`FlowRequest`] a line, one [`FlowReply`] a line back.
@@ -22,10 +25,6 @@ pub const PIPE: &str = r"\\.\pipe\PhoeCordFlow";
 /// How [`FlowReply::error`] starts when somebody else's zapret, GoodbyeDPI or WinDivert program runs
 /// ([`Phase::OtherTool`]). Every other error means that this start failed.
 pub const FLOW_OTHER_TOOL: &str = "other-tool";
-
-/// The light step that only resolves Discord's names over DNS-over-HTTPS. In front of a recipe
-/// (`dns+record`) it means both.
-pub const DNS_STEP: &str = "dns";
 
 /// How far PhoeCord may go by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

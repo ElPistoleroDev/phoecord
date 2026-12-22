@@ -7,11 +7,12 @@ use phoecord_bypass::Part;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::io::{self, IoSlice};
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite, Interest, ReadBuf};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Sleep;
 
@@ -21,6 +22,21 @@ const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 10 });
 const SILENCE: Duration = Duration::from_secs(8);
 /// A reset after this much is a connection's ordinary end; filters act in the first 16 KB or so.
 const EARLY: u64 = 64 * 1024;
+
+/// Connects with TCP timestamps, which Windows leaves out by default. Half of Flow's strategies
+/// mark their fake packets by an old one: without them Discord takes the fake for real. An option
+/// of this socket only, set before it connects; the PC's own setting is not touched.
+pub(super) async fn connect_stamped(to: SocketAddr) -> io::Result<TcpStream> {
+    let socket = match to {
+        SocketAddr::V4(_) => TcpSocket::new_v4(),
+        SocketAddr::V6(_) => TcpSocket::new_v6(),
+    }?;
+    #[cfg(windows)]
+    if let Err(e) = super::win::stamp(&socket) {
+        tracing::debug!("bypass: no TCP timestamps: {e}");
+    }
+    socket.connect(to).await
+}
 
 /// A connection to the internet, as [`crate::egress::connect`] makes it.
 pub struct Out {

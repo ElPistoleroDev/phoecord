@@ -406,7 +406,7 @@ impl Driver {
             set_active(None);
             return;
         }
-        let how = how(want.light.as_deref(), want.doh);
+        let how = how(want.light.as_deref(), want.doh, self.running.is_some());
         let way = Some((how, self.running.clone()));
         if self.way == way {
             return;
@@ -447,7 +447,7 @@ impl Driver {
                 if want.flow != self.running {
                     return;
                 }
-                let how = how(light.as_deref(), want.doh);
+                let how = how(light.as_deref(), want.doh, want.flow.is_some());
                 let (net, done, id) = (self.net.clone(), self.done.0.clone(), job.id);
                 let task = tokio::spawn(async move {
                     let _ = done.send(Done::Checked(id, net.check(how).await));
@@ -487,9 +487,10 @@ impl Driver {
     }
 }
 
-fn how(light: Option<&str>, doh: bool) -> How {
+fn how(light: Option<&str>, doh: bool, stamps: bool) -> How {
     How {
         recipe: light.and_then(shape::recipe),
         doh,
+        stamps,
     }
 }

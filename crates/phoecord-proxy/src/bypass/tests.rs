@@ -238,6 +238,7 @@ async fn climb(net: &Net) -> (Phase, Option<Step>) {
         let how = How {
             recipe: light.as_deref().and_then(shape::recipe),
             doh: ladder.want().doh,
+            ..How::default()
         };
         ladder.checked(job.id, net.check(how).await, Duration::from_secs(1));
     }
@@ -264,6 +265,7 @@ async fn every_recipe_carries_discord() {
         let how = How {
             recipe: Some(recipe),
             doh: false,
+            ..How::default()
         };
         assert_eq!(net.check(how).await, all(true), "{}", recipe.name);
     }
@@ -282,6 +284,7 @@ async fn a_filter_of_the_stream_is_passed_by_records() {
     let split = How {
         recipe: shape::recipe("split"),
         doh: false,
+        ..How::default()
     };
     assert_eq!(net.check(split).await, all(false), "packets do not help");
     assert_eq!(climb(&net).await, (Phase::Working, light("record")));
@@ -486,17 +489,53 @@ async fn live() {
     let tls = upstream_tls(None);
     let doh = Arc::new(Doh::new(tls.clone()));
     let net = Net::new(tls, doh);
+    let stamped = How {
+        stamps: true,
+        ..How::default()
+    };
+    assert_eq!(net.check(stamped).await, all(true));
     let mut hows = vec![(None, false), (None, true)];
     hows.extend(RECIPES.iter().map(|r| (Some(r), false)));
     let mut failed = 0;
     for (recipe, doh) in hows {
         let began = std::time::Instant::now();
-        let found = net.check(How { recipe, doh }).await;
+        let found = net
+            .check(How {
+                recipe,
+                doh,
+                ..How::default()
+            })
+            .await;
         let name = recipe.map_or("direct", |r| r.name);
         println!("{name} dns={doh}: {found:?} in {:?}", began.elapsed());
         failed += usize::from(found != all(true));
     }
     assert_eq!(failed, 0);
+
+    // The way the proxy's own connections go: `egress::connect` with a step in use.
+    let (strikes, mut struck) = tokio::sync::mpsc::unbounded_channel();
+    super::set_active(Some(super::Active {
+        how: How {
+            recipe: shape::recipe("letters"),
+            doh: true,
+            ..How::default()
+        },
+        doh: net.doh.clone(),
+        strikes,
+    }));
+    for host in ["discord.com", "cdn.discordapp.com", "example.com"] {
+        let tcp = crate::egress::connect(None, host, 443).await.unwrap();
+        let name = rustls::pki_types::ServerName::try_from(host).unwrap();
+        let tls = tokio_rustls::TlsConnector::from(net.tls.clone());
+        let mut io = tls.connect(name, tcp).await.unwrap();
+        let ask = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        io.write_all(ask.as_bytes()).await.unwrap();
+        let mut got = Vec::new();
+        io.read_to_end(&mut got).await.unwrap();
+        assert!(got.starts_with(b"HTTP/1.1 "), "{host}");
+    }
+    super::set_active(None);
+    assert!(struck.try_recv().is_err());
 }
 
 fn read_status(path: &std::path::Path) -> Option<Status> {
