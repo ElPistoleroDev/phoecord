@@ -200,4 +200,6 @@ The variables it knows, by token:
 | `status-warning` | `--status-warning`, `--yellow-300` |
 | `status-danger` | `--status-danger`, `--red-400` |
 
-When several of them are in one file, the last one wins, as in CSS.
+When several of them are in one file, the last one wins, as in CSS. Colours set for the light
+appearance only (`.theme-light`, `@media (prefers-color-scheme: light)`) count only where nothing
+else in the file sets them.
