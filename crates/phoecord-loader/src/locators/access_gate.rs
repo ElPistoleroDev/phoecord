@@ -66,7 +66,7 @@ pub struct AccessGateRead {
 
 /// Whether `rva` is a function's own start, by the function table, or (none built) by only
 /// being inside `.text`.
-fn is_function_start(image: &Image<'_>, rva: u32) -> bool {
+pub(crate) fn is_function_start(image: &Image<'_>, rva: u32) -> bool {
     if image.functions.is_empty() {
         image.text.contains(rva)
     } else {
