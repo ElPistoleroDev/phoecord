@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Uninstall on Windows no longer stays "incomplete" for good when a start-up entry it wants to remove is already gone. Not seen live yet.
 - Windows with non-Latin letters in the user name: `phoecord stop` and uninstall did not find the running PhoeCord and left it running. Not seen live yet.
 - An update that failed to install twice no longer stops the search for newer ones when PhoeCord is started only by its shortcut. The version that failed is not downloaded again; the next release is. Not seen live yet.
 - PhoeCord Portable: after a session that ended without cleaning up (power off, stick pulled), the next start deleted `%LOCALAPPDATA%\DiscordPhoenix` even when a real Discord Phoenix had been installed there meanwhile, or on another PC with the same user name, login included. It is now deleted only on the same PC and only while it holds nothing but the caches and logs a portable run leaves. Not seen live yet.

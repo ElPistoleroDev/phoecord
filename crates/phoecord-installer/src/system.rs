@@ -89,6 +89,7 @@ pub trait System {
     fn is_trusted(&self, ca_pem: &Path) -> Result<bool>;
     /// Windows: set `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\<name>`.
     fn run_key_set(&self, name: &str, value: &str) -> Result<()>;
+    /// Windows: delete that value; one that is not there is `Ok`.
     fn run_key_delete(&self, name: &str) -> Result<()>;
     /// Windows: every string (`REG_SZ`) value of that Run key as (name, value). Values of other
     /// kinds are left out: they cannot be put back exactly the way a string can.
@@ -233,6 +234,20 @@ fn run(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 
+/// `reg delete` fails for a value that is not there (the user or a cleaner took it out), which is
+/// what the caller wants. `deleted` stays an error while the value is there, and when the key
+/// cannot be read at all: then nobody knows.
+fn gone_is_deleted(
+    deleted: Result<()>,
+    value_there: impl Fn() -> bool,
+    key_readable: impl Fn() -> bool,
+) -> Result<()> {
+    match deleted {
+        Err(_) if !value_there() && key_readable() => Ok(()),
+        other => other,
+    }
+}
+
 /// Last line of defence of portable mode: [`RealSystem`] refuses to write the registry, a
 /// shortcut, a launchd or systemd entry. The callers guard first (`Env::skip_host_write`), so this
 /// only fires for a path that was missed, and says so as an error instead of writing to the PC.
@@ -272,7 +287,12 @@ impl System for RealSystem {
 
     fn run_key_delete(&self, name: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        run(phoecord_proxy::process::command("reg").args(["delete", RUN_KEY, "/v", name, "/f"]))
+        let reg = |args: &[&str]| run(phoecord_proxy::process::command("reg").args(args));
+        gone_is_deleted(
+            reg(&["delete", RUN_KEY, "/v", name, "/f"]),
+            || reg(&["query", RUN_KEY, "/v", name]).is_ok(),
+            || reg(&["query", RUN_KEY]).is_ok(),
+        )
     }
 
     fn run_key_list(&self) -> Result<Vec<(String, String)>> {
@@ -582,6 +602,15 @@ pub mod fake {
             select_proxy_pids(&listing, &[PathBuf::from(exe)], Os::Windows, 1),
             vec![10]
         );
+    }
+
+    #[test]
+    fn a_run_value_that_is_gone_counts_as_deleted() {
+        let failed = || Err(anyhow::anyhow!("reg failed"));
+        assert!(gone_is_deleted(Ok(()), || true, || true).is_ok());
+        assert!(gone_is_deleted(failed(), || false, || true).is_ok());
+        assert!(gone_is_deleted(failed(), || true, || true).is_err());
+        assert!(gone_is_deleted(failed(), || false, || false).is_err());
     }
 
     #[test]
