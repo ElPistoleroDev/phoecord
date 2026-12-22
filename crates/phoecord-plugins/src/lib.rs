@@ -110,6 +110,7 @@ pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
+pub mod normalize_message_links;
 pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
@@ -2786,6 +2787,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(quick_reply::QuickReply::new()),
         Box::new(no_reply_mention::NoReplyMention::new()),
         Box::new(text_replace::TextReplace::new()),
+        // After TextReplace, whose rules may write a link or a code of their own.
+        Box::new(normalize_message_links::NormalizeMessageLinks::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
