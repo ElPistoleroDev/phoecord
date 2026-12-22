@@ -2,23 +2,25 @@
 
 Each task is one plugin (or the named rest of one). One task per PR; commit as you go (`docs/AGENTS.md`).
 
-**Done when (every task):** the plugin, or the part named in its row, works on Phoenix as in Vencord, or its row in `docs/PLUGINS.md` says what is left out and why; settings as Vencord's; strings in English and Russian; tests on stand-ins; its signatures resolve on the current Phoenix build (0.1.0.2498) with `phoecord check`; the live run goes to 2.5.1. Same PR: its row in `docs/PLUGINS.md`, a line under "Unreleased" in `docs/CHANGELOG.md`, `docs/CODE_MAP.md` for new files, and its status here.
+**Done when (every task):** the plugin, or the part named in its row, works on Phoenix as in Vencord, or its row in `docs/PLUGINS.md` says what is left out and why; settings as Vencord's; strings in English and Russian; tests on stand-ins; its locators find their targets on the newest Phoenix Stable (`phoecord sigs`; 2.0.101989 on 2026-12-22); the live check may come after the merge and then stands in the task's row of the README (2.5.1, which collected them, is closed). Same PR: its row in `docs/PLUGINS.md`, a line under "Unreleased" in `docs/CHANGELOG.md`, `docs/CODE_MAP.md` for new files, and its status here.
 
-### P.1. PermissionsViewer / ViewIcons (owner: ken; v1.0)
+The texts below are the tasks as they were planned, with what was done added by some owners. **Status, owner and what is left are in the table of [`README.md`](../README.md)**; where a text here says otherwise, the table wins. Not every task has a text here: P.84–P.88, P.95–P.107 and other later ones are described in their table row.
+
+### P.1. PermissionsViewer / ViewIcons (owner: Nanda (Claude session), port from the reference mod (ruling 2026-12-12); v1.0)
 
 **Closed (owner's ruling, 2026-12-13) without the click on group DM icons; it is not ported and not planned.** Was left: the click on group DM icons (to find in RE on 0.1.0.2498: the group DM header icon, `dm-header-avatar` in `ui/dm_header_name.rs`, drawn through GPUI's dynamic dispatch, wants a live look). Done: the banner's click (`hooks::banner`, #505, not checked live); the button beside the client's own role pills (`hooks::role_button` on the roles section's builder, not checked live); the popout's sort-order switch in the user window, saved with the additive `Host::set_setting` (Nanda's review). **Where:** profile. **From:** 2.4.16.
 
 ### P.2. MutualGroupDMs (owner: ken; v1.0)
 
-**Left:** a live check (2.5.1); click-to-open (no hook opens a channel) and the group icons (#438) left out. Done: the profile section from the plugin's shared model, under "N Mutual Groups". **Where:** profile. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** a live check (2.5.1); click-to-open (no hook opens a channel) and the group icons (#438) left out. Done: the profile section from the plugin's shared model, under "N Mutual Groups". **Where:** profile. **From:** PLUGINS.md.
 
 ### P.3. ShowHiddenThings (owner: ken; v1.0)
 
-**Left:** a live check (2.5.1); the icon in the chat's message header, the invite dialog's banner (not located), Discord's own mod view panel and the discovery filters left out. Done: the timeout mark in the member list and the "Moderator view" profile section, from the plugin's shared model. **Where:** profile, member list. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** a live check (2.5.1); the icon in the chat's message header, the invite dialog's banner (not located), Discord's own mod view panel and the discovery filters left out. Done: the timeout mark in the member list and the "Moderator view" profile section, from the plugin's shared model. **Where:** profile, member list. **From:** PLUGINS.md.
 
 ### P.4. ImplicitRelationships (owner: ken; v1.0)
 
-**Left:** a live check (2.5.1); the tab inside the Friends page (not located; to find in RE: the Friends page's tab bar and list render) and the avatars (#438) left out. Done: an "Implicit Friends" page in PhoeCord's settings section, listed while the plugin is on (owner ruling 2026-12-09, as Experiments and Sessions in #442). **Where:** Friends page. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** a live check (2.5.1); the tab inside the Friends page (not located; to find in RE: the Friends page's tab bar and list render) and the avatars (#438) left out. Done: an "Implicit Friends" page in PhoeCord's settings section, listed while the plugin is on (owner ruling 2026-12-09, as Experiments and Sessions in #442). **Where:** Friends page. **From:** PLUGINS.md.
 
 ### P.5. BetterFolders (owner: meeeooooowwwwwww; v1.0)
 
@@ -28,39 +30,39 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.6. MessageLinkEmbeds (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** the embed of a linked message in the chat (the data is done). **Where:** message row. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the embed of a linked message in the chat (the data is done). **Where:** message row. **From:** PLUGINS.md.
 
 ### P.7. WhoReacted (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** the avatars of who reacted (the data is done). **Where:** message row, reactions. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the avatars of who reacted (the data is done). **Where:** message row, reactions. **From:** PLUGINS.md.
 
 ### P.8. AntiRickroll (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** the warning under the message and the click dialog (the data is done). **Where:** message row. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the warning under the message and the click dialog (the data is done). **Where:** message row. **From:** PLUGINS.md.
 
 ### P.9. ShikiCodeblocks (owner: meeeooooowwwwwww (from matvee, 2026-12-10); v1.0)
 
-**Left:** the live check (2.5.1): the colours in the client's own code block, in its font, and no card under the message. **Where:** message row. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the live check (2.5.1): the colours in the client's own code block, in its font, and no card under the message. **Where:** message row. **From:** PLUGINS.md.
 
 ### P.10. UserMessagesPronouns (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** the pronouns in the message header (today a line under the message). **Where:** message header. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the pronouns in the message header (today a line under the message). **Where:** message header. **From:** PLUGINS.md.
 
 ### P.11. FavoriteEmojiFirst (owner: meeeooooowwwwwww (from matvee, 2026-12-10); v1.0)
 
-**Left:** the live check (2.5.1): the favourites first in the `:` autocomplete, and the account's scores kept after a save. **Where:** emoji picker, autocomplete. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the live check (2.5.1): the favourites first in the `:` autocomplete, and the account's scores kept after a save. **Where:** emoji picker, autocomplete. **From:** PLUGINS.md.
 
-### P.12. GifProviderSwitcher (owner: buslan (from matvee, 2026-12-10); v1.0)
+### P.12. GifProviderSwitcher (owner: buslan (from matvee, 2026-12-10); 1.x)
 
 **Closed (owner, 2026-12-15): the Tenor / GIPHY / Klipy buttons shipped in 1.0.9 (#846) and work.** Was left: the selector in the GIF picker (the provider switch is done). **Where:** GIF picker. **From:** PLUGINS.md.
 
-### P.13. AnonymiseFileNames (owner: buslan (from matvee, 2026-12-10); v1.0)
+### P.13. AnonymiseFileNames (owner: Nanda (Claude session), port from the reference mod (ruling 2026-12-12); 1.x (ruling 2026-12-11))
 
-**Left:** the per-file toggle button (the cloud uploads part is done). **Where:** upload. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the per-file toggle button (the cloud uploads part is done). **Where:** upload. **From:** PLUGINS.md.
 
 ### P.14. VoiceMessages (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** recording in the client (`/phoecord voicemessage` is done). **Where:** chat input. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** recording in the client (`/phoecord voicemessage` is done). **Where:** chat input. **From:** PLUGINS.md.
 
 ### P.15. BlurNSFW (owner: jinjer; v1.0)
 
@@ -68,7 +70,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** a real blur of the picture (today the row is dimmed). **Where:** media. **From:** PLUGINS.md.
 
-### P.16. VoiceDownload (owner: jinjer; v1.0)
+### P.16. VoiceDownload (owner: jinjer; 1.x)
 
 **Closed (owner, 2026-12-15): merged (#844, in 1.0.9), checked live, works.** Was left: a button on the voice message player (today a message menu entry). **Where:** media player. **From:** PLUGINS.md.
 
@@ -78,11 +80,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.18. FollowUser (owner: ctyzc; v1.0)
 
-**Left:** the user menu entry and the header icon (the data and `/phoecord follow` are done). **Where:** menu, header. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the user menu entry and the header icon (the data and `/phoecord follow` are done). **Where:** menu, header. **From:** PLUGINS.md.
 
 ### P.19. PauseInvitesForever (owner: ctyzc; v1.0)
 
-**Left:** the link in the invite dialog (the data and `/phoecord pauseinvites` are done). **Where:** invite dialog. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the link in the invite dialog (the data and `/phoecord pauseinvites` are done). **Where:** invite dialog. **From:** PLUGINS.md.
 
 ### P.20. BetterRoleContext (owner: ctyzc; v1.0)
 
@@ -98,11 +100,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.22. Experiments (owner: ctyzc; v1.0)
 
-**Left:** the developer menu and the settings page (the data is done). **Where:** settings. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the developer menu and the settings page (the data is done). **Where:** settings. **From:** PLUGINS.md.
 
 ### P.23. BetterSessions (owner: ctyzc; v1.0)
 
-**Left:** the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done). **Where:** settings. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done). **Where:** settings. **From:** PLUGINS.md.
 
 ### P.24. VcNarrator (owner: buslan; v1.0)
 
@@ -110,11 +112,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.25. CallTimer (owner: buslan; v1.0)
 
-**Left:** the hover card on a voice user (the timer is done). Written (static on 0.1.0.2498): the join times, `hooks::hover_card` and `hooks::voice_user_card` on the row builder; the live run is 2.5.1. **Where:** voice. **From:** PLUGINS.md.
+**Done (what was not ported: the table); planned:** the hover card on a voice user (the timer is done). Written (static on 0.1.0.2498): the join times, `hooks::hover_card` and `hooks::voice_user_card` on the row builder; the live run is 2.5.1. **Where:** voice. **From:** PLUGINS.md.
 
 ### P.26. AddAttachments (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 
-**Left:** the live check (2.5.1): a file added to your own message through the menu and the open dialog. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done (what was not ported: the table); planned:** the live check (2.5.1): a file added to your own message through the menu and the open dialog. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.27. BetterGifPicker (owner: Nanda, Claude session; 1.x)
 
@@ -122,37 +124,37 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.28. BetterUploadButton (owner: jinjer (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.29. CharacterCounter (owner: not assigned; 1.x)
+### P.29. CharacterCounter (owner: Nanda; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.30. CopyEmojiMarkdown (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.31. CopyFileContents (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.32. DontRoundMyTimestamps (owner: ken; 1.x)
 
 **Done:** `dont_round_my_timestamps`, Vencord's port (moment's `relativeTimeRounding(Math.floor)`): Phoenix's `relativeTime` (`intl/src/relative.rs`) rounds seconds to years with six calls to the runtime's `round`, pointed at its `floor`; the next-change function's `round(x) + 0.5` becomes `floor(x) + 1.0` (`locate::relative_time`, eight patches, all or none); found on 0.1.0.2498 and 0.1.0.2208; stand-in tests.
 
-**Left:** the live run (2.5.1).
+**Was left:** the live run (2.5.1).
 
 ### P.33. GifPaste (owner: Nanda, ported from the reference mod in 2.4.31; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.34. GreetStickerPicker (owner: jinjer (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.35. IrcColors (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.36. MentionAvatars (owner: meeeooooowwwwwww; 1.x)
 
@@ -172,59 +174,59 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.40. NoTypingAnimation (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 
-**Left:** the live check (2.5.1): still dots in the typing line, with and without TypingTweaks, and on TypingIndicator's channel rows. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done (what was not ported: the table); planned:** the live check (2.5.1): still dots in the typing line, with and without TypingTweaks, and on TypingIndicator's channel rows. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.41. PreviewMessage (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.42. QuickMention (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 
-**Left:** the live check (2.5.1): the mention lands in the message box once the menu has closed. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done (what was not ported: the table); planned:** the live check (2.5.1): the mention lands in the message box once the menu has closed. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.43. RevealAllSpoilers (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.44. StickerPaste (owner: jinjer (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.45. SuperReactionTweaks (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done** (was planned as: everything). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.46. AlwaysAnimate (owner: main session, Claude, since 2026-12-12; was jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.47. BetterGifAltText (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.48. BetterYouTubeEmbeds (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.49. DirectFileDownload (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.50. FixSpotifyEmbeds (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.51. HideMedia (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.52. ImageFilename (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.53. ImageLink (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.54. OpenInApp (owner: jinjer; 1.x)
 
@@ -232,11 +234,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.55. ReplaceGoogleSearch (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.56. UnlockedAvatarZoom (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Done** (was planned as: everything). **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.57. RoleColorEverywhere (owner: matvee; 1.x)
 
@@ -246,23 +248,23 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.58. BetterRoleDot (owner: matvee; 1.x)
 
-**Left:** a live check (2.5.1): the look of the dots row under a profile's roles and its click. Done: the plugin, both settings, the row of role-colour dots under the profile's roles (a click copies the colour); the roles builder's locator got a second route for Stable 2.0.101321 (the toggle's caller's caller, read statically and by a live probe: `(out, ProfileView, ..)` and the section kind on the stack, the user id at `+0x718`), which also puts P.1's shield on that build. Phoenix's own dot takes no click (no hook), and `bothStyles` has no effect on Phoenix (no role dot beside names). **Where:** roles of a profile. **From:** 3.2.3.
+**Done (what was not ported: the table); planned:** a live check (2.5.1): the look of the dots row under a profile's roles and its click. Done: the plugin, both settings, the row of role-colour dots under the profile's roles (a click copies the colour); the roles builder's locator got a second route for Stable 2.0.101321 (the toggle's caller's caller, read statically and by a live probe: `(out, ProfileView, ..)` and the section kind on the stack, the user id at `+0x718`), which also puts P.1's shield on that build. Phoenix's own dot takes no click (no hook), and `bothStyles` has no effect on Phoenix (no role dot beside names). **Where:** roles of a profile. **From:** 3.2.3.
 
 ### P.59. ColorSighted (owner: matvee; 1.x)
 
-**Done:** `color_sighted`, Vencord's port (status shapes only; Vencord has no settings): the avatar status mark's geometry function (`components/avatar_status.rs`, status in `r8`: 0 online, 1 idle, 2 do not disturb, 3 offline, 4 streaming) made to see every status as online by two patches (`locate::color_sighted`: `mov ebx, r8d` → `xor ebx, ebx`, `test r8b, r8b` → `xor r8d, r8d`), the colours (chosen elsewhere) kept; the member list, other avatars and the Accessibility preview change together; found from a live probe on Stable 2.0.101321; stand-in tests. **Left:** a live check (2.5.1); Vencord's mobile patch is left out (the phone mark is not drawn by that function).
+**Done:** `color_sighted`, Vencord's port (status shapes only; Vencord has no settings): the avatar status mark's geometry function (`components/avatar_status.rs`, status in `r8`: 0 online, 1 idle, 2 do not disturb, 3 offline, 4 streaming) made to see every status as online by two patches (`locate::color_sighted`: `mov ebx, r8d` → `xor ebx, ebx`, `test r8b, r8b` → `xor r8d, r8d`), the colours (chosen elsewhere) kept; the member list, other avatars and the Accessibility preview change together; found from a live probe on Stable 2.0.101321; stand-in tests. **Was left:** a live check (2.5.1); Vencord's mobile patch is left out (the phone mark is not drawn by that function).
 
 **Was left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.60. JumpToTop (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done** (was planned as: everything). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.61. KeepCurrentChannel (owner: ken; 1.x)
 
 **Done:** nothing to port. Vencord's plugin saves the channel on `CHANNEL_SELECT` and goes back to it after a reload or an account switch; Phoenix keeps its place natively in its local store: the keys `libdiscord.last_selected_guild`, `libdiscord.selected_channels` (per server) and `libdiscord.navigation_history` are in 0.1.0.2498 (static).
 
-**Left:** the live confirmation (2.5.1): restart the client in a server's channel, then switch servers and come back; if Phoenix does not come back, the plugin is reopened.
+**Was left:** the live confirmation (2.5.1): restart the client in a server's channel, then switch servers and come back; if Phoenix does not come back, the plugin is reopened.
 
 ### P.62. MutedServersActivityBadge (owner: meeeooooowwwwwww, ruling 2026-12-19; 1.x)
 
@@ -274,23 +276,23 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `no_onboarding_delay`, Vencord's port: the onboarding page's two 3-second timer awaits (`nav/member/onboarding.rs`, async blocks that then update the page) made zero by two loader patches (`locate::onboarding`: `push 3; pop r8; xor r9d, r9d; call` → `push 0`, the timer helper answers ready for a zero duration); found on 0.1.0.2498 and 0.1.0.2208; stand-in tests.
 
-**Left:** the live run (2.5.1). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Was left:** the live run (2.5.1). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.64. NoSystemBadge (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done** (was planned as: everything). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.65. OnePingPerDM (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done** (was planned as: everything). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.66. PermissionFreeWill (owner: ctyzc; 1.x)
 
 **Done:** `permission_free_will`, Vencord's port as a window: "Edit Permissions" in the channel menu reads `GET /channels/{id}`, `GET /guilds/{id}` and your member, lists @everyone, the roles (highest first) and the members with an overwrite, and edits each permission (inherit, allow, deny); `PUT`/`DELETE /channels/{id}/permissions/{overwrite}` with no checks; the settings `lockout` and `onboarding` (on by default, as Vencord's) turned off hold a risky save once with the client's warning. Stand-in tests.
 
-**Left:** the live run (2.5.1); the bypass inside the client's own permission editor (to find in RE: the editor's lockout and onboarding checks). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Was left:** the live run (2.5.1); the bypass inside the client's own permission editor (to find in RE: the editor's lockout and onboarding checks). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.67. PlainFolderIcon (owner: meeeooooowwwwwww, fix on 2.0.x: matvee; 1.x)
+### P.67. PlainFolderIcon (owner: matvee (fix on 2.0.x, owner Nanda 2026-12-14; built by meeeooooowwwwwww, ruling 2026-12-12); 1.x)
 
 **Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from the reference mod, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`, with `BlobMask::layer`, `ImageSource::from(&str)` and the client's drop of a layer's `ImageSource` (`drop_source`, read from `layer`'s unwind funclets on Windows x64). The grid returns a finished element, not the `BlobMask` it builds inside (it hands the mask to the element builders, with the badge), so the first version, which called the grid with a server count of 0 and pushed a layer onto its return slot, wrote into memory that was no mask and crashed Discord 2.0.101321 at start (0xC0000409, #727). `hooks::plain_folder_icon` now detours the grid only to mark its thread as inside it, and `BlobMask::layer`: inside the grid the first server's layer is dropped and one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, is pushed in its place; the other servers' layers are dropped and not pushed. Found on 0.1.0.2498 and Stable 2.0.101321 (`real_builds`), not on 0.1.0.2208. The 2.0.x off guard is removed. Stand-in tests.
 
@@ -300,7 +302,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.68. SortFriendRequests (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done** (was planned as: everything). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.69. AccountPanelServerProfile (owner: meeeooooowwwwwww (ruling 2026-12-19); 1.x)
 
@@ -312,7 +314,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `better_activities`, the userplugin's port (Equicord `betterActivities`): a shared `Activities` model from the presences (as PlatformIndicators collects them; your own from your sessions), in the loader's observer; the member list's marks row (`hooks/name_icons.rs`) starts with an icon per activity (the userplugin's picture rules, the client's image element, `iconSize` 10 to 20 px, Twitch and default glyphs); the profile's "Activities" section lists every activity but the custom status (`userPopout`); application icons for games without assets through `GET /applications/{id}/rpc` on a timer, two at a time, only where the host has network (in-process).
 
-**Left:** the live run (2.5.1); `removeGameActivityStatus` (hook on the client's own activity line), tooltips on the icons, the carousel style.
+**Was left:** the live run (2.5.1); `removeGameActivityStatus` (hook on the client's own activity line), tooltips on the icons, the carousel style.
 
 ### P.71. SecretRingToneEnabler (owner: buslan (ruling 2026-12-15); 1.x)
 
@@ -332,11 +334,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `voice_chat_double_click` (off by default; `windowMs` 500, `showHint` false): the locator `locate::voice_join` (the reference mod's, EUPL-1.2) finds the join a sidebar click reaches, the loader's `hooks::voice_join` detours it and joins only on a second click on the same channel inside the window; stand-in tests for the locator and the click logic.
 
-**Left:** the live run (2.5.1) on Stable and Canary; the hint toast shows only when the loader runs in the client's process. **Where:** voice, calls, sounds. **From:** 3.2.5.
+**Was left:** the live run (2.5.1) on Stable and Canary; the hint toast shows only when the loader runs in the client's process. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
 ### P.75. BetterSearch (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done** (was planned as: everything). **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.76. BetterSettings (owner: Nanda, Claude session; from ctyzc, 2026-12-13; 1.x)
 
@@ -346,9 +348,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `full_search_context`, Vencord's port as a window: the results of the last `GET …/messages/search` answer are kept; "Search Results" under Home lists them and gives the picked one Copy Text, Copy Message Link, Copy Message ID, Copy Author ID (Vencord's addition), Copy Channel ID, Pin/Unpin and a confirmed Delete. Stand-in tests.
 
-**Left:** the live run (2.5.1); the client's own menu on a search result (to find in RE: the search result row's context menu) and the entries that need the client (Reply, Forward, reactions, Mark Unread, Edit). **Where:** search, settings, the rest. **From:** 3.2.6.
+**Was left:** the live run (2.5.1); the client's own menu on a search result (to find in RE: the search result row's context menu) and the entries that need the client (Reply, Forward, reactions, Mark Unread, Edit). **Where:** search, settings, the rest. **From:** 3.2.6.
 
-### P.78. LoadingQuotes (owner: not assigned; 1.x)
+### P.78. LoadingQuotes (owner: jinjer (ruling 2026-12-17); 1.x)
 
 **Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
 
@@ -356,19 +358,19 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** `oneko`, Vencord's port: `oneko.js`'s steps as plain data (`ui/oneko.rs`: 10 px a step, 48 px reach, alert, idle sleeping and scratching, the sprite table), drawn by the loader in a layered, click-through popup owned by the client's main window (`oneko_window.rs`; no GPUI element, no signature, no client redraws): every 100 ms toward the cursor as last seen over the client, in logical pixels, scaled by the window's DPI; Vencord's sprite sheet fetched once per run and decoded with `image`; stand-in tests of the steps and the frame cut, loader clippy for Windows (gnu) clean.
 
-**Left:** the live run (2.5.1).
+**Was left:** the live run (2.5.1).
 
 ### P.80. TypingIndicator (owner: buslan; v1.0)
 
-**Left:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Done (what was not ported: the table); planned:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
-### P.81. MemberCount (owner: Nanda, Claude session, port from the reference mod; v1.0)
+### P.81. MemberCount (owner: Nanda, Claude session, port from the reference mod; 1.x)
 
-**Left:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from the reference mod: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Done (what was not ported: the table); planned:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from the reference mod: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
 ### P.82. UserVoiceShow (owner: buslan; v1.0)
 
-**Left:** the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27). **Where:** DM list, profile popout. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Done (what was not ported: the table); planned:** the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27). **Where:** DM list, profile popout. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
 ### P.83. PictureInPicture (owner: jinjer; 1.x)
 
