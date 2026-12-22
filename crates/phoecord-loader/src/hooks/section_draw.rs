@@ -25,6 +25,7 @@ use crate::ui::section::{
     Button, ButtonTone, CardTone, FieldId, Modal, Node, PluginTile, Press, has_dropdown,
     split_modal,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The numbers the pages' clicks report: one for each distinct [`Press`], kept for the life of
@@ -194,6 +195,35 @@ const LABEL_CHAR: f32 = 7.6;
 fn label_width(label: &str) -> f32 {
     label.chars().count() as f32 * LABEL_CHAR
 }
+
+/// Names up to this many characters fit on a card's one line and stay as they are.
+const UNBROKEN_NAME: usize = 12;
+
+/// A long CamelCase `name` with a zero-width space between its words, so the client's text layout
+/// wraps it there and not inside a word. Only for drawing: the result is not the plugin's name.
+fn wrappable(name: &str) -> Cow<'_, str> {
+    if name.chars().count() <= UNBROKEN_NAME {
+        return Cow::Borrowed(name);
+    }
+    let mut out = String::with_capacity(name.len() + 12);
+    let mut previous = ' ';
+    let mut rest = name.chars();
+    while let Some(c) = rest.next() {
+        // `aB` and `1B`; `ABcd` before the B, but not the plural in `URLs`.
+        let starts_word = c.is_uppercase()
+            && (previous.is_lowercase()
+                || previous.is_numeric()
+                || previous.is_uppercase()
+                    && rest.clone().take(2).filter(|n| n.is_lowercase()).count() == 2);
+        if starts_word {
+            out.push('\u{200b}');
+        }
+        out.push(c);
+        previous = c;
+    }
+    Cow::Owned(out)
+}
+
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
 const SCRIM: &str = "phoecord-page-scrim";
@@ -596,7 +626,7 @@ impl Draw<'_> {
     unsafe fn plugin(&mut self, tile: &PluginTile) -> Option<Child> {
         // SAFETY (every call below): forwarded from the caller's contract.
         unsafe {
-            let switch = self.switch(&tile.name, tile.on, &tile.enable);
+            let switch = self.switch(&wrappable(&tile.name), tile.on, &tile.enable);
             // As narrow as the card needs: a flex item is otherwise never narrower than its text on
             // one line, and a long name pushed the star and the cog out of the card.
             let grow = Style {
@@ -1341,6 +1371,19 @@ mod tests {
             },
             Node::NoInput("only shown here".into()),
         ]
+    }
+
+    #[test]
+    fn a_long_name_may_wrap_between_its_words_only() {
+        for (name, shown) in [
+            ("AccountPanelServerProfile", "Account|Panel|Server|Profile"),
+            ("ClearURLsEverywhere", "Clear|URLs|Everywhere"),
+            ("XSOverlayNotifier", "XS|Overlay|Notifier"),
+            ("WebRichPresence (arRPC)", "Web|Rich|Presence (ar|RPC)"),
+            ("SilentTyping", "SilentTyping"),
+        ] {
+            assert_eq!(wrappable(name).replace('\u{200b}', "|"), shown);
+        }
     }
 
     #[test]
