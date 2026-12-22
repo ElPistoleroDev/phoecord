@@ -14,18 +14,19 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-static DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The folders said so far, the last one first: one proxy can serve Stable and Canary at once, and
+/// each has its own.
+static DATA_DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// More folders than one PC has clients; the one said longest ago goes.
+const MAX_DATA_DIRS: usize = 8;
 
-/// Phoenix's data folder (the parent of `store`), as the loader found it.
+/// Phoenix's data folder (the parent of `store`), as a loader found it. The folders other clients
+/// said are kept.
 pub fn set_data_dir(dir: PathBuf) {
-    *DATA_DIR.lock().unwrap_or_else(PoisonError::into_inner) = Some(dir);
-}
-
-pub fn data_dir() -> Option<PathBuf> {
-    DATA_DIR
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    let mut dirs = DATA_DIRS.lock().unwrap_or_else(PoisonError::into_inner);
+    dirs.retain(|d| *d != dir);
+    dirs.insert(0, dir);
+    dirs.truncate(MAX_DATA_DIRS);
 }
 
 /// Phoenix's data folder for the client at `exe` (the reference mod `channel::data_dir` and `home`):
@@ -139,9 +140,13 @@ pub fn message_in(files: &Path, channel: u64, id: u64) -> Option<serde_json::Val
     .then_some(json)
 }
 
-/// [`message_in`] in the data folder the loader said.
+/// [`message_in`] in the data folders the loaders said, the first that has the message.
 pub fn message(channel: u64, id: u64) -> Option<serde_json::Value> {
-    message_in(&data_dir()?, channel, id)
+    let dirs = DATA_DIRS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    dirs.iter().find_map(|dir| message_in(dir, channel, id))
 }
 
 #[cfg(test)]
@@ -210,6 +215,36 @@ mod tests {
         .unwrap();
         assert_eq!(main_account(&files), None);
         let _ = std::fs::remove_dir_all(&files);
+    }
+
+    #[test]
+    fn a_second_client_s_folder_does_not_hide_the_first_s() {
+        let row = |id: u64, text: &str| {
+            (
+                format!("{:020}:{id:020}", 9),
+                format!(
+                    r#"{{"id":"{id}","channel_id":"9","content":"{text}","timestamp":"2026-12-13T10:00:00+00:00","author":{{"id":"2"}}}}"#
+                ),
+            )
+        };
+        let (stable, canary) = (folder("stable"), folder("canary"));
+        let (k, v) = row(60, "stable");
+        cache(&stable, "1", &[(&k, &v)]);
+        let (k, v) = row(61, "canary");
+        cache(&canary, "1", &[(&k, &v)]);
+        set_data_dir(stable.clone());
+        set_data_dir(canary.clone());
+        assert_eq!(message(9, 60).unwrap()["content"], "stable");
+        assert_eq!(message(9, 61).unwrap()["content"], "canary");
+        assert!(message(9, 62).is_none());
+        // Said again after each reconnect: still one entry each.
+        for _ in 0..MAX_DATA_DIRS {
+            set_data_dir(canary.clone());
+        }
+        assert_eq!(message(9, 60).unwrap()["content"], "stable");
+        for dir in [stable, canary] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]
