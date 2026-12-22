@@ -56,12 +56,15 @@ fn a_granted_right_goes_through() {
     assert_eq!(guest_logs(&host), vec!["notify: title: body"]);
 }
 
+/// What the runtime says once, because the test guest calls the host while it starts.
+const EARLY: &str = "the host answers no calls while the plugin starts";
+
 /// The guest's own log lines: a slow CI runner may add the chain's "slow: N ms on …" timing line.
 fn guest_logs(host: &NullHost) -> Vec<&str> {
     host.logs
         .iter()
         .map(String::as_str)
-        .filter(|l| !l.starts_with("slow: "))
+        .filter(|l| !l.starts_with("slow: ") && !l.starts_with(EARLY))
         .collect()
 }
 
