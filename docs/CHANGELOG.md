@@ -40,6 +40,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- The first start after a PhoeCord or Discord update (proxy launch): role header colours, the owner's crown, nicknames and the other name features stayed empty until the next start, because PhoeCord was still searching the new build while your accounts logged in. The client's part now gets the servers, roles and names of every account from the proxy as soon as it is ready. Not checked live.
 - Built-in theme **Midnight**: the SpotifyControls card lines up with the user panel; it began left of it and its right end was cut. Not checked live yet.
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
