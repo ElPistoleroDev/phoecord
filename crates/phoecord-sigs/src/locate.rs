@@ -125,6 +125,8 @@ pub mod settings;
 #[cfg(desktop_locators)]
 pub mod settings_fade;
 #[cfg(desktop_locators)]
+pub mod settings_menu;
+#[cfg(desktop_locators)]
 pub mod settings_page;
 #[cfg(desktop_locators)]
 pub mod sounds;
@@ -1455,6 +1457,12 @@ pub const LOCATORS: &[Locator] = &[
                 found.save
             ))
         },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "settings menu",
+        families: DESKTOP,
+        run: |ix| settings_menu::settings_menu(ix).map(|m| format!("{m:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {

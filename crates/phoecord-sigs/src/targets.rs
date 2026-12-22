@@ -28,6 +28,7 @@ use crate::{
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
         reactions::{BurstPicker, BurstToggle},
+        settings_menu::SettingsMenu,
         settings_page::SettingsPageFns,
         system_badge::TrayIcon,
         text_selection::TextSelection,
@@ -210,6 +211,11 @@ pub struct Targets {
     /// Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "avatar_viewer_not_run")]
     pub avatar_viewer: Found<AvatarViewer>,
+    /// The settings cog's right-click menu (`locate::settings_menu`), its functions as RVAs;
+    /// BetterSettings' `organizeMenu` (P.76) points `finish_call` at its own function. Kept apart
+    /// from [`Targets::report`] like `tweaks`.
+    #[serde(default = "settings_menu_not_run")]
+    pub settings_menu: Found<SettingsMenu>,
     /// The image element's `into_any_element` (`locate::image::image_into_any`, #438) as an RVA,
     /// and the element's size: the loader's `element_image_into_any` in place of a per-build
     /// signature, taken only when the size is the one the loader builds.
@@ -353,6 +359,10 @@ fn animate_not_run() -> Found<Patch> {
 
 fn settings_fade_not_run() -> Found<[Patch; 3]> {
     Err("not run on this cached result".into())
+}
+
+fn settings_menu_not_run() -> Found<SettingsMenu> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn avatar_viewer_not_run() -> Found<AvatarViewer> {
@@ -924,6 +934,7 @@ impl Targets {
             taskbar_overlay: Err(not_x86()),
             tray_icon: Err(not_x86()),
             avatar_viewer: Err(not_x86()),
+            settings_menu: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
             hover_bar: Err(not_x86()),
@@ -1154,6 +1165,15 @@ impl Targets {
                 build: rva(v.build),
                 ..v
             }),
+            settings_menu: crate::locate::settings_menu::settings_menu(ix).map(|m| SettingsMenu {
+                builder: rva(m.builder),
+                finish_call: rva(m.finish_call),
+                menu_new: rva(m.menu_new),
+                submenu: rva(m.submenu),
+                row_new: rva(m.row_new),
+                grow: rva(m.grow),
+                ..m
+            }),
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
             view_renders: view_renders(ix, rva),
@@ -1319,6 +1339,28 @@ impl Targets {
                 self.pane_commands
                     .as_ref()
                     .map(|p| format!("reply {:#010x}, edit {:#010x}", p.reply, p.edit))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "settings_menu",
+                self.settings_menu
+                    .as_ref()
+                    .map(|m| {
+                        format!(
+                            "{:#010x}, finish call {:#010x}, Menu::new {:#010x} ({:#x}), submenu {:#010x}, Row::new {:#010x}, grow {:#010x} ({:#x}), separator {}, heading {} (+{:#x})",
+                            m.builder,
+                            m.finish_call,
+                            m.menu_new,
+                            m.menu_size,
+                            m.submenu,
+                            m.row_new,
+                            m.grow,
+                            m.entry_size,
+                            m.separator,
+                            m.heading,
+                            m.title
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (
