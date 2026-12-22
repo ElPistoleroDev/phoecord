@@ -12,11 +12,21 @@
 //! (`:` separates the files off Windows).
 
 use super::Theme;
+use super::elements::props::Prop;
 use super::elements::rules::Rule;
 use super::elements::selector::Target;
 use super::midnight_elements::{matches, matches_last, paths};
 
 pub(super) const PATHS: &str = include_str!("builtin_101989/element-paths.txt");
+
+/// The server's name, the arrow beside it and the invite button's icon over a banner. Discord puts
+/// the box of each in one more there, behind a layer of blurred dark copies of it: read in
+/// 2.0.101989's code, as the recordings have no banner (2.0.101652's has the name at this place).
+pub(super) const OVER_BANNER: &str = "
+guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) > mana_gpui::components::text::Text > div
+guild-header > div:nth-child(3) > div:nth-child(2)
+guild-header-invite > div > div:nth-child(2)
+";
 
 const THEMES: [(&str, &str); 4] = [
     ("midnight", include_str!("../../../../themes/midnight.toml")),
@@ -42,7 +52,10 @@ const UNMATCHED: [(&str, &str); 4] = [
 #app-body > div:not([id]) > div:not([id]) > SurfaceFill > div,
 #rail-nav > div:not([id]) > SurfaceFill > div, #rail-nav > SurfaceFill > div,
 #sidebar-nav > SurfaceFill > div, #user-panels > SurfaceFill > div,
-#friends-header, #dm-profile-aside, #embed-article-*
+#friends-header, #dm-profile-aside, #embed-article-*,
+#guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) > Text > div,
+#guild-header > div:nth-child(3) > div:nth-child(2) svg,
+#guild-header-invite > div > div:nth-child(2) svg
 ",
     ),
     (
@@ -61,7 +74,8 @@ const UNMATCHED: [(&str, &str); 4] = [
 #typing-row, #member-app-tag, #dm-official, #member-app-tag svg, #dm-official svg,
 PendingGuildMemberNotice > div, #new-messages-bar-controls, #new-messages-bar-controls::box,
 #mark-as-read:hover,
-#guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) #mana-text
+#guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) > Text > div,
+#guild-header-invite > div > div:nth-child(2) svg
 ",
     ),
     (
@@ -205,6 +219,37 @@ fn the_places_that_moved_get_their_own_rules_only() {
             meant.sort();
             assert_eq!(hit, meant, "{name}: {path:?}");
         }
+    }
+}
+
+/// The server's name over a banner ([`OVER_BANNER`]) is in `white`: the themes where that is dark
+/// colour the name there, not its copies, and leave the name without a banner alone.
+#[test]
+fn the_name_over_a_banner_is_light_where_white_is_dark() {
+    const TEXT: &str = "mana_gpui::components::text::Text > div";
+    let row = "guild-header > div:nth-child(2) > div:nth-child(2)";
+    let name = format!("{row} > div:nth-child(2) > {TEXT}");
+    let copy =
+        format!("{row} > div:nth-child(1) > guild-header-name-shadow > div:nth-child(1) > {TEXT}");
+    let plain = format!("{row} > {TEXT}");
+    assert!(OVER_BANNER.lines().any(|line| line == name));
+    for (theme, text) in THEMES {
+        let dark = text.lines().any(|line| line.starts_with("white = "));
+        assert_eq!(dark, ["midnight", "system24"].contains(&theme), "{theme}");
+        let rules = rules(theme, text);
+        let hit = |path: &str| {
+            let path: Vec<&str> = path.split(" > ").collect();
+            rules.iter().any(|rule| {
+                rule.target() == Target::Div
+                    && rule
+                        .props
+                        .iter()
+                        .any(|prop| matches!(prop, Prop::TextColor(_)))
+                    && matches_last(rule, &path)
+            })
+        };
+        assert_eq!(hit(&name), dark, "{theme}");
+        assert!(!hit(&copy) && !hit(&plain), "{theme}");
     }
 }
 

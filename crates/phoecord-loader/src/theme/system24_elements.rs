@@ -15,9 +15,9 @@ const PATHS: &str = include_str!("system24/element-paths.txt");
 
 /// Selectors of the theme for views the recording did not visit (it is not a full one): a forum
 /// and a thread, an open server folder, someone typing, an app or an official account in the
-/// lists, a server still to be joined, the new-messages bar's button, the user panel's quest card
-/// or voice block; and the Friends header, recorded on Stable 2.0.101321 (Midnight's paths) but
-/// not in this recording. Each is held to the reader, not to a path.
+/// lists, a server still to be joined, the invite button over a banner, the new-messages bar's
+/// button, the user panel's quest card or voice block; and the Friends header, recorded on Stable
+/// 2.0.101321 (Midnight's paths) but not in this recording. Each is held to the reader, not to a path.
 const NOT_RECORDED: &str = "
 #forum-page, #thread-header, #thread-pane, #friends-header, #folder-items, #typing-row,
 #member-app-tag, #dm-official, #mark-as-read,
@@ -25,6 +25,7 @@ const NOT_RECORDED: &str = "
 #forum-page::after, #thread-header::after, #friends-header::after,
 #member-app-tag svg, #dm-official svg,
 PendingGuildMemberNotice > div,
+#guild-header-invite > div > div:nth-child(2) svg,
 #user-panels > div[id]:not(#account-row) > div,
 #app-body > div > div > div > div:not([id]) > div:not([id]):nth-child(2)
 ";
