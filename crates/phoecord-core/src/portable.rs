@@ -439,6 +439,9 @@ mod tests {
         );
     }
 
+    // The paths have drives and backslashes, which only Windows splits; portable mode is
+    // Windows only.
+    #[cfg(windows)]
     #[test]
     fn what_belongs_to_the_portable_run() {
         let p = Portable::at(r"D:\Phoe");
