@@ -24,6 +24,12 @@ fn param<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
+/// Whether the plugin `id` runs, for a filter another plugin shares with it; on a host that cannot
+/// tell, it counts as running.
+pub(crate) fn runs(host: &dyn Host, id: &str) -> bool {
+    host.plugin_enabled(id) != Some(false)
+}
+
 /// The messages to answer with: `kept` (what is left of the `raw` page of `route` after the
 /// filter) topped up from the next pages, each message of which `hide` may refuse. `query` is the
 /// client's own query string ([`Host::request_query`]). A page that was not full, or one asked
