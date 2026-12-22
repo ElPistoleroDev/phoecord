@@ -1802,12 +1802,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-spotify-free-listen-along",
             ),
         ],
-        "better_settings" => vec![SettingSpec::new(
-            "disableFade",
-            SettingKind::Bool,
-            Val::Bool(true),
-            "setting-better-settings-disable-fade",
-        )],
+        "better_settings" => vec![
+            SettingSpec::new(
+                "disableFade",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-better-settings-disable-fade",
+            ),
+            SettingSpec::new(
+                "organizeMenu",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-settings-organize-menu",
+            ),
+        ],
         "no_animations" => vec![SettingSpec::new(
             "messageFade",
             SettingKind::Bool,
