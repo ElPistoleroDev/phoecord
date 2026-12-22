@@ -16,6 +16,7 @@ use rustls::pki_types::ServerName;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
@@ -150,6 +151,20 @@ fn to_client(drop: bool, reencode: bool, payload: Val, extra: Vec<Val>) -> Optio
         None
     } else {
         Some(std::iter::once(payload).chain(extra).collect())
+    }
+}
+
+/// The next payload a plugin made for the client. A connection so far behind that some were
+/// dropped says how many and goes on with the rest.
+async fn next_local(locals: &mut broadcast::Receiver<Val>) -> Option<Val> {
+    loop {
+        match locals.recv().await {
+            Ok(v) => return Some(v),
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("{n} plugin payload(s) for the client dropped: too many at once");
+            }
+            Err(broadcast::error::RecvError::Closed) => return None,
+        }
     }
 }
 
@@ -316,7 +331,7 @@ where
                 // A plugin send from outside a frame, already through the Send chain.
                 u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
             }
-            Ok(mut v) = locals.recv() => {
+            Some(mut v) = next_local(&mut locals) => {
                 // A payload a plugin made for this client alone (e.g. a slash command answer).
                 if !app.engine.local_goes_out(&mut v) {
                     continue;
@@ -381,6 +396,24 @@ mod tests {
             to_client(true, true, v("chunk"), Vec::new()),
             Some(Vec::new())
         );
+    }
+
+    #[tokio::test]
+    async fn a_full_batch_of_acks_reaches_the_client_and_a_lag_loses_only_the_oldest() {
+        use super::next_local;
+        let (tx, mut rx) = tokio::sync::broadcast::channel(crate::LOCALS);
+        for n in 0..100 {
+            tx.send(Val::Int(n)).unwrap();
+        }
+        for n in 0..100 {
+            assert_eq!(next_local(&mut rx).await, Some(Val::Int(n)));
+        }
+        let (tx, mut rx) = tokio::sync::broadcast::channel(2);
+        for n in 0..5 {
+            tx.send(Val::Int(n)).unwrap();
+        }
+        assert_eq!(next_local(&mut rx).await, Some(Val::Int(3)));
+        assert_eq!(next_local(&mut rx).await, Some(Val::Int(4)));
     }
 
     #[test]

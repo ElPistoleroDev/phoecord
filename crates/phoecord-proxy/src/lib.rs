@@ -58,6 +58,10 @@ pub struct Stats {
     pub undecodable: AtomicU64,
 }
 
+/// Local payloads kept for a gateway connection that is busy. A plugin may make a hundred at once
+/// (ReadAllNotificationsButton's acks, MessageLogger after a bulk deletion).
+const LOCALS: usize = 1024;
+
 /// What Discord answered about a server, by the account that asked and the server.
 type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
 
@@ -158,7 +162,7 @@ impl Proxy {
             upstream_tls: upstream_tls(None),
             pool: pool::Pool::default(),
             reloads: watch::channel(0).0,
-            locals: broadcast::channel(64).0,
+            locals: broadcast::channel(LOCALS).0,
             live: LiveGateways::default(),
             timers_started: AtomicBool::new(false),
             package_wake: Arc::new(tokio::sync::Notify::new()),
