@@ -15,6 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - `/phoecord readall`: with more than 100 unread channels (or when Discord asked to wait) only the first part was marked and the rest never followed; the button in the server list was not affected. Not seen live yet.
 - MemberCount: switched off for a few minutes and on again, the member and online counts were not updated any more until a restart. Not seen live yet.
 - KeywordNotify and MessageLatency: with two accounts signed in, a message of your other account counts as your own too (no notification about your own words, "ignore self" covers both). Not seen live yet.
+- RelationshipNotifier: with two accounts signed in, being removed from a group DM was told for one of them only. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

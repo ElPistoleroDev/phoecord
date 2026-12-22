@@ -274,7 +274,8 @@ impl State {
             "CHANNEL_RECIPIENT_REMOVE" if opts.groups => {
                 let ch = d.id_at(&["channel_id"])?;
                 let removed = d.id_at(&["user", "id"]);
-                let me = self.user_id.or(self_id);
+                // The event's own account: `user_id` is the one whose READY came last.
+                let me = self_id.or(self.user_id);
                 if removed.is_none() || removed != me || self.did_myself(&format!("group:{ch}")) {
                     return None;
                 }
@@ -357,6 +358,7 @@ mod tests {
         settings: Vec<(&'static str, bool)>,
         notices: Vec<(String, String)>,
         lang: &'static str,
+        me: Option<u64>,
     }
 
     impl Host for TestHost {
@@ -371,7 +373,7 @@ mod tests {
         }
         fn kv_set(&mut self, _: &str, _: Val) {}
         fn self_id(&self) -> Option<u64> {
-            None
+            self.me
         }
         fn notify(&mut self, title: &str, body: &str) {
             self.notices.push((title.into(), body.into()));
@@ -471,6 +473,21 @@ mod tests {
         assert_eq!(bodies[0], "bo is no longer your friend.");
         assert!(bodies[1].contains("Ember"));
         assert_eq!(bodies[2], "You were removed from cy, di.");
+    }
+
+    /// Two accounts are signed in and the other one's READY came last.
+    #[test]
+    fn a_group_removal_is_told_on_either_account() {
+        let (chain, mut host) = ready_chain();
+        dispatch(
+            &chain,
+            &mut host,
+            "READY",
+            r#"{"op":0,"t":"READY","d":{"user":{"id":"2"}}}"#,
+        );
+        host.me = Some(1);
+        dispatch(&chain, &mut host, "CHANNEL_RECIPIENT_REMOVE", GROUP_KICK);
+        assert_eq!(host.notices.len(), 1);
     }
 
     #[test]
