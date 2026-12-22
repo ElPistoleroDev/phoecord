@@ -49,9 +49,11 @@ pub mod log;
 /// The macOS loader (P.89): its constructor, the arm64 detours and the re-signed copy it runs in.
 /// The parsing parts build on every OS.
 pub mod macos;
+/// A server's owner the gateway never told, asked of the proxy.
+#[cfg(feature = "dll")]
+pub mod names_fetch;
 /// oneko's cat window (P.79).
 pub mod oneko_window;
-/// A server's owner the gateway never told, asked of the proxy.
 #[cfg(feature = "dll")]
 pub mod owner_fetch;
 pub mod pe;
