@@ -336,6 +336,7 @@ cli-err-several-clients = установлено несколько клиент
     { $list }
 cli-proxy-reused = Прокси PhoeCord (версия { $version }) уже работает на { $listen }; запускаю Discord через него.
 cli-err-port-taken = Адрес { $listen } занят другой программой, не PhoeCord. Закройте её или измените `listen` в config.toml.
+cli-start-failed-log = Подробности в журнале: { $path }
 cli-arg-setup-channel = Добавить ярлык в меню «Пуск», который запускает этот Discord через PhoeCord: stable, ptb, canary или phoenix (по умолчанию: единственный установленный, Phoenix не считается)
 cli-shortcut-created = ярлык «{ $name }» добавлен: { $path }
 cli-shortcut-unsupported = В этой системе ярлык не создаётся; запускайте Discord командой `phoecord launch --channel { $channel }`.

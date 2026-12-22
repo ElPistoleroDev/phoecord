@@ -425,10 +425,25 @@ fn main() {
     }
     let matches = help::localize(Cli::command(), &l10n).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    // Whether nobody sees what a failed start prints; asked before the command runs.
+    let unseen = matches!(cli.cmd, Some(Cmd::Run | Cmd::Launch { .. })) && detach::is_hidden_copy();
+    let background = matches!(cli.cmd, Some(Cmd::Run));
+    let (config, log) = (paths.config.clone(), paths.data.join("phoecord.log"));
     if let Err(e) = dispatch(cli, paths, &resolved, &l10n) {
         if phoecord_core::portable::current().is_some() {
             tracing::error!("portable: stopped with an error: {e:#}");
             portable_error_box(&describe_error(&e, &l10n));
+        } else if unseen && !(background && another_proxy_runs(&config)) {
+            let log = tf(
+                &l10n,
+                "cli-start-failed-log",
+                &[("path", &log.display().to_string())],
+            );
+            message_box(
+                "PhoeCord",
+                &format!("{}\n\n{log}", describe_error(&e, &l10n)),
+                true,
+            );
         }
         eprintln!(
             "{}: {}",
@@ -437,6 +452,18 @@ fn main() {
         );
         std::process::exit(1);
     }
+}
+
+/// Whether a PhoeCord proxy answers on the configured address: a `phoecord run` that failed at
+/// sign-in because a launch was faster is no failure to the user.
+fn another_proxy_runs(config: &std::path::Path) -> bool {
+    let listen = Config::load(config)
+        .unwrap_or_else(|_| Config::default())
+        .listen;
+    matches!(
+        phoecord_installer::launch::probe_proxy(&listen),
+        Occupant::PhoeCord(_)
+    )
 }
 
 /// Portable mode: a launch that fails says so in a window (there is no console to read), and
@@ -456,9 +483,6 @@ fn portable_error_box(text: &str) {
 
 #[cfg(windows)]
 fn notice_box(text: &str, error: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW,
-    };
     // A terminal reads the error itself; a window is only for a process nobody watches.
     if error && std::env::var_os(detach::ENV).is_none() {
         return;
@@ -470,12 +494,21 @@ fn notice_box(text: &str, error: bool) {
     } else {
         text.to_string()
     };
+    message_box("PhoeCord Portable", &body, error);
+}
+
+/// A plain message box; returns when it is closed.
+#[cfg(windows)]
+fn message_box(title: &str, body: &str, error: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
     let wide = |s: &str| {
         s.encode_utf16()
             .chain(std::iter::once(0))
             .collect::<Vec<u16>>()
     };
-    let (b, t) = (wide(&body), wide("PhoeCord Portable"));
+    let (b, t) = (wide(body), wide(title));
     // SAFETY: both buffers are NUL-terminated and live for the call; no owner window.
     unsafe {
         MessageBoxW(
@@ -495,6 +528,9 @@ fn notice_box(text: &str, error: bool) {
 
 #[cfg(not(windows))]
 fn portable_error_box(_: &str) {}
+
+#[cfg(not(windows))]
+fn message_box(_: &str, _: &str, _: bool) {}
 
 /// The error chain as one line; a few known errors get their localized text.
 fn describe_error(e: &anyhow::Error, l10n: &Localizer) -> String {

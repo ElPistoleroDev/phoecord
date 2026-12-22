@@ -332,6 +332,7 @@ cli-err-several-clients = zainstalowano kilka klientów Discorda, więc żaden n
     { $list }
 cli-proxy-reused = Proxy PhoeCord (wersja { $version }) już działa na { $listen }; uruchamianie Discorda przez nie.
 cli-err-port-taken = { $listen } jest używany przez inny program, nie przez PhoeCord. Zamknij go lub zmień `listen` w config.toml.
+cli-start-failed-log = Szczegóły są w dzienniku: { $path }
 cli-arg-setup-channel = Dodaj do menu Start skrót uruchamiający tego Discorda przez PhoeCord: stable, ptb, canary lub phoenix (domyślnie: jedyny zainstalowany, z wyjątkiem Phoenix)
 cli-shortcut-created = dodano skrót „{ $name }”: { $path }
 cli-shortcut-unsupported = Brak skrótów w tym systemie; uruchamiaj Discorda poleceniem `phoecord launch --channel { $channel }`.
