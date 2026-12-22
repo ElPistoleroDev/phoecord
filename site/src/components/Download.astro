@@ -5,6 +5,7 @@ import { getRelease, getPortableRelease, PORTABLE_REPO, REPO } from "../lib/rele
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang).downloadPage;
+const prefix = t(lang).prefix;
 const r = await getRelease();
 const pr = await getPortableRelease();
 ---
@@ -26,7 +27,7 @@ const pr = await getPortableRelease();
       <h2>{s.os.macos.name}</h2>
       <p class="note">{s.os.macos.note}</p>
       <a class="btn btn-primary" href={r.assets.macosArm}>{s.os.macos.arm}</a>
-      <p class="note">{s.os.macos.intel} <a href={`${s.prefix}/wiki#build`}>{s.os.macos.intelLink}</a></p>
+      <p class="note">{s.os.macos.intel} <a href={`${prefix}/wiki#build`}>{s.os.macos.intelLink}</a></p>
     </div>
     <div class="os" data-os="linux">
       <h2>{s.os.linux.name}</h2>
