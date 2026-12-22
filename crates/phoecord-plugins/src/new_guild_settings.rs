@@ -217,7 +217,8 @@ impl Plugin for NewGuildSettings {
                     new && payload.get("unavailable").and_then(Val::as_bool) != Some(true)
                         && payload.get("lurker").and_then(Val::as_bool) != Some(true)
                         && payload
-                            .id_at(&["owner_id"])
+                            .id_at(&["properties", "owner_id"])
+                            .or_else(|| payload.id_at(&["owner_id"]))
                             .is_none_or(|o| Some(o) != host.self_id())
                 };
                 if fresh {
@@ -322,6 +323,13 @@ mod tests {
         assert!(h.rest_calls.is_empty(), "before READY nothing is new");
         dispatch(&p, &mut h, "READY", r#"{"guilds":[]}"#);
         dispatch(&p, &mut h, "GUILD_CREATE", r#"{"id":"20","owner_id":"1"}"#);
+        // The shape a user's gateway sends.
+        dispatch(
+            &p,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"23","properties":{"owner_id":"1"}}"#,
+        );
         dispatch(&p, &mut h, "GUILD_CREATE", r#"{"id":"21","lurker":true}"#);
         dispatch(
             &p,
