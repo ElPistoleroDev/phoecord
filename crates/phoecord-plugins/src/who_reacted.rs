@@ -537,9 +537,15 @@ fn get(host: &mut dyn Host, route: &str) -> Result<Val, String> {
 }
 
 fn list_reactions(host: &mut dyn Host, channel: &str, message: &str) -> String {
-    let msg = match get(host, &format!("/channels/{channel}/messages/{message}")) {
-        Ok(m) => m,
+    // `GET .../messages/{id}` is closed to user accounts: the page around it, as the client jumps.
+    let route = format!("/channels/{channel}/messages?limit=1&around={message}");
+    let page = match get(host, &route) {
+        Ok(page) => page,
         Err(e) => return format!("Could not read the message: {e}."),
+    };
+    let id = message.parse().ok();
+    let Some(msg) = page.as_list().iter().find(|m| m.id_at(&["id"]) == id) else {
+        return "Could not read the message: no such message (check the ids).".into();
     };
     let reactions = msg.get("reactions").map(Val::as_list).unwrap_or(&[]);
     if reactions.is_empty() {
@@ -675,13 +681,14 @@ mod tests {
         )
     }
 
+    const AROUND: &str = "/channels/1/messages?limit=1&around=9";
     const MSG: &str = r#"{"id":"9","reactions":[
         {"count":3,"emoji":{"id":null,"name":"👍"}},
         {"count":1,"emoji":{"id":"555","name":"party"}}]}"#;
 
     #[test]
     fn lists_reactions_with_counts() {
-        let mut h = Rec::default().answer("GET", "/channels/1/messages/9", 200, MSG);
+        let mut h = Rec::default().answer("GET", AROUND, 200, &format!("[{MSG}]"));
         let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
         assert!(out.contains("2 reactions"), "{out}");
         assert!(out.contains("\u{1f44d} x3"));
@@ -741,9 +748,12 @@ mod tests {
         assert!(h.rest_calls.is_empty());
         let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
         assert!(out.contains("404"), "{out}");
-        let mut h =
-            Rec::default().answer("GET", "/channels/1/messages/9", 200, r#"{"reactions":"?"}"#);
+        let mut h = Rec::default().answer("GET", AROUND, 200, r#"[{"id":"9","reactions":"?"}]"#);
         assert!(run(&mut h, &[("channel_id", "1"), ("message_id", "9")]).contains("no reactions"));
+        // Deleted: the page has its neighbour.
+        let mut h = Rec::default().answer("GET", AROUND, 200, r#"[{"id":"8"}]"#);
+        let out = run(&mut h, &[("channel_id", "1"), ("message_id", "9")]);
+        assert!(out.contains("no such message"), "{out}");
         let mut h = Rec::default();
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(run(&mut h, &[("channel_id", "1"), ("message_id", "9")]).contains("is off"));
