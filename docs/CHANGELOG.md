@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Everything PhoeCord draws in Discord follows Discord's zoom (Settings, Appearance, or Ctrl +/-): buttons, badges, cards, windows and the settings page kept one size, so they were too small above 100% and too big below it. Not seen live yet.
 - The buttons PhoeCord adds to the chat bar (silent messages, SilentTyping, preview and others) have the size, spacing and colour of Discord's own GIF and emoji buttons, and brighten under the pointer like them (thanks UnLedMann). Not seen live yet.
 - PhoeCord's icons in the server list, the message toolbar and the account panel take their grey from the theme, as Discord's own do. Not seen live yet.
 - FakeNitro no longer writes a line under every message with a fake emoji or sticker: only the picture is there, and its name and the FakeNitro notice show in a tooltip while the pointer is on it (thanks deceasedpotato). Not seen live yet.

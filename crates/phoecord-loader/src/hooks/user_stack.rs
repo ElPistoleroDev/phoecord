@@ -594,7 +594,7 @@ mod install {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::{ABSOLUTE, CHILDREN, PIXELS, stand_in};
+    use crate::hooks::element::{ABSOLUTE, CHILDREN, REMS, stand_in};
     use std::sync::{Arc, Mutex};
 
     /// Readable everywhere at 8-byte steps: any address is "a live Div".
@@ -670,8 +670,8 @@ mod tests {
             .iter()
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned");
-        assert_eq!(pinned.layout.top, (PIXELS, AT.top));
-        assert_eq!(pinned.layout.right, (PIXELS, AT.right));
+        assert_eq!(pinned.layout.top, (REMS, AT.top / 16.0));
+        assert_eq!(pinned.layout.right, (REMS, AT.right / 16.0));
         let calls = stand_in::take();
         assert!(matches!(
             calls.last(),
@@ -701,8 +701,8 @@ mod tests {
             .iter()
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned");
-        assert_eq!(pinned.layout.top, (PIXELS, AT.top + STREAM_PANEL));
-        assert_eq!(pinned.layout.right, (PIXELS, AT.right));
+        assert_eq!(pinned.layout.top, (REMS, (AT.top + STREAM_PANEL) / 16.0));
+        assert_eq!(pinned.layout.right, (REMS, AT.right / 16.0));
     }
 
     #[test]
@@ -727,7 +727,7 @@ mod tests {
             .iter()
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned");
-        assert_eq!(pinned.layout.top, (PIXELS, AT.top + 112.0));
+        assert_eq!(pinned.layout.top, (REMS, (AT.top + 112.0) / 16.0));
     }
 
     #[test]

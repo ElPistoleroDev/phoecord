@@ -10,10 +10,10 @@
 //! render is not hooked: the buttons are pinned onto that stack ([`StackPin`]), from its bottom
 //! and right edges, at the place the client's own buttons leave free on their left. The place is
 //! read from the element ID recorder's dump of Stable 2.0.101989 (`element-ids.json`, serial 18,
-//! 100 % zoom): the stack `user-panels-host` ends at x 337.75 and y 178.04; `mute-button` is
-//! 25.3 px square at x 209.45, y 142.25, so its left edge is 128.3 px from the stack's right edge
-//! and its bottom 10.5 px above the stack's bottom; the client's pairs are 6 px apart. A button
-//! here is [`ICON_BUTTON`] px square, its icon centred, one more pair's width ([`PAIR`]) left of
+//! taken at 80 % zoom, [`SEEN_ZOOM`]): the stack `user-panels-host` ends at x 337.75 and y
+//! 178.04; `mute-button` is 25.3 px square at x 209.45, y 142.25, so its left edge is 128.3 px
+//! from the stack's right edge and its bottom 10.5 px above the stack's bottom; the client's pairs
+//! are 6 px apart. A button here is [`ICON_BUTTON`] px square, its icon centred, one more pair's width ([`PAIR`]) left of
 //! the mute button's centre.
 //!
 //! **Themes and zoom.** That fixed place is the default layout's at 100 %: a theme that moves the
@@ -90,23 +90,23 @@ pub const GAME_ACTIVITY: PanelButton = PanelButton {
 /// The buttons, nearest the mute button first.
 pub const BUTTONS: &[PanelButton] = &[GAME_ACTIVITY];
 
-/// A button's box: the size of the client's own on 2.0.101989 (`25.6px` in its style, 25.3 as
-/// drawn), rounded up to the kit's icon button.
+/// A button's box at 100 % zoom: the client's own on 2.0.101989 (`25.6px` in its style at 80 %).
 pub const ICON_BUTTON: f32 = crate::ui::kit::ICON_BUTTON;
-/// The icon's size: the client's own panel icons are 16 px (`LottieIcon`, 15.7 as drawn).
-const ICON_SIZE: f32 = 16.0;
-/// The client's icon grey.
-const ICON_GREY: u32 = 0x00b5_bac1;
+/// The icon's size at 100 % zoom: the client's own panel icons (`LottieIcon`, 15.7 px at 80 %).
+const ICON_SIZE: f32 = 20.0;
+
+/// The zoom the client's sizes below were read at.
+const SEEN_ZOOM: f32 = 0.8;
 
 /// The mute button's left edge from the stack's right edge, and its bottom edge from the stack's
-/// bottom edge, on Stable 2.0.101989 (see the module's notes).
-const MUTE_LEFT: f32 = 128.3;
-const MUTE_BOTTOM: f32 = 10.5;
+/// bottom edge, on Stable 2.0.101989 (see the module's notes), at 100 % zoom.
+const MUTE_LEFT: f32 = 128.3 / SEEN_ZOOM;
+const MUTE_BOTTOM: f32 = 10.5 / SEEN_ZOOM;
 /// The client's button as drawn there.
-const CLIENT_BUTTON: f32 = 25.3;
+const CLIENT_BUTTON: f32 = 25.3 / SEEN_ZOOM;
 /// From one button's centre to the next one's on the left: one client button and the 6 px the
 /// client leaves between its pairs.
-const PAIR: f32 = CLIENT_BUTTON + 6.0;
+const PAIR: f32 = CLIENT_BUTTON + 6.0 / SEEN_ZOOM;
 /// Between two of PhoeCord's buttons.
 const GAP: f32 = 0.0;
 
@@ -134,7 +134,7 @@ const ZOOMS: std::ops::RangeInclusive<f32> = 0.4..=3.0;
 
 /// Where the row is pinned when the client's own boxes were measured: `stack`, the panel stack
 /// the row is pinned onto (`user-panels-host`), and `mute`, the account row's mute button, as
-/// laid out in the window. The first button's centre is one client button and the client's 6 px
+/// laid out in the window. The first button's centre is one client button and the client's
 /// gap (at the zoom the mute button's width tells) left of the mute button's centre, vertically
 /// on the mute button's middle, whatever a theme or the zoom did to the row. `None` when the two
 /// do not make sense together (the mute button not inside the stack, not a button's size and
@@ -160,9 +160,11 @@ pub fn placement_from(stack: Bounds, mute: Bounds) -> Option<Placement> {
     }
     let centre = mute.x + mute.width / 2.0 - PAIR * zoom;
     let middle = mute.y + mute.height / 2.0;
-    let right = stack.x + stack.width - centre - ICON_BUTTON / 2.0;
-    let bottom = stack.y + stack.height - middle - ICON_BUTTON / 2.0;
-    (right >= 0.0 && right + ICON_BUTTON <= stack.width && bottom >= 0.0).then_some(Placement {
+    // The button follows the zoom too.
+    let side = ICON_BUTTON * zoom;
+    let right = stack.x + stack.width - centre - side / 2.0;
+    let bottom = stack.y + stack.height - middle - side / 2.0;
+    (right >= 0.0 && right + side <= stack.width && bottom >= 0.0).then_some(Placement {
         top: bottom,
         right,
         from_bottom: true,
@@ -248,7 +250,7 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
     let icon = Node::Icon {
         path: b.icon,
         size: ICON_SIZE,
-        color: ICON_GREY,
+        color: super::icon_colour::rest(),
         text: b.glyph.into(),
     };
     let mut layers = vec![icon];
@@ -567,8 +569,8 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         // SAFETY: as above. The fixed place is written in rems, so it follows the zoom.
         let pinned = unsafe {
             match how {
-                Placed::Measured => self.builders.pin_into(stack, &elements, at),
-                Placed::Fixed => self.builders.pin_into_zoomed(stack, &elements, at),
+                Placed::Measured => self.builders.pin_into_drawn(stack, &elements, at),
+                Placed::Fixed => self.builders.pin_into(stack, &elements, at),
             }
         };
         match pinned {
@@ -712,7 +714,7 @@ mod tests {
         assert!(at.right > MUTE_LEFT);
     }
 
-    /// The default layout of Stable 2.0.101989 at 100 % (the recorder's dump): the stack ends at
+    /// The default layout of Stable 2.0.101989 at 80 % (the recorder's dump): the stack ends at
     /// x 337.75, y 178.04; the mute button is 25.3 px square at x 209.45, y 142.25.
     fn bounds(x: f32, y: f32, width: f32, height: f32) -> Bounds {
         Bounds {
@@ -729,20 +731,32 @@ mod tests {
         bounds(right - width, bottom - 120.0, width, 120.0)
     }
 
-    /// The button's centre and middle in the window for `at` pinned on `stack`.
-    fn centre(stack: Bounds, at: Placement) -> (f32, f32) {
+    /// The button's centre and middle in the window for `at` pinned on `stack` at `zoom`.
+    fn centre(stack: Bounds, at: Placement, zoom: f32) -> (f32, f32) {
         (
-            stack.x + stack.width - at.right - ICON_BUTTON / 2.0,
-            stack.y + stack.height - at.top - ICON_BUTTON / 2.0,
+            stack.x + stack.width - at.right - ICON_BUTTON * zoom / 2.0,
+            stack.y + stack.height - at.top - ICON_BUTTON * zoom / 2.0,
         )
+    }
+
+    /// The client's button as it was in the dump, and half of one of PhoeCord's there.
+    const SEEN: f32 = CLIENT_BUTTON * SEEN_ZOOM;
+    const HALF: f32 = ICON_BUTTON * SEEN_ZOOM / 2.0;
+
+    fn drawn(at: Placement) -> Placement {
+        Placement {
+            top: at.top * SEEN_ZOOM,
+            right: at.right * SEEN_ZOOM,
+            ..at
+        }
     }
 
     #[test]
     fn measured_in_the_default_layout_it_is_the_fixed_place() {
         let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
-        let mute = bounds(209.45, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let mute = bounds(209.45, 142.25, SEEN, SEEN);
         let at = placement_from(stack, mute).expect("fits");
-        let fixed = placement();
+        let fixed = drawn(placement());
         assert!((at.right - fixed.right).abs() < 0.01, "{at:?} {fixed:?}");
         // The fixed place rounds the dump to 10.5 px.
         assert!((at.top - fixed.top).abs() < 0.02, "{at:?} {fixed:?}");
@@ -755,16 +769,16 @@ mod tests {
     #[test]
     fn measured_with_a_narrower_card_it_follows_the_mute_button() {
         let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
-        let mute = bounds(209.45 - 46.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let mute = bounds(209.45 - 46.0, 142.25, SEEN, SEEN);
         let at = placement_from(stack, mute).expect("fits");
-        let (x, y) = centre(stack, at);
-        assert!((x - (mute.x + CLIENT_BUTTON / 2.0 - PAIR)).abs() < 0.01);
-        assert!((y - (mute.y + CLIENT_BUTTON / 2.0)).abs() < 0.01);
+        let (x, y) = centre(stack, at, SEEN_ZOOM);
+        assert!((x - (mute.x + SEEN / 2.0 - PAIR * SEEN_ZOOM)).abs() < 0.01);
+        assert!((y - (mute.y + SEEN / 2.0)).abs() < 0.01);
         // Clear of the mute button.
-        assert!(x + ICON_BUTTON / 2.0 <= mute.x);
+        assert!(x + HALF <= mute.x);
         // The fixed place would cover it.
-        let (fixed, _) = centre(stack, placement());
-        assert!(fixed + ICON_BUTTON / 2.0 > mute.x);
+        let (fixed, _) = centre(stack, drawn(placement()), SEEN_ZOOM);
+        assert!(fixed + HALF > mute.x);
     }
 
     /// 125 % zoom: the client's buttons and gaps grow by a quarter; the button keeps one pair
@@ -776,30 +790,33 @@ mod tests {
         let side = CLIENT_BUTTON * zoom;
         let mute = bounds(260.0, 175.0, side, side);
         let at = placement_from(stack, mute).expect("fits");
-        let (x, y) = centre(stack, at);
+        let (x, y) = centre(stack, at, zoom);
         assert!(
             (x - (mute.x + side / 2.0 - PAIR * zoom)).abs() < 0.01,
             "{x}"
         );
         assert!((y - (mute.y + side / 2.0)).abs() < 0.01, "{y}");
-        assert!(x + ICON_BUTTON / 2.0 <= mute.x, "clear of the mute button");
+        assert!(
+            x + ICON_BUTTON * zoom / 2.0 <= mute.x,
+            "clear of the mute button"
+        );
     }
 
     #[test]
     fn boxes_that_do_not_fit_together_give_no_place() {
         let stack = stack_ending_at(STACK.0, STACK.1, 330.0);
         // The mute button outside the stack.
-        let outside = bounds(500.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let outside = bounds(500.0, 142.25, SEEN, SEEN);
         assert_eq!(placement_from(stack, outside), None);
         // An odd size.
         let tiny = bounds(209.45, 142.25, 2.0, 2.0);
         assert_eq!(placement_from(stack, tiny), None);
         // No room left of it for a button.
-        let leftmost = bounds(stack.x + 2.0, 142.25, CLIENT_BUTTON, CLIENT_BUTTON);
+        let leftmost = bounds(stack.x + 2.0, 142.25, SEEN, SEEN);
         assert_eq!(placement_from(stack, leftmost), None);
     }
 
-    /// The live log of the default layout on Windows Stable 2.0.101989 (100 %): the pinned stack
+    /// The live log of the default layout on Windows Stable 2.0.101989 (80 %): the pinned stack
     /// and the mute button from one layout, relative to its root.
     const DEFAULT_STACK: Bounds = Bounds {
         x: 7.85,
@@ -828,44 +845,40 @@ mod tests {
         height: 25.31,
     };
     const MIDNIGHT_MUTE_ON_SCREEN: f32 = 223.0;
+    /// How much of the button's old 32 px each side gives up at 80 %.
+    const SMALLER: f32 = ICON_BUTTON / 2.0 - HALF;
 
     #[test]
     fn the_live_default_boxes_put_it_left_of_the_mute_button() {
         let at = placement_from(DEFAULT_STACK, DEFAULT_MUTE).expect("fits");
-        // The log said bottom 7.13 right 130.95 (from the unrounded boxes).
+        // The log said bottom 7.13 right 130.95 for a button drawn 32 px at every zoom.
         assert!(
-            (at.top - 7.13).abs() < 0.01 && (at.right - 130.95).abs() < 0.01,
+            (at.top - 7.13 - SMALLER).abs() < 0.02 && (at.right - 130.95 - SMALLER).abs() < 0.02,
             "{at:?}"
         );
-        let (x, y) = centre(DEFAULT_STACK, at);
-        assert!(
-            x + ICON_BUTTON / 2.0 <= DEFAULT_MUTE.x,
-            "clear of the mute button: {x}"
-        );
+        let (x, y) = centre(DEFAULT_STACK, at, SEEN_ZOOM);
+        assert!(x + HALF <= DEFAULT_MUTE.x, "clear of the mute button: {x}");
         assert!((y - (DEFAULT_MUTE.y + DEFAULT_MUTE.height / 2.0)).abs() < 0.01);
     }
 
     #[test]
     fn the_live_midnight_boxes_put_it_left_of_the_mic_on_screen() {
         let at = placement_from(MIDNIGHT_STACK, MIDNIGHT_MUTE).expect("fits");
-        // The log said bottom 7.13 right 167.60 (from the unrounded boxes).
+        // The log said bottom 7.13 right 167.60 for a button drawn 32 px at every zoom.
         assert!(
-            (at.top - 7.13).abs() < 0.01 && (at.right - 167.60).abs() < 0.01,
+            (at.top - 7.13 - SMALLER).abs() < 0.02 && (at.right - 167.60 - SMALLER).abs() < 0.02,
             "{at:?}"
         );
         // Both boxes are in one space; the screen is that space moved by the root's offset.
         let offset = MIDNIGHT_MUTE_ON_SCREEN - MIDNIGHT_MUTE.x;
-        let (x, y) = centre(MIDNIGHT_STACK, at);
-        let (left, right) = (
-            x - ICON_BUTTON / 2.0 + offset,
-            x + ICON_BUTTON / 2.0 + offset,
-        );
+        let (x, y) = centre(MIDNIGHT_STACK, at, SEEN_ZOOM);
+        let (left, right) = (x - HALF + offset, x + HALF + offset);
         // Left of the mic (its left edge at 223), where one more client button would sit: 6 px
         // and a button's width left of it (223 - 6 - 25).
         assert!(right <= MIDNIGHT_MUTE_ON_SCREEN, "{left}..{right}");
-        let client = MIDNIGHT_MUTE_ON_SCREEN - 6.0 - CLIENT_BUTTON;
+        let client = MIDNIGHT_MUTE_ON_SCREEN - 6.0 - SEEN;
         assert!(
-            ((left + right) / 2.0 - (client + CLIENT_BUTTON / 2.0)).abs() < 1.0,
+            ((left + right) / 2.0 - (client + SEEN / 2.0)).abs() < 1.0,
             "{left}..{right}"
         );
         assert!((y - (MIDNIGHT_MUTE.y + MIDNIGHT_MUTE.height / 2.0)).abs() < 0.01);

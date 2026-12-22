@@ -437,10 +437,10 @@ mod tests {
             panic!("three divs: {looks:?}");
         };
         assert_eq!(holder.layout.position, 1);
-        assert_eq!(holder.layout.top, (0, 4.0));
+        assert_eq!(holder.layout.top, (1, 0.25));
         assert_eq!(
             holder.layout.left,
-            (0, 80.0),
+            (1, 5.0),
             "after the back and forward arrows"
         );
         assert_eq!(holder.layout.right, stand_in::Layout::default().right);
@@ -511,7 +511,7 @@ mod tests {
         surface.after(&call(at));
         let looks = stand_in::take_looks();
         let holder = looks.iter().find(|l| l.layout.position == 1).unwrap();
-        assert_eq!(holder.layout.right, (0, 220.0));
+        assert_eq!(holder.layout.right, (1, 220.0 / 16.0));
         assert_eq!(holder.layout.left, stand_in::Layout::default().left);
     }
 

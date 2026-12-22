@@ -161,6 +161,13 @@ const MODAL_LEAST: f32 = 260.0;
 pub fn modal_max_height(viewport: Option<f32>) -> f32 {
     viewport.map_or(MODAL_HEIGHT, |h| (h - MODAL_MARGIN).max(MODAL_LEAST))
 }
+/// `height`, a length made from the window's: pixels as drawn when the window was measured.
+fn of_window(viewport: Option<f32>, height: f32) -> Length {
+    match viewport {
+        Some(_) => Length::Dpx(height),
+        None => Length::Px(height),
+    }
+}
 /// The padding above and below the panel, inside the shade.
 const SHADE_PADDING: f32 = 24.0;
 
@@ -507,7 +514,7 @@ impl Draw<'_> {
                     ..Edges::all(0.0)
                 }),
                 min_width: Some(Length::Px(0.0)),
-                max_height: Some(Length::Px(modal_max_height(viewport))),
+                max_height: Some(of_window(viewport, modal_max_height(viewport))),
                 shrink: Some(1.0),
                 padding: Some(Edges::all(20.0)),
                 background: Some(Hsla::rgb(PANEL_BACKGROUND, 0.94)),
@@ -527,7 +534,7 @@ impl Draw<'_> {
             // a dimmed pane and no panel).
             let shade = Style {
                 width: Some(Length::Fraction(1.0)),
-                min_height: Some(Length::Px(shade_min_height(viewport))),
+                min_height: Some(of_window(viewport, shade_min_height(viewport))),
                 padding: Some(Edges::xy(16.0, SHADE_PADDING)),
                 align: Some(Align::Center),
                 justify: Some(Justify::Start),
@@ -1526,7 +1533,7 @@ mod tests {
         // The box around each card's name.
         let narrow = looks
             .iter()
-            .filter(|l| l.layout.min_width == (0, 0.0) && l.layout.shrink == (1, 1.0));
+            .filter(|l| l.layout.min_width == (1, 0.0) && l.layout.shrink == (1, 1.0));
         assert_eq!(narrow.count(), 2, "a long name widens the header row");
         let rigid = looks
             .iter()
@@ -1536,7 +1543,8 @@ mod tests {
         assert!(
             !looks
                 .iter()
-                .any(|l| l.layout.height.1 == PLUGIN_CARD_HEIGHT && l.layout.height.0 != u32::MAX),
+                .any(|l| l.layout.height.1 == PLUGIN_CARD_HEIGHT / 16.0
+                    && l.layout.height.0 != u32::MAX),
             "a card with a fixed height cuts its text off"
         );
         // SAFETY: as above.
@@ -1663,14 +1671,14 @@ mod tests {
                 .filter(|l| l.layout.position == crate::hooks::element::ABSOLUTE);
             let panel = &panels.next().expect("floating list").layout;
             let inset = if above { panel.bottom } else { panel.top };
-            assert_eq!(inset, (crate::hooks::element::PIXELS, 4.0));
-            assert_eq!(panel.left, (crate::hooks::element::PIXELS, 0.0));
+            assert_eq!(inset, (crate::hooks::element::REMS, 0.25));
+            assert_eq!(panel.left, (crate::hooks::element::REMS, 0.0));
             assert_eq!(panel.right, panel.left);
             assert!(panels.next().is_none());
             assert!(
                 looks
                     .iter()
-                    .any(|l| l.layout.height == (crate::hooks::element::PIXELS, 0.0))
+                    .any(|l| l.layout.height == (crate::hooks::element::REMS, 0.0))
             );
         }
     }
