@@ -9,6 +9,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - With two accounts signed in, a PhoeCord window that is drawn again after a click (PermissionFreeWill, ImageZoom, ExpressionManager and others) stays the account's that opened it; the next click could act as the other account. Not seen live yet.
 - MessageLogger: with two accounts signed in, the marks of deleted and edited messages are no longer built anew with every event, and "ignore self" covers the messages of both accounts. Not seen live yet.
 - MessageLogger: when Discord refuses or rate limits the loading of a channel's history, the client gets that answer as it is and waits as asked; before, a channel with kept deleted messages looked loaded. Not seen live yet.
+- PermissionFreeWill: the window did nothing after the first click in it (the second permission could not be set, nor anything saved). Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
