@@ -728,7 +728,10 @@ mod tests {
     fn one_accounts_new_ready_starts_over() {
         let names = Names::default();
         names.observe("READY", &ready_of(ALICE, &[10]));
-        names.observe("GUILD_CREATE", &j(r#"{"id":"50","owner_id":"1","roles":[]}"#));
+        names.observe(
+            "GUILD_CREATE",
+            &j(r#"{"id":"50","owner_id":"1","roles":[]}"#),
+        );
         names.observe("READY", &ready_of(ALICE, &[20]));
         assert_eq!(names.owner(10), None);
         assert_eq!(names.owner(50), None);
