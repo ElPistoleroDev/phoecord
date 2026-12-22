@@ -1,6 +1,7 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
 import { REPO, getRelease } from "../lib/release";
+import { page } from "../lib/links";
 import { structuredData } from "../lib/schema";
 import { generatedTokensCss } from "../lib/tokens";
 import TabIcon from "../components/TabIcon.astro";
@@ -15,12 +16,14 @@ interface Props {
   description?: string;
   /** A class on <body>, e.g. "home". */
   bodyClass?: string;
+  /** A page search engines leave out (404): no canonical address, no other-language twin. */
+  noindex?: boolean;
 }
-const { lang, path, title, description, bodyClass } = Astro.props;
+const { lang, path, title, description, bodyClass, noindex = false } = Astro.props;
 const s = t(lang);
 const other = lang === "en" ? "ru" : "en";
-const otherHref = (other === "ru" ? "/ru" : "") + (path === "/" && other === "ru" ? "/" : path);
-const link = (p: string) => s.prefix + (p === "/" && s.prefix ? "/" : p);
+const otherHref = page((other === "ru" ? "/ru" : "") + (noindex ? "/" : path));
+const link = (p: string) => page(s.prefix + p);
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
 const canonical = new URL(link(path), Astro.site).href;
 const isCurrent = (p: string) => (p === "/" ? path === "/" : p === path || path.startsWith(p + "/"));
@@ -56,13 +59,23 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
     <meta name="theme-color" content="#0E0A0B" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={new URL(path, Astro.site).href} />
-    <link rel="alternate" hreflang="ru" href={new URL("/ru" + (path === "/" ? "/" : path), Astro.site).href} />
+    {noindex ? <meta name="robots" content="noindex" /> : (
+      <>
+        <link rel="canonical" href={canonical} />
+        <link rel="alternate" hreflang="en" href={new URL(page(path), Astro.site).href} />
+        <link rel="alternate" hreflang="ru" href={new URL(page("/ru" + path), Astro.site).href} />
+      </>
+    )}
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PhoeCord" />
+    <meta property="og:image" content={new URL("/social.png", Astro.site).href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={s.title} />
+    <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={jsonLd}></script>
     <style is:inline set:html={tokens}></style>
   </head>

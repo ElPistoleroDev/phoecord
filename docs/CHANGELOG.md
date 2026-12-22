@@ -8,6 +8,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - ExportMessages (`[plugins.export_messages]`, off by default), after Equicord's plugin: "Export Messages" in a channel's or a DM's menu, or `/phoecord export`, saves the chat to your Downloads folder as HTML, text or JSON: the last N messages, from a date on, or all of it. It shows how far it is, can be stopped, cancelled and resumed after an error, and keeps to Discord's rate limits. "Export Message" in the message menu saves one message. Not seen live yet.
 - PdfPreview (`[plugins.pdf_preview]`, off by default, Windows): "Preview PDF" in the menu of a message with a PDF opens it in a window, without downloading it (up to 16 MB). Scripts and links in the file are blocked and nothing is left on disk. Package authors get the menu condition `has_pdfs`. Not seen live yet.
+- LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

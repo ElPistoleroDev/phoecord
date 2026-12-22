@@ -109,6 +109,7 @@ pub const KNOWN: &[&str] = &[
     "notification_volume",
     "soundboard_to_voice",
     "secret_ring_tone_enabler",
+    "loading_quotes",
     "call_timer",
     "pin_dms",
 ];
@@ -2045,6 +2046,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(100),
                 "setting-other-volume",
+            ),
+        ],
+        "loading_quotes" => vec![
+            SettingSpec::new(
+                "additionalQuotes",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-additional-quotes",
+            ),
+            SettingSpec::new(
+                "additionalQuotesDelimiter",
+                SettingKind::Text,
+                Val::Str(crate::loading_quotes::DEFAULT_DELIMITER.into()),
+                "setting-additional-quotes-delimiter",
+            ),
+            SettingSpec::new(
+                "enableDiscordPresetQuotes",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-discord-preset-quotes",
             ),
         ],
         "secret_ring_tone_enabler" => vec![SettingSpec::new(

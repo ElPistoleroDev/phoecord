@@ -52,6 +52,8 @@ pub const AT_START: &[&str] = &[
     // SecretRingToneEnabler; their other settings are live.
     crate::hooks::sounds::ID,
     crate::hooks::sounds::RING_ID,
+    // LoadingQuotes' detour on the loading tips (`hooks::loading_tip`); its settings are live.
+    crate::hooks::loading_tip::ID,
     // SoundboardToVoice's detour in the voice engine (`hooks::mic_block`); its settings are live.
     phoecord_plugins::soundboard_to_voice::PLUGIN_ID,
     crate::oneko_window::ID,

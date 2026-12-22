@@ -255,6 +255,7 @@ plugin-desc-no_animations = Show new and deleted messages at once, with no fade 
 plugin-desc-notification_volume = Turn down notifications, call tones and other app sounds, apart from voices (Phoenix, needs a restart)
 plugin-desc-soundboard_to_voice = Play soundboard sounds through your microphone, as part of your voice (Phoenix, needs a restart)
 plugin-desc-secret_ring_tone_enabler = Always ring with one of Discord's two secret ring tones (Phoenix, needs a restart)
+plugin-desc-loading_quotes = Show your own quotes on Discord's loading screen (Phoenix, Windows, needs a restart)
 plugin-desc-better_settings = Settings that open and close with no fade, and the cog's menu in submenus (Phoenix)
 plugin-desc-voice_chat_double_click = Join a voice channel with a double click instead of a single one (Phoenix)
 voice-double-click-hint-title = Voice channel

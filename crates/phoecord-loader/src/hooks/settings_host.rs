@@ -639,6 +639,8 @@ impl Host {
             let config = self.config();
             crate::ui::show_button::apply(&config);
             crate::hooks::sounds::apply(&config);
+            // And LoadingQuotes' quotes.
+            crate::hooks::loading_tip::apply(&config);
         }
         saved
     }
