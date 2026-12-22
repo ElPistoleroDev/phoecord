@@ -10,6 +10,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MessageLogger: with two accounts signed in, the marks of deleted and edited messages are no longer built anew with every event, and "ignore self" covers the messages of both accounts. Not seen live yet.
 - MessageLogger: when Discord refuses or rate limits the loading of a channel's history, the client gets that answer as it is and waits as asked; before, a channel with kept deleted messages looked loaded. Not seen live yet.
 - PermissionFreeWill: the window did nothing after the first click in it (the second permission could not be set, nor anything saved). Not seen live yet.
+- MusicRichPresence and CustomRPC: a picture Discord could not be asked about once (no network, a rate limit, not signed in yet) stayed missing until a restart; it is asked for again now. Not seen live yet.
+- MusicRichPresence: a slow answer of Last.fm or ListenBrainz held up the client's own presence and sign-in; switched off and on again it could stop following the music; and with two accounts signed in one's status and activities were sent as the other's. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
