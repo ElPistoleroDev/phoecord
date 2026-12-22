@@ -72,6 +72,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux and macOS: the times MessageLogger, ReplyTimestamp and the message link previews show are in your time zone, not in UTC. On every system a time from before the clocks changed no longer is an hour off. Not seen live yet.
 - Text fields in plugin windows (Experiments, BetterSessions and others) no longer disappear after some 200 openings in one session. Not seen live yet.
 - Windows, plugins inside Discord: the answer to a request could be handed to the plugins as the answer to an earlier one that Discord had given up on. Not seen live yet.
+- The account panel with GameActivityToggle no longer reads the config and every theme file from disk while Discord draws it. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
