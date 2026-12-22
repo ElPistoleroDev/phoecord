@@ -1274,6 +1274,7 @@ mod tests {
 
     #[test]
     fn all_plugins_go_off_and_back_on_with_the_restart_card_following() {
+        let _alone = lock(&crate::ui::show_button::TEST);
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths {
             config: dir.path().join("config.toml"),
