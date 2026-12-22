@@ -2,9 +2,22 @@
 
 ## Status
 
-The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. The legacy Linux native action is still opt-in. The Windows path is PR #1215 by an outside contributor (KAVALDi), who ran it on Stable 2.0.101989, with our changes on top (2026-12-22); the result needs a live check. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
+The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. On Linux x86-64 the same action replaced the legacy hook; it is opt-in (`PHOECORD_HOVER_BAR=1`) until it is seen live. The Windows path is PR #1215 by an outside contributor (KAVALDi), who ran it on Stable 2.0.101989, with our changes on top (2026-12-22); the result needs a live check. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
+
+## Linux
+
+`hooks::toolbar` runs on Linux too, prepared in `worker::prepare_linux_views` and switched on in `linux::entry` once the hooks are in. `locate::hover_bar` reads the System V calls apart from the Win64 ones (`node_component`), and all of them are found on Stable 2.0.101989 (checked on the file, not in a running client). Two things differ from Windows:
+
+- the component constructor takes the fallback node itself and boxes it, so there is no boxer to call;
+- the hooks go in with the other Linux ones, in one set.
+
+The bar's rows and buttons are Leyline nodes, not GPUI `Div`s. The legacy hook wrote a GPUI click listener into the client's own button node, which is the likely cause of its crash (not proven: no core dump was read). The toolbar action writes into nothing of the client's: it moves a component of its own into the row and draws a normal GPUI button inside it.
+
+To check it live: start Phoenix with `PHOECORD_HOVER_BAR=1`, hover a message, press the button, then Undo. `loader.log` should have `translate: toolbar node bridge ready`, `hooks installed`, `component rendered` and `action inserted`. When a call is not found it says `toolbar unsupported node ABI` and the floating button stays.
 
 ## Earlier floating action and legacy hook
+
+The legacy hook (`hooks/hover_bar.rs`) described below is removed.
 
 The floating Translate button shipped in 1.4.0 and was checked live on Linux Stable 2.0.101989. The notes below record that earlier implementation.
 
@@ -26,7 +39,7 @@ Anchors on the exact `"hover-bar"` and `"hover-bar-more"` literals and reads the
 | `button` | `0x10dda495` | native button builder |
 | `interactivity` | `0x138538d0` | hover-bar `Div` interactivity getter |
 | `append` | `0x12a45bfd` | `append(row, child)` |
-| `message_id` | `row + 0x6b0` | `u64` message id in the row state |
+| `message_id` | `row + 0x6b0` | wrong: a colour pair of the theme. The id is at `state + 0x58` |
 | `icon` | `Language` (0x178 on 2.0.101652) | read from the build's sorted `icons/*.svg` table |
 
 **Hook** — `crates/phoecord-loader/src/hooks/hover_bar.rs`:
@@ -120,7 +133,6 @@ difference to the native More button is found (action tag `r9b`, `Div::id`, labe
 
 ### Remaining
 
-- The native hover-bar button still crashes 2.0.101989 (`PHOECORD_HOVER_BAR=1` is for testing
-  only). The floating button is the supported path.
+- A live check of the toolbar button on Linux; the floating button is the default until then.
 - The proxy races every resolved address when connecting, fixing the 15 s timeout when a broken
   IPv6 route was tried before IPv4 (Google Translate resolves IPv6 first).

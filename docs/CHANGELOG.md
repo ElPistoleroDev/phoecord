@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Translate on Linux: the opt-in button in Discord's own message toolbar (`PHOECORD_HOVER_BAR=1`) is now built the way the Windows one is, with Undo; the old one is gone, it crashed Stable 2.0.101989. Still off by default there, the floating button stays, until it is seen live.
+
 ## [1.5.1] - 2026-12-23
 
 QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.
