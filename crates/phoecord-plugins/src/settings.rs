@@ -108,6 +108,7 @@ pub const KNOWN: &[&str] = &[
     "notification_volume",
     "soundboard_to_voice",
     "secret_ring_tone_enabler",
+    "status_presets",
     "call_timer",
     "pin_dms",
 ];
@@ -2061,6 +2062,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-soundboard-to-voice-hear",
             ),
         ],
+        "status_presets" => vec![SettingSpec::new(
+            "keepState",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-status-presets-keep-state",
+        )],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

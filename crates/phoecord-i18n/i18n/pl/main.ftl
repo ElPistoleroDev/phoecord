@@ -144,6 +144,7 @@ plugin-desc-dearrow = Mniej sensacyjne tytuły i miniatury w osadzeniach YouTube
 plugin-desc-fix_images_quality = Wczytuje załączone obrazy w oryginalnej jakości
 plugin-desc-greet_sticker_picker = Witaj wybraną przez siebie naklejką powitalną
 plugin-desc-sticker_paste = Wybrana naklejka idzie razem z Twoją następną wiadomością, a nie osobno
+plugin-desc-status_presets = Zapisuje twoje statusy, by ustawić wybrany jednym kliknięciem
 plugin-desc-super_reaction_tweaks = Selektor reakcji otwiera się z włączoną superreakcją
 plugin-desc-gif_provider_switcher = Szukaj GIF-ów w Tenor lub Giphy zamiast Klipy
 plugin-desc-gif_names = Nazwij swoje GIF-y, aby :nazwa: w wiadomości je wysyłała

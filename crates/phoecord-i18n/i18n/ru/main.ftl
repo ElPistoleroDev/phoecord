@@ -145,6 +145,7 @@ plugin-desc-dearrow = Спокойные заголовки и превью YouT
 plugin-desc-fix_images_quality = Загружает вложенные изображения в исходном качестве
 plugin-desc-greet_sticker_picker = Приветствие выбранным вами стикером
 plugin-desc-sticker_paste = Выбранный стикер уходит вместе с вашим следующим сообщением, а не отдельно
+plugin-desc-status_presets = Сохраняет ваши статусы, чтобы поставить нужный одним щелчком
 plugin-desc-super_reaction_tweaks = Пикер реакций открывается с включённой супер-реакцией
 plugin-desc-no_server_emojis = Эмодзи серверов не показываются в автодополнении эмодзи
 plugin-desc-gif_provider_switcher = Поиск GIF в Tenor или Giphy вместо Klipy

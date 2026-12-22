@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- StatusPresets (`[plugins.status_presets]`, off by default), after Equicord's plugin: keep your custom statuses (text, emoji, "Clear after", online state) and set one again from your own right-click menu ("Status presets…") or with `/phoecord status`. Nothing else in Discord's settings is touched. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
