@@ -480,6 +480,11 @@ impl Host {
         lock(&self.cache).items_version += 1;
     }
 
+    /// [`State::opening`], for the page's fields.
+    pub fn opening(&self) -> u64 {
+        lock(&self.state).opening()
+    }
+
     /// Whether a modal is open on the page: a plugin's or a confirm step.
     pub fn modal_open(&self) -> bool {
         lock(&self.state).modal_open()

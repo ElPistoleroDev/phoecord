@@ -781,6 +781,26 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
     assert_eq!(options[0].tone, ButtonTone::Plain);
 }
 
+#[test]
+fn a_modal_opened_and_a_setting_reset_are_a_new_opening() {
+    let mut state = State::default();
+    let cog = Press::Cog("translate".into());
+    state.press(&cog, false);
+    let first = state.opening();
+    state.press(&cog, false);
+    assert_eq!(state.opening(), first, "a second click on the same icon");
+    let reset = Press::Reset {
+        plugin: "translate".into(),
+        key: "apiKey".into(),
+    };
+    state.press(&reset, false);
+    let reset = state.opening();
+    assert_ne!(reset, first);
+    state.press(&Press::Close, false);
+    state.press(&cog, false);
+    assert_ne!(state.opening(), reset);
+}
+
 /// The name typed for one session was saved to the next one too.
 #[test]
 fn what_is_typed_in_a_window_goes_with_one_press_only() {
