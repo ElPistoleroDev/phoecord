@@ -215,6 +215,12 @@ const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_KEY: &str =
     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
+/// Lists the `phoecord.exe` processes (pid, tab, command line). In UTF-8: PowerShell prints in the
+/// console code page otherwise, and a user name with non-Latin letters in the path never matches.
+const LIST_PROXIES: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+    Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" | \
+    ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
+
 fn run(cmd: &mut Command) -> Result<()> {
     let what = format!("{cmd:?}");
     let out = cmd.output().with_context(|| format!("running {what}"))?;
@@ -391,14 +397,12 @@ impl System for RealSystem {
         let os = Os::current();
         let out = if os == Os::Windows {
             phoecord_proxy::process::command("powershell")
-                .args([
-                    "-NoProfile",
-                    "-Command",
-                    "Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" |                      ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }",
-                ])
+                .args(["-NoProfile", "-Command", LIST_PROXIES])
                 .output()
         } else {
-            phoecord_proxy::process::command("ps").args(["-eo", "pid=,args="]).output()
+            phoecord_proxy::process::command("ps")
+                .args(["-eo", "pid=,args="])
+                .output()
         }
         .context("listing processes")?;
         let listing = String::from_utf8_lossy(&out.stdout);
@@ -567,6 +571,17 @@ pub mod fake {
             applications_dir: root.join("home/.local/share/applications"),
             portable: false,
         }
+    }
+
+    #[test]
+    fn finds_the_proxy_under_a_cyrillic_user_name() {
+        assert!(LIST_PROXIES.starts_with("[Console]::OutputEncoding = [Text.Encoding]::UTF8;"));
+        let exe = "C:\\Users\\Имя\\AppData\\Local\\PhoeCord\\phoecord.exe";
+        let listing = format!("10\t\"{exe}\" run\r\n");
+        assert_eq!(
+            select_proxy_pids(&listing, &[PathBuf::from(exe)], Os::Windows, 1),
+            vec![10]
+        );
     }
 
     #[test]
