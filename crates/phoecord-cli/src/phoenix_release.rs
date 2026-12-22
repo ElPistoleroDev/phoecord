@@ -629,7 +629,7 @@ mod install_tests {
         let (_, listed) = list_install(&config, &app, Some(PhoenixRelease::Canary)).unwrap();
         assert!(listed);
         let cfg = Config::load(&config).unwrap();
-        assert_eq!(cfg.clients, [app.clone()]);
+        assert_eq!(cfg.clients, std::slice::from_ref(&app));
         assert_eq!(cfg.phoenix.release, PhoenixRelease::Canary);
         assert!(cfg.is_enabled("translate"));
         let (cfg, listed) = list_install(&config, &app, None).unwrap();

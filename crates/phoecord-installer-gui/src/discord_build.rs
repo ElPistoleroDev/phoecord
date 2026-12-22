@@ -340,10 +340,6 @@ fn install_phoenix(
     cancel: &AtomicBool,
     report: &mut dyn FnMut(Progress),
 ) -> Result<String, Fail> {
-    let other = |e: anyhow::Error| match e.downcast::<Error>() {
-        Ok(e) => Fail::from(e),
-        Err(e) => Fail::Other(format!("{e:#}")),
-    };
     let local = if cfg!(windows) {
         phoecord_core::portable::phoenix_local_app_data().map(PathBuf::from)
     } else {
@@ -480,7 +476,7 @@ mod tests {
         std::fs::write(&config, "").unwrap();
         assert!(run().is_ok(), "{:?}", run());
         let cfg = phoecord_proxy::config::Config::load(&config).unwrap();
-        assert_eq!(cfg.clients, [app.clone()]);
+        assert_eq!(cfg.clients, std::slice::from_ref(&app));
     }
 
     /// The build `signatures/discord.json` lists (the loader warns against it, the build watch

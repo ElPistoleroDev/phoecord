@@ -1799,7 +1799,7 @@ mod tests {
         let exe = pe_version::fake_pe(Some((0, 1, 0, 2498)));
         let pkg = package(&[("files/Discord.exe", &exe)]);
         let cancel = AtomicBool::new(false);
-        let mut run = |cancel_at_unpack: bool| {
+        let run = |cancel_at_unpack: bool| {
             cancel.store(false, Ordering::Relaxed);
             let http = Fake::new(pkg.clone());
             let r = stage(
