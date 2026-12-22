@@ -170,7 +170,10 @@ fn only_the_status_is_sent_with_the_version_it_was_read_at() {
         (now.text.as_str(), now.emoji.as_str()),
         ("Out for lunch", "🍜")
     );
-    assert_eq!((now.emoji_id, now.clear), (0, Clear::Minutes(60)));
+    assert_eq!(now.emoji_id, 0);
+    // An hour from now is midnight itself when the test runs at 23:00: read back as "Today".
+    let hour = [Clear::Minutes(60), Clear::Today];
+    assert!(hour.contains(&now.clear), "{:?}", now.clear);
     assert_eq!(now.state.as_deref(), Some("dnd"));
 }
 
