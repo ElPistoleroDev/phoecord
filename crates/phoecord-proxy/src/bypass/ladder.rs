@@ -345,7 +345,9 @@ impl Ladder {
         Status {
             phase,
             step: Some(self.shown(&self.live())),
-            voice_step: Some(self.voice_step()),
+            // While Flow is paused nothing carries voice; after it the loader judges it afresh.
+            voice_step: Some(self.voice_step())
+                .filter(|s| !(self.paused() && matches!(s, Step::Flow(_)))),
             health,
             tried: if climbing { self.tried.len() as u32 } else { 0 },
             of: if climbing { of as u32 } else { 0 },
@@ -470,7 +472,14 @@ impl Ladder {
             {
                 self.voice.step = back;
             }
-        } else if self.parked {
+            return;
+        }
+        if matches!(self.voice_step(), Step::Flow(_)) {
+            // What was seen of voice until now was without Flow.
+            self.voice.since = now;
+            self.voice.health = Health::Unknown;
+        }
+        if self.parked {
             self.parked = false;
             self.attempt(self.step.clone());
         } else if matches!(self.step, Step::Flow(_)) {
@@ -651,6 +660,15 @@ impl Ladder {
     pub fn voice(&mut self, works: bool, at: Now, now: Now) {
         let grace = if works { Duration::ZERO } else { VOICE_GRACE };
         if self.state == State::Off || at < self.voice.since + grace {
+            return;
+        }
+        if self.paused() && matches!(self.voice_step(), Step::Flow(_)) {
+            // Says nothing about the strategy, which does not run.
+            self.voice.health = if works {
+                Health::Works
+            } else {
+                Health::Blocked
+            };
             return;
         }
         if works {
@@ -1550,6 +1568,31 @@ mod tests {
         assert_eq!((l.want().flow, l.want().job), (None, None));
         l.game(false, s(102));
         answer(&mut l, None, Some("X"), all(), 103);
+    }
+
+    #[test]
+    fn voice_failing_while_flow_is_paused_is_not_the_strategys_fault() {
+        // Flow for everything, and Flow for voice alone.
+        let mut alone = begun(auto());
+        alone.voice.step = flow("X");
+        alone.voice.worked = true;
+        answer(&mut alone, None, Some("X"), all(), 5);
+        for (mut l, checks) in [(on_flow(), true), (alone, false)] {
+            l.voice(true, s(6), s(6));
+            l.game(true, s(10));
+            // The loader judges what comes after the game afresh.
+            assert_eq!(l.status().voice_step, None);
+            l.voice(false, s(20), s(20));
+            assert_eq!(l.status().health[&Part::Voice], Health::Blocked);
+            l.game(false, s(30));
+            if checks {
+                answer(&mut l, None, Some("X"), all(), 31);
+            }
+            l.tick(s(40), 0);
+            assert_eq!(l.want().job, None);
+            assert_eq!(l.status().voice_step, Some(flow("X")));
+            no_voice(&mut l, None, Some("X"), 50);
+        }
     }
 
     #[test]
