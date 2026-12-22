@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

@@ -321,3 +321,4 @@ Ruling: P.86 ChannelTabs is deferred, with no owner (owner Nanda, 2026-12-22, "C
 2026-12-22 | P.96 | merged in part | docs pass | the Windows toolbar button (#1215, KAVALDi, with our changes) shipped in 1.4.4; Linux left; our version not seen live
 2026-12-22 | P.44, P.76, P.106 | note | docs pass | shipped in 1.4.4: the leftover sticker of #1210 (not seen live), `organizeMenu` (seen live on Stable 2.0.101989), "Local time" in the user menu (not seen live)
 2026-12-22 | P.97 | review | docs pass | PR #1221 open (jinjer, Windows), not in 1.4.4
+2026-12-22 | P.78 | review | jinjer (Claude session) | probes v27 and v29 on Stable 2.0.101652 (private notes, run by Nanda's session): the splash has no text, the connecting screen asks one function for its tip by an index kept in its state; LoadingQuotes answers there with a static text, and the locator checks the layout it writes in the client's code; not run on Phoenix (2.5.1)

@@ -377,7 +377,7 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 ### P.78. LoadingQuotes (owner: jinjer (ruling 2026-12-17); 1.x)
 
-**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `loading_quotes`: the locator `loading_tip`, the detour `hooks/loading_tip.rs` and Vencord's settings but for its own quote list and `replaceEvents`. **Left:** the live check; Linux. **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.79. oneko (owner: ken; 1.x)
 

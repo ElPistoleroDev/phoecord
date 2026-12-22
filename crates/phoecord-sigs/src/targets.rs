@@ -22,6 +22,7 @@ use crate::{
         frames::WindowRefresh,
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
+        loading_tip::LoadingTip,
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
         member_header::MemberHeader,
@@ -125,6 +126,11 @@ pub struct Targets {
     /// [`Targets::report`] like `tweaks`.
     #[serde(default = "sounds_not_run")]
     pub sounds: Found<SoundCommands>,
+    /// What gives the connecting screen its tip (`locate::loading_tip`), `pick` as an RVA;
+    /// LoadingQuotes (P.78) answers in its place. Kept apart from [`Targets::report`] like
+    /// `tweaks`.
+    #[serde(default = "loading_tip_not_run")]
+    pub loading_tip: Found<LoadingTip>,
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
@@ -342,6 +348,10 @@ fn text_selection_not_run() -> Found<TextSelection> {
 }
 
 fn burst_toggle_not_run() -> Found<BurstToggle> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn loading_tip_not_run() -> Found<LoadingTip> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -995,6 +1005,7 @@ impl Targets {
             calls: Err(not_x86()),
             collapse_channels: Err(not_x86()),
             sounds: Err(not_x86()),
+            loading_tip: Err(not_x86()),
             gif_send: Err(not_x86()),
             burst_toggle: Err(not_x86()),
             autocomplete: Err(not_x86()),
@@ -1124,6 +1135,10 @@ impl Targets {
                 video: c.video,
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
+            loading_tip: crate::locate::loading_tip::loading_tip(ix).map(|t| LoadingTip {
+                pick: rva(t.pick),
+                ..t
+            }),
             sounds: crate::locate::sounds::sound_commands(ix).map(|s| SoundCommands {
                 send: rva(s.send),
                 ..s
@@ -1338,6 +1353,13 @@ impl Targets {
                 self.resolve_font
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "loading_tip",
+                self.loading_tip
+                    .as_ref()
+                    .map(|t| format!("pick {:#010x}, {} tips", t.pick, t.count))
                     .map_err(Clone::clone),
             ),
             (
