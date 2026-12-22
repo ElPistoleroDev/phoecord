@@ -182,6 +182,38 @@ fn rest_reuses_the_clients_headers_and_follows_changes() {
     assert!(e.contains("not signed in"), "{e}");
 }
 
+/// Two accounts in one client: a plugin's call leaves with the token of the account its event
+/// belongs to, or not at all.
+#[test]
+fn rest_goes_out_with_the_token_of_the_events_account() {
+    // base64 of 101 and 202: what a user token starts with.
+    let (first, second) = ("MTAx.a.b", "MjAy.a.b");
+    let (addr, seen) = fake(Box::new(|_| json(200, "{}")));
+    let s = shared(addr);
+    let cfg = Config::default();
+    sign_in(&s, first);
+    let call = |account: Option<u64>| {
+        let mut h = ProxyHost::new(&s, &cfg).with_session(account);
+        h.begin_plugin("p");
+        h.rest("DELETE", "/channels/11/messages/50", None).map(|_| {
+            let v = seen.lock().unwrap();
+            v.last()
+                .unwrap()
+                .header("authorization")
+                .map(str::to_string)
+        })
+    };
+    let e = call(Some(202)).unwrap_err();
+    assert!(e.contains("as this account"), "{e}");
+    assert!(seen.lock().unwrap().is_empty(), "nothing left");
+    sign_in(&s, second);
+    assert_eq!(call(Some(101)).unwrap().as_deref(), Some(first));
+    assert_eq!(call(Some(202)).unwrap().as_deref(), Some(second));
+    // An event of no known account: the newest READY's account, not the newest request's.
+    s.account.lock().unwrap().user_id = Some(101);
+    assert_eq!(call(None).unwrap().as_deref(), Some(first));
+}
+
 #[test]
 fn rest_only_talks_to_the_clients_discord_host() {
     let (addr, seen) = fake(Box::new(|_| json(200, "{}")));

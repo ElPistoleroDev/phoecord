@@ -38,7 +38,7 @@ pub mod timers;
 
 use config::Config;
 use host::{ProxyHost, Shared};
-use phoecord_core::{EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, Val, message_facts};
+use phoecord_core::{EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, UiEvent, Val, message_facts};
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::{Chain, Outcome};
 use std::sync::{Arc, Mutex, RwLock};
@@ -216,6 +216,45 @@ impl Engine {
         }
     }
 
+    /// The client made a request for `route` as `session`'s account: one of its accounts, and for
+    /// a channel's route the one that has it open.
+    pub fn saw_request(&self, session: Option<u64>, route: &str) {
+        self.know(session);
+        if let Some(account) = session {
+            self.shared.account.lock().unwrap().asked(account, route);
+        }
+    }
+
+    /// Whether the client holds more than one account, as far as was seen.
+    pub fn several_accounts(&self) -> bool {
+        self.shared.account.lock().unwrap().known_ids.len() > 1
+    }
+
+    /// The account something the user did in the client belongs to, by the channel or server it was
+    /// done in; `None` when the event names no place or the place tells no account (the newest
+    /// `READY`'s stands in then, `Host::self_id`).
+    fn ui_session(&self, event: &UiEvent<'_>) -> Option<u64> {
+        let (channel, guild) = match *event {
+            UiEvent::MenuAction { channel_id, .. } => (Some(channel_id), None),
+            UiEvent::UserMenuAction {
+                channel_id,
+                guild_id,
+                ..
+            } => (channel_id, guild_id),
+            UiEvent::ChannelMenuAction {
+                channel_id,
+                guild_id,
+                ..
+            } => (Some(channel_id), guild_id),
+            UiEvent::ServerMenuAction { guild_id, .. } => (None, Some(guild_id)),
+            UiEvent::ShortcutAction { channel_id, .. }
+            | UiEvent::TitleBarAction { channel_id, .. } => (channel_id, None),
+            _ => (None, None),
+        };
+        let account = self.shared.account.lock().unwrap();
+        account.account_at(channel, guild)
+    }
+
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
     pub fn on_request(
         &self,
@@ -248,7 +287,7 @@ impl Engine {
         query: Option<&str>,
         body: &mut Option<Val>,
     ) -> (RequestOutcome, Effects) {
-        self.know(session);
+        self.saw_request(session, route);
         let cfg = self.cfg();
         self.shared
             .dev
@@ -419,6 +458,9 @@ impl Engine {
             let me = {
                 let mut account = self.shared.account.lock().unwrap();
                 account.track(&name, d);
+                if let Some(id) = session {
+                    account.saw(id, &name, d);
+                }
                 session.or(account.user_id)
             };
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
@@ -669,6 +711,9 @@ pub fn identify_account(payload: &Val) -> Option<u64> {
         .str_at(&["d", "token"])
         .and_then(account::token_user_id)
 }
+
+#[cfg(test)]
+mod click_account_tests;
 
 #[cfg(test)]
 mod tests {

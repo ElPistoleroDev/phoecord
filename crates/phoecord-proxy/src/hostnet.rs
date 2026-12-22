@@ -119,7 +119,7 @@ impl Net {
         self.state.sessions.observe(host, path, &text(headers));
     }
 
-    /// Forget the session (the client signed out, Discord said 401, …).
+    /// Forget every session (the client signed out).
     pub fn clear(&self) {
         self.state.sessions.clear();
     }
@@ -128,9 +128,10 @@ impl Net {
         self.state.sessions.signed_in()
     }
 
-    /// A Discord API call as the client's own session.
+    /// A Discord API call as the client's own session of `account` (`None`: the newest).
     pub fn rest(
         &self,
+        account: Option<u64>,
         method: &str,
         path: &str,
         body: Option<&Val>,
@@ -138,6 +139,7 @@ impl Net {
     ) -> Result<HostResponse, String> {
         let json = net_rules::encode_body(body)?;
         self.rest_raw(
+            account,
             method,
             path,
             json.map(|b| (b, "application/json".to_string())),
@@ -148,6 +150,7 @@ impl Net {
     /// A Discord API call with files as `multipart/form-data` (`payload_json` + `files[n]`).
     pub fn rest_files(
         &self,
+        account: Option<u64>,
         method: &str,
         path: &str,
         payload: Option<&Val>,
@@ -155,17 +158,18 @@ impl Net {
         upstream: Option<egress::Upstream>,
     ) -> Result<HostResponse, String> {
         let (body, content_type) = multipart(payload, files, &net_rules::new_boundary())?;
-        self.rest_raw(method, path, Some((body, content_type)), upstream)
+        self.rest_raw(account, method, path, Some((body, content_type)), upstream)
     }
 
     fn rest_raw(
         &self,
+        account: Option<u64>,
         method: &str,
         path: &str,
         body: Option<(Vec<u8>, String)>,
         upstream: Option<egress::Upstream>,
     ) -> Result<HostResponse, String> {
-        let call = self.state.begin_rest(method, path)?;
+        let call = self.state.begin_rest(account, method, path)?;
         let mut headers = HeaderMap::new();
         for (n, v) in &call.headers {
             headers.insert(
@@ -327,16 +331,25 @@ impl phoecord_transport::host::Network for Net {
 
     fn rest(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         body: Option<&Val>,
         upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
-        Net::rest(self, method, route, body, parse_upstream(upstream)?)
+        Net::rest(
+            self,
+            account,
+            method,
+            route,
+            body,
+            parse_upstream(upstream)?,
+        )
     }
 
     fn rest_files(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         payload: Option<&Val>,
@@ -345,6 +358,7 @@ impl phoecord_transport::host::Network for Net {
     ) -> Result<HostResponse, String> {
         Net::rest_files(
             self,
+            account,
             method,
             route,
             payload,

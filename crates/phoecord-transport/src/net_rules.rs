@@ -16,6 +16,7 @@
 //!
 //! [`Network`]: crate::host::Network
 
+use crate::account::token_user_id;
 use phoecord_core::{FilePart, HostResponse, Val};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -98,10 +99,30 @@ impl std::fmt::Debug for Session {
     }
 }
 
-/// The one session a transport knows.
+/// The sessions a transport knows, one per account: the client may hold several, each making its
+/// own requests.
 #[derive(Default)]
 pub struct Sessions {
-    inner: Mutex<Option<Session>>,
+    inner: Mutex<Known>,
+}
+
+#[derive(Default)]
+struct Known {
+    /// By the account the token names; a token of another shape has the one place `None`.
+    by_account: HashMap<Option<u64>, Session>,
+    /// The account of the client's newest request.
+    newest: Option<Option<u64>>,
+}
+
+impl Known {
+    fn newest(&self) -> Option<&Session> {
+        self.by_account.get(self.newest.as_ref()?)
+    }
+
+    fn drop_expired(&mut self, now: Instant) {
+        self.by_account
+            .retain(|_, s| now.saturating_duration_since(s.seen) <= SESSION_TTL);
+    }
 }
 
 impl Sessions {
@@ -134,35 +155,72 @@ impl Sessions {
                 kept.push((*name, v));
             }
         }
+        let account = token_user_id(&auth);
         let mut s = self.lock();
         // Keep what an earlier request had when this one omits a header.
-        if let Some(old) = s.as_ref().filter(|o| o.authorization == auth) {
+        if let Some(old) = s
+            .by_account
+            .get(&account)
+            .filter(|o| o.authorization == auth)
+        {
             for (name, v) in &old.headers {
                 if !kept.iter().any(|(n, _)| n == name) {
                     kept.push((name, v.clone()));
                 }
             }
         }
-        *s = Some(Session {
+        let session = Session {
             host,
             prefix,
             authorization: auth,
             headers: kept,
             seen: Instant::now(),
-        });
+        };
+        s.by_account.insert(account, session);
+        s.newest = Some(account);
         true
     }
 
-    /// Forget the session (the client signed out, Discord said 401, …).
+    /// Forget every session (the client signed out).
     pub fn clear(&self) {
-        *self.lock() = None;
+        *self.lock() = Known::default();
+    }
+
+    /// Forget the session `authorization` made (Discord said 401); another account's stays.
+    fn refuse(&self, authorization: &str) {
+        self.lock()
+            .by_account
+            .retain(|_, s| s.authorization != authorization);
+    }
+
+    /// The session of `account`. With none seen yet the newest one stands in only when its token
+    /// names no account at all: never another account's.
+    pub fn of(&self, account: Option<u64>) -> Result<Session, String> {
+        let mut s = self.lock();
+        s.drop_expired(Instant::now());
+        let own = match account {
+            Some(id) => s
+                .by_account
+                .get(&Some(id))
+                .or_else(|| s.newest().filter(|_| s.newest == Some(None))),
+            None => s.newest(),
+        };
+        match own {
+            Some(session) => Ok(session.clone()),
+            None if s.newest().is_some() => {
+                Err("the client made no request as this account yet".into())
+            }
+            None => Err(NOT_SIGNED_IN.into()),
+        }
     }
 
     pub fn signed_in(&self) -> bool {
-        self.current().is_some()
+        let mut s = self.lock();
+        s.drop_expired(Instant::now());
+        !s.by_account.is_empty()
     }
 
-    /// The session, unless it expired.
+    /// The session of the client's newest request, unless it expired.
     pub fn current(&self) -> Option<Session> {
         self.current_at(Instant::now())
     }
@@ -170,12 +228,8 @@ impl Sessions {
     /// [`Sessions::current`] as of `now` (a session older than [`SESSION_TTL`] is dropped).
     pub fn current_at(&self, now: Instant) -> Option<Session> {
         let mut s = self.lock();
-        if s.as_ref()
-            .is_some_and(|x| now.saturating_duration_since(x.seen) > SESSION_TTL)
-        {
-            *s = None;
-        }
-        s.clone()
+        s.drop_expired(now);
+        s.newest().cloned()
     }
 
     /// How long ago the session was last refreshed, as of `now`; `None` without one.
@@ -184,7 +238,7 @@ impl Sessions {
             .map(|s| now.saturating_duration_since(s.seen))
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Session>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Known> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -303,10 +357,15 @@ impl std::fmt::Debug for RestCall {
 }
 
 impl NetState {
-    /// Everything before a Discord API call leaves: a session, an allowed method, a plain route
-    /// ([`clean_route`]) and an open bucket.
-    pub fn begin_rest(&self, method: &str, route: &str) -> Result<RestCall, String> {
-        let session = self.sessions.current().ok_or(NOT_SIGNED_IN)?;
+    /// Everything before a Discord API call leaves: `account`'s session ([`Sessions::of`]), an
+    /// allowed method, a plain route ([`clean_route`]) and an open bucket.
+    pub fn begin_rest(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        route: &str,
+    ) -> Result<RestCall, String> {
+        let session = self.sessions.of(account)?;
         let method = check_method(method)?;
         let route = clean_route(route)?;
         let key = bucket_key(method, &route);
@@ -332,7 +391,7 @@ impl NetState {
     ) {
         self.limits.learn(&call.key, status, header, body);
         if status == 401 {
-            self.sessions.clear();
+            self.sessions.refuse(&call.authorization);
         }
     }
 }
@@ -795,6 +854,35 @@ mod tests {
     }
 
     #[test]
+    fn each_account_calls_with_its_own_token_only() {
+        let n = NetState::default();
+        // base64 of 101 and 202: what a user token starts with.
+        let (first, second) = ("MTAx.a.b", "MjAy.a.b");
+        let sign_in = |token: &'static str| {
+            let auth = [("authorization", token)];
+            let h = headers(&auth);
+            assert!(n.sessions.observe("discord.com", "/api/v9/x", &h));
+        };
+        let token = |account| {
+            n.begin_rest(account, "GET", "/users/@me")
+                .map(|c| c.authorization)
+        };
+        sign_in(first);
+        assert_eq!(token(Some(101)).unwrap(), first);
+        let e = token(Some(202)).unwrap_err();
+        assert!(e.contains("as this account"), "{e}");
+        sign_in(second);
+        assert_eq!(token(Some(101)).unwrap(), first, "not the newest one");
+        assert_eq!(token(Some(202)).unwrap(), second);
+        assert_eq!(token(None).unwrap(), second);
+        // Discord refuses the second's token: the first stays signed in.
+        let call = n.begin_rest(Some(202), "GET", "/users/@me").unwrap();
+        n.end_rest(&call, 401, &headers(&[]), b"");
+        assert!(token(Some(202)).is_err() && token(None).is_err());
+        assert_eq!(token(Some(101)).unwrap(), first);
+    }
+
+    #[test]
     fn sessions_expire() {
         let s = Sessions::default();
         s.observe(
@@ -815,7 +903,7 @@ mod tests {
     fn rest_calls_need_a_session_and_a_401_clears_it() {
         let n = NetState::default();
         assert_eq!(
-            n.begin_rest("GET", "/users/@me").unwrap_err(),
+            n.begin_rest(None, "GET", "/users/@me").unwrap_err(),
             NOT_SIGNED_IN
         );
         n.sessions.observe(
@@ -823,24 +911,26 @@ mod tests {
             "/api/v9/x",
             &headers(&[("authorization", "tok")]),
         );
-        let c = n.begin_rest("get", "/api/v9/channels/1/messages").unwrap();
+        let c = n
+            .begin_rest(None, "get", "/api/v9/channels/1/messages")
+            .unwrap();
         assert_eq!(
             (c.method, c.path.as_str()),
             ("GET", "/api/v9/channels/1/messages")
         );
         assert!(!format!("{c:?}").contains("tok"));
         assert!(
-            n.begin_rest("TRACE", "/x")
+            n.begin_rest(None, "TRACE", "/x")
                 .unwrap_err()
                 .contains("not allowed")
         );
         n.end_rest(&c, 429, &headers(&[("retry-after", "30")]), b"");
         assert!(
-            n.begin_rest("GET", "/channels/1/messages")
+            n.begin_rest(None, "GET", "/channels/1/messages")
                 .unwrap_err()
                 .contains("rate limited")
         );
-        assert!(n.begin_rest("GET", "/channels/2/messages").is_ok());
+        assert!(n.begin_rest(None, "GET", "/channels/2/messages").is_ok());
         n.end_rest(&c, 401, &headers(&[]), b"");
         assert!(!n.sessions.signed_in());
     }

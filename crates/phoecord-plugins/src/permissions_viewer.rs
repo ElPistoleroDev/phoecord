@@ -55,7 +55,7 @@ use phoecord_core::{
     ButtonTone, Event, EventKind, Host, MAX_ROWS, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const PLUGIN_ID: &str = "permissions_viewer";
@@ -332,8 +332,10 @@ struct State {
     channels: HashMap<u64, Channel>,
     /// A member's role ids, without `@everyone`.
     members: Bounded<(u64, u64), Vec<u64>>,
-    /// Yours, by server: never pushed out by other members.
-    mine: HashMap<u64, Vec<u64>>,
+    /// Yours, by server and account: never pushed out by other members.
+    mine: HashMap<(u64, u64), Vec<u64>>,
+    /// The servers of each of your accounts (the client may hold several).
+    accounts: HashMap<u64, HashSet<u64>>,
     nicks: Bounded<(u64, u64), String>,
     users: Users,
 }
@@ -348,6 +350,7 @@ impl Default for State {
             channels: HashMap::new(),
             members: Bounded::new(MEMBERS),
             mine: HashMap::new(),
+            accounts: HashMap::new(),
             nicks: Bounded::new(MEMBERS),
             users: Users::default(),
         }
@@ -439,7 +442,24 @@ impl State {
         self.channels.retain(|_, c| c.guild != id);
         self.members.retain(|&(guild, _)| guild != id);
         self.nicks.retain(|&(guild, _)| guild != id);
-        self.mine.remove(&id);
+        self.mine.retain(|&(guild, _), _| guild != id);
+    }
+
+    fn is_mine(&self, user: u64) -> bool {
+        self.me == Some(user) || self.accounts.contains_key(&user)
+    }
+
+    /// `account` no longer has the server: forgotten unless another of your accounts has it.
+    fn leave(&mut self, account: Option<u64>, guild: u64) {
+        if let Some(account) = account {
+            self.mine.remove(&(guild, account));
+            if let Some(theirs) = self.accounts.get_mut(&account) {
+                theirs.remove(&guild);
+            }
+        }
+        if !self.accounts.values().any(|g| g.contains(&guild)) {
+            self.forget_guild(guild);
+        }
     }
 
     /// A member object; one without `roles` says nothing about them.
@@ -456,8 +476,8 @@ impl State {
         }
         let Some(roles) = m.get("roles") else { return };
         let roles: Vec<u64> = roles.as_list().iter().filter_map(Val::snowflake).collect();
-        if self.me == Some(user) {
-            self.mine.insert(guild, roles);
+        if self.is_mine(user) {
+            self.mine.insert((guild, user), roles);
         } else {
             self.members.insert((guild, user), roles);
         }
@@ -465,14 +485,36 @@ impl State {
 
     fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
         if name == "READY" {
-            // A new session: what the old one said no longer holds.
-            *self = State {
-                sort: self.sort,
-                me: d.id_at(&["user", "id"]),
-                ..State::default()
-            };
+            // A new session: what the account's old one said no longer holds. Another account's
+            // servers stay (each has a connection of its own).
+            let account = d.id_at(&["user", "id"]);
+            let old = account.and_then(|a| self.accounts.remove(&a));
+            if self.accounts.is_empty() {
+                *self = State {
+                    sort: self.sort,
+                    ..State::default()
+                };
+            }
+            for guild in old.unwrap_or_default() {
+                self.leave(account, guild);
+            }
+            if let Some(account) = account {
+                self.accounts.insert(account, HashSet::new());
+            }
+            self.me = account;
         }
         self.me = me.or(self.me);
+        let joined: Vec<u64> = match name {
+            "READY" => {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
+                guilds.iter().filter_map(|g| g.id_at(&["id"])).collect()
+            }
+            "GUILD_CREATE" => d.id_at(&["id"]).into_iter().collect(),
+            _ => Vec::new(),
+        };
+        if let Some(guilds) = self.me.and_then(|me| self.accounts.get_mut(&me)) {
+            guilds.extend(joined);
+        }
         self.users.observe(name, d);
         let list = |key| d.get(key).map(Val::as_list).unwrap_or(&[]);
         let guild_id = d.id_at(&["guild_id"]);
@@ -488,7 +530,7 @@ impl State {
                 if d.get("unavailable").and_then(Val::as_bool) != Some(true)
                     && let Some(id) = d.id_at(&["id"])
                 {
-                    self.forget_guild(id);
+                    self.leave(self.me, id);
                 }
             }
             "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
@@ -537,8 +579,8 @@ impl State {
     }
 
     fn member_roles(&self, guild: u64, user: u64) -> Option<&Vec<u64>> {
-        if self.me == Some(user) {
-            self.mine.get(&guild)
+        if self.is_mine(user) {
+            self.mine.get(&(guild, user))
         } else {
             self.members.get(&(guild, user))
         }
@@ -1276,6 +1318,50 @@ mod tests {
         let model = Arc::new(Permissions::default());
         let chain = Chain::new(vec![Box::new(PermissionsViewer::with_model(model.clone()))]);
         (model, chain, Cfg::default())
+    }
+
+    /// The client may hold two accounts, each with a connection (and a `READY`) of its own.
+    #[test]
+    fn a_second_accounts_ready_keeps_the_firsts_servers_and_roles() {
+        let model = Permissions::default();
+        let see = |me: u64, name: &str, d: &str| {
+            let payload = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+            model.observe_dispatch(name, &payload, Some(me));
+        };
+        let guild = |id: u64| {
+            format!(
+                r#"{{"id":"{id}","properties":{{"owner_id":"9"}},"channels":[{{"id":"{id}0","type":0}}],
+                "roles":[{{"id":"{id}","permissions":"{}"}},{{"id":"{id}1","permissions":"{}"}}]}}"#,
+                set(&[VIEW]),
+                set(&[KICK]),
+            )
+        };
+        let ready = |me: u64, guilds: &str, role: &str| {
+            let members = format!(r#"[[{{"user_id":"{me}","roles":[{role}]}}]]"#);
+            let d = format!(
+                r#"{{"user":{{"id":"{me}"}},"guilds":[{guilds}],"merged_members":{members}}}"#
+            );
+            see(me, "READY", &d);
+        };
+        let can = |guild: u64, user: u64| model.can(guild, user, guild * 10, KICK);
+        // Both are in server 5, where only the first has the role; the second is also in 6.
+        ready(1, &guild(5), r#""51""#);
+        ready(2, &format!("{},{}", guild(5), guild(6)), "");
+        assert_eq!(can(5, 1), Some(true));
+        assert_eq!(can(5, 2), Some(false));
+        // Whichever connection spoke last.
+        see(
+            1,
+            "GUILD_MEMBER_UPDATE",
+            r#"{"guild_id":"5","user":{"id":"77"},"roles":[]}"#,
+        );
+        assert_eq!((can(5, 1), can(5, 2)), (Some(true), Some(false)));
+        // The second leaves the shared server, then starts a session without 6.
+        see(2, "GUILD_DELETE", r#"{"id":"5"}"#);
+        assert_eq!((can(5, 1), can(5, 2)), (Some(true), None));
+        ready(2, "", "");
+        assert_eq!(model.effective(6, 9, None), None, "6 is nobody's now");
+        assert_eq!(can(5, 1), Some(true));
     }
 
     fn feed(chain: &Chain, h: &mut Cfg, name: &str, json: &str) {

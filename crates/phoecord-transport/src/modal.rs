@@ -35,8 +35,34 @@ impl Engine {
     /// plugin queues is returned for the transport to deliver at once. A plugin that is off or
     /// does not listen to it runs nothing (`Err` says why, for the log).
     pub fn modal_event(&self, plugin: &str, event: UiEvent<'_>) -> Result<Effects, String> {
+        self.ui_event_as(self.ui_session(&event), plugin, event)
+    }
+
+    /// A click on a message's row for `plugin` alone, as [`Engine::modal_event`]. The event names
+    /// only the message; `channel` is where the plugin saw it, which says whose click it is.
+    pub fn message_click(
+        &self,
+        plugin: &str,
+        channel: Option<u64>,
+        event: UiEvent<'_>,
+    ) -> Result<Effects, String> {
+        let account = self
+            .shared
+            .account
+            .lock()
+            .unwrap()
+            .account_at(channel, None);
+        self.ui_event_as(account, plugin, event)
+    }
+
+    fn ui_event_as(
+        &self,
+        account: Option<u64>,
+        plugin: &str,
+        event: UiEvent<'_>,
+    ) -> Result<Effects, String> {
         let cfg = self.cfg();
-        let mut host = crate::host::ProxyHost::new(&self.shared, &cfg);
+        let mut host = crate::host::ProxyHost::new(&self.shared, &cfg).with_session(account);
         if self.chain.ui_to(&mut host, plugin, event).is_none() {
             return Err(format!(
                 "{plugin} is off or does not listen to {}",

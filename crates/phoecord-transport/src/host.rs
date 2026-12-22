@@ -25,18 +25,21 @@ pub trait Network: Send + Sync {
     /// Whether the client's session is known, so `rest` can be made as the client.
     fn signed_in(&self) -> bool;
 
-    /// A Discord API call as the client's own session.
+    /// A Discord API call as the client's own session of `account`, never another account's;
+    /// `None`: the account is unknown, the session seen last.
     fn rest(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         body: Option<&Val>,
         upstream: Option<&str>,
     ) -> Result<HostResponse, String>;
 
-    /// A Discord API call with files (`multipart/form-data`).
+    /// A Discord API call with files (`multipart/form-data`), as [`Network::rest`].
     fn rest_files(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         payload: Option<&Val>,
@@ -98,6 +101,7 @@ impl Network for NoNetwork {
     }
     fn rest(
         &self,
+        _: Option<u64>,
         _: &str,
         _: &str,
         _: Option<&Val>,
@@ -107,6 +111,7 @@ impl Network for NoNetwork {
     }
     fn rest_files(
         &self,
+        _: Option<u64>,
         _: &str,
         _: &str,
         _: Option<&Val>,
@@ -726,7 +731,10 @@ impl Host for ProxyHost<'_> {
         body: Option<&Val>,
     ) -> Result<HostResponse, String> {
         self.rest_gate()?;
-        self.shared.net.rest(method, route, body, self.upstream())
+        let account = self.self_id();
+        self.shared
+            .net
+            .rest(account, method, route, body, self.upstream())
     }
 
     fn rest_files(
@@ -737,9 +745,10 @@ impl Host for ProxyHost<'_> {
         files: &[FilePart],
     ) -> Result<HostResponse, String> {
         self.rest_gate()?;
+        let account = self.self_id();
         self.shared
             .net
-            .rest_files(method, route, payload, files, self.upstream())
+            .rest_files(account, method, route, payload, files, self.upstream())
     }
 
     fn fetch(
@@ -1083,6 +1092,7 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         }
         fn rest(
             &self,
+            _: Option<u64>,
             _: &str,
             _: &str,
             _: Option<&Val>,
@@ -1092,6 +1102,7 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         }
         fn rest_files(
             &self,
+            _: Option<u64>,
             _: &str,
             _: &str,
             _: Option<&Val>,

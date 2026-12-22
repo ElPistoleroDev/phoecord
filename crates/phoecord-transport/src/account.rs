@@ -27,6 +27,34 @@ pub struct Account {
     pub cached_guilds: Vec<u64>,
     /// The servers a `READY` or a `GUILD_CREATE` carried this session.
     pub seen_guilds: HashSet<u64>,
+    /// What each account's own connection showed it.
+    places: HashMap<u64, Places>,
+    /// The account of the client's newest request about each channel.
+    opened_by: HashMap<u64, u64>,
+    /// The account of the client's newest request about any channel.
+    shown: Option<u64>,
+}
+
+/// The servers and channels one account has.
+#[derive(Default)]
+struct Places {
+    guilds: HashSet<u64>,
+    channels: HashSet<u64>,
+}
+
+impl Places {
+    fn guild(&mut self, g: &Val) {
+        self.guilds.extend(g.id_at(&["id"]));
+        for key in ["channels", "threads"] {
+            self.channels(g, key);
+        }
+    }
+
+    fn channels(&mut self, d: &Val, key: &str) {
+        let list = d.get(key).map(Val::as_list).unwrap_or_default();
+        self.channels
+            .extend(list.iter().filter_map(|c| c.id_at(&["id"])));
+    }
 }
 
 /// The account a user token belongs to: the first segment of a user token is the base64 of the
@@ -145,6 +173,81 @@ impl Account {
                 }
             });
         self.group_names.insert(id, name);
+    }
+
+    /// What a dispatch on `account`'s own connection says of the places it has.
+    pub fn saw(&mut self, account: u64, t: &str, d: &Val) {
+        if t == "READY" {
+            self.places.remove(&account);
+        }
+        let places = self.places.entry(account).or_default();
+        let id = d.id_at(&["id"]);
+        match t {
+            "READY" => {
+                for g in d.get("guilds").map(Val::as_list).unwrap_or_default() {
+                    places.guild(g);
+                }
+                places.channels(d, "private_channels");
+            }
+            "GUILD_CREATE" => places.guild(d),
+            // `unavailable: true` is an outage, not a leave.
+            "GUILD_DELETE" if d.get("unavailable").and_then(Val::as_bool) != Some(true) => {
+                if let Some(id) = id {
+                    places.guilds.remove(&id);
+                    let guild_of = &self.channel_guild;
+                    places.channels.retain(|c| guild_of.get(c) != Some(&id));
+                }
+            }
+            "CHANNEL_CREATE" | "THREAD_CREATE" => places.channels.extend(id),
+            "CHANNEL_DELETE" | "THREAD_DELETE" => {
+                if let Some(id) = id {
+                    places.channels.remove(&id);
+                }
+            }
+            "THREAD_LIST_SYNC" => places.channels(d, "threads"),
+            "MESSAGE_CREATE" => places.channels.extend(d.id_at(&["channel_id"])),
+            _ => {}
+        }
+    }
+
+    /// The client asked Discord for `route` as `account`: a request about a channel is made for
+    /// the account that has it open, never for one that waits in the account switcher.
+    pub fn asked(&mut self, account: u64, route: &str) {
+        let mut parts = route.trim_matches('/').split('/');
+        if parts.next() == Some("channels")
+            && let Some(channel) = parts.next().and_then(|c| c.parse().ok())
+        {
+            self.opened_by.insert(channel, account);
+            self.shown = Some(account);
+        }
+    }
+
+    /// The account that something the user did in `channel` (or, with none, in `guild`) belongs
+    /// to: the one the client last asked about the channel as, else the one whose connection has
+    /// the place. Where several do, the one a channel was last opened as; `None` when that says
+    /// nothing either.
+    pub fn account_at(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        if let Some(account) = channel.and_then(|c| self.opened_by.get(&c)) {
+            return Some(*account);
+        }
+        // A server `READY` left partial has no channels there: its accounts count by the server.
+        let guild = channel
+            .and_then(|c| self.channel_guild.get(&c).copied())
+            .or(guild);
+        let mut having = self.places.iter().filter(|(_, p)| {
+            channel.is_some_and(|c| p.channels.contains(&c))
+                || guild.is_some_and(|g| p.guilds.contains(&g))
+        });
+        let first = *having.next()?.0;
+        if having.next().is_none() {
+            return Some(first);
+        }
+        self.shown.filter(|a| {
+            self.places.get(a).is_some_and(|p| {
+                channel.is_some_and(|c| p.channels.contains(&c))
+                    || guild.is_some_and(|g| p.guilds.contains(&g))
+            })
+        })
     }
 
     /// Update from a gateway dispatch, before plugins see it.
@@ -283,6 +386,43 @@ mod tests {
         assert_eq!(a.guild_names[&10], "Ember");
         assert_eq!(a.group_names[&20], "bo");
         assert_eq!(a.name_of(3), "Ex");
+    }
+
+    #[test]
+    fn a_place_belongs_to_the_account_that_has_it_or_opened_it() {
+        let mut a = Account::default();
+        let ready = |guilds: &str| j(&format!(r#"{{"guilds":[{guilds}]}}"#));
+        let (own, both) = (
+            r#"{"id":"10","channels":[{"id":"11"}]}"#,
+            r#"{"id":"20","channels":[{"id":"21"},{"id":"22"}]}"#,
+        );
+        for (account, guilds) in [(1, format!("{own},{both}")), (2, both.to_string())] {
+            a.track("READY", &ready(&guilds));
+            a.saw(account, "READY", &ready(&guilds));
+        }
+        assert_eq!(a.account_at(Some(11), None), Some(1));
+        assert_eq!(a.account_at(None, Some(10)), Some(1));
+        assert_eq!(a.account_at(Some(21), None), None, "both have it");
+        assert_eq!(a.account_at(Some(99), None), None, "nobody has it");
+        assert_eq!(a.account_at(None, None), None);
+        // A request that names no channel says nothing.
+        a.asked(1, "/users/@me/settings");
+        assert_eq!(a.account_at(Some(21), None), None);
+        a.asked(1, "/channels/21/messages");
+        assert_eq!(a.account_at(Some(21), None), Some(1));
+        assert_eq!(a.account_at(Some(22), None), Some(1), "the one shown");
+        assert_eq!(a.account_at(None, Some(20)), Some(1));
+        a.asked(2, "/channels/22/messages");
+        assert_eq!(a.account_at(Some(21), None), Some(1), "opened as the first");
+        assert_eq!(a.account_at(Some(22), None), Some(2));
+        assert_eq!(
+            a.account_at(Some(11), None),
+            Some(1),
+            "the second has no 11"
+        );
+        // The first leaves the shared server.
+        a.saw(1, "GUILD_DELETE", &j(r#"{"id":"20"}"#));
+        assert_eq!(a.account_at(None, Some(20)), Some(2));
     }
 
     #[test]

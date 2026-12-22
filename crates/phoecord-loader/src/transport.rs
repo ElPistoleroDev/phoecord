@@ -229,15 +229,21 @@ impl InProcessTransport {
     }
 
     /// Whether the `send` detour should read this request's headers for the plugins' session:
-    /// only Discord API URLs, and only when the session is missing or due for a refresh.
+    /// only Discord API URLs, and only when the session is missing or due for a refresh. With
+    /// several accounts in the client every one is read: its token says whose request it is.
     pub fn wants_session(&self, url: &str) -> bool {
-        self.active && self.net.as_ref().is_some_and(|n| n.wants_session(url))
+        self.active
+            && self.net.as_ref().is_some_and(|n| {
+                n.wants_session(url) || (n.is_api(url) && self.engine().several_accounts())
+            })
     }
 
     /// The headers of the client's request to `url`, for the plugins' session.
     pub fn session(&self, url: &str, headers: &[Header]) {
         if let Some(net) = self.net.as_ref().filter(|_| self.active) {
-            net.observe(url, headers);
+            let account = net.observe(url, headers);
+            self.engine()
+                .saw_request(account, &crate::hooks::http::route_of(url));
         }
     }
 
@@ -300,10 +306,11 @@ impl InProcessTransport {
             shift: press.shift,
             backspace: press.backspace,
         };
+        let channel = phoecord_plugins::message_click_actions::channel_of(press.message);
         let effects = self
             .hooks
             .engine()
-            .modal_event("message_click_actions", event)?;
+            .message_click("message_click_actions", channel, event)?;
         self.deliver(|d| d.effects(effects));
         Ok(())
     }
@@ -732,6 +739,35 @@ mod tests {
         on.session(api, &auth);
         assert!(net.signed_in());
         assert!(!on.wants_session(api), "a fresh session is not read again");
+    }
+
+    #[test]
+    fn with_two_accounts_every_request_says_whose_channel_it_is() {
+        let api = "https://discord.com/api/v9/channels/21/messages?limit=50";
+        // base64 of 101 and 202: what a user token starts with.
+        let auth = |token: &str| {
+            [Header {
+                name: "authorization".into(),
+                value: token.as_bytes().to_vec(),
+                sensitive: true,
+            }]
+        };
+        let transport = InProcessTransport::new(engine(), all(), logger().0)
+            .with_network(Arc::new(LoaderNet::new()));
+        let opened = || {
+            let account = transport.engine().shared.account.lock().unwrap();
+            account.account_at(Some(21), None)
+        };
+        transport.session(api, &auth("MTAx.a.b"));
+        assert!(!transport.wants_session(api), "one account: only when due");
+        assert_eq!(opened(), Some(101));
+        for ready in [r#"{"user":{"id":"101"}}"#, r#"{"user":{"id":"202"}}"#] {
+            transport.dispatch("READY", ready.as_bytes());
+        }
+        assert!(transport.wants_session(api));
+        assert!(!transport.wants_session("https://cdn.discordapp.com/x.png"));
+        transport.session(api, &auth("MjAy.a.b"));
+        assert_eq!(opened(), Some(202));
     }
 
     #[test]

@@ -439,7 +439,7 @@ impl Proxy {
 
 /// Asks Discord for `route` as the client's own session; the JSON body of a 2xx answer.
 fn rest_body(net: &Net, guild: u64, route: &str) -> Option<Val> {
-    match net.rest("GET", route, None, None) {
+    match net.rest(None, "GET", route, None, None) {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
@@ -606,7 +606,13 @@ impl ipc::UiHost for Proxy {
         plugin: &str,
         event: phoecord_core::UiEvent<'_>,
     ) -> std::result::Result<(), String> {
-        let effects = self.engine.modal_event(plugin, event)?;
+        let effects = match event {
+            phoecord_core::UiEvent::MessageClick { message_id, .. } => {
+                let channel = phoecord_plugins::message_click_actions::channel_of(message_id);
+                self.engine.message_click(plugin, channel, event)?
+            }
+            _ => self.engine.modal_event(plugin, event)?,
+        };
         self.deliver(effects);
         Ok(())
     }

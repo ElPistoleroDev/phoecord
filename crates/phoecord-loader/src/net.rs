@@ -19,6 +19,7 @@
 
 use crate::hooks::abi::Header;
 use phoecord_core::{FilePart, HostResponse, Val};
+use phoecord_transport::account::token_user_id;
 use phoecord_transport::host::Network;
 use phoecord_transport::net_rules::{self, MAX_BODY, NetState, TIMEOUT, header_text};
 use std::net::SocketAddr;
@@ -102,13 +103,16 @@ impl LoaderNet {
         api_url(url).is_some() && self.state.sessions.age_at(now).is_none_or(|a| a > REFRESH)
     }
 
+    /// Whether `url` is a request to the Discord API.
+    pub fn is_api(&self, url: &str) -> bool {
+        api_url(url).is_some()
+    }
+
     /// The session from one of the client's own requests: `url` as the client sent it, `headers`
     /// as `abi::read_headers` read them. Other hosts and paths, and requests without
-    /// `authorization`, change nothing.
-    pub fn observe(&self, url: &str, headers: &[Header]) {
-        let Some((host, path)) = api_url(url) else {
-            return;
-        };
+    /// `authorization`, change nothing. Returns the account the request's token names.
+    pub fn observe(&self, url: &str, headers: &[Header]) -> Option<u64> {
+        let (host, path) = api_url(url)?;
         let lookup = |n: &str| {
             headers
                 .iter()
@@ -117,6 +121,7 @@ impl LoaderNet {
                 .map(str::to_string)
         };
         self.state.sessions.observe(&host, path, &lookup);
+        token_user_id(&lookup("authorization")?)
     }
 
     fn url(&self, host: &str, path: &str) -> String {
@@ -128,13 +133,14 @@ impl LoaderNet {
 
     fn rest_raw(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         body: Option<(Vec<u8>, String)>,
         upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
         no_upstream(upstream)?;
-        let call = self.state.begin_rest(method, route)?;
+        let call = self.state.begin_rest(account, method, route)?;
         let mut headers: Vec<(String, String)> = call
             .headers
             .iter()
@@ -218,6 +224,7 @@ impl Network for LoaderNet {
 
     fn rest(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         body: Option<&Val>,
@@ -225,6 +232,7 @@ impl Network for LoaderNet {
     ) -> Result<HostResponse, String> {
         let json = net_rules::encode_body(body)?;
         self.rest_raw(
+            account,
             method,
             route,
             json.map(|b| (b, "application/json".to_string())),
@@ -234,6 +242,7 @@ impl Network for LoaderNet {
 
     fn rest_files(
         &self,
+        account: Option<u64>,
         method: &str,
         route: &str,
         payload: Option<&Val>,
@@ -241,7 +250,7 @@ impl Network for LoaderNet {
         upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
         let body = net_rules::multipart(payload, files, &net_rules::new_boundary())?;
-        self.rest_raw(method, route, Some(body), upstream)
+        self.rest_raw(account, method, route, Some(body), upstream)
     }
 
     fn fetch(
@@ -441,11 +450,13 @@ mod tests {
     fn calls_are_refused_without_a_session_or_with_an_upstream() {
         let (addr, seen) = fake(|_| (200, "", "{}"));
         let net = LoaderNet::for_test(addr);
-        let e = net.rest("GET", "/users/@me", None, None).unwrap_err();
+        let e = net.rest(None, "GET", "/users/@me", None, None).unwrap_err();
         assert_eq!(e, net_rules::NOT_SIGNED_IN);
         net.observe(API, &client("tok"));
         for up in ["socks5://127.0.0.1:1080", "http://proxy:8080"] {
-            let e = net.rest("GET", "/users/@me", None, Some(up)).unwrap_err();
+            let e = net
+                .rest(None, "GET", "/users/@me", None, Some(up))
+                .unwrap_err();
             assert_eq!(e, NO_UPSTREAM);
             let list = ["api.example.com".to_string()];
             let e = net
@@ -453,7 +464,10 @@ mod tests {
                 .unwrap_err();
             assert_eq!(e, NO_UPSTREAM);
         }
-        assert!(net.rest("GET", "/users/@me", None, Some("  ")).is_ok());
+        assert!(
+            net.rest(None, "GET", "/users/@me", None, Some("  "))
+                .is_ok()
+        );
         assert_eq!(
             seen.lock().unwrap().len(),
             1,
@@ -474,7 +488,7 @@ mod tests {
         net.observe(API, &client("tok"));
         // A later request without the other headers keeps them for the same token.
         net.observe(API, &[h("authorization", "tok")]);
-        let r = net.rest("get", "/users/@me?x=1", None, None).unwrap();
+        let r = net.rest(None, "get", "/users/@me?x=1", None, None).unwrap();
         assert_eq!(r.status, 200);
         assert_eq!(r.body.as_ref().unwrap().str_at(&["id"]), Some("1"));
         assert!(
@@ -507,6 +521,7 @@ mod tests {
         }];
         let r = net
             .rest_files(
+                None,
                 "POST",
                 "/channels/9/messages",
                 Some(&Val::map()),
@@ -520,10 +535,13 @@ mod tests {
                 .is_some_and(|c| c.starts_with("multipart/form-data; boundary="))
         );
         assert!(
-            net.rest("GET", "https://evil.example/x", None, None)
+            net.rest(None, "GET", "https://evil.example/x", None, None)
                 .is_err()
         );
-        assert_eq!(net.rest("GET", "/gone", None, None).unwrap().status, 401);
+        assert_eq!(
+            net.rest(None, "GET", "/gone", None, None).unwrap().status,
+            401
+        );
         assert!(!net.signed_in(), "a 401 from Discord drops the session");
         assert_eq!(seen.lock().unwrap().len(), 3);
     }
@@ -534,13 +552,13 @@ mod tests {
         let net = LoaderNet::for_test(addr);
         net.observe(API, &client("tok"));
         assert_eq!(
-            net.rest("GET", "/channels/1/messages", None, None)
+            net.rest(None, "GET", "/channels/1/messages", None, None)
                 .unwrap()
                 .status,
             429
         );
         let e = net
-            .rest("GET", "/channels/1/messages", None, None)
+            .rest(None, "GET", "/channels/1/messages", None, None)
             .unwrap_err();
         assert!(e.contains("rate limited by Discord"), "{e}");
         assert_eq!(seen.lock().unwrap().len(), 1);

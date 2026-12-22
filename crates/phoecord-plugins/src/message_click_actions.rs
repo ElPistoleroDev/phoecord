@@ -220,9 +220,9 @@ pub struct Note {
     pub author: u64,
     pub kind: i64,
     pub flags: i64,
-    /// An interaction's `interaction_metadata.authorizing_integration_owners` names the user
-    /// (an app the user installed for themself).
-    pub own_user_app: bool,
+    /// The user an interaction's `interaction_metadata.authorizing_integration_owners` names, who
+    /// installed the app for themself.
+    pub app_owner: Option<u64>,
 }
 
 /// Notes of the messages seen, by message id.
@@ -248,7 +248,7 @@ impl MessageNotes {
     }
 
     /// Notes what `message` says; an edit carries only some fields, which then update the note.
-    fn see(&self, message: &Val, me: Option<u64>) {
+    fn see(&self, message: &Val) {
         let Some(id) = message.id_at(&["id"]) else {
             return;
         };
@@ -266,12 +266,13 @@ impl MessageNotes {
         if let Some(f) = message.at(&["flags"]).and_then(Val::as_i64) {
             note.flags = f;
         }
-        if let (Some(me), Some(owners)) = (
-            me,
-            message.at(&["interaction_metadata", "authorizing_integration_owners"]),
-        ) {
-            note.own_user_app = matches!(owners, Val::Map(m)
-                if m.iter().any(|(k, v)| k.as_str() == Some("1") && v.snowflake() == Some(me)));
+        if let Some(Val::Map(owners)) =
+            message.at(&["interaction_metadata", "authorizing_integration_owners"])
+        {
+            note.app_owner = owners
+                .iter()
+                .find(|(k, _)| k.as_str() == Some("1"))
+                .and_then(|(_, v)| v.snowflake());
         }
         if note.channel != 0 {
             map.insert(id, note);
@@ -304,6 +305,18 @@ fn rights_in(model: &Permissions, host: &dyn Host, channel: u64, me: u64) -> Rig
 pub fn shared_notes() -> Arc<MessageNotes> {
     static SHARED: OnceLock<Arc<MessageNotes>> = OnceLock::new();
     SHARED.get_or_init(Arc::default).clone()
+}
+
+/// The channel of a message the built-in plugin (or MessageLogger) saw: a click names only the
+/// message, and the transport tells by the channel which account clicked.
+pub fn channel_of(message: u64) -> Option<u64> {
+    let noted = shared_notes().get(message).map(|n| n.channel);
+    noted
+        .or_else(|| {
+            let marks = crate::message_logger::shared_marks();
+            marks.get(message).map(|m| m.channel_id)
+        })
+        .filter(|c| *c != 0)
 }
 
 /// `GET /channels/{id}/messages`: the history the client loads.
@@ -400,7 +413,7 @@ impl MessageClickActions {
             editing: false,
             kind: note.kind,
             flags: note.flags,
-            own_user_app: note.own_user_app,
+            own_user_app: note.app_owner == Some(me),
         };
         let rights = rights_in(&self.permissions, host, channel, me);
         let action = decide(&Settings::read(host), click, target, rights);
@@ -471,8 +484,7 @@ impl Plugin for MessageClickActions {
                 body,
                 ..
             } if is_history(method, route) => {
-                let me = host.self_id();
-                body.as_list().iter().for_each(|m| self.notes.see(m, me));
+                body.as_list().iter().for_each(|m| self.notes.see(m));
             }
             Event::Dispatch { name, payload, .. } => {
                 // The permission model is PermissionsViewer's while it is on, and this plugin's
@@ -484,7 +496,7 @@ impl Plugin for MessageClickActions {
                 if matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
                     && let Some(d) = payload.get("d")
                 {
-                    self.notes.see(d, host.self_id());
+                    self.notes.see(d);
                 }
             }
             _ => {}
@@ -998,7 +1010,7 @@ mod tests {
             "MESSAGE_CREATE",
             r#"{"id":"900","channel_id":"20","author":{"id":"5"},"type":20,"interaction_metadata":{"authorizing_integration_owners":{"1":"1"}}}"#,
         );
-        assert!(notes.get(MSG).unwrap().own_user_app);
+        assert_eq!(notes.get(MSG).unwrap().app_owner, Some(1));
         let mut h = host();
         click(&p, &mut h, 1, true);
         assert_eq!(h.rest_calls.len(), 1);
