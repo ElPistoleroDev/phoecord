@@ -43,10 +43,11 @@ const TABLE: [u8; 6] = [0x0F, 0xB6, 0xC3, 0x48, 0x8D, 0x0D];
 /// The largest geometry function (0x804 bytes on 2.0.101321).
 const MAX_SIZE: usize = 0x1000;
 
-/// `xor ebx, ebx; nop`.
-const STATUS_KEPT: [u8; 3] = [0x31, 0xDB, 0x90];
-/// `xor r8d, r8d`.
-const STATUS_TESTED: [u8; 3] = [0x45, 0x31, 0xC0];
+/// `xor ebx, ebx; nop`, and the byte after it as the build has it: the loader writes a patch with
+/// one store, which is 1, 2 or 4 bytes wide on Windows, never 3.
+const STATUS_KEPT: [u8; 4] = [0x31, 0xDB, 0x90, OPENING[3]];
+/// `xor r8d, r8d`, and the unchanged byte after it.
+const STATUS_TESTED: [u8; 4] = [0x45, 0x31, 0xC0, OPENING[9]];
 
 /// The two patches that make every status mark the online one, in address order.
 pub fn shape_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
@@ -210,7 +211,11 @@ mod tests {
         // `mov ebx, r8d` and `test r8b, r8b`, six bytes apart, are what the patches rewrite.
         assert_eq!(&OPENING[..3], [0x44, 0x89, 0xC3]);
         assert_eq!(&OPENING[6..9], [0x45, 0x84, 0xC0]);
-        assert_eq!(STATUS_KEPT.len(), 3);
-        assert_eq!(STATUS_TESTED.len(), 3);
+        // The fourth byte is the next instruction's first, written back unchanged, so each patch
+        // is a width the loader can store at once.
+        assert_eq!(STATUS_KEPT[3], OPENING[3]);
+        assert_eq!(STATUS_TESTED[3], OPENING[9]);
+        assert!(matches!(STATUS_KEPT.len(), 1 | 2 | 4));
+        assert!(matches!(STATUS_TESTED.len(), 1 | 2 | 4));
     }
 }

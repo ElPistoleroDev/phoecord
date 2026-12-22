@@ -294,11 +294,19 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
             "{name}: status_shape at {:#x} and {:#x}",
             kept.site, tested.site
         );
-        assert_eq!(kept.shipped(), [0x44, 0x89, 0xC3], "{name}");
-        assert_eq!(kept.patched(), [0x31, 0xDB, 0x90], "{name}");
-        assert_eq!(tested.shipped(), [0x45, 0x84, 0xC0], "{name}");
-        assert_eq!(tested.patched(), [0x45, 0x31, 0xC0], "{name}");
+        assert_eq!(kept.shipped(), [0x44, 0x89, 0xC3, 0x48], "{name}");
+        assert_eq!(kept.patched(), [0x31, 0xDB, 0x90, 0x48], "{name}");
+        assert_eq!(tested.shipped(), [0x45, 0x84, 0xC0, 0x40], "{name}");
+        assert_eq!(tested.patched(), [0x45, 0x31, 0xC0, 0x40], "{name}");
         assert_eq!(tested.site, kept.site + 6, "{name}");
+        // One store has to write each of them (the loader's `one_line`).
+        for patch in [kept, tested] {
+            assert!(
+                patch.site % 64 + patch.len <= 64,
+                "{name}: {:#x}",
+                patch.site
+            );
+        }
     }
 }
 

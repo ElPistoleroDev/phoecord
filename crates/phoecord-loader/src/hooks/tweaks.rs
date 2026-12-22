@@ -791,7 +791,7 @@ enabled = true"
     fn color_sighted_is_two_patches_all_or_none() {
         let mut t = Tweaks::missed("not found");
         assert!(Switch::StatusShape.patches(&t).is_err());
-        let kept = patch(&[0x44, 0x89, 0xc3], &[0x31, 0xdb, 0x90]);
+        let kept = patch(&[0x44, 0x89, 0xc3, 0x48], &[0x31, 0xdb, 0x90, 0x48]);
         let tested = patch(&[0x45, 0x84, 0xc0], &[0x45, 0x31, 0xc0]);
         t.status_shape = Ok([kept, tested]);
         assert_eq!(Switch::StatusShape.patches(&t), Ok(vec![kept, tested]));
