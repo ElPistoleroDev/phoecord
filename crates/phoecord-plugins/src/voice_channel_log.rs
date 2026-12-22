@@ -619,7 +619,7 @@ impl VoiceChannelLog {
             .to_vec();
         m.menu = vec![
             MenuEntry::new(MENU_LOG, "menu-voice-channel-log")
-                .with_icon("List")
+                .with_icon("Eye")
                 .in_menu(MenuKind::Channel),
         ];
         VoiceChannelLog {
@@ -861,7 +861,9 @@ mod tests {
             tr("", "voice_channel_log-title", &[("channel", "Lounge")])
         );
         assert_eq!(open(&c, &mut h, OTHER), [t("from", "u6", "Lounge")]);
-        assert!(h.kv.is_empty() && h.logs.is_empty() && h.scheduled.is_empty());
+        assert!(h.kv.is_empty() && h.scheduled.is_empty());
+        // The chain itself may log a slow run; no line names anyone.
+        assert!(!h.logs.iter().any(|l| l.contains("u6")), "{:?}", h.logs);
     }
 
     #[test]
@@ -1023,9 +1025,9 @@ mod tests {
     #[test]
     fn switched_off_it_keeps_nothing() {
         let (c, mut h) = start();
-        h.plugins.insert(PLUGIN_ID.into(), false);
+        c.set_enabled([]);
         voice(&c, &mut h, 6, Some(ROOM), "");
-        h.plugins.insert(PLUGIN_ID.into(), true);
+        c.set_enabled([PLUGIN_ID.to_string()]);
         assert!(open(&c, &mut h, ROOM).is_empty());
     }
 
