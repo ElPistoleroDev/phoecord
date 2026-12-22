@@ -47,6 +47,8 @@ pub const TICK_MS: u64 = 750;
 const TICK_TAG: &str = "fetch";
 /// A tick that did not come by now is lost (the plugin was off when it was due).
 const TICK_LOST: Duration = Duration::from_millis(10 * TICK_MS);
+/// How long after a lookup that failed a row on screen asks again.
+const RETRY: Duration = Duration::from_secs(60);
 /// The most fetches per tick (the host allows five in five seconds).
 const PER_TICK: usize = 2;
 /// Vencord's limits: no avatars on a message with more reactions, and this many per reaction.
@@ -232,7 +234,8 @@ impl Reactors {
         let mut shown = Vec::new();
         for r in &mut note.reactions {
             let Some(users) = &r.users else {
-                match r.asked {
+                let asked = r.asked.filter(|at| now.duration_since(*at) < RETRY);
+                match asked {
                     None if queue.len() < MAX_QUEUE => {
                         r.asked = Some(now);
                         queue.push_back((message, r.emoji.clone()));
@@ -369,7 +372,7 @@ impl Reactors {
     }
 
     /// Fetches up to [`PER_TICK`] asked reactors; a refusal (the host's limit) waits for the
-    /// next tick.
+    /// next tick, a failure that may pass (no network, 429, 5xx) for [`RETRY`].
     fn fetch(&self, host: &mut dyn Host) {
         for _ in 0..PER_TICK {
             let Some((message, emoji, channel, asked)) = self.lock().next() else {
@@ -383,6 +386,7 @@ impl Reactors {
                 Ok(r) if r.status == 200 => {
                     r.body.map(|b| b.as_list().to_vec()).unwrap_or_default()
                 }
+                Ok(r) if r.status == 429 || r.status >= 500 => continue,
                 Ok(_) => Vec::new(),
                 Err(e) if e.contains("rate limited") => {
                     let mut st = self.lock();
@@ -393,7 +397,7 @@ impl Reactors {
                     }
                     return;
                 }
-                Err(_) => Vec::new(),
+                Err(_) => continue,
             };
             let mut st = self.lock();
             let mut ids = Vec::new();
@@ -1020,5 +1024,29 @@ mod tests {
         *p.reactors.ticking() = Instant::now().checked_sub(TICK_LOST + Duration::from_secs(1));
         history(&p, &mut h, PAGE);
         assert_eq!(h.scheduled.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_lookup_is_tried_again_while_the_row_is_on_screen() {
+        let store = Arc::new(Reactors::default());
+        let p = WhoReacted::with_reactors(store.clone());
+        let mut h = Rec::default().answer_once("GET", PARTY, 502, "{}").answer(
+            "GET",
+            PARTY,
+            200,
+            r#"[{"id":"5"}]"#,
+        );
+        let page = r#"[{"id":"9","reactions":[{"count":1,"emoji":{"id":"555","name":"party"}}]}]"#;
+        history(&p, &mut h, page);
+        store.show(9);
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        store.show(9);
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(h.rest_calls.len(), 1, "not at once");
+        let long_ago = Instant::now().checked_sub(RETRY).unwrap();
+        store.lock().messages.get_mut(&9).unwrap().reactions[0].asked = Some(long_ago);
+        assert_eq!(store.show(9), Some((vec![], true)));
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(store.show(9).unwrap().0[0].avatars, [(5, None)]);
     }
 }
