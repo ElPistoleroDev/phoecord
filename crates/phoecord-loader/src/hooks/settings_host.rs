@@ -382,7 +382,10 @@ impl Host {
         let ids: Vec<String> =
             self.with_source(|src| src.manifests.iter().map(|m| m.id.clone()).collect());
         let path = plugin_marks::path(&self.paths.data);
-        let mut read = Marks::load(&path);
+        let (mut read, unread) = match Marks::load(&path) {
+            Ok(marks) => (marks, None),
+            Err(e) => (Marks::default(), Some(e)),
+        };
         if ids.is_empty() {
             // The proxy has not answered: counted when it has.
             return (read, BTreeSet::new());
@@ -393,7 +396,8 @@ impl Host {
             ids.iter().map(String::as_str),
             env!("CARGO_PKG_VERSION"),
         ));
-        if let Err(e) = read.save(&path) {
+        // Over a file that could not be read nothing is written: it has the favourites.
+        if let Err(e) = unread.map_or_else(|| read.save(&path), Err) {
             (self.log)(&format!(
                 "settings page: {} not written ({e})",
                 path.display()
@@ -557,8 +561,14 @@ impl Host {
                 let Some((marks, _)) = marks.as_mut() else {
                     return;
                 };
-                marks.toggle(&id);
-                if let Err(e) = marks.save(&path) {
+                // What the click meant on this page, whatever another Discord saved meanwhile.
+                let on = !marks.favorites.contains(&id);
+                let saved = marks.change(&path, |m| {
+                    if m.favorites.contains(&id) != on {
+                        m.toggle(&id);
+                    }
+                });
+                if let Err(e) = saved {
                     (self.log)(&format!("settings page: favourite not kept ({e})"));
                 }
             }
@@ -569,13 +579,15 @@ impl Host {
                 let Some((marks, _)) = marks.as_mut() else {
                     return;
                 };
-                if shown {
-                    marks.hidden_buttons.remove(&id);
-                } else {
-                    marks.hidden_buttons.insert(id);
-                }
+                let saved = marks.change(&path, |m| {
+                    if shown {
+                        m.hidden_buttons.remove(&id);
+                    } else {
+                        m.hidden_buttons.insert(id);
+                    }
+                });
                 chat_buttons::hide(marks.hidden_buttons.clone());
-                if let Err(e) = marks.save(&path) {
+                if let Err(e) = saved {
                     (self.log)(&format!("settings page: hidden button not kept ({e})"));
                 }
             }
