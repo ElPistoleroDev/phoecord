@@ -6,7 +6,7 @@
 
 use crate::{
     Found,
-    index::{Func, Index, Native, Op, Value},
+    index::{Func, Index, Isa, Native, Op, Step, Value, flow},
     one,
 };
 
@@ -34,8 +34,9 @@ fn loads_prefix(ix: &Index<'_>, func: &Func<'_>, prefix: &[u8]) -> bool {
 }
 
 /// Whether `func` writes `value` as the first word of what its first argument points to, through
-/// any register (the out pointer is moved into a callee-saved one first).
-fn stores_first_word(func: &Func<'_>, value: u64) -> bool {
+/// any register (the out pointer is moved into a callee-saved one first). The Linux build makes
+/// some of its constants from another ([`adjusted`]).
+fn stores_first_word(ix: &Index<'_>, func: &Func<'_>, value: u64) -> bool {
     let steps = func.steps();
     steps.iter().enumerate().any(|(at, step)| match step.op {
         Op::Store {
@@ -50,13 +51,49 @@ fn stores_first_word(func: &Func<'_>, value: u64) -> bool {
             offset: 0,
             size: 8,
             ..
-        } => steps[..at]
-            .iter()
-            .rev()
-            .find(|before| before.writes & 1 << reg != 0)
-            .is_some_and(|before| matches!(before.op, Op::Imm { value: v, .. } if v == value)),
+        } => {
+            let mut writes = steps[..at]
+                .iter()
+                .rev()
+                .filter(|before| before.writes & 1 << reg != 0);
+            let imm = |step: &Step| match step.op {
+                Op::Imm { value, .. } => Some(value),
+                _ => None,
+            };
+            writes.next().is_some_and(|last| {
+                imm(last)
+                    .or_else(|| adjusted(ix, last, writes.next().and_then(imm)?))
+                    .is_some_and(|stored| stored == value)
+            })
+        }
         _ => None::<()>.is_some(),
     })
+}
+
+/// What `step` leaves in the 64-bit register it changes when that held `before`: `inc reg` and
+/// `or reg, imm`, as in Linux's `movabs rax, 8000000000000000h; or rax, 2`.
+fn adjusted(ix: &Index<'_>, step: &Step, before: u64) -> Option<u64> {
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind};
+    if !matches!(step.native, Native::X86(Mnemonic::Inc | Mnemonic::Or)) {
+        return None;
+    }
+    let code = ix.image.read(step.at, usize::from(step.len))?;
+    let ins = Decoder::with_ip(64, code, step.at as u64, DecoderOptions::NONE).decode();
+    if ins.op0_kind() != OpKind::Register || !ins.op0_register().is_gpr64() {
+        return None;
+    }
+    match (ins.mnemonic(), ins.op_count()) {
+        (Mnemonic::Inc, 1) => Some(before.wrapping_add(1)),
+        (Mnemonic::Or, 2)
+            if matches!(
+                ins.op1_kind(),
+                OpKind::Immediate8to64 | OpKind::Immediate32to64
+            ) =>
+        {
+            Some(before | ins.immediate(1))
+        }
+        _ => None,
+    }
 }
 
 /// `suspicious_download(out: *mut Option<Sus>, url, len) -> out`: the one function that loads the
@@ -67,7 +104,7 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
         .text(b"archive/refs")
         .into_iter()
         .flat_map(|hit| ix.loaders(hit..hit + 1).iter().copied().collect::<Vec<_>>())
-        .filter(|func| stores_first_word(func, u64::MAX))
+        .filter(|func| stores_first_word(ix, func, u64::MAX))
         .map(|func| func.start)
         .collect::<Vec<_>>();
     found.sort_unstable();
@@ -78,6 +115,11 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
 /// `is_protocol_trusted(ctx, url, len) -> bool`. The link classifier is the caller of
 /// [`suspicious_download`] that also loads `/quest-preview`; of its callees, the protocol check is
 /// the one that a small "open unless trusted" wrapper also calls first, testing its answer.
+///
+/// The Linux build (2.0.101989) has no such function. The classifier and the wrapper hand the
+/// check's address to one function shared with the website check, and the check itself takes
+/// `(url, len, defaults, count, …)` and also answers a caller outside the link dialog, so neither
+/// can stand for this one: the name misses there.
 fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
     const WRAPPER: usize = 0x80;
     let classifiers = ix
@@ -127,7 +169,7 @@ fn jump_rejection(ix: &Index<'_>) -> Found<usize> {
         .literal(b"a Display implementation returned an error")
         .iter()
         .filter(|func| {
-            (0..3).all(|kind| stores_first_word(func, ALLOWED | kind))
+            (0..3).all(|kind| stores_first_word(ix, func, ALLOWED | kind))
                 && checks_client_message_first(ix, func)
         })
         .map(|func| func.start)
@@ -175,6 +217,10 @@ fn checks_client_message_first(ix: &Index<'_>, func: &Func<'_>) -> bool {
 /// in the other direction: [`last_editable_pick_either`], tried only when the old, more specific
 /// shape matches nothing, since 2.0.101321 also has one unrelated predicate that the broader shape
 /// alone would equally match (so the two are never merged into one query).
+///
+/// The Linux build (2.0.101989) compiles the newer shape, but reads the predicate's address out of
+/// the GOT once and calls it through the register ([`scans`]), and the predicate's own call is to
+/// an imported `memcmp` ([`calls_once`]).
 fn last_editable_pick(ix: &Index<'_>) -> Found<usize> {
     one(
         "last editable message predicate",
@@ -231,7 +277,7 @@ fn last_editable_pick_either(ix: &Index<'_>) -> Vec<usize> {
             })
         })
         .filter(|func| {
-            let callers = func.callers();
+            let callers = scans(ix, func);
             callers.len() == 1
                 && callers.iter().all(|scan| {
                     scan.steps().iter().any(|step| {
@@ -260,7 +306,177 @@ fn last_editable_heads<'ix>(ix: &'ix Index<'ix>, small: usize) -> Vec<Func<'ix>>
         })
     })
     .iter()
-    .filter(|func| func.size() <= small && func.calls().len() == 1)
+    .filter(|func| func.size() <= small && calls_once(ix, func))
     .copied()
     .collect()
+}
+
+/// Whether `ix` is a Linux x86-64 build, which calls other crates and libraries through the GOT.
+fn through_got(ix: &Index<'_>) -> bool {
+    matches!(ix.isa, Isa::X86_64 { win64: false })
+}
+
+/// Whether `func` makes exactly one call. An imported function has no address in the image, so
+/// [`Func::calls`] leaves out a Linux build's call to one.
+fn calls_once(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    match func.calls().len() {
+        0 if through_got(ix) => func.steps().iter().filter(|step| flow::calls(step)).count() == 1,
+        calls => calls == 1,
+    }
+}
+
+/// The functions that call `func`: by name, else (Linux) through a register they load its address
+/// into from the GOT.
+fn scans<'ix>(ix: &'ix Index<'ix>, func: &Func<'ix>) -> Vec<Func<'ix>> {
+    let callers = func.callers();
+    if !callers.is_empty() || !through_got(ix) {
+        return callers.iter().copied().collect();
+    }
+    let mut found = ix
+        .image
+        .pointers_to(func.start)
+        .into_iter()
+        .flat_map(|slot| {
+            ix.loaders(slot..slot + 1)
+                .iter()
+                .copied()
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable_by_key(|scan| scan.start);
+    found.dedup_by_key(|scan| scan.start);
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+    use crate::{
+        image::{Format, Segment, test_eh_frame},
+        index::test_image::{BASE, image},
+    };
+
+    /// Where the made-up Linux image keeps its GOT and its one literal.
+    const GOT: usize = BASE + 0x200;
+    const TEXT: usize = BASE + 0x300;
+
+    /// `read` over a made-up Linux image of `funcs` (offset from [`BASE`], code) with `got` at
+    /// [`GOT`].
+    fn linux<T>(funcs: &[(usize, &[u8])], got: &[usize], read: impl Fn(&Index<'_>) -> T) -> T {
+        const EH: usize = BASE + 0x1000;
+        let segment = |addr, bytes, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let mut code = vec![0xcc; 0x200];
+        for &(at, bytes) in funcs {
+            code[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let ranges = funcs
+            .iter()
+            .map(|&(at, bytes)| (BASE + at, BASE + at + bytes.len(), None))
+            .collect::<Vec<_>>();
+        let mut img = image(Format::Elf, Vec::new());
+        img.segments = vec![
+            segment(BASE, code, true),
+            segment(
+                GOT,
+                got.iter().flat_map(|at| at.to_le_bytes()).collect(),
+                false,
+            ),
+            segment(
+                TEXT,
+                b"a Display implementation returned an error".to_vec(),
+                false,
+            ),
+            segment(EH, test_eh_frame(EH, &ranges), false),
+        ];
+        img.eh_frame_hdr = Some(EH);
+        read(&Index::new(&img, Isa::X86_64 { win64: false }))
+    }
+
+    /// A predicate whose only call is to an import.
+    const PICK: [u8; 24] = [
+        0x80, 0x7e, 0x08, 0x00, // cmp byte [rsi+8], 0
+        0x75, 0x11, // jne to the ret
+        0x53, // push rbx
+        0x48, 0x8b, 0x1e, // mov rbx, [rsi]
+        0xff, 0x15, 0xf8, 0x01, 0x00, 0x00, // call [GOT + 8]
+        0x85, 0xc0, // test eax, eax
+        0x48, 0x0f, 0x44, 0xc3, // cmove rax, rbx
+        0x5b, // pop rbx
+        0xc3, // ret
+    ];
+
+    /// A scan at `at` that calls the predicate through a register.
+    fn scan(at: usize) -> Vec<u8> {
+        let slot = i32::try_from(GOT - BASE - at - 7).unwrap().to_le_bytes();
+        let mut code = vec![0x4c, 0x8b, 0x25]; // mov r12, [GOT]
+        code.extend(slot);
+        code.extend([
+            0x48, 0x8d, 0x5b, 0x10, // lea rbx, [rbx+10h]
+            0x41, 0xff, 0xd4, // call r12
+            0xc3, // ret
+        ]);
+        code
+    }
+
+    #[test]
+    fn a_predicate_called_through_a_register_is_the_last_editable_pick() {
+        let got = [BASE, 0];
+        let (one, two) = (scan(0x40), scan(0x80));
+        assert_eq!(
+            linux(&[(0, &PICK), (0x40, &one)], &got, last_editable_pick),
+            Ok(BASE)
+        );
+        // Not the predicate when nothing scans with it, or when two functions do.
+        assert!(linux(&[(0, &PICK)], &got, last_editable_pick).is_err());
+        let both: [(usize, &[u8]); 3] = [(0, &PICK), (0x40, &one), (0x80, &two)];
+        assert!(linux(&both, &got, last_editable_pick).is_err());
+    }
+
+    /// A check that writes "allowed" as is and the two refusals made from it, the second with
+    /// `or rax, second`.
+    fn rejection(second: u8) -> Vec<u8> {
+        const ALLOWED: [u8; 10] = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0x80]; // mov rax, 8000...h
+        const STORE: [u8; 3] = [0x48, 0x89, 0x03]; // mov [rbx], rax
+        let mut code = vec![
+            0x53, // push rbx
+            0x48, 0x89, 0xfb, // mov rbx, rdi
+            0x48, 0x89, 0xf7, // mov rdi, rsi
+            0x48, 0x89, 0xd6, // mov rsi, rdx
+            0xe8, 0xf1, 0x00, 0x00, 0x00, // call BASE + 100h
+            0x84, 0xc0, // test al, al
+        ];
+        code.extend(ALLOWED);
+        code.extend(STORE);
+        code.extend(ALLOWED);
+        code.extend([0x48, 0xff, 0xc0]); // inc rax
+        code.extend(STORE);
+        code.extend(ALLOWED);
+        code.extend([0x48, 0x83, 0xc8, second]); // or rax, second
+        code.extend(STORE);
+        code.extend([0x48, 0x8d, 0x3d]); // lea rdi, [TEXT]
+        let next = code.len() + 4;
+        code.extend(i32::try_from(TEXT - BASE - next).unwrap().to_le_bytes());
+        code.extend([0x5b, 0xc3]); // pop rbx; ret
+        code
+    }
+
+    #[test]
+    fn refusals_made_from_the_allowed_value_are_read() {
+        let on = |second| {
+            linux(
+                &[(0, &rejection(second)), (0x100, &[0xc3])],
+                &[],
+                jump_rejection,
+            )
+        };
+        assert_eq!(on(2), Ok(BASE));
+        assert!(on(4).is_err());
+    }
 }

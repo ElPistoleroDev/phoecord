@@ -582,7 +582,8 @@ fn handler_store(ix: &Index<'_>, setter: usize) -> Option<(usize, usize)> {
 }
 
 /// The sizes `steps` copy from what `src` held on entry, through a call taking
-/// `(dst, src, len)` or x86's `rep movs`, each once.
+/// `(dst, src, len)` or x86's `rep movs`, each once. Linux x86-64 calls the
+/// imported `memcpy` through its GOT slot, so the call names no function.
 fn copies_from(ix: &Index<'_>, steps: &[Step], src: Reg) -> Vec<usize> {
     let held = holders(ix.isa, steps, src);
     let (Some(from), Some(len)) = (ix.isa.arg(1), ix.isa.arg(2)) else {
@@ -597,6 +598,7 @@ fn copies_from(ix: &Index<'_>, steps: &[Step], src: Reg) -> Vec<usize> {
         };
         let size = match (step.op, step.native) {
             (Op::Call(_) | Op::Jump(_), _) if holds(from) => imm(len),
+            _ if flow::calls(step) && holds(from) => imm(len),
             (_, Native::X86(Mnemonic::Movsb)) if holds(6) => imm(1),
             (_, Native::X86(Mnemonic::Movsq)) if holds(6) => imm(1).map(|words| words * 8),
             _ => None,
@@ -1334,4 +1336,91 @@ fn item_field(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
     fields.sort_unstable();
     fields.dedup();
     one("list item label field", &fields).ok()
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+    use crate::image::{DataHits, Format, Image, Segment};
+
+    pub(in crate::locate) const TEXT: usize = 0x1000;
+    const GOT: usize = 0x3000;
+    const EH: usize = 0x5000;
+
+    /// A Linux image whose one function, at [`TEXT`], is `code`, with an
+    /// import's empty slot at [`GOT`] that only the dynamic linker fills.
+    pub(in crate::locate) fn linux_image(code: &[u8]) -> Image<'static> {
+        let seg = |addr, bytes: Vec<u8>, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let funcs = [(TEXT, TEXT + code.len(), None)];
+        Image {
+            path: String::new(),
+            format: Format::Elf,
+            build_id: None,
+            segments: vec![
+                seg(TEXT, code.to_vec(), true),
+                seg(GOT, vec![0; 0x100], false),
+                seg(EH, crate::image::test_eh_frame(EH, &funcs), false),
+            ],
+            eh_frame_hdr: Some(EH),
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        }
+    }
+
+    /// Appends `call [rip + GOT]` to `code`.
+    pub(in crate::locate) fn call_import(code: &mut Vec<u8>) {
+        let next = TEXT + code.len() + 6;
+        code.extend([0xFF, 0x15]);
+        code.extend(u32::try_from(GOT - next).unwrap().to_le_bytes());
+    }
+
+    /// `(handler_store, append's copies)` of `code`.
+    fn read(code: &[u8]) -> (Option<(usize, usize)>, Vec<usize>) {
+        let image = linux_image(code);
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        let button = ix.isa.slot_arg(0).unwrap();
+        let steps = ix.func(TEXT).unwrap().flat_steps();
+        (handler_store(&ix, TEXT), copies_from(&ix, &steps, button))
+    }
+
+    /// Linux 2.0.101989: the setter keeps the button in `rbx`, stores the boxed handler and its
+    /// vtable, and copies the button out with `memcpy` called through its GOT slot.
+    fn setter(vtable_at: u8, length_reg: u8) -> Vec<u8> {
+        let mut code = vec![
+            0x53, // push rbx
+            0x48, 0x89, 0xF3, // mov rbx, rsi
+            0x49, 0x89, 0xD7, // mov r15, rdx
+            0x4C, 0x89, 0x7B, 0x40, // mov [rbx + 0x40], r15
+            0x48, 0x8D, 0x05, 0x00, 0x20, 0x00, 0x00, // lea rax, [rip + 0x2000]
+            0x48, 0x89, 0x43, vtable_at, // mov [rbx + vtable_at], rax
+            length_reg, 0x78, 0x00, 0x00, 0x00, // mov edx, 0x78
+            0x48, 0x89, 0xDE, // mov rsi, rbx
+        ];
+        call_import(&mut code);
+        code.extend([0x5B, 0xC3]); // pop rbx; ret
+        code
+    }
+
+    #[test]
+    fn a_copy_through_the_got_gives_the_button_size() {
+        assert_eq!(read(&setter(0x48, 0xBA)), (Some((0x40, 0x78)), vec![0x78]));
+    }
+
+    #[test]
+    fn a_setter_without_the_handler_pair_or_a_length_is_refused() {
+        // The vtable a word too far.
+        assert_eq!(read(&setter(0x50, 0xBA)), (None, vec![0x78]));
+        // mov ecx, 0x78: no length in the third argument.
+        assert_eq!(read(&setter(0x48, 0xB9)), (None, vec![]));
+    }
 }

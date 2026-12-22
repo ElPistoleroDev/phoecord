@@ -120,17 +120,14 @@ GPUI's Linux platform (`gpui_linux::linux::{x11, wayland}`) is in the binary, wi
 
 `phoecord sigs bin/discord-phoenix` reads the ELF with the System V convention since 3.4.2 and finds **107 of the 111** structural locators the Windows build passes (the Windows-only "Windows restart" row is replaced by "va scaler lookup", which only an ELF build has), and **53 of the 70** signature-table names found structurally (65 on Windows). Every target a full start rests on (`Targets::core_found`: the HTTP transport and its layouts, the host allocator, the gateway's inflater, frame handler, encoder and `send_text`, `frame_schedule` and `App::notify`, `ClientState`, the switch row and settings page layouts) is found, as are the GPUI builders, the settings sidebar's rows and click closure, `overlay_render` and the Mana theme.
 
-What still misses on Linux, and why:
+On Stable 2.0.101989 (2026-12-22, #1216) it finds **297 of 309** needed targets. What still misses there, and why:
 
 | Locator | Why |
 |:---|:---|
-| profile roles | the expanded byte is found, but its first read is an 8-byte `movzx r8d, byte [rcx + disp]`, which a 4-byte `CodePatch` cannot replace; needs a wider patch (3.4.4) |
-| member row, member nodes, `member_row_build` | the member name closure's environment is found through the Win64 frame (`rbp` and home slots); not ported to System V |
-| favorite media, favorite poster | the animated media renderer calls the GIF accessory through a vtable on Linux too; System V's `call [reg + slot]` and the format byte in `r8b` are read now, but no candidate decodes yet |
-| sidebar list call, `settings_sidebar_list` | the render's list `dyn` call takes nine arguments on Linux, and the item list is not where Win64's fifth argument was; `settings_sidebar_list` misses on Windows too (inlined) |
+| `settings_sidebar_list` | the render makes the list's `dyn` call itself, so there is no such function; the call is found (`sidebar list call`) and the loader redirects it, so `phoecord sigs` lists the name as optional |
 | modifier state, `modifier_update` | Windows only: it asks `GetKeyState`; Linux reads XKB |
-| avatar, `avatar_render`, `voice_user_row`, `jump_rejection`, `last_editable_pick`, the eight volume and slider names | written against Win64 argument homes and frames; not ported yet |
-| `reaction_command_step(_twin)`, `profile_roles_render` | miss on Windows 2.0.101321 too (`profile_roles_render`: the roles toggle is split off its builder on both) |
+| `link_protocol_trusted` | 2.0.101989 has no such function: the link classifier hands the check's address to a function shared with the website check, and the check itself takes other arguments |
+| viewer layout, status shape, relative timestamps, muted badge, member header, GIF picker start, attach button, DM name | read or patched on Windows x86-64 only so far |
 
 ## Not known (the VM tests to run)
 

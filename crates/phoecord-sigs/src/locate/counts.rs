@@ -532,8 +532,9 @@ pub const TALLIES: usize = 2;
 /// slot. Tallies the entry hook can't take are left out.
 pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
     /// How many callers up from the label's loaders the Friends page may be: Canary 2.0.101584
-    /// builds the tab's label in a helper three calls below the page.
-    const UP: usize = 3;
+    /// builds the tab's label in a helper three calls below the page. Linux 2.0.101989 is a
+    /// fourth below it: it keeps one more helper of the tabs out of line than Windows does.
+    const UP: usize = 4;
     let labels = ix.literal(PENDING_TAB).iter().copied().collect::<Vec<_>>();
     let mut tallies = tallies_reached(ix, &labels);
     let mut roots = labels;
@@ -556,6 +557,12 @@ pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
         return Err(format!(
             "relationship counts matched {} times",
             tallies.len()
+        ));
+    }
+    if tallies.is_empty() {
+        return Err(format!(
+            "no relationship tally is called near the Pending tab's label or its callers up to \
+             {UP} calls above"
         ));
     }
     let (hookable, refused) = tallies
@@ -1077,5 +1084,99 @@ mod x86_tests {
         let (_, zero) = saturation_x86(&code, 0).unwrap();
         // xor r8d, r8d; nop
         assert_eq!(zero, [0x45, 0x31, 0xc0, 0x90]);
+    }
+}
+
+#[cfg(all(test, desktop_locators))]
+mod reach_tests {
+    use super::{PENDING_TAB, relationship_counts};
+    use crate::{
+        Found,
+        image::{Format, Segment, test_eh_frame},
+        index::{Index, Isa, test_image},
+    };
+
+    const TEXT: usize = test_image::BASE;
+    /// Each made-up function starts at a multiple of this.
+    const STEP: usize = 0x80;
+    const LABEL: usize = 0x8000;
+    const EH: usize = 0xA000;
+
+    /// What [`relationship_counts`] finds in a made-up Linux image: function 0 loads the tab's
+    /// label, each of `1..=up` calls the one before it, and the last, the page, also calls a
+    /// function that calls the tally.
+    fn found(up: usize) -> (Found<Vec<usize>>, usize) {
+        let at = |index: usize| TEXT + STEP * index;
+        let (reader, tally) = (up + 1, up + 2);
+        let mut code = vec![0xCC_u8; STEP * (up + 3)];
+        let mut put = |index: usize, body: &[u8]| {
+            code[STEP * index..][..body.len()].copy_from_slice(body);
+        };
+        let rel = |next: usize, to: usize| (to as i32 - next as i32).to_le_bytes();
+        let call = |body: &mut Vec<u8>, index: usize, to: usize| {
+            let next = at(index) + body.len() + 5;
+            body.push(0xE8);
+            body.extend(rel(next, at(to)));
+        };
+        // lea rdi, [label]; ret
+        let mut body = vec![0x48, 0x8D, 0x3D];
+        body.extend(rel(at(0) + 7, LABEL));
+        body.push(0xC3);
+        put(0, &body);
+        for index in 1..=up {
+            let mut body = Vec::new();
+            call(&mut body, index, index - 1);
+            if index == up {
+                call(&mut body, index, reader);
+            }
+            body.push(0xC3);
+            put(index, &body);
+        }
+        let mut body = Vec::new();
+        call(&mut body, reader, tally);
+        body.push(0xC3);
+        put(reader, &body);
+        // Eight `mov [rdi + 8 * n], rax`, then the switch on the type less 1:
+        // cmp ecx, 3; ja end; lea rdx, [table]; movsxd rcx, [rdx + rcx * 4]; end: ret
+        let mut body = Vec::new();
+        for word in 0..8 {
+            body.extend([0x48, 0x89, 0x47, 8 * word]);
+        }
+        body.extend([0x83, 0xF9, 0x03, 0x77, 0x0B, 0x48, 0x8D, 0x15, 0, 0, 0, 0]);
+        body.extend([0x48, 0x63, 0x0C, 0x8A, 0xC3]);
+        put(tally, &body);
+
+        let funcs = (0..up + 3)
+            .map(|index| (at(index), at(index) + STEP, None))
+            .collect::<Vec<_>>();
+        let mut image = test_image::image(Format::Elf, code);
+        for (addr, bytes) in [
+            (LABEL, PENDING_TAB.to_vec()),
+            (EH, test_eh_frame(EH, &funcs)),
+        ] {
+            image.segments.push(Segment {
+                addr,
+                bytes: bytes.into(),
+                executable: false,
+                writable: false,
+            });
+        }
+        image.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        (relationship_counts(&ix), at(tally))
+    }
+
+    #[test]
+    fn the_tally_is_reached_from_a_page_up_to_four_calls_above_its_label() {
+        for up in 1..=4 {
+            let (counts, tally) = found(up);
+            assert_eq!(counts, Ok(vec![tally]), "{up} calls up");
+        }
+    }
+
+    #[test]
+    fn a_page_further_up_is_a_miss_that_says_so() {
+        let (counts, _) = found(5);
+        assert!(counts.unwrap_err().contains("no relationship tally"));
     }
 }

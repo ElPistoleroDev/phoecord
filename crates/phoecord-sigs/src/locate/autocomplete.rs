@@ -100,7 +100,7 @@ pub fn autocomplete(ix: &Index<'_>) -> Found<Autocomplete> {
     // Each trigger has its own collect step (`#` channels, `:` emoji): the emoji one is the
     // first reached from the builder's test for `:`.
     let starts = found.iter().map(|&(c, ..)| c).collect::<BTreeSet<_>>();
-    let emoji = reached_on(ix, build.start, build.size(), b':', &starts)?;
+    let emoji = reached_on(ix, &build, b':', &starts)?;
     let (collect, looped, item) = match found
         .iter()
         .filter(|&&(c, ..)| c == emoji)
@@ -154,20 +154,20 @@ fn builder<'a>(ix: &'a Index<'a>) -> Found<Func<'a>> {
     ix.func(one("autocomplete builder", &candidates)?)
 }
 
-/// The one of `starts` the builder in `len` bytes from `start` calls first after it finds
-/// `trigger`: from each
+/// The one of `starts` that `build` calls first after it finds `trigger`: from each
 /// `cmp r32, trigger` and its `je` (or the fall-through of its `jne`), the straight path that
 /// follows jumps, passes over conditional branches and stops at another trigger test, a return
-/// or a trap.
+/// or a trap. The Linux build calls the collect step through the GOT, so an indirect call is
+/// taken for the callee the index resolves it to.
 fn reached_on(
     ix: &Index<'_>,
-    start: usize,
-    len: usize,
+    build: &Func<'_>,
     trigger: u8,
     starts: &BTreeSet<usize>,
 ) -> Found<usize> {
     const TRIGGERS: [u8; 3] = *b"#:@";
-    let code = decode(ix, start, len, 1 << 16);
+    let code = decode(ix, build.start, build.size(), 1 << 16);
+    let calls = build.calls_at().into_iter().collect::<BTreeMap<_, _>>();
     let at = code
         .iter()
         .enumerate()
@@ -203,9 +203,13 @@ fn reached_on(
                 break;
             }
             next = match ins.flow_control() {
-                FlowControl::Call => {
-                    let callee = ins.near_branch_target() as usize;
-                    if starts.contains(&callee) {
+                FlowControl::Call | FlowControl::IndirectCall => {
+                    let callee = if ins.is_call_near() {
+                        Some(ins.near_branch_target() as usize)
+                    } else {
+                        calls.get(&(ins.ip() as usize)).copied()
+                    };
+                    if let Some(callee) = callee.filter(|callee| starts.contains(callee)) {
                         reached.insert(callee);
                         break;
                     }
@@ -390,9 +394,11 @@ fn agrees_with_serde(ix: &Index<'_>, item: EmojiId) -> Found<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
     use super::*;
     use crate::{
-        image::Format,
+        image::{Format, Segment},
         index::{
             Isa,
             test_image::{BASE, image},
@@ -498,15 +504,66 @@ mod tests {
         0xc3, // ret
     ];
 
+    /// [`DISPATCH`] as the Linux build has it: both collect steps are called through the GOT,
+    /// at `BASE + 100h` (A) and `BASE + 108h` (B).
+    const GOT_DISPATCH: [u8; 36] = [
+        0x41, 0x83, 0xfe, 0x23, // cmp r14d, 23h
+        0x74, 0x0c, // je +0Ch (the `#` arm)
+        0x41, 0x83, 0xfe, 0x3a, // cmp r14d, 3Ah
+        0x74, 0x0d, // je +0Dh (the `:` arm)
+        0xc3, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, // ret
+        0xff, 0x15, 0xf0, 0x00, 0x00, 0x00, // call [BASE + 108h]
+        0xc3, // ret
+        0xeb, 0x02, // jmp +2
+        0xcc, 0xcc, //
+        0xff, 0x15, 0xdd, 0x00, 0x00, 0x00, // call [BASE + 100h]
+        0xc3, // ret
+    ];
+
+    /// The collect step the builder `dispatch` reaches on `trigger`, of A at `BASE + 30h` and B
+    /// at `BASE + 3Ah`.
+    fn collect_on(dispatch: &[u8], trigger: u8) -> Found<usize> {
+        const EH: usize = BASE + 0x1000;
+        let (a, b) = (BASE + 0x30, BASE + 0x3a);
+        let segment = |addr, bytes, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let mut code = dispatch.to_vec();
+        code.resize(0x100, 0xcc);
+        code[0x30] = 0xc3;
+        code[0x3a] = 0xc3;
+        let got = [a, b].iter().flat_map(|at| at.to_le_bytes()).collect();
+        let funcs = [
+            (BASE, BASE + dispatch.len(), None),
+            (a, a + 1, None),
+            (b, b + 1, None),
+        ];
+        let mut img = image(Format::Elf, Vec::new());
+        img.segments = vec![
+            segment(BASE, code, true),
+            segment(BASE + 0x100, got, false),
+            segment(EH, crate::image::test_eh_frame(EH, &funcs), false),
+        ];
+        img.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&img, Isa::X86_64 { win64: false });
+        reached_on(&ix, &ix.func(BASE)?, trigger, &BTreeSet::from([a, b]))
+    }
+
+    #[test]
+    fn a_collect_step_called_through_the_got_is_reached() {
+        let on = |c| collect_on(&GOT_DISPATCH, c);
+        assert_eq!(on(b':'), Ok(BASE + 0x30));
+        assert_eq!(on(b'#'), Ok(BASE + 0x3a));
+        assert!(on(b'@').is_err());
+    }
+
     #[test]
     fn each_trigger_reaches_its_own_collect_step() {
         let (a, b) = (BASE + 0x30, BASE + 0x3a);
-        let starts = BTreeSet::from([a, b]);
-        let on = |c| {
-            with(&DISPATCH, |ix| {
-                reached_on(ix, BASE, DISPATCH.len(), c, &starts)
-            })
-        };
+        let on = |c| collect_on(&DISPATCH, c);
         assert_eq!(on(b':'), Ok(a));
         assert_eq!(on(b'#'), Ok(b));
         assert!(on(b'@').is_err());

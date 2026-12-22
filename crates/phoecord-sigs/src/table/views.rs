@@ -11,7 +11,7 @@ use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
 
 use crate::{
     Found,
-    index::{Func, Index, Native, Op},
+    index::{Func, Index, Isa, Native, Op, Step, flow},
     locate, one,
 };
 
@@ -577,6 +577,12 @@ pub fn voice_user_row(ix: &Index<'_>) -> Found<usize> {
 /// argument first, leaving the fifth's load and its first read some 50 instructions in.
 fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
     const HEAD: usize = 96;
+    // System V passes the fifth argument in a register (`r8`; Linux 2.0.101989 copies it to `r12`).
+    if let Some(arg) = ix.isa.arg(4) {
+        return register_arg_read(ix.isa, &ix.func(func)?.head(HEAD), arg).ok_or_else(|| {
+            "no read through the fifth argument's register in the voice user row's head".to_owned()
+        });
+    }
     let code = ix
         .image
         .read(func, 0x400)
@@ -600,6 +606,26 @@ fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
         }
     }
     Err("no read through the fifth argument in the voice user row's head".to_owned())
+}
+
+/// The offset of the first 8-byte read in `steps` (a function's head) through a register holding
+/// what `arg` held on entry, copies and spills followed.
+fn register_arg_read(isa: Isa, steps: &[Step], arg: u8) -> Option<usize> {
+    let mut read = None;
+    flow::follow(isa, steps, arg, |step, holds| {
+        if let Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+        } = step.op
+            && read.is_none()
+            && holds(base)
+        {
+            read = Some(offset);
+        }
+    });
+    usize::try_from(read?).ok()
 }
 
 /// What PhoeCord's message header decorations need on a build whose headers are UI nodes
@@ -755,4 +781,36 @@ pub fn dm_name(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<DmName> {
         user: row.user,
         children,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    /// The fifth argument's first read in the System V function `code`.
+    fn sysv_read(code: &[u8]) -> Option<usize> {
+        let isa = Isa::X86_64 { win64: false };
+        let img = image(Format::Elf, code.to_vec());
+        let steps = op::decode(&img, isa, BASE, BASE + code.len());
+        register_arg_read(isa, &steps, isa.arg(4)?)
+    }
+
+    #[test]
+    fn a_system_v_voice_row_reads_its_user_through_a_copy_of_r8() {
+        // mov r12, r8; call +0; mov r8, [rax + 0x30]; mov rcx, [r8 + 0x10]; mov rax, [r12 + 0x48]
+        let row = [
+            0x4d, 0x89, 0xc4, 0xe8, 0, 0, 0, 0, 0x4c, 0x8b, 0x40, 0x30, 0x49, 0x8b, 0x48, 0x10,
+            0x49, 0x8b, 0x44, 0x24, 0x48,
+        ];
+        assert_eq!(sysv_read(&row), Some(0x48));
+        // Without the copy the call loses the argument, and `r8` is another value by its read.
+        assert_eq!(sysv_read(&row[3..16]), None);
+    }
 }

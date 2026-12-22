@@ -278,6 +278,10 @@ fn count_field(func: &Func<'_>, model: u8) -> Option<usize> {
 /// vtable itself: it only forwards its own third argument untouched into both inner calls.
 /// Either sign of the vtable still counts: a fresh load (the older pattern) or the register
 /// simply never written in the helper's own body (passed straight through).
+///
+/// A Linux build keeps the helper's cleanup after a panic (its landing pads: drops,
+/// `_Unwind_Resume`) inside its range, after the body, where Windows has separate funclets. Only
+/// the body before the first pad is measured and read, so the same helper passes on both.
 fn child(ix: &Index<'_>, func: &Func<'_>) -> Found<usize> {
     /// Twice the one-push helper's old limit, since 101441 folds two pushes into one body.
     const MAX_SIZE: usize = 0x80;
@@ -287,10 +291,13 @@ fn child(ix: &Index<'_>, func: &Func<'_>) -> Found<usize> {
         let Some(f) = ix.function(callee) else {
             return false;
         };
-        if f.start != callee || f.size() > MAX_SIZE {
+        let pads = ix.image.landing_pads(callee);
+        let end = pads.first().map_or(f.end, |&pad| pad.min(f.end));
+        if f.start != callee || end - f.start > MAX_SIZE {
             return false;
         }
-        let steps = f.steps();
+        let mut steps = f.steps();
+        steps.retain(|step| step.at < end);
         let stores_arg = steps.iter().any(|s| {
             matches!(s.op, Op::Store { value: crate::index::Value::Reg(r), offset: 8, size: 8, .. } if r == arg)
         });
@@ -313,5 +320,84 @@ fn child(ix: &Index<'_>, func: &Func<'_>) -> Found<usize> {
     match counted[..] {
         [(callee, n), ..] if counted.get(1).is_none_or(|&(_, next)| next < n) => Ok(callee),
         _ => Err(format!("child functions in {func:?}: {counted:x?}")),
+    }
+}
+
+#[cfg(all(test, desktop_locators))]
+mod tests {
+    use super::*;
+    use crate::{
+        image::{DataHits, Format, Image, Segment},
+        index::Isa,
+    };
+
+    const TEXT: usize = 0x1000;
+    const EH: usize = 0x4000;
+    const HELPER: usize = TEXT + 0x100;
+    const PUSH: usize = TEXT + 0x200;
+
+    fn call(code: &mut Vec<u8>, base: usize, to: usize) {
+        let next = base + code.len() + 5;
+        code.push(0xE8);
+        code.extend((to as i32 - next as i32).to_le_bytes());
+    }
+
+    /// A made-up Linux image: a function calling [`HELPER`] three times, and the helper, whose
+    /// body boxes its second argument and whose cleanup lands `pad` bytes in.
+    fn found(pad: usize) -> Found<usize> {
+        let mut text = vec![0x90_u8; 0x300];
+        let mut func = Vec::new();
+        for _ in 0..3 {
+            call(&mut func, TEXT, HELPER);
+        }
+        func.push(0xC3);
+        text[..func.len()].copy_from_slice(&func);
+        // mov [rax+8], rsi; call PUSH; call PUSH; nops; ret
+        let mut helper = vec![0x48, 0x89, 0x70, 0x08];
+        call(&mut helper, HELPER, PUSH);
+        call(&mut helper, HELPER, PUSH);
+        helper.resize(pad - 1, 0x90);
+        helper.push(0xC3);
+        // The pad: two drops and a resume, three more calls than the body may make.
+        for _ in 0..3 {
+            call(&mut helper, HELPER, PUSH);
+        }
+        text[0x100..0x100 + helper.len()].copy_from_slice(&helper);
+        text[0x200] = 0xC3;
+        let funcs = [
+            (TEXT, TEXT + 0x20, None),
+            (HELPER, HELPER + pad.max(0x60) + 0x30, Some(HELPER + pad)),
+            (PUSH, PUSH + 1, None),
+        ];
+        let seg = |addr, bytes: Vec<u8>, executable| Segment {
+            addr,
+            bytes: std::borrow::Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let image = Image {
+            path: String::new(),
+            format: Format::Elf,
+            build_id: None,
+            segments: vec![
+                seg(TEXT, text, true),
+                seg(EH, crate::image::test_eh_frame(EH, &funcs), false),
+            ],
+            eh_frame_hdr: Some(EH),
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        child(&ix, &ix.func(TEXT)?)
+    }
+
+    #[test]
+    fn the_child_helper_is_measured_without_its_landing_pads() {
+        assert_eq!(found(0x54), Ok(HELPER));
+        // A body past the limit is still not the helper.
+        assert!(found(0x90).is_err());
     }
 }

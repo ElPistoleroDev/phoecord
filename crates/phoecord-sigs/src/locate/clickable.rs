@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     Found,
+    image::Format,
     index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
     locate::{channel, gpui, gpui_layout},
 };
@@ -21,6 +22,23 @@ const CALL_REACH: usize = 8;
 /// behind the tooltip field's own copy, past two sibling fields' chains.
 const WINDOW: usize = 20;
 
+/// Whether `step` calls a block copy: the statically linked `memcpy`
+/// ([`Index::is_block_copy`]), or on Linux x86-64 an import, `call
+/// [rip + slot]` through a GOT slot only the dynamic linker fills. Which
+/// import it is stays unknown, so a caller has to match the arguments too.
+fn copies_block(ix: &Index<'_>, step: &Step) -> bool {
+    match step.op {
+        Op::Call(callee) => ix.is_block_copy(callee),
+        // A slot that points at the client's own code gives an `Op::Call`.
+        Op::Other => {
+            ix.isa == (Isa::X86_64 { win64: false })
+                && ix.image.format == Format::Elf
+                && ix.image.read(step.at, 2) == Some(&[0xFF, 0x15][..])
+        }
+        _ => false,
+    }
+}
+
 /// Steps back past zero or more contiguous block-copy calls (`memcpy`, see
 /// [`Index::is_block_copy`]) and their own destination/source/length setup,
 /// each one sibling struct-update field's copy on a build like Canary
@@ -35,10 +53,7 @@ fn skip_copy_chains(ix: &Index<'_>, isa: Isa, steps: &[Step], mut at: usize) -> 
         let Some(call) = at.checked_sub(1) else {
             return at;
         };
-        let Op::Call(callee) = steps[call].op else {
-            return at;
-        };
-        if !ix.is_block_copy(callee) {
+        if !copies_block(ix, &steps[call]) {
             return at;
         }
         at = call;
@@ -129,6 +144,9 @@ pub fn clickable(ix: &Index<'_>) -> Found<Clickable> {
 }
 
 /// `(new, size, tooltip)` from the channel toolbar's button builder.
+///
+/// The builder sets a second byte the same way, the selected state, which
+/// `new` leaves 2. On Linux x86-64 only a byte `new` leaves `0xFF` counts.
 fn toolbar_placement(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
     let toolbar = channel::channel_toolbar(ix)?;
     let builder = ix.func(toolbar.button)?;
@@ -139,9 +157,16 @@ fn toolbar_placement(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
             .into_iter()
             .filter_map(|callee| ix.function(callee)),
     );
+    let linux = ix.isa == (Isa::X86_64 { win64: false }) && ix.image.format == Format::Elf;
+    let unset = |new: usize, field: usize| {
+        !linux
+            || ix
+                .func(new)
+                .is_ok_and(|new| unset_bytes(ix.isa, &new).contains(&field))
+    };
     let found = works
         .iter()
-        .filter_map(|func| placement(ix, func).map(|(new, field, _)| (new, field)))
+        .filter_map(|func| placement(ix, func, unset).map(|(new, field, _)| (new, field)))
         .collect::<Vec<_>>();
     let (new, tooltip) = match found.as_slice() {
         [found] => *found,
@@ -200,9 +225,11 @@ fn element_placement(ix: &Index<'_>, into_any: &Func<'_>) -> Found<(usize, usize
         .map(|stub| stub.start)
         .collect::<Vec<_>>();
     for caller in new.flat_callers().iter() {
-        if let Some((_, tooltip, value)) = placement(ix, caller).filter(|&(called, tooltip, _)| {
-            (called == new.start || stubs.contains(&called)) && unset.contains(&tooltip)
-        }) {
+        if let Some((_, tooltip, value)) =
+            placement(ix, caller, |_, _| true).filter(|&(called, tooltip, _)| {
+                (called == new.start || stubs.contains(&called)) && unset.contains(&tooltip)
+            })
+        {
             *placements.entry(tooltip).or_default() |= matches!(value, Value::Imm(_));
         }
     }
@@ -254,8 +281,13 @@ fn element_placement(ix: &Index<'_>, into_any: &Func<'_>) -> Found<(usize, usize
 }
 
 /// `(new, field, value)`: a copy as long as a byte field's offset, the field
-/// stored right after, and the call building the value before them.
-fn placement(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, Value)> {
+/// stored right after, and the call building the value before them. The first
+/// one whose `new` and `field` `accept` takes.
+fn placement(
+    ix: &Index<'_>,
+    func: &Func<'_>,
+    accept: impl Fn(usize, usize) -> bool,
+) -> Option<(usize, usize, Value)> {
     let isa = ix.isa;
     let (destination, length) = copy_regs(isa)?;
     let call_length = isa.arg(2);
@@ -268,7 +300,7 @@ fn placement(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, Value)> {
             && steps[at + 1..]
                 .iter()
                 .take(CALL_REACH)
-                .any(|step| matches!(step.op, Op::Call(callee) if ix.is_block_copy(callee)));
+                .any(|step| copies_block(ix, step));
         if reg != length && !via_call {
             return None;
         }
@@ -340,7 +372,8 @@ fn placement(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize, Value)> {
                 _ => budget -= 1,
             }
         }?;
-        Some((new, usize::try_from(field).ok()?, stored))
+        let field = usize::try_from(field).ok()?;
+        accept(new, field).then_some((new, field, stored))
     })
 }
 
@@ -413,16 +446,13 @@ fn inner_copy(ix: &Index<'_>, new: &Func<'_>) -> Option<(usize, usize)> {
             })?;
         Some((usize::try_from(offset).ok()?, size))
     });
-    // Where `new` itself calls the statically linked `memcpy` for the inner
-    // `Div` instead of inlining `rep movsb` (Canary 2.0.101441): the
+    // Where `new` itself calls `memcpy` for the inner `Div` instead of
+    // inlining `rep movsb` (Canary 2.0.101441, Linux x86-64): the
     // destination is `new`'s own return slot, right at its start (`inner`
     // 0, a plain `mov`) or past it (`lea`), and the length its own `Imm`,
     // both within reach of the call.
     let memcpy = steps.iter().enumerate().filter_map(|(at, step)| {
-        let Op::Call(callee) = step.op else {
-            return None;
-        };
-        if !ix.is_block_copy(callee) {
+        if !copies_block(ix, step) {
             return None;
         }
         let mut before = steps[..at].iter().rev().take(CALL_REACH);
@@ -438,4 +468,75 @@ fn inner_copy(ix: &Index<'_>, new: &Func<'_>) -> Option<(usize, usize)> {
         Some((usize::try_from(offset).ok()?, size))
     });
     movsb.chain(memcpy).max_by_key(|&(_, size)| size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::locate::channel::tests::{TEXT, call_import, linux_image};
+
+    fn index_of(code: &[u8]) -> Index<'static> {
+        let image = Box::leak(Box::new(linux_image(code)));
+        Index::new(image, Isa::X86_64 { win64: false })
+    }
+
+    /// Linux 2.0.101989: the builder calls `new`, copies the value up to a
+    /// field with the imported `memcpy`, then up to the tooltip placement,
+    /// and stores the placement.
+    #[test]
+    fn a_placement_after_copies_through_the_got() {
+        let mut code = vec![0x49, 0x89, 0xFD]; // mov r13, rdi
+        // call new, here the function itself
+        code.extend([0xE8, 0xF8, 0xFF, 0xFF, 0xFF]);
+        // lea rdi, [rsp + 0x70]; mov edx, 0x125; mov rsi, r13
+        code.extend([0x48, 0x8D, 0x7C, 0x24, 0x70, 0xBA, 0x25, 0x01, 0, 0]);
+        code.extend([0x4C, 0x89, 0xEE]);
+        call_import(&mut code);
+        // mov edx, 0x121; mov rdi, r13
+        code.extend([0xBA, 0x21, 0x01, 0, 0, 0x4C, 0x89, 0xEF]);
+        call_import(&mut code);
+        // mov [r13 + 0x121], r12b; ret
+        code.extend([0x45, 0x88, 0xA5, 0x21, 0x01, 0, 0, 0xC3]);
+        let ix = index_of(&code);
+        let func = ix.func(TEXT).unwrap();
+        assert_eq!(
+            placement(&ix, &func, |_, _| true),
+            Some((TEXT, 0x121, Value::Reg(12)))
+        );
+
+        // A field `accept` refuses is passed over.
+        assert_eq!(placement(&ix, &func, |_, field| field != 0x121), None);
+
+        // The byte stored next to where the copy ends is no placement.
+        let at = code.len() - 5;
+        code[at] = 0x22;
+        let ix = index_of(&code);
+        assert_eq!(placement(&ix, &ix.func(TEXT).unwrap(), |_, _| true), None);
+    }
+
+    /// `new` copies the inner `Div` to the start of its return slot.
+    #[test]
+    fn an_inner_div_copied_through_the_got() {
+        // mov rbx, rdi; lea rsi, [rsp + 8]; mov edx, 0x280; mov rdi, rbx
+        let mut code = vec![0x48, 0x89, 0xFB, 0x48, 0x8D, 0x74, 0x24, 0x08];
+        code.extend([0xBA, 0x80, 0x02, 0, 0, 0x48, 0x89, 0xDF]);
+        call_import(&mut code);
+        code.push(0xC3);
+        let ix = index_of(&code);
+        let new = ix.func(TEXT).unwrap();
+        assert_eq!(inner_copy(&ix, &new), Some((0, 0x280)));
+    }
+
+    /// A vtable call is not a copy, whatever its arguments.
+    #[test]
+    fn a_call_through_a_register_copies_no_block() {
+        // mov edx, 0x280; mov rdi, rbx; call [rax + 0x18]; ret
+        let code = [
+            0xBA, 0x80, 0x02, 0, 0, 0x48, 0x89, 0xDF, 0xFF, 0x50, 0x18, 0xC3,
+        ];
+        let ix = index_of(&code);
+        let func = ix.func(TEXT).unwrap();
+        assert!(!func.steps().iter().any(|step| copies_block(&ix, step)));
+        assert_eq!(inner_copy(&ix, &func), None);
+    }
 }
