@@ -3821,7 +3821,7 @@ pub fn member_count_surface(
         fetch,
         |_, last: Option<Counts>, answer| {
             if last != answer {
-                crate::hooks::element_rules::refresh::want();
+                crate::hooks::element_rules::refresh::want_frame();
             }
         },
     ) {
@@ -5503,6 +5503,11 @@ pub fn row_ui_surface(
         }
     };
     let shared = row_ui::Shared::new(frames.is_some());
+    // The 2.0.x row (with a text column) is an element: no frame can be asked for it, so an
+    // entrance would stay at its start until the next mouse move.
+    if crate::hooks::message_row::text_column() != 0.0 {
+        shared.end_entrances_at_once();
+    }
     if builders.clicks.is_some() {
         let clicks = row_ui::RowClicks::new(
             shared.clone(),

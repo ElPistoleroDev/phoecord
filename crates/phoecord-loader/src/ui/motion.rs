@@ -136,6 +136,8 @@ pub const KEPT: usize = 4096;
 /// frame.
 pub struct Motions {
     frames: bool,
+    /// Entrances are drawn at their end ([`Motions::end_entrances_at_once`]).
+    still: bool,
     started: HashMap<Key, Instant>,
     order: VecDeque<Key>,
     /// The latest end of a motion asked for in this frame, to know whether to ask for another.
@@ -147,10 +149,18 @@ impl Motions {
     pub fn new(frames: bool) -> Motions {
         Motions {
             frames,
+            still: false,
             started: HashMap::new(),
             order: VecDeque::new(),
             busy_until: None,
         }
+    }
+
+    /// For a surface that cannot ask for the frames of a motion but is drawn again for other
+    /// reasons: what appears or changes is drawn at its end at once, and a loop
+    /// ([`Motions::elapsed`]) still moves with each draw.
+    pub fn end_entrances_at_once(&mut self) {
+        self.still = true;
     }
 
     /// Whether motions run at all.
@@ -161,7 +171,7 @@ impl Motions {
     /// The progress of `curve` for `key`, starting it at `now` the first time `key` is asked
     /// for. Always 1 when nothing animates.
     pub fn progress(&mut self, key: Key, curve: Curve, now: Instant) -> f32 {
-        if !self.frames {
+        if !self.frames || self.still {
             return 1.0;
         }
         let start = *self.started.entry(key).or_insert_with(|| {
@@ -243,6 +253,18 @@ mod tests {
     use super::*;
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    #[test]
+    fn entrances_that_end_at_once_leave_a_loop_running() {
+        let mut m = Motions::new(true);
+        m.end_entrances_at_once();
+        let (key, t0) = (Key::new("a", 1, 0), Instant::now());
+        assert_eq!(m.entrance(key, t0), Entrance::SETTLED);
+        assert!(!m.moving(t0));
+        let pulse = Key::new("p", 1, 0);
+        m.elapsed(pulse, t0);
+        assert_eq!(m.elapsed(pulse, t0 + MS(300)), MS(300));
+    }
 
     #[test]
     fn every_ease_starts_at_zero_and_ends_at_one() {
