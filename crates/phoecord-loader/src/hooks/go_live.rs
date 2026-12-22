@@ -27,6 +27,9 @@
 //!
 //! **Not run on Phoenix.**
 
+// The part that calls the client is Windows x64 only; the rest is tested everywhere.
+#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+
 use phoecord_plugins::instant_screenshare::{DEFAULT_HOTKEY, HOTKEY, PLUGIN_ID, START_ON_JOIN};
 use phoecord_transport::config::Config;
 use std::time::{Duration, Instant};
