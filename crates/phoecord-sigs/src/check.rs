@@ -331,7 +331,12 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
     let hex = |r: &Found<usize>| r.as_ref().map(|v| format!("{v:#x}")).map_err(Clone::clone);
     for (name, found) in &targets.table {
         let line = (format!("table {name}"), hex(found));
-        if OPTIONAL_TABLE.contains(&name.as_str()) {
+        // Where the render has no list function and makes the list's `dyn` call itself, the loader
+        // redirects that call.
+        let inlined = name == "settings_sidebar_list"
+            && found.is_err()
+            && targets.layouts.sidebar_list_call.is_ok();
+        if OPTIONAL_TABLE.contains(&name.as_str()) || inlined {
             optional.push(line);
         } else {
             required.push(line);
