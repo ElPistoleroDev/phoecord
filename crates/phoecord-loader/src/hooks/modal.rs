@@ -47,6 +47,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// The clicks of the modals are routed from this key up (`click::route`): above the message rows'
 /// and the profile's.
 pub const KEYS: usize = crate::hooks::click::ROUTED_KEYS + (2 << 20);
+/// The next surface's keys start here: a modal's click must not reach it.
+const _: () = assert!(KEYS + crate::ui::modal::KEY_SPAN <= crate::hooks::chat_bar::CHAT_BAR_KEYS);
 
 /// Where what a modal says goes: to the plugin that opened it, off the UI thread.
 pub type Deliver = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;

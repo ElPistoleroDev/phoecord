@@ -35,8 +35,13 @@ pub const MAX_FIELDS: usize = 200;
 const SLOTS: usize = 1024;
 /// How many buttons a click key can name.
 const BUTTON_SLOTS: usize = 64;
-/// Modal numbers wrap here so a key stays small.
-const SEQ_WRAP: u64 = 1 << 20;
+/// Modal numbers wrap here in a key. Two things follow: a key never leaves the range the click
+/// route keeps for the modals ([`KEY_SPAN`]), and a session's modals share few keys, each of
+/// which has a box for the life of the process (`hooks::click::CALLBACKS`). Far more than
+/// [`MAX_OPEN`], so no two open modals share one.
+const SEQ_WRAP: u64 = 64;
+/// Every [`click_key`] is below this.
+pub const KEY_SPAN: usize = SEQ_WRAP as usize * SLOTS;
 
 /// The key a click on `slot` of the modal numbered `seq` reports ([`Slot`]).
 pub fn click_key(seq: u64, slot: Slot) -> usize {
@@ -82,8 +87,12 @@ pub enum Outgoing {
 struct Open {
     plugin: String,
     modal: Modal,
-    /// Its number: new for every opening, never reused (until [`SEQ_WRAP`]).
+    /// Its number: new for every opening, but kept by a modal that replaces one of the same
+    /// plugin and id, so a window drawn again and again takes no new click keys.
     seq: u64,
+    /// Whether [`Modals::top`] gave out this content. Until then what is on screen under this
+    /// number is what the modal replaced: a click there, or text typed there, is not for it.
+    shown: bool,
     /// The key of each field's state in the client's text input, by field id.
     field_keys: HashMap<String, usize>,
     typed: HashMap<String, String>,
@@ -137,7 +146,9 @@ impl Modals {
     /// [`Modal::check`], or too many are open.
     pub fn open(&mut self, plugin: &str, modal: Modal) -> Result<(), String> {
         modal.check().map_err(|e| e.to_string())?;
+        let mut replaced = None;
         if let Some(at) = self.find(plugin, &modal.id) {
+            replaced = Some(self.open[at].seq);
             self.finish(at, Some(CloseReason::Replaced));
         }
         let mine = self.open.iter().filter(|o| o.plugin == plugin).count();
@@ -156,11 +167,15 @@ impl Modals {
                 field_keys.insert(id.clone(), self.next_field);
             }
         }
-        self.next_seq += 1;
+        let seq = replaced.unwrap_or_else(|| {
+            self.next_seq += 1;
+            self.next_seq
+        });
         self.open.push(Open {
             plugin: plugin.to_string(),
             modal,
-            seq: self.next_seq,
+            seq,
+            shown: false,
             field_keys,
             typed: HashMap::new(),
         });
@@ -191,13 +206,14 @@ impl Modals {
     }
 
     /// A click reported with `key` ([`click_key`]). Does nothing, and says so with `false`, for a
-    /// key of a modal that is not on top any more. A button tells the plugin and closes the modal
+    /// key of a modal that is not on top any more, and until the content that is there now was
+    /// drawn ([`Modals::top`]). A button tells the plugin and closes the modal
     /// unless it keeps it open; the outside of the panel closes it.
     pub fn click(&mut self, key: usize) -> bool {
         let Some(top) = self.open.last() else {
             return false;
         };
-        if (top.seq % SEQ_WRAP) as usize != key / SLOTS {
+        if !top.shown || (top.seq % SEQ_WRAP) as usize != key / SLOTS {
             return false;
         }
         match key % SLOTS {
@@ -241,16 +257,20 @@ impl Modals {
         }
     }
 
-    /// What the user typed into a field of the modal numbered `seq`. A modal that is gone is ignored.
+    /// What the user typed into a field of the modal numbered `seq`. A modal that is gone, or
+    /// was replaced since it was drawn, is ignored.
     pub fn typed(&mut self, seq: u64, field: &str, text: &str) {
-        if let Some(open) = self.open.iter_mut().find(|o| o.seq == seq) {
+        if let Some(open) = self.open.iter_mut().find(|o| o.shown && o.seq == seq) {
             open.typed.insert(field.to_string(), text.to_string());
         }
     }
 
-    /// The top modal as it is drawn, or `None` when none is open.
-    pub fn top(&self) -> Option<ModalView> {
-        let top = self.open.last()?;
+    /// The top modal as it is drawn, or `None` when none is open. To be drawn: from now on a
+    /// click with its number is one on this content.
+    pub fn top(&mut self) -> Option<ModalView> {
+        let top = self.open.last_mut()?;
+        top.shown = true;
+        let top = &*top;
         let drawn = |item: &ModalItem| DrawnItem {
             typed: match item {
                 ModalItem::Field { id, .. } => top.typed.get(id).cloned().unwrap_or_default(),
@@ -523,11 +543,63 @@ mod tests {
         let first = m.top().unwrap().seq;
         m.open("raw", form("a")).unwrap();
         assert_eq!(m.len(), 1);
-        assert_ne!(m.top().unwrap().seq, first);
+        assert_eq!(
+            m.top().unwrap().seq,
+            first,
+            "the same number, so no new keys"
+        );
         assert_eq!(names(&m.take_outgoing()), ["closed replaced"]);
         // Another plugin's modal of the same id is its own.
         m.open("other", form("a")).unwrap();
         assert_eq!(m.len(), 2);
+    }
+
+    #[test]
+    fn a_click_or_text_from_before_a_replacement_is_not_for_the_new_content() {
+        let mut m = Modals::new();
+        m.open("raw", form("a")).unwrap();
+        let seq = m.top().unwrap().seq;
+        let danger = Modal::new("a", "Sure?")
+            .field("note", "Note")
+            .button(ModalButton::new("delete", "Delete"));
+        m.open("raw", danger).unwrap();
+        m.take_outgoing();
+        // The old content is still on screen: its OK is in the place of the new Delete.
+        m.typed(seq, "note", "old");
+        for slot in [Slot::Button(0), Slot::Outside, Slot::Item(0)] {
+            assert!(!m.click(click_key(seq, slot)), "{slot:?}");
+        }
+        assert!(m.take_outgoing().is_empty());
+        let view = m.top().unwrap();
+        assert_eq!((view.seq, view.body[0].typed.as_str()), (seq, ""));
+        assert!(m.click(click_key(seq, Slot::Button(0))));
+        assert_eq!(
+            names(&m.take_outgoing()),
+            ["action delete", "closed button"]
+        );
+    }
+
+    #[test]
+    fn a_long_session_of_modals_keeps_to_few_keys_in_the_modals_range() {
+        let mut m = Modals::new();
+        let mut keys = std::collections::HashSet::new();
+        for i in 0..5000 {
+            // Redrawn under one id, and now and then another one opened and closed.
+            m.open("quests", form("window")).unwrap();
+            if i % 2 == 0 {
+                m.open("raw", form("a")).unwrap();
+            }
+            let view = m.top().unwrap();
+            for slot in [Slot::Outside, Slot::Button(0), Slot::Button(1)] {
+                keys.insert(click_key(view.seq, slot));
+            }
+            m.close("raw", "a");
+            m.take_outgoing();
+        }
+        assert!(keys.len() <= 3 * SEQ_WRAP as usize, "{}", keys.len());
+        assert!(keys.iter().all(|&k| k < KEY_SPAN));
+        let last = click_key(u64::MAX, Slot::Item(usize::MAX));
+        assert!(last < KEY_SPAN, "{last}");
     }
 
     #[test]

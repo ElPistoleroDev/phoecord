@@ -67,6 +67,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Discord Phoenix on Linux: 20 more structural targets are found on Stable 2.0.101989 (297 of 309 in `phoecord sigs`, was 277 of 310; #1112, #1216), among them the gateway encoder, the composer's selection, the emoji autocomplete, the channel toolbar, NoMosaic's grid and the favorite media's GIF star (`favorite poster` now reports, as on Windows, that these builds have no inline video star). Most missed because Linux calls `memcpy` and other crates through the GOT and passes the fifth argument in a register. `gateway_send_text` named the connection loop there instead of `send_text`; no Linux hook used it. Windows finds what it found before.
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
+- Long sessions, quickest with the QuestMaster window open: after some hundred refreshes its buttons and ✕ stopped answering, and then new buttons all over PhoeCord did too, until Discord was restarted. A window that is drawn again now keeps its click numbers. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
