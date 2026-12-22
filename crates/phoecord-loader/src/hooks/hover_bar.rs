@@ -349,7 +349,7 @@ pub unsafe fn prepare(
                 // drawn and its pulse keeps the frames coming until the result arrives (P.96).
                 // SAFETY: a click runs on the UI thread with the client's own app.
                 unsafe {
-                    crate::hooks::row_ui::wake_row(app, message);
+                    crate::hooks::row_ui::wake_row(0, app, message);
                 }
                 let channel = phoecord_plugins::translate::shared_translations()
                     .channel_of(message)

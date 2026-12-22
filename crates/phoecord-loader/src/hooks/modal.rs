@@ -249,7 +249,8 @@ pub fn redraw_if_wanted(app: usize) -> bool {
 }
 
 /// After a click on the UI thread whose plugin may open or close a modal on its own thread:
-/// watches the next frames of `window` (the root view's when `0`) for it (2.4.10).
+/// watches the next frames of `window` (when `0`, the clicked one, else the root view's) for it
+/// (2.4.10).
 ///
 /// # Safety
 /// On the client's UI thread, outside a draw; `window` is the client's own or `0`.
@@ -271,7 +272,8 @@ pub unsafe fn watch_page(window: usize) {
 /// As [`watch`].
 unsafe fn watch_frames(window: usize, frames: u64) {
     let window = match window {
-        0 => LAYER_WINDOW.load(Ordering::Relaxed),
+        // The poll marks the root view dirty by its entity, whichever window's frames it is on.
+        0 => crate::hooks::click::window_or(LAYER_WINDOW.load(Ordering::Relaxed)),
         w => w,
     };
     if window != 0 {
@@ -1195,6 +1197,21 @@ mod tests {
         assert!(matches!(&heard[0], Outgoing::Field { value, .. } if value == "typed"));
         assert!(matches!(&heard[1], Outgoing::Action { action, .. } if action == "ok"));
         assert_eq!(r.seen.redraws.load(Ordering::Relaxed), 1);
+    }
+
+    /// The root view's last window may be closed by the time a click elsewhere starts the watch:
+    /// the clicked window's frames are watched.
+    #[cfg(native_hooks)]
+    #[test]
+    fn a_click_watches_the_window_it_was_made_in() {
+        use crate::hooks::{click, frames::tests as stand_in};
+        stand_in::stand_in_poller();
+        let (clicked, asked) = stand_in::kept_window();
+        let surface = rig().surface;
+        let base = click::ROUTED_KEYS + (201 << 20);
+        assert!(click::route(base, move |key, app| surface.click(key, app)));
+        click::stand_in::press(base, clicked, 0xA9);
+        assert_eq!(asked(), 1);
     }
 
     #[test]

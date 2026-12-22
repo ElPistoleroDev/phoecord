@@ -44,6 +44,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - An idle Discord window no longer redraws more and more the longer it runs: the plugin buttons in the title bar and in the server list ask for one redraw every 3 seconds, however often Discord draws them for other reasons.
 - ImageZoom's lens no longer keeps a 60-times-a-second timer running until Discord closes: it runs only while the lens shows.
 - ShowTimeoutDuration's countdown redraws its message once a second instead of at every frame, and not at all while it is hidden (`displayStyle = "tooltip"`): hovering the message shows the time left at that moment.
+- Windows: a thread the client started just as PhoeCord installed or removed a hook was not paused with the others and could run into half-changed code. Threads started meanwhile are now paused too.
+- A set of hooks that failed to install half way freed the ones already in, though a client thread could still be inside one of them. They are now taken out but kept in memory.
+- A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
+- A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
 
 ## [1.4.3] - 2026-12-20
 
