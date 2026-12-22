@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - With a theme that has element rules, PhoeCord's own pages, buttons and windows no longer draw slower the longer Discord runs. Not seen live yet.
+- Restoring a backup applies NotificationVolume's volumes, SecretRingToneEnabler's tone and the plugins' `showButton` switches at once, as changing them on the page does. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

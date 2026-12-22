@@ -634,13 +634,17 @@ impl Host {
             if let settings::Edit::Enable { plugin, on } = edit {
                 self.show_enabled(plugin, *on);
             }
-            // The plugins' own buttons follow their `showButton` switch at once.
-            // So do NotificationVolume's volumes and SecretRingToneEnabler's tone.
-            let config = self.config();
-            crate::ui::show_button::apply(&config);
-            crate::hooks::sounds::apply(&config);
+            self.apply_now();
         }
         saved
+    }
+
+    /// What of the config the loader itself holds follows it at once: the plugins' own buttons
+    /// (`showButton`), NotificationVolume's volumes and SecretRingToneEnabler's tone.
+    fn apply_now(&self) {
+        let config = self.config();
+        crate::ui::show_button::apply(&config);
+        crate::hooks::sounds::apply(&config);
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
@@ -783,6 +787,8 @@ impl Host {
             Plugins::Engine(engine) => backup::engine_restore(engine, &self.paths, plan),
             Plugins::Proxy(_) => backup::file_restore(&self.paths, plan),
         };
+        // Also when only the theme failed: the settings are restored then.
+        self.apply_now();
         // In the language the restore may just have set.
         let tr = self.strings();
         match restored {
@@ -1059,6 +1065,39 @@ fn window_page(state: &State, page: PhoeCordPage, ui: crate::ui::packages::Ui<'_
 mod tests {
     use super::*;
     use crate::hooks::panel_buttons::Toggles as _;
+
+    fn proxy_host(dir: &std::path::Path) -> Arc<Host> {
+        let paths = Paths {
+            config: dir.join("config.toml"),
+            data: dir.join("data"),
+        };
+        Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        )
+    }
+
+    #[test]
+    fn a_restored_backup_applies_to_the_buttons_at_once() {
+        use crate::ui::show_button;
+        let _alone = lock(&show_button::TEST);
+        let manifests: Vec<Manifest> = phoecord_plugins::builtin()
+            .iter()
+            .map(|p| p.manifest().clone())
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let hidden: Config = toml::from_str("[plugins.fake_deafen]\nshowButton = false").unwrap();
+        let none = dir.path().join("no-theme.toml");
+        let text = backup::export(&hidden, &manifests, &none).unwrap().text;
+        let host = proxy_host(dir.path());
+        Config::default().save(&host.paths.config).unwrap();
+        show_button::apply(&Config::default());
+        let plan = backup::plan(&text, &host.config(), &manifests, &none).unwrap();
+        host.restore(&plan);
+        assert!(show_button::off("fake_deafen"));
+        show_button::apply(&Config::default());
+    }
 
     #[test]
     fn the_switches_are_built_off_the_draw_and_an_edit_shows_at_once() {
