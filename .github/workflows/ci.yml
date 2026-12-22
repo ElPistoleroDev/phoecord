@@ -179,8 +179,9 @@ jobs:
           cp /dist/discord-phoenix "$b/"; printf '#!/bin/sh\nexec "$(dirname "$0")/bin/discord-phoenix" "$@"\n' > "$b/../Discord"; chmod +x "$b/../Discord"
           mkdir -p "$HOME/.local/share/pki/nssdb" "$HOME/.var/app/com.discordapp.Discord"
           which systemctl
-          "$phoecord" setup; echo "setup: $?"
-          "$phoecord" setup; echo "setup again: $?"
+          echo yes | "$phoecord" setup | tail -12; echo "setup: ${PIPESTATUS[1]}"
+          for d in $(find "$HOME" -name cert9.db -printf "%h "); do certutil -d "sql:$d" -L | tail -2; done; "$phoecord" setup | tail -5
+          echo "again: ${PIPESTATUS[0]}"
           find "$HOME" -name cert9.db
           timeout 90 "$phoecord" launch --channel phoenix; echo "launch: $?"
           grep -E 'LD_PRELOAD|SSL_CERT|PROXY' "$HOME/client-env"
@@ -188,19 +189,19 @@ jobs:
           cat "$HOME/client-curl"
           "$phoecord" uninstall; echo "uninstall: $?"
           find "$HOME/.local/share/phoecord" "$HOME/.config/phoecord" 2>/dev/null
-          grep -qx 200 "$HOME/client-curl" && grep -q loader "$HOME/client-maps" && echo USER-OK
+          grep -qx 200 "$HOME/client-curl" && grep -q loader "$HOME/client-maps" && test ! -e "$HOME/.local/share/phoecord" && echo USER-OK
           S
       - name: Debian 12
         if: always()
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 bash -c "
-            apt-get update -qq && apt-get install -yqq curl ca-certificates libnss3-tools >/dev/null 2>&1
+            apt-get update -qq && apt-get install -yqq curl ca-certificates libnss3-tools procps >/dev/null 2>&1
             useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
       - name: Fedora 41
         if: always()
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:41 bash -c "
-            dnf install -yq nss-tools curl findutils >/dev/null 2>&1
+            dnf install -yq nss-tools curl findutils util-linux procps-ng >/dev/null 2>&1
             useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
       - name: openSUSE Leap
         if: always()
