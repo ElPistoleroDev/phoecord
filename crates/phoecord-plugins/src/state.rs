@@ -11,7 +11,7 @@
 //! in `Arc<Mutex<_>>` (see [`Shared`]).
 
 use phoecord_core::Val;
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 /// A tracker shared between a plugin and its command. Never poisons the plugin: a panic in
@@ -314,6 +314,12 @@ pub enum Quiet {
     Deafened,
 }
 
+/// Whether what the account `by` told stays when `me` logs in anew. The client may hold several
+/// accounts, each with its own `READY`: one's login says nothing of what another's told.
+pub(crate) fn anothers(by: Option<u64>, me: Option<u64>) -> bool {
+    by.is_some() && me.is_some() && by != me
+}
+
 /// A change [`VoiceStates::observe`] saw for one user.
 #[derive(Clone, Debug, PartialEq)]
 pub enum VoiceChange {
@@ -356,10 +362,13 @@ impl VoiceStates {
                 }
                 None
             }
-            // Every server's calls as of login, so it replaces what a reconnect missed.
+            // The calls of every server of this account as of login, so it replaces what a
+            // reconnect missed. Another account's servers are not in it.
             "READY_SUPPLEMENTAL" => {
-                self.users.retain(|_, &mut (guild, _)| guild == 0);
-                for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
+                let told: HashSet<u64> = guilds.iter().filter_map(|g| g.id_at(&["id"])).collect();
+                self.users.retain(|_, (guild, _)| !told.contains(guild));
+                for g in guilds {
                     self.load_guild(g);
                 }
                 None
@@ -1245,6 +1254,24 @@ mod tests {
         assert_eq!(v.quiet_of(7), Some(Quiet::Muted));
         v.observe("GUILD_DELETE", &j(r#"{"id":"1"}"#));
         assert!(v.quiet.is_empty());
+    }
+
+    #[test]
+    fn another_accounts_login_keeps_the_calls_of_other_servers() {
+        let login = |guild: u64, states: &str| {
+            crate::testutil::j(&format!(
+                r#"{{"guilds":[{{"id":"{guild}","voice_states":[{states}]}}]}}"#
+            ))
+        };
+        let mut v = VoiceStates::default();
+        let seven = r#"{"user_id":"7","channel_id":"12"}"#;
+        v.observe("READY_SUPPLEMENTAL", &login(1, seven));
+        let eight = r#"{"user_id":"8","channel_id":"22"}"#;
+        v.observe("READY_SUPPLEMENTAL", &login(2, eight));
+        assert_eq!((v.channel_of(7), v.channel_of(8)), (Some(12), Some(22)));
+        // The same account again, and 7 left while it was away.
+        v.observe("READY_SUPPLEMENTAL", &login(1, ""));
+        assert_eq!((v.channel_of(7), v.channel_of(8)), (None, Some(22)));
     }
 
     #[test]
