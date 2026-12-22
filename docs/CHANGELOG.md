@@ -146,6 +146,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
 - "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
 - DirectFileDownload marks saved files as downloaded from the internet, as browsers do, so Windows checks a program before it runs. Not seen live yet.
+### Fixed
+
+- MoreQuickReactions on Canary (Windows, 2.0.102020 and later): the number of quick reactions in the hover bar changes again. The plugin rewrote the level of one of Discord's log lines instead of the count. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
