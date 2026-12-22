@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- QuestMaster does the quests that are played inside Discord ("Launch Quest", like Werwulf), the way Equicord's Questify does. It asks before the quest's app gets access to your account, and takes the access away again afterwards. Asked for by Kimmy.
+
 ## [1.5.0] - 2026-12-22
 
 Bypass and Flow for networks that block Discord (experimental); ExportMessages, PdfPreview, EditUsers, StatusPresets, VoiceChannelLog, VoiceRejoin, CustomSounds, ActiveAccountNotifications, LoadingQuotes, AnsiColors and NormalizeMessageLinks; themes by the time of day; "Turn all plugins off"; and some 140 fixes.

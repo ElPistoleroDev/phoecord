@@ -241,6 +241,21 @@ pub(super) fn q_app_id(q: &Val) -> Option<String> {
         .and_then(|a| get(a, "id"))
         .and_then(text)
 }
+/// The app of an achievement task: the one the task names (`applications` of the newer task
+/// config), else the quest's.
+pub(super) fn q_activity_app(q: &Val) -> Option<String> {
+    let c = q_config(q)?;
+    [
+        "taskConfigV2",
+        "task_config_v2",
+        "taskConfig",
+        "task_config",
+    ]
+    .iter()
+    .filter_map(|k| get(get(c, k)?, "tasks").and_then(|t| get(t, "ACHIEVEMENT_IN_ACTIVITY")))
+    .find_map(|t| get(get(t, "applications")?.as_list().first()?, "id").and_then(text))
+    .or_else(|| q_app_id(q))
+}
 pub(super) fn q_name(q: &Val) -> String {
     q_config(q)
         .and_then(|c| get(c, "messages"))
@@ -321,10 +336,13 @@ impl Kind {
 }
 
 impl Kind {
-    /// The only kinds QuestMaster runs: play or stream on desktop, and watch a video (mobile
-    /// included). Every other quest (achievement, activity, anything unknown) is ignored.
+    /// The kinds QuestMaster runs: play or stream on desktop, watch a video (mobile included) and
+    /// an achievement in an activity ("Launch Quest"). Any other quest is ignored.
     pub(super) fn handled(self) -> bool {
-        matches!(self, Kind::Video | Kind::Game | Kind::Stream)
+        matches!(
+            self,
+            Kind::Video | Kind::Game | Kind::Stream | Kind::Achievement
+        )
     }
 }
 

@@ -58,18 +58,18 @@
 //!   voice, the script's soft heartbeats `{stream_key: "call:{quest}:1" | "game:{app}"}`, rotating
 //!   on 400/404; the closing `terminal: true` beat in the shape in use; 25 min cap; progress is
 //!   also read from the client's own heartbeat answers (`QUESTS_SEND_HEARTBEAT_SUCCESS`);
-//! - ACTIVITY and ACHIEVEMENT: heartbeats with `call:{channel}:{1000–9999}` every 19–22 s
-//!   (channel: the most recent DM, else the first voice channel of the first guild that has one);
-//! - the ACHIEVEMENT bypass (`bypassAchievement`, native.ts): numeric app id check,
-//!   `GET /oauth2/tokens` snapshot, `GET /applications/public`, the consent prompt (notification
-//!   plus the `consent` command, no answer in 60 s = no), `POST /oauth2/authorize?response_type=
-//!   code&client_id={app}&scope=identify%20applications.commands%20applications.entitlements`
-//!   with the script's body, `POST /applications/{app}/proxy-tickets` `{}`, then through
-//!   `Host::fetch_with` (`fetch = ["*.discordsays.com"]`) `POST https://{app}.discordsays.com/
-//!   .proxy/acf/authorize` `{code}` and `/.proxy/acf/quest/progress` `{progress: target}` with
-//!   `Content-Type`, `X-Auth-Token`, `X-Discord-Quest-ID` and `Referer` exactly as native.ts sends
-//!   them, and finally the grants the run created revoked (`DELETE /oauth2/tokens/{id}`), also
-//!   when stopped mid-way;
+//! - ACHIEVEMENT ("Launch Quest", an activity inside Discord): no heartbeats, straight to the
+//!   activity's own server, the way Equicord's Questify does it (`utils/completion.ts`,
+//!   `native.ts`; GPL-3.0-or-later, Copyright (c) 2026 Vendicated and contributors): the app the
+//!   task names, `GET /oauth2/tokens` snapshot, `GET /applications/public`, the consent prompt
+//!   (notification plus the `consent` command, no answer in 60 s = no), `POST /oauth2/authorize?
+//!   client_id={app}&response_type=code&scope=identify%20applications.entitlements&state=`
+//!   `{authorize: true}`, `POST /applications/{app}/proxy-tickets` `{}` (goes on without one),
+//!   then through `Host::fetch_with` (`fetch = ["*.discordsays.com"]`) `POST https://{app}.
+//!   discordsays.com/.proxy/acf/authorize` `{code}` and `/.proxy/acf/quest/progress`
+//!   `{progress: target, quest_id}`, which must answer `{"status":"ok"}`; finally the grants the
+//!   run created are revoked (`DELETE /oauth2/tokens/{id}`), also when stopped mid-way;
+//! - ACTIVITY quests are not offered;
 //! - completion: notification, `autoClaim` after 2.5–6 s (`POST /quests/{id}/claim-reward`),
 //!   captcha detection, the claim command for the rest;
 //! - settings with the script's names and defaults: `fileLogging` (true), `concurrentGames` (1),
@@ -334,7 +334,6 @@ enum Wake {
     VideoIter,
     GenericFetch,
     GenericIter,
-    AchIter,
     ActIter,
     /// ACHIEVEMENT bypass: a rate-limited step again, or the consent prompt timed out.
     Bypass,
@@ -350,8 +349,6 @@ enum Purpose {
     VideoFinal,
     GenBeat,
     GenFinal,
-    AchBeat,
-    AchFinal,
     ActBeat,
     ActFinal,
 }
@@ -1253,7 +1250,6 @@ impl Engine {
             Wake::VideoIter => self.video_iter(host, r),
             Wake::GenericFetch => self.generic_begin(host, r),
             Wake::GenericIter => self.generic_iter(host, r),
-            Wake::AchIter => self.ach_iter(host, r),
             Wake::ActIter => self.act_iter(host, r),
             Wake::Bypass => {
                 if r.bypass.as_ref().map(|b| b.step) == Some(bypass::Step::Consent) {
@@ -1581,8 +1577,6 @@ impl Engine {
             Purpose::GenFinal => {
                 self.finish(host, r);
             }
-            Purpose::AchBeat => self.on_ach_beat(host, r, res),
-            Purpose::AchFinal => self.ach_after_loop(host, r),
             Purpose::ActBeat => self.on_act_beat(host, r, res),
             Purpose::ActFinal => {
                 if let Err(e) = res {
@@ -2024,74 +2018,8 @@ impl Engine {
         r.awaits_finish = true;
         self.card(&r.info, Some(0.0), Status::Running);
         r.cur = 0.0;
-        match self.heartbeat_channel() {
-            Some(chan) => {
-                let name = r.info.name.clone();
-                self.say(host, Lvl::Info, "qm-achievement-try", &[("name", &name)]);
-                r.key = format!("call:{chan}:{}", self.rng.rnd(1000, 9999));
-                r.fails = 0;
-                self.ach_iter(host, r);
-            }
-            None => self.ach_bypass(host, r),
-        }
-    }
-
-    fn ach_iter(&mut self, host: &mut dyn Host, r: Run) {
-        if !(r.cur < r.info.target && self.running) {
-            return self.ach_after_loop(host, r);
-        }
-        let route = format!("/quests/{}/heartbeat", r.info.id);
-        let body = obj(&[
-            ("stream_key", Val::Str(r.key.clone())),
-            ("terminal", Val::Bool(false)),
-        ]);
-        self.send(host, r, Purpose::AchBeat, route, body);
-    }
-
-    fn on_ach_beat(&mut self, host: &mut dyn Host, mut r: Run, res: Result<Val, ApiErr>) {
-        match res {
-            Ok(body) => {
-                let b = Some(&body);
-                r.cur = prog(b, &r.info.key)
-                    .or_else(|| prog(b, "ACHIEVEMENT_IN_ACTIVITY"))
-                    .unwrap_or(r.cur);
-                self.card(&r.info, Some(r.cur), Status::Running);
-                r.fails = 0;
-                if r.cur >= r.info.target {
-                    let route = format!("/quests/{}/heartbeat", r.info.id);
-                    let body = obj(&[
-                        ("stream_key", Val::Str(r.key.clone())),
-                        ("terminal", Val::Bool(true)),
-                    ]);
-                    return self.send(host, r, Purpose::AchFinal, route, body);
-                }
-            }
-            Err(e) => {
-                r.fails += 1;
-                if e.client() {
-                    let s = e.status_text();
-                    self.say(
-                        host,
-                        Lvl::Warn,
-                        "qm-achievement-rejected",
-                        &[("status", &s)],
-                    );
-                    return self.ach_after_loop(host, r);
-                }
-                if r.fails >= MAX_TASK_FAILURES {
-                    self.say(host, Lvl::Warn, "qm-achievement-failures", &[]);
-                    return self.ach_after_loop(host, r);
-                }
-            }
-        }
-        let ms = self.rng.rnd(19_000, 22_000);
-        self.sleep(host, r, ms, Wake::AchIter);
-    }
-
-    fn ach_after_loop(&mut self, host: &mut dyn Host, r: Run) {
-        if r.cur >= r.info.target && self.running {
-            return self.finish(host, r);
-        }
+        // Straight to the activity's own server, as Questify does: Discord takes no heartbeats
+        // for this kind.
         self.ach_bypass(host, r);
     }
 

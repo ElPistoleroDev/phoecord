@@ -45,7 +45,7 @@ const NAMES_CHARS: usize = 600;
 const MAX_TASKS: usize = MAX_ROWS / 2 - 8;
 /// Quest lines drawn in the picker.
 const MAX_PICKS: usize = MAX_ROWS - 16;
-const KINDS: [Kind; 3] = [Kind::Video, Kind::Game, Kind::Stream];
+const KINDS: [Kind; 4] = [Kind::Video, Kind::Game, Kind::Stream, Kind::Achievement];
 /// The colour of a claim line (the script's success green).
 const CLAIM_GREEN: u32 = 0x3BA55C;
 /// How large a window may be, roughly as JSON: the proxy hands a window to the loader as one line
