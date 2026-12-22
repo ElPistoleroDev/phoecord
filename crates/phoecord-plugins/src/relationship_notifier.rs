@@ -14,6 +14,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// How long the same news does not come again: an account open in two clients hears it on both.
+const TOLD_TTL: Duration = Duration::from_secs(10);
+
 /// How long an action of your own suppresses the matching notification.
 const OWN_ACTION_TTL: Duration = Duration::from_secs(60);
 
@@ -25,6 +28,8 @@ struct State {
     group_names: Names,
     /// `friend:ID`, `guild:ID`, `group:ID` -> when you did it.
     own_actions: HashMap<String, Instant>,
+    /// What was told lately: the account, the event, and whom or what it is about.
+    told: HashMap<(Option<u64>, String, u64), Instant>,
 }
 
 /// The most users, and the most groups, whose names are kept: friend requests and group invites
@@ -133,6 +138,11 @@ impl State {
         self.own_actions
             .get(key)
             .is_some_and(|t| t.elapsed() < OWN_ACTION_TTL)
+    }
+
+    fn first_time(&mut self, news: (Option<u64>, String, u64)) -> bool {
+        self.told.retain(|_, at| at.elapsed() < TOLD_TTL);
+        self.told.insert(news, Instant::now()).is_none()
     }
 
     fn name_of(&self, host: &dyn Host, user: u64) -> String {
@@ -274,7 +284,7 @@ impl State {
             "CHANNEL_RECIPIENT_REMOVE" if opts.groups => {
                 let ch = d.id_at(&["channel_id"])?;
                 let removed = d.id_at(&["user", "id"]);
-                let me = self.user_id.or(self_id);
+                let me = self_id.or(self.user_id);
                 if removed.is_none() || removed != me || self.did_myself(&format!("group:{ch}")) {
                     return None;
                 }
@@ -330,7 +340,9 @@ impl Plugin for RelationshipNotifier {
                     let mut st = self.state.lock().unwrap();
                     let notice = st.notice(&*host, name, d, host.self_id(), opts);
                     st.track(name, d);
-                    notice
+                    let about = d.id_at(&["id"]).or_else(|| d.id_at(&["channel_id"]));
+                    let news = (host.self_id(), name.to_string(), about.unwrap_or(0));
+                    notice.filter(|_| st.first_time(news))
                 };
                 if let Some((title, body)) = notice {
                     host.notify(&title, &body);
@@ -571,5 +583,30 @@ mod tests {
         );
         assert!(host.notices[1].1.contains("Ember"), "{:?}", host.notices);
         assert!(host.notices[1].0.starts_with("Вас удалили"));
+    }
+
+    #[test]
+    fn one_removal_is_told_once_and_to_the_right_account() {
+        use crate::testutil::as_account;
+        let p = RelationshipNotifier::new();
+        for me in [1, 2] {
+            as_account(&p, me, "READY", &format!(r#"{{"user":{{"id":"{me}"}}}}"#));
+        }
+        let removed = r#"{"channel_id":"9","user":{"id":"1"}}"#;
+        let told = |me: u64, name: &str, d: &str| as_account(&p, me, name, d).notes.len();
+        let gone = "CHANNEL_RECIPIENT_REMOVE";
+        assert_eq!(told(1, gone, removed), 1, "the first of two accounts");
+        assert_eq!(
+            told(1, gone, removed),
+            0,
+            "the same account in another client"
+        );
+        let unfriended = r#"{"id":"5","type":1}"#;
+        assert_eq!(told(1, "RELATIONSHIP_REMOVE", unfriended), 1);
+        assert_eq!(
+            told(2, "RELATIONSHIP_REMOVE", unfriended),
+            1,
+            "another account"
+        );
     }
 }
