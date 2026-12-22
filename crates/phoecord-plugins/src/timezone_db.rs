@@ -12,7 +12,10 @@
 //! `{"userId": "1", "timezoneId": "Europe/Berlin", "timezone": "+1"}`, 404 for a user who set none), the answer is kept for an hour and a failure pauses the lookups
 //! for five minutes. The header clock is the author's local time, `◷ 14:05`, placed after the
 //! author's name by the loader's row hook (`phoecord_loader::hooks::row_ui`, from
-//! [`shared_zones`]), in-process transport only, like MessageLatency's clock.
+//! [`shared_zones`]). On a proxy launch the plugin runs in the proxy, and the loader asks it for
+//! each drawn message's clock over the pipe ([`Zones::clock_of`], `zone.get`). The authors of the
+//! history the client loads are noted too; their zone is asked from the service only once a row
+//! with their message is drawn, a few at a time on the plugin's own timer ([`TICK_MS`]).
 //!
 //! needs: the profile popout line and the user context menu entry; the service's sign-in (to
 //! set your own zone) stays on its web page.
@@ -24,10 +27,12 @@ use crate::bounded::Bounded;
 use crate::commands::{FnCmd, Subcommand};
 use crate::header_marks::{HeaderMark, Mark, author_names};
 use crate::state::Shared;
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-const PLUGIN_ID: &str = "timezone_db";
+pub const PLUGIN_ID: &str = "timezone_db";
 const API_HOST: &str = "timezonedb.catvibers.me";
 const KV_OVERRIDES: &str = "overrides";
 /// How long a looked-up zone (or "none") is trusted.
@@ -38,19 +43,60 @@ const PAUSE: Duration = Duration::from_secs(300);
 const ZONES: usize = 2048;
 const MESSAGES: usize = 4096;
 const GREY: u32 = 0x949BA4;
+/// How often the authors that drawn rows asked for are looked up, and how many each time.
+pub const TICK_MS: u64 = 1000;
+const TICK_TAG: &str = "look_up";
+const PER_TICK: usize = 2;
+/// A tick that did not come by now is lost (the plugin was off when it was due).
+const TICK_LOST: Duration = Duration::from_millis(10 * TICK_MS);
+/// The most authors waiting for a lookup.
+const MAX_QUEUE: usize = 64;
+
+/// What a row needs to draw a clock: numbers only, so it can cross the pipe.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Clock {
+    /// The author's offset from UTC now, in minutes; `None`: no zone known.
+    pub offset_min: Option<i32>,
+    pub h24: bool,
+    /// The author's zone is being looked up: ask again soon.
+    pub pending: bool,
+}
+
+/// `14:05`, or `2:05 PM` when `h24` is off.
+fn time_text(h: i64, m: i64, h24: bool) -> String {
+    if h24 {
+        format!("{h:02}:{m:02}")
+    } else {
+        let (h12, am) = (if h % 12 == 0 { 12 } else { h % 12 }, h < 12);
+        format!("{h12}:{m:02} {}", if am { "AM" } else { "PM" })
+    }
+}
+
+/// The header clock of someone `offset_min` minutes from UTC, at `now_ms` (Unix milliseconds).
+/// `None` for an offset no zone has.
+pub fn offset_mark(offset_min: i32, h24: bool, now_ms: i64) -> Option<Mark> {
+    if offset_min.abs() > 26 * 60 {
+        return None;
+    }
+    let minutes = (now_ms.div_euclid(60_000) + i64::from(offset_min)).rem_euclid(24 * 60);
+    Some(Mark {
+        text: format!("\u{25F7} {}", time_text(minutes / 60, minutes % 60, h24)),
+        color: GREY,
+    })
+}
+
+/// The offset of `zone` from UTC at `now`, in minutes.
+fn offset_of(zone: &str, now: jiff::Timestamp) -> Option<i32> {
+    let tz = jiff::tz::TimeZone::get(zone).ok()?;
+    Some(tz.to_offset(now).seconds().div_euclid(60))
+}
 
 /// The clock text of `zone` (an IANA name) at `now`: `14:05`, or `2:05 PM` when `h24` is off.
 /// `None` for a name the zone database does not know.
 fn clock_text(zone: &str, now: jiff::Timestamp, h24: bool) -> Option<String> {
     let tz = jiff::tz::TimeZone::get(zone).ok()?;
     let t = jiff::ZonedDateTime::new(now, tz);
-    let (h, m) = (t.hour(), t.minute());
-    Some(if h24 {
-        format!("{h:02}:{m:02}")
-    } else {
-        let (h12, am) = (if h % 12 == 0 { 12 } else { h % 12 }, h < 12);
-        format!("{h12}:{m:02} {}", if am { "AM" } else { "PM" })
-    })
+    Some(time_text(i64::from(t.hour()), i64::from(t.minute()), h24))
 }
 
 /// A zone name as the service and the command write it: trimmed, and known to the database.
@@ -110,7 +156,11 @@ struct State {
     /// Your own list, read from the store when a message arrives or a command runs.
     mine: Vec<(u64, String)>,
     paused_until: Option<Instant>,
-    h24: bool,
+    /// Authors of drawn messages whose zone is still to be asked from the service.
+    queue: VecDeque<u64>,
+    /// When the next tick was asked for.
+    ticking: Option<Instant>,
+    opts: Opts,
 }
 
 impl Default for State {
@@ -120,7 +170,13 @@ impl Default for State {
             authors: Bounded::new(MESSAGES),
             mine: Vec::new(),
             paused_until: None,
-            h24: true,
+            queue: VecDeque::new(),
+            ticking: None,
+            opts: Opts {
+                in_messages: true,
+                h24: true,
+                look_up: false,
+            },
         }
     }
 }
@@ -133,6 +189,35 @@ impl State {
             .find(|(id, _)| *id == user)
             .map(|(_, z)| z.clone())
             .or_else(|| self.found.get(&user)?.zone.clone())
+    }
+
+    /// Queues `user` for the service when their zone is not known; whether they are waiting.
+    fn want(&mut self, user: u64) -> bool {
+        if !self.opts.look_up
+            || self.mine.iter().any(|(id, _)| *id == user)
+            || self.found.get(&user).is_some_and(|f| f.at.elapsed() < TTL)
+            || self.paused_until.is_some_and(|t| Instant::now() < t)
+        {
+            return false;
+        }
+        let waiting = self.queue.contains(&user);
+        if !waiting && self.queue.len() < MAX_QUEUE {
+            self.queue.push_back(user);
+        }
+        waiting || self.queue.contains(&user)
+    }
+
+    /// Whether a tick has to be asked for now (and notes that it is).
+    fn tick_due(&mut self, now: Instant) -> bool {
+        let due = self.opts.in_messages
+            && self.opts.look_up
+            && self
+                .ticking
+                .is_none_or(|at| now.saturating_duration_since(at) > TICK_LOST);
+        if due {
+            self.ticking = Some(now);
+        }
+        due
     }
 }
 
@@ -167,16 +252,30 @@ impl Zones {
     }
 
     fn of_message_at(&self, id: u64, now: jiff::Timestamp) -> Option<HeaderMark> {
-        let st = self.0.lock();
-        let (author, names) = st.authors.get(&id)?;
-        let text = clock_text(&st.zone_of(*author)?, now, st.h24)?;
-        Some(HeaderMark {
-            names: names.clone(),
-            mark: Mark {
-                text: format!("\u{25F7} {text}"),
-                color: GREY,
-            },
-        })
+        let clock = self.clock_at(id, now);
+        let mark = offset_mark(clock.offset_min?, clock.h24, now.as_millisecond())?;
+        let names = self.0.lock().authors.get(&id)?.1.clone();
+        Some(HeaderMark { names, mark })
+    }
+
+    /// What the row of message `id` needs for its clock. The first question about an author whose
+    /// zone is not known queues them for the service.
+    pub fn clock_of(&self, id: u64) -> Clock {
+        self.clock_at(id, jiff::Timestamp::now())
+    }
+
+    fn clock_at(&self, id: u64, now: jiff::Timestamp) -> Clock {
+        let mut st = self.0.lock();
+        let author = st.authors.get(&id).map(|(author, _)| *author);
+        let Some(author) = author.filter(|_| st.opts.in_messages) else {
+            return Clock::default();
+        };
+        let pending = st.want(author);
+        Clock {
+            offset_min: st.zone_of(author).and_then(|zone| offset_of(&zone, now)),
+            h24: st.opts.h24,
+            pending,
+        }
     }
 }
 
@@ -258,7 +357,32 @@ impl TimezoneDb {
     }
 
     fn pause(&self) {
-        self.state.lock().paused_until = Some(Instant::now() + PAUSE);
+        let mut st = self.state.lock();
+        st.paused_until = Some(Instant::now() + PAUSE);
+        st.queue.clear();
+    }
+
+    /// Looks up a few of the authors the drawn rows asked for.
+    fn look_up_queued(&self, host: &mut dyn Host) {
+        for _ in 0..PER_TICK {
+            // It stays in the queue until it is answered: a row that asks meanwhile waits.
+            let Some(user) = self.state.lock().queue.front().copied() else {
+                return;
+            };
+            self.look_up(host, user);
+            self.state.lock().queue.retain(|u| *u != user);
+        }
+    }
+
+    /// Who wrote `message` (not a bot), for its row; the author.
+    fn note(&self, message: &Val) -> Option<u64> {
+        let (id, author) = (message.id_at(&["id"])?, message.id_at(&["author", "id"])?);
+        if message.at(&["author", "bot"]).and_then(Val::as_bool) == Some(true) {
+            return None;
+        }
+        let names = author_names(message);
+        self.state.lock().authors.put(id, (author, names));
+        Some(author)
     }
 
     /// The `/phoecord timezone` command. Register it with `Commands::with`.
@@ -351,12 +475,13 @@ impl Plugin for TimezoneDb {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(
-            event,
-            EventKind::Dispatch {
-                name: "MESSAGE_CREATE"
+        match event {
+            EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | TIMER_EVENT),
+            EventKind::RestResponse { method, route } => {
+                crate::anti_rickroll::is_history(method, route)
             }
-        )
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
@@ -364,33 +489,43 @@ impl Plugin for TimezoneDb {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        let Event::Dispatch {
-            name: "MESSAGE_CREATE",
-            payload,
-            ..
-        } = event
-        else {
-            return Verdict::Pass;
-        };
-        let Some(d) = payload.get("d") else {
-            return Verdict::Pass;
-        };
-        let (Some(id), Some(author)) = (d.id_at(&["id"]), d.id_at(&["author", "id"])) else {
-            return Verdict::Pass;
-        };
         let opts = Opts::read(host);
-        if !opts.in_messages || d.at(&["author", "bot"]).and_then(Val::as_bool) == Some(true) {
-            return Verdict::Pass;
+        self.state.lock().opts = opts;
+        match event {
+            Event::Dispatch {
+                name: TIMER_EVENT, ..
+            } => {
+                self.state.lock().ticking = None;
+                self.look_up_queued(host);
+            }
+            Event::Dispatch {
+                name: "MESSAGE_CREATE",
+                payload,
+                ..
+            } if opts.in_messages => {
+                let mine = read_mine(host);
+                self.state.lock().mine = mine;
+                if let Some(author) = payload.get("d").and_then(|d| self.note(d)) {
+                    let has_own = self.state.lock().mine.iter().any(|(u, _)| *u == author);
+                    if opts.look_up && !has_own {
+                        self.look_up(host, author);
+                    }
+                }
+            }
+            Event::RestResponse {
+                status: 200, body, ..
+            } if opts.in_messages => {
+                let mine = read_mine(host);
+                self.state.lock().mine = mine;
+                for message in body.as_list() {
+                    self.note(message);
+                }
+            }
+            _ => {}
         }
-        {
-            let mut st = self.state.lock();
-            st.h24 = opts.h24;
-            st.mine = read_mine(host);
-            st.authors.put(id, (author, author_names(d)));
-        }
-        let has_own = self.state.lock().mine.iter().any(|(u, _)| *u == author);
-        if opts.look_up && !has_own {
-            self.look_up(host, author);
+        // The rows ask between events: keep a tick coming to look up who they asked for.
+        if self.state.lock().tick_due(Instant::now()) && host.schedule(TICK_MS, TICK_TAG).is_err() {
+            self.state.lock().ticking = None;
         }
         Verdict::Pass
     }
@@ -504,6 +639,82 @@ mod tests {
         assert_eq!(h.fetch_calls.len(), 1);
         assert!(zones.of_message_at(901, at(NOW)).is_some());
         assert!(zones.of_message_at(1, at(NOW)).is_none());
+    }
+
+    /// A page of history names its authors; only one whose message is drawn is looked up, on the
+    /// plugin's timer, and the rows get numbers to draw the clock from.
+    #[test]
+    fn a_drawn_history_message_gets_its_authors_clock() {
+        let p = TimezoneDb::new();
+        let zones = Zones(p.state.clone());
+        let mut h = Rec::default().answer_fetch(
+            "GET",
+            &format!("https://{API_HOST}/api/user/77"),
+            200,
+            r#"{"timezoneId":"Europe/Berlin"}"#,
+        );
+        let history = |h: &mut Rec, body: &str| {
+            let mut body = j(body);
+            p.on_event(
+                h,
+                Event::RestResponse {
+                    method: "GET",
+                    route: "/channels/5/messages",
+                    status: 200,
+                    body: &mut body,
+                },
+            )
+        };
+        let page = r#"[{"id":"900","author":{"id":"77","username":"ann"}},
+            {"id":"901","author":{"id":"78","username":"bob"}},
+            {"id":"902","author":{"id":"79","username":"robot","bot":true}}]"#;
+        assert_eq!(history(&mut h, page), Verdict::Pass);
+        assert!(h.fetch_calls.is_empty(), "nobody was drawn yet");
+        assert_eq!(h.scheduled.len(), 1);
+        assert!(zones.clock_at(900, at(NOW)).pending);
+        assert!(zones.clock_at(900, at(NOW)).pending, "asked once");
+        assert_eq!(zones.clock_at(902, at(NOW)), Clock::default(), "a bot");
+        assert_eq!(zones.clock_at(1, at(NOW)), Clock::default(), "not seen");
+        let mut tick = Rec::timer_frame(TICK_TAG);
+        let mut ex = Vec::new();
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload: &mut tick,
+                extra: &mut ex,
+            },
+        );
+        assert_eq!(h.fetch_calls.len(), 1, "the drawn author only");
+        assert_eq!(h.scheduled.len(), 2, "the next tick");
+        assert_eq!(
+            zones.clock_at(900, at(NOW)),
+            Clock {
+                offset_min: Some(60),
+                h24: true,
+                pending: false
+            }
+        );
+        assert_eq!(
+            zones.of_message_at(900, at(NOW)).unwrap().mark.text,
+            "\u{25F7} 14:05"
+        );
+        // Off: neither noted nor answered.
+        let mut off = Rec::default().with("showInMessages", Val::Bool(false));
+        history(&mut off, page);
+        assert_eq!(zones.clock_at(900, at(NOW)), Clock::default());
+        assert!(off.scheduled.is_empty());
+    }
+
+    #[test]
+    fn a_clock_is_drawn_from_an_offset() {
+        let now = at(NOW).as_millisecond();
+        let text = |offset, h24| offset_mark(offset, h24, now).map(|m| m.text);
+        assert_eq!(text(60, true).as_deref(), Some("\u{25F7} 14:05"));
+        assert_eq!(text(540, false).as_deref(), Some("\u{25F7} 10:05 PM"));
+        assert_eq!(text(-210, true).as_deref(), Some("\u{25F7} 09:35"));
+        assert_eq!(text(-14 * 60, true).as_deref(), Some("\u{25F7} 23:05"));
+        assert_eq!(text(100_000, true), None);
     }
 
     #[test]

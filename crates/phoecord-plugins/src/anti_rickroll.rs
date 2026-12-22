@@ -1054,7 +1054,7 @@ impl State {
 }
 
 /// `GET /channels/{id}/messages`.
-fn is_history(method: &str, route: &str) -> bool {
+pub(crate) fn is_history(method: &str, route: &str) -> bool {
     let seg: Vec<&str> = route
         .split('?')
         .next()
