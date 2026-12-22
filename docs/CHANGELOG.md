@@ -21,6 +21,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PlatformIndicators and RadialStatus: with two accounts signed in, signing in or reconnecting one of them took the icons and rings off everyone the other one sees, and your own icons were the last account's for both. Not seen live yet.
 - MutualGroupDMs: with two accounts signed in, signing in one of them forgot the other one's group DMs. Not seen live yet.
 - rmcord: a channel whose search Discord refused (or that is not known) ended with "Nothing of yours was left."; the report names it as skipped now. Not seen live yet.
+- PauseInvitesForever, ReplaceGoogleSearch and ReverseImageSearch: when the menu entry was clicked twice while Discord was slow to answer, the window's buttons did nothing. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
