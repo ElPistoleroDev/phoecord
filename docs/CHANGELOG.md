@@ -17,6 +17,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterActivities with two accounts signed in: each account's own row shows what it is doing, not what the other one does, and the friends of the first account keep their icons after the second one connected. Not seen live yet.
 - BetterActivities: games without a picture of their own get their icon even when many friends play at once. After five lookups the rest was dropped and kept the plain icon. Not seen live yet.
 - BetterActivities, Decor, GlobalBadges and AddAttachments keep working after you switch them off and on again: turned off at the wrong moment, they fetched nothing more (or said they were busy) until Discord was restarted. Not seen live yet.
+- BetterSessions: messages no longer wait at sign-in and at each background check while Discord answers about your sessions, and with two accounts signed in the background check covers both. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
