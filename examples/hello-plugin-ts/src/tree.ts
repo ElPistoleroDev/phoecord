@@ -67,6 +67,13 @@ export function toJs(tree: Tree, index = 0): unknown {
   }
 }
 
+/** `int` holds 64 signed bits; a larger number is a `big`, or it would come out as another one. */
+function int(v: bigint): Node {
+  return BigInt.asIntN(64, v) === v
+    ? { tag: "int", val: v }
+    : { tag: "big", val: [v >> 64n, BigInt.asUintN(64, v)] };
+}
+
 /** A plain value as a tree: objects become maps, `bigint` and whole numbers integers. */
 export function fromJs(value: unknown): Tree {
   const nodes: Node[] = [];
@@ -76,9 +83,9 @@ export function fromJs(value: unknown): Tree {
     let node: Node;
     if (v === null || v === undefined) node = { tag: "null" };
     else if (typeof v === "boolean") node = { tag: "bool", val: v };
-    else if (typeof v === "bigint") node = { tag: "int", val: v };
+    else if (typeof v === "bigint") node = int(v);
     else if (typeof v === "number")
-      node = Number.isInteger(v) ? { tag: "int", val: BigInt(v) } : { tag: "float", val: v };
+      node = Number.isSafeInteger(v) ? int(BigInt(v)) : { tag: "float", val: v };
     else if (typeof v === "string") node = { tag: "string", val: v };
     else if (Array.isArray(v)) node = { tag: "list", val: Uint32Array.from(v.map(add)) };
     else
