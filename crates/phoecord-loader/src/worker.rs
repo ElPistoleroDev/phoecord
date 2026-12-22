@@ -3118,6 +3118,11 @@ pub fn modal_surface(
             // A plugin opens its modal on its own thread: a click watches the next frames for
             // it (2.4.10).
             frames::set_poller(frames, modal::redraw_if_wanted);
+            // A window with no click to watch from (a row's or a profile picture's), or one the
+            // proxy sends after the watch ended, is drawn too: a flag read once a frame.
+            frames::add_task(|app, _window| {
+                modal::redraw_if_wanted(app);
+            });
             let redraw = modal::FrameRedraw::new(frames, memory());
             let client =
                 unsafe { modal::WrapClient::new(builders, memory(), redraw, modal::escape_down) };
