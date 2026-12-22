@@ -193,7 +193,7 @@ fn programs_of_the_pc_get_its_folders() {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "portable_client", "--ignored", "--nocapture"])
         .envs(p.child_env(&p.config_file(), &p.phoecord_data()))
-        .envs(p.pc_env(|name| Some(format!(r"C:\Pc\{name}")).filter(|_| !name.contains('_'))))
+        .envs(p.pc_env(|name| (!name.contains('_')).then(|| format!(r"C:\Pc\{name}"))))
         .env("LIBDISCORD_DATA_DIR", p.phoenix_data())
         .env("HTTPS_PROXY", "http://127.0.0.1:1")
         .env("SPAWN_OUT", &out)
