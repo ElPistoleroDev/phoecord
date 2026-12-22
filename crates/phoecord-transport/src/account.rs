@@ -12,6 +12,7 @@ pub struct Account {
     /// fallback for an event whose connection is unknown; an event that knows its connection reads
     /// that connection's account (`ProxyHost::with_session`).
     pub user_id: Option<u64>,
+    pub(crate) locales: HashMap<u64, String>,
     /// Every account a `READY` or an `IDENTIFY` token named this run.
     pub known_ids: std::collections::BTreeSet<u64>,
     /// The account of the first `READY` of this run.
@@ -390,6 +391,15 @@ impl Account {
                     self.user_id = u.id_at(&["id"]);
                     self.known_ids.extend(self.user_id);
                     self.first_ready = self.first_ready.or(self.user_id);
+                    if let Some(id) = self.user_id {
+                        self.locales.remove(&id);
+                        if let Some(locale) = d
+                            .str_at(&["user_settings", "locale"])
+                            .or_else(|| u.str_at(&["locale"]))
+                        {
+                            self.locales.insert(id, locale.to_owned());
+                        }
+                    }
                     self.premium_type = u.at(&["premium_type"]).and_then(Val::as_i64).unwrap_or(0);
                 }
                 for g in d.get("guilds").map(Val::as_list).unwrap_or_default() {
@@ -432,6 +442,9 @@ impl Account {
                 }
             }
             "USER_UPDATE" if self.is_me(d.id_at(&["id"])) => {
+                if let (Some(id), Some(locale)) = (self.user_id, d.str_at(&["locale"])) {
+                    self.locales.insert(id, locale.to_owned());
+                }
                 if let Some(p) = d.at(&["premium_type"]).and_then(Val::as_i64) {
                     self.premium_type = p;
                 }

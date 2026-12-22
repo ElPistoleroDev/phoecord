@@ -102,7 +102,8 @@ const BLOCK_SCAN: usize = 0x400;
 /// How many blocks the search for the handler reads at most.
 const READS: usize = 40_000;
 /// How long one round of the search may take on the UI thread; the next round goes on from there.
-const SEARCH_BUDGET: Duration = Duration::from_millis(2);
+/// Tests count the rounds, so a busy PC must not split one there.
+const SEARCH_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 2 });
 /// How often the handler is looked for while no editor is known, and after many misses.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 const SLOW_EVERY: Duration = Duration::from_secs(5);

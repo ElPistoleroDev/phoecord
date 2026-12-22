@@ -251,6 +251,123 @@ fn the_rights_are_those_of_the_account_that_clicks() {
     );
 }
 
+/// Translate's click reads the message, and picks the language, as the account whose channel it is
+/// in.
+#[test]
+fn a_message_is_translated_as_the_account_that_clicked_it() {
+    use phoecord_plugins::translate::{MENU_TRANSLATE, MessageTranslation, Translate};
+    #[derive(Default)]
+    struct Net(Mutex<Vec<String>>);
+    impl Network for Net {
+        fn signed_in(&self) -> bool {
+            true
+        }
+        fn discord_locale(&self, user: Option<u64>) -> Option<String> {
+            Some(if user == Some(FIRST) { "ru" } else { "de" }.into())
+        }
+        fn rest(
+            &self,
+            account: Option<u64>,
+            method: &str,
+            route: &str,
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            let call = format!("{account:?} {method} {route}");
+            self.0.lock().unwrap().push(call);
+            let id = route.rsplit('=').next().unwrap();
+            let mut answer = HostResponse::new(200);
+            answer.body = Some(j(serde_json::json!([{"id": id, "content": "Hello"}])));
+            Ok(answer)
+        }
+        fn rest_files(
+            &self,
+            _: Option<u64>,
+            _: &str,
+            _: &str,
+            _: Option<&Val>,
+            _: &[FilePart],
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            Err("no".into())
+        }
+        fn fetch(
+            &self,
+            _: &[String],
+            _: &str,
+            _: &str,
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            Err("no".into())
+        }
+        fn fetch_with(
+            &self,
+            allowed: &[String],
+            _: &str,
+            url: &str,
+            _: &[(&str, &str)],
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            assert_eq!(allowed, ["translate-pa.googleapis.com"]);
+            let to = url.split("targetLanguage=").nth(1).unwrap();
+            let to = to.split('&').next().unwrap().to_string();
+            self.0.lock().unwrap().push(to);
+            let mut answer = HostResponse::new(200);
+            answer.body = Some(j(
+                serde_json::json!({"translation": "x", "sourceLanguage": "en"}),
+            ));
+            Ok(answer)
+        }
+    }
+    let net = Arc::new(Net::default());
+    let model = Arc::new(phoecord_plugins::translate::Translations::default());
+    model.show_in_rows();
+    let dir = std::env::temp_dir().join(format!("phoecord-translate-acc-{}", std::process::id()));
+    let engine = Engine::new(
+        Chain::new(vec![Box::new(Translate::with_model(model.clone()))]),
+        Shared::with_network(dir, net.clone()),
+        Config::default(),
+    );
+    engine.chain.set_enabled(["translate".to_string()]);
+    engine.on_dispatch_as(Some(FIRST), ready(FIRST, &[OWN, BOTH]));
+    engine.on_dispatch_as(Some(SECOND), ready(SECOND, &[BOTH]));
+    let click = |channel_id: u64, message_id: u64| {
+        let click = crate::menu::MenuClick::Message {
+            channel_id,
+            message_id,
+        };
+        engine
+            .menu_action("translate", MENU_TRANSLATE, click)
+            .unwrap();
+        assert!(matches!(
+            model.get(message_id),
+            Some(MessageTranslation::Translated { .. })
+        ));
+        std::mem::take(&mut *net.0.lock().unwrap())
+    };
+    let read = |account: u64, channel: u64, message: u64| {
+        format!("Some({account}) GET /channels/{channel}/messages?limit=1&around={message}")
+    };
+    // The second account's READY came last; the channel is the first's.
+    assert_eq!(click(OWN.1, 7501), [read(FIRST, OWN.1, 7501), "ru".into()]);
+    let opened = |account: u64| {
+        let route = format!("/channels/{}/messages", BOTH.1);
+        engine.on_request_as(Some(account), "GET", &route, None, &mut None);
+    };
+    opened(FIRST);
+    assert_eq!(
+        click(BOTH.1, 7502),
+        [read(FIRST, BOTH.1, 7502), "ru".into()]
+    );
+    opened(SECOND);
+    assert_eq!(
+        click(BOTH.1, 7503),
+        [read(SECOND, BOTH.1, 7503), "de".into()]
+    );
+}
+
 #[test]
 fn a_token_still_names_its_account() {
     assert_eq!(account::token_user_id("MTAx.x.y"), Some(FIRST));

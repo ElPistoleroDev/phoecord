@@ -22,6 +22,10 @@ pub const GLOBAL_PER_SECOND: usize = 5;
 /// proxy stays behind it. `upstream` is the raw `upstream` setting of the config (`None` or empty
 /// means connect directly); the implementation parses it and reports a bad value as an `Err`.
 pub trait Network: Send + Sync {
+    /// The UI locale already supplied on an authenticated Discord API request.
+    fn discord_locale(&self, _user: Option<u64>) -> Option<String> {
+        None
+    }
     /// Whether the client's session is known, so `rest` can be made as the client.
     fn signed_in(&self) -> bool;
 
@@ -587,8 +591,30 @@ fn is_plain_host(h: &str) -> bool {
         })
 }
 
+impl ProxyHost<'_> {
+    fn interface_locale(&self) -> String {
+        let user = self.self_id();
+        self.shared
+            .net
+            .discord_locale(user)
+            .or_else(|| {
+                self.shared
+                    .account
+                    .lock()
+                    .unwrap()
+                    .locales
+                    .get(&user?)
+                    .cloned()
+            })
+            .unwrap_or_else(|| self.shared.language(self.config))
+    }
+}
 impl Host for ProxyHost<'_> {
     fn setting(&self, key: &str) -> Option<Val> {
+        // Built-in, read-only runtime value. No new public Host or WASM ABI.
+        if self.plugin == "translate" && key == "_discord_interface_locale" {
+            return Some(Val::Str(self.interface_locale()));
+        }
         let v = self.config.plugins.get(&self.plugin)?.get(key)?;
         Some(Val::from_json(serde_json::to_value(v).ok()?))
     }
@@ -1083,6 +1109,28 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert!(h.set_plugin_enabled("../x", true).is_err());
         h.emit_dispatch(Val::map());
         assert_eq!(h.locals.len(), 1);
+    }
+
+    #[test]
+    fn discord_locale_is_account_specific_and_falls_back_to_host() {
+        let shared = Shared::new(temp("locale"));
+        shared.set_os_language(Some("en".into()));
+        let config = Config::default();
+        let host = ProxyHost::new(&shared, &config).with_session(Some(9));
+        assert_eq!(host.interface_locale(), "en");
+        shared.account.lock().unwrap().track("READY",&Val::from_json(serde_json::json!({"user":{"id":"9","locale":"de"},"user_settings":{"locale":"ru"}})));
+        assert_eq!(host.interface_locale(), "ru");
+        shared.account.lock().unwrap().track(
+            "USER_UPDATE",
+            &Val::from_json(serde_json::json!({"id":"9","locale":"fr"})),
+        );
+        assert_eq!(host.interface_locale(), "fr");
+        assert_eq!(
+            ProxyHost::new(&shared, &config)
+                .with_session(Some(3))
+                .interface_locale(),
+            "en"
+        );
     }
 
     #[test]

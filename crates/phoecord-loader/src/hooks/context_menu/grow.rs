@@ -559,6 +559,7 @@ extern "C" fn on_built(out: usize, ret: usize) {
             }
         },
     );
+    super::BUILD_TARGET.set(None);
 }
 
 /// The client's `RawVec<MenuItem>::grow_one` original, behind the trace detour ([`grow_trace_entry`]).
