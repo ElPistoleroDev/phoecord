@@ -35,6 +35,10 @@ pub mod discord_build;
 pub mod discover;
 pub mod early_access;
 pub mod flow;
+#[cfg(test)]
+#[path = "../../phoecord-flow/examples/test_sign.rs"]
+#[allow(dead_code)]
+mod flow_signer;
 pub mod install;
 pub mod launch;
 pub mod loader;

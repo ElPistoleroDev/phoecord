@@ -3763,6 +3763,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoecord-flow"
+version = "1.4.4"
+dependencies = [
+ "base64 0.23.1",
+ "blake2",
+ "ed25519-dalek",
+ "minisign-verify",
+ "phoecord-bypass",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.101.0",
+ "winresource",
+ "zip",
+]
+
+[[package]]
 name = "phoecord-i18n"
 version = "1.4.4"
 dependencies = [
@@ -3784,7 +3802,9 @@ dependencies = [
  "dirs",
  "ed25519-dalek",
  "minisign-verify",
+ "phoecord-bypass",
  "phoecord-core",
+ "phoecord-flow",
  "phoecord-loader",
  "phoecord-proxy",
  "regex",

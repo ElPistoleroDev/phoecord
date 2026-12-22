@@ -331,28 +331,61 @@ impl Fetch for LaunchFetch {
     }
 }
 
-fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
+pub(crate) fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
+    http_get_told(url, limit, timeout, &|_, _| {})
+}
+
+fn small_agent(url: &str, timeout: std::time::Duration) -> Result<ureq::Agent> {
     let local = is_loopback_http(url);
     if !local && !url.starts_with("https://") {
         bail!("not an https:// link: {url}");
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let agent = ureq::Agent::config_builder()
         .https_only(!local)
         .max_redirects(if local { 0 } else { 5 })
         .timeout_global(Some(timeout))
         .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
-    let mut resp = agent
+        .build();
+    Ok(agent.into())
+}
+
+/// [`http_get`] that tells how many bytes are there, and of how many if the server says.
+pub(crate) fn http_get_told(
+    url: &str,
+    limit: u64,
+    timeout: std::time::Duration,
+    told: &dyn Fn(u64, Option<u64>),
+) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let resp = small_agent(url, timeout)?
         .get(url)
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
-    resp.body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|e| anyhow!("{url}: {e}"))
+    let total = resp.body().content_length();
+    let mut from = resp.into_body().into_with_config().limit(limit).reader();
+    let (mut bytes, mut buf) = (Vec::new(), vec![0; 32 << 10]);
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => return Ok(bytes),
+            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(anyhow!("{url}: {e}")),
+        }
+        told(bytes.len() as u64, total);
+    }
+}
+
+/// How big the file at `url` is, without fetching it.
+pub(crate) fn http_size(url: &str, timeout: std::time::Duration) -> Result<u64> {
+    let resp = small_agent(url, timeout)?
+        .head(url)
+        .call()
+        .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
+    resp.headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok()?.parse().ok())
+        .with_context(|| format!("{url}: the server does not say how big it is"))
 }
 
 /// No byte for this long fails a big download (it is then tried once more, from where it was).

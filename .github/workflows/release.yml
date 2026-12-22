@@ -100,6 +100,18 @@ jobs:
       - name: Build the settings window (phoecord-installer.exe, in the portable zip)
         if: matrix.windows
         run: cargo build --release --locked -p phoecord-installer-gui
+      - name: Build the flow service (docs/BYPASS.md)
+        if: matrix.windows
+        # Its own target folder: the C runtime is linked in, which would rebuild everything else.
+        run: cargo build --release --locked -p phoecord-flow --target-dir target/flow
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+      - name: Pack phoecord-flow-<version>.zip (third-party files fetched by pinned hash)
+        if: matrix.windows
+        run: python -I scripts/package/flow-zip.py target/flow/release/phoecord-flow.exe out
       - name: Archive
         shell: bash
         env:
@@ -143,9 +155,31 @@ jobs:
     needs: version
     uses: ./.github/workflows/package.yml
 
+  # Flow is a download of its own (docs/BYPASS-FLOW.md): nothing of it may be in the other files, and
+  # what Windows Defender says about all of them is in the log.
+  flow-outside:
+    name: Flow is only in its own zip, Defender's word
+    needs: [binaries, installers]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: phoecord-*
+          path: parts
+          merge-multiple: true
+      - name: Nothing of Flow is in PhoeCord's own files
+        run: python -I scripts/package/flow-outside.py parts
+      - name: Windows Defender
+        if: always()
+        run: |
+          $files = Get-ChildItem parts -Recurse -File | Where-Object Name -match '\.(exe|zip)$'
+          foreach ($f in $files | Where-Object Name -like '*.zip') { 7z x -y -bso0 "-ounpacked/$($f.BaseName)" $f.FullName }
+          ./scripts/package/av-scan.ps1 -Path (@($files.FullName) + @((Resolve-Path unpacked).Path))
+
   checksums:
     name: SHA256SUMS
-    needs: [binaries, installers]
+    needs: [binaries, installers, flow-outside]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -167,6 +201,9 @@ jobs:
           # PhoeCord Portable's launcher needs this asset, covered by the owner's signature of SHA256SUMS.
           grep -Eq '^[0-9a-f]{64} [ *]phoecord-.*-windows-x86_64\.zip$' SHA256SUMS \
             || { echo "::error::no phoecord-*-windows-x86_64.zip in SHA256SUMS"; exit 1; }
+          # The setup window fetches the flow service from the release (phoecord_installer::flow).
+          grep -Eq '^[0-9a-f]{64} [ *]phoecord-flow-[0-9][^ ]*\.zip$' SHA256SUMS \
+            || { echo "::error::no phoecord-flow-<version>.zip in SHA256SUMS"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           name: release-files
@@ -215,6 +252,7 @@ jobs:
           - **Fedora, openSUSE:** `PhoeCord_<version>_x86_64.rpm` (`sudo dnf install ./PhoeCord_<version>_x86_64.rpm`).
           - `phoecord-*` archives: the command-line tool, for advanced users and other Linux distributions. Most people want the installer above.
           - `phoecord-<version>-windows-x86_64.zip`: for PhoeCord Portable's launcher, not for people.
+          - `phoecord-flow-<version>.zip`: fetched by PhoeCord itself when the experimental Flow is switched on, not for people.
 
           ## Updating
 

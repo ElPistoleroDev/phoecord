@@ -164,6 +164,16 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
         Ok(pids) => report.stopped = pids,
         Err(e) => report.stop_failed = Some(format!("{e:#}")),
     }
+    // The flow service (docs/BYPASS.md) is outside the user's folders and never logged: its own
+    // folder says whether it is there. A refused administrator question leaves it, and is told.
+    match sys.remove_flow() {
+        Ok(Some(path)) => report.removed.push(Step::Dir { path }),
+        Ok(None) => {}
+        Err(e) => {
+            let path = PathBuf::from("PhoeCord Flow");
+            report.failed.push((Step::Dir { path }, format!("{e:#}")));
+        }
+    }
     let mut failed: Vec<Entry> = Vec::new(); // newest first
     remove_own_ca_files(env, &entries, &mut report);
     // The Phoenix check cache (2.2.8) is written by `launch`, never logged: PhoeCord's by definition.
@@ -379,6 +389,26 @@ mod tests {
         walk(root, root, &mut v);
         v.sort();
         v
+    }
+
+    #[test]
+    fn the_flow_service_goes_too_and_a_refusal_is_told() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        let folder = PathBuf::from("Program Files/PhoeCord Flow");
+        *sys.flow.borrow_mut() = Some(folder.clone());
+        *sys.fail_on.borrow_mut() = Some("remove_flow".into());
+        let r = uninstall_all(&e, &sys).unwrap();
+        // Only Flow is left: everything else was undone.
+        assert_eq!(r.failed.len(), 1);
+        assert!(r.failed[0].1.contains("remove_flow"));
+        assert_eq!(tree(t.path()), Vec::<String>::new());
+        *sys.fail_on.borrow_mut() = None;
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean());
+        assert!(r.removed.contains(&Step::Dir { path: folder }));
     }
 
     #[test]
