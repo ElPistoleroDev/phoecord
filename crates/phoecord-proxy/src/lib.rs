@@ -5,6 +5,7 @@
 //! the account state and the plugin [`phoecord_plugin_runtime::Chain`]. [`server`] accepts
 //! `CONNECT`, [`rest`] and [`gateway`] run Discord's traffic through the engine.
 
+pub mod bypass_voice;
 pub mod ca;
 pub mod codec;
 pub mod dev;

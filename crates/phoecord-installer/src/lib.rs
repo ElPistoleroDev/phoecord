@@ -34,6 +34,7 @@ pub mod discord_autostart;
 pub mod discord_build;
 pub mod discover;
 pub mod early_access;
+pub mod flow;
 pub mod install;
 pub mod launch;
 pub mod loader;
