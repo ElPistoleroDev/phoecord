@@ -21,12 +21,12 @@ else
   [ -n "$files" ] || yes "no changed files"
 fi
 
-# Is the text in a line of a crate's code that is not a comment?
-named() {
-  local hits
-  hits=$(grep -rhF --include='*.rs' --include='*.toml' -- "$1" crates)
-  grep -qvE '^[[:space:]]*(//|#[^[])' <<< "$hits" && [ -n "$hits" ]
-}
+# Every line of the crates that is not a comment, read once.
+code=$(mktemp)
+trap 'rm -f "$code"' EXIT
+grep -rhvE --include='*.rs' --include='*.toml' '^[[:space:]]*(//|#[^[]|$)' crates > "$code"
+[ -s "$code" ] || yes "could not read the crates"
+named() { grep -qF -- "$1" "$code"; }
 
 while IFS= read -r f; do
   case "$f" in
