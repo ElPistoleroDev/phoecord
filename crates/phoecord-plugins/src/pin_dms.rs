@@ -1183,12 +1183,12 @@ impl Plugin for PinDms {
                 modal: DIALOG,
                 action,
             } => {
-                let (name, color) = self
+                let (named, color) = self
                     .dialog()
                     .as_ref()
-                    .map_or((None, None), |d| (d.name.clone(), d.color.clone()));
+                    .map_or((false, None), |d| (d.name.is_some(), d.color.clone()));
                 host.log(&format!(
-                    "pin_dms: dialog {action}: name {name:?}, colour {color:?}"
+                    "pin_dms: dialog {action}: name given: {named}, colour {color:?}"
                 ));
                 self.press(host, action);
             }

@@ -690,8 +690,13 @@ fn t(host: &dyn Host, key: &str, args: &[(&str, &str)]) -> String {
 
 /// Add a progress line (the script's `infoLog` / `messageLog`) and write it to the log.
 fn note(host: &mut dyn Host, job: &mut Job, text: String) {
-    let line = format!("{} {text}", clock(now_ms()));
     host.log(&format!("rmcord: {text}"));
+    keep_line(job, text);
+}
+
+/// Add a progress line that is not for the log.
+fn keep_line(job: &mut Job, text: String) {
+    let line = format!("{} {text}", clock(now_ms()));
     job.progress.logs.push_back(line);
     while job.progress.logs.len() > LOG_LINES {
         job.progress.logs.pop_front();
@@ -870,6 +875,7 @@ fn message_log(host: &mut dyn Host, job: &mut Job, kept: Option<Kept>, msg: &Val
         .as_ref()
         .map_or_else(|| channel.to_string(), |c| c.label.clone());
     let when = msg.str_at(&["timestamp"]).unwrap_or("");
+    let refused = kept.is_some();
     let text = match kept {
         None => {
             job.progress.deleted += 1;
@@ -894,7 +900,11 @@ fn message_log(host: &mut dyn Host, job: &mut Job, kept: Option<Kept>, msg: &Val
             )
         }
     };
-    note(host, job, text);
+    // The line quotes the message: it is shown on request, and the log gets its id only.
+    let id = msg.id_at(&["id"]).unwrap_or(0);
+    let what = if refused { "not deleted" } else { "deleted" };
+    host.log(&format!("rmcord: message {id} in {channel} {what}"));
+    keep_line(job, text);
 }
 
 /// One step of the engine: the script's loops from where the last timer left off until the next
@@ -2835,11 +2845,7 @@ mod tests {
             "{report}"
         );
         assert!(report.contains("1 where Discord refused"), "{report}");
-        assert!(
-            h.logs
-                .iter()
-                .any(|l| l.contains("Not deleted in") && l.contains("refused"))
-        );
+        assert!(h.logs.iter().any(|l| l.contains("not deleted")));
     }
 
     #[test]

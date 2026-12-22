@@ -133,6 +133,8 @@ pub fn encode_component(s: &str) -> String {
 }
 
 fn get_json(host: &mut dyn Host, url: &str, headers: &[(&str, &str)]) -> Option<Val> {
+    // The query is not logged: it holds the user's API key and name, or what they listen to.
+    let place = url.split('?').next().unwrap_or_default();
     match host.fetch_with("GET", url, headers, None) {
         Ok(HostResponse {
             status: 200..=299,
@@ -140,11 +142,11 @@ fn get_json(host: &mut dyn Host, url: &str, headers: &[(&str, &str)]) -> Option<
             ..
         }) => Some(b),
         Ok(r) => {
-            host.log(&format!("{url}: HTTP {}", r.status));
+            host.log(&format!("{place}: HTTP {}", r.status));
             None
         }
         Err(e) => {
-            host.log(&format!("{url}: {e}"));
+            host.log(&format!("{place}: {e}"));
             None
         }
     }

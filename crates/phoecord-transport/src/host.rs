@@ -253,7 +253,8 @@ impl KvStore {
 
 /// Desktop notifications (D-Bus on Linux, toasts on Windows, Notification Center on macOS).
 pub fn desktop_notify(title: &str, body: &str) {
-    tracing::info!("notify: {title}: {body}");
+    // Only that there was one: it may quote a message (KeywordNotify), and users post this log.
+    tracing::info!("notify: a notification of {} bytes", body.len());
     if std::env::var_os("PHOECORD_NO_NOTIFY").is_some() {
         return;
     }
