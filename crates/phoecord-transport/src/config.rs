@@ -302,9 +302,7 @@ impl Config {
             "# PhoeCord config. Changes apply live (no restart), except `listen`.\n\
              # Plugins: `phoecord plugins`; switch with `phoecord enable NAME` / `phoecord disable NAME`.\n\n{body}"
         );
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, path)?;
+        phoecord_core::atomic::write(path, text.as_bytes())?;
         Ok(())
     }
 
@@ -556,6 +554,18 @@ mod tests {
         ] {
             assert!(!upstream_is_valid(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn another_programs_save_does_not_stop_this_one() {
+        // The proxy, the window and the CLI save the same file: none may need a name another has.
+        let dir = temp("config-savers");
+        let path = dir.join("config.toml");
+        std::fs::create_dir(path.with_extension("toml.tmp")).unwrap();
+        Config::default().save(&path).unwrap();
+        assert!(Config::load(&path).unwrap().is_enabled("no_track"));
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(left, 2, "a temporary file stays");
     }
 
     #[test]
