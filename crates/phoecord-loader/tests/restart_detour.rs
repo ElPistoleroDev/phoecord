@@ -35,7 +35,7 @@ fn the_restart_spawn_starts_the_launcher_and_others_pass() {
     let plain = output(&mut whoami());
 
     let mut set = HookSet::new();
-    prepare(&mut set, launcher, true, None).unwrap();
+    prepare(&mut set, Some(launcher), true, None, None).unwrap();
     set.install_all().unwrap();
     let restart = output(
         whoami()

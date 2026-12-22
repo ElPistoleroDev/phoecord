@@ -19,7 +19,9 @@
 //! Detection looks at the running executable only, never at the environment, so a restart (Ctrl+R,
 //! the updater's relaunch) finds the same folder again. The client is not detected: it gets the
 //! paths through its environment ([`Portable::child_env`]), which the loader inside it reads the
-//! way it always did.
+//! way it always did. Programs of the PC that the client starts (the browser, for a link) must not
+//! get those folders: the client is also told the PC's own ones ([`Portable::pc_env`]), and the
+//! loader's `hooks::portable_env` gives them back.
 //!
 //! PhoeCord's own code reads `LOCALAPPDATA` / `APPDATA` through [`local_app_data`] and
 //! [`roaming_app_data`], and where Phoenix lives through [`phoenix_local_app_data`], so portable
@@ -32,9 +34,35 @@ use std::sync::OnceLock;
 /// The marker file.
 pub const MARKER: &str = "portable.txt";
 
-/// Set for the client: the portable root, so the loader can say it once in `loader.log`. Only
-/// informative; nothing decides by it.
+/// Set for the client: the portable root. The loader's portable hooks (credentials, the pipe's
+/// name, the environment of the programs the client starts) work only with it.
 pub const ENV_ROOT: &str = "PHOECORD_PORTABLE_ROOT";
+
+/// The PC's variables a portable client gets another value of ([`Portable::child_env`]).
+pub const REDIRECTED: [&str; 4] = ["LOCALAPPDATA", "APPDATA", "TEMP", "TMP"];
+
+/// The variable that hands the client the PC's own value of `name`, one of [`REDIRECTED`]:
+/// `PHOECORD_PC_LOCALAPPDATA` and so on.
+pub fn pc_var(name: &str) -> String {
+    format!("PHOECORD_PC_{name}")
+}
+
+/// A path in the form used to compare: `\` separators, no `\\?\`, no trailing separator, lower
+/// case (Windows paths do not differ by case).
+fn norm(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('/', "\\");
+    let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    s.trim_end_matches('\\').to_lowercase()
+}
+
+/// Whether `path` is `dir` or lies inside it, compared as Windows does; never for an empty `dir`.
+pub fn is_within(path: &Path, dir: &Path) -> bool {
+    let (path, dir) = (norm(path), norm(dir));
+    !dir.is_empty()
+        && path
+            .strip_prefix(&dir)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+}
 
 /// A portable root.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +165,38 @@ impl Portable {
             ("TMP".to_string(), text(&self.temp())),
             (ENV_ROOT.to_string(), text(&self.root)),
         ]
+    }
+
+    /// The folders everything of this portable run is in: the root; for a root that is a whole
+    /// drive (a stick), PhoeCord's own folders on it, as other programs may be there too.
+    pub fn own_dirs(&self) -> Vec<PathBuf> {
+        if norm(&self.root).ends_with(':') {
+            vec![self.root.join("app"), self.phoenix_local(), self.data()]
+        } else {
+            vec![self.root.clone()]
+        }
+    }
+
+    /// Whether `path` belongs to this portable run ([`Portable::own_dirs`]).
+    pub fn holds(&self, path: &Path) -> bool {
+        self.own_dirs().iter().any(|d| is_within(path, d))
+    }
+
+    /// The PC's own values of the [`REDIRECTED`] variables, handed to the client under
+    /// [`pc_var`]'s names. `get` reads this process's environment. A value handed to this process
+    /// already wins (a launch started by a portable client: Ctrl+R, "Restart Discord"); a value
+    /// inside the portable folder is not the PC's and is left out (the loader then asks Windows).
+    pub fn pc_env(&self, get: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+        REDIRECTED
+            .into_iter()
+            .filter_map(|name| {
+                let value = [pc_var(name), name.to_string()]
+                    .iter()
+                    .filter_map(|n| get(n))
+                    .find(|v| !v.is_empty() && !self.holds(Path::new(v)))?;
+                Some((pc_var(name), value))
+            })
+            .collect()
     }
 
     /// The line the logs say once at start.
@@ -340,6 +400,65 @@ mod tests {
         assert_eq!(get("TEMP").unwrap(), p.temp());
         assert_eq!(get("TMP").unwrap(), p.temp());
         assert_eq!(get(ENV_ROOT).unwrap(), Path::new("R"));
+    }
+
+    #[test]
+    fn the_client_is_told_the_pcs_own_folders() {
+        let p = Portable::at(r"D:\Phoe");
+        let env = |pairs: &'static [(&str, &str)]| {
+            move |n: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+        assert_eq!(
+            p.pc_env(env(&[
+                ("LOCALAPPDATA", r"C:\U\Local"),
+                ("APPDATA", r"C:\U\Roaming"),
+                ("TEMP", r"C:\T"),
+            ])),
+            [
+                pair("PHOECORD_PC_LOCALAPPDATA", r"C:\U\Local"),
+                pair("PHOECORD_PC_APPDATA", r"C:\U\Roaming"),
+                pair("PHOECORD_PC_TEMP", r"C:\T"),
+            ]
+        );
+        // Started by a portable client: what that client was handed is passed on, and a folder
+        // of the portable run is never taken for the PC's.
+        assert_eq!(
+            p.pc_env(env(&[
+                ("PHOECORD_PC_LOCALAPPDATA", r"C:\U\Local"),
+                ("LOCALAPPDATA", r"D:\Phoe\data\local"),
+                ("APPDATA", r"d:\phoe\data\roaming"),
+                ("TEMP", ""),
+            ])),
+            [pair("PHOECORD_PC_LOCALAPPDATA", r"C:\U\Local")]
+        );
+    }
+
+    #[test]
+    fn what_belongs_to_the_portable_run() {
+        let p = Portable::at(r"D:\Phoe");
+        for own in [
+            r"D:\Phoe",
+            r"d:/phoe/phoenix/DiscordPhoenix/app/Discord.exe",
+            r"\\?\D:\PHOE\app\phoecord.exe",
+        ] {
+            assert!(p.holds(Path::new(own)), "{own}");
+        }
+        for other in [r"D:\Phoenix\x.exe", r"C:\Opera\opera.exe", "", "opera.exe"] {
+            assert!(!p.holds(Path::new(other)), "{other}");
+        }
+        // On a stick's top folder only PhoeCord's own folders count.
+        let p = Portable::at(r"E:\");
+        // `join` puts the separator of the system the test runs on; both compare the same.
+        assert!(p.holds(Path::new(r"E:\data\local")));
+        assert!(p.holds(Path::new(r"E:\app\phoecord.exe")));
+        assert!(!p.holds(Path::new(r"E:\Opera\opera.exe")));
+        assert!(!is_within(Path::new("x"), Path::new("")));
     }
 
     #[test]

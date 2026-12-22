@@ -575,33 +575,57 @@ fn configure_access_gate(log: &Logger) {
 }
 
 /// Phoenix's own restart (Ctrl+R) through `phoecord launch` (`hooks::restart`), so the new process
-/// gets the loader again. Only in a client a `phoecord launch` started and said where it is.
+/// gets the loader again. Only in a client a `phoecord launch` started and said where it is. In
+/// portable mode the same detour gives the PC's programs their own folders back
+/// (`hooks::portable_env`).
 #[cfg(target_arch = "x86_64")]
 fn configure_restart(log: &Logger) {
-    let Some(launcher) = std::env::var_os(crate::choice::ENV_LAUNCHER)
+    let launcher = std::env::var_os(crate::choice::ENV_LAUNCHER)
         .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file())
-    else {
-        return log.log("restart: off (not started by phoecord launch)");
-    };
+        .filter(|p| p.is_file());
     let proxy =
         crate::choice::Launched::from_env().is_some_and(|l| l.mode == crate::choice::Mode::Proxy);
+    let outside = crate::hooks::portable_env::from_env(proxy);
+    if launcher.is_none() {
+        log.log("restart: off (not started by phoecord launch)");
+        if outside.is_none() {
+            return;
+        }
+    }
+    let pc = outside.as_ref().map(|o| o.describe());
     let installed = match crate::hook::global().lock() {
         Ok(mut set) => crate::hooks::restart::prepare(
             &mut set,
             launcher.clone(),
             proxy,
+            outside,
             crate::log::default_log_path(),
         )
         .and_then(|()| set.install_all().map_err(|e| e.to_string())),
         Err(_) => Err("hook set poisoned".into()),
     };
     match installed {
-        Ok(()) => log.log(&format!(
-            "restart: Phoenix's own restart goes through {}",
-            launcher.display()
-        )),
-        Err(e) => log.log(&format!("restart: off ({e})")),
+        Ok(()) => {
+            if let Some(launcher) = launcher {
+                log.log(&format!(
+                    "restart: Phoenix's own restart goes through {}",
+                    launcher.display()
+                ));
+            }
+            if let Some(pc) = pc {
+                log.log(&format!(
+                    "portable: the browser and other programs of the PC start with its own folders ({pc})"
+                ));
+            }
+        }
+        Err(e) => {
+            log.log(&format!("restart: off ({e})"));
+            if pc.is_some() {
+                log.log(&format!(
+                    "portable: programs of the PC start with the portable folders ({e}): a link may open a second browser with a fresh profile"
+                ));
+            }
+        }
     }
 }
 

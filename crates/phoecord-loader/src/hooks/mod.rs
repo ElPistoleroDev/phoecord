@@ -278,6 +278,9 @@ pub mod pending_delete;
 pub mod picture_feed;
 pub mod plain_folder_icon;
 pub mod portable;
+/// Programs of the PC that a portable client starts (the browser) get the PC's own folders.
+#[cfg(windows)]
+pub mod portable_env;
 pub mod profile;
 /// A log-only probe of `ProfileView`'s state where the viewed user's offset is not known.
 pub mod profile_probe;

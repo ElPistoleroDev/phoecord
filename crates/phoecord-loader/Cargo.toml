@@ -49,6 +49,8 @@ iced-x86 = { version = "1.21", default-features = false, features = ["std", "dec
 retour = { version = "0.3", default-features = false, optional = true }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    # `MultiByteToWideChar`: an ANSI environment block a portable client passes on.
+    "Win32_Globalization",
     # A window class's background brush type; PictureInPicture's window (2.3.18).
     "Win32_Graphics_Gdi",
     # `ScreenToClient`: ImageZoom's wheel hook turns a taken wheel into a mouse move (2.3.18).
