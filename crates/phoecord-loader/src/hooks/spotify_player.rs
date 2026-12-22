@@ -108,6 +108,8 @@ pub struct SpotifyPlayerHook<M, N> {
     /// The card went into the stack during the render that is running: the milliseconds into the
     /// track's current second at that time, plus one; 0 when it did not.
     drawn: AtomicU32,
+    /// The card is in the stack `begin` was last given.
+    taken: AtomicBool,
     told: AtomicBool,
     layout: std::sync::OnceLock<Option<ChildrenLayout>>,
     slot_told: AtomicBool,
@@ -135,6 +137,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             due: AtomicU32::new(0),
             base: 0,
             drawn: AtomicU32::new(0),
+            taken: AtomicBool::new(false),
             told: AtomicBool::new(false),
             layout: std::sync::OnceLock::new(),
             slot_told: AtomicBool::new(false),
@@ -274,6 +277,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> ViewHook
 
 impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlayerHook<M, N> {
     unsafe fn begin(&self, stack: usize) {
+        self.taken.store(false, Ordering::Release);
         if self.off.load(Ordering::Acquire) {
             return;
         }
@@ -291,6 +295,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
         let placed = unsafe { self.place(stack, &playing) };
         match placed {
             Ok(()) => {
+                self.taken.store(true, Ordering::Release);
                 self.drawn.store(playing.subsec_ms + 1, Ordering::Release);
             }
             Err(why) => self.turn_off(&why),
@@ -303,6 +308,14 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
             0.0
         } else {
             ROOM + STACK_GAP
+        }
+    }
+
+    fn taken(&self) -> f32 {
+        if self.taken.load(Ordering::Acquire) {
+            ROOM + STACK_GAP
+        } else {
+            0.0
         }
     }
 

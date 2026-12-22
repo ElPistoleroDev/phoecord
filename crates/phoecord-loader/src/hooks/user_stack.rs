@@ -213,6 +213,9 @@ pub trait StackTop: Send + Sync {
     /// before the call time is pinned, which moves down by it.
     fn room(&self) -> f32;
 
+    /// How many pixels `begin` did add at the top of the stack when it last ran.
+    fn taken(&self) -> f32;
+
     /// Sees the words of the return slot the client's call has filled (for the log; nothing is
     /// written there).
     ///
@@ -234,6 +237,8 @@ pub trait StackPin: Send + Sync {
     unsafe fn pin(&self, stack: usize);
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use install::set_room;
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
@@ -248,6 +253,7 @@ mod install {
     use super::*;
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
+    use crate::hooks::panel_room::PanelRoom;
     use std::cell::Cell;
     use std::sync::OnceLock;
     use std::sync::atomic::AtomicUsize;
@@ -284,6 +290,36 @@ mod install {
     /// What goes above the stack; set once.
     pub fn set_top(top: std::sync::Arc<dyn StackTop>) {
         let _ = TOP.set(top);
+    }
+
+    /// What gives the sidebar's lists the room the top card takes (Windows); set once.
+    static ROOM: OnceLock<PanelRoom<ProcessMemory>> = OnceLock::new();
+
+    /// What gives the sidebar's lists the room the top card takes; set once.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub fn set_room(room: PanelRoom<ProcessMemory>) {
+        let _ = ROOM.set(room);
+    }
+
+    /// Runs the render (`run`, with what is put into its stack) between the two looks of
+    /// [`PanelRoom`] at `args`, the render's own after the return slot.
+    ///
+    /// # Safety
+    /// `args` are the running render's, on its thread, and `run` calls it with them.
+    unsafe fn with_room(args: [usize; 7], run: impl FnOnce() -> usize) -> usize {
+        let Some((room, top)) = ROOM.get().zip(TOP.get()) else {
+            return run();
+        };
+        let shared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| room.before(&args)))
+            .unwrap_or_default();
+        let returned = run();
+        if let Some(shared) = shared {
+            // SAFETY: forwarded from the caller's contract; the render has just returned.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                room.after(&args, shared, top.taken());
+            }));
+        }
+        returned
     }
 
     /// What else is pinned onto the stack, in the order added; read on every render, so only a
@@ -406,8 +442,10 @@ mod install {
         let _restore = Marked(SLOT.replace(out));
         // SAFETY: the trampoline stored before install, called with the arguments given here.
         unsafe {
-            let original: RenderFn = std::mem::transmute(RENDER.load(Ordering::Acquire));
-            original(out, a1, a2, a3, a4, a5, a6, a7)
+            with_room([a1, a2, a3, a4, a5, a6, a7], || {
+                let original: RenderFn = std::mem::transmute(RENDER.load(Ordering::Acquire));
+                original(out, a1, a2, a3, a4, a5, a6, a7)
+            })
         }
     }
 
@@ -424,15 +462,17 @@ mod install {
         a6: usize,
         a7: usize,
     ) -> usize {
-        // SAFETY: the trampoline stored before install, called with the arguments given here.
-        let returned = unsafe {
-            let original: RenderFn = std::mem::transmute(RENDER.load(Ordering::Acquire));
-            original(out, a1, a2, a3, a4, a5, a6, a7)
-        };
-        // SAFETY: the render has just filled its return slot with the finished stack `Div`,
-        // which its caller has not read yet, on this thread.
-        unsafe { draw_on(out) };
-        returned
+        // SAFETY: the trampoline stored before install, called with the arguments given here; the
+        // render then has just filled its return slot with the finished stack `Div`, which its
+        // caller has not read yet, on this thread.
+        unsafe {
+            with_room([a1, a2, a3, a4, a5, a6, a7], || {
+                let original: RenderFn = std::mem::transmute(RENDER.load(Ordering::Acquire));
+                let returned = original(out, a1, a2, a3, a4, a5, a6, a7);
+                draw_on(out);
+                returned
+            })
+        }
     }
 
     /// Draws the call time and what goes at the top onto the finished stack `Div`; what was
@@ -509,6 +549,10 @@ mod install {
             }
 
             fn room(&self) -> f32 {
+                0.0
+            }
+
+            fn taken(&self) -> f32 {
                 0.0
             }
 

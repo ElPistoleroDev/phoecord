@@ -5147,7 +5147,50 @@ pub fn spotify_player_surface(
     };
     let hook = std::sync::Arc::new(hook);
     crate::hooks::user_stack::set_top(hook.clone());
+    #[cfg(windows)]
+    panel_room(base, log);
     hooks.add(crate::found::View::AccountPanel, hook);
+}
+
+/// The lists' room for the Spotify card ([`crate::hooks::panel_room`]): without its fields the
+/// card is drawn as before, over the end of the channel list.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn panel_room(base: usize, log: &Logger) {
+    use crate::hooks::{element_rules::refresh, panel_room, user_stack};
+    if crate::hooks::skip::skipped("panel_room") {
+        return;
+    }
+    let found = match crate::structural::current().map(|s| &s.targets.panel_height) {
+        None => Err("no structural locators on this build".to_owned()),
+        Some(found) => found.clone(),
+    };
+    let mut at = match found {
+        Ok(at) => at,
+        Err(why) => {
+            log.log(&format!(
+                "spotify player: the lists leave no room for the card ({why})"
+            ));
+            return;
+        }
+    };
+    at.scale += base;
+    at.scale_key += base;
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the locator read the getter, its key and the fields from the panel render the stack
+    // hooks are on, in this image, mapped at `base`; the getter takes the key's address and
+    // returns a float.
+    let room = unsafe {
+        panel_room::PanelRoom::new(
+            crate::hooks::ProcessMemory,
+            at,
+            std::mem::transmute::<usize, panel_room::Scale>(at.scale),
+            refresh::want,
+            out,
+        )
+    };
+    user_stack::set_room(room);
+    log.log("spotify player: the lists leave room for the card");
 }
 
 /// The plugins' buttons on the account panel, beside mute and deafen (#1159): pinned onto the
