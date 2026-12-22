@@ -31,7 +31,7 @@ use crate::state::{Guilds, Shared, VoiceStates, dispatch_data, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 const PLUGIN_ID: &str = "member_count";
 const EXTRA_EVENTS: &[&str] = &["PRESENCE_UPDATE"];
@@ -237,8 +237,8 @@ pub fn shared_counts() -> Tooltips {
 pub struct MemberCount {
     manifest: Manifest,
     state: Shared<State>,
-    /// Whether the timer that asks for the counts is set.
-    ticking: AtomicBool,
+    /// The accounts whose timer that asks for the counts is set: each knows its own servers.
+    ticking: Mutex<HashSet<Option<u64>>>,
 }
 
 impl MemberCount {
@@ -266,7 +266,7 @@ impl MemberCount {
                 m
             },
             state,
-            ticking: AtomicBool::new(false),
+            ticking: Mutex::default(),
         }
     }
 
@@ -336,20 +336,22 @@ impl Plugin for MemberCount {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         if let Event::Dispatch { name, payload, .. } = event {
+            let me = host.self_id();
+            let ticking = || self.ticking.lock().unwrap_or_else(|e| e.into_inner());
             if name == TIMER_EVENT {
-                self.ticking.store(false, Ordering::Relaxed);
+                ticking().remove(&me);
                 self.fetch(host);
             } else if wanted(name) {
                 self.state.lock().observe(name, dispatch_data(payload));
             }
-            if !self.ticking.swap(true, Ordering::Relaxed) {
+            if ticking().insert(me) {
                 let after = if name == TIMER_EVENT {
                     EVERY_MS
                 } else {
                     FIRST_MS
                 };
-                if host.schedule(after, TICK_TAG).is_err() {
-                    self.ticking.store(false, Ordering::Relaxed);
+                if host.schedule_as_event(after, TICK_TAG).is_err() {
+                    ticking().remove(&me);
                 }
             }
         }
@@ -637,5 +639,16 @@ mod tests {
         let mut h = Cfg::default();
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(cmd.run(&mut h, &args(None)).contains("is off"));
+    }
+
+    #[test]
+    fn every_account_asks_for_the_counts_of_its_own_servers() {
+        let p = MemberCount::new();
+        for me in [1, 2] {
+            let h = crate::testutil::as_account(&p, me, "READY", r#"{"guilds":[]}"#);
+            assert_eq!(h.scheduled.len(), 1, "account {me}");
+            let h = crate::testutil::as_account(&p, me, "READY", r#"{"guilds":[]}"#);
+            assert!(h.scheduled.is_empty(), "one timer for each");
+        }
     }
 }
