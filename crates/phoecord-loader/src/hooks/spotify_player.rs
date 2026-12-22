@@ -68,6 +68,18 @@ const BUTTON_ICON: f32 = 18.0;
 /// A button icon's colour: Discord's interactive gray.
 const BUTTON_COLOR: u32 = 0xb5_ba_c1;
 
+/// The element IDs (element rules, docs/element-rules.md): the card, the track's name, its
+/// artists, the row of buttons (each has its own, [`BUTTONS`]), the row with the times, and the
+/// progress bar with what is played of it. A theme's rule wins over the looks written here; the
+/// names are left off where the client's click functions are not located.
+const CARD_ID: &str = "phoecord-spotify-card";
+const TITLE_ID: &str = "phoecord-spotify-title";
+const ARTIST_ID: &str = "phoecord-spotify-artist";
+const BUTTONS_ID: &str = "phoecord-spotify-buttons";
+const TIMES_ID: &str = "phoecord-spotify-times";
+const TRACK_ID: &str = "phoecord-spotify-track";
+const PROGRESS_ID: &str = "phoecord-spotify-progress";
+
 /// What is playing, as the card draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
@@ -389,12 +401,13 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
     /// As [`StackTop::begin`].
     unsafe fn build_card(&self, playing: &Playing) -> Result<(Child, Child), String> {
         let b = &self.builders;
-        let block = |style: Style, children: &[Child]| -> Result<Child, String> {
+        let named = |id: Option<&'static str>, style: Style, children: &[Child]| {
             // SAFETY: the caller's contract.
             match unsafe {
                 b.block(&Block {
                     style,
                     children,
+                    id,
                     ..Block::default()
                 })
             } {
@@ -403,6 +416,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                 Err(e) => Err(format!("nothing added: {e:?}")),
             }
         };
+        let block = |style: Style, children: &[Child]| named(None, style, children);
         let text = |s: &str| intern(s).map(Child::Text);
 
         let has_cover = playing.cover.is_some();
@@ -412,13 +426,13 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             INNER
         };
         let mut lines = Vec::new();
-        for (line, size, color) in [
-            (&playing.title, TITLE_SIZE, TEXT),
-            (&playing.artists, ARTIST_SIZE, QUIET),
+        for (id, line, size, color) in [
+            (TITLE_ID, &playing.title, TITLE_SIZE, TEXT),
+            (ARTIST_ID, &playing.artists, ARTIST_SIZE, QUIET),
         ] {
             let t = text(&ellipsize(line, names_width, size))
                 .ok_or_else(|| "the interned strings are full".to_string())?;
-            lines.push(block(line_style(size, color), &[t])?);
+            lines.push(named(Some(id), line_style(size, color), &[t])?);
         }
         let names = block(
             Style {
@@ -476,7 +490,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                 .map_err(|e| format!("nothing added: {e:?}"))?;
                 buttons.push(built.element);
             }
-            rows.push(block(
+            rows.push(named(
+                Some(BUTTONS_ID),
                 Style {
                     justify: Some(Justify::Center),
                     height: Some(Length::Px(BUTTONS_ROW)),
@@ -486,14 +501,16 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             )?);
         }
 
-        let fill = block(
+        let fill = named(
+            Some(PROGRESS_ID),
             bar_style(
                 Length::Fraction(filled(playing.position, playing.length, 1.0)),
                 FILL,
             ),
             &[],
         )?;
-        let track = block(
+        let track = named(
+            Some(TRACK_ID),
             Style {
                 grow: Some(1.0),
                 min_width: Some(Length::Px(0.0)),
@@ -515,7 +532,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                 .map(Child::Text)
                 .collect::<Vec<_>>(),
         )?;
-        let bottom = block(
+        let bottom = named(
+            Some(TIMES_ID),
             Style {
                 text_size: Some(11.0),
                 text_color: Some(Hsla::rgb(QUIET, 1.0)),
@@ -525,7 +543,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             &[elapsed, track, length],
         )?;
         rows.push(bottom);
-        let card = block(card_style(), &rows)?;
+        let card = named(Some(CARD_ID), card_style(), &rows)?;
         let room = block(
             Style {
                 height: Some(Length::Px(ROOM)),
@@ -770,6 +788,28 @@ mod tests {
                 .any(|c| matches!(c, stand_in::Call::Push { children, .. } if *children == at)),
             "nothing is pushed onto the stack"
         );
+    }
+
+    /// What a theme's rules name: each its own ID, and in the documentation's table.
+    #[test]
+    fn the_cards_element_ids_are_distinct_and_documented() {
+        let docs = include_str!("../../../../docs/element-rules.md");
+        let mut ids = vec![
+            CARD_ID,
+            TITLE_ID,
+            ARTIST_ID,
+            BUTTONS_ID,
+            TIMES_ID,
+            TRACK_ID,
+            PROGRESS_ID,
+        ];
+        ids.extend(BUTTONS.map(|b| b.2));
+        for id in &ids {
+            assert!(docs.contains(&format!("`#{id}`")), "{id}");
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), 7 + BUTTONS.len());
     }
 
     #[test]
