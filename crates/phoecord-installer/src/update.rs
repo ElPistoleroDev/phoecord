@@ -616,9 +616,7 @@ impl<'a> Updater<'a> {
             return Ok(Checked::Portable);
         }
         let mut s = self.state();
-        if !force
-            && s.last_check.is_some_and(|t| !check_is_old(t, now))
-        {
+        if !force && s.last_check.is_some_and(|t| !check_is_old(t, now)) {
             return Ok(match s.pending {
                 Some(p) if self.is_newer(&p.version) => Checked::Ready(p),
                 _ => Checked::NotDue,
@@ -1192,9 +1190,7 @@ pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
         .pending
         .as_ref()
         .is_none_or(|p| p.attempts >= MAX_ATTEMPTS)
-        && state
-            .last_check
-            .is_none_or(|t| check_is_old(t, now))
+        && state.last_check.is_none_or(|t| check_is_old(t, now))
 }
 
 /// Whether the check at `last` is [`CHECK_EVERY`] away from `now`, in either direction: a check

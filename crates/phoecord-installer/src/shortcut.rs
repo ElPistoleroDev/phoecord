@@ -879,8 +879,14 @@ mod tests {
     fn typographic_quotes_in_a_path_do_not_end_the_powershell_string() {
         let exe = Path::new(r"C:\Users\O’Brien\phoecord.exe");
         let s = lnk_script(Path::new(r"C:\Users\O’Brien\a.lnk"), exe, "launch", "it's");
-        assert!(s.contains(r"CreateShortcut('C:\Users\O’’Brien\a.lnk')"), "{s}");
-        assert!(s.contains(r"TargetPath = 'C:\Users\O’’Brien\phoecord.exe'"), "{s}");
+        assert!(
+            s.contains(r"CreateShortcut('C:\Users\O’’Brien\a.lnk')"),
+            "{s}"
+        );
+        assert!(
+            s.contains(r"TargetPath = 'C:\Users\O’’Brien\phoecord.exe'"),
+            "{s}"
+        );
         assert!(s.contains("Description = 'it''s'"), "{s}");
         let b = brand_script(Path::new("‘a‚b‛"), Some(exe), "id");
         assert!(b.contains("Brand('‘‘a‚‚b‛‛', 'C:"), "{b}");
