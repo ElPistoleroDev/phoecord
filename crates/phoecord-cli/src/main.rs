@@ -1087,6 +1087,10 @@ async fn run(
             // connection fails and the client never gets past its start. Say so instead.
             if let ClientStart::Injected(_) = &start {
                 let ca_pem = paths.data.join("ca.pem");
+                // A CA that is missing or half written is made now, so the check sees the new one.
+                if !portable {
+                    ca::Authority::load_or_create(&paths.data)?;
+                }
                 // Portable: trusted below, once this launch owns the proxy, and only for it.
                 if !portable
                     && phoecord_installer::ca::is_untrusted(

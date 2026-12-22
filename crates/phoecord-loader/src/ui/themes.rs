@@ -26,8 +26,8 @@
 //!   the themes directory ("Save to PhoeCord", task 3.1.3) without going through CSS at all.
 
 use crate::theme::{Hsla, Theme, import};
+use phoecord_core::atomic;
 use std::fmt;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// How many of a theme's colours [`page`] previews.
@@ -157,7 +157,7 @@ pub fn select(dir: &Path, id: &str, active_path: &Path) -> Result<(), ThemeError
         return Err(ThemeError::NotFound(id.to_string()));
     }
     let text = std::fs::read(&path)?;
-    std::fs::write(active_path, text)?;
+    atomic::write(active_path, &text)?;
     Ok(())
 }
 
@@ -235,7 +235,15 @@ fn create(path: &Path, text: &str) -> std::io::Result<bool> {
         .create_new(true)
         .open(path)
     {
-        Ok(mut file) => file.write_all(text.as_bytes()).map(|()| true),
+        // The name is taken; the text replaces the empty file whole.
+        Ok(file) => {
+            drop(file);
+            atomic::write(path, text.as_bytes())
+                .map(|()| true)
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(path);
+                })
+        }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(e),
     }
@@ -394,7 +402,7 @@ pub fn write_shipped_files(dir: &Path) -> std::io::Result<Vec<&'static str>> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&path, bytes)?;
+        atomic::write(&path, bytes)?;
         written.push(*name);
     }
     Ok(written)
@@ -562,7 +570,7 @@ fn write_record(dir: &Path, record: &std::collections::BTreeMap<String, Written>
         .iter()
         .map(|(id, w)| format!("{id} {} {}\n", w.hash, w.noted))
         .collect();
-    let _ = std::fs::write(dir.join(RECORD_FILE), text);
+    let _ = atomic::write(&dir.join(RECORD_FILE), text.as_bytes());
 }
 
 /// Writes every [`SHIPPED`] theme that `dir` has no file for, and returns their ids. A file that
@@ -600,10 +608,26 @@ pub struct Refreshed {
     pub kept: Vec<String>,
 }
 
+/// Whether `disk` can only be `text` cut off while it was written (a full disk, a power cut), not
+/// something a user saved: it is empty or zeros, or it is the beginning of `text`, stops in the
+/// middle of a line and is no longer a theme file. A file that ends at a line end may be `text`
+/// with its end deleted by hand, so it counts as edited.
+fn is_cut_copy(disk: &[u8], text: &str) -> bool {
+    if disk.iter().all(|b| *b == 0) {
+        return true;
+    }
+    let Some(rest) = text.as_bytes().strip_prefix(disk) else {
+        return false;
+    };
+    let mid_line = !disk.ends_with(b"\n") && !matches!(rest.first(), None | Some(b'\r' | b'\n'));
+    mid_line && std::str::from_utf8(disk).map_or(true, |t| t.parse::<toml::Table>().is_err())
+}
+
 /// Brings the shipped themes in `dir` up to date. A theme file that PhoeCord wrote and the user
 /// has not touched (it equals the record, or, with no record yet, an earlier shipped text) is
 /// overwritten with the current text; the active file (`active_path`) is refreshed too when it
-/// is still a byte-for-byte copy of that old file. An edited file is kept. A missing file stays
+/// is still a byte-for-byte copy of that old file. A copy that was cut off while it was written
+/// ([`is_cut_copy`]) is written again. An edited file is kept. A missing file stays
 /// missing (the user deleted it; [`load_missing`] brings it back on request).
 pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> {
     let mut record = read_record(dir);
@@ -628,7 +652,7 @@ pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> 
         } else {
             entry.hash == disk_hash
         };
-        if !unedited {
+        if !unedited && !is_cut_copy(&disk, text) {
             if entry.hash.is_empty() {
                 entry.hash = "-".into();
             }
@@ -639,9 +663,9 @@ pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> 
             continue;
         }
         let active_old = std::fs::read(active_path).ok().filter(|a| *a == disk);
-        std::fs::write(&path, text)?;
+        atomic::write(&path, text.as_bytes())?;
         if active_old.is_some() {
-            std::fs::write(active_path, text)?;
+            atomic::write(active_path, text.as_bytes())?;
             out.active.push((*id).to_string());
         }
         entry.hash = new_hash;
@@ -1074,6 +1098,32 @@ mod tests {
             std::fs::read_to_string(dir.join("light.toml")).unwrap(),
             shipped("light")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_repairs_a_cut_copy_but_never_an_edit() {
+        let (id, text) = SHIPPED.iter().find(|(id, _)| *id == "midnight").unwrap();
+        let dir = temp_dir("refresh-cut");
+        load_missing(&dir).unwrap();
+        let path = dir.join(format!("{id}.toml"));
+        let active = dir.join("active");
+        // In the middle of a value.
+        let cut = text.rfind(" = \"").unwrap() + 5;
+        for broken in [&text.as_bytes()[..cut], b"", &[0u8; 64]] {
+            std::fs::write(&path, broken).unwrap();
+            let done = refresh(&dir, &active).unwrap();
+            assert_eq!(done.updated, [id.to_string()]);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), *text);
+        }
+        // The end deleted by hand, at a line end; and a cut that has another word in it.
+        let line = text[..cut].rfind('\n').unwrap();
+        let word = text[..cut].replacen("Midnight", "Mine", 1);
+        for edited in [&text[..=line], &text[..line], &word] {
+            std::fs::write(&path, edited).unwrap();
+            assert!(refresh(&dir, &active).unwrap().updated.is_empty());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

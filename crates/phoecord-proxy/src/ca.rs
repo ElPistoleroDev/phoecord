@@ -57,16 +57,25 @@ fn ca_params() -> Result<CertificateParams> {
 }
 
 impl Authority {
-    /// Load `ca.pem` + `ca.key` from `dir`, creating them on first run.
+    /// Load `ca.pem` + `ca.key` from `dir`, creating them on first run and again when `ca.pem` was
+    /// cut while it was written ([`is_cut`]). A new CA has to be trusted by the system first.
     pub fn load_or_create(dir: &Path) -> Result<Authority> {
         std::fs::create_dir_all(dir)?;
         let cert_path = dir.join("ca.pem");
         let key_path = dir.join("ca.key");
-        if !cert_path.exists() || !key_path.exists() {
+        let cut = std::fs::read(&cert_path).is_ok_and(|pem| is_cut(&pem));
+        if cut {
+            tracing::warn!(
+                "{} is only half written; making a new CA",
+                cert_path.display()
+            );
+        }
+        if cut || !cert_path.exists() || !key_path.exists() {
             let key = KeyPair::generate()?;
             let cert = ca_params()?.self_signed(&key)?;
-            write_private(&key_path, key.serialize_pem().as_bytes())?;
-            std::fs::write(&cert_path, cert.pem())?;
+            // The certificate last: with it missing, the next start makes both again.
+            phoecord_core::atomic::write_private(&key_path, key.serialize_pem().as_bytes())?;
+            phoecord_core::atomic::write(&cert_path, cert.pem().as_bytes())?;
             tracing::info!("created a new local CA at {}", cert_path.display());
         }
         Authority::load(dir)
@@ -154,29 +163,18 @@ fn pem_to_der(pem: &str) -> Result<CertificateDer<'static>> {
     CertificateDer::from_pem_slice(pem.as_bytes()).context("ca.pem is not a PEM certificate")
 }
 
-fn write_private(path: &Path, data: &[u8]) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        // `mode` applies only when the file is created; an older file keeps its bits otherwise.
-        f.set_permissions(
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o600),
-        )?;
-        f.write_all(data)?;
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(path, data)?;
-        Ok(())
-    }
+/// Whether `ca.pem` was only half written: empty, zeros, or a certificate that begins and never
+/// ends. Such a file is no certificate anybody could have trusted, so it may be made again; one
+/// that is whole, or holds anything else, is never replaced.
+fn is_cut(pem: &[u8]) -> bool {
+    const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    const END: &[u8] = b"-----END CERTIFICATE-----";
+    let skip = |b: &u8| *b == 0 || b.is_ascii_whitespace();
+    let start = pem.iter().position(|b| !skip(b)).unwrap_or(pem.len());
+    let end = pem.iter().rposition(|b| !skip(b)).map_or(start, |i| i + 1);
+    let body = &pem[start..end];
+    let begins = body.starts_with(BEGIN) || BEGIN.starts_with(body);
+    begins && !body.windows(END.len()).any(|w| w == END)
 }
 
 /// The rustls crypto provider every TLS config of PhoeCord uses: `ring`.
@@ -225,6 +223,31 @@ mod tests {
             .unwrap_or_else(|e| panic!("{host}: {e}"));
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn only_a_half_written_ca_is_made_again() {
+        let dir = std::env::temp_dir().join(format!("phoecord-ca-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = Authority::load_or_create(&dir).unwrap().ca_der;
+        let pem = dir.join("ca.pem");
+        let whole = std::fs::read(&pem).unwrap();
+        for cut in [&b""[..], &[0; 32], &whole[..10], &whole[..whole.len() / 2]] {
+            std::fs::write(&pem, cut).unwrap();
+            let again = Authority::load_or_create(&dir).unwrap().ca_der;
+            assert_ne!(again, first);
+            assert_eq!(Authority::load(&dir).unwrap().ca_der, again);
+        }
+        // Whole but unusable (its key is damaged), or not ours to judge: an error, both files kept.
+        std::fs::write(&pem, &whole).unwrap();
+        std::fs::write(dir.join("ca.key"), "damaged").unwrap();
+        assert!(Authority::load_or_create(&dir).is_err());
+        assert_eq!(std::fs::read(&pem).unwrap(), whole);
+        assert_eq!(std::fs::read(dir.join("ca.key")).unwrap(), b"damaged");
+        std::fs::write(&pem, "something else").unwrap();
+        assert!(Authority::load_or_create(&dir).is_err());
+        assert_eq!(std::fs::read(&pem).unwrap(), b"something else");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
