@@ -57,6 +57,9 @@ pub struct Stats {
     pub undecodable: AtomicU64,
 }
 
+/// What Discord answered about a server, by the account that asked and the server.
+type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
+
 pub struct Proxy {
     pub paths: Paths,
     /// The transport boundary: config, account state, host state and the plugin chain. The proxy
@@ -90,8 +93,8 @@ pub struct Proxy {
     /// Set by `phoecord dev record-fixtures` only (see [`Proxy::record_into`]).
     recorder: std::sync::OnceLock<record::Recorder>,
     /// Servers the gateway never carried that were fetched over REST ([`Proxy::complete_guild`]):
-    /// each is asked once, and the answer (`None` when it failed) is kept.
-    completed: std::sync::Mutex<std::collections::HashMap<u64, Option<Val>>>,
+    /// each is asked once per account, and the answer (`None` when it failed) is kept.
+    completed: std::sync::Mutex<Completed>,
     pub stats: Stats,
     /// The dev console's token for this start (also in `dev-token` in the data folder).
     pub dev_token: String,
@@ -285,14 +288,24 @@ impl Proxy {
 
     /// A due timer: what the plugin queues goes out at once (see [`Engine::fire_timer`]).
     pub fn fire_timer(&self, plugin: &str, tag: &str) {
-        let effects = self.engine.fire_timer(plugin, tag);
+        self.fire_timer_as(None, plugin, tag);
+    }
+
+    /// [`Proxy::fire_timer`] for a timer set by something the user did as `account`.
+    pub fn fire_timer_as(&self, account: Option<u64>, plugin: &str, tag: &str) {
+        let effects = self.engine.fire_timer_as(account, plugin, tag);
         self.deliver(effects);
     }
 
     /// Run sends plugins queued with `Host::emit_send` through the Send chain once and return
     /// the frames to send, in order (see [`Engine::chain_queued`]).
     pub fn chain_queued(&self, sends: Vec<(i64, Val)>) -> Vec<Val> {
-        let effects = self.engine.chain_queued(sends);
+        self.chain_queued_as(None, sends)
+    }
+
+    /// [`Proxy::chain_queued`] for the gateway connection of one account.
+    pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Vec<Val> {
+        let effects = self.engine.chain_queued_as(account, sends);
         self.publish(effects.locals);
         effects.frames
     }
@@ -311,10 +324,11 @@ impl Proxy {
     }
 
     /// Hand what plugins queued outside a gateway frame to the connections: payloads to the
-    /// client, frames to the newest live gateway connection (none: dropped with a log line).
+    /// client, frames to the live gateway connection of the event's account (none: dropped with a
+    /// log line).
     fn deliver(&self, effects: Effects) {
         self.publish(effects.locals);
-        self.live.push(effects.frames);
+        self.live.push(effects.account, effects.frames);
     }
 
     pub fn gateway_active(&self) -> bool {
@@ -437,9 +451,10 @@ impl Proxy {
     }
 }
 
-/// Asks Discord for `route` as the client's own session; the JSON body of a 2xx answer.
-fn rest_body(net: &Net, guild: u64, route: &str) -> Option<Val> {
-    match net.rest(None, "GET", route, None, None) {
+/// Asks Discord for `route` as the client's own session of `account`; the JSON body of a 2xx
+/// answer.
+fn rest_body(net: &Net, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
+    match net.rest(account, "GET", route, None, None) {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
@@ -460,25 +475,36 @@ impl Proxy {
     /// out and no `GUILD_CREATE` came): fetches it over REST (`/guilds/{id}`, `/guilds/{id}/channels`,
     /// and the account's own member) and lets the plugins learn it as a `GUILD_CREATE`, so
     /// PermissionsViewer, the menu gate (channel types) and the names model know it like any other.
-    /// Asked once per server; the answer is what the loader's names model needs (`id`,
+    /// Asked once per server and account, as the account that misses the server; the answer is what the loader's names model needs (`id`,
     /// `owner_id`, `roles`), `None` when Discord did not give the server.
     pub fn complete_guild(&self, guild: u64) -> Option<Val> {
-        if let Some(done) = self.completed.lock().ok()?.get(&guild) {
+        self.complete_guild_as(self.engine.account_of_guild(guild), guild)
+    }
+
+    fn complete_guild_as(&self, account: Option<u64>, guild: u64) -> Option<Val> {
+        let key = (account, guild);
+        if let Some(done) = self.completed.lock().ok()?.get(&key) {
             return done.clone();
         }
-        let done = self.fetch_guild(guild);
+        let done = self.fetch_guild(account, guild);
         if let Ok(mut all) = self.completed.lock() {
-            all.insert(guild, done.clone());
+            all.insert(key, done.clone());
         }
         done
     }
 
-    fn fetch_guild(&self, guild: u64) -> Option<Val> {
-        let mut d = rest_body(&self.net, guild, &format!("/guilds/{guild}"))?;
+    fn fetch_guild(&self, account: Option<u64>, guild: u64) -> Option<Val> {
+        let mut d = rest_body(&self.net, account, guild, &format!("/guilds/{guild}"))?;
         d.get("id")?;
-        let channels = rest_body(&self.net, guild, &format!("/guilds/{guild}/channels"));
+        let channels = rest_body(
+            &self.net,
+            account,
+            guild,
+            &format!("/guilds/{guild}/channels"),
+        );
         let me = rest_body(
             &self.net,
+            account,
             guild,
             &format!("/users/@me/guilds/{guild}/member"),
         );
@@ -499,7 +525,7 @@ impl Proxy {
         if let Some(roles) = d.get("roles") {
             short.set("roles", roles.clone());
         }
-        self.engine.learn("GUILD_CREATE", d);
+        self.engine.learn(account, "GUILD_CREATE", d);
         tracing::info!(
             "server {guild}: not in the gateway, fetched over REST: owner {}, {} role(s), \
              {channel_count} channel(s), own member {}; the plugins learnt it",
@@ -510,20 +536,21 @@ impl Proxy {
         Some(short)
     }
 
-    /// After a `READY`: the servers the client's cache held that neither it nor a `GUILD_CREATE`
+    /// After `account`'s `READY`: the servers the client's cache held for it that neither it nor a `GUILD_CREATE`
     /// within a few seconds carried are fetched ([`Proxy::complete_guild`]).
-    pub fn complete_missing_guilds(self: &Arc<Proxy>) {
+    pub fn complete_missing_guilds(self: &Arc<Proxy>, account: Option<u64>) {
         let proxy = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(6)).await;
             // A `GUILD_CREATE` after `READY` is the gateway's own answer: asked again here.
-            for guild in proxy.engine.missing_guilds() {
+            for guild in proxy.engine.missing_guilds(account) {
                 // A new `READY` reset the plugins' models: learn the server again.
                 if let Ok(mut done) = proxy.completed.lock() {
-                    done.remove(&guild);
+                    done.remove(&(account, guild));
                 }
                 let p = proxy.clone();
-                let _ = tokio::task::spawn_blocking(move || p.complete_guild(guild)).await;
+                let _ =
+                    tokio::task::spawn_blocking(move || p.complete_guild_as(account, guild)).await;
             }
         });
     }

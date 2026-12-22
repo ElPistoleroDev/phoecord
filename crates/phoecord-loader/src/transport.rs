@@ -113,8 +113,8 @@ impl Delivery {
         }
     }
 
-    fn fire(&self, plugin: &str, tag: &str) {
-        self.effects(self.engine.fire_timer(plugin, tag));
+    fn fire(&self, account: Option<u64>, plugin: &str, tag: &str) {
+        self.effects(self.engine.fire_timer_as(account, plugin, tag));
     }
 
     fn queue(&self) -> MutexGuard<'_, VecDeque<Val>> {
@@ -234,17 +234,21 @@ impl InProcessTransport {
     pub fn wants_session(&self, url: &str) -> bool {
         self.active
             && self.net.as_ref().is_some_and(|n| {
-                n.wants_session(url) || (n.is_api(url) && self.engine().several_accounts())
+                n.wants_session(url)
+                    || (n.is_api(url)
+                        && (self.engine().several_accounts()
+                            || crate::hooks::http::route_of(url) == "/auth/logout"))
             })
     }
 
-    /// The headers of the client's request to `url`, for the plugins' session.
-    pub fn session(&self, url: &str, headers: &[Header]) {
-        if let Some(net) = self.net.as_ref().filter(|_| self.active) {
-            let account = net.observe(url, headers);
-            self.engine()
-                .saw_request(account, &crate::hooks::http::route_of(url));
-        }
+    /// The headers of the client's request to `url`, for the plugins' session. Returns the account
+    /// its token names, for [`InProcessTransport::request_as`] and its answer.
+    pub fn session(&self, url: &str, headers: &[Header]) -> Option<u64> {
+        let net = self.net.as_ref().filter(|_| self.active)?;
+        let account = net.observe(url, headers);
+        self.engine()
+            .saw_request(account, &crate::hooks::http::route_of(url));
+        account
     }
 
     /// What the locators found, entry point by entry point.
@@ -361,20 +365,43 @@ impl InProcessTransport {
 
     /// A REST request about to leave the client.
     pub fn request(&self, method: &str, url: &str, body: Option<&[u8]>) -> HttpAction {
+        self.request_as(None, method, url, body)
+    }
+
+    /// [`InProcessTransport::request`] for the request of one account.
+    pub fn request_as(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        url: &str,
+        body: Option<&[u8]>,
+    ) -> HttpAction {
         if !self.runs(EntryPoint::Request) {
             return HttpAction::Pass;
         }
-        let out = self.hooks.request(method, url, body);
+        let out = self.hooks.request_as(account, method, url, body);
         self.deliver(|d| d.effects(out.effects));
         out.action
     }
 
     /// A REST answer about to reach the client.
     pub fn response(&self, method: &str, url: &str, status: u16, body: &[u8]) -> HttpAction {
+        self.response_as(None, method, url, status, body)
+    }
+
+    /// [`InProcessTransport::response`] for the answer to one account's request.
+    pub fn response_as(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        url: &str,
+        status: u16,
+        body: &[u8],
+    ) -> HttpAction {
         if !self.runs(EntryPoint::Response) {
             return HttpAction::Pass;
         }
-        let out = self.hooks.response(method, url, status, body);
+        let out = self.hooks.response_as(account, method, url, status, body);
         self.deliver(|d| d.effects(out.effects));
         out.action
     }
@@ -435,23 +462,35 @@ impl crate::hooks::detour::SendSink for SendSink {
         self.0.wants_request(method, url)
     }
 
-    fn request(&self, method: &str, url: &str, body: Option<&[u8]>) -> HttpAction {
-        self.0.request(method, url, body)
+    fn request(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        url: &str,
+        body: Option<&[u8]>,
+    ) -> HttpAction {
+        self.0.request_as(account, method, url, body)
     }
 
     fn wants_response(&self, method: &str, url: &str) -> bool {
         self.0.wants_response(method, url)
     }
 
-    fn response(&self, method: &str, url: &str, status: u16, body: &[u8]) -> HttpAction {
-        self.0.response(method, url, status, body)
+    fn response(
+        &self,
+        asked: &crate::hooks::detour::Asked,
+        status: u16,
+        body: &[u8],
+    ) -> HttpAction {
+        self.0
+            .response_as(asked.account, &asked.method, &asked.url, status, body)
     }
 
     fn wants_session(&self, url: &str) -> bool {
         self.0.wants_session(url)
     }
 
-    fn session(&self, url: &str, headers: &[Header]) {
+    fn session(&self, url: &str, headers: &[Header]) -> Option<u64> {
         self.0.session(url, headers)
     }
 }
@@ -566,8 +605,8 @@ fn tick(delivery: &Delivery, stop: &AtomicBool) {
                 &delivery.log,
                 || (),
                 || {
-                    for (plugin, tag) in timers.take_due(now) {
-                        delivery.fire(&plugin, &tag);
+                    for (account, plugin, tag) in timers.take_due(now) {
+                        delivery.fire(account, &plugin, &tag);
                     }
                 },
             ),
@@ -768,6 +807,67 @@ mod tests {
         assert!(!transport.wants_session("https://cdn.discordapp.com/x.png"));
         transport.session(api, &auth("MjAy.a.b"));
         assert_eq!(opened(), Some(202));
+        // A button without a channel (the server list) is the same account's.
+        let account = transport.engine().shared.account.lock().unwrap();
+        assert_eq!(account.account_at(None, None), Some(202));
+    }
+
+    /// Notes the account of each event, whose token a REST call from it leaves with.
+    struct Whose(Manifest, Arc<Mutex<Vec<Option<u64>>>>);
+
+    impl Plugin for Whose {
+        fn manifest(&self) -> &Manifest {
+            &self.0
+        }
+        fn wants(&self, _: &EventKind) -> bool {
+            true
+        }
+        fn wants_gateway(&self) -> bool {
+            true
+        }
+        fn on_event(&self, host: &mut dyn Host, _: Event<'_>) -> Verdict {
+            self.1.lock().unwrap().push(host.self_id());
+            Verdict::Pass
+        }
+    }
+
+    #[test]
+    fn a_plugin_acts_as_the_account_whose_request_it_handles() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let dir = std::env::temp_dir().join(format!("phoecord-test-whose-{}", std::process::id()));
+        let plugin = Whose(Manifest::new("whose", "Whose", "0", ""), seen.clone());
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let engine = Engine::new(chain, Shared::new(dir), Config::default());
+        engine.chain.set_enabled(["whose".to_string()]);
+        let transport = InProcessTransport::new(Arc::new(engine), all(), logger().0)
+            .with_network(Arc::new(LoaderNet::new()));
+        for ready in [r#"{"user":{"id":"101"}}"#, r#"{"user":{"id":"202"}}"#] {
+            transport.dispatch("READY", ready.as_bytes());
+        }
+        seen.lock().unwrap().clear();
+        let api = "https://discord.com/api/v9/channels/21/messages";
+        // base64 of 101 and 202: what a user token starts with.
+        let session = |token: &str| {
+            let header = Header {
+                name: "authorization".into(),
+                value: token.as_bytes().to_vec(),
+                sensitive: true,
+            };
+            transport.session(api, &[header])
+        };
+        let first = session("MTAx.a.b");
+        assert_eq!(first, Some(101));
+        transport.request_as(first, "POST", api, Some(b"{}"));
+        // The other account asks before the first's answer is back.
+        let second = session("MjAy.a.b");
+        transport.request_as(second, "POST", api, Some(b"{}"));
+        transport.response_as(first, "POST", api, 200, b"{}");
+        let want = [Some(101), Some(202), Some(101)];
+        assert_eq!(*seen.lock().unwrap(), want);
+        // A gateway event names no connection: the account that last opened a channel.
+        session("MTAx.a.b");
+        transport.dispatch("SESSIONS_REPLACE", b"[]");
+        assert_eq!(seen.lock().unwrap().last(), Some(&Some(101)));
     }
 
     #[test]

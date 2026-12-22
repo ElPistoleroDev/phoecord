@@ -186,7 +186,8 @@ impl Engine {
         }
         let cfg = self.cfg();
         let event = click.event(entry);
-        let mut host = ProxyHost::new(&self.shared, &cfg).with_session(self.ui_session(&event));
+        let account = self.ui_session(plugin, &event);
+        let mut host = ProxyHost::new(&self.shared, &cfg).acting_as(account);
         if self.chain.ui_to(&mut host, plugin, event).is_none() {
             return Err(format!(
                 "{plugin} is off or does not listen to menu actions"

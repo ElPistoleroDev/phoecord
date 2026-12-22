@@ -70,9 +70,10 @@ fn encode(v: &Val) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&v.to_json()).map_err(|e| format!("cannot encode body: {e}"))
 }
 
-/// A REST request on its way to Discord.
+/// A REST request of `account` (the one its token names, when it was read) on its way to Discord.
 pub fn request(
     engine: &Engine,
+    account: Option<u64>,
     method: &str,
     url: &str,
     body: Option<&[u8]>,
@@ -100,7 +101,7 @@ pub fn request(
             Err(_) => (None, true),
         },
     };
-    let (outcome, effects) = engine.on_request_with_query(method, &route, query, &mut val);
+    let (outcome, effects) = engine.on_request_as(account, method, &route, query, &mut val);
     match outcome {
         RequestOutcome::Forward { changed } => {
             if !changed || opaque {
@@ -126,9 +127,10 @@ pub fn request(
     }
 }
 
-/// A REST answer on its way back to the client.
+/// The answer to a REST request of `account` on its way back to the client.
 pub fn response(
     engine: &Engine,
+    account: Option<u64>,
     method: &str,
     url: &str,
     status: u16,
@@ -143,7 +145,8 @@ pub fn response(
     let json = serde_json::from_slice(body)
         .map_err(|e| format!("{method} {route}: response body is not JSON ({e})"))?;
     let mut val = Val::from_json(json);
-    let (changed, effects) = engine.on_response_with_query(method, &route, query, status, &mut val);
+    let (changed, effects) =
+        engine.on_response_as(account, method, &route, query, status, &mut val);
     if !changed {
         return Ok(HttpOutcome::pass(effects));
     }

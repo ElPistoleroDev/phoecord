@@ -24,6 +24,7 @@
 //! proxy's copy over the loader pipe; that copy calls Spotify.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -167,7 +168,8 @@ fn track_in(activities: Option<&Val>) -> Option<Track> {
 pub struct SpotifyControls {
     manifest: Manifest,
     player: Arc<Player>,
-    token: Mutex<Option<(String, Instant)>>,
+    /// The Spotify token of each account of the client.
+    tokens: Mutex<HashMap<Option<u64>, (String, Instant)>>,
 }
 
 impl SpotifyControls {
@@ -189,15 +191,16 @@ impl SpotifyControls {
         SpotifyControls {
             manifest,
             player,
-            token: Mutex::new(None),
+            tokens: Mutex::default(),
         }
     }
 
-    /// The user's Spotify token: kept for [`TOKEN_LIFE`], else asked of Discord.
+    /// The Spotify token of the account that clicks: kept for [`TOKEN_LIFE`], else asked of Discord.
     fn token(&self, host: &mut dyn Host, fresh: bool) -> Result<String, String> {
-        let mut kept = self.token.lock().unwrap_or_else(PoisonError::into_inner);
+        let account = host.self_id();
+        let mut kept = self.tokens.lock().unwrap_or_else(PoisonError::into_inner);
         if !fresh
-            && let Some((token, since)) = kept.as_ref()
+            && let Some((token, since)) = kept.get(&account)
             && since.elapsed() < TOKEN_LIFE
         {
             return Ok(token.clone());
@@ -225,7 +228,7 @@ impl SpotifyControls {
             .and_then(|b| b.str_at(&["access_token"]))
             .ok_or_else(|| format!("no Spotify token (status {})", answer.status))?
             .to_string();
-        *kept = Some((token.clone(), Instant::now()));
+        kept.insert(account, (token.clone(), Instant::now()));
         Ok(token)
     }
 
@@ -651,5 +654,25 @@ mod tests {
         assert!(cover_url("spotify:ab12").is_some());
         assert!(cover_url("spotify:../x").is_none());
         assert!(cover_url("mp:external/abc").is_none());
+    }
+
+    #[test]
+    fn each_account_plays_with_its_own_spotify_token() {
+        let (p, mut h) = linked();
+        let next = "POST https://api.spotify.com/v1/me/player/next";
+        h.fetch_answers.insert(next.into(), answer(204, ""));
+        h.self_id = Some(101);
+        click(&p, &mut h, "next");
+        h.self_id = Some(202);
+        h.rest_answers.insert(
+            "GET /users/@me/connections/spotify/sp9/access-token".into(),
+            answer(200, r#"{"access_token":"tok-2"}"#),
+        );
+        click(&p, &mut h, "next");
+        h.self_id = Some(101);
+        click(&p, &mut h, "next");
+        let sent: Vec<&str> = h.fetch_calls.iter().map(|c| c.1[0].1.as_str()).collect();
+        assert_eq!(sent, ["Bearer tok-1", "Bearer tok-2", "Bearer tok-1"]);
+        assert_eq!(h.rest_calls.len(), 4, "asked once for each account");
     }
 }

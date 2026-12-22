@@ -202,7 +202,7 @@ where
     let mut session: Option<u64> = None;
     let mut active = app.chain.enabled_ids();
     // Payloads plugins queue outside a gateway frame (REST events, timers) arrive here while this
-    // connection is the newest one (a voice state: while it is the one the client sent its own on);
+    // connection is their account's newest one (a voice state: see `LiveGateways::push`);
     // `live` unregisters it when the bridge ends.
     let (live, mut live_rx) = app.live.register();
 
@@ -232,10 +232,11 @@ where
                         app.record(codec, &v);
                         if name.as_deref() == Some("READY") {
                             session = v.id_at(&["d", "user", "id"]).or(session);
+                            live.belongs_to(session);
                         }
                         let d = app.on_dispatch_as(session, v);
-                        if name.as_deref() == Some("READY") && !app.engine.missing_guilds().is_empty() {
-                            app.complete_missing_guilds();
+                        if name.as_deref() == Some("READY") && !app.engine.missing_guilds(session).is_empty() {
+                            app.complete_missing_guilds(session);
                         }
                         t.chain = lap(&mut at);
                         sends = d.sends;
@@ -261,7 +262,7 @@ where
                 if let Some(name) = name {
                     timing::dispatch(&name, size, &t);
                 }
-                for v in app.chain_queued(sends) {
+                for v in app.chain_queued_as(session, sends) {
                     u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
                 }
             }
@@ -279,10 +280,11 @@ where
                     Ok(mut v) => {
                         match v.get("op").and_then(Val::as_i64) {
                             Some(2 | 3) => last_presence = replayable_presence(&v).or(last_presence),
-                            Some(4) => live.mark_voice(),
+                            Some(4) => live.mark_voice(v.id_at(&["d", "channel_id"])),
                             _ => {}
                         }
                         session = phoecord_transport::identify_account(&v).or(session);
+                        live.belongs_to(session);
                         let r = app.on_send_as(session, &mut v);
                         sends = r.sends;
                         if r.drop {
@@ -301,7 +303,7 @@ where
                 if let Some(msg) = msg {
                     u_tx.send(msg).await?;
                 }
-                for v in app.chain_queued(sends) {
+                for v in app.chain_queued_as(session, sends) {
                     u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
                 }
             }
@@ -323,7 +325,7 @@ where
                             u_tx.send(frame(send_codec, None, send_codec.encode(&p))?).await?;
                             tracing::info!("status re-sent (plugins changed)");
                         }
-                        for v in app.chain_queued(r.sends) {
+                        for v in app.chain_queued_as(session, r.sends) {
                             u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
                         }
                     }

@@ -77,10 +77,13 @@ pub struct SendResult {
 /// at once.
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
+    /// The account of the event that queued them: `frames` go on its gateway connection and no
+    /// other account's. `None`: unknown.
+    pub account: Option<u64>,
     /// Server → client payloads (`Host::emit_dispatch`): to the client's gateway connection.
     pub locals: Vec<Val>,
-    /// Client → server frames (`{"op":…,"d":…}`), already through the Send chain: to the newest
-    /// live gateway connection (none: dropped).
+    /// Client → server frames (`{"op":…,"d":…}`), already through the Send chain: to the live
+    /// gateway connection of `account` (unknown: the newest one; none: dropped).
     pub frames: Vec<Val>,
 }
 
@@ -220,8 +223,10 @@ impl Engine {
     /// a channel's route the one that has it open.
     pub fn saw_request(&self, session: Option<u64>, route: &str) {
         self.know(session);
-        if let Some(account) = session {
-            self.shared.account.lock().unwrap().asked(account, route);
+        let Some(account) = session else { return };
+        let opened = self.shared.account.lock().unwrap().asked(account, route);
+        if let Some(channel) = opened {
+            message_facts::shared().viewed(channel, account);
         }
     }
 
@@ -231,9 +236,15 @@ impl Engine {
     }
 
     /// The account something the user did in the client belongs to, by the channel or server it was
-    /// done in; `None` when the event names no place or the place tells no account (the newest
-    /// `READY`'s stands in then, `Host::self_id`).
-    fn ui_session(&self, event: &UiEvent<'_>) -> Option<u64> {
+    /// done in. An event of a plugin's window belongs to the account whose event opened it, any
+    /// other that names no place to the account that last opened a channel, and one that still
+    /// tells no account to the newest `READY`'s.
+    fn ui_session(&self, plugin: &str, event: &UiEvent<'_>) -> Option<u64> {
+        if let Some(modal) = modal::modal_of(event)
+            && let Some(account) = self.shared.modal_account(plugin, modal)
+        {
+            return Some(account);
+        }
         let (channel, guild) = match *event {
             UiEvent::MenuAction { channel_id, .. } => (Some(channel_id), None),
             UiEvent::UserMenuAction {
@@ -251,8 +262,30 @@ impl Engine {
             | UiEvent::TitleBarAction { channel_id, .. } => (channel_id, None),
             _ => (None, None),
         };
+        self.place_account(channel, guild)
+    }
+
+    /// [`Account::account_or_shown`](account::Account::account_or_shown).
+    fn place_account(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
         let account = self.shared.account.lock().unwrap();
-        account.account_at(channel, guild)
+        account.account_or_shown(channel, guild)
+    }
+
+    /// The host for a REST call of `session`'s account, or, with that unknown, of the account its
+    /// route's channel or server tells.
+    fn rest_host<'a>(
+        &'a self,
+        cfg: &'a Config,
+        session: Option<u64>,
+        route: &str,
+        query: Option<&str>,
+    ) -> ProxyHost<'a> {
+        let host = ProxyHost::new(&self.shared, cfg).with_query(query);
+        if session.is_some() {
+            return host.acting_as(session);
+        }
+        let (channel, guild) = account::place_of_route(route);
+        host.with_session(self.place_account(channel, guild))
     }
 
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
@@ -303,9 +336,7 @@ impl Engine {
             .lock()
             .unwrap()
             .record_request(method, route, body.as_ref());
-        let mut host = ProxyHost::new(&self.shared, &cfg)
-            .with_query(query)
-            .with_session(session);
+        let mut host = self.rest_host(&cfg, session, route, query);
         let outcome = self
             .chain
             .rest_request(&mut host, method, route, body.as_mut());
@@ -396,7 +427,8 @@ impl Engine {
     ) -> (bool, Effects) {
         let cfg = self.cfg();
         if status < 300 && self.wants_message_facts(method, route) {
-            let me = session.or(self.shared.account.lock().unwrap().user_id);
+            let (channel, guild) = account::place_of_route(route);
+            let me = session.or_else(|| self.place_account(channel, guild));
             message_facts::see_response(route, body, me);
         }
         self.shared
@@ -409,9 +441,7 @@ impl Engine {
                     body: body.clone(),
                 }
             });
-        let mut host = ProxyHost::new(&self.shared, &cfg)
-            .with_query(query)
-            .with_session(session);
+        let mut host = self.rest_host(&cfg, session, route, query);
         let outcome = self
             .chain
             .rest_response(&mut host, method, route, status, body);
@@ -425,7 +455,8 @@ impl Engine {
     }
 
     /// [`Engine::on_dispatch`] for a dispatch that arrived on the gateway connection of `session`'s
-    /// account (`None`: unknown, the newest READY's account stands in). A `READY` names its own
+    /// account (`None`: unknown, as in-process: the account its channel or server tells, else the
+    /// one that last opened a channel, else the newest `READY`'s). A `READY` names its own
     /// account, whatever `session` says.
     pub fn on_dispatch_as(&self, session: Option<u64>, mut payload: Val) -> DispatchResult {
         let cfg = self.cfg();
@@ -455,15 +486,18 @@ impl Engine {
                 .then(|| d.id_at(&["user", "id"]))
                 .flatten();
             let session = ready_user.or(session);
-            let me = {
+            {
                 let mut account = self.shared.account.lock().unwrap();
                 account.track(&name, d);
                 if let Some(id) = session {
                     account.saw(id, &name, d);
                 }
-                session.or(account.user_id)
-            };
+                let me = session.or(account.user_id);
+                account.brought(me, &name, d);
+            }
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
+                let (channel, guild) = account::place_of(&name, d);
+                let me = session.or_else(|| self.place_account(channel, guild));
                 message_facts::see_dispatch(&name, d, me);
             }
             if name == "READY" {
@@ -473,10 +507,14 @@ impl Engine {
                 } else {
                     tracing::debug!("READY: {total} guilds, all full");
                 }
-                self.log_ready_servers(d);
+                self.log_ready_servers(session, d);
             }
         }
-        let session = ready_user_of(&name, &payload).or(session);
+        let session = ready_user_of(&name, &payload).or(session).or_else(|| {
+            let d = payload.get("d")?;
+            let (channel, guild) = account::place_of(&name, d);
+            self.place_account(channel, guild)
+        });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self
             .chain
@@ -498,11 +536,14 @@ impl Engine {
 
     /// Says in the log which servers the client's cache held and which `READY` carried, so a
     /// server the gateway left out shows by id (the plugins' models never see it).
-    fn log_ready_servers(&self, d: &Val) {
+    fn log_ready_servers(&self, session: Option<u64>, d: &Val) {
         let (ready, unavailable) = full_ready::ready_guilds(d);
-        let missing = self.missing_guilds();
+        let missing = self.missing_guilds(session);
         let ids = |v: &[u64]| v.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
-        let cached = self.shared.account.lock().unwrap().cached_guilds.len();
+        let cached = {
+            let account = self.shared.account.lock().unwrap();
+            account.cached_guilds(session).len()
+        };
         tracing::info!(
             "READY: {} server(s) [{}], {} unavailable [{}]; the client's IDENTIFY held {cached}; \
              held but not in READY: [{}]",
@@ -514,26 +555,26 @@ impl Engine {
         );
     }
 
-    /// The servers the client's cache held that neither `READY` nor a `GUILD_CREATE` carried (yet).
-    pub fn missing_guilds(&self) -> Vec<u64> {
-        let account = self.shared.account.lock().unwrap();
-        account
-            .cached_guilds
-            .iter()
-            .copied()
-            .filter(|g| !account.seen_guilds.contains(g))
-            .collect()
+    /// The servers the client's cache held for `account` that neither its `READY` nor a
+    /// `GUILD_CREATE` carried (yet).
+    pub fn missing_guilds(&self, account: Option<u64>) -> Vec<u64> {
+        self.shared.account.lock().unwrap().missing_guilds(account)
     }
 
-    /// Lets the plugins learn from a server payload that did not come over the gateway (a server
+    /// The account to ask Discord about `guild` as.
+    pub fn account_of_guild(&self, guild: u64) -> Option<u64> {
+        self.shared.account.lock().unwrap().account_of_guild(guild)
+    }
+
+    /// Lets the plugins learn, as `account`, from a server payload that did not come over the gateway (a server
     /// fetched over REST): it runs through the chain like a dispatch from Discord, and whatever
     /// the chain answers is dropped, since the client already has the server (or never will).
-    pub fn learn(&self, name: &str, d: Val) {
+    pub fn learn(&self, account: Option<u64>, name: &str, d: Val) {
         let mut payload = Val::map();
         payload.set("op", Val::Int(0));
         payload.set("t", Val::Str(name.to_string()));
         payload.set("d", d);
-        let _ = self.on_dispatch(payload);
+        let _ = self.on_dispatch_as(account, payload);
     }
 
     /// A client → server payload.
@@ -565,7 +606,8 @@ impl Engine {
         // expected to carry each of them.
         let cached = full_ready::cached_guilds(payload);
         if !cached.is_empty() {
-            self.shared.account.lock().unwrap().cached_guilds = cached;
+            let mut account = self.shared.account.lock().unwrap();
+            account.identified(session, cached);
         }
         // Before the plugins, so they see the IDENTIFY that is actually sent.
         let full = cfg.phoenix.full_ready && {
@@ -585,6 +627,12 @@ impl Engine {
         if reads {
             tracing::info!("IDENTIFY: asked for every read state (ReadAllNotificationsButton)");
         }
+        let session = session.or_else(|| {
+            let (channel, guild) = payload
+                .get("d")
+                .map_or((None, None), |d| account::place_of("", d));
+            self.place_account(channel, guild)
+        });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {
@@ -598,10 +646,16 @@ impl Engine {
     /// A due timer: a [`TIMER_EVENT`] dispatch for `plugin` alone (skipped when it is off or does
     /// not want it). What it queues is returned for the transport to deliver at once.
     pub fn fire_timer(&self, plugin: &str, tag: &str) -> Effects {
+        self.fire_timer_as(None, plugin, tag)
+    }
+
+    /// [`Engine::fire_timer`] for a timer set by something the user did as `account`: it, and the
+    /// timers it sets, stay that account's.
+    pub fn fire_timer_as(&self, account: Option<u64>, plugin: &str, tag: &str) -> Effects {
         let cfg = self.cfg();
         let mut payload = timers::timer_payload(tag);
         let mut extra = Vec::new();
-        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let mut host = ProxyHost::new(&self.shared, &cfg).acting_as(account);
         let ran = self
             .chain
             .dispatch_to(&mut host, plugin, TIMER_EVENT, &mut payload, &mut extra);
@@ -622,14 +676,22 @@ impl Engine {
     /// the way. A send the chain drops is left out; sends plugins queue while this runs follow the
     /// frame as they are (never chained again, so a plugin cannot loop).
     pub fn chain_queued(&self, sends: Vec<(i64, Val)>) -> Effects {
-        let mut out = Effects::default();
+        self.chain_queued_as(None, sends)
+    }
+
+    /// [`Engine::chain_queued`] for sends queued by an event of `account`.
+    pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Effects {
+        let mut out = Effects {
+            account,
+            ..Effects::default()
+        };
         if sends.is_empty() {
             return out;
         }
         let cfg = self.cfg();
         for (op, payload) in sends {
             let mut frame = queued_frame(op, payload);
-            let mut host = ProxyHost::new(&self.shared, &cfg);
+            let mut host = ProxyHost::new(&self.shared, &cfg).with_session(account);
             let outcome = self.chain.send(&mut host, op, &mut frame);
             out.locals.append(&mut host.locals);
             if !matches!(outcome, Outcome::Dropped { .. } | Outcome::Replied { .. }) {
@@ -644,13 +706,10 @@ impl Engine {
     /// The effects of one event outside a gateway frame: its local payloads, and its queued
     /// sends through the Send chain.
     fn finish(&self, mut host: ProxyHost<'_>) -> Effects {
-        let mut effects = Effects {
-            locals: std::mem::take(&mut host.locals),
-            frames: Vec::new(),
-        };
-        let mut chained = self.chain_queued(host.sends);
-        effects.locals.append(&mut chained.locals);
-        effects.frames = chained.frames;
+        let mut locals = std::mem::take(&mut host.locals);
+        let mut effects = self.chain_queued_as(host.account(), host.sends);
+        locals.append(&mut effects.locals);
+        effects.locals = locals;
         effects
     }
 }
@@ -702,9 +761,10 @@ fn ready_user_of(name: &str, payload: &Val) -> Option<u64> {
         .flatten()
 }
 
-/// The account an `IDENTIFY` (op 2) frame's token belongs to; remembered as a known account.
+/// The account the token of an `IDENTIFY` (op 2) or a `RESUME` (op 6, which gets no `READY`)
+/// belongs to; remembered as a known account.
 pub fn identify_account(payload: &Val) -> Option<u64> {
-    if payload.get("op").and_then(Val::as_i64) != Some(2) {
+    if !matches!(payload.get("op").and_then(Val::as_i64), Some(2 | 6)) {
         return None;
     }
     payload
@@ -714,6 +774,8 @@ pub fn identify_account(payload: &Val) -> Option<u64> {
 
 #[cfg(test)]
 mod click_account_tests;
+#[cfg(test)]
+mod event_account_tests;
 
 #[cfg(test)]
 mod tests {
@@ -757,9 +819,13 @@ mod tests {
         e.on_dispatch(j(
             r#"{"op":0,"t":"READY","d":{"user":{"id":"9"},"guilds":[{"id":"1"}]}}"#,
         ));
-        assert_eq!(e.missing_guilds(), vec![2]);
-        e.learn("GUILD_CREATE", j(r#"{"id":"2","owner_id":"9","roles":[]}"#));
-        assert!(e.missing_guilds().is_empty());
+        assert_eq!(e.missing_guilds(Some(9)), vec![2]);
+        e.learn(
+            Some(9),
+            "GUILD_CREATE",
+            j(r#"{"id":"2","owner_id":"9","roles":[]}"#),
+        );
+        assert!(e.missing_guilds(Some(9)).is_empty());
     }
 
     #[test]

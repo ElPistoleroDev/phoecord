@@ -679,3 +679,38 @@ fn plugin_calls_reuse_one_kept_alive_connection() {
     );
     assert_eq!(*conns.lock().unwrap(), 1, "every call opened a connection");
 }
+
+/// Two accounts in one client: a server `READY` left out is asked for as the account that holds
+/// it, though the other one connected (and made a request) last.
+#[test]
+fn a_server_missing_from_ready_is_fetched_with_its_accounts_token() {
+    let (addr, seen) = fake(Box::new(|_| {
+        json(200, r#"{"id":"5","owner_id":"9","roles":[]}"#)
+    }));
+    let dir = std::env::temp_dir().join(format!("phoecord-missing-{}", std::process::id()));
+    let paths = phoecord_proxy::config::Paths {
+        config: dir.join("config.toml"),
+        data: dir,
+    };
+    let proxy = phoecord_proxy::Proxy::new(paths, Config::default(), Chain::new(Vec::new()), false)
+        .unwrap();
+    proxy.net.set_test_target(Target::Test { addr, tls: None });
+    // base64 of 101 and 202: what a user token starts with.
+    for (account, token, cached) in [("101", "MTAx.a.b", "5"), ("202", "MjAy.a.b", "6")] {
+        let j = |s: String| Val::from_json(serde_json::from_str(&s).unwrap());
+        let headers = client_headers(token);
+        proxy.net.observe("discord.com", "/api/v9/x", &headers);
+        proxy.on_send(&mut j(format!(
+            r#"{{"op":2,"d":{{"token":"{token}","client_state":{{"guild_versions":{{"{cached}":1}}}}}}}}"#
+        )));
+        proxy.on_dispatch(j(format!(
+            r#"{{"op":0,"t":"READY","d":{{"user":{{"id":"{account}"}},"guilds":[]}}}}"#
+        )));
+    }
+    assert!(proxy.complete_guild(5).is_some());
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3, "the server, its channels, the own member");
+    for request in seen.iter() {
+        assert_eq!(request.header("authorization"), Some("MTAx.a.b"));
+    }
+}

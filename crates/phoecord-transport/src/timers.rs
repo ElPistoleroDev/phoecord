@@ -24,6 +24,8 @@ pub const MAX_PENDING: usize = 64;
 struct Timer {
     plugin: String,
     tag: String,
+    /// The account whose click or request set it.
+    account: Option<u64>,
     due: Instant,
     /// Order of scheduling, so timers due at the same instant fire in the order they were set.
     seq: u64,
@@ -54,6 +56,18 @@ impl Timers {
         tag: &str,
         now: Instant,
     ) -> Result<(), String> {
+        self.schedule_as(None, plugin, after_ms, tag, now)
+    }
+
+    /// [`Timers::schedule`] for something the user did as `account`: the timer fires as it.
+    pub fn schedule_as(
+        &self,
+        account: Option<u64>,
+        plugin: &str,
+        after_ms: u64,
+        tag: &str,
+        now: Instant,
+    ) -> Result<(), String> {
         if plugin.is_empty() {
             return Err("no plugin is running".into());
         }
@@ -75,6 +89,7 @@ impl Timers {
         p.timers.push(Timer {
             plugin: plugin.to_string(),
             tag: tag.to_string(),
+            account,
             due: now + delay,
             seq,
         });
@@ -113,15 +128,18 @@ impl Timers {
         p.timers.iter().map(|t| t.due).min()
     }
 
-    /// Remove and return the timers due at `now` as `(plugin, tag)`, earliest first.
-    pub fn take_due(&self, now: Instant) -> Vec<(String, String)> {
+    /// Remove and return the timers due at `now`, earliest first: the account it was set as, the
+    /// plugin and the tag, what [`Engine::fire_timer_as`](crate::Engine::fire_timer_as) takes.
+    pub fn take_due(&self, now: Instant) -> Vec<(Option<u64>, String, String)> {
         let mut p = self.pending.lock().unwrap();
         let (mut due, rest): (Vec<Timer>, Vec<Timer>) = std::mem::take(&mut p.timers)
             .into_iter()
             .partition(|t| t.due <= now);
         p.timers = rest;
         due.sort_by_key(|t| (t.due, t.seq));
-        due.into_iter().map(|t| (t.plugin, t.tag)).collect()
+        due.into_iter()
+            .map(|t| (t.account, t.plugin, t.tag))
+            .collect()
     }
 }
 
@@ -165,7 +183,7 @@ mod tests {
         assert!(t.take_due(now + Duration::from_millis(49)).is_empty());
         assert_eq!(
             t.take_due(now + MIN_DELAY),
-            vec![("p".to_string(), "now".to_string())]
+            vec![(None, "p".to_string(), "now".to_string())]
         );
         let day = 24 * 60 * 60 * 1000;
         t.schedule("p", day, "a day", now).unwrap();
@@ -190,9 +208,9 @@ mod tests {
         assert_eq!(
             fired,
             vec![
-                ("q".to_string(), "tick".to_string()),
-                ("p".to_string(), "mid".to_string()),
-                ("p".to_string(), "late".to_string()),
+                (None, "q".to_string(), "tick".to_string()),
+                (None, "p".to_string(), "mid".to_string()),
+                (None, "p".to_string(), "late".to_string()),
             ]
         );
         assert_eq!(t.next_due(), None);

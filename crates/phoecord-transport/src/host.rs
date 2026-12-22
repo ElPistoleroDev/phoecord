@@ -301,6 +301,8 @@ pub struct Shared {
     /// Where `Host::open_modal` shows a modal (task 2.3.12): [`NoModals`] until a host that
     /// draws the client's UI puts its own here.
     pub modals: Arc<dyn ModalSink>,
+    /// The account whose event opened each window, by plugin and window id.
+    modal_accounts: Mutex<HashMap<(String, String), u64>>,
     /// Where `Host::message_command` sends the client's own reply and edit commands (task
     /// 2.4.18): [`NoMessageCommands`] until a host that drives the client's UI puts its own here.
     pub message_commands: Arc<dyn MessageCommandSink>,
@@ -382,6 +384,19 @@ impl Shared {
         f()
     }
 
+    /// The account whose event opened `plugin`'s window `modal`.
+    pub(crate) fn modal_account(&self, plugin: &str, modal: &str) -> Option<u64> {
+        let accounts = self.modal_accounts.lock().unwrap();
+        accounts
+            .get(&(plugin.to_string(), modal.to_string()))
+            .copied()
+    }
+
+    pub(crate) fn forget_modal(&self, plugin: &str, modal: &str) {
+        let key = (plugin.to_string(), modal.to_string());
+        self.modal_accounts.lock().unwrap().remove(&key);
+    }
+
     /// Everything in `id`'s `kv.json`.
     pub fn kv_dump(&self, id: &str) -> serde_json::Value {
         serde_json::Value::Object(self.kv.lock().unwrap().dump(id))
@@ -448,6 +463,7 @@ impl Shared {
             lang_flag: RwLock::new(None),
             os_lang: OnceLock::new(),
             modals: Arc::new(NoModals),
+            modal_accounts: Mutex::default(),
             message_commands: Arc::new(NoMessageCommands),
             streamer_mode: Arc::new(NoStreamerMode),
             read_only: false,
@@ -471,6 +487,9 @@ pub struct ProxyHost<'a> {
     /// The account of the connection the event arrived on (a gateway session, a REST token),
     /// when the transport knows it; `Host::self_id` answers it before the newest READY's account.
     session: Option<u64>,
+    /// The event is something the user did as `session` (a click, a request), so what it starts
+    /// (a window, a timer) stays that account's.
+    acting: bool,
 }
 
 impl<'a> ProxyHost<'a> {
@@ -484,6 +503,7 @@ impl<'a> ProxyHost<'a> {
             locals: Vec::new(),
             query: None,
             session: None,
+            acting: false,
         }
     }
 
@@ -491,6 +511,24 @@ impl<'a> ProxyHost<'a> {
     pub fn with_session(mut self, account: Option<u64>) -> ProxyHost<'a> {
         self.session = account;
         self
+    }
+
+    /// The same host for something the user did as this account: the windows it opens and the
+    /// timers it sets are the account's too.
+    pub fn acting_as(mut self, account: Option<u64>) -> ProxyHost<'a> {
+        self.session = account;
+        self.acting = account.is_some();
+        self
+    }
+
+    /// The account the event belongs to, when it is known.
+    pub(crate) fn account(&self) -> Option<u64> {
+        self.session
+    }
+
+    /// The account what this event starts belongs to.
+    fn actor(&self) -> Option<u64> {
+        self.session.filter(|_| self.acting)
     }
 
     /// The same host for one REST call with this query string (no leading `?`).
@@ -595,10 +633,17 @@ impl Host for ProxyHost<'_> {
 
     fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
         modal.check().map_err(|e| e.to_string())?;
+        // Before the window shows: its first answer may come at once.
+        if let Some(account) = self.actor() {
+            let key = (self.plugin.clone(), modal.id.clone());
+            let mut accounts = self.shared.modal_accounts.lock().unwrap();
+            accounts.insert(key, account);
+        }
         self.shared.modals.open(&self.plugin, modal)
     }
 
     fn close_modal(&mut self, id: &str) {
+        self.shared.forget_modal(&self.plugin, id);
         self.shared.modals.close(&self.plugin, id);
     }
 
@@ -650,7 +695,7 @@ impl Host for ProxyHost<'_> {
         }
         self.shared
             .timers
-            .schedule(&self.plugin, after_ms, tag, Instant::now())
+            .schedule_as(self.actor(), &self.plugin, after_ms, tag, Instant::now())
     }
 
     fn cancel_schedule(&mut self, tag: &str) {

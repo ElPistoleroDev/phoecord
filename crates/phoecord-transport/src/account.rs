@@ -22,17 +22,24 @@ pub struct Account {
     pub group_names: HashMap<u64, String>,
     pub user_names: HashMap<u64, String>,
     self_actions: HashMap<String, Instant>,
-    /// The servers the client's last `IDENTIFY` held in its cache (before `full_ready` emptied
-    /// them): the ones `READY` is expected to carry.
-    pub cached_guilds: Vec<u64>,
-    /// The servers a `READY` or a `GUILD_CREATE` carried this session.
-    pub seen_guilds: HashSet<u64>,
+    /// The servers each account's session should have and has, `None` for an `IDENTIFY` whose
+    /// token named no account.
+    sessions: HashMap<Option<u64>, Guilds>,
     /// What each account's own connection showed it.
     places: HashMap<u64, Places>,
     /// The account of the client's newest request about each channel.
     opened_by: HashMap<u64, u64>,
     /// The account of the client's newest request about any channel.
     shown: Option<u64>,
+}
+
+#[derive(Default)]
+struct Guilds {
+    /// The servers the account's last `IDENTIFY` held in the client's cache (before `full_ready`
+    /// emptied them): the ones `READY` is expected to carry.
+    cached: Vec<u64>,
+    /// The servers a `READY` or a `GUILD_CREATE` carried this session.
+    seen: HashSet<u64>,
 }
 
 /// The servers and channels one account has.
@@ -55,6 +62,31 @@ impl Places {
         self.channels
             .extend(list.iter().filter_map(|c| c.id_at(&["id"])));
     }
+}
+
+/// The channel and the server a gateway event is about.
+pub fn place_of(t: &str, d: &Val) -> (Option<u64>, Option<u64>) {
+    let id = d.id_at(&["id"]);
+    let own = |prefix: &str| id.filter(|_| t.starts_with(prefix));
+    let channel = d.id_at(&["channel_id"]).or_else(|| own("CHANNEL_"));
+    let channel = channel.or_else(|| {
+        id.filter(|_| matches!(t, "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE"))
+    });
+    let guild = d.id_at(&["guild_id"]);
+    let guild = guild
+        .or_else(|| id.filter(|_| matches!(t, "GUILD_CREATE" | "GUILD_UPDATE" | "GUILD_DELETE")));
+    (channel, guild)
+}
+
+/// The channel and the server a route is about.
+pub fn place_of_route(route: &str) -> (Option<u64>, Option<u64>) {
+    let mut parts = route.trim_matches('/').split('/');
+    let kind = parts.next();
+    let id = parts.next().and_then(|id| id.parse().ok());
+    (
+        id.filter(|_| kind == Some("channels")),
+        id.filter(|_| kind == Some("guilds")),
+    )
 }
 
 /// The account a user token belongs to: the first segment of a user token is the base64 of the
@@ -120,7 +152,6 @@ impl Account {
 
     fn guild(&mut self, g: &Val) {
         let Some(id) = g.id_at(&["id"]) else { return };
-        self.seen_guilds.insert(id);
         if let Some(name) = g
             .str_at(&["name"])
             .or_else(|| g.str_at(&["properties", "name"]))
@@ -175,6 +206,54 @@ impl Account {
         self.group_names.insert(id, name);
     }
 
+    /// `account`'s `IDENTIFY` held these servers in the client's cache.
+    pub fn identified(&mut self, account: Option<u64>, cached: Vec<u64>) {
+        self.sessions.entry(account).or_default().cached = cached;
+    }
+
+    /// The servers a dispatch brought `account`.
+    pub fn brought(&mut self, account: Option<u64>, t: &str, d: &Val) {
+        let guilds = match t {
+            "READY" => d.get("guilds").map(Val::as_list).unwrap_or_default(),
+            "GUILD_CREATE" | "GUILD_UPDATE" => std::slice::from_ref(d),
+            _ => return,
+        };
+        let seen = &mut self.sessions.entry(account).or_default().seen;
+        if t == "READY" {
+            seen.clear();
+        }
+        seen.extend(guilds.iter().filter_map(|g| g.id_at(&["id"])));
+    }
+
+    /// The servers the client's cache held for `account`.
+    pub fn cached_guilds(&self, account: Option<u64>) -> &[u64] {
+        let own = self.sessions.get(&account).filter(|s| !s.cached.is_empty());
+        let session = own.or_else(|| self.sessions.get(&None));
+        session.map(|s| s.cached.as_slice()).unwrap_or_default()
+    }
+
+    /// The servers of [`Account::cached_guilds`] neither `READY` nor a `GUILD_CREATE` carried
+    /// (yet).
+    pub fn missing_guilds(&self, account: Option<u64>) -> Vec<u64> {
+        let seen = self.sessions.get(&account).map(|s| &s.seen);
+        let cached = self.cached_guilds(account).iter().copied();
+        cached
+            .filter(|g| !seen.is_some_and(|s| s.contains(g)))
+            .collect()
+    }
+
+    /// The account to ask Discord about `guild` as: the one that misses it (the one that last
+    /// opened a channel, when several do), else the one that has it ([`Account::account_at`]).
+    pub fn account_of_guild(&self, guild: u64) -> Option<u64> {
+        let missing = |a: u64| self.missing_guilds(Some(a)).contains(&guild);
+        let named = self.sessions.keys().copied().flatten();
+        let shown = self.shown.filter(|a| missing(*a));
+        shown
+            .or_else(|| named.filter(|a| missing(*a)).min())
+            .or_else(|| self.account_at(None, Some(guild)))
+            .or(self.user_id)
+    }
+
     /// What a dispatch on `account`'s own connection says of the places it has.
     pub fn saw(&mut self, account: u64, t: &str, d: &Val) {
         if t == "READY" {
@@ -211,22 +290,33 @@ impl Account {
     }
 
     /// The client asked Discord for `route` as `account`: a request about a channel is made for
-    /// the account that has it open, never for one that waits in the account switcher.
-    pub fn asked(&mut self, account: u64, route: &str) {
-        let mut parts = route.trim_matches('/').split('/');
-        if parts.next() == Some("channels")
-            && let Some(channel) = parts.next().and_then(|c| c.parse().ok())
-        {
-            self.opened_by.insert(channel, account);
-            self.shown = Some(account);
+    /// the account that has it open, never for one that waits in the account switcher. Returns the
+    /// channel when it was not this account's until now.
+    pub fn asked(&mut self, account: u64, route: &str) -> Option<u64> {
+        let route = route.trim_matches('/');
+        if route == "auth/logout" {
+            self.opened_by.retain(|_, by| *by != account);
+            self.shown = self.shown.filter(|shown| *shown != account);
+            self.places.remove(&account);
+            return None;
         }
+        let mut parts = route.split('/');
+        if parts.next() != Some("channels") {
+            return None;
+        }
+        let channel = parts.next()?.parse().ok()?;
+        self.shown = Some(account);
+        (self.opened_by.insert(channel, account) != Some(account)).then_some(channel)
     }
 
     /// The account that something the user did in `channel` (or, with none, in `guild`) belongs
     /// to: the one the client last asked about the channel as, else the one whose connection has
-    /// the place. Where several do, the one a channel was last opened as; `None` when that says
-    /// nothing either.
+    /// the place. Where several do, or there is no place at all (a button, a settings page), the
+    /// one a channel was last opened as; `None` when that says nothing either.
     pub fn account_at(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        if channel.is_none() && guild.is_none() {
+            return self.shown;
+        }
         if let Some(account) = channel.and_then(|c| self.opened_by.get(&c)) {
             return Some(*account);
         }
@@ -250,11 +340,18 @@ impl Account {
         })
     }
 
+    /// [`Account::account_at`], else the account that last opened a channel, else the newest
+    /// `READY`'s: for an event nothing says the account of.
+    pub fn account_or_shown(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        self.account_at(channel, guild)
+            .or(self.shown)
+            .or(self.user_id)
+    }
+
     /// Update from a gateway dispatch, before plugins see it.
     pub fn track(&mut self, t: &str, d: &Val) {
         match t {
             "READY" => {
-                self.seen_guilds.clear();
                 if let Some(u) = d.get("user") {
                     self.user_id = u.id_at(&["id"]);
                     self.known_ids.extend(self.user_id);
