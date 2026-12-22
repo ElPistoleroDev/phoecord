@@ -163,6 +163,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - `loader.log` no longer grows for ever: past 4 MB it is set aside as `loader.log.old` when Discord starts, and the new one begins with the last sessions. "Collect logs" takes both. Not seen live yet.
 - StatusPresets (`[plugins.status_presets]`, off by default), after Equicord's plugin: keep your custom statuses (text, emoji, "Clear after", online state) and set one again from your own right-click menu ("Status presets…") or with `/phoecord status`. Nothing else in Discord's settings is touched. Not seen live yet.
 - Themes page: "Theme by time of day" switches between two PhoeCord themes at two times you choose, or with Windows' light and dark mode (Windows only). Your own `theme.toml` is not touched and comes back when you turn it off. Off by default. Not seen live yet.
+- EditUsers (`[plugins.edit_users]`, off by default, from Vencord): "Edit User" in a user's right-click menu gives them your own name, name colour, avatar and banner, seen only by you, with a reset. The name shows on servers (in direct messages Discord has its own friend nickname); the colour in chat and the pictures need Windows x64 and a client restart. Nothing of it is sent to Discord: nickname changes, messages, threads and commands get the real name back. English, Russian, Polish and Spanish. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

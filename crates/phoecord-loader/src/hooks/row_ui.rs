@@ -200,6 +200,18 @@ pub struct Plugins {
     pub role_colors: bool,
     /// `irc_colors` is on.
     pub irc_colors: bool,
+    /// `edit_users` is on.
+    pub edit_users: bool,
+}
+
+impl Plugins {
+    /// The colour EditUsers gives `user`'s name, and whether it goes over a role's.
+    fn edited_color(&self, user: u64) -> Option<(u32, bool)> {
+        if !self.edit_users {
+            return None;
+        }
+        phoecord_plugins::edit_users::shared_edits().color(user)
+    }
 }
 
 impl RowSource for Plugins {
@@ -246,16 +258,24 @@ impl RowSource for Plugins {
     }
 
     fn name_color(&self, id: u64) -> Option<(u32, Vec<String>)> {
-        if !self.irc_colors {
+        if !self.irc_colors && !self.edit_users {
             return None;
         }
         let names = phoecord_plugins::names::shared_names();
-        let color = phoecord_plugins::irc_colors::message_color(
-            &names,
-            phoecord_plugins::irc_colors::shared_options().options(),
-            id,
-        )?;
         let (guild, author) = names.author_of(id)?;
+        let edited = self.edited_color(author).filter(|&(_, over_role)| {
+            over_role
+                || phoecord_plugins::role_colors::member_color(&names, guild, author).is_none()
+        });
+        let color = match edited {
+            Some((color, _)) => color,
+            None if self.irc_colors => phoecord_plugins::irc_colors::message_color(
+                &names,
+                phoecord_plugins::irc_colors::shared_options().options(),
+                id,
+            )?,
+            None => return None,
+        };
         let who = names.who(guild, author)?;
         let mut shown: Vec<String> = Vec::new();
         for name in [
@@ -279,15 +299,26 @@ impl RowSource for Plugins {
     /// own say ([`HeaderColor::keep_client_color`]), not the model's.
     fn header_color(&self, message: &header_nodes::Message) -> HeaderColor {
         use phoecord_plugins::irc_colors;
-        if !self.irc_colors {
+        if !self.irc_colors && !self.edit_users {
             return HeaderColor::default();
         }
         let names = phoecord_plugins::names::shared_names();
-        let options = irc_colors::shared_options().options();
         let known = names.author_of(message.id);
         let Some(author) = message.author.or(known.map(|(_, author)| author)) else {
             return HeaderColor::default();
         };
+        // The colour given to this one user (EditUsers) goes before everyone's.
+        if let Some((color, over_role)) = self.edited_color(author) {
+            return HeaderColor {
+                tint: Some(color),
+                keep_client_color: !over_role,
+                author: Some(author),
+            };
+        }
+        if !self.irc_colors {
+            return HeaderColor::default();
+        }
+        let options = irc_colors::shared_options().options();
         let guild = message.guild.or(known.map(|(guild, _)| guild));
         let asked = irc_colors::Options {
             only_without_color: false,
@@ -369,7 +400,7 @@ impl RowSource for Plugins {
     }
 }
 
-/// IrcColors' colour for a header's name ([`RowSource::header_color`]).
+/// IrcColors' or EditUsers' colour for a header's name ([`RowSource::header_color`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeaderColor {
     /// `0xRRGGBB`.
@@ -378,6 +409,22 @@ pub struct HeaderColor {
     pub keep_client_color: bool,
     /// The author it is for.
     pub author: Option<u64>,
+}
+
+/// EditUsers' settings as `config` has them, for the hooks put in at start: the plugin's own copy in
+/// this process keeps them up to date from its first event on.
+pub fn start_edits(config: &phoecord_transport::config::Config) {
+    let id = phoecord_plugins::edit_users::PLUGIN_ID;
+    if !config.is_enabled(id) {
+        return;
+    }
+    let users = config
+        .plugins
+        .get(id)
+        .and_then(|table| table.get(phoecord_plugins::edit_users::SETTING))
+        .and_then(|users| serde_json::to_value(users).ok())
+        .map(phoecord_core::Val::from_json);
+    phoecord_plugins::edit_users::shared_edits().start_with(users.as_ref());
 }
 
 /// What `message`'s header gets on a build whose headers are UI nodes ([`header_nodes`]):
@@ -2806,5 +2853,53 @@ mod tests {
                 .count()
                 >= 2
         );
+    }
+
+    #[test]
+    fn a_colour_given_to_one_user_goes_before_everyones() {
+        use phoecord_plugins::edit_users::{SETTING, shared_edits};
+        const PLAIN: u64 = 900_000_000_000_000_101;
+        const OVER: u64 = 900_000_000_000_000_102;
+        const OTHER: u64 = 900_000_000_000_000_103;
+        let mut config = phoecord_transport::config::Config::default();
+        let line = |id: u64, over: bool| {
+            format!(r#"{{"id":"{id}","color":"123456","overrideRoleColor":{over}}}"#)
+        };
+        let users = vec![line(PLAIN, false), line(OVER, true)];
+        config
+            .set_plugin_setting("edit_users", SETTING, users.into())
+            .unwrap();
+        start_edits(&config);
+        assert_eq!(shared_edits().color(PLAIN), None, "off: nothing is read");
+        config.set_enabled("edit_users", true).unwrap();
+        start_edits(&config);
+        let color = |edit_users: bool, irc_colors: bool, author: u64| {
+            let plugins = Plugins {
+                voice: false,
+                latency: false,
+                role_colors: false,
+                irc_colors,
+                edit_users,
+            };
+            plugins.header_color(&header_nodes::Message {
+                id: 5,
+                author: Some(author),
+                guild: Some(Some(6)),
+                ..Default::default()
+            })
+        };
+        let plain = color(true, true, PLAIN);
+        assert_eq!(
+            (plain.tint, plain.keep_client_color),
+            (Some(0x12_3456), true)
+        );
+        let over = color(true, false, OVER);
+        assert_eq!(
+            (over.tint, over.keep_client_color),
+            (Some(0x12_3456), false)
+        );
+        assert_eq!(color(true, false, OTHER), HeaderColor::default());
+        assert!(color(true, true, OTHER).tint.is_some(), "IrcColors' own");
+        assert_eq!(color(false, false, OVER), HeaderColor::default());
     }
 }

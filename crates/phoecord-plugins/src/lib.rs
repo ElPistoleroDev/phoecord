@@ -44,6 +44,7 @@ pub mod decor;
 pub mod direct_file_download;
 pub mod disable_call_idle;
 pub mod dont_round_my_timestamps;
+pub mod edit_users;
 pub mod experiment_data;
 pub mod experiments;
 pub mod expression_manager;
@@ -1363,6 +1364,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/quick_reply.ftl"),
     ),
     (
+        "edit_users",
+        "en",
+        include_str!("../i18n/en/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "ru",
+        include_str!("../i18n/ru/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "pl",
+        include_str!("../i18n/pl/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "es",
+        include_str!("../i18n/es/edit_users.ftl"),
+    ),
+    (
         "irc_colors",
         "en",
         include_str!("../i18n/en/irc_colors.ftl"),
@@ -2647,6 +2668,9 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `anti_rickroll`: which live messages hold a rickroll link (the line under the message). For
 ///   the history the loader asks the proxy (`rickroll.get`); "Details" goes to the proxy's copy.
 ///
+/// - `edit_users`: what is set for each user, read from the settings, for the colour and picture
+///   hooks. The observer's copy never touches a payload.
+///
 /// Left out on purpose:
 /// - `message_logger`: the proxy rewrites `MESSAGE_DELETE` into a marked `MESSAGE_UPDATE`, so a
 ///   second copy in the loader would read that update as an edit and corrupt its history.
@@ -2692,6 +2716,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "message_latency",
     "anti_rickroll",
     "instant_screenshare",
+    "edit_users",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -3016,6 +3041,13 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(spotify_share_commands),
         Box::new(custom_commands),
         Box::new(status_presets),
+        // Last, so every other plugin reads the names Discord sent, and a request is looked at
+        // after all of them.
+        Box::new(if observer {
+            edit_users::EditUsers::observer()
+        } else {
+            edit_users::EditUsers::new()
+        }),
     ];
     // The settings tab's description of each plugin's settings (2.4.2, item e).
     // Archived plugins are left out: not listed, no menu entries, no hooks (`is_enabled`).
@@ -3171,6 +3203,7 @@ mod tests {
             "MagnifyingGlass",
             "MagnifyingGlassPlus",
             "Pause",
+            "Pencil",
             "Pin",
             "PinUprightSlash",
             "Reaction",

@@ -48,6 +48,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("normalize_message_links", "1.5.0"),
     ("loading_quotes", "1.5.0"),
     ("status_presets", "1.5.0"),
+    ("edit_users", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

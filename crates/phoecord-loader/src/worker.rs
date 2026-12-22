@@ -3339,6 +3339,7 @@ fn message_rows_wanted(config: &phoecord_transport::config::Config) -> bool {
         "translate",
         "show_timeout_duration",
         "irc_colors",
+        "edit_users",
         "anti_rickroll",
         "fake_nitro",
         "user_messages_pronouns",
@@ -5781,6 +5782,7 @@ pub fn row_ui_surface(
                 latency: crate::worker::header_marks_on(config).1,
                 role_colors: role_colors_on(config),
                 irc_colors: config.is_enabled("irc_colors"),
+                edit_users: config.is_enabled("edit_users"),
             },
             shared,
         );
@@ -6009,6 +6011,7 @@ fn header_frames_wanted(config: &phoecord_transport::config::Config) -> bool {
     let marks = header_marks_on(config);
     cfg!(windows)
         && (config.is_enabled("irc_colors")
+            || config.is_enabled("edit_users")
             || config.is_enabled("user_messages_pronouns")
             || marks.0
             || marks.1)
@@ -6112,9 +6115,12 @@ fn header_nodes_hook(
         latency: header_marks_on(config).1,
         role_colors: false,
         irc_colors: config.is_enabled("irc_colors"),
+        edit_users: config.is_enabled("edit_users"),
     };
+    let colours = plugins.irc_colors || plugins.edit_users;
+    row_ui::start_edits(config);
     let pronouns = config.is_enabled("user_messages_pronouns");
-    if (!plugins.voice && !plugins.latency && !plugins.irc_colors && !pronouns)
+    if (!plugins.voice && !plugins.latency && !colours && !pronouns)
         || crate::hooks::skip::skipped("header_nodes")
     {
         return false;
@@ -6138,8 +6144,8 @@ fn header_nodes_hook(
         text: nodes
             .text
             .map(|t| [base + t.node_new, base + t.text_color, base + t.push_text]),
-        // Without IrcColors the colour is never changed: the producers are left alone.
-        producers: if plugins.irc_colors {
+        // Without IrcColors or EditUsers the colour is never changed: the producers are left alone.
+        producers: if colours {
             nodes.name_color.iter().map(|rva| base + rva).collect()
         } else {
             Vec::new()
@@ -6193,8 +6199,9 @@ fn header_nodes_hook(
         Ok((calls, producers)) => {
             header_nodes::set_on();
             log.log(&format!(
-                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, pronouns {pronouns}, marks {}; {authors})",
+                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, EditUsers {}, pronouns {pronouns}, marks {}; {authors})",
                 plugins.irc_colors,
+                plugins.edit_users,
                 plugins.voice || plugins.latency,
             ));
             true
