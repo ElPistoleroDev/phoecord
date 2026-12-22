@@ -69,6 +69,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
 - macOS on Apple Silicon: a picture in a pop-up, a message row, a profile or on the SpotifyControls card could crash Discord. Until Discord's own picture element is found there, these places show their text or icon instead; the theme's background picture is still drawn. Not seen live yet.
+- PictureInPicture on Windows: the player opens also when the WebView2 runtime is installed for your user alone. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 

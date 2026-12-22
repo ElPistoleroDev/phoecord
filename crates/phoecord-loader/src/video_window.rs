@@ -137,6 +137,34 @@ pub fn client_dll(version_dir: &std::path::Path) -> std::path::PathBuf {
     version_dir.join("EBWebView").join("x64").join(MODULE)
 }
 
+/// [`MODULE`]'s path in the first of `installs` that has it: the registry's version, else the
+/// newest version folder there. A folder that does not exist is passed over: the runtime may
+/// be installed for the user alone.
+pub fn find_dll(installs: Vec<(std::path::PathBuf, Option<String>)>) -> Option<std::path::PathBuf> {
+    for (app, version) in installs {
+        if let Some(v) = version {
+            let dll = client_dll(&app.join(v));
+            if dll.is_file() {
+                return Some(dll);
+            }
+        }
+        let Ok(folder) = std::fs::read_dir(&app) else {
+            continue;
+        };
+        let names: Vec<String> = folder
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        if let Some(v) = newest_version(names.iter().map(String::as_str)) {
+            let dll = client_dll(&app.join(v));
+            if dll.is_file() {
+                return Some(dll);
+            }
+        }
+    }
+    None
+}
+
 /// Opens `video` in the window (closing an open one); `false` when it is not allowed, the
 /// runtime is not found, or this is not Windows. The window itself is made on its own thread;
 /// a failure there is logged and closes it.
@@ -156,7 +184,7 @@ pub fn open(video: &Video) -> bool {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win {
-    use super::{EXPORT, MODULE, RUNTIME_ID, Video, client_dll, newest_version, page, window_size};
+    use super::{EXPORT, MODULE, RUNTIME_ID, Video, find_dll, page, window_size};
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::path::PathBuf;
@@ -392,30 +420,6 @@ mod win {
         out
     }
 
-    /// [`MODULE`]'s path: the registry's version, else the newest version folder there.
-    fn find_dll() -> Option<PathBuf> {
-        for (app, version) in installs() {
-            if let Some(v) = version {
-                let dll = client_dll(&app.join(v));
-                if dll.is_file() {
-                    return Some(dll);
-                }
-            }
-            let names: Vec<String> = std::fs::read_dir(&app)
-                .ok()?
-                .flatten()
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect();
-            if let Some(v) = newest_version(names.iter().map(String::as_str)) {
-                let dll = client_dll(&app.join(v));
-                if dll.is_file() {
-                    return Some(dll);
-                }
-            }
-        }
-        None
-    }
-
     /// [`EXPORT`] of the runtime the client loaded, else of one found on disk.
     fn create_env() -> Option<CreateEnv> {
         let module = wide(MODULE);
@@ -424,7 +428,7 @@ mod win {
         unsafe {
             let mut h = GetModuleHandleW(module.as_ptr());
             if h.is_null() {
-                let path = find_dll()?;
+                let path = find_dll(installs())?;
                 let path = wide(&path.to_string_lossy());
                 h = LoadLibraryW(path.as_ptr());
             }
@@ -717,6 +721,27 @@ mod tests {
         assert!(!allowed("https://media.tenor.com/a.mp4"));
         assert!(!allowed("https://cdn.discordapp.com/a.mp4\"><script>"));
         assert!(!allowed("https://cdn.discordapp.com/a b.mp4"));
+    }
+
+    /// Without a runtime for the whole PC the search stopped at its missing folder.
+    #[test]
+    fn a_runtime_of_the_user_alone_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user");
+        let dll = client_dll(&user.join("120.0.2210.91"));
+        std::fs::create_dir_all(dll.parent().unwrap()).unwrap();
+        std::fs::write(&dll, b"").unwrap();
+        let machine = dir.path().join("no such folder");
+        let installs = |version: Option<&str>| {
+            vec![
+                (machine.clone(), None),
+                (user.clone(), version.map(str::to_owned)),
+            ]
+        };
+        assert_eq!(find_dll(installs(None)), Some(dll.clone()));
+        assert_eq!(find_dll(installs(Some("120.0.2210.91"))), Some(dll.clone()));
+        assert_eq!(find_dll(installs(Some("119.0.0.0"))), Some(dll));
+        assert_eq!(find_dll(vec![(machine, None)]), None);
     }
 
     #[test]
