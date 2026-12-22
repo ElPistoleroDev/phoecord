@@ -338,7 +338,7 @@ pub fn resume_launch(paths: &Paths, l10n: &Localizer) -> Result<()> {
     Ok(())
 }
 
-/// `phoecord upgrade`: check now (ignoring the daily limit) and download a newer release.
+/// `phoecord upgrade`: check now (ignoring the hourly limit) and download a newer release.
 pub fn run(paths: &Paths, l10n: &Localizer) -> Result<()> {
     let fetch = HttpFetch;
     let u = updater(paths, &fetch);

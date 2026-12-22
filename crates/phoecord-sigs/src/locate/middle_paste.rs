@@ -149,7 +149,7 @@ pub fn app_read(image: &Image<'_>, platform_read: usize) -> Found<usize> {
         .filter(|&at| {
             image.read(at, APP_READ_LEN).is_some_and(|bytes| {
                 let offset = u32_at(bytes, APP_READ_SLOT);
-                offset.is_multiple_of(8) && slot.checked_sub(offset).and_then(&header).is_some()
+                offset.is_multiple_of(8) && slot.checked_sub(offset).and_then(header).is_some()
             })
         })
         .collect::<Vec<_>>();
