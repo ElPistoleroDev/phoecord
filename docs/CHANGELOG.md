@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-22
+
+New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
+
 ### Added
 
 - TimezoneDB: a person's context menu has "Local time" with their time in it ("Local time: 14:05"). A click shows the time and the zone in a notification. Someone who set no zone gets no entry; while the service is still being asked, the entry stands without a time, and it leaves the menu if they turn out to have none. English, Russian, Polish and Spanish. Not seen live yet.
