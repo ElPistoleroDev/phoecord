@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- With `upstream` set, the servers Discord's first answer left out were asked for without that proxy. They go through it too. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

@@ -468,9 +468,13 @@ impl Proxy {
 }
 
 /// Asks Discord for `route` as the client's own session of `account`; the JSON body of a 2xx
-/// answer.
-fn rest_body(net: &Net, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
-    match net.rest(account, "GET", route, None, None) {
+/// answer. Like every connection it goes through `upstream` when one is set, or not at all.
+fn rest_body(proxy: &Proxy, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
+    let answer = match proxy.upstream_route() {
+        Ok(upstream) => proxy.net.rest(account, "GET", route, None, upstream),
+        Err(e) => Err(format!("{e:#}")),
+    };
+    match answer {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
@@ -510,16 +514,16 @@ impl Proxy {
     }
 
     fn fetch_guild(&self, account: Option<u64>, guild: u64) -> Option<Val> {
-        let mut d = rest_body(&self.net, account, guild, &format!("/guilds/{guild}"))?;
+        let mut d = rest_body(self, account, guild, &format!("/guilds/{guild}"))?;
         d.get("id")?;
         let channels = rest_body(
-            &self.net,
+            self,
             account,
             guild,
             &format!("/guilds/{guild}/channels"),
         );
         let me = rest_body(
-            &self.net,
+            self,
             account,
             guild,
             &format!("/users/@me/guilds/{guild}/member"),
