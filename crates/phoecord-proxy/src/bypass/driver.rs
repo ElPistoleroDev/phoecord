@@ -455,8 +455,9 @@ impl Driver {
                 }
                 let how = how(light.as_deref(), want.doh, want.flow.is_some());
                 let (net, done, id) = (self.net.clone(), self.done.0.clone(), job.id);
+                let sure = self.ladder.needs_to_be_sure();
                 let task = tokio::spawn(async move {
-                    let _ = done.send(Done::Checked(id, net.check(how).await));
+                    let _ = done.send(Done::Checked(id, net.check(how, sure).await));
                 });
                 self.check = Some((id, Task(task.abort_handle())));
             }

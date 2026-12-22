@@ -302,6 +302,11 @@ impl Ladder {
         }
     }
 
+    /// Whether the check wanted has to be sure of what fails: a climb begins with its answer.
+    pub fn needs_to_be_sure(&self) -> bool {
+        self.tried.len() <= 1
+    }
+
     /// Whether the driver has to watch for games and other tools closely.
     pub fn may_run_flow(&self) -> bool {
         self.state != State::Off && self.set.may_use_flow()
