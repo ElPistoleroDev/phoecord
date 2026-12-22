@@ -4,7 +4,7 @@
 //! Everything is one of the client's own actions, called with the arguments its listeners give:
 //!
 //! - **open**: `open(window, cx)`, the one caller of the window's opener (which loads "browser
-//!   picker" and "MediaEngineStore.supportsInApp") that asks for the screens tab, a word of 1 at
+//!   picker" and "go live", its two ways on) that asks for the screens tab, a word of 1 at
 //!   [`TAB`] of the options it builds. It fills the window's state with your last quality and
 //!   sound settings before it returns.
 //! - **start**: `start_as(source: *mut Option<String>, pid_tag, pid, window, cx)`, what a click
@@ -78,7 +78,7 @@ pub fn go_live(ix: &Index<'_>) -> Found<GoLive> {
     }
     let open = ix
         .literal(b"browser picker")
-        .and(&ix.literal(b"MediaEngineStore.supportsInApp"))
+        .and(&ix.literal(b"go live"))
         .callers()
         .filter(|f| opens_on_screens(&f.steps()))
         .one("go live: the opener on the screens tab")?
