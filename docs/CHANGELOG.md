@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - ClearURLs no longer breaks a message with Markdown links: `[https://a.com/?utm_source=x](https://b.com)`, or two such links side by side, lost everything after the removed parameter. Not seen live yet.
 - AnonymiseFileNames: a picture you marked as a spoiler is sent as a spoiler. The new name dropped the mark, so everyone saw the picture at once. Not seen live yet.
 - With two accounts signed in, plugins that read who is in voice (IgnoreCalls, VoiceChatUtilities and others) no longer forget the first account's servers when the second one connects or reconnects. Not seen live yet.
+- BiggerStreamPreview with two accounts signed in: a stream on the first account's servers opens after the second one connected, instead of "not streaming". Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

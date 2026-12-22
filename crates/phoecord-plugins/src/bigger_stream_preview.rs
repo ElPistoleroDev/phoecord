@@ -73,13 +73,18 @@ impl Streams {
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val) {
+    /// One dispatch; `only` when the client has no other account signed in.
+    fn observe(&mut self, name: &str, d: &Val, only: bool) {
         match name {
             "READY" | "READY_SUPPLEMENTAL" => {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
                 if name == "READY" {
-                    self.0.clear();
+                    // A stream anywhere else is one the other account sees.
+                    self.0.retain(|_, stream| {
+                        !only && guilds.iter().all(|g| g.id_at(&["id"]) != stream.guild)
+                    });
                 }
-                for guild in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
+                for guild in guilds {
                     self.list(guild.id_at(&["id"]), guild);
                 }
             }
@@ -221,7 +226,8 @@ impl Plugin for BiggerStreamPreview {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } => {
-                self.streams().observe(name, dispatch_data(payload));
+                let only = host.self_ids().len() < 2;
+                self.streams().observe(name, dispatch_data(payload), only);
             }
             Event::Ui(UiEvent::UserMenuAction {
                 entry: MENU_PREVIEW,
@@ -276,6 +282,27 @@ mod tests {
         ok.body = Some(j(&format!(r#"{{"url":"{URL}"}}"#)));
         host.rest_answers.insert(format!("GET {route}"), ok);
         host
+    }
+
+    #[test]
+    fn a_second_accounts_login_keeps_the_first_ones_streams() {
+        let p = BiggerStreamPreview::new();
+        let mut h = host("/streams/guild:1:20:7/preview", true);
+        h.self_id = Some(3);
+        h.other_accounts = vec![4];
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"1","channel_id":"20","user_id":"7","self_stream":true}"#,
+        );
+        dispatch(&p, &mut h, "READY", r#"{"guilds":[{"id":"2"}]}"#);
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1);
+        // The first account again, with nobody streaming.
+        dispatch(&p, &mut h, "READY", r#"{"guilds":[{"id":"1"}]}"#);
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1);
     }
 
     #[test]
