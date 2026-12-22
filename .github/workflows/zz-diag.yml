@@ -1,0 +1,55 @@
+name: TEMP diag
+on:
+  push:
+    branches: [ci/faster]
+permissions:
+  contents: read
+jobs:
+  win:
+    name: ${{ matrix.v }} ${{ matrix.n }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [base, defender, segheap, both]
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release
+          save-if: false
+          cache-bin: false
+      - name: State
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors | Format-List
+          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, OnAccessProtectionEnabled, IoavProtectionEnabled | Format-List
+          Get-MpPreference | Select-Object ExclusionPath, ExclusionProcess, DisableRealtimeMonitoring | Format-List
+          powercfg /getactivescheme
+      - name: Defender off for the work folders
+        if: matrix.v == 'defender' || matrix.v == 'both'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+          Add-MpPreference -ExclusionProcess rustc.exe, cargo.exe, link.exe
+          (Get-MpPreference).ExclusionPath
+      - name: Segment heap for rustc
+        if: matrix.v == 'segheap' || matrix.v == 'both'
+        shell: pwsh
+        run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\rustc.exe'
+          New-Item -Force $k | Out-Null
+          New-ItemProperty $k -Name FrontEndHeapDebugOptions -PropertyType DWord -Value 8 -Force
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader --bin phoecord-installer --timings
+      - name: Hash
+        shell: bash
+        run: sha256sum target/release/phoecord-installer.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: timings-${{ matrix.v }}-${{ matrix.n }}
+          path: target/cargo-timings/cargo-timing.html
+          retention-days: 1

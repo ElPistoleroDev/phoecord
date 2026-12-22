@@ -1,9 +1,0 @@
-# Cargo settings of the CI test runs only (`cargo --config .github/cargo-ci.toml test`), never of a
-# release or a local build.
-
-# The WASM runtime's tests compile components with Cranelift, and in an unoptimized build of
-# Cranelift that was most of the time the tests ran. Dependencies change rarely and come from the
-# cache; our own crates stay unoptimized, and every crate keeps its debug assertions and overflow
-# checks, so the tests check what they checked before.
-[profile.dev.package."*"]
-opt-level = 1

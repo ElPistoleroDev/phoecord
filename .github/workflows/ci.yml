@@ -68,8 +68,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.needs.outputs.code == 'true'
         with:
-          # rust-cache does not look at this file, and a change of it needs other dependencies.
-          key: ${{ hashFiles('.github/cargo-ci.toml') }}
+          # The tests build four WASM guests, each a workspace of its own: without their
+          # dependencies here, every run compiled them again, one test after another (1-2 minutes).
+          workspaces: |
+            .
+            crates/phoecord-plugin-runtime/tests/guest
+            crates/phoecord-plugin-runtime/tests/compat-guest
+            examples/plugins/clear_urls
+            examples/hello-plugin
           # Only main saves: PR caches pushed main's out of the 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster' }}
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
@@ -77,17 +83,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: cargo clippy
         if: steps.needs.outputs.code == 'true'
-        run: cargo --config .github/cargo-ci.toml clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo test
         if: steps.needs.outputs.code == 'true'
-        run: cargo --config .github/cargo-ci.toml test --workspace
+        run: cargo test --workspace
       # 3.4.3: the loader's shared object links, stays out of a process that is not the client,
       # and in a stand-in client (a small program named and placed like Phoenix) starts its
       # worker and writes loader.log without disturbing the process.
       - name: Linux loader smoke test (LD_PRELOAD)
         if: runner.os == 'Linux' && steps.needs.outputs.code == 'true'
         run: |
-          cargo --config .github/cargo-ci.toml build -p phoecord-loader
+          cargo build -p phoecord-loader
           so="$PWD/target/debug/libphoecord_loader.so"
           LD_PRELOAD="$so" /bin/true
           d=$(mktemp -d)
