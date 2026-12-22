@@ -2,7 +2,9 @@
 
 PhoeCord's built-in Modern Glass (`themes/modern-glass.toml`, and `themes/modern-glass-light.toml` for Discord's Light appearance) is inspired by **[Alexis Modern](https://github.com/AlexisJonsson/AlexisJonsson.github.io/tree/master/BetterDiscordAddons/Themes) by AlexisJonsson** and its **[Revamped version by hxntxihero](https://github.com/hxntxihero/Alexis-Modern-Theme-Revamped)** (the beta of 2026-12-06). The look and the idea are theirs. Neither has a licence, so nothing of them is copied (no CSS, icons or pictures): both files are PhoeCord's own, written for Phoenix after the look. "Modern Glass" is a working name.
 
-**Run once on a live client** (Windows Stable 2.0.101989, dark, 80% zoom, 2026-12-22): the rules read and broke nothing. What that run showed was reworked after it (the chat card, the dock, name plates, settings), and the reworked version has not run yet. The selectors name element IDs recorded on Windows Stable 2.0.101989; a test (`crates/phoecord-loader/src/theme/modern_glass_elements.rs`) holds every one to those paths (the Spotify card's own IDs are newer), and the two versions' rules to each other.
+**Run twice on a live client** (Windows Stable 2.0.101989, dark, 80% zoom, 2026-12-22): the chat and friends cards, the dock, the folder's tile, settings, menus, pins and popouts came out as meant. Four rules did not take effect (the Spotify card, the message box's colour, the mark of a message that mentions you, name plates in the member list); they are reworked after the recordings of that run, with the popouts and pickers, and that version has not run yet. The light version has not run at all.
+
+The first rules came from a recording on Stable 2.0.101652. 2.0.101989 lays some of it out differently: the fills Discord drew as containers (`SurfaceFill`) are gone, which moves their siblings' `:nth-child` places, and the mark of a mention is no longer a container. The rules fit 2.0.101989; the ones for 2.0.101652's fills are kept. A test (`crates/phoecord-loader/src/theme/modern_glass_elements.rs`) holds every selector to a recorded path (the Spotify card's own IDs are newer), and the two versions' rules to each other.
 
 ## Matches
 
@@ -11,17 +13,19 @@ PhoeCord's built-in Modern Glass (`themes/modern-glass.toml`, and `themes/modern
 | One flat base (`#1d1d1d`, as its pictures show it; its source says `#1f1f1f`; light `#f2f3f5`) under the top bar, channel list, header row and member list, no lines between them | the same colours in `[colors]`; the containers' own fills, borders and Phoenix's frame line taken away |
 | The chat a card one step off the base (`#2b2b2b`; light white) that starts under the header, 12px round corners, 8px above the window's bottom | `#chat-pane` and the friends list, with 8px beside them too and a hairline, since Phoenix has no shadow to lift the card; a forum has the corners and the hairline, no gap |
 | Activity card, voice panel and Spotify player joined into one island | one card behind the whole stack (`#user-panels-host`), one hairline, a line where the Spotify card meets the panel; the player's title, artist, times, buttons and accent progress bar as the original's |
-| No name plates: member list, DM list, user panel | picture and colour both taken away |
+| No name plates: member list, DM list, user panel | picture hidden; the colour, a gradient, cleared as it is painted (`::box`) |
 | Quiet hairline on the open row; category names quieter than channels | `::box` on the rows (it reaches the painted ones: open and hovered); `#...kcat-*::text` |
-| The mark of a message that mentions you in the accent, not amber | `background-tint` on its bar |
+| The mark of a message that mentions you in the accent, not amber | up to 2.0.101652 `background-tint` on its bar; on 2.0.101989 `border-color` on the row and its layers, not certain: see "Live check", 6 |
 | Folder on a glass tile of a server's size; the open server's mark 24px long | `#folder`, `NativeHalfPill` |
-| Header and message box icons near the text's colour | `#tb-*::icon`, `#gif::icon` and the others |
-| Member list's activity cards in the chat card's colour | `#member-list … SurfaceFill` |
+| Header and message box icons near the text's colour | `#tb-*::icon`, `#gif::icon` and the others; no effect on 2.0.101989, where icons keep Discord's colour |
+| Member list's activity cards in the chat card's colour | `background-tint` on the card |
 | Settings: page list on the base, the page a card, its groups cards with 20px corners, your profile a card, round close button, red under the pointer | `#user-settings-*`, `#us-*` |
 | Near-white accent `#ececf1` with ink `#141416` (light: `#1c1c21`, `#f5f5f7`) on switches, radios, boxes, main buttons, sliders, reactions, mentions; links stay blue | `[colors]` |
 | Discord's blurple gone from Home, tags and badges | a plain grey, white on it |
 | Message box: a pill (22px corners, `#414141`), 12px from the sides and the bottom, round button wells, no apps button | `#composer-area`; delete the `#apps` rule for the button |
 | Inbox as a round well; page title, back / forward and help hidden | `#inbox`; delete a selector of the "Title bar" rule to have one back |
+| Profile popout: rounded with a hairline, the banner's top corners with it, the cards in it with 12px corners | `#profile`, `#profile-banner`, `#account-*-menu`; corners `--mg-popout-radius` |
+| Emoji, GIF and sticker picker: a rounded panel, the category list a shade off it, search and tabs as pills, GIFs and stickers with 12px corners; pinned messages as cards | `#emoji-picker-trap`, `#emoji-rail`, `#gif-results`, `#sticker-list`, `#pins-rows` |
 | Search fields as pills; quiet row washes with 8px corners; thin scrollbars; pill reactions; round embeds and pictures; no amber on mentioned messages | element rules and `[colors]` |
 | Clean member and DM lists: no lines | `#member-list-aside`, `#dm-header`, `#guild-header-row` |
 | Menus with 14px corners, a hairline and rounded items; tooltips as small chips with no arrow; rounder dialogs | element rules and `[colors]` |
@@ -40,6 +44,8 @@ PhoeCord's built-in Modern Glass (`themes/modern-glass.toml`, and `themes/modern
 | Server banner as a card under the server's name | the same in the dark version, by padding inside Phoenix's box, so smaller; the light version keeps Discord's banner | Discord keeps the name over a banner white, which needs the picture behind it |
 | White mark beside the open channel and member | the row's wash and hairline; the open server keeps Discord's mark, shorter | rules have no selected state, and an element added to the row would show on every row |
 | Messages scroll on under the message box and the header | they end above it, as in Discord | without blur the text would run through them |
+| Profile popout always dark grey | a profile with colours of its own (Nitro) keeps them, with the theme's corners and hairlines | they are the person's choice, and the text on them is Discord's for those colours |
+| Popout and picker corners 16px | 14px | the pickers' inner parts paint their own square corners; each is rounded apart, and a larger corner shows more of the ones no rule reaches |
 | Muted text `#787878` | `#9e9ea4` | about 3:1 on the chat card is hard to read |
 
 ## Cannot, by element rules
@@ -53,18 +59,15 @@ PhoeCord's built-in Modern Glass (`themes/modern-glass.toml`, and `themes/modern
 | Small-caps category and group labels, bigger member names, times shown on hover | text sizes and case are the text's own; no hover through a parent |
 | Offline members greyed, chevrons of the dock's buttons shown on hover | no state in rules, no hover through a parent |
 | Gift button | not in the recording, so no rule; HideNitroClutter hides it |
-| Profile popout, emoji / GIF / sticker picker, call view, soundboard, member popouts | no recorded IDs yet (see "Recordings needed"); they take the palette |
+| Sticky headings of the pickers with a fill of their own; the status bubble's colour | no container of theirs is told apart from the rest |
+| Full profile, call view, voice panel, soundboard, search results, inbox | no recorded IDs yet (see "Recordings needed"); they take the palette |
 | Rounded window corners | the window is Windows' |
 
 ### Recordings needed
 
-Each view below has no recorded IDs, so it has the palette only. On a Discord started through PhoeCord: `phoecord theme elements on`, open the view and move the pointer over its parts, `phoecord theme elements dump --out <file>.json`, then `phoecord theme elements reset` before the next (`off` after the last).
+Not seen live, so nothing is known of how these look: the call view and the voice panel, a forum, a thread beside the chat, a DM with its profile at the side, search results, a server with a banner, the full profile, the inbox, a message with reactions, a dialog. The ones with rules (forum, thread, banner, reactions, dialog, the open menus) have them from Stable 2.0.101652's recording.
 
-1. **Profile popout**: click a member with a banner and roles, then your own avatar in the user panel; then the full profile from it.
-2. **Pickers**: the message box's emoji button; its GIF and sticker tabs; hover a cell.
-3. **Call**: join a voice channel, open its view, with a camera or a stream on; the voice panel in the dock; the soundboard.
-4. **Forum, thread, DM**: a forum's page, a thread beside the chat, a DM with its profile at the side.
-5. **Small ones**: pins, inbox, a search with results, a hovered message with reactions, a server with a banner, a dialog.
+On a Discord started through PhoeCord: `phoecord theme elements on`, open the view and move the pointer over its parts, `phoecord theme elements dump --out <file>.json`, then `phoecord theme elements reset` before the next (`off` after the last). A recording holds server, channel and user IDs: do not commit one.
 
 ### The horizontal server bar
 
@@ -106,13 +109,13 @@ Windows, Stable, Discord on Dark, at 80%, 100% and 125% zoom:
 2. **Top bar**: one colour with the server list, channel list and header, no lines; the inbox opens; window buttons, PhoeCord's title buttons and toolbox work.
 3. **Server list**: a folder's tile centred, open and closed; icons centred, 10px apart, none cut; Home's logo visible at rest, hovered and open; wheel scrolling, dragging a server, opening a folder, pills and tooltips work; the last server is reachable.
 4. **Channel list**: a server with a banner shows it as a card under the name, also while scrolling the list; without one nothing is shifted; hovered and open rows rounded; the width handle works; the last channel clears the dock.
-5. **Dock**: with a track playing, the Spotify card and the panel are one card with one unbroken hairline and one line between them; the bar is near-white, the buttons spread out and light up under the pointer; no name plate picture or colour; mute, deafen and settings work; the same without a track, and in a call (voice panel, CallTimer) and with PhoeCord's panel buttons.
-6. **Chat**: a card with a gap at its left, right and bottom, four round corners and an unbroken hairline, also with the member list closed; the new-messages pill; a mention (accent mark), an embed, a picture, a hidden spoiler (its text not visible), reactions.
-7. **Message box**: a pill with 12px around it and nothing square behind it; the same with a reply bar, an attached file, several lines and the `@` list open; PhoeCord's chat bar buttons and character counter in place; a thread's box too.
+5. **Dock**: with a track playing, the Spotify card and the panel are one card with one unbroken hairline and one line between them; the bar is near-white, the buttons spread out and light up under the pointer (this needs a loader from 2026-12-22 on: older ones do not give the card's IDs to rules); no name plate picture or colour; mute, deafen and settings work; the same without a track, and in a call (voice panel, CallTimer) and with PhoeCord's panel buttons.
+6. **Chat**: a card with a gap at its left, right and bottom, four round corners and an unbroken hairline, also with the member list closed; the new-messages pill; a mention (accent mark; if it is still amber, it is painted with a palette colour: give `text-feedback-warning`, `icon-feedback-warning`, `status-warning` and `border-feedback-warning` four different colours in a copy of the theme to see which), an embed, a picture, a hidden spoiler (its text not visible), reactions.
+7. **Message box**: a pill with 12px around it and nothing square behind it, lighter than the chat card (`#414141` on `#2b2b2b`), its text and buttons above the fill, also while typing; the same with a reply bar, an attached file, several lines and the `@` list open; PhoeCord's chat bar buttons and character counter in place; a thread's box too.
 8. **Header**: search field a pill, also in a DM and a thread; its results open.
 9. **Member list**: no line, no name plate pictures or colours; hover wash and the activity line under a name still shown; the activity cards neutral grey.
 10. **Friends**, a **forum**, a **thread beside the chat**: each a card on the base, its foot not cut.
-11. **Menus** (message, server, channel, reactions; over a dialog too): 14px corners, one hairline, items rounded, PhoeCord's entries work. **Tooltips**: chip, no arrow.
+11. **Menus** (message, server, channel, reactions; over a dialog too): 14px corners, one hairline, items rounded, PhoeCord's entries work. **Tooltips**: chip, no arrow. **Profile popout** (someone without Nitro colours, someone with them, your own): round corners with no square ones under them, nothing cut. **Pickers** (emoji, GIFs, stickers): the same, the search field's ring follows its pill. **Pins**: cards.
 12. **Buttons and switches** in a dialog and in Settings: main button near-white with dark text, switches near-white with a dark knob. Settings' groups are cards that do not touch each other; long pages scroll to their end; PhoeCord's own pages too.
 13. MessageLogger's deleted messages and PhoeCord's notifications look as before.
 14. Discord on Light, "Modern Glass Light": steps 2 to 12, all text readable.

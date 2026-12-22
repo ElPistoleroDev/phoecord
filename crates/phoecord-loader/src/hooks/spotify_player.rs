@@ -80,6 +80,12 @@ const TIMES_ID: &str = "phoecord-spotify-times";
 const TRACK_ID: &str = "phoecord-spotify-track";
 const PROGRESS_ID: &str = "phoecord-spotify-progress";
 
+/// `id` where the rules engine reads it: of the loader's strings it takes only the interned ones
+/// for a name (`element::interned_at`). As it is where no more strings are kept.
+fn themed(id: &'static str) -> &'static str {
+    intern(id).unwrap_or(id)
+}
+
 /// What is playing, as the card draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
@@ -420,7 +426,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                 b.block(&Block {
                     style,
                     children,
-                    id,
+                    id: id.map(themed),
                     ..Block::default()
                 })
             } {
@@ -493,7 +499,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                     b.block(&Block {
                         style,
                         click: Some(Click {
-                            id,
+                            id: themed(id),
                             key: SPOTIFY_KEYS + i,
                         }),
                         children: &[child],
@@ -598,7 +604,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
 mod tests {
     use super::*;
     use crate::found::View;
-    use crate::hooks::element::stand_in;
+    use crate::hooks::element::{interned_at, stand_in};
     use std::sync::{Arc, Mutex};
 
     /// Reads the test's own memory: the stand-in `Div`s and elements are real allocations here.
@@ -801,6 +807,19 @@ mod tests {
                 .any(|c| matches!(c, stand_in::Call::Push { children, .. } if *children == at)),
             "nothing is pushed onto the stack"
         );
+    }
+
+    /// The rules engine passes over a name of the loader's own image that is not interned.
+    #[test]
+    fn the_cards_element_ids_are_ones_the_rules_engine_reads() {
+        for id in [CARD_ID, PROGRESS_ID]
+            .into_iter()
+            .chain(BUTTONS.map(|b| b.2))
+        {
+            let kept = themed(id);
+            assert_eq!(kept, id);
+            assert!(interned_at(kept.as_ptr() as usize, kept.len()), "{id}");
+        }
     }
 
     /// What a theme's rules name: each its own ID, and in the documentation's table.
