@@ -64,8 +64,9 @@ pub struct Ring {
 const SOUND_NAME: &[u8] = b"\x07sounds/\xC0";
 /// The most a command is long: the thread copies 0x80 bytes of one.
 const COMMAND: isize = 0x80;
-/// The tags are the values an enum takes in the niche of a `Vec`'s capacity.
-const NICHE: u64 = 1 << 63;
+/// The most a function is long that only passes the volume on to the one building the command
+/// (Stable 2.0.101321).
+const THUNK: usize = 0x80;
 
 /// Locates [`SoundCommands`].
 pub fn sound_commands(ix: &Index<'_>) -> Found<SoundCommands> {
@@ -77,8 +78,15 @@ pub fn sound_commands(ix: &Index<'_>) -> Found<SoundCommands> {
         .one("notification sound")?;
     let mut plays = Vec::new();
     for callee in notify.calls() {
-        if let Ok(player) = ix.func(callee) {
-            plays.extend(sent(ix, &player).iter().filter_map(play));
+        let Ok(player) = ix.func(callee) else {
+            continue;
+        };
+        plays.extend(sent(ix, &player).iter().filter_map(play));
+        if player.size() <= THUNK
+            && let [inner] = player.calls()[..]
+            && let Ok(inner) = ix.func(inner)
+        {
+            plays.extend(sent(ix, &inner).iter().filter_map(play));
         }
     }
     plays.dedup();
@@ -170,13 +178,10 @@ fn ring(sent: &Sent) -> Option<Ring> {
 
 /// The offset of the command's only float, when `is` holds of it.
 fn float(sent: &Sent, is: impl Fn(Held) -> bool) -> Option<usize> {
-    let mut floats = sent
-        .fields
-        .iter()
-        .filter_map(|&(at, stored)| match stored {
-            Stored::Float(held) => Some((at, held)),
-            _ => None,
-        });
+    let mut floats = sent.fields.iter().filter_map(|&(at, stored)| match stored {
+        Stored::Float(held) => Some((at, held)),
+        _ => None,
+    });
     let (at, held) = floats.next()?;
     (floats.next().is_none() && is(held)).then_some(at)
 }
@@ -221,7 +226,6 @@ fn sent(ix: &Index<'_>, func: &Func<'_>) -> Vec<Sent> {
         };
         if let (Op::Call(send), Val::Stack(command)) = (step.op, arg(0))
             && let Some(&Stored::Imm(tag)) = stores.get(&command)
-            && tag & NICHE != 0
         {
             let mut fields = stores
                 .iter()
@@ -349,4 +353,83 @@ fn decode(ix: &Index<'_>, step: &Step) -> Option<Instruction> {
     let code = ix.image.read(step.at, usize::from(step.len))?;
     let insn = Decoder::with_ip(64, code, step.at as u64, DecoderOptions::NONE).decode();
     (!insn.is_invalid()).then_some(insn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLAY: u64 = 1 << 63 | 1;
+
+    /// Stable 2.0.101989's one-shot command, with the words the plugins do not read.
+    fn command() -> Sent {
+        Sent {
+            send: 0x1000,
+            tag: PLAY,
+            fields: vec![
+                (0x08, Stored::Word),
+                (0x10, Stored::Word),
+                (0x18, Stored::Block(Held::Name)),
+                (0x28, Stored::Word),
+                (0x30, Stored::Block(Held::Unknown)),
+                (0x40, Stored::Word),
+                (0x48, Stored::Float(Held::Volume)),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_one_shot_command_names_its_sound_and_carries_the_volume_it_was_given() {
+        let expected = Play {
+            tag: PLAY,
+            name: 0x18,
+            volume: 0x48,
+        };
+        assert_eq!(play(&command()), Some((0x1000, expected)));
+        assert_eq!(ring(&command()), None);
+    }
+
+    #[test]
+    fn a_layout_that_is_not_proven_is_no_command() {
+        // The only float is not the volume the function was given.
+        let mut other = command();
+        other.fields[6].1 = Stored::Float(Held::Unknown);
+        assert_eq!(play(&other), None);
+        // Two floats: either could be the volume.
+        let mut two = command();
+        two.fields.push((0x50, Stored::Float(Held::Volume)));
+        assert_eq!(play(&two), None);
+        // No text that `sounds/{}` wrote.
+        let mut nameless = command();
+        nameless.fields[2].1 = Stored::Block(Held::Unknown);
+        assert_eq!(play(&nameless), None);
+    }
+
+    #[test]
+    fn a_call_tone_is_a_name_and_a_volume_and_nothing_else() {
+        let tone = |fields| Sent {
+            send: 0x1000,
+            tag: 1 << 63,
+            fields,
+        };
+        let fields = vec![
+            (0x08, Stored::Word),
+            (0x10, Stored::Word),
+            (0x18, Stored::Float(Held::Unknown)),
+        ];
+        assert_eq!(
+            ring(&tone(fields.clone())),
+            Some(Ring {
+                tag: 1 << 63,
+                name: 0x08,
+                volume: 0x18
+            })
+        );
+        let mut more = fields.clone();
+        more.push((0x20, Stored::Word));
+        assert_eq!(ring(&tone(more)), None);
+        let mut apart = fields;
+        apart[1].0 = 0x20;
+        assert_eq!(ring(&tone(apart)), None);
+    }
 }
