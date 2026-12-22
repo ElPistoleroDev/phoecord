@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102028; not on 2.0.101321, where the option stays off. Not checked live yet.
+- BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102028; not on 2.0.101321, where the option stays off. Seen live on Stable 2.0.101989.
 
 ## [1.4.3] - 2026-12-20
 
