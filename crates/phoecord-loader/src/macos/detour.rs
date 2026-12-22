@@ -379,8 +379,12 @@ mod tests {
         code[64..72].copy_from_slice(&[0x20, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6]);
         let page = super::place_code(&code).unwrap();
         // SAFETY: the two functions just placed.
-        let (next, one): (extern "C" fn(u64) -> u64, extern "C" fn() -> u32) =
-            unsafe { (std::mem::transmute(page), std::mem::transmute(page + 64)) };
+        let (next, one): (extern "C" fn(u64) -> u64, extern "C" fn() -> u32) = unsafe {
+            (
+                std::mem::transmute::<usize, extern "C" fn(u64) -> u64>(page),
+                std::mem::transmute::<usize, extern "C" fn() -> u32>(page + 64),
+            )
+        };
         assert_eq!(one(), 1);
         let (stop, runs) = (AtomicBool::new(false), AtomicU64::new(0));
         std::thread::scope(|s| {
