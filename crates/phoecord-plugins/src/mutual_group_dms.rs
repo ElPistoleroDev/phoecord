@@ -35,7 +35,7 @@
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Users, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const PLUGIN_ID: &str = "mutual_group_dms";
@@ -77,6 +77,8 @@ struct Group {
     recipients: Vec<u64>,
     /// The icon's hash, if the group has one.
     icon: Option<String>,
+    /// The account that told of it: its next list replaces it.
+    told_by: Option<u64>,
 }
 
 #[derive(Default)]
@@ -84,8 +86,10 @@ struct State {
     users: Users,
     groups: BTreeMap<u64, Group>,
     ready: bool,
-    /// Fetches tried since the last `READY`.
-    fetch_tries: u32,
+    /// The account of the event at hand.
+    me: Option<u64>,
+    /// Fetches tried since each account's last `READY`.
+    fetch_tries: HashMap<Option<u64>, u32>,
 }
 
 /// Recipient ids of a channel object: `recipient_ids` (list of ids) or `recipients` (user objects).
@@ -161,17 +165,26 @@ impl State {
                         name,
                         recipients: recipients.unwrap_or_default(),
                         icon: icon.flatten(),
+                        told_by: self.me,
                     },
                 );
             }
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val) {
+    /// Before a whole list of `me`'s groups: the ones it told of go, another account's stay.
+    fn start_over(&mut self) {
+        let me = self.me;
+        self.groups
+            .retain(|_, g| crate::state::anothers(g.told_by, me));
+    }
+
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
+        self.me = me;
         self.users.observe(name, d);
         match name {
             "READY" => {
-                self.groups.clear();
+                self.start_over();
                 for ch in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
                     self.put(ch);
                 }
@@ -212,8 +225,9 @@ impl State {
     }
 
     /// The group DMs of a `GET /users/@me/channels` answer replace the ones known.
-    fn replace(&mut self, channels: &[Val]) {
-        self.groups.clear();
+    fn replace(&mut self, channels: &[Val], me: Option<u64>) {
+        self.me = me;
+        self.start_over();
         for ch in channels {
             self.put(ch);
         }
@@ -259,6 +273,7 @@ impl State {
                         .str_at(&["icon"])
                         .filter(|s| !s.is_empty())
                         .map(str::to_string),
+                    told_by: None,
                 },
             );
         }
@@ -452,9 +467,10 @@ impl Plugin for MutualGroupDms {
             return Verdict::Pass;
         };
         let mut st = self.state.lock();
-        st.observe(name, d);
+        let me = host.self_id();
+        st.observe(name, d, me);
         if name == "READY" {
-            st.fetch_tries = 0;
+            st.fetch_tries.insert(me, 0);
             if State::names_groups(d) {
                 let saved = st.saved();
                 drop(st);
@@ -462,7 +478,7 @@ impl Plugin for MutualGroupDms {
             } else {
                 drop(st);
                 // A host without timers (the loader's observer) reads the proxy's list instead.
-                let _ = host.schedule(FETCH_AFTER_MS, FETCH_TAG);
+                let _ = host.schedule_as_event(FETCH_AFTER_MS, FETCH_TAG);
             }
         } else if name.starts_with("CHANNEL_") && st.ready {
             let saved = st.saved();
@@ -478,17 +494,19 @@ impl MutualGroupDms {
     /// store; a failure is tried again later, up to [`FETCH_TRIES`] times per `READY`. Logs counts
     /// only, never names or ids.
     fn fetch(&self, host: &mut dyn Host) {
+        let me = host.self_id();
         let tries = {
             let mut st = self.state.lock();
-            st.fetch_tries += 1;
-            st.fetch_tries
+            let tries = st.fetch_tries.entry(me).or_default();
+            *tries += 1;
+            *tries
         };
         let why = match host.rest("GET", FETCH_ROUTE, None) {
             Ok(r) if (200..300).contains(&r.status) => match &r.body {
                 Some(Val::List(channels)) => {
                     let (saved, groups) = {
                         let mut st = self.state.lock();
-                        st.replace(channels);
+                        st.replace(channels, me);
                         (st.saved(), st.groups.len())
                     };
                     host.kv_set(KV_GROUPS, saved);
@@ -502,7 +520,7 @@ impl MutualGroupDms {
             Ok(r) => format!("HTTP {}", r.status),
             Err(e) => e,
         };
-        if tries < FETCH_TRIES && host.schedule(RETRY_MS, FETCH_TAG).is_ok() {
+        if tries < FETCH_TRIES && host.schedule_as_event(RETRY_MS, FETCH_TAG).is_ok() {
             host.log(&format!(
                 "mutual_group_dms: {FETCH_ROUTE} failed ({why}), try {tries} of {FETCH_TRIES}"
             ));
@@ -835,5 +853,20 @@ mod tests {
             )));
         }
         assert_eq!(st.groups.len(), MAX_GROUPS);
+    }
+
+    #[test]
+    fn a_second_login_keeps_the_first_accounts_groups() {
+        let p = MutualGroupDms::new();
+        let ready = |group: u64| {
+            format!(r#"{{"private_channels":[{{"id":"{group}","type":3,"recipient_ids":["7"]}}]}}"#)
+        };
+        crate::testutil::as_account(&p, 1, "READY", &ready(100));
+        let h = crate::testutil::as_account(&p, 2, "READY", &ready(200));
+        assert_eq!(p.state.lock().groups.len(), 2);
+        assert_eq!(h.kv[KV_GROUPS].as_list().len(), 2, "and in the store");
+        crate::testutil::as_account(&p, 1, "READY", &ready(101));
+        let known: Vec<u64> = p.state.lock().groups.keys().copied().collect();
+        assert_eq!(known, [101, 200]);
     }
 }
