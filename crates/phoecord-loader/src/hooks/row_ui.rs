@@ -1326,7 +1326,10 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             static SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             log_once(&SEEN, "translate: message row received translated text");
         }
-        let fake = self.source.fake_nitro(id);
+        // Only its pictures are drawn: nothing without the client's image element.
+        let fake = (self.builders.images.is_some())
+            .then(|| self.source.fake_nitro(id))
+            .flatten();
         let rickroll = self.source.rickroll(id);
         let role_color = self.source.role_color(id);
         // Before the time is read: a second that turns in between is drawn at once, not skipped.

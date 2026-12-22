@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- FakeNitro no longer writes a line under every message with a fake emoji or sticker: only the picture is there, and its name and the FakeNitro notice show in a tooltip while the pointer is on it (thanks deceasedpotato). Not seen live yet.
 - MessageLatency no longer writes "◷ clock" beside a name: a wrong clock on the sender's computer gets no mark (it is only in `/phoecord latency`), and an old Android app is called that. Not seen live yet.
 - MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
 - Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.
