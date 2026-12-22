@@ -10,7 +10,6 @@ import {
   FOUNDER_ROLE,
   GROUP_LINKS,
   HELPED,
-  NOTED,
   OTHERS,
   TEAM,
   THANKS,
@@ -28,13 +27,6 @@ try {
   const raw = JSON.parse(readFileSync(join(process.cwd(), "public", "contributors.json"), "utf8"));
   if (Array.isArray(raw.contributors)) people = raw.contributors;
 } catch {}
-// People credited by hand (NOTED): their note on their card; a card of their own if GitHub has none.
-const noteOf = (login: string) => NOTED.find((n) => n.login.toLowerCase() === login.toLowerCase())?.note[lang];
-for (const n of NOTED) {
-  if (!people.some((p) => p.login.toLowerCase() === n.login.toLowerCase())) {
-    people.push({ login: n.login, avatar: `https://github.com/${n.login}.png?size=88`, url: `https://github.com/${n.login}`, commits: 0 });
-  }
-}
 const commitWord = (n: number) => {
   const w = s.commits;
   if (w.length === 2) return n === 1 ? w[0] : w[1];
@@ -88,7 +80,6 @@ const commitWord = (n: number) => {
               <div class="cr-card-body">
                 <a class="cr-card-name" href={p.url} rel="noopener">{p.login}</a>
                 {p.commits > 0 && <p class="cr-card-stats">{p.commits} {commitWord(p.commits)}</p>}
-                {noteOf(p.login) && <p class="cr-card-stats">{noteOf(p.login)}</p>}
               </div>
             </li>
           ))}

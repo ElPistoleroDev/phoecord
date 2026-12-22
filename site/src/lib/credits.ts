@@ -33,8 +33,8 @@ export const TEAM: Member[] = [
     name: "Nanda",
     role: { en: "Founder, main developer", ru: "Основатель, главный разработчик" },
     area: {
-      en: "Reverse engineering of Phoenix, the Plugin API, security and releases.",
-      ru: "Реверс Phoenix, Plugin API, безопасность и релизы.",
+      en: "Reverse engineering of Phoenix, the loader, the Plugin API, most of the plugins and themes, Bypass and Flow, security and releases.",
+      ru: "Реверс Phoenix, загрузчик, Plugin API, большая часть плагинов и тем, Bypass и Flow, безопасность и релизы.",
     },
     handle: "nandak070",
     links: [
@@ -46,8 +46,8 @@ export const TEAM: Member[] = [
     name: "ken",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "The proxy, the transport, the in-process hooks, and Phoenix's menus and settings pages.",
-      ru: "Прокси, транспорт, хуки внутри Phoenix, меню и страницы настроек.",
+      en: "The proxy, the transport, the in-process hooks, Phoenix's menus and settings pages, QuestMaster's windows, PermissionsViewer and ViewIcons.",
+      ru: "Прокси, транспорт, хуки внутри Phoenix, меню и страницы настроек, окна QuestMaster, PermissionsViewer и ViewIcons.",
     },
     handle: "Kennurken",
     links: [{ label: "GitHub", href: gh("Kennurken") }],
@@ -56,8 +56,8 @@ export const TEAM: Member[] = [
     name: "matvee",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Reverse engineering, the theme engine and role colours (RoleColorEverywhere, BetterRoleDot).",
-      ru: "Реверс, движок тем и цвета ролей (RoleColorEverywhere, BetterRoleDot).",
+      en: "Reverse engineering, the theme engine, role colours (RoleColorEverywhere, BetterRoleDot), ColorSighted and PlainFolderIcon.",
+      ru: "Реверс, движок тем, цвета ролей (RoleColorEverywhere, BetterRoleDot), ColorSighted и PlainFolderIcon.",
     },
     handle: "matveee",
     links: [{ label: "GitHub", href: gh("matveee") }],
@@ -66,8 +66,8 @@ export const TEAM: Member[] = [
     name: "buslan",
     role: { en: "Main developer, media manager", ru: "Main developer, медиа-менеджер" },
     area: {
-      en: "Voice and typing plugins (CallTimer, TypingIndicator), the GIF picker, and PhoeCord's media.",
-      ru: "Плагины голоса и набора текста (CallTimer, TypingIndicator), выбор GIF и медиа PhoeCord.",
+      en: "Voice and typing plugins (CallTimer, UserVoiceShow, VolumeBooster, VcNarrator, TypingIndicator), the GIF provider switch, and PhoeCord's media.",
+      ru: "Плагины голоса и набора текста (CallTimer, UserVoiceShow, VolumeBooster, VcNarrator, TypingIndicator), выбор источника GIF и медиа PhoeCord.",
     },
     handle: "Buslan07",
     links: [{ label: "GitHub", href: gh("Buslan07") }],
@@ -76,8 +76,8 @@ export const TEAM: Member[] = [
     name: "meeeooooowwwwwww",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Plugins: status rings, folders, menus and reviews.",
-      ru: "Плагины: кольца статуса, папки, меню и отзывы.",
+      en: "Plugins: status rings, folders, menus, reviews, TimezoneDB, SuperReactionTweaks, MutedServersActivityBadge and AccountPanelServerProfile.",
+      ru: "Плагины: кольца статуса, папки, меню, отзывы, TimezoneDB, SuperReactionTweaks, MutedServersActivityBadge и AccountPanelServerProfile.",
     },
     handle: "meeeooooowwwwwww",
     links: [{ label: "GitHub", href: gh("meeeooooowwwwwww") }],
@@ -86,8 +86,8 @@ export const TEAM: Member[] = [
     name: "jinjer",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Media inside Phoenix and the theme picker.",
-      ru: "Медиа внутри Phoenix и выбор темы.",
+      en: "Pictures and video inside Phoenix (ImageZoom, PictureInPicture, BlurNSFW), StickerPaste, BetterUploadButton, LoadingQuotes and role colours in voice channels.",
+      ru: "Картинки и видео внутри Phoenix (ImageZoom, PictureInPicture, BlurNSFW), StickerPaste, BetterUploadButton, LoadingQuotes и цвета ролей в голосовых каналах.",
     },
     handle: "Jinjer07",
     links: [{ label: "GitHub", href: gh("Jinjer07") }],
@@ -96,8 +96,8 @@ export const TEAM: Member[] = [
     name: "ctyzc",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "The website, plugin windows and menus inside Phoenix, and PhoeCord on macOS.",
-      ru: "Сайт, окна и меню плагинов внутри Phoenix и PhoeCord на macOS.",
+      en: "PhoeCord on macOS, the website, and plugin windows and menus inside Phoenix.",
+      ru: "PhoeCord на macOS, сайт, окна и меню плагинов внутри Phoenix.",
     },
     handle: "ctyzc",
     links: [{ label: "GitHub", href: gh("ctyzc") }],
@@ -130,27 +130,6 @@ export const OTHERS: Text = {
   ru: "И все остальные, кто внёс вклад в проект",
 };
 export const CONTRIBUTORS = "https://github.com/Nanda070/phoecord/graphs/contributors";
-
-/**
- * People credited by hand in "everyone else", with what they did: a note shown on their card, and
- * a card of their own when GitHub's list has no commit of theirs (a PR closed as a duplicate).
- */
-export const NOTED: { login: string; note: Text }[] = [
-  {
-    login: "mKonic",
-    note: {
-      en: "Linux port: menus, settings, clipboard, frame scripts, MentionAvatars and more (#929-#947)",
-      ru: "Порт на Linux: меню, настройки, буфер обмена, фрейм-скрипты, MentionAvatars и другое (#929-#947)",
-    },
-  },
-  {
-    login: "VitzS7",
-    note: {
-      en: "Linux 2.0.101652 menus and settings (#948)",
-      ru: "Меню и настройки на Linux 2.0.101652 (#948)",
-    },
-  },
-];
 
 export const HELPED: Record<Lang, string[]> = {
   en: [
