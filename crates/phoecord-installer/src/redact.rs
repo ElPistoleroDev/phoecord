@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(clean(r"C:\Users\annap\x.log"), r"~\x.log");
         assert_eq!(
             clean(r#"{"path":"C:\\Users\\annap\\x.log"}"#),
-            r#"{"path":"C:\\Users\\<user>\\x.log"}"#
+            r#"{"path":"~\\x.log"}"#
         );
         assert_eq!(
             clean(r"C:\Users\Bob Smith\y and D:\Users\bob"),
