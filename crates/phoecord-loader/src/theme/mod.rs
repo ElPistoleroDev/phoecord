@@ -261,7 +261,7 @@ fn css_first_line(text: &str) -> usize {
 ///
 /// ```toml
 /// [background]
-/// image = "midnight.png"   # next to theme.toml, or an absolute path
+/// image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 /// image = "https://example.com/picture.jpg"   # or an https link
 /// fit = "cover"   # or "contain": bars where its shape is not the window's
 /// ```
@@ -535,11 +535,34 @@ impl Theme {
 
     /// Read a theme file.
     pub fn load(path: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
+        let themes = phoecord_transport::config::Paths::resolve()
+            .data
+            .join("themes");
+        Theme::load_with(path, &themes)
+    }
+
+    /// [`Theme::load`], a picture that is not next to the file looked for in `themes`: the picker
+    /// copies only the theme file out of PhoeCord's themes folder, and what the setup saves
+    /// ("Save to PhoeCord") keeps its picture there.
+    fn load_with(path: &Path, themes: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
         let text = std::fs::read_to_string(path).map_err(ThemeError::Io)?;
         let fallback = path
             .file_stem()
             .map_or_else(|| "theme".into(), |s| s.to_string_lossy().into_owned());
-        Theme::from_toml_at(&text, &fallback, path.parent())
+        let (mut theme, problems) = Theme::from_toml_at(&text, &fallback, path.parent())?;
+        if let Some(Background {
+            image: Picture::File(file),
+            ..
+        }) = &mut theme.background
+            && !file.is_file()
+            && let Some(name) = path.parent().and_then(|dir| file.strip_prefix(dir).ok())
+        {
+            let there = themes.join(name);
+            if there.is_file() {
+                *file = there;
+            }
+        }
+        Ok((theme, problems))
     }
 
     /// The theme the hook starts with: the file at `path`, or an empty theme (the client's own
@@ -762,6 +785,29 @@ mod tests {
         assert_eq!(theme, Theme::default());
         assert_eq!(problems.len(), 1, "{problems:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Save to PhoeCord" puts `<id>.bg.png` beside `<id>.toml` in the themes folder; the picked
+    /// theme is a copy next to `config.toml`, without the picture.
+    #[test]
+    fn a_picked_themes_picture_is_found_in_the_themes_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cfg, themes) = (dir.path().join("cfg"), dir.path().join("themes"));
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::create_dir_all(&themes).unwrap();
+        let path = cfg.join("theme.toml");
+        std::fs::write(&path, "[background]\nimage = \"mine.bg.png\"\n").unwrap();
+        let picture = || {
+            let (theme, _) = Theme::load_with(&path, &themes).unwrap();
+            theme.background.unwrap().image
+        };
+        // Nowhere: the place the documentation names is the one the log then gives.
+        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
+        std::fs::write(themes.join("mine.bg.png"), b"x").unwrap();
+        assert_eq!(picture(), Picture::File(themes.join("mine.bg.png")));
+        // One next to the theme file wins.
+        std::fs::write(cfg.join("mine.bg.png"), b"x").unwrap();
+        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
     }
 
     #[test]

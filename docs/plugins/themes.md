@@ -80,7 +80,7 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 
 ```toml
 [background]
-image = "midnight.png"   # next to theme.toml, or an absolute path
+image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 # image = "https://example.com/picture.jpg"   # or an https link
 fit = "cover"            # optional: "cover" (default) fills the window, "contain" shows it whole
 ```
