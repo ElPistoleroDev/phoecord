@@ -245,9 +245,7 @@ impl KvStore {
         let bytes = serde_json::to_vec_pretty(self.map(id))?;
         let path = self.file(id);
         std::fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &path)
+        phoecord_core::atomic::write(&path, &bytes)
     }
 }
 
@@ -634,14 +632,7 @@ fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
             .map_or(all.len(), |i| before + i + 1),
         None => 0,
     };
-    let mut name = path.as_os_str().to_owned();
-    name.push(".tmp");
-    let tmp = PathBuf::from(name);
-    let done = std::fs::write(&tmp, &all[start..]).and_then(|()| std::fs::rename(&tmp, path));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done
+    phoecord_core::atomic::write(path, &all[start..])
 }
 
 impl ProxyHost<'_> {
@@ -1102,6 +1093,24 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert_eq!(h2.kv_get("n"), Some(Val::Int(7)));
         assert!(dir.join("a").join("kv.json").exists());
         assert!(!dir.join("a").join("kv.json.tmp").exists());
+    }
+
+    /// Another process may be at its own write of the same file: neither uses a temporary file the
+    /// other one knows (here that name cannot be written at all).
+    #[test]
+    fn saving_does_not_share_a_temporary_file() {
+        let dir = temp("own-tmp");
+        for taken in ["config.toml.tmp", "a/kv.json.tmp", "a/log.jsonl.tmp"] {
+            std::fs::create_dir_all(dir.join(taken)).unwrap();
+        }
+        Config::default().save(&dir.join("config.toml")).unwrap();
+        let mut kv = KvStore::new(dir.clone());
+        kv.set("a", "n", &Val::Int(7)).unwrap();
+        let log = dir.join("a").join("log.jsonl");
+        std::fs::write(&log, "old line\nnew\n").unwrap();
+        trim_file(&log, 8).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "new\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
