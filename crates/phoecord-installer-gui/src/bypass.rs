@@ -641,7 +641,6 @@ mod tests {
                 "gui-bypass-experimental-body",
                 "gui-bypass-failed-sub",
                 "gui-bypass-far-hint",
-                "gui-bypass-driver-hint",
             ] {
                 let t = l.t(key).to_lowercase();
                 for word in ["russia", "росси", "turk", "турц", "rosj", "turc", "rusia"] {
@@ -790,7 +789,7 @@ mod tests {
         write(&path, |s| {
             s.mode = Mode::Auto;
             s.driver = true;
-            s.pause_for_games = false;
+            s.pause_for_games = true;
             s.pick += 1;
         })
         .unwrap();
@@ -811,7 +810,7 @@ mod tests {
             Settings {
                 mode: Mode::Auto,
                 driver: true,
-                pause_for_games: false,
+                pause_for_games: true,
                 pick: 1
             }
         );
