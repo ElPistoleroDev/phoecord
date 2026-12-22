@@ -30,6 +30,7 @@
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
 //! | `rickroll.value` | proxy → loader | `id`, `found`, `custom`, `channel` (never the link) |
 //! | `zone.get` | loader → proxy | `id`, `message` |
+//! | `zone.user.get` | loader → proxy | `id`, `user` (whose context menu is open); answered with `zone.value` |
 //! | `zone.value` | proxy → loader | `id`, `offset_min?`, `h24`, `pending` (TimezoneDB's clock of the message's author) |
 //! | `reactions.get` | loader → proxy | `message` (one message row being drawn) |
 //! | `reactions.value` | proxy → loader | `message`, `shown` ([`WireReaction`]), `pending` |
@@ -150,7 +151,10 @@ pub enum Msg {
     /// runs in the proxy only).
     #[serde(rename = "zone.get")]
     ZoneGet { id: u64, message: u64 },
-    /// The proxy's answer to `zone.get`: the author's offset from UTC in minutes (absent: no
+    /// Ask for the clock of the user whose context menu is open (TimezoneDB's entry there).
+    #[serde(rename = "zone.user.get")]
+    ZoneUserGet { id: u64, user: u64 },
+    /// The proxy's answer to `zone.get` and `zone.user.get`: the author's offset from UTC in minutes (absent: no
     /// zone known), the clock's form, and whether the zone is still being looked up.
     #[serde(rename = "zone.value")]
     ZoneValue {
@@ -390,6 +394,65 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         channels: Vec<(u64, u64)>,
     },
+    /// Subscribe to the emoji and stickers FakeNitro found in received messages: the loader's rows
+    /// draw them as pictures, and while this connection stays open the proxy's plugin hides the
+    /// embeds that would show them twice (`View::show_images`).
+    #[serde(rename = "fakenitro.sub")]
+    FakeNitroSub,
+    /// A change to them (pushed on `fakenitro.sub`): `reset` first forgets every message,
+    /// `entries` are put, `remove` are forgotten. Empty is a keep-alive.
+    #[serde(rename = "fakenitro.push")]
+    FakeNitroPush {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reset: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<WireFake>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remove: Vec<u64>,
+    },
+}
+
+/// The most emoji and stickers of one message a row draws, and a [`WireFake`] carries.
+pub const FAKE_EMOJIS: usize = 16;
+pub const FAKE_STICKERS: usize = 3;
+
+/// The emoji and stickers of one message, by id only: no name, no link and no text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFake {
+    pub id: u64,
+    /// The emoji's id, and whether it is animated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emojis: Vec<(u64, bool)>,
+    /// The sticker's id, and whether it is a GIF.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stickers: Vec<(u64, bool)>,
+}
+
+/// The most [`WireFake`]s in one line (each under 700 bytes).
+const FAKE_CHUNK: usize = 64;
+
+/// The `fakenitro.push` lines that put `entries` and remove `remove`; `reset` on the first.
+pub fn fake_lines(reset: bool, entries: &[WireFake], remove: &[u64]) -> Vec<Msg> {
+    let put = entries.chunks(FAKE_CHUNK).map(|c| (c.to_vec(), Vec::new()));
+    let gone = remove.chunks(GATE_CHUNK).map(|c| (Vec::new(), c.to_vec()));
+    let mut lines: Vec<Msg> = put
+        .chain(gone)
+        .map(|(entries, remove)| Msg::FakeNitroPush {
+            reset: false,
+            entries,
+            remove,
+        })
+        .collect();
+    if reset && lines.is_empty() {
+        lines.push(Msg::FakeNitroPush {
+            reset: true,
+            entries: Vec::new(),
+            remove: Vec::new(),
+        });
+    } else if let Some(Msg::FakeNitroPush { reset: r, .. }) = lines.first_mut() {
+        *r = reset;
+    }
+    lines
 }
 
 /// One message translation pushed over IPC.
@@ -1461,6 +1524,17 @@ mod tests {
                 channel: 5,
             },
             Msg::ZoneGet { id: 1, message: 9 },
+            Msg::ZoneUserGet { id: 1, user: 9 },
+            Msg::FakeNitroSub,
+            Msg::FakeNitroPush {
+                reset: true,
+                entries: vec![WireFake {
+                    id: 9,
+                    emojis: vec![(1, true)],
+                    stickers: vec![(2, false)],
+                }],
+                remove: vec![8],
+            },
             Msg::ZoneValue {
                 id: 1,
                 offset_min: Some(-210),

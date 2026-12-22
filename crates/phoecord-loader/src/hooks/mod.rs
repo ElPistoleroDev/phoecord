@@ -197,6 +197,9 @@ pub mod dm_name;
 pub mod element_ids;
 #[cfg(native_hooks)]
 pub mod element_rules;
+/// FakeNitro's received emoji and stickers pushed by the proxy for message rows.
+#[cfg(feature = "dll")]
+pub mod fake_pictures;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
@@ -349,6 +352,9 @@ pub mod typing_row;
 pub mod upload_button;
 /// CallTimer's time inside the user area's panel stack, on the stack's own `Div` (the reference mod way).
 pub mod user_stack;
+/// TimezoneDB's "Local time" in the user's context menu.
+#[cfg(native_hooks)]
+pub mod user_time;
 pub mod view_layout;
 pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).

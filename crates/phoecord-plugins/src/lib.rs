@@ -1707,6 +1707,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/timezone_db.ftl"),
     ),
     (
+        "timezone_db",
+        "pl",
+        include_str!("../i18n/pl/timezone_db.ftl"),
+    ),
+    (
+        "timezone_db",
+        "es",
+        include_str!("../i18n/es/timezone_db.ftl"),
+    ),
+    (
         "message_latency",
         "en",
         include_str!("../i18n/en/message_latency.ftl"),

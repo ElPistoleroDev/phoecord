@@ -23,13 +23,19 @@
 //! attachments that are stickers, in `MESSAGE_CREATE`, `MESSAGE_UPDATE` and the history. Before
 //! that the client is left to show them, so nothing goes from the screen with nothing in its
 //! place.
+//!
+//! On the proxy transport the rows are in another process: the proxy says [`View::show_images`]
+//! while a loader that draws them is connected ([`View::images_gone`] after) and gives it
+//! [`View::drawn`]: only the messages whose embeds were hidden, as the client still shows the
+//! others' itself.
 
 use crate::state::Bounded;
 use phoecord_core::route::query_pairs;
 use phoecord_core::{Host, Val};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 /// Gateway events [`View::observe`] reads.
 pub const EVENTS: &[&str] = &[
@@ -65,11 +71,16 @@ impl Default for Rules {
 
 impl Rules {
     pub fn read(host: &dyn Host) -> Rules {
-        let flag = |k: &str, d: bool| host.setting(k).and_then(|v| v.as_bool()).unwrap_or(d);
+        Rules::from_settings(|key| host.setting(key).and_then(|v| v.as_bool()))
+    }
+
+    /// From the plugin's settings, each its default when `setting` has none.
+    pub fn from_settings(setting: impl Fn(&str) -> Option<bool>) -> Rules {
+        let default = Rules::default();
         Rules {
-            emojis: flag("transformEmojis", true),
-            stickers: flag("transformStickers", true),
-            compound: flag("transformCompoundSentence", false),
+            emojis: setting("transformEmojis").unwrap_or(default.emojis),
+            stickers: setting("transformStickers").unwrap_or(default.stickers),
+            compound: setting("transformCompoundSentence").unwrap_or(default.compound),
         }
     }
 }
@@ -161,6 +172,11 @@ fn links(text: &str) -> Vec<(Range<usize>, &str)> {
     out
 }
 
+/// Whether `text` says nothing but its one link.
+fn is_alone(text: &str, links: &[(Range<usize>, &str)]) -> bool {
+    links.len() == 1 && links[0].0 == (text.len() - text.trim_start().len()..text.trim_end().len())
+}
+
 /// The digits right after `marker` in `url` that `after` follows, as an id; with what follows.
 fn id_after<'a>(url: &'a str, marker: &str) -> Option<(u64, &'a str)> {
     let rest = &url[url.find(marker)? + marker.len()..];
@@ -228,8 +244,7 @@ impl Names {
     fn transform(&self, text: &str, attachments: &[Val], rules: Rules) -> Transformed {
         let mut out = Transformed::default();
         let found = links(text);
-        let alone = found.len() == 1
-            && found[0].0 == (text.len() - text.trim_start().len()..text.trim_end().len());
+        let alone = is_alone(text, &found);
         for (range, url) in found {
             if !rules.compound && !alone {
                 break;
@@ -296,11 +311,22 @@ impl Names {
     }
 }
 
+/// A message with such links.
+struct Found {
+    shown: Transformed,
+    /// It says nothing but the one link.
+    alone: bool,
+    /// The client got it without the embeds the pictures replace.
+    embeds_hidden: bool,
+}
+
 struct State {
     me: Option<u64>,
     premium: Option<i64>,
     names: Names,
-    messages: Bounded<u64, Transformed>,
+    messages: Bounded<u64, Found>,
+    /// Counts the changes of `messages`.
+    generation: u64,
 }
 
 impl Default for State {
@@ -310,17 +336,23 @@ impl Default for State {
             premium: None,
             names: Names::default(),
             messages: Bounded::new(MESSAGES),
+            generation: 0,
         }
     }
 }
 
 /// What FakeNitro's UI reads.
 #[derive(Default)]
-pub struct View(Mutex<State>, AtomicBool);
+pub struct View {
+    state: Mutex<State>,
+    changed: Condvar,
+    /// Who draws the pictures: this process's rows, or the loaders connected to the proxy.
+    drawers: AtomicUsize,
+}
 
 impl View {
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Your real Nitro tier (0 none, 1 Classic, 2 Nitro, 3 Basic), not the one the client is
@@ -329,14 +361,91 @@ impl View {
         self.lock().premium
     }
 
-    /// Says that rows in this process now draw the emoji and stickers: from then on
-    /// [`View::hide_embeds`] hides what would show them twice.
+    /// Says that rows now draw the emoji and stickers: from then on [`View::hide_embeds`] hides
+    /// what would show them twice.
     pub fn show_images(&self) {
-        self.1.store(true, Ordering::Relaxed);
+        self.drawers.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Takes one [`View::show_images`] back (once for each): the loader that drew them is gone.
+    pub fn images_gone(&self) {
+        self.drawers.fetch_sub(1, Ordering::Relaxed);
     }
 
     pub fn images_shown(&self) -> bool {
-        self.1.load(Ordering::Relaxed)
+        self.drawers.load(Ordering::Relaxed) > 0
+    }
+
+    fn bump(&self, state: &mut State) {
+        state.generation += 1;
+        self.changed.notify_all();
+    }
+
+    /// How many times the messages' emoji and stickers changed so far.
+    pub fn generation(&self) -> u64 {
+        self.lock().generation
+    }
+
+    /// Waits up to `limit` for a change after generation `seen`; returns the generation then.
+    pub fn wait_changed(&self, seen: u64, limit: Duration) -> u64 {
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(self.lock(), limit, |s| s.generation == seen)
+            .unwrap_or_else(|e| e.into_inner());
+        state.generation
+    }
+
+    /// What another process's rows draw under `rules` as they are now: the messages whose embeds
+    /// the client did not get, with their emoji and stickers.
+    pub fn drawn(&self, rules: Rules) -> Vec<(u64, Transformed)> {
+        let state = self.lock();
+        let mut out = Vec::new();
+        for id in state.messages.keys() {
+            let Some(found) = state.messages.get(id).filter(|f| f.embeds_hidden) else {
+                continue;
+            };
+            let linked = rules.compound || found.alone;
+            let mut shown = found.shown.clone();
+            shown.emojis.retain(|_| rules.emojis && linked);
+            // One that came as an attachment is no link in a sentence.
+            shown
+                .stickers
+                .retain(|s| rules.stickers && (linked || s.range.is_none()));
+            if !shown.is_empty() {
+                out.push((*id, shown));
+            }
+        }
+        out
+    }
+
+    /// Puts what the proxy's plugin found in message `id`; whether it is new.
+    pub fn put(&self, id: u64, shown: Transformed) -> bool {
+        let mut state = self.lock();
+        if state.messages.get(&id).is_some_and(|f| f.shown == shown) {
+            return false;
+        }
+        state.messages.insert(
+            id,
+            Found {
+                shown,
+                alone: true,
+                embeds_hidden: true,
+            },
+        );
+        true
+    }
+
+    /// Forgets message `id`; whether it was known.
+    pub fn forget(&self, id: u64) -> bool {
+        self.lock().messages.remove(&id).is_some()
+    }
+
+    /// Forgets every message; which they were.
+    pub fn forget_all(&self) -> Vec<u64> {
+        let mut state = self.lock();
+        let ids = state.messages.keys().copied().collect();
+        state.messages.clear();
+        ids
     }
 
     /// Takes the embeds and attachments of a message's [`Transformed::hidden`] links out of it,
@@ -350,7 +459,7 @@ impl View {
             return false;
         };
         let hidden = match self.lock().messages.get(&id) {
-            Some(found) if !found.hidden.is_empty() => found.hidden.clone(),
+            Some(found) if !found.shown.hidden.is_empty() => found.shown.hidden.clone(),
             _ => return false,
         };
         let mut changed = false;
@@ -364,12 +473,21 @@ impl View {
                 changed |= list.len() != before;
             }
         }
+        // Seen before anyone drew it, and only now without its embed.
+        if changed {
+            let mut state = self.lock();
+            if let Some(found) = state.messages.get_mut(&id)
+                && !std::mem::replace(&mut found.embeds_hidden, true)
+            {
+                self.bump(&mut state);
+            }
+        }
         changed
     }
 
     /// What to draw in message `id` instead of its links; `None` for a message without any.
     pub fn message(&self, id: u64) -> Option<Transformed> {
-        self.lock().messages.get(&id).cloned()
+        self.lock().messages.get(&id).map(|f| f.shown.clone())
     }
 
     /// A message from the gateway or the history. One without text (an embed update) changes
@@ -382,13 +500,29 @@ impl View {
             .get("attachments")
             .map(Val::as_list)
             .unwrap_or_default();
+        let drawn = self.images_shown();
         let mut state = self.lock();
-        let found = state.names.transform(text, attachments, rules);
-        if found.is_empty() {
-            state.messages.remove(&id);
-        } else {
-            state.messages.insert(id, found);
+        let shown = state.names.transform(text, attachments, rules);
+        if shown.is_empty() {
+            if state.messages.remove(&id).is_some() {
+                self.bump(&mut state);
+            }
+            return;
         }
+        let old = state.messages.get(&id);
+        // An update that carries no embeds leaves the client the ones it has.
+        let embeds_hidden = drawn
+            && (message.get("embeds").is_some() || old.is_none_or(|found| found.embeds_hidden));
+        if old.is_some_and(|f| f.shown == shown && f.embeds_hidden == embeds_hidden) {
+            return;
+        }
+        let found = Found {
+            alone: is_alone(text, &links(text)),
+            shown,
+            embeds_hidden,
+        };
+        state.messages.insert(id, found);
+        self.bump(&mut state);
     }
 
     /// One dispatch's data, as the client received it (before `fake_nitro` edits it).
@@ -561,6 +695,49 @@ mod tests {
             Rules::default(),
         );
         assert_eq!(view.message(6), None);
+    }
+
+    /// The rows of another process draw a message only when the client got it without its embed,
+    /// and only what the settings allow now.
+    #[test]
+    fn only_messages_without_their_embeds_are_drawn_elsewhere() {
+        let view = View::default();
+        let message = |id: u64, text: &str| {
+            j(&format!(
+                r#"{{"id":"{id}","content":"{text}","embeds":[{{"url":"{EMOJI}"}}]}}"#
+            ))
+        };
+        let ids = |rules| {
+            let mut ids: Vec<u64> = view.drawn(rules).into_iter().map(|(id, _)| id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        let see = |mut m: Val| {
+            view.observe_message(&m, compound());
+            view.hide_embeds(&mut m)
+        };
+        assert!(!see(message(5, EMOJI)));
+        assert!(ids(compound()).is_empty(), "its embed is in the client");
+        view.show_images();
+        let seen = view.generation();
+        assert!(see(message(6, EMOJI)));
+        assert!(see(message(7, &format!("hi {EMOJI}"))));
+        assert_ne!(view.wait_changed(seen, Duration::ZERO), seen);
+        assert_eq!(ids(compound()), [6, 7]);
+        // An embed that comes after a loader connected is hidden, so its message is drawn.
+        let mut late = j(&format!(r#"{{"id":"5","embeds":[{{"url":"{EMOJI}"}}]}}"#));
+        assert!(view.hide_embeds(&mut late));
+        assert_eq!(ids(compound()), [5, 6, 7]);
+        // Settings turned off later.
+        assert_eq!(ids(Rules::default()), [5, 6]);
+        let off = Rules {
+            emojis: false,
+            ..compound()
+        };
+        assert!(ids(off).is_empty());
+        view.images_gone();
+        assert!(!see(message(8, EMOJI)));
+        assert_eq!(ids(compound()), [5, 6, 7]);
     }
 
     #[test]

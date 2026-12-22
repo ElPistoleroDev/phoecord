@@ -17,7 +17,11 @@
 //! history the client loads are noted too; their zone is asked from the service only once a row
 //! with their message is drawn, a few at a time on the plugin's own timer ([`TICK_MS`]).
 //!
-//! needs: the profile popout line and the user context menu entry; the service's sign-in (to
+//! A user's context menu has "Local time" with their time in the label (the loader's
+//! `hooks::user_time`, from [`Zones::clock_of_user`]); a click tells the time and the zone's name.
+//! Vencord's entry there sets a zone, which needs a text window: `/phoecord timezone` does it here.
+//!
+//! needs: the profile popout line; the service's sign-in (to
 //! set your own zone) stays on its web page.
 //!
 //! Switching it on: `[plugins.timezone_db] enabled = true`. Settings: `showInMessages` (true),
@@ -28,12 +32,19 @@ use crate::commands::{FnCmd, Subcommand};
 use crate::header_marks::{HeaderMark, Mark, author_names};
 use crate::state::Shared;
 use phoecord_core::plugin::TIMER_EVENT;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 pub const PLUGIN_ID: &str = "timezone_db";
 const API_HOST: &str = "timezonedb.catvibers.me";
+/// The user menu's entry.
+pub const MENU_TIME: &str = "local_time";
+const MENU_LABEL: &str = "menu-local-time";
+/// The string for someone who set no zone.
+pub const NO_ZONE: &str = "local-time-none";
 const KV_OVERRIDES: &str = "overrides";
 /// How long a looked-up zone (or "none") is trusted.
 const TTL: Duration = Duration::from_secs(3600);
@@ -72,15 +83,20 @@ fn time_text(h: i64, m: i64, h24: bool) -> String {
     }
 }
 
-/// The header clock of someone `offset_min` minutes from UTC, at `now_ms` (Unix milliseconds).
+/// The local time of someone `offset_min` minutes from UTC, at `now_ms` (Unix milliseconds).
 /// `None` for an offset no zone has.
-pub fn offset_mark(offset_min: i32, h24: bool, now_ms: i64) -> Option<Mark> {
+pub fn offset_time(offset_min: i32, h24: bool, now_ms: i64) -> Option<String> {
     if offset_min.abs() > 26 * 60 {
         return None;
     }
     let minutes = (now_ms.div_euclid(60_000) + i64::from(offset_min)).rem_euclid(24 * 60);
+    Some(time_text(minutes / 60, minutes % 60, h24))
+}
+
+/// [`offset_time`] as the header clock.
+pub fn offset_mark(offset_min: i32, h24: bool, now_ms: i64) -> Option<Mark> {
     Some(Mark {
-        text: format!("\u{25F7} {}", time_text(minutes / 60, minutes % 60, h24)),
+        text: format!("\u{25F7} {}", offset_time(offset_min, h24, now_ms)?),
         color: GREY,
     })
 }
@@ -207,10 +223,18 @@ impl State {
         waiting || self.queue.contains(&user)
     }
 
+    fn clock(&mut self, user: u64, now: jiff::Timestamp) -> Clock {
+        let pending = self.want(user);
+        Clock {
+            offset_min: self.zone_of(user).and_then(|zone| offset_of(&zone, now)),
+            h24: self.opts.h24,
+            pending,
+        }
+    }
+
     /// Whether a tick has to be asked for now (and notes that it is).
     fn tick_due(&mut self, now: Instant) -> bool {
-        let due = self.opts.in_messages
-            && self.opts.look_up
+        let due = self.opts.look_up
             && self
                 .ticking
                 .is_none_or(|at| now.saturating_duration_since(at) > TICK_LOST);
@@ -270,12 +294,21 @@ impl Zones {
         let Some(author) = author.filter(|_| st.opts.in_messages) else {
             return Clock::default();
         };
-        let pending = st.want(author);
-        Clock {
-            offset_min: st.zone_of(author).and_then(|zone| offset_of(&zone, now)),
-            h24: st.opts.h24,
-            pending,
+        st.clock(author, now)
+    }
+
+    /// The clock of `user`, for their context menu. The first question about someone whose zone is
+    /// not known queues them for the service.
+    pub fn clock_of_user(&self, user: u64) -> Clock {
+        let mut st = self.0.lock();
+        let clock = st.clock(user, jiff::Timestamp::now());
+        // Their menu is open now: before the authors of rows.
+        if clock.pending {
+            st.queue.retain(|&id| id != user);
+            st.queue.push_front(user);
+            st.queue.truncate(MAX_QUEUE);
         }
+        clock
     }
 }
 
@@ -310,6 +343,11 @@ impl TimezoneDb {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.fetch = vec![API_HOST.into()];
+                m.menu = vec![
+                    MenuEntry::new(MENU_TIME, MENU_LABEL)
+                        .with_icon("Clock")
+                        .in_menu(MenuKind::User),
+                ];
                 m
             },
             state,
@@ -360,6 +398,25 @@ impl TimezoneDb {
         let mut st = self.state.lock();
         st.paused_until = Some(Instant::now() + PAUSE);
         st.queue.clear();
+    }
+
+    /// Tells the local time of `user` and the zone it is from: a click on [`MENU_TIME`].
+    fn tell(&self, host: &mut dyn Host, user: u64, opts: Opts) {
+        let mine = read_mine(host);
+        let own = mine.iter().find(|(id, _)| *id == user).map(|(_, z)| z);
+        let zone = match own {
+            Some(zone) => Some(zone.clone()),
+            None if opts.look_up => self.look_up(host, user),
+            None => None,
+        };
+        self.state.lock().mine = mine;
+        let time = zone.and_then(|zone| {
+            let time = clock_text(&zone, jiff::Timestamp::now(), opts.h24)?;
+            Some(format!("{time} ({zone})"))
+        });
+        let title = host.t(MENU_LABEL, &[]);
+        let text = time.unwrap_or_else(|| host.t(NO_ZONE, &[]));
+        host.notify(&title, &text);
     }
 
     /// Looks up a few of the authors the drawn rows asked for.
@@ -480,6 +537,7 @@ impl Plugin for TimezoneDb {
             EventKind::RestResponse { method, route } => {
                 crate::anti_rickroll::is_history(method, route)
             }
+            EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,
         }
     }
@@ -495,7 +553,12 @@ impl Plugin for TimezoneDb {
             Event::Dispatch {
                 name: TIMER_EVENT, ..
             } => {
-                self.state.lock().ticking = None;
+                let mine = read_mine(host);
+                {
+                    let mut st = self.state.lock();
+                    st.ticking = None;
+                    st.mine = mine;
+                }
                 self.look_up_queued(host);
             }
             Event::Dispatch {
@@ -521,9 +584,14 @@ impl Plugin for TimezoneDb {
                     self.note(message);
                 }
             }
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_TIME,
+                user_id,
+                ..
+            }) => self.tell(host, user_id, opts),
             _ => {}
         }
-        // The rows ask between events: keep a tick coming to look up who they asked for.
+        // The rows and the user menu ask between events: keep a tick coming to look up who they asked for.
         if self.state.lock().tick_due(Instant::now()) && host.schedule(TICK_MS, TICK_TAG).is_err() {
             self.state.lock().ticking = None;
         }
@@ -703,7 +771,76 @@ mod tests {
         let mut off = Rec::default().with("showInMessages", Val::Bool(false));
         history(&mut off, page);
         assert_eq!(zones.clock_at(900, at(NOW)), Clock::default());
-        assert!(off.scheduled.is_empty());
+        // Only your own list: nobody is looked up.
+        let mut own = Rec::default().with("lookUp", Val::Bool(false));
+        history(&mut own, page);
+        assert!(!zones.clock_at(901, at(NOW)).pending);
+        assert!(own.scheduled.is_empty());
+    }
+
+    /// The user menu asks about anyone, also with the message clocks off, and a click says it.
+    #[test]
+    fn the_user_menu_has_the_time_of_a_known_user_and_a_click_tells_it() {
+        let p = TimezoneDb::new();
+        let zones = Zones(p.state.clone());
+        assert_eq!(
+            (p.manifest.menu[0].id.as_str(), p.manifest.menu[0].menu),
+            (MENU_TIME, MenuKind::User)
+        );
+        assert!(p.wants(&EventKind::Ui {
+            name: "user_menu_action"
+        }));
+        let mut h = Rec::default()
+            .with("showInMessages", Val::Bool(false))
+            .answer_fetch(
+                "GET",
+                &format!("https://{API_HOST}/api/user/77"),
+                200,
+                r#"{"timezoneId":"Europe/Berlin"}"#,
+            );
+        let tick = |h: &mut Rec| {
+            p.on_event(
+                h,
+                Event::Dispatch {
+                    name: TIMER_EVENT,
+                    payload: &mut Rec::timer_frame(TICK_TAG),
+                    extra: &mut Vec::new(),
+                },
+            )
+        };
+        tick(&mut h);
+        assert_eq!(h.scheduled.len(), 1, "a tick comes with the clocks off");
+        for author in 100..110 {
+            p.state.lock().want(author);
+        }
+        assert!(zones.clock_of_user(77).pending && zones.clock_of_user(78).pending);
+        tick(&mut h);
+        let known = zones.clock_of_user(77);
+        assert!(known.offset_min.is_some() && !known.pending);
+        assert_eq!(
+            zones.clock_of_user(78),
+            Clock {
+                h24: true,
+                ..Clock::default()
+            },
+            "asked, and they set none"
+        );
+        let mut click = |user_id| {
+            p.on_event(
+                &mut h,
+                Event::Ui(UiEvent::UserMenuAction {
+                    entry: MENU_TIME,
+                    user_id,
+                    guild_id: None,
+                    channel_id: None,
+                }),
+            );
+            h.notes.last().cloned().unwrap()
+        };
+        let (title, text) = click(77);
+        assert_eq!(title, "Local time");
+        assert!(text.ends_with(" (Europe/Berlin)"), "{text}");
+        assert_eq!(click(78).1, "no timezone set");
     }
 
     #[test]

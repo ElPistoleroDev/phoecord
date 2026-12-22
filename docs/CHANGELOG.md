@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- TimezoneDB: a person's context menu has "Local time" with their time in it ("Local time: 14:05"). A click shows the time and the zone in a notification. Someone who set no zone gets no entry; while the service is still being asked, the entry stands without a time. English, Russian, Polish and Spanish. Not seen live yet.
+- FakeNitro on Windows Stable: received fake emoji and stickers are drawn as pictures under the message (up to 16 emoji and 3 stickers), and Discord's own preview of the link is hidden, as FakeNitro already did where plugins run inside Discord. The link itself stays in the message's text. `transformEmojis`, `transformStickers`, `transformCompoundSentence` or the plugin turned off take the pictures away within a few seconds; Discord's previews are back once the messages are loaded again. FakeNitro alone now also turns the message rows on. Not seen live yet.
+
 ### Fixed
 
 - Two accounts in one client (the account switcher): what you do in the client now counts as the account whose channel it is done in, not as the one that connected last. MessageClickActions opened Reply instead of Edit on your own message, and Backspace+click did not delete it; a message of your other account still gets Reply. The same goes for the message, user, channel and server menus' entries, the chat shortcuts and the title bar buttons. Where both accounts have the channel, the one that opened it last decides. A plugin's Discord API call made for a request of the client, its answer, or a gateway event whose connection is known leaves with that account's token, or is refused when PhoeCord has not seen one. Where nothing names the account, PhoeCord picks it: by the channel or server, then the account that last opened a channel, then the one that connected last. That is so for clicks, for the gateway events of the in-process transport (Windows) and for a request whose token could not be read; a timer no click or request set runs as the account that connected last. The call then leaves with the picked account's token only; permissions (MessageClickActions, PermissionsViewer) are kept for each account.

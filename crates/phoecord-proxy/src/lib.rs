@@ -619,6 +619,22 @@ impl ipc::UiHost for Proxy {
             .then(|| shared_zones().clock_of(message))
     }
 
+    fn user_zone(&self, user: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
+        use phoecord_plugins::timezone_db::{PLUGIN_ID, shared_zones};
+        self.runs(PLUGIN_ID)
+            .then(|| shared_zones().clock_of_user(user))
+    }
+
+    fn fake_nitro(&self) -> Option<phoecord_plugins::fake_nitro_view::Rules> {
+        self.runs("fake_nitro").then(|| {
+            let config = self.cfg();
+            let settings = config.plugins.get("fake_nitro");
+            phoecord_plugins::fake_nitro_view::Rules::from_settings(|key| {
+                settings.and_then(|t| t.get(key))?.as_bool()
+            })
+        })
+    }
+
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {
         self.engine
             .menu_items()
