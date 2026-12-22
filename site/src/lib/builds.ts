@@ -8,7 +8,7 @@ export const STABLE = "2.0.101989";
 /** Older Stable builds that still work. */
 export const STABLE_OLDER = ["2.0.101652", "2.0.101321"];
 /** Canary builds with every hook found (Windows). */
-export const CANARY = ["2.0.102020", "2.0.102028", "2.0.102037"];
+export const CANARY = ["2.0.102020", "2.0.102028", "2.0.102037", "2.0.102113"];
 /** Stable builds on macOS (Apple Silicon). */
 export const MACOS = ["2.0.101652", "2.0.101321"];
 
