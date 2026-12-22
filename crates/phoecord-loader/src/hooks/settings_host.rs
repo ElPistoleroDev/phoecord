@@ -549,7 +549,7 @@ impl Host {
         };
         if saved.is_ok() {
             // The plugins' own buttons follow their `showButton` switch at once.
-            // So do NotificationVolume's volumes.
+            // So do NotificationVolume's volumes and SecretRingToneEnabler's tone.
             let config = self.config();
             crate::ui::show_button::apply(&config);
             crate::hooks::sounds::apply(&config);

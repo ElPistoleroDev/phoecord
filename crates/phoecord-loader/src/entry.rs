@@ -2299,9 +2299,10 @@ fn install_stream_codecs(log: &Logger) -> bool {
     }
 }
 
-/// NotificationVolume (P.103), if the user switched it on, from the structural `sounds` target:
-/// the detour over the sender of the client's sound commands. A miss, or a site the detour cannot
-/// take, turns off this plugin alone. Returns whether it is in place.
+/// NotificationVolume (P.103) and SecretRingToneEnabler (P.71), if the user switched one on, from
+/// the structural `sounds` target: the detour over the sender of the client's sound commands. A
+/// miss, or a site the detour cannot take, turns off these two alone. Returns whether it is in
+/// place.
 fn install_sounds(log: &Logger) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -2314,7 +2315,7 @@ fn install_sounds(log: &Logger) -> bool {
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let Ok(mut set) = crate::hook::global().lock() else {
-            log.log(&format!("{}: off (hook set poisoned)", sounds::ID));
+            log.log("sounds: off (hook set poisoned)");
             return false;
         };
         // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
@@ -2327,7 +2328,7 @@ fn install_sounds(log: &Logger) -> bool {
                 true
             }
             Err(e) => {
-                log.log(&format!("{}: not installed ({e})", sounds::ID));
+                log.log(&format!("sounds: not installed ({e})"));
                 false
             }
         }

@@ -5562,8 +5562,8 @@ fn prepare_linux_stream_codecs(log: &Logger, set: &mut crate::hook::HookSet, bas
     }
 }
 
-/// Linux: NotificationVolume's detour on the sound commands ([`crate::hooks::sounds`]), prepared
-/// in the views' hook set when the plugin is on.
+/// Linux: NotificationVolume's and SecretRingToneEnabler's detour on the sound commands
+/// ([`crate::hooks::sounds`]), prepared in the views' hook set when one of them is on.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn prepare_linux_sounds(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
     use phoecord_transport::config::{Config, Paths};
