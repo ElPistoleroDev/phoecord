@@ -78,7 +78,7 @@
 //! and nothing is deleted. Pausing, like the script's, takes effect at the next loop check.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::{Guilds, Shared, Users, is_one_of};
+use crate::state::{Fed, Guilds, Users, is_one_of};
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, Plugin,
     TIMER_EVENT, UiEvent, Val, Verdict,
@@ -2015,7 +2015,7 @@ fn handle(host: &mut dyn Host, st: &mut State, options: &[(String, String)]) -> 
 
 pub struct Rmcord {
     manifest: Manifest,
-    state: Shared<State>,
+    state: Fed<State>,
 }
 
 impl Rmcord {
@@ -2038,7 +2038,7 @@ impl Rmcord {
                 ];
                 m
             },
-            state: Shared::new(State::default()),
+            state: Fed::new(State::default(), State::observe),
         }
     }
 
@@ -2172,7 +2172,7 @@ impl Plugin for Rmcord {
                     }
                 } else {
                     let d = payload.get("d").unwrap_or(&*payload);
-                    self.state.lock().observe(name, d);
+                    self.state.feed(name, d);
                 }
                 Verdict::Pass
             }

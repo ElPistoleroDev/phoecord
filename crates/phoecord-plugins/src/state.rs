@@ -12,7 +12,7 @@
 
 use phoecord_core::Val;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 /// A tracker shared between a plugin and its command. Never poisons the plugin: a panic in
 /// another holder only loses that update.
@@ -24,6 +24,63 @@ impl<T> Shared<T> {
     }
     pub fn lock(&self) -> MutexGuard<'_, T> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// [`Shared`] state that follows the gateway, and that the plugin's own timer holds while it asks
+/// Discord. The gateway must not wait for that: a dispatch that finds the state held is kept, and
+/// the next [`Fed::lock`] notes it first.
+pub struct Fed<T> {
+    state: Shared<T>,
+    missed: Shared<Vec<(String, Val)>>,
+    note: fn(&mut T, &str, &Val),
+}
+
+impl<T> Fed<T> {
+    /// `note` puts a dispatch (its name and data) into the state.
+    pub fn new(state: T, note: fn(&mut T, &str, &Val)) -> Fed<T> {
+        Fed {
+            state: Shared::new(state),
+            missed: Shared::default(),
+            note,
+        }
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, T> {
+        let mut state = self.state.lock();
+        self.catch_up(&mut state);
+        state
+    }
+
+    /// Notes a dispatch, now or as soon as the state is free. Never waits.
+    pub fn feed(&self, name: &str, d: &Val) {
+        match self.state.0.try_lock() {
+            Ok(mut state) => {
+                self.catch_up(&mut state);
+                (self.note)(&mut state, name, d);
+            }
+            Err(TryLockError::Poisoned(e)) => (self.note)(&mut e.into_inner(), name, d),
+            Err(TryLockError::WouldBlock) => {
+                self.missed.lock().push((name.to_string(), d.clone()));
+            }
+        }
+    }
+
+    fn catch_up(&self, state: &mut T) {
+        let missed = std::mem::take(&mut *self.missed.lock());
+        for (name, d) in &missed {
+            (self.note)(state, name, d);
+        }
+    }
+}
+
+impl<T> Clone for Fed<T> {
+    fn clone(&self) -> Self {
+        Fed {
+            state: self.state.clone(),
+            missed: self.missed.clone(),
+            note: self.note,
+        }
     }
 }
 
@@ -889,6 +946,20 @@ impl<T> Ring<T> {
 mod tests {
     use super::*;
     use crate::testutil::j;
+
+    #[test]
+    fn a_dispatch_does_not_wait_for_state_that_is_held_and_is_noted_after() {
+        let fed: Fed<Vec<String>> = Fed::new(Vec::new(), |seen, name, _| seen.push(name.into()));
+        fed.feed("A", &Val::Null);
+        {
+            let held = fed.lock();
+            // On this thread a wait would never end.
+            fed.feed("B", &Val::Null);
+            assert_eq!(*held, ["A"]);
+        }
+        fed.feed("C", &Val::Null);
+        assert_eq!(*fed.lock(), ["A", "B", "C"]);
+    }
 
     #[test]
     fn dispatch_data_reads_d_or_the_bare_payload() {

@@ -47,7 +47,7 @@
 //! the client's store happened to hold them.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::{Guilds, Shared, VoiceStates, is_one_of};
+use crate::state::{Fed, Guilds, VoiceStates, is_one_of};
 use phoecord_core::modal::MAX_PARTS;
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, Plugin,
@@ -145,7 +145,7 @@ struct State {
 
 pub struct VoiceChatUtilities {
     manifest: Manifest,
-    state: Shared<State>,
+    state: Fed<State>,
 }
 
 /// A channel id from `123` or `<#123>`.
@@ -247,6 +247,15 @@ const CHANNEL_EVENTS: &[&str] = &[
 ];
 
 impl State {
+    fn observe(&mut self, name: &str, d: &Val) {
+        if is_one_of(name, Guilds::EVENTS) {
+            self.guilds.observe(name, d);
+        }
+        if is_one_of(name, VoiceStates::EVENTS) {
+            self.voice.observe(name, d);
+        }
+    }
+
     fn guild_of(&self, host: &dyn Host, channel: u64) -> Option<u64> {
         host.channel_guild(channel)
             .or_else(|| self.guilds.channel(channel).map(|c| c.guild_id))
@@ -559,7 +568,7 @@ impl VoiceChatUtilities {
                 ];
                 m
             },
-            state: Shared::default(),
+            state: Fed::new(State::default(), State::observe),
         }
     }
 
@@ -707,18 +716,16 @@ impl Plugin for VoiceChatUtilities {
         if let Event::Dispatch { name, payload, .. } = event {
             // A gateway frame is `{"op","t","d"}`; accept a bare `d` too.
             let d = payload.get("d").unwrap_or(&*payload);
-            let mut st = self.state.lock();
             if name == TIMER_EVENT {
                 if let Some(id) = d
                     .str_at(&["tag"])
                     .and_then(|t| t.strip_prefix("vcu:"))
                     .and_then(|n| n.parse().ok())
                 {
-                    st.step(host, id);
+                    self.state.lock().step(host, id);
                 }
             } else {
                 if is_one_of(name, Guilds::EVENTS) {
-                    st.guilds.observe(name, d);
                     shared_guilds()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -727,9 +734,7 @@ impl Plugin for VoiceChatUtilities {
                         crate::menu_gate::changed();
                     }
                 }
-                if is_one_of(name, VoiceStates::EVENTS) {
-                    st.voice.observe(name, d);
-                }
+                self.state.feed(name, d);
             }
         }
         Verdict::Pass

@@ -6,7 +6,7 @@ use phoecord_plugin_runtime::Chain;
 
 const NOW: u64 = 1_800_000_000_000;
 
-fn plugin() -> (QuestMaster, Shared<Engine>) {
+fn plugin() -> (QuestMaster, Fed<Engine>) {
     let p = QuestMaster::new();
     let st = p.state.clone();
     st.lock().clock = Some(NOW);
@@ -664,14 +664,7 @@ fn autostart_opens_the_picker_and_logs_to_the_file() {
     let mut ready = j(
         r#"{"op":0,"t":"READY","d":{"guilds":[{"id":"1","channels":[{"id":"50","type":2,"position":3}]}]}}"#,
     );
-    p.on_event(
-        &mut h,
-        Event::Dispatch {
-            name: "READY",
-            payload: &mut ready,
-            extra: &mut Vec::new(),
-        },
-    );
+    ready_and_tick(&p, &mut h, &mut ready);
     let s = st.lock();
     assert_eq!(s.phase, Phase::Picker);
     assert_eq!(s.heartbeat_channel(), Some(50));
@@ -743,14 +736,7 @@ fn nothing_to_do_and_malformed_payloads_do_not_panic() {
     let mut ready = j(
         r#"{"op":0,"t":"READY","d":{"private_channels":5,"guilds":[{"channels":"x"},{"id":"2"}]}}"#,
     );
-    p.on_event(
-        &mut h,
-        Event::Dispatch {
-            name: "READY",
-            payload: &mut ready,
-            extra: &mut Vec::new(),
-        },
-    );
+    ready_and_tick(&p, &mut h, &mut ready);
     let mut weird = j(r#"{"data":7}"#);
     p.on_event(
         &mut h,
@@ -1359,27 +1345,13 @@ fn autostart_opens_the_picker_window_where_the_host_draws_windows() {
     let (p, st) = plugin();
     let mut h = picker_host();
     let mut ready = j(r#"{"op":0,"t":"READY","d":{}}"#);
-    p.on_event(
-        &mut h,
-        Event::Dispatch {
-            name: "READY",
-            payload: &mut ready,
-            extra: &mut Vec::new(),
-        },
-    );
+    ready_and_tick(&p, &mut h, &mut ready);
     assert_eq!(st.lock().phase, Phase::Picker);
     assert_eq!(entries(last_window(&h)).len(), 2);
     // autoStart off: nothing opens.
     let (p, st) = plugin();
     let mut h = picker_host().with("autoStart", Val::Bool(false));
-    p.on_event(
-        &mut h,
-        Event::Dispatch {
-            name: "READY",
-            payload: &mut ready,
-            extra: &mut Vec::new(),
-        },
-    );
+    ready_and_tick(&p, &mut h, &mut ready);
     assert_eq!(st.lock().phase, Phase::Idle);
     assert!(h.modals.is_empty());
 }
@@ -1574,4 +1546,24 @@ fn entries_side(m: &Modal) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// `READY`, then the timer it sets.
+fn ready_and_tick(p: &QuestMaster, h: &mut Rec, ready: &mut Val) {
+    let asked = h.rest_calls.len();
+    let mut tick = Rec::timer_frame(CMD_TAG);
+    for (name, payload) in [("READY", ready), (TIMER_EVENT, &mut tick)] {
+        p.on_event(
+            h,
+            Event::Dispatch {
+                name,
+                payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert!(
+            name != "READY" || h.rest_calls.len() == asked,
+            "the gateway does not wait"
+        );
+    }
 }
