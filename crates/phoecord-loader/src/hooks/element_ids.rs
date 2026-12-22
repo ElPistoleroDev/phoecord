@@ -1085,7 +1085,9 @@ impl<'a> Stack<'a> {
             STATIC => {
                 let (ptr, len) = (word(8), word(16));
                 let end = ptr.checked_add(len)?;
-                if !(self.found.image.contains(&ptr) && end <= self.found.image.end) {
+                if !(self.found.image.contains(&ptr) && end <= self.found.image.end)
+                    && !crate::hooks::element::interned_at(ptr, len)
+                {
                     return None;
                 }
                 (ptr as *const u8, len)
@@ -1101,8 +1103,8 @@ impl<'a> Stack<'a> {
         // SAFETY: the `SharedString`'s own bytes while its entry is on the stack, the window's
         // ID stack holding the ID that owns them: an inline one's in the entry (at most 23
         // bytes after its tag, inside the 24 checked above), a static one's inside Discord's
-        // image, checked above, an `Arc<str>`'s after the two counts its non-null, aligned
-        // pointer leads to.
+        // image or one of PhoeCord's own interned strings, checked above, an `Arc<str>`'s after
+        // the two counts its non-null, aligned pointer leads to.
         Some(unsafe { std::slice::from_raw_parts(ptr, len) })
     }
 }
@@ -1278,6 +1280,22 @@ mod tests {
         // SAFETY: as above.
         let stack = unsafe { Stack::of(bytes.as_ptr() as usize, &at, &found) }.expect("stack");
         assert_eq!(stack.name(0), None);
+    }
+
+    #[test]
+    fn a_name_of_phoecords_own_is_read() {
+        let id = crate::hooks::element::intern("phoecord-spotify-card").unwrap();
+        // A `'static` name's three words, as `SharedString::of` writes them, not an inline one's.
+        let found = found(0..1);
+        let at = found.ids.layout.id_stack;
+        let mut bytes = window(&at, &[Some(id)]);
+        let entry = &mut bytes[at.data..at.data + at.entry];
+        entry[8] = STATIC;
+        entry[16..24].copy_from_slice(&(id.as_ptr() as usize).to_ne_bytes());
+        entry[24..32].copy_from_slice(&id.len().to_ne_bytes());
+        // SAFETY: as above.
+        let stack = unsafe { Stack::of(bytes.as_ptr() as usize, &at, &found) }.expect("stack");
+        assert_eq!(stack.name(0), Some(id.as_bytes()));
     }
 
     #[test]
