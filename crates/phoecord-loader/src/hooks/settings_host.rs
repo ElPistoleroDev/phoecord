@@ -208,6 +208,14 @@ impl Host {
             let items = Arc::new(self.read_items(infos));
             let mut cache = lock(&self.cache);
             if cache.items_version == version {
+                // The draw that asked has gone by with the old list (none, the first time).
+                if cache
+                    .items
+                    .as_ref()
+                    .is_none_or(|built| built.items != items)
+                {
+                    crate::hooks::element_rules::refresh::want_frame();
+                }
                 cache.items = Some(Items {
                     at: Instant::now(),
                     version,
