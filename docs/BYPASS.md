@@ -20,6 +20,16 @@ Voice and the rest climb separately: chat may work directly while voice needs Fl
 - **Games:** Flow stops when Valorant or FACEIT starts and comes back after. Whether an anti-cheat accepts the driver is not promised.
 - **An `upstream` proxy in the config wins:** the ladder stays off then.
 
+## The light step for voice (Windows)
+
+Read from 2.0.101989, on disk: the voice engine is `discord_media_core.dll`, loaded into Discord's own process (its log says so too; it can also run in `discord_media.exe`, where this step does nothing). It imports `sendto`, `WSASendMsg` and `recvfrom`, and nothing else that sends or receives. A connection starts with IP discovery: 74 bytes, type 1, length 70, from one or two sockets at once, repeated after 0.2, 0.4 and 0.8 s and then every second, for up to 10 s; the answer has type 2.
+
+- The loader swaps those three slots in the engine's import table. Nobody else's sockets are touched, and every call of the engine's goes on as it was.
+- Before each discovery packet, the fakes of the recipe in `voice_step` leave from the same socket to the same address. The recipes (`phoecord_bypass::VOICE_RECIPES`) are what Flowseal's strategies send for voice, with an ordinary TTL as there.
+- With `voice_step` empty, `direct` or `flow` only the outcome is watched.
+- **Works:** the server's answer. **Blocked:** five requests over three seconds with none, four seconds after the first. A connection that was already running when the step changed can only say "works". Told to the proxy (`voice.outcome`) when it changes, and anew for each step.
+- `mode = "off"` at start: no hook and no thread. Turned on later: from Discord's next start. Turned off later: no more fakes within a second.
+
 ## The flow service (Windows)
 
 `PhoeCordFlow` runs as SYSTEM, started on demand, never at boot. It is a way to administrator rights, so:
