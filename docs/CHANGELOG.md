@@ -23,6 +23,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - CustomRPC on Linux and macOS: the timestamp "since the start of the day" counts from midnight where you are, not from midnight UTC. Not seen live yet.
 - FakeNitro with two accounts signed in, one of them with Nitro: the Nitro account sends its emoji as real emoji and the other one as pictures, whichever connected last. Not seen live yet.
 - FakeNitro with `hyperlinks` off: an emoji right next to a word or to another emoji shows as a picture; the links ran together into one broken address. Not seen live yet.
+- FakeNitro: an emoji's text inside code (`<:name:id>` between backticks) is sent as you typed it instead of turning into a link. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

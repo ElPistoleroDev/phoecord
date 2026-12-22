@@ -29,6 +29,7 @@
 
 use crate::fake_nitro_theme;
 use crate::fake_nitro_view::{self, Rules, View};
+use crate::reveal_all_spoilers::code_ranges;
 use crate::state::{dispatch_data, dispatch_data_mut};
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
@@ -130,10 +131,14 @@ fn rewrite(
 ) -> String {
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
+    let code = code_ranges(content);
     while let Some(start) = rest.find('<') {
         out.push_str(&rest[..start]);
         let tail = &rest[start..];
-        match parse_emoji(tail) {
+        let at = content.len() - tail.len();
+        let in_code = code.iter().any(|&(from, to)| (from..to).contains(&at));
+        // In code it is text, not an emoji.
+        match parse_emoji(tail).filter(|_| !in_code) {
             Some((animated, name, id, len)) => {
                 if usable(animated, id) {
                     out.push_str(&tail[..len]);
@@ -715,6 +720,7 @@ mod tests {
             "<:x:12345",
             "a < b > c <",
             "<é:x:12345>",
+            "`<:x:12345>` and ```\n<a:y:23456>\n```",
         ] {
             assert_eq!(rewrite(s, |_, _| false, 48, true), s);
         }
