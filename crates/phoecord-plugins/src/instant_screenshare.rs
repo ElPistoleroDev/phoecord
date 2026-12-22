@@ -50,8 +50,8 @@ enum Place {
     Unknown,
     /// In no voice channel.
     Out,
-    /// In this one.
-    In(u64),
+    /// In this one, as this account; `None` when only the client said it.
+    In(u64, Option<u64>),
 }
 
 #[derive(Default)]
@@ -69,12 +69,17 @@ impl Joins {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Your own voice state now names `channel`. `start` keeps the join, if it is one.
-    fn moved(&self, channel: Option<u64>, start: bool) {
+    /// The voice state of your account `user` now names `channel`. `start` keeps the join, if it
+    /// is one. With two accounts in one client the one that left may be heard after the one that
+    /// joined: its leave is then not yours.
+    fn moved(&self, user: u64, channel: Option<u64>, start: bool) {
         let mut s = self.lock();
+        if channel.is_none() && matches!(s.place, Place::In(_, Some(who)) if who != user) {
+            return;
+        }
         let joined = channel.filter(|_| s.place == Place::Out);
         s.joined = joined.filter(|_| start).map(|c| (c, Instant::now()));
-        s.place = channel.map_or(Place::Out, Place::In);
+        s.place = channel.map_or(Place::Out, |c| Place::In(c, Some(user)));
     }
 
     /// A gateway session began: with nothing seen yet, you are in no channel. A place known from
@@ -100,7 +105,7 @@ impl Joins {
     pub fn seed(&self, channel: Option<u64>) {
         let mut s = self.lock();
         if s.place == Place::Unknown {
-            s.place = channel.map_or(Place::Out, Place::In);
+            s.place = channel.map_or(Place::Out, |c| Place::In(c, None));
         }
     }
 }
@@ -187,9 +192,9 @@ impl Plugin for InstantScreenshare {
         let user = state
             .id_at(&["user_id"])
             .or_else(|| state.id_at(&["member", "user", "id"]));
-        if name != VOICE_STATE || user.is_none() || user != host.self_id() {
+        let Some(user) = user.filter(|&u| name == VOICE_STATE && host.self_id() == Some(u)) else {
             return Verdict::Pass;
-        }
+        };
         // The follower ignored another device's state: its answer is then not this state's.
         let channel = state.id_at(&["channel_id"]);
         if self.call.verdict() == if channel.is_some() { "joined" } else { "left" } {
@@ -198,7 +203,7 @@ impl Plugin for InstantScreenshare {
                 .as_ref()
                 .and_then(Val::as_bool)
                 .unwrap_or(false);
-            self.joins.moved(channel, start);
+            self.joins.moved(user, channel, start);
         }
         Verdict::Pass
     }
@@ -256,6 +261,35 @@ mod tests {
 
     fn join(p: &InstantScreenshare) -> Option<u64> {
         p.joins.take_join().map(|(channel, _)| channel)
+    }
+
+    /// Two accounts in one client: the other one's leave comes after your join, and your next
+    /// voice state in the same call (a mute) is no join.
+    #[test]
+    fn the_other_accounts_late_leave_makes_no_join() {
+        const OTHER: u64 = 88;
+        let (p, mut h) = (plugin(), host(Some(true)));
+        ready(&p, &mut h, "s");
+        h.me = Some(OTHER);
+        send(
+            &p,
+            &mut h,
+            "READY",
+            &format!(r#"{{"session_id":"o","user":{{"id":"{OTHER}"}}}}"#),
+        );
+        voice(&p, &mut h, OTHER, "o", Some(5));
+        assert_eq!(join(&p), Some(5));
+        h.me = Some(ME);
+        voice(&p, &mut h, ME, "s", Some(6));
+        h.me = Some(OTHER);
+        voice(&p, &mut h, OTHER, "o", None);
+        h.me = Some(ME);
+        voice(&p, &mut h, ME, "s", Some(6));
+        assert_eq!(join(&p), None);
+        // Your own leave still ends it.
+        voice(&p, &mut h, ME, "s", None);
+        voice(&p, &mut h, ME, "s", Some(6));
+        assert_eq!(join(&p), Some(6));
     }
 
     #[test]
