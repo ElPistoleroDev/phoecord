@@ -16,6 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: the Flatpak Discord trusts PhoeCord's certificate after the setup; it was put in a folder the Flatpak does not read. Certificates you imported in Chrome yourself no longer seem to be gone after the setup on systems that keep them in the newer folder (`~/.local/share/pki`). Run the setup once more to get this. Not seen live yet.
 - Linux: PhoeCord's own requests (updates, the Discord version check) work again after "Restart Discord" in PhoeCord's settings; the new start tried to send them through the PhoeCord that was closing. Not seen live yet.
 - Linux and macOS: a Discord Phoenix download that was interrupted no longer blocks the next one for an hour. Not seen live yet.
+- Linux: the `.tar.gz` starts on Debian 12, Ubuntu 22.04 and other systems with glibc 2.35 too; it asked for 2.39. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
