@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
 - Windows: a thread the client started just as PhoeCord installed or removed a hook was not paused with the others and could run into half-changed code. Threads started meanwhile are now paused too.
 - A set of hooks that failed to install half way freed the ones already in, though a client thread could still be inside one of them. They are now taken out but kept in memory.
+- A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
 
 ## [1.4.3] - 2026-12-20
 

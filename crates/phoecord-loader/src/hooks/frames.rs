@@ -365,7 +365,9 @@ unsafe extern "C-unwind" fn on_poll(data: usize, window: usize, app: usize) {
     // SAFETY: as `on_next_frame`: the box `Frames::push` gave the client, its first word ours.
     let left = unsafe { (data as *const u64).read() };
     let Some(poller) = POLLER.get() else { return };
-    if (poller.done)(app) || left <= 1 {
+    // Called from a client callback: a panic must not leave it, and ends the poll.
+    let done = std::panic::catch_unwind(|| (poller.done)(app)).unwrap_or(true);
+    if done || left <= 1 {
         return;
     }
     // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
@@ -690,7 +692,7 @@ impl Frames {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::hooks::abi::Memory;
     use std::sync::Mutex;
@@ -765,7 +767,53 @@ mod tests {
         (window, list, items)
     }
 
-    fn frames() -> Frames {
+    /// A stand-in window kept for the process: its address, and how many boxes its next-frame
+    /// list holds (room for 4).
+    #[cfg(native_hooks)]
+    pub(crate) fn kept_window() -> (usize, impl Fn() -> usize) {
+        let (window, list, items) = setup();
+        std::mem::forget(items);
+        let list = Box::into_raw(list);
+        let window = Box::into_raw(window) as usize;
+        // SAFETY: the list is never freed; the length is an aligned word of it.
+        (window, move || unsafe {
+            (&raw const (*list).len).read_volatile()
+        })
+    }
+
+    /// The app [`polled`] panics on.
+    #[cfg(native_hooks)]
+    const PANICS: usize = 0xDEAD;
+    #[cfg(native_hooks)]
+    fn polled(app: usize) -> bool {
+        assert_ne!(app, PANICS, "the poller's panic");
+        false
+    }
+    /// Sets the one poller of the test process.
+    #[cfg(native_hooks)]
+    pub(crate) fn stand_in_poller() {
+        set_poller(frames(), polled);
+    }
+
+    #[cfg(native_hooks)]
+    #[test]
+    fn a_panic_in_the_poll_stays_on_this_side_and_ends_it() {
+        stand_in_poller();
+        let (window, list, items) = setup();
+        let w = window.0.as_ptr() as usize;
+        // SAFETY: stand-ins and buffers of this test.
+        assert!(unsafe { poll(w, 5) });
+        let [data, _] = items[0];
+        // SAFETY: the vtable PhoeCord wrote, with the box the stand-in made.
+        unsafe { (POLL_VTABLE.call_once)(data, w, 0xA99) };
+        assert_eq!(list.len, 2, "not done: one more frame");
+        let [data, _] = items[1];
+        // SAFETY: as above. A panic that left the callback would fail the test.
+        unsafe { (POLL_VTABLE.call_once)(data, w, PANICS) };
+        assert_eq!(list.len, 2);
+    }
+
+    pub(crate) fn frames() -> Frames {
         // SAFETY: stand-ins with the client functions' signatures.
         unsafe {
             Frames::at(
