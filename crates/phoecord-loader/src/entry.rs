@@ -4732,6 +4732,12 @@ fn install_theme_early(log: &Logger) -> Option<EarlyTheme> {
         crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
             log.log(&format!("{ID}: {m}"))
         });
+        // The theme of the hour, when the schedule is on.
+        let path = crate::ui::theme_schedule::path_at_start(
+            &paths.config,
+            &paths.data.join("themes"),
+            &mut |m| log.log(m),
+        );
         let mut theme = match crate::theme::Theme::at_start(&path) {
             Ok((theme, problems)) => {
                 for p in problems {

@@ -1276,6 +1276,16 @@ phoenix-themes-import-pick = Pick a Vencord CSS theme
 phoenix-themes-err-too-big = This CSS file is too big to be a theme.
 phoenix-themes-note = PhoeCord themes need Discord's Dark or Light theme (Settings → Appearance), not a Nitro colour theme.
 phoenix-themes-conflict = Discord's colour theme is on and paints its own backgrounds over PhoeCord's theme. Switch Discord to Dark or Light in Settings → Appearance to see it.
+phoenix-themes-schedule-title = Theme by time of day
+phoenix-themes-schedule-hint = PhoeCord switches between two themes by itself. The theme you picked for all day is kept and comes back when you turn this off. Pick Discord's own Dark or Light in Settings → Appearance.
+phoenix-themes-schedule-off = Off
+phoenix-themes-schedule-time = By time
+phoenix-themes-schedule-system = With Windows
+phoenix-themes-schedule-day = Day theme
+phoenix-themes-schedule-night = Night theme
+phoenix-themes-schedule-day-from = Day starts at { $time }
+phoenix-themes-schedule-night-from = Night starts at { $time }
+phoenix-themes-schedule-now = now
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Backup & Restore

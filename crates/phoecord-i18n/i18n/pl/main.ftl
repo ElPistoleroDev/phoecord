@@ -1265,6 +1265,16 @@ phoenix-themes-import-pick = Wybierz motyw CSS Vencorda
 phoenix-themes-err-too-big = Ten plik CSS jest za duży, aby był motywem.
 phoenix-themes-note = Motywy PhoeCord wymagają motywu Discorda Ciemny lub Jasny (Ustawienia → Wygląd), a nie kolorowego motywu Nitro.
 phoenix-themes-conflict = Kolorowy motyw Discorda jest włączony i maluje własne tła na motywie PhoeCord. Przełącz Discorda na Ciemny lub Jasny w Ustawienia → Wygląd, aby go zobaczyć.
+phoenix-themes-schedule-title = Motyw według pory dnia
+phoenix-themes-schedule-hint = PhoeCord sam przełącza dwa motywy. Motyw wybrany na cały dzień zostaje zachowany i wróci, gdy to wyłączysz. Ciemny lub jasny motyw samego Discorda wybierzesz w Ustawienia → Wygląd.
+phoenix-themes-schedule-off = Wyłączone
+phoenix-themes-schedule-time = Według godziny
+phoenix-themes-schedule-system = Jak w Windows
+phoenix-themes-schedule-day = Motyw dzienny
+phoenix-themes-schedule-night = Motyw nocny
+phoenix-themes-schedule-day-from = Dzień zaczyna się o { $time }
+phoenix-themes-schedule-night-from = Noc zaczyna się o { $time }
+phoenix-themes-schedule-now = teraz
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Kopia zapasowa i przywracanie

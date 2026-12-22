@@ -266,7 +266,9 @@ impl Host {
             }
         };
         let tr = Localizer::new(&lang);
-        let themes = themes::page(&self.themes_dir(), &self.theme_file());
+        let mut themes = themes::page(&self.themes_dir(), &self.theme_file());
+        crate::ui::theme_schedule::View::read(&self.paths.config, &self.themes_dir())
+            .mark(&mut themes.entries);
         settings_view::items(&page, &themes, &|key| tr.t(key))
     }
 
@@ -517,15 +519,8 @@ impl Host {
                 }
             }
             Effect::Own(edit) => {
-                let saved = match &self.plugins {
-                    Plugins::Engine(engine) => phoecord_page::engine_commit(engine, &edit),
-                    Plugins::Proxy(_) => {
-                        phoecord_page::file_commit(&self.paths.config, &edit).map(drop)
-                    }
-                };
-                if let Err(e) = saved {
-                    let tr = self.strings();
-                    self.tell(true, vec![e.text(&|key| tr.t(key))]);
+                if let Err(why) = self.commit_own(&edit) {
+                    self.tell(true, vec![why]);
                 }
             }
             Effect::Plugin(edit) => self.save(Ok(Some(edit))),
@@ -570,10 +565,8 @@ impl Host {
             }
             Effect::Remove { id, name } => self.background(move |host| host.remove(&id, &name)),
             Effect::SelectTheme(id) => {
-                match themes::select(&self.themes_dir(), &id, &self.theme_file()) {
-                    // Before the frame this click draws, not at the watcher's next poll.
-                    Ok(()) => crate::theme::RELOAD.now(),
-                    Err(e) => self.tell(true, vec![e.to_string()]),
+                if let Err(why) = self.pick_theme(&id) {
+                    self.tell(true, vec![why]);
                 }
             }
             Effect::ThemeAction(action) => self.theme_action(action),
@@ -641,6 +634,39 @@ impl Host {
             crate::hooks::sounds::apply(&config);
         }
         saved
+    }
+
+    /// Writes a setting of PhoeCord's own to `config.toml`; why it did not, for the user.
+    fn commit_own(&self, edit: &phoecord_page::Edit) -> Result<(), String> {
+        let saved = match &self.plugins {
+            Plugins::Engine(engine) => phoecord_page::engine_commit(engine, edit),
+            Plugins::Proxy(_) => phoecord_page::file_commit(&self.paths.config, edit).map(drop),
+        };
+        saved.map_err(|e| {
+            let tr = self.strings();
+            e.text(&|key| tr.t(key))
+        })?;
+        if matches!(edit, phoecord_page::Edit::ThemeSchedule(_)) {
+            // Before the frame this click draws, not at the watcher's next poll.
+            crate::theme::RELOAD.now();
+        }
+        Ok(())
+    }
+
+    /// Theme `id` was picked: `theme.toml` gets it, or the half of the schedule that holds now.
+    fn pick_theme(&self, id: &str) -> Result<(), String> {
+        use crate::ui::theme_schedule::{Now, pick};
+        let config = self.config();
+        let dir = self.themes_dir();
+        match pick(&config, &self.paths.config, &dir, id, Now::read()) {
+            // Before the frame this click draws, not at the watcher's next poll.
+            Ok(None) => {
+                crate::theme::RELOAD.now();
+                Ok(())
+            }
+            Ok(Some(edit)) => self.commit_own(&phoecord_page::Edit::ThemeSchedule(edit)),
+            Err(e) => Err(e.to_string()),
+        }
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
@@ -821,12 +847,8 @@ impl Host {
         }
         if let Action::Theme { id } = &action {
             // Turning the active theme off leaves it active: the page is drawn again as it is.
-            if on {
-                match themes::select(&self.themes_dir(), id, &self.theme_file()) {
-                    // Before the frame this click draws, not at the watcher's next poll.
-                    Ok(()) => crate::theme::RELOAD.now(),
-                    Err(e) => self.report_theme_failure(&e),
-                }
+            if on && let Err(why) = self.pick_theme(id) {
+                self.report_theme_failure(&why);
             }
             lock(&self.cache).items_version += 1;
             return;
@@ -848,10 +870,10 @@ impl Host {
         std::thread::spawn(move || dialogs::tell(&title, &body));
     }
 
-    fn report_theme_failure(&self, e: &themes::ThemeError) {
+    fn report_theme_failure(&self, why: &str) {
         let tr = self.strings();
         let title = tr.t("phoenix-settings-theme-failed");
-        let body = e.to_string();
+        let body = why.to_string();
         (self.log)(&format!("settings page: {title} ({body})"));
         std::thread::spawn(move || dialogs::tell(&title, &body));
     }

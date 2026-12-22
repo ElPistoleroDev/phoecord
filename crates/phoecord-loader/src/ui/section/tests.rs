@@ -608,6 +608,10 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         empty: None,
         note: "Needs Dark or Light".into(),
         conflict: Some("Colour theme on".into()),
+        schedule: crate::ui::theme_schedule::View {
+            schedule: Default::default(),
+            now: None,
+        },
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
@@ -644,6 +648,66 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         state.press(&Press::Theme("light".into()), true),
         Some(Effect::SelectTheme(id)) if id == "light"
     ));
+}
+
+#[test]
+fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
+    use crate::ui::theme_schedule::{Edit, Mode, Schedule, Slot, View};
+    let entry = |id: &str| crate::ui::themes::Entry {
+        id: id.into(),
+        name: id.to_uppercase(),
+        preview: Vec::new(),
+        active: false,
+    };
+    let model = |mode| themes_page::Page {
+        title: "t".into(),
+        subtitle: "s".into(),
+        actions: Vec::new(),
+        active_label: "Active".into(),
+        entries: vec![entry("light"), entry("midnight")],
+        empty: None,
+        note: "note".into(),
+        conflict: None,
+        schedule: View {
+            schedule: Schedule {
+                mode,
+                night: "gone".into(),
+                ..Schedule::default()
+            },
+            now: Some(Slot::Day),
+        },
+    };
+    let mut state = State::default();
+    state.enter(SectionPage::Themes);
+    let off = themes(&state, model(Mode::Off), &ui);
+    assert!(has(&off, &Press::Schedule(Edit::Mode(Mode::Time))));
+    assert!(!has(&off, &Press::ScheduleMenu(Slot::Day)));
+
+    let on = themes(&state, model(Mode::Time), &ui);
+    assert_unique(&on);
+    // The theme's name, or its id when its file is gone.
+    let said = words(&on);
+    assert!(said.contains(&"LIGHT".to_string()) && said.contains(&"gone".to_string()));
+    assert!(has(&on, &Press::Schedule(Edit::Move(Slot::Night, 30))));
+    let system = themes(&state, model(Mode::System), &ui);
+    assert!(!has(&system, &Press::Schedule(Edit::Move(Slot::Night, 30))));
+
+    // A half's list opens, a second click closes it, and a pick closes it and is written.
+    let pick = Press::Schedule(Edit::Theme(Slot::Night, "midnight".into()));
+    let opened = |state: &State| has(&themes(state, model(Mode::Time), &ui), &pick);
+    let menu = Press::ScheduleMenu(Slot::Night);
+    assert!(state.press(&menu, true).is_none());
+    assert!(opened(&state));
+    assert_unique(&themes(&state, model(Mode::Time), &ui));
+    assert!(state.press(&menu, true).is_none());
+    assert!(!opened(&state));
+    state.press(&menu, true);
+    assert!(matches!(
+        state.press(&pick, true),
+        Some(Effect::Own(crate::ui::phoecord_page::Edit::ThemeSchedule(Edit::Theme(Slot::Night, id))))
+            if id == "midnight"
+    ));
+    assert!(!opened(&state));
 }
 
 #[test]

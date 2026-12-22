@@ -806,7 +806,9 @@ pub fn log_unknown_tokens(log: &Logger, unknown: &[String]) {
 /// 2.4.20) or the accessor's next call (its fallback). It also watches `config.toml` for
 /// ClientTheme's switch and colour (2.4.15), which go with the file's theme. The themes picker
 /// polls the same state right after it writes the file ([`crate::theme::RELOAD`]), so the theme
-/// just picked is the one its click's frame draws, not the one picked before it.
+/// just picked is the one its click's frame draws, not the one picked before it. `path` is the file
+/// `theme` came from: `theme.toml`, or the theme the schedule had at the start
+/// ([`crate::ui::theme_schedule`]), which each poll asks again.
 pub fn watch_theme(
     path: std::path::PathBuf,
     config: std::path::PathBuf,
@@ -814,11 +816,15 @@ pub fn watch_theme(
 ) {
     use crate::hooks::mana_theme::ID;
     use crate::theme::{POLL_INTERVAL, ThemeWatcher};
+    use crate::ui::theme_schedule::Schedule;
+    use phoecord_transport::config::{Config, Paths};
     use std::sync::{Arc, Mutex, PoisonError};
     let mut watcher = ThemeWatcher::new(&path);
     // The file as `install_theme` just loaded it: only later changes count.
     let _ = watcher.poll();
     let config_seen = file_stamp(&config);
+    let schedule =
+        Config::load(&config).map_or_else(|_| Schedule::default(), |c| Schedule::read(&c));
     crate::ui::theme_hint::note_theme(paints(&theme));
     crate::ui::spotify_player::note_theme(&theme);
     // The theme's `[elements]` rules: their hooks go in now, or once the locators ran.
@@ -829,6 +835,8 @@ pub fn watch_theme(
         theme,
         config,
         config_seen,
+        themes: Paths::resolve().data.join("themes"),
+        schedule,
     }));
     let picker = state.clone();
     crate::theme::RELOAD.set(Box::new(move || {
@@ -866,6 +874,10 @@ struct ThemeState {
     theme: crate::theme::Theme,
     config: std::path::PathBuf,
     config_seen: Option<std::time::SystemTime>,
+    /// The themes folder.
+    themes: std::path::PathBuf,
+    /// The theme by the time of day, as `config.toml` has it.
+    schedule: crate::ui::theme_schedule::Schedule,
 }
 
 /// Looks at the theme file and `config.toml` once and applies what changed: by the live
@@ -877,7 +889,21 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
     #[cfg(windows)]
     use crate::hooks::theme::set_theme;
     use crate::theme::{Change, Theme};
-    let path = state.watcher.path().to_path_buf();
+    use crate::ui::theme_schedule::{Now, Schedule, shown_path};
+    let seen = file_stamp(&state.config);
+    let config_changed = seen != state.config_seen;
+    if config_changed {
+        state.config_seen = seen;
+        // A file that does not read keeps the schedule there was.
+        if let Ok(config) = phoecord_transport::config::Config::load(&state.config) {
+            state.schedule = Schedule::read(&config);
+        }
+    }
+    let path = shown_path(&state.config, &state.themes, &state.schedule, Now::read());
+    if path != state.watcher.path() {
+        log.log(&format!("theme schedule: now {}", path.display()));
+        state.watcher.follow(path.clone());
+    }
     let mut changed = false;
     match state.watcher.poll() {
         None => {}
@@ -923,9 +949,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         }
     }
     // ClientTheme's switch and colour live in `config.toml` (2.4.15).
-    let seen = file_stamp(&state.config);
-    if seen != state.config_seen {
-        state.config_seen = seen;
+    if config_changed {
         let tint = client_tint(&state.config, log);
         if tint != state.theme.tint {
             state.theme.tint = tint;
@@ -1005,6 +1029,12 @@ pub fn prepare_linux_theme(
     crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
         log.log(&format!("{ID}: {m}"))
     });
+    // The theme of the hour, when the schedule is on.
+    let path = crate::ui::theme_schedule::path_at_start(
+        &paths.config,
+        &paths.data.join("themes"),
+        &mut |m| log.log(m),
+    );
     let mut theme = match crate::theme::Theme::at_start(&path) {
         Ok((theme, problems)) => {
             for p in problems {

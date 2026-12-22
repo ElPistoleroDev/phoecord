@@ -4,6 +4,7 @@
 //! are missing, import a Vencord CSS theme. No online themes.
 
 use super::system::System;
+use super::theme_schedule;
 use super::themes::{self, ThemeError};
 use phoecord_transport::config::Paths;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,16 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-none",
     "phoenix-themes-note",
     "phoenix-themes-conflict",
+    "phoenix-themes-schedule-title",
+    "phoenix-themes-schedule-hint",
+    "phoenix-themes-schedule-off",
+    "phoenix-themes-schedule-time",
+    "phoenix-themes-schedule-system",
+    "phoenix-themes-schedule-day",
+    "phoenix-themes-schedule-night",
+    "phoenix-themes-schedule-day-from",
+    "phoenix-themes-schedule-night-from",
+    "phoenix-themes-schedule-now",
 ];
 
 /// `<data>/themes`.
@@ -69,6 +80,8 @@ pub struct Page {
     pub note: String,
     /// Discord's colour theme paints over the active PhoeCord theme ([`super::theme_hint`]).
     pub conflict: Option<String>,
+    /// The theme by the time of day.
+    pub schedule: theme_schedule::View,
 }
 
 /// The page. The first time, when there is no themes folder, the shipped themes are written into
@@ -77,7 +90,9 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
     let dir = folder(paths);
     let _ = themes::seed(&dir);
     let active = active_file(paths);
-    let entries = themes::page(&dir, &active).entries;
+    let mut entries = themes::page(&dir, &active).entries;
+    let schedule = theme_schedule::View::read(&paths.config, &dir);
+    schedule.mark(&mut entries);
     Page {
         title: ui("phoenix-themes-title"),
         subtitle: ui("phoenix-themes-sub"),
@@ -87,6 +102,7 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
         note: ui("phoenix-themes-note"),
         conflict: conflict.then(|| ui("phoenix-themes-conflict")),
         entries,
+        schedule,
     }
 }
 
