@@ -189,7 +189,7 @@ impl ImgPicture {
         // SAFETY: as above; the `Img` is moved once.
         unsafe { (self.into_any)(out.as_mut_ptr() as usize, at) };
         Some(Image {
-            element: Child::Ready(out),
+            element: ready(out)?,
             sized: true,
             fit,
         })
@@ -199,6 +199,13 @@ impl ImgPicture {
 /// The element's buffer: [`IMAGE_SIZE`] bytes, aligned as the element.
 #[repr(C, align(8))]
 struct Buffer([u8; IMAGE_SIZE]);
+
+/// `words` as a child, when they are an `AnyElement`: arena, data and vtable set, the last word
+/// zero. The client calls through the vtable at layout, so anything else must never reach it.
+fn ready(words: [usize; ANY_ELEMENT_WORDS]) -> Option<Child> {
+    let [arena, data, vtable, zero] = words;
+    (arena != 0 && data != 0 && vtable != 0 && zero == 0).then_some(Child::Ready(words))
+}
 
 /// Whether `url` is taken: `https`, not too long, with nothing a URL does not hold.
 pub fn takes(url: &str) -> bool {
@@ -236,7 +243,9 @@ impl Images {
         self
     }
 
-    /// Builders made of `img` alone: the client's image element is not used.
+    /// Builders made of `img` alone: the client's image element is not used. Only
+    /// [`Images::served_image_at`] builds with them, as `img` needs the app; every other picture
+    /// is `None`.
     pub fn from_img(img: ImgPicture) -> Images {
         unsafe extern "C-unwind" fn no_source(_: usize, _: usize) -> usize {
             0
@@ -252,7 +261,8 @@ impl Images {
         }
     }
 
-    /// The picture at `url`, `size` big; `None` when the URL is not taken ([`takes`]).
+    /// The picture at `url`, `size` big, as the client's own image element; `None` when the URL is
+    /// not taken ([`takes`]) or that element is not located ([`Images::from_img`]).
     ///
     /// # Safety
     /// Called on the client's UI thread during a draw, as the element builders are; the
@@ -301,7 +311,7 @@ impl Images {
         if let Some(img) = self.img {
             // SAFETY: forwarded.
             let built = unsafe { img.build(url, size, cx, cover && size == Size::Fill) };
-            if built.is_some() || !self.element {
+            if built.is_some() {
                 return built;
             }
         }
@@ -310,6 +320,10 @@ impl Images {
     }
 
     unsafe fn build(&self, url: &str, size: Size) -> Option<Image> {
+        // The functions of [`Images::from_img`] are stand-ins that build nothing.
+        if !self.element {
+            return None;
+        }
         let (width, height) = match size {
             Size::Fill => ((RELATIVE, 1.0), (RELATIVE, 1.0)),
             Size::Pixels { width, height } => {
@@ -342,7 +356,7 @@ impl Images {
             sized
         };
         Some(Image {
-            element: Child::Ready(out),
+            element: ready(out)?,
             sized,
             fit: Fit::AsMade,
         })
@@ -605,7 +619,7 @@ mod tests {
 
     unsafe extern "C-unwind" fn img_any(out: usize, img: usize) {
         // SAFETY: `out` is four words.
-        unsafe { (out as *mut [usize; 4]).write([0x1a6, img, 0, 0]) };
+        unsafe { (out as *mut [usize; 4]).write([0x1a6, img, 0x1e, 0]) };
     }
 
     const IMG: ImgPicture = ImgPicture {
@@ -653,6 +667,55 @@ mod tests {
             None
         );
         assert!(IMG_APPS.with(|a| a.borrow().is_empty()));
+    }
+
+    /// Apple Silicon crashed on any picture of a pop-up or a message row: with `img` alone the
+    /// stand-in functions "built" an element of four zero words.
+    #[test]
+    fn img_alone_never_hands_out_an_element_without_a_vtable() {
+        let alone = Images::from_img(IMG);
+        let box_of = Size::Pixels {
+            width: 48.0,
+            height: 48.0,
+        };
+        for size in [Size::Fill, box_of] {
+            // SAFETY: the stand-ins.
+            unsafe {
+                assert_eq!(alone.image(URL, size), None);
+                assert_eq!(alone.served_image(URL, size), None);
+            }
+        }
+        // SAFETY: the stand-ins.
+        let drawn = unsafe { alone.served_image_at(URL, Size::Fill, 0x7ff6_1234_0000, true) };
+        let Child::Ready([_, _, vtable, 0]) = drawn.unwrap().element else {
+            panic!("not an element");
+        };
+        assert_ne!(vtable, 0, "with the app `img` builds a real one");
+    }
+
+    #[test]
+    fn what_a_client_function_left_empty_is_no_picture() {
+        unsafe extern "C-unwind" fn nothing(_: usize, _: usize) {}
+        let own = Images {
+            into_any: nothing,
+            ..IMAGES
+        };
+        let img = Images::from_img(ImgPicture {
+            into_any: nothing,
+            ..IMG
+        });
+        // SAFETY: the stand-ins.
+        unsafe {
+            assert_eq!(own.image(URL, Size::Fill), None);
+            assert_eq!(
+                img.served_image_at(URL, Size::Fill, 0x7ff6_1234_0000, true),
+                None
+            );
+        }
+        stand_in::take();
+        assert_eq!(ready([1, 2, 0, 0]), None);
+        assert_eq!(ready([1, 2, 3, 4]), None);
+        assert_eq!(ready([1, 2, 3, 0]), Some(Child::Ready([1, 2, 3, 0])));
     }
 
     #[test]
