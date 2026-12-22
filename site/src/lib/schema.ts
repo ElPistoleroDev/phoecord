@@ -33,7 +33,7 @@ export function structuredData(version?: string | null) {
     "@type": "Organization",
     "@id": `${SITE}/#team`,
     name: "PhoeCord team",
-    url: `${SITE}/credits`,
+    url: `${SITE}/credits/`,
     parentOrganization: { "@id": `${SITE}/#org` },
     member: people,
   };
@@ -46,7 +46,7 @@ export function structuredData(version?: string | null) {
     operatingSystem: "Windows, macOS, Linux",
     license: "https://www.gnu.org/licenses/gpl-3.0.html",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    downloadUrl: `${SITE}/download`,
+    downloadUrl: `${SITE}/download/`,
     ...(version ? { softwareVersion: version.replace(/^v/, "") } : {}),
     author: { "@id": `${SITE}/#team` },
     publisher: { "@id": `${SITE}/#org` },

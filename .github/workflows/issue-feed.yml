@@ -19,10 +19,10 @@ jobs:
       - name: Send the event to Discord
         env:
           URL: ${{ secrets.DISCORD_ISSUES_WEBHOOK }}
-          EVENT: ${{ toJSON(github.event) }}
         run: |
           [ -n "$URL" ] || { echo "no DISCORD_ISSUES_WEBHOOK"; exit 0; }
-          printf '%s' "$EVENT" > event.json
+          # The event's own file: Linux takes no environment value over 128 KB (a long issue, twice
+          # as soon in Cyrillic), so the step could not even start.
           curl -sS --fail-with-body -X POST "$URL/github" \
             -H "Content-Type: application/json" -H "X-GitHub-Event: issues" \
-            --data-binary @event.json
+            --data-binary @"$GITHUB_EVENT_PATH"

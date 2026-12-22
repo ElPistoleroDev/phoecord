@@ -1,6 +1,6 @@
 # Code map: which file does what
 
-Checked against code: `ea4fe141`, 2026-12-22, with `python -I scripts/check_code_map.py`: every source file has a row and every path in a first column exists. The texts of the rows were not re-read one by one.
+Checked against code: `62a03e5f`, 2026-12-22 (1.4.4), with `python -I scripts/check_code_map.py`: every source file has a row and every path in a first column exists. The texts of the rows were not re-read one by one.
 
 A reference to the repository: which file holds what, why it exists and what is easy to break in it. Also every config key, environment variable and on-disk file the app uses. This is a living document and describes the `main` branch.
 

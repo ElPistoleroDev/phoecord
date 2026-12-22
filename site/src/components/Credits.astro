@@ -1,5 +1,6 @@
 ---
 import { t, type Lang } from "../i18n";
+import { inline } from "../lib/richtext";
 import { REPO } from "../lib/release";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -101,7 +102,7 @@ const commitWord = (n: number) => {
     <div class="cr-helped">
       <p class="cr-role">{s.helped}</p>
       <ul>
-        {HELPED[lang].map((h) => <li>{h}</li>)}
+        {HELPED[lang].map((h) => <li set:html={inline(h)} />)}
         <li>…</li>
       </ul>
     </div>
