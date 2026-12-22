@@ -10,6 +10,10 @@
 //! mouse-down listener of its own. It does not block the pointer, so hover and clicks reach the
 //! panel under it; only the press it takes is stopped from going further.
 //!
+//! **The account** is the one the panel shows. With several signed in (the account switcher,
+//! each with its own connection) it is the known account id found in the panel view's state,
+//! read at the press; where none or several are there, what [`Ask::own_user`] says.
+//!
 //! **The popout** is the client's own opener (`phoecord_sigs::locate::profile_popout`): the
 //! window, the app and a block with the server, the user, the point and a weak handle of the
 //! `Workspace`. The handle is found by the `Workspace`'s `TypeId` in the state of the views
@@ -81,7 +85,10 @@ pub struct Client {
 pub struct Ask {
     pub enabled: Box<dyn Fn() -> bool + Send + Sync>,
     pub left_too: Box<dyn Fn() -> bool + Send + Sync>,
-    pub own_user: Box<dyn Fn() -> Option<u64> + Send + Sync>,
+    /// Every account signed in this run.
+    pub known_users: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
+    /// The account to take where the panel does not tell, for the open server.
+    pub own_user: Box<dyn Fn(Option<u64>) -> Option<u64> + Send + Sync>,
     pub open_server: Box<dyn Fn() -> Option<u64> + Send + Sync>,
 }
 
@@ -96,6 +103,9 @@ struct Shared {
     client: Client,
     ask: Ask,
     handle: Mutex<Option<Handle>>,
+    memory: Box<dyn Memory + Send + Sync>,
+    /// The account panel's state at its latest render (0: not rendered).
+    panel: AtomicUsize,
     log: LogFn,
 }
 
@@ -159,6 +169,41 @@ pub fn find_handle(mem: &dyn Memory, state: usize, kind: &[u8; 16]) -> Option<Ha
             .filter(|&&word| pointer(word))
             .find_map(|&at| search(at, &words(mem, at, BOXED_BYTES)))
     })
+}
+
+/// The one account of `known` whose id is in the view state at `state` or in what the state
+/// points to; `None` when none or several are.
+fn panel_user(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<u64> {
+    let own = words(mem, state, STATE_BYTES);
+    let boxed = own
+        .iter()
+        .filter(|&&word| pointer(word))
+        .flat_map(|&at| words(mem, at, BOXED_BYTES));
+    let mut found = None;
+    for word in own.iter().copied().chain(boxed) {
+        let id = word as u64;
+        if known.contains(&id) && found.replace(id).is_some_and(|other| other != id) {
+            return None;
+        }
+    }
+    found
+}
+
+/// The account whose popout to open, and whether the panel at `panel` told it.
+fn shown_user(
+    mem: &dyn Memory,
+    panel: usize,
+    ask: &Ask,
+    server: Option<u64>,
+) -> Option<(u64, bool)> {
+    let known = (ask.known_users)();
+    if known.len() > 1
+        && panel != 0
+        && let Some(user) = panel_user(mem, panel, &known)
+    {
+        return Some((user, true));
+    }
+    (ask.own_user)(server).map(|user| (user, false))
 }
 
 /// Whether a press is one to open the popout for.
@@ -247,13 +292,21 @@ unsafe fn press(
     if button == LEFT && server.is_none() {
         return;
     }
-    let (Some(user), Some(handle)) = (
-        (shared.ask.own_user)(),
+    let panel = shared.panel.load(Ordering::Acquire);
+    let (Some((user, from_panel)), Some(handle)) = (
+        shown_user(shared.memory.as_ref(), panel, &shared.ask, server),
         *shared.handle.lock().unwrap_or_else(PoisonError::into_inner),
     ) else {
         (shared.log)("account panel profile: the user or the workspace is not known yet");
         return;
     };
+    if (shared.ask.known_users)().len() > 1 {
+        (shared.log)(if from_panel {
+            "account panel profile: the account is the one in the panel"
+        } else {
+            "account panel profile: the panel does not tell the account"
+        });
+    }
     let args = arguments(
         server,
         user,
@@ -344,6 +397,8 @@ pub unsafe fn hooks<M: Memory + Clone + Send + Sync + 'static>(
         client,
         ask,
         handle: Mutex::new(None),
+        memory: Box::new(memory.clone()),
+        panel: AtomicUsize::new(0),
         log,
     });
     SHARED.set(shared.clone()).ok()?;
@@ -432,6 +487,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for Hook<M> {
         }
         self.look(call.state);
         if self.view == View::AccountPanel {
+            self.shared.panel.store(call.state, Ordering::Release);
             self.pin(call.out);
         }
     }
@@ -501,6 +557,85 @@ mod tests {
         assert_eq!(
             find_handle(&mem, range(&state).0, b"another-type-id!"),
             None
+        );
+    }
+
+    const FIRST: u64 = 100_000_000_000_000_001;
+    const SECOND: u64 = 100_000_000_000_000_002;
+
+    /// Two accounts known, the fallback the second (the newest `READY`'s).
+    fn ask(known: &'static [u64]) -> Ask {
+        Ask {
+            enabled: Box::new(|| true),
+            left_too: Box::new(|| false),
+            known_users: Box::new(|| known.to_vec()),
+            own_user: Box::new(|_| Some(SECOND)),
+            open_server: Box::new(|| None),
+        }
+    }
+
+    fn shown(state: &[usize], boxed: &[usize], known: &'static [u64]) -> Option<(u64, bool)> {
+        let mem = Ranges(vec![range(state), range(boxed)]);
+        shown_user(&mem, range(state).0, &ask(known), Some(5))
+    }
+
+    #[test]
+    fn the_account_is_the_one_known_id_in_the_panels_state() {
+        let none = vec![0usize; 16];
+        let mut state = vec![0usize; 16];
+        state[5] = FIRST as usize;
+        // Twice the same id is still one account.
+        state[9] = FIRST as usize;
+        assert_eq!(shown(&state, &none, &[FIRST, SECOND]), Some((FIRST, true)));
+
+        let mut boxed = vec![0usize; 16];
+        boxed[3] = FIRST as usize;
+        let mut state = vec![0usize; 16];
+        state[2] = boxed.as_ptr() as usize;
+        assert_eq!(shown(&state, &boxed, &[FIRST, SECOND]), Some((FIRST, true)));
+    }
+
+    #[test]
+    fn two_known_ids_or_none_leave_the_fallback() {
+        let none = vec![0usize; 16];
+        let mut state = vec![0usize; 16];
+        assert_eq!(
+            shown(&state, &none, &[FIRST, SECOND]),
+            Some((SECOND, false))
+        );
+        state[1] = FIRST as usize;
+        state[2] = SECOND as usize;
+        assert_eq!(
+            shown(&state, &none, &[FIRST, SECOND]),
+            Some((SECOND, false))
+        );
+    }
+
+    #[test]
+    fn one_account_or_an_unrendered_panel_is_as_before() {
+        let none = vec![0usize; 16];
+        let mut state = vec![0usize; 16];
+        state[5] = FIRST as usize;
+        assert_eq!(shown(&state, &none, &[FIRST]), Some((SECOND, false)));
+        assert_eq!(
+            shown_user(&Ranges(Vec::new()), 0, &ask(&[FIRST, SECOND]), None),
+            Some((SECOND, false))
+        );
+    }
+
+    #[test]
+    fn a_switch_between_two_presses_is_followed() {
+        let counts = vec![0usize; 1];
+        let mut state = vec![0usize; 16];
+        state[5] = FIRST as usize;
+        assert_eq!(
+            shown(&state, &counts, &[FIRST, SECOND]),
+            Some((FIRST, true))
+        );
+        state[5] = SECOND as usize;
+        assert_eq!(
+            shown(&state, &counts, &[FIRST, SECOND]),
+            Some((SECOND, true))
         );
     }
 
