@@ -176,7 +176,7 @@ What the network and timer methods of `Host` do, on both transports:
 
 `RestResponse.body` is mutable: a plugin that returns `Changed` makes the proxy send the rewritten JSON. `emit_dispatch` queues a server → client frame only this client sees (used for local slash command answers); from a REST event the proxy broadcasts it to open gateway connections. `append_data` is the only way a plugin writes a file: one line into `data/plugins/<id>/<file>`.
 
-Translate uses the existing local dispatch to apply and restore displayed message content. These partial updates do not pass through the inbound plugin chain. The transport tells Translate about server deletions before the normal chain, so its translation state is cleared even when MessageLogger retains the row.
+Translate uses the existing local dispatch to apply and restore displayed message content. These partial updates do not pass through the inbound plugin chain; as they go out the transport asks Translate once more (`Engine::local_goes_out`: `Delivery::take_locals` in-process, each gateway connection in the proxy), so one overtaken by a server edit or deletion is withdrawn. The transport tells Translate about server deletions before the normal chain, so its translation state is cleared even when MessageLogger retains the row.
 
 Chain rules (`phoecord-plugin-runtime::Chain`): plugins run in load order; the first `Drop` or `Reply` stops the chain; `Changed` from any plugin means re-encoding.
 

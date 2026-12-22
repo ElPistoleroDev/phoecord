@@ -2,13 +2,11 @@
 
 ## Status
 
-The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. The legacy Linux native action is still opt-in. The new Windows path needs a live check on the candidate build.
+The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. The legacy Linux native action is still opt-in. The Windows path is PR #1215 by an outside contributor (KAVALDi), who ran it on Stable 2.0.101989, with our changes on top (2026-12-22); the result needs a live check. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
 
 ## Earlier floating action and legacy hook
 
 The floating Translate button shipped in 1.4.0 and was checked live on Linux Stable 2.0.101989. The notes below record that earlier implementation.
-
-**In progress (2026-12-22, not merged):** a Translate button in the client's own message toolbar on Windows, PR #1215 by an outside contributor (KAVALDi), changes requested. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
 
 ### Goal
 Move the translate button from the floating overlay into Discord's native message hover bar
@@ -46,8 +44,8 @@ Anchors on the exact `"hover-bar"` and `"hover-bar-more"` literals and reads the
 
 - Linux: `worker::prepare_linux_views` → `hooks::hover_bar::prepare`; `linux::entry::install_ui`
   marks the native button on after `set.install_all()`.
-- Windows x64: `entry::install_view_wraps` → `hooks::hover_bar::prepare`; marks native after
-  install.
+- Windows x64: no longer this hook; `entry::install_view_wraps` installs `hooks::toolbar` after the
+  view wraps.
 
 ### Verification
 

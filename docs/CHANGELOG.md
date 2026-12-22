@@ -20,6 +20,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- Translate (#1215, by KAVALDi): on Windows its button sits in the message toolbar with Discord's own buttons, a second click there or "Hide translation" in the message menu takes the translation away, and the settings have a language list with search. New `replaceText` (off by default): the translation stands in the message's own text, for you only, instead of on a card under it; when Discord sends the message again (an edit, a reopened channel), the original is back. New `quickTranslate` (on by default, needs a client restart) for the button on hover. Received messages are translated into Discord's language unless you picked another; what `autoTranslate` sends stays English by default. Not checked live by us yet (P.96)
 - FakeDeafen's chat bar button is the client's headphones icon, struck with a red line while on, in place of the 🕶 emoji that was hard to see on dark themes (P.98).
 - StickerPaste: a picked sticker no longer stays in the chat as if it had been sent; only the notice shows, a second pick replaces the notice, and the notice goes away when your next message takes the sticker along. Not checked live yet. (#1210)
 - An idle Discord window no longer redraws more and more the longer it runs: the plugin buttons in the title bar and in the server list ask for one redraw every 3 seconds, however often Discord draws them for other reasons.
@@ -63,9 +64,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Discord Phoenix on Linux: 20 more structural targets are found on Stable 2.0.101989 (297 of 309 in `phoecord sigs`, was 277 of 310; #1112, #1216), among them the gateway encoder, the composer's selection, the emoji autocomplete, the channel toolbar, NoMosaic's grid and the favorite media's GIF star (`favorite poster` now reports, as on Windows, that these builds have no inline video star). Most missed because Linux calls `memcpy` and other crates through the GOT and passes the fifth argument in a register. `gateway_send_text` named the connection loop there instead of `send_text`; no Linux hook used it. Windows finds what it found before.
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
-### Changed
-
-- Translate can replace displayed message text locally, restore the original from the message menu and show a quick action on supported Windows message toolbars. Turn off `replaceText` to use the translation card. Unset target languages use Discord's interface language when available. Server edits and deletions discard pending translations.
 
 ## [1.4.3] - 2026-12-20
 
