@@ -67,7 +67,30 @@ function Web($curl, $url) {
     return $code
 }
 
+# What PhoeCord's proxy does when Flow runs: TCP timestamps for its own socket (TCP_TIMESTAMPS, 10).
+# Windows has them off, and half of the strategies need them (docs/BYPASS-FLOW.md).
+$python = (Get-Command python).Source
+$probe = Join-Path (Split-Path $python) 'phoecord.exe'
+Copy-Item $python $probe
+$script = Join-Path $env:RUNNER_TEMP 'probe.py'
+@'
+import socket, ssl, sys
+host, path = sys.argv[1:]
+try:
+    s = socket.socket()
+    s.settimeout(10)
+    s.setsockopt(socket.IPPROTO_TCP, 10, 1)
+    s.connect((host, 443))
+    t = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+    t.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: flow-check\r\nConnection: close\r\n\r\n".encode())
+    print(t.recv(64).split()[1].decode())
+except Exception as e:
+    print("000")
+'@ | Set-Content $script
+function Web-Timestamps($host_, $path) { & $probe -I $script $host_ $path }
+
 Say 'before'
+Check 'the probe with timestamps works' ((Web-Timestamps 'discord.com' '/api/v10/gateway') -eq '200')
 Check 'nothing installed' ((Flow-Tool 'status') -eq 0 -and -not (Test-Path $root))
 Check 'discord.com answers without Flow' ((Web $asPhoecord 'https://discord.com/api/v10/gateway') -eq '200')
 Check 'no driver' (-not (Driver))
@@ -80,7 +103,7 @@ $qc = (& $sc qc PhoeCordFlow) -join "`n"; Write-Host $qc
 Check 'started on demand, never at boot' ($qc -match 'DEMAND_START')
 Check 'runs as SYSTEM from the protected folder' ($qc -match 'LocalSystem' -and $qc -match [regex]::Escape("`"$bin\phoecord-flow.exe`" service"))
 $sd = (& $sc sdshow PhoeCordFlow) -join ''; Write-Host $sd
-Check 'the signed-in user may start and query, no more' ($sd -match '\(A;;LCRP;;;IU\)' -and $sd -notmatch ';;;(WD|AU|BU)\)')
+Check 'the signed-in user may start and query, no more' ($sd -match '\(A;;LCRP;;;IU\)' -and ($sd -replace 'S:\(.*') -notmatch ';;;(WD|AU|BU)\)')
 Check 'nothing runs yet' ((Service-State) -eq 'STOPPED' -and -not (Winws) -and -not (Driver))
 
 Say 'a user without rights'
@@ -138,17 +161,18 @@ foreach ($bad in '{"do":"start","strategy":"x"}', '{"do":"start","strategy":"ALT
 Say 'every strategy'
 foreach ($n in $names) {
     $r = $c.Start($n)
-    $d = Web $asPhoecord 'https://discord.com/api/v10/gateway'
-    $m = Web $asPhoecord 'https://cdn.discordapp.com/embed/avatars/0.png'
+    $d = Web-Timestamps 'discord.com' '/api/v10/gateway'
+    $m = Web-Timestamps 'cdn.discordapp.com' '/embed/avatars/0.png'
+    $plain = Web $asPhoecord 'https://discord.com/api/v10/gateway'
     $o = Web 'curl.exe' 'https://www.cloudflare.com/cdn-cgi/trace'
-    Write-Host ("      {0,-20} discord.com {1}  cdn {2}  another program to Cloudflare {3}" -f $n, $d, $m, $o)
+    Write-Host ("      {0,-20} discord.com {1}  cdn {2}  without timestamps {3}  another program to Cloudflare {4}" -f $n, $d, $m, $plain, $o)
     Check "$n runs$(if ($r.error) { ': ' + $r.error })" ($r.ok -and $r.running -eq $n -and (Winws) -eq 1 -and (Driver))
     Check "$n leaves another program alone" ($o -eq '200')
     # A strategy may not suit this network: told, and only counted below.
     if ($d -eq '200') { $good++ }
 }
 Write-Host "      discord.com answers with $good of $($names.Count) strategies on this network"
-Check 'discord.com answers with most of them' ($good -ge $names.Count / 2)
+Check 'discord.com answers with most of them' ($good -ge $names.Count * 0.8)
 $w = Get-Process winws2
 Check 'winws2 is the one in the protected folder' ($w.Path -eq "$bin\winws2.exe")
 & $sc qc WinDivert | Out-Host

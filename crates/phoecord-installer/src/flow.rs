@@ -66,6 +66,8 @@ impl Fetch for FlowFetch {
     }
 }
 
+// Elsewhere nothing installs it.
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Package {
     sums: Vec<u8>,
     sig: Vec<u8>,
