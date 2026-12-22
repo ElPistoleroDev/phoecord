@@ -46,7 +46,7 @@ Read from 2.0.101989, on disk: the voice engine is `discord_media_core.dll`, loa
 - The loader swaps those three slots in the engine's import table. Nobody else's sockets are touched, and every call of the engine's goes on as it was.
 - Before each discovery packet, the fakes of the recipe in `voice_step` leave from the same socket to the same address. The recipes (`phoecord_bypass::VOICE_RECIPES`) are what Flowseal's strategies send for voice, with an ordinary TTL as there.
 - With `voice_step` empty, `direct` or `flow` only the outcome is watched.
-- **Works:** the server's answer. **Blocked:** five requests over three seconds with none, four seconds after the first. A connection that was already running when the step changed can only say "works". Told to the proxy (`voice.outcome`) when it changes, and anew for each step.
+- **Works:** the server's answer. **Blocked:** five requests over three seconds with none, four seconds after the first. A connection that was already running when the step changed can only say "works". Told to the proxy (`voice.outcome`) once for each connection, also when it is the same again: after a new network or "Pick again" the ladder has forgotten the last one.
 - `mode = "off"` at start: no hook and no thread. Turned on later: from Discord's next start. Turned off later: no more fakes within a second.
 
 ## The flow service (Windows)
