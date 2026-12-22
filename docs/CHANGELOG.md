@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- FakeDeafen on Windows Stable 2.0.x and Canary: while it is on, your own row under the voice channel shows Discord's muted and deafened icons, as others see you, and a right click on that row has "Turn fake deafen on" (or "off"). With two accounts signed in, it is the row of the one in the call. The menu entry needs Stable 2.0.101989 or Canary 2.0.102028 and newer. English, Russian, Polish and Spanish. Not seen live yet. Asked by bolty_ in #feature-request. (P.98)
 - TimezoneDB: a person's context menu has "Local time" with their time in it ("Local time: 14:05"). A click shows the time and the zone in a notification. Someone who set no zone gets no entry; while the service is still being asked, the entry stands without a time. English, Russian, Polish and Spanish. Not seen live yet.
 - FakeNitro on Windows Stable: received fake emoji and stickers are drawn as pictures under the message (up to 16 emoji and 3 stickers), and Discord's own preview of the link is hidden, as FakeNitro already did where plugins run inside Discord. The link itself stays in the message's text. `transformEmojis`, `transformStickers`, `transformCompoundSentence` or the plugin turned off take the pictures away within a few seconds; Discord's previews are back once the messages are loaded again. FakeNitro alone now also turns the message rows on. Not seen live yet.
 
