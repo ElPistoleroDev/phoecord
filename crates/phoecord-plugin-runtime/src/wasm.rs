@@ -14,7 +14,7 @@ use phoecord_core::{
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -604,14 +604,86 @@ impl Default for WasmLimits {
     }
 }
 
-/// How often the engine's epoch advances. The event timeout is checked on every tick.
+/// How often the engine's epoch advances while a guest runs. The event timeout is checked on every
+/// tick.
 const TICK: Duration = Duration::from_millis(1);
+
+/// What the epoch clock follows: it ticks only while a guest runs, so a PhoeCord without WASM
+/// packages (or with ones that have nothing to do) does not wake up a thousand times a second.
+#[derive(Default)]
+struct Clock {
+    state: Mutex<ClockState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ClockState {
+    /// Guests running now.
+    running: usize,
+    stop: bool,
+    ticks: u64,
+}
+
+impl Clock {
+    /// Keeps the clock ticking until the guard is dropped.
+    fn run(self: &Arc<Self>) -> Running {
+        let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        s.running += 1;
+        let first = s.running == 1;
+        drop(s);
+        if first {
+            self.changed.notify_one();
+        }
+        Running(self.clone())
+    }
+
+    fn stop(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop = true;
+        self.changed.notify_one();
+    }
+
+    /// The clock's thread: one `tick` every [`TICK`] while a guest runs.
+    fn drive(&self, tick: impl Fn()) {
+        loop {
+            let mut s = self
+                .changed
+                .wait_while(
+                    self.state.lock().unwrap_or_else(PoisonError::into_inner),
+                    |s| s.running == 0 && !s.stop,
+                )
+                .unwrap_or_else(PoisonError::into_inner);
+            if s.stop {
+                return;
+            }
+            s.ticks += 1;
+            drop(s);
+            std::thread::sleep(TICK);
+            tick();
+        }
+    }
+}
+
+/// A guest is running (see [`Clock::run`]).
+struct Running(Arc<Clock>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running -= 1;
+    }
+}
 
 /// One wasmtime engine shared by all WASM plugins, and the clock that drives epoch interruption.
 pub struct WasmRuntime {
     engine: Engine,
     limits: WasmLimits,
-    stop: Arc<AtomicBool>,
+    clock: Arc<Clock>,
 }
 
 impl WasmRuntime {
@@ -624,22 +696,17 @@ impl WasmRuntime {
         config.wasm_component_model(true);
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;
-        let stop = Arc::new(AtomicBool::new(false));
+        let clock = Arc::new(Clock::default());
         {
-            let (engine, stop) = (engine.clone(), stop.clone());
+            let (engine, clock) = (engine.clone(), clock.clone());
             std::thread::Builder::new()
                 .name("phoecord-wasm-clock".into())
-                .spawn(move || {
-                    while !stop.load(Ordering::Relaxed) {
-                        std::thread::sleep(TICK);
-                        engine.increment_epoch();
-                    }
-                })?;
+                .spawn(move || clock.drive(|| engine.increment_epoch()))?;
         }
         Ok(Arc::new(WasmRuntime {
             engine,
             limits,
-            stop,
+            clock,
         }))
     }
 
@@ -650,7 +717,7 @@ impl WasmRuntime {
 
 impl Drop for WasmRuntime {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.clock.stop();
     }
 }
 
@@ -780,7 +847,7 @@ impl Setup {
 
 /// A plugin that is a WASM component.
 pub struct WasmPlugin {
-    /// Keeps the epoch clock running for as long as the plugin lives.
+    /// Keeps the epoch clock's thread for as long as the plugin lives.
     _runtime: Arc<WasmRuntime>,
     manifest: Manifest,
     events: EventFilter,
@@ -817,6 +884,7 @@ impl WasmPlugin {
                 )
             })?;
         let engine = runtime.engine.clone();
+        let clock = runtime.clock.clone();
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
@@ -853,6 +921,7 @@ impl WasmPlugin {
                         Ok(UpdateDeadline::Continue(1))
                     }
                 });
+                let running = clock.run();
                 begin_job(&mut store);
                 let instance = match pre.instantiate(&mut store) {
                     Ok(i) => i,
@@ -871,7 +940,9 @@ impl WasmPlugin {
                         return;
                     }
                 }
+                drop(running);
                 while let Ok(Down::Job(job)) = store.data().down.recv() {
+                    let running = clock.run();
                     begin_job(&mut store);
                     let result = instance
                         .call_wants(&mut store, &job.kind)
@@ -887,6 +958,7 @@ impl WasmPlugin {
                             }
                         })
                         .map_err(|e| format!("{e:#}"));
+                    drop(running);
                     let failed = result.is_err();
                     let s = store.data();
                     let guest_time = s.started.elapsed().saturating_sub(s.host_wait);
@@ -1066,6 +1138,27 @@ mod tests {
             (Val::Bin(vec![1, 2]), Val::Charlist(vec![104, 105])),
         ]);
         assert_eq!(tree_to_val(&val_to_tree(&v)).unwrap(), v);
+    }
+
+    /// The clock used to tick a thousand times a second for the life of the process, WASM plugins
+    /// or not: 2.4 s of CPU in 12 minutes of a real proxy without one, more than all it did else.
+    #[test]
+    fn the_clock_ticks_only_while_a_guest_runs() {
+        let ticks = |rt: &WasmRuntime| rt.clock.state.lock().unwrap().ticks;
+        let rt = WasmRuntime::new().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ticks(&rt), 0, "nothing runs");
+        let running = rt.clock.run();
+        let started = Instant::now();
+        while ticks(&rt) < 5 {
+            assert!(started.elapsed() < Duration::from_secs(10), "no ticks");
+            std::thread::sleep(TICK);
+        }
+        drop(running);
+        std::thread::sleep(Duration::from_millis(100));
+        let after = ticks(&rt);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ticks(&rt), after, "nothing runs any more");
     }
 
     #[test]
