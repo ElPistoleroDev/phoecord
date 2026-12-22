@@ -505,7 +505,10 @@ impl Ladder {
                 }
                 self.begin(first, now);
             }
-            State::Settled { again: Some(at) } if now >= at => self.begin(None, now),
+            // The step in use first: Discord keeps it while the others are tried.
+            State::Settled { again: Some(at) } if now >= at => {
+                self.begin(Some(self.step.clone()), now);
+            }
             _ => {}
         }
         self.judge_voice(now);
@@ -1593,6 +1596,23 @@ mod tests {
             assert_eq!(l.status().voice_step, Some(flow("X")));
             no_voice(&mut l, None, Some("X"), 50);
         }
+    }
+
+    #[test]
+    fn looking_for_a_better_step_keeps_the_one_in_use() {
+        let mut l = begun(light());
+        answer(&mut l, None, None, none(), 1);
+        answer(&mut l, Some("a"), None, parts(true, true, false), 2);
+        answer(&mut l, Some("b"), None, none(), 3);
+        assert_eq!(l.phase(), Phase::Working);
+        l.tick(s(3 + 1800), 0);
+        assert_eq!(l.want().light.as_deref(), Some("a"));
+        answer(&mut l, Some("a"), None, parts(true, true, false), 1804);
+        for step in [None, Some("b")] {
+            assert_eq!(l.want().light.as_deref(), Some("a"));
+            answer(&mut l, step, None, none(), 1805);
+        }
+        assert_eq!(l.want().light.as_deref(), Some("a"));
     }
 
     #[test]
