@@ -57,7 +57,7 @@ impl Default for Settings {
         Settings {
             mode: Mode::Off,
             driver: false,
-            pause_for_games: true,
+            pause_for_games: false,
             pick: 0,
         }
     }
@@ -175,7 +175,7 @@ mod tests {
     fn off_unless_asked_for() {
         let s: Settings = toml::from_str("").unwrap();
         assert_eq!(s, Settings::default());
-        assert!(!s.may_go_light() && !s.may_use_flow());
+        assert!(!s.may_go_light() && !s.may_use_flow() && !s.pause_for_games);
     }
 
     #[test]

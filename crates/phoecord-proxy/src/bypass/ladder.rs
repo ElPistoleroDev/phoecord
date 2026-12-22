@@ -1067,6 +1067,7 @@ mod tests {
         Settings {
             mode: Mode::Auto,
             driver: true,
+            pause_for_games: true,
             ..Settings::default()
         }
     }
