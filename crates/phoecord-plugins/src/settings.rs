@@ -31,6 +31,7 @@ pub const KNOWN: &[&str] = &[
     "dearrow",
     "experiments",
     "fake_deafen",
+    "game_activity_toggle",
     "fake_nitro",
     "fake_profile_themes",
     "fix_images_quality",
@@ -387,7 +388,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-fake-deafen",
             ),
+            // The loader's: the chat bar button.
+            SettingSpec::new(
+                "showButton",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-button",
+            ),
         ],
+        // The loader's: the account panel button.
+        "game_activity_toggle" => vec![SettingSpec::new(
+            "showButton",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-show-button",
+        )],
         "fake_nitro" => vec![
             SettingSpec::new(
                 "transformEmojis",

@@ -1927,6 +1927,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/silent_message_toggle.ftl"),
     ),
     (
+        "game_activity_toggle",
+        "en",
+        include_str!("../i18n/en/game_activity_toggle.ftl"),
+    ),
+    (
+        "game_activity_toggle",
+        "ru",
+        include_str!("../i18n/ru/game_activity_toggle.ftl"),
+    ),
+    (
+        "game_activity_toggle",
+        "pl",
+        include_str!("../i18n/pl/game_activity_toggle.ftl"),
+    ),
+    (
+        "game_activity_toggle",
+        "es",
+        include_str!("../i18n/es/game_activity_toggle.ftl"),
+    ),
+    (
         "silent_typing",
         "en",
         include_str!("../i18n/en/silent_typing.ftl"),
