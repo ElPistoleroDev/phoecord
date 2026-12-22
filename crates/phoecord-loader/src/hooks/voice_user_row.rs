@@ -1,7 +1,8 @@
 //! The one hook on the function that builds a voice user's row under a voice channel
 //! (`voice_user_row`), shared by everything that changes that row: CallTimer's hover card
 //! ([`crate::hooks::voice_user_card`]) and FakeDeafen's marks on your own row
-//! ([`crate::hooks::voice_mark`]). Each is a [`Part`]: [`add`] it, then [`install`] (which
+//! ([`crate::hooks::voice_mark`]), and RoleColorEverywhere's role colours
+//! ([`crate::hooks::voice_user_color`]). Each is a [`Part`]: [`add`] it, then [`install`] (which
 //! detours the builder once, whoever asks first).
 //!
 //! The channel list calls the builder for each row, on the UI thread. Its fifth argument points
@@ -35,6 +36,9 @@ pub struct Row {
     /// The member's record (the fifth argument), the client's own.
     pub record: usize,
     pub arg6: usize,
+    /// The ninth argument: a pointer to the context the builder asks the theme lookup with, on
+    /// a build whose builder takes nine words (Stable 2.0.101652, `voice_user_color`).
+    pub arg9: usize,
 }
 
 /// Something that changes a voice user's row. Every call is on the UI thread, in the middle of a
@@ -44,6 +48,13 @@ pub trait Part: Send + Sync {
     fn record(&self, row: &Row) -> Vec<(usize, u8)> {
         let _ = row;
         Vec::new()
+    }
+
+    /// Right before the builder runs: what this returns is dropped right after it returns, also
+    /// when it unwinds (a palette slot lent for the call and put back on drop).
+    fn during(&self, row: &Row) -> Option<Box<dyn std::any::Any>> {
+        let _ = row;
+        None
     }
 
     /// The row was built: its element is at `out`, still the caller's to take.
@@ -170,20 +181,23 @@ mod hook {
     ) -> usize {
         // On this frame, so it outlives the builder, which only borrows the record.
         let mut copy = Copied([0; RECORD_MAX]);
-        // Before the call: the builder may consume what the arguments point at.
-        let (row, copied) = catch_unwind(AssertUnwindSafe(|| {
+        // Before the call: the builder may consume what the arguments point at. What the parts
+        // hold for the call is a local, dropped after the original, also when it unwinds.
+        let (row, copied, held) = catch_unwind(AssertUnwindSafe(|| {
             let row = Row {
                 user: row_user(&ProcessMemory, record),
                 flag,
                 guild,
                 record,
                 arg6,
+                arg9: a9,
             };
             let edits: Vec<_> = parts().flat_map(|p| p.record(&row)).collect();
             let copied = edited(&ProcessMemory, record, &edits, &mut copy);
-            (Some(row), copied)
+            let held: Vec<_> = parts().filter_map(|p| p.during(&row)).collect();
+            (Some(row), copied, held)
         }))
-        .unwrap_or((None, false));
+        .unwrap_or((None, false, Vec::new()));
         let drawn = if copied {
             (&raw const copy) as usize
         } else {
@@ -195,6 +209,7 @@ mod hook {
             let original: RowFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
             original(out, a2, flag, guild, drawn, arg6, a7, a8, a9, a10, a11, a12)
         };
+        drop(held);
         if let Some(row) = row {
             for part in parts() {
                 // SAFETY: the original has just written the row's element to `out`, on this

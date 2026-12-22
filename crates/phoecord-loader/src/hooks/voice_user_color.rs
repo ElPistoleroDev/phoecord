@@ -10,7 +10,7 @@
 //! member list's role headers take ([`super::member_header`]), from the palette the theme lookup
 //! gives for the context the builder's last argument points to.
 //!
-//! The detour therefore borrows that one palette slot for the length of the call: when the row's
+//! Its part of the shared hook therefore borrows that one palette slot for the length of the call: when the row's
 //! user has a coloured role in the row's server (or, with no server in the arguments, in the
 //! server whose voice channel the names model saw them join,
 //! [`phoecord_plugins::names::Names::voice_guild`]), the slot holds the role's colour while the
@@ -48,7 +48,7 @@ pub fn context_of(mem: &impl Memory, last: usize) -> Option<usize> {
     mem.word(last).filter(|&cx| cx != 0)
 }
 
-/// Everything the detour decides before the original runs: the scope to hold while it builds, if
+/// Everything the part decides before the builder runs: the scope to hold while it builds, if
 /// any. `name_at` is the slot's byte offset in the palette; the slot must hold an opaque colour,
 /// or the palette is not the one expected.
 pub fn begin<'a, M: MemoryWrite>(
@@ -78,29 +78,16 @@ mod install {
     use crate::hooks::ProcessMemory;
     use crate::hooks::guard::{Breaker, LogFn};
     use crate::hooks::member_header::palette as palette_of;
-    use crate::hooks::voice_user_card::row_user;
+    use crate::hooks::voice_user_row::{self, Part, Row};
     use phoecord_plugins::names::shared_names;
     use phoecord_plugins::role_color_everywhere::{
         Surface, shared_options, user_color, voice_user_color,
     };
+    use std::any::Any;
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// The row builder takes four registers and five words on the stack (Stable 2.0.101652):
-    /// nine words in all are passed on.
-    type RowFn = unsafe extern "C-unwind" fn(
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-    ) -> usize;
-
-    /// The words the row builder is passed (see [`RowFn`]); the last points to the context.
+    /// The words the row builder takes (Stable 2.0.101652); the ninth points to the context.
     const WORDS: usize = 9;
 
     /// `theme(cx) -> &Theme`.
@@ -118,15 +105,15 @@ mod install {
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
-    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
-    /// Prepares the detour over the row builder at `target`; the caller installs the set.
+    /// Adds the role colour to the shared hook on the row builder at `target`
+    /// ([`voice_user_row`]) and prepares that hook if nothing did yet; the caller installs the set.
     ///
     /// # Safety
     /// `target` must be the entry of the channel list's voice user row builder and `theme` the
     /// theme lookup it calls first, both located by `phoecord_sigs::locate::voice_user_row`, the
-    /// builder taking `args` integer arguments and reading the name's colour at palette
-    /// `name_at`.
+    /// builder taking `args` integer arguments and its name style reading the name's colour at
+    /// palette `name_at`.
     pub unsafe fn prepare(
         set: &mut HookSet,
         target: usize,
@@ -137,7 +124,7 @@ mod install {
     ) -> Result<(), HookError> {
         if args != WORDS {
             return Err(HookError::Detour(format!(
-                "the voice user row builder takes {args} words, not the {WORDS} the detour passes on"
+                "the voice user row builder takes {args} words, not the {WORDS} whose last is the context"
             )));
         }
         let state = State {
@@ -150,28 +137,22 @@ mod install {
         if STATE.set(state).is_err() {
             return Err(HookError::Detour("already prepared".into()));
         }
-        // SAFETY: forwarded from the caller's contract; `row` has the ABI of the function it
-        // covers and passes every argument on unchanged.
-        let hook = unsafe { set.add(target as *const (), row as RowFn as *const ()) }?;
-        ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        Ok(())
+        if !voice_user_row::add(Box::new(Colour)) {
+            return Err(HookError::Detour(
+                "the voice user row hook has no room for another part".into(),
+            ));
+        }
+        // SAFETY: forwarded from the caller's contract; the shared hook reads the user at the
+        // record's `USER_AT`, as this builder does.
+        unsafe { voice_user_row::install(set, target) }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    unsafe extern "C-unwind" fn row(
-        a1: usize,
-        a2: usize,
-        a3: usize,
-        a4: usize,
-        a5: usize,
-        a6: usize,
-        a7: usize,
-        a8: usize,
-        a9: usize,
-    ) -> usize {
-        // The scope lives across the original and is dropped (the slot put back) after it, also
-        // if the original unwinds through here.
-        let _scope = STATE.get().and_then(|state| {
+    /// The role colour's part of the shared voice row hook.
+    struct Colour;
+
+    impl Part for Colour {
+        fn during(&self, row: &Row) -> Option<Box<dyn Any>> {
+            let state = STATE.get()?;
             state.breaker.guard(
                 &state.log,
                 || None,
@@ -179,20 +160,20 @@ mod install {
                     let names = shared_names();
                     let options = shared_options().options();
                     let on = options.on(Surface::VoiceUser);
-                    let user = row_user(&ProcessMemory, a5);
-                    let guild = guild_of(a3, a4);
+                    let user = row.user;
+                    let guild = guild_of(row.flag, row.guild);
                     // The row's own server first; the voice states the names model saw else.
                     let colour = |user: u64| match guild {
                         Some(g) => user_color(&names, options, Surface::VoiceUser, Some(g), user),
                         None => voice_user_color(&names, options, user),
                     };
                     let palette = (on && user.is_some())
-                        .then(|| context_of(&ProcessMemory, a9))
+                        .then(|| context_of(&ProcessMemory, row.arg9))
                         .flatten()
                         .and_then(|cx| {
                             // SAFETY: the theme lookup the locator found as the builder's first
-                            // call, called with the same context the builder passes it, from
-                            // inside the builder's call on its thread, as the builder does next.
+                            // call, called with the same context the builder passes it, on the
+                            // builder's thread right before it runs, as the builder does next.
                             let theme = unsafe {
                                 let lookup: ThemeFn = std::mem::transmute(state.theme);
                                 lookup(cx)
@@ -217,19 +198,10 @@ mod install {
                         (state.log)(&format!(
                             "{ID}: row user {user:?} server {guild:?} (voice states: {seen:?}): {verdict}"
                         ));
-                        (state.log)(&format!(
-                            "{ID}: row flag {} user {user:?} (voice server {server:?}): {verdict}",
-                            a3 & 0xff
-                        ));
                     }
-                    scope
+                    scope.map(|s| Box::new(s) as Box<dyn Any>)
                 },
             )
-        });
-        // SAFETY: the trampoline stored before install, called with the arguments given here.
-        unsafe {
-            let original: RowFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
-            original(a1, a2, a3, a4, a5, a6, a7, a8, a9)
         }
     }
 }

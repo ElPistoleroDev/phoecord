@@ -8,10 +8,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed): the members of a voice channel in the channel list are drawn in their top role's colour in that server, as Vencord's `voiceUsers`. The row builder and the name's palette slot are found structurally (`voice_user_row`, read on Stable 2.0.101652); not seen live yet.
 
-### Fixed
-
-- The loader refuses a second inline hook on a function another feature already hooked, and logs it, instead of chaining the two.
-
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
