@@ -78,6 +78,7 @@ pub fn engine_from(
     shared.message_commands = Arc::new(crate::hooks::message_command::SharedSink);
     // The client's own streamer mode switch, for StreamerModeOnStream (P.73).
     shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
+    let soundboard = cfg.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID);
     let engine = Arc::new(Engine::new(
         Chain::new(phoecord_plugins::builtin()),
         shared,
@@ -87,6 +88,13 @@ pub fn engine_from(
     // VoiceMessages records from the default input device (P.14).
     #[cfg(windows)]
     phoecord_plugins::voice_messages::set_microphone(Arc::new(crate::microphone::WaveIn::new()));
+    // SoundboardToVoice adds sounds to the microphone inside the voice engine (P.72).
+    if soundboard {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        crate::hooks::mic_block::watch(log);
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        log("soundboard_to_voice: off (Windows x64 only)");
+    }
     match WasmRuntime::new() {
         Ok(rt) => {
             engine.watch_packages(
