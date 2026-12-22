@@ -115,6 +115,11 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
 /// `is_protocol_trusted(ctx, url, len) -> bool`. The link classifier is the caller of
 /// [`suspicious_download`] that also loads `/quest-preview`; of its callees, the protocol check is
 /// the one that a small "open unless trusted" wrapper also calls first, testing its answer.
+///
+/// The Linux build (2.0.101989) has no such function. The classifier and the wrapper hand the
+/// check's address to one function shared with the website check, and the check itself takes
+/// `(url, len, defaults, count, …)` and also answers a caller outside the link dialog, so neither
+/// can stand for this one: the name misses there.
 fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
     const WRAPPER: usize = 0x80;
     let classifiers = ix
