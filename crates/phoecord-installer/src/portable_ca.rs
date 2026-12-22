@@ -170,34 +170,87 @@ pub fn find(store: &dyn CaStore, places: &Places) -> Option<Choice> {
 /// call made it.
 fn create_shared(dir: &Path) -> Result<bool> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let lock = dir.join(LOCK);
-    let started = Instant::now();
-    loop {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock)
-        {
-            Ok(_) => break,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                // Another portable PhoeCord is making it: wait for it, and take over a lock a
-                // crash left behind.
-                if started.elapsed() > Duration::from_secs(10) {
-                    let _ = std::fs::remove_file(&lock);
-                } else {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-            }
-            Err(e) => return Err(e).with_context(|| format!("creating {}", lock.display())),
-        }
-    }
-    let r = if phoecord_proxy::ca::Authority::load(dir).is_ok() {
+    let _lock = CaLock::take(dir)?;
+    if phoecord_proxy::ca::Authority::load(dir).is_ok() {
         Ok(false)
     } else {
         phoecord_proxy::ca::Authority::load_or_create(dir).map(|_| true)
-    };
-    let _ = std::fs::remove_file(&lock);
-    r
+    }
+}
+
+/// How long one PhoeCord waits for another to make the CA.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// The lock on the shared CA's folder, held until dropped.
+///
+/// On Windows (the only system with portable mode) it is `ca.lock` opened with no sharing: the
+/// system releases it when the holder exits, crash included, so there is no stale lock to take
+/// over. The file is never deleted: a create that meets a file whose delete is still pending fails
+/// with "Access is denied", which is how one of two folders starting at once used to fail.
+struct CaLock {
+    #[cfg(windows)]
+    _file: std::fs::File,
+    #[cfg(not(windows))]
+    path: PathBuf,
+}
+
+impl CaLock {
+    #[cfg(windows)]
+    fn take(dir: &Path) -> Result<CaLock> {
+        use std::os::windows::fs::OpenOptionsExt;
+        /// `ERROR_SHARING_VIOLATION`: another handle has the file open.
+        const SHARING_VIOLATION: i32 = 32;
+        let path = dir.join(LOCK);
+        let started = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .share_mode(0)
+                .open(&path)
+            {
+                Ok(file) => return Ok(CaLock { _file: file }),
+                Err(e)
+                    if e.raw_os_error() == Some(SHARING_VIOLATION)
+                        && started.elapsed() < LOCK_WAIT =>
+                {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => return Err(e).with_context(|| format!("locking {}", path.display())),
+            }
+        }
+    }
+
+    /// Elsewhere (tests only): the file's existence is the lock.
+    #[cfg(not(windows))]
+    fn take(dir: &Path) -> Result<CaLock> {
+        let path = dir.join(LOCK);
+        let started = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Ok(CaLock { path }),
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        && started.elapsed() < LOCK_WAIT =>
+                {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => return Err(e).with_context(|| format!("locking {}", path.display())),
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for CaLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// `<data>\proxy-ca.trusted`.
@@ -442,22 +495,38 @@ mod tests {
             !pc.places.installed.as_ref().unwrap().exists(),
             "%APPDATA% untouched"
         );
-        assert!(!pc.places.shared.as_ref().unwrap().join(LOCK).exists());
+        CaLock::take(pc.places.shared.as_ref().unwrap()).expect("the lock is free");
     }
 
     #[test]
     fn two_folders_starting_at_once_make_one_shared_ca() {
+        // Many rounds: a fault in the hand-over of the lock shows in only some of them.
+        for round in 0..50 {
+            let t = tempfile::tempdir().unwrap();
+            let dir = t.path().join(SHARED_DIR);
+            let made: Vec<bool> = std::thread::scope(|s| {
+                let h: Vec<_> = (0..4)
+                    .map(|_| s.spawn(|| create_shared(&dir).unwrap()))
+                    .collect();
+                h.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            assert_eq!(
+                made.iter().filter(|m| **m).count(),
+                1,
+                "round {round}: {made:?}"
+            );
+            phoecord_proxy::ca::Authority::load(&dir).unwrap();
+            CaLock::take(&dir).expect("the lock is free");
+        }
+    }
+
+    /// The file a crashed PhoeCord leaves behind holds nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_file_left_behind_does_not_hold_the_lock() {
         let t = tempfile::tempdir().unwrap();
-        let dir = t.path().join(SHARED_DIR);
-        let made: Vec<bool> = std::thread::scope(|s| {
-            let h: Vec<_> = (0..4)
-                .map(|_| s.spawn(|| create_shared(&dir).unwrap()))
-                .collect();
-            h.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert_eq!(made.iter().filter(|m| **m).count(), 1, "{made:?}");
-        phoecord_proxy::ca::Authority::load(&dir).unwrap();
-        assert!(!dir.join(LOCK).exists());
+        std::fs::write(t.path().join(LOCK), "").unwrap();
+        assert!(create_shared(t.path()).unwrap());
     }
 
     #[test]
