@@ -3832,6 +3832,7 @@ dependencies = [
  "egui-phosphor",
  "fastrand",
  "image",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",
@@ -3845,6 +3846,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml_edit",
  "winit",
  "winresource",
 ]
@@ -3857,6 +3859,7 @@ dependencies = [
  "image",
  "libc",
  "memchr",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",
@@ -3930,6 +3933,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "notify-rust",
+ "phoecord-bypass",
  "phoecord-core",
  "phoecord-i18n",
  "phoecord-loader",
@@ -3941,6 +3945,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "socket2",
  "time",
  "tokio",
  "tokio-rustls",
@@ -5317,6 +5322,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

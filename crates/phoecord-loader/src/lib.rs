@@ -69,6 +69,9 @@ pub mod taskbar;
 pub mod theme;
 pub mod ui;
 pub mod version;
+/// The light step for voice (`docs/BYPASS.md`): recipes, the discovery packet, the outcome.
+#[cfg(feature = "dll")]
+pub mod voice_flow;
 
 #[cfg(windows)]
 pub mod pipe;

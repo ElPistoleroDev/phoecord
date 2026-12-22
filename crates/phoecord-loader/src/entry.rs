@@ -96,6 +96,8 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
         DLL_PROCESS_DETACH if reserved.is_null() => {
             #[cfg(target_arch = "x86_64")]
             crate::hooks::detour::uninstall_poll();
+            #[cfg(target_arch = "x86_64")]
+            crate::hooks::voice_flow::uninstall();
             if let Ok(set) = crate::hook::global().try_lock() {
                 let _ = set.uninstall_all();
             }
@@ -240,6 +242,7 @@ fn run() {
     }
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
+    crate::voice_flow::start(&log, launched_in_process());
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
     }
@@ -681,14 +684,18 @@ fn start_oneko(log: &Logger) {
     }
 }
 
+/// Whether `phoecord launch` chose the in-process transport: no proxy runs then.
+fn launched_in_process() -> bool {
+    crate::choice::Launched::from_env().is_some_and(|l| l.mode == crate::choice::Mode::InProcess)
+}
+
 /// SoundboardToVoice (P.72) on a proxy launch, when it is on at start: the plugin runs in the
 /// proxy, the microphone is here. In an in-process launch `start::engine_from` does it.
 #[cfg(target_arch = "x86_64")]
 fn start_soundboard_to_voice(log: &Logger) {
     use crate::hooks::mic_block::{Plugins, watch};
     use phoecord_transport::config::{Config, Paths};
-    let in_process = crate::choice::Launched::from_env()
-        .is_some_and(|l| l.mode == crate::choice::Mode::InProcess);
+    let in_process = launched_in_process();
     let on = Config::load(&Paths::resolve().config)
         .is_ok_and(|c| c.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID));
     if on && !in_process {

@@ -395,5 +395,6 @@ The app ships in **English** first; **Russian** is the full translation (ROADMAP
   - **GitHub, for updates**: at most once an hour `api.github.com` (the release list), then the release files; `[update] auto = false` turns it off (2.4.5, Q5).
   - **Discord, for Phoenix builds**: `discord.com/api/updates/…/manifests/latest`, when the app's Install tab shows Phoenix and, on Windows, at a launch of a Phoenix that PhoeCord installed; a newer build comes from Discord's download hosts (2.4.31).
   - **GitHub, for the plugin catalog**: `catalog/plugins.json` from `raw.githubusercontent.com`, only when the catalog is opened.
+  - **For the experimental bypass** ([`BYPASS.md`](BYPASS.md)), only while it is on: Discord's own hosts to check them; when they all fail, `www.msftconnecttest.com`, `www.gstatic.com` and `discordstatus.com`; when a check fails or the network's DNS lies about Discord, a DNS-over-HTTPS resolver (Cloudflare, Google or AdGuard) for Discord's names.
 
   Each sees the user's IP address and nothing about the account.

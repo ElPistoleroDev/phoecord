@@ -214,6 +214,17 @@ impl PhoenixTransport {
     }
 }
 
+impl Config {
+    /// The transport of a Phoenix launch: `asked` (the command line), else the config's. With the
+    /// bypass on, `auto` means the proxy: an in-process launch has none, and the bypass is there.
+    pub fn launch_transport(&self, asked: Option<PhoenixTransport>) -> PhoenixTransport {
+        match asked.unwrap_or(self.phoenix.transport) {
+            PhoenixTransport::Auto if self.bypass.may_go_light() => PhoenixTransport::Proxy,
+            transport => transport,
+        }
+    }
+}
+
 pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,
@@ -468,6 +479,19 @@ pub fn host_matches(pattern: &str, host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bypass_needs_the_proxy() {
+        use PhoenixTransport::{Auto, InProcess, Proxy};
+        let mut cfg = Config::default();
+        assert_eq!(cfg.launch_transport(None), Auto);
+        cfg.bypass.mode = phoecord_bypass::Mode::Light;
+        assert_eq!(cfg.launch_transport(None), Proxy);
+        assert_eq!(cfg.launch_transport(Some(Auto)), Proxy);
+        assert_eq!(cfg.launch_transport(Some(InProcess)), InProcess);
+        cfg.phoenix.transport = InProcess;
+        assert_eq!(cfg.launch_transport(None), InProcess);
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("phoecord-test-{name}-{}", std::process::id()));
