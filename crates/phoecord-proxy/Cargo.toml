@@ -40,6 +40,10 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 toml = "1"
 webpki-roots = "1"
 
+[target.'cfg(windows)'.dependencies]
+# Which client a connection comes from (`peer`).
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
 [lints]
 workspace = true
 

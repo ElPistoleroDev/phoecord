@@ -527,7 +527,9 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     GATE_TICK,
                 );
             }
-            Msg::MicSub => break crate::mic_relay::shared().serve(&mut writer, GATE_TICK),
+            Msg::MicSub { pid } => {
+                break crate::mic_relay::shared().serve(&mut writer, pid, GATE_TICK);
+            }
             Msg::MicDone { id, mic, full } => crate::mic_relay::shared().done(id, mic, full),
             Msg::FakeNitroSub => {
                 break serve_fake_nitro(

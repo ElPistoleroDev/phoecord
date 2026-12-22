@@ -93,7 +93,10 @@ fn done(id: u64, played: Result<(), Refused>) -> Msg {
 /// One `mic.sub` connection to the proxy at `name`, until it ends. Returns why it did.
 pub fn serve(name: &str, mixer: &dyn VoiceMixer) -> std::io::Result<String> {
     let mut pipe = crate::pipe::connect_waiting(name)?;
-    let line = ipc::encode_line(&Msg::MicSub).map_err(std::io::Error::other)?;
+    let line = ipc::encode_line(&Msg::MicSub {
+        pid: Some(std::process::id()),
+    })
+    .map_err(std::io::Error::other)?;
     pipe.write_all(&line)?;
     pipe.flush()?;
     Ok(read_pushes(&mut BufReader::new(pipe), mixer, &mut |msg| {
@@ -257,7 +260,7 @@ mod tests {
         let (end, answers) = run(&f, &long);
         assert_eq!(end, "a sound is too long");
         assert!(answers.is_empty() && f.played.lock().unwrap().is_empty());
-        let (end, _) = run(&f, &[Msg::MicSub]);
+        let (end, _) = run(&f, &[Msg::MicSub { pid: None }]);
         assert_eq!(end, "not a mic.push");
     }
 }

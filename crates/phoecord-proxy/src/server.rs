@@ -93,7 +93,8 @@ async fn front(
     let host = auth.host().to_string();
     let port = auth.port_u16().unwrap_or(443);
     let intercept = port == 443 && app.cfg().intercepts(&host);
-    tokio::spawn(async move {
+    // The client behind `peer` is who plugins answer on this connection (SoundboardToVoice).
+    tokio::spawn(crate::mic_relay::CLIENT.scope(peer, async move {
         let upgraded = match hyper::upgrade::on(req).await {
             Ok(u) => u,
             Err(e) => return tracing::debug!("CONNECT upgrade failed: {e}"),
@@ -110,7 +111,7 @@ async fn front(
         if let Err(e) = result {
             tracing::debug!("{host}:{port}: {e:#}");
         }
-    });
+    }));
     Ok(Response::new(empty()))
 }
 
