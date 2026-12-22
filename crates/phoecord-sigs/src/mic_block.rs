@@ -530,3 +530,216 @@ impl Library<'_, '_> {
         found
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: usize = 0x1_8000_0000;
+    const TEXT: usize = 0x1000;
+    /// Where the pieces are in the text; `32768.0` is right after it, at `TEXT + 0x1000`.
+    const PROCESS_AT: usize = 0;
+    const WORKER_AT: usize = 0x80;
+
+    /// The processing, cut to what the locator reads, as on 2.0.101989.
+    #[rustfmt::skip]
+    const PROCESS: &[u8] = &[
+        0x41, 0x57,                                         // push r15
+        0x55,                                               // push rbp
+        0x48, 0x83, 0xEC, 0x18,                             // sub rsp, 0x18
+        0x4D, 0x89, 0xC5,                                   // mov r13, r8
+        0x48, 0x89, 0xC8,                                   // mov rax, rcx
+        0x4C, 0x8B, 0xA2, 0x88, 0x04, 0x00, 0x00,           // mov r12, qword ptr [rdx + 0x488]
+        0x4D, 0x8D, 0x44, 0x24, 0xF7,                       // lea r8, [r12 - 0x9]
+        0xB1, 0x04,                                         // mov cl, 0x4
+        0x49, 0x83, 0xF8, 0xF8,                             // cmp r8, -0x8
+        0x73, 0x02,                                         // jae 0x23
+        0xEB, 0x15,                                         // jmp 0x38
+        0x4D, 0x69, 0xC4, 0xE0, 0x01, 0x00, 0x00,           // imul r8, r12, 0x1e0
+        0xB1, 0x03,                                         // mov cl, 0x3
+        0x4D, 0x39, 0xC8,                                   // cmp r8, r9
+        0x75, 0x07,                                         // jne 0x38
+        0x4C, 0x8B, 0x74, 0x24, 0x50,                       // mov r14, qword ptr [rsp + 0x50]
+        0x31, 0xC9,                                         // xor ecx, ecx
+        0x89, 0x08,                                         // mov dword ptr [rax], ecx
+        0x48, 0x83, 0xC4, 0x18,                             // add rsp, 0x18
+        0x5D,                                               // pop rbp
+        0x41, 0x5F,                                         // pop r15
+        0xC3,                                               // ret
+    ];
+
+    /// The capture worker, cut likewise: the calls are relative to the pieces' places.
+    #[rustfmt::skip]
+    const WORKER: &[u8] = &[
+        0x55,                                               // push rbp
+        0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00,           // sub rsp, 0x100
+        0x48, 0x8D, 0xAC, 0x24, 0x80, 0x00, 0x00, 0x00,     // lea rbp, [rsp + 0x80]
+        0x48, 0x89, 0xCE,                                   // mov rsi, rcx
+        0xBA, 0x80, 0xBB, 0x00, 0x00,                       // mov edx, 0xbb80
+        0x48, 0x8B, 0x46, 0x28,                             // mov rax, qword ptr [rsi + 0x28]
+        0x44, 0x0F, 0xB6, 0x80, 0x32, 0x02, 0x00, 0x00,     // movzx r8d, byte ptr [rax + 0x232]
+        0x45, 0x84, 0xC0,                                   // test r8b, r8b
+        0x0F, 0x95, 0x46, 0x1D,                             // setne byte ptr [rsi + 0x1d]
+        0x44, 0x88, 0x45, 0x70,                             // mov byte ptr [rbp + 0x70], r8b
+        0x44, 0x0F, 0xB6, 0x5E, 0x1D,                       // movzx r11d, byte ptr [rsi + 0x1d]
+        0x44, 0x88, 0x5D, 0x18,                             // mov byte ptr [rbp + 0x18], r11b
+        0xC6, 0x45, 0x19, 0x00,                             // mov byte ptr [rbp + 0x19], 0x0
+        0x48, 0x8B, 0x56, 0x38,                             // mov rdx, qword ptr [rsi + 0x38]
+        0x48, 0x8D, 0x45, 0x10,                             // lea rax, [rbp + 0x10]
+        0x48, 0x89, 0x44, 0x24, 0x20,                       // mov qword ptr [rsp + 0x20], rax
+        0x48, 0x8D, 0x4D, 0x20,                             // lea rcx, [rbp + 0x20]
+        0x4C, 0x8B, 0x46, 0x48,                             // mov r8, qword ptr [rsi + 0x48]
+        0x4C, 0x8B, 0x4E, 0x50,                             // mov r9, qword ptr [rsi + 0x50]
+        0xE8, 0x26, 0xFF, 0xFF, 0xFF,                       // call 0x0
+        0x44, 0x0F, 0xB6, 0x6D, 0x20,                       // movzx r13d, byte ptr [rbp + 0x20]
+        0x44, 0x0F, 0xB6, 0x75, 0x50,                       // movzx r14d, byte ptr [rbp + 0x50]
+        0x44, 0x0F, 0xB6, 0x65, 0x51,                       // movzx r12d, byte ptr [rbp + 0x51]
+        0xF3, 0x0F, 0x59, 0x05, 0x0F, 0x0F, 0x00, 0x00,     // mulss xmm0, dword ptr [rip + 0xf0f]
+        0x45, 0x89, 0xF5,                                   // mov r13d, r14d
+        0x0F, 0xB6, 0x7D, 0x70,                             // movzx edi, byte ptr [rbp + 0x70]
+        0x41, 0x80, 0xFD, 0x02,                             // cmp r13b, 0x2
+        0x74, 0x0F,                                         // je 0x10d
+        0x44, 0x88, 0x6E, 0x17,                             // mov byte ptr [rsi + 0x17], r13b
+        0x48, 0x8B, 0x46, 0x28,                             // mov rax, qword ptr [rsi + 0x28]
+        0x44, 0x88, 0xA8, 0x39, 0x02, 0x00, 0x00,           // mov byte ptr [rax + 0x239], r13b
+        0x40, 0x84, 0xFF,                                   // test dil, dil
+        0x74, 0x11,                                         // je 0x123
+        0x48, 0x8B, 0x4E, 0x48,                             // mov rcx, qword ptr [rsi + 0x48]
+        0x48, 0x8B, 0x56, 0x50,                             // mov rdx, qword ptr [rsi + 0x50]
+        0x66, 0x0F, 0xEF, 0xD2,                             // pxor xmm2, xmm2
+        0xE8, 0x1D, 0x00, 0x00, 0x00,                       // call 0x140
+        0x48, 0x81, 0xC4, 0x00, 0x01, 0x00, 0x00,           // add rsp, 0x100
+        0x5D,                                               // pop rbp
+        0xC3,                                               // ret
+    ];
+
+    struct Mock {
+        text: Vec<u8>,
+        data: Vec<u8>,
+        functions: Vec<u8>,
+    }
+
+    impl Mock {
+        fn new() -> Mock {
+            let mut text = vec![0xCC; 0x1000];
+            text[PROCESS_AT..PROCESS_AT + PROCESS.len()].copy_from_slice(PROCESS);
+            text[WORKER_AT..WORKER_AT + WORKER.len()].copy_from_slice(WORKER);
+            let entry = |at: usize, len: usize| {
+                [TEXT + at, TEXT + at + len, 0x3000]
+                    .into_iter()
+                    .flat_map(|rva| (rva as u32).to_le_bytes())
+            };
+            Mock {
+                text,
+                data: 32768.0f32.to_le_bytes().to_vec(),
+                functions: entry(PROCESS_AT, PROCESS.len())
+                    .chain(entry(WORKER_AT, WORKER.len()))
+                    // The table's padding.
+                    .chain([0; 12])
+                    .collect(),
+            }
+        }
+
+        /// Overwrites the one place `from` is at with `to`, as long.
+        fn patch(mut self, from: &[u8], to: &[u8]) -> Mock {
+            let at: Vec<usize> = memchr::memmem::find_iter(&self.text, from).collect();
+            assert_eq!((at.len(), from.len()), (1, to.len()));
+            self.text[at[0]..at[0] + to.len()].copy_from_slice(to);
+            self
+        }
+
+        fn find(&self) -> Found<MicBlock> {
+            let spans = [
+                Span {
+                    addr: BASE + TEXT,
+                    bytes: &self.text,
+                    executable: true,
+                },
+                Span {
+                    addr: BASE + TEXT + 0x1000,
+                    bytes: &self.data,
+                    executable: false,
+                },
+            ];
+            mic_block(&Library {
+                spans: &spans,
+                base: BASE,
+                functions: &self.functions,
+            })
+        }
+    }
+
+    #[test]
+    fn the_block_and_its_flags_are_found() {
+        assert_eq!(
+            Mock::new().find(),
+            Ok(MicBlock {
+                process: BASE + TEXT + PROCESS_AT,
+                failed: 0,
+                open: 0x30,
+                muted: 8,
+            })
+        );
+    }
+
+    #[test]
+    fn a_flag_that_silences_nothing_is_not_the_mute() {
+        // `pxor xmm2, xmm2` before the fill becomes `pxor xmm3, xmm2`.
+        let mock = Mock::new().patch(&[0x66, 0x0F, 0xEF, 0xD2], &[0x66, 0x0F, 0xEF, 0xDA]);
+        assert_eq!(mock.find(), Err("mute flag not found".into()));
+        // The input's byte comes from another field.
+        let mock = Mock::new().patch(&[0xB6, 0x5E, 0x1D], &[0xB6, 0x5E, 0x1E]);
+        assert_eq!(mock.find(), Err("mute flag not found".into()));
+    }
+
+    #[test]
+    fn an_answer_that_is_not_published_is_not_the_gate() {
+        // The state is stored to the worker only.
+        let mock = Mock::new().patch(
+            &[0x44, 0x88, 0xA8, 0x39, 0x02, 0x00, 0x00],
+            &[0x44, 0x88, 0xA0, 0x39, 0x02, 0x00, 0x00],
+        );
+        let err = mock.find().unwrap_err();
+        assert!(err.contains("gate"), "{err}");
+    }
+
+    #[test]
+    fn another_block_or_rate_is_a_miss() {
+        // 441 frames.
+        let mock = Mock::new().patch(&[0xE0, 0x01, 0x00, 0x00], &[0xB9, 0x01, 0x00, 0x00]);
+        assert!(mock.find().unwrap_err().contains("matched 0 times"));
+        // Up to 7 channels.
+        let mock = Mock::new().patch(&[0x44, 0x24, 0xF7], &[0x44, 0x24, 0xF8]);
+        assert!(mock.find().unwrap_err().contains("matched 0 times"));
+        // 44.1 kHz.
+        let mock = Mock::new().patch(
+            &[0xBA, 0x80, 0xBB, 0x00, 0x00],
+            &[0xBA, 0x44, 0xAC, 0x00, 0x00],
+        );
+        assert!(mock.find().unwrap_err().contains("48000"));
+        // Samples of another scale.
+        let mut mock = Mock::new();
+        mock.data = 1.0f32.to_le_bytes().to_vec();
+        assert!(mock.find().unwrap_err().contains("samples"));
+    }
+
+    #[test]
+    fn a_second_caller_is_a_miss() {
+        let mut mock = Mock::new();
+        let at = 0x800;
+        let rel = (PROCESS_AT as i32) - (at as i32 + 5);
+        mock.text[at] = 0xE8;
+        mock.text[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+        assert!(mock.find().unwrap_err().contains("matched 2 times"));
+    }
+
+    #[test]
+    fn nothing_in_an_empty_library() {
+        let library = Library {
+            spans: &[],
+            base: BASE,
+            functions: &[],
+        };
+        assert!(mic_block(&library).is_err());
+    }
+}
