@@ -3217,7 +3217,8 @@ pub fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
 }
 
 /// Takes the windows the proxy's plugins open and close (`modal.poll`) and gives them to the
-/// modal surface. Ends when this process turns out to run the plugins itself.
+/// modal surface. Ends when this process turns out to run the plugins itself. A proxy that came
+/// late or was started anew is told first who this client is ([`crate::report`]).
 pub fn relay_windows() {
     use phoecord_transport::modal::ModalSink;
     // Asked for by the settings pages and by the windows' surface: one poller.
@@ -3233,9 +3234,10 @@ pub fn relay_windows() {
         .spawn(move || {
             let sink = crate::ui::modal::SharedSink;
             let mut id = 0;
+            let mut told = crate::report::Told::default();
             while in_process().is_none() {
                 id += 1;
-                match pipe::request(&name, &Msg::ModalPoll { id }) {
+                match told.request(&name, crate::report::kept(), &Msg::ModalPoll { id }) {
                     Ok(Msg::ModalOp {
                         op: Some(crate::ipc::ModalOp::Open { plugin, modal }),
                         ..
