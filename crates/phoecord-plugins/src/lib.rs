@@ -77,6 +77,7 @@ pub mod image_filename;
 pub mod image_link;
 pub mod image_zoom;
 pub mod implicit_relationships;
+pub mod instant_screenshare;
 pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
@@ -2221,6 +2222,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_youtube_embeds.ftl"),
     ),
     (
+        "instant_screenshare",
+        "en",
+        include_str!("../i18n/en/instant_screenshare.ftl"),
+    ),
+    (
+        "instant_screenshare",
+        "ru",
+        include_str!("../i18n/ru/instant_screenshare.ftl"),
+    ),
+    (
+        "instant_screenshare",
+        "pl",
+        include_str!("../i18n/pl/instant_screenshare.ftl"),
+    ),
+    (
+        "instant_screenshare",
+        "es",
+        include_str!("../i18n/es/instant_screenshare.ftl"),
+    ),
+    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -2541,6 +2562,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "mention_avatars",
     "message_latency",
     "anti_rickroll",
+    "instant_screenshare",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -2797,6 +2819,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),
         Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
+        Box::new(instant_screenshare::InstantScreenshare::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
         Box::new(unlocked_avatar_zoom::UnlockedAvatarZoom::new()),

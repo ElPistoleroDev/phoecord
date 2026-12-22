@@ -95,6 +95,7 @@ pub const KNOWN: &[&str] = &[
     "no_animations",
     "better_settings",
     "voice_chat_double_click",
+    "instant_screenshare",
     "fix_spotify_embeds",
     "better_youtube_embeds",
     "more_quick_reactions",
@@ -1855,6 +1856,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-better-youtube-embeds-ads",
+            ),
+        ],
+        "instant_screenshare" => vec![
+            SettingSpec::new(
+                "hotkey",
+                SettingKind::Text,
+                Val::Str("ctrl+alt+shift+g".into()),
+                "setting-instant-screenshare-hotkey",
+            ),
+            SettingSpec::new(
+                "startOnJoin",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-instant-screenshare-join",
             ),
         ],
         "voice_chat_double_click" => vec![
