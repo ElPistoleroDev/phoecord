@@ -1223,6 +1223,9 @@ phoenix-row-link-server-channel = { $server } · #{ $channel }
 phoenix-row-link-no-files = [без текста, вложений: { $files }]
 phoenix-row-link-no-embeds = [без текста, встраиваний: { $embeds }]
 phoenix-row-link-no-both = [без текста, вложений: { $files }, встраиваний: { $embeds }]
+# ReadReceipts (P.107): under your last message in a DM
+phoenix-row-receipt-sent = Отправлено
+phoenix-row-receipt-seen = Просмотрено
 
 # Phoenix: раздел настроек PhoeCord, страница PhoeCord (задача 2.3.24)
 phoenix-pc-title = PhoeCord

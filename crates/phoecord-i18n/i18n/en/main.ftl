@@ -1227,6 +1227,9 @@ phoenix-row-link-no-both = [no content, { $files ->
         [one] { $embeds } embed
        *[other] { $embeds } embeds
     }]
+# ReadReceipts (P.107): under your last message in a DM
+phoenix-row-receipt-sent = Sent
+phoenix-row-receipt-seen = Seen
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
