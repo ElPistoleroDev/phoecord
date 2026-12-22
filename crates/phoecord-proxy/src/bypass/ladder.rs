@@ -554,11 +554,19 @@ impl Ladder {
     pub fn checked(&mut self, id: u64, found: Found, now: Now) {
         let Some(why) = self.finish(id) else { return };
         match (why, found) {
-            (Why::Climb | Why::VoiceFailed, Found::Offline) => {
+            (why @ (Why::Climb | Why::VoiceFailed), Found::Offline) => {
                 // A step that worked is not blamed for a dead network. One that never did stays
                 // suspect: the loader does not say it twice.
                 if self.voice.worked {
                     self.voice.failed = false;
+                }
+                if why == Why::Climb && self.tried.len() > 1 {
+                    // The steps before this one may have failed for the same reason: this one is
+                    // no better than they are.
+                    let known = self.memory.networks.get(&self.network);
+                    let known = known.filter(|k| self.allowed(&k.step));
+                    self.doh = known.is_some_and(|k| k.doh);
+                    self.step = known.map_or(Step::Direct, |k| k.step.clone());
                 }
                 let until = self.offline.next(AFTER_OFFLINE, now);
                 self.health.clear();
@@ -1613,6 +1621,28 @@ mod tests {
             answer(&mut l, step, None, none(), 1805);
         }
         assert_eq!(l.want().light.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_climb_cut_short_by_a_dead_network_begins_anew() {
+        let mut l = begun(light());
+        // The network dies under the first check and is back before `a` would be judged.
+        answer(&mut l, None, None, parts(true, false, false), 1);
+        answer(&mut l, Some("a"), None, Found::Offline, 2);
+        l.tick(l.wake().unwrap(), 0);
+        answer(&mut l, None, None, all(), 8);
+        assert_eq!(l.memory().networks["home"].step, Step::Direct);
+        // A step that is known to work here is what it begins with.
+        l.network(Some("work".into()), s(9));
+        answer(&mut l, None, None, none(), 10);
+        answer(&mut l, Some("a"), None, all(), 11);
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(12));
+        }
+        answer(&mut l, Some("a"), None, parts(true, false, false), 13);
+        answer(&mut l, None, None, Found::Offline, 14);
+        l.tick(l.wake().unwrap(), 0);
+        answer(&mut l, Some("a"), None, all(), 20);
     }
 
     #[test]
