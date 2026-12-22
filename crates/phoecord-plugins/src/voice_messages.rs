@@ -12,7 +12,8 @@
 //! input device, mono at [`RATE`]); the plugin encodes the take as Ogg Opus with `opus-pure`
 //! (pure Rust, BSD-3-Clause; speech settings, [`BITRATE`]) and, like Vencord, works out the
 //! waveform from the recorded samples: the root mean square of each bin. A take stops by itself
-//! at [`MAX_MS`]. Escape or a click outside the window throws the take away. Without the loader
+//! at [`MAX_MS`]. Escape, a click outside the window or signing out of the account it was opened
+//! as throws the take away; switched off, the loader's microphone stops by itself. Without the loader
 //! (the proxy) there is no microphone, and the command says so. Vencord's button in the chat
 //! input is not here: the chat input is not hooked on Phoenix.
 //!
@@ -34,7 +35,7 @@ use phoecord_core::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-const PLUGIN_ID: &str = "voice_messages";
+pub const PLUGIN_ID: &str = "voice_messages";
 const SUB: &str = "voicemessage";
 const CDN: &str = "cdn.discordapp.com";
 const MEDIA: &str = "media.discordapp.net";
@@ -53,7 +54,9 @@ const WINDOW: &str = "record";
 const TICK: &str = "tick";
 const TICK_MS: u64 = 1000;
 
-/// The microphone the loader lends the plugin (an in-process launch on Windows).
+/// The microphone the loader lends the plugin (an in-process launch on Windows). It stops by
+/// itself when the plugin no longer runs (which hears nothing then, not even its timer) and a
+/// little after [`MAX_MS`], whatever the plugin does.
 pub trait Microphone: Send + Sync {
     /// Start recording from the default input device, mono at [`RATE`]; `Err` says why not.
     fn start(&self) -> Result<(), String>;
@@ -83,9 +86,10 @@ enum Take {
     },
 }
 
-/// The open recording window: the channel it sends to and the take.
+/// The open recording window: the channel it sends to, the account it was opened as and the take.
 struct Session {
     channel: u64,
+    account: Option<u64>,
     take: Take,
 }
 
@@ -152,6 +156,7 @@ impl VoiceMessages {
         }
         *self.session() = Some(Session {
             channel,
+            account: host.self_id(),
             take: Take::Ready,
         });
         match self.show(host) {
@@ -277,6 +282,7 @@ impl VoiceMessages {
                             duration_secs,
                             waveform,
                         },
+                    ..
                 }) = self.session().take_if(recorded)
                 else {
                     return;
@@ -301,6 +307,18 @@ impl VoiceMessages {
             && let Some(microphone) = self.microphone()
         {
             microphone.stop();
+        }
+    }
+
+    /// `account` signs out: its window goes, and what it records.
+    fn signed_out(&self, host: &mut dyn Host, account: Option<u64>) {
+        let theirs = self
+            .session()
+            .as_ref()
+            .is_some_and(|s| s.account.is_none() || account.is_none() || s.account == account);
+        if theirs {
+            self.cancel();
+            host.close_modal(WINDOW);
         }
     }
 
@@ -623,6 +641,10 @@ fn upload(
     }
 }
 
+fn is_logout(method: &str, route: &str) -> bool {
+    method == "POST" && route.trim_matches('/') == "auth/logout"
+}
+
 impl Plugin for VoiceMessages {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -630,7 +652,9 @@ impl Plugin for VoiceMessages {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::RestRequest { method, route } => is_interaction(method, route),
+            EventKind::RestRequest { method, route } => {
+                is_interaction(method, route) || is_logout(method, route)
+            }
             EventKind::Dispatch { name } => *name == TIMER_EVENT,
             EventKind::Ui { name } => matches!(*name, "modal_action" | "modal_closed"),
             _ => false,
@@ -654,6 +678,10 @@ impl Plugin for VoiceMessages {
                     };
                     *self.kept.lock() = Some(answer);
                 }
+            }
+            Event::RestRequest { method, route, .. } if is_logout(method, route) => {
+                let account = host.self_id();
+                self.signed_out(host, account);
             }
             Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
                 if payload.str_at(&["d", "tag"]) == Some(TICK) {
@@ -772,6 +800,8 @@ mod tests {
         windows: Vec<Modal>,
         timers: usize,
         notes: Vec<String>,
+        me: Option<u64>,
+        closed: usize,
     }
 
     impl Host for Files {
@@ -783,7 +813,11 @@ mod tests {
         }
         fn kv_set(&mut self, _: &str, _: Val) {}
         fn self_id(&self) -> Option<u64> {
-            None
+            self.me
+        }
+        fn close_modal(&mut self, id: &str) {
+            assert_eq!(id, WINDOW);
+            self.closed += 1;
         }
         fn notify(&mut self, _: &str, body: &str) {
             self.notes.push(body.into());
@@ -1109,5 +1143,37 @@ mod tests {
         assert!(h.uploads.is_empty() && mic.on.load(SeqCst));
         click(&p, &mut h, "cancel");
         assert!(!mic.on.load(SeqCst));
+    }
+
+    #[test]
+    fn signing_out_of_the_recording_account_stops_the_microphone() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mic = Arc::new(Mic::default());
+        let p = VoiceMessages::with_microphone(mic.clone());
+        let mut h = Files {
+            me: Some(7),
+            ..Files::default()
+        };
+        run(&p, &mut h, "");
+        click(&p, &mut h, "record");
+        let sign_out = |h: &mut Files, account| {
+            let (method, route) = ("POST", "/auth/logout");
+            assert!(p.wants(&EventKind::RestRequest { method, route }));
+            h.me = Some(account);
+            let body = None;
+            p.on_event(
+                h,
+                Event::RestRequest {
+                    method,
+                    route,
+                    body,
+                },
+            );
+        };
+        sign_out(&mut h, 8);
+        assert!(mic.on.load(SeqCst), "the other account's");
+        sign_out(&mut h, 7);
+        assert!(!mic.on.load(SeqCst));
+        assert_eq!((h.closed, h.uploads.len()), (1, 0));
     }
 }

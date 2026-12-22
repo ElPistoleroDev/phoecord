@@ -6,6 +6,10 @@
 //! buffer into the take. A take keeps at most [`MAX_MS`] of sound and drops what comes after
 //! (the plugin stops it there). [`WaveIn::stop`] ends the thread, which hands back the take:
 //! `waveInReset` returns the buffer that was filling, so the take ends where the click was.
+//!
+//! The thread also ends without a `stop`, which closes the device: at once when the plugin no
+//! longer runs (switched off, crashed; the take is thrown away), when the take is full, and at
+//! [`LIMIT`] by the clock, should the device give less sound than time passes.
 //! Nothing is written to disk.
 
 use phoecord_plugins::voice_messages::{MAX_MS, Microphone, RATE};
@@ -13,6 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Media::Audio::{
     CALLBACK_EVENT, HWAVEIN, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, WHDR_DONE,
@@ -29,6 +34,9 @@ const BUFFER_SAMPLES: usize = (RATE / 10) as usize;
 /// The most samples a take keeps.
 const MAX_SAMPLES: usize = (MAX_MS * RATE as u64 / 1000) as usize;
 
+/// The longest the device stays open. Past [`MAX_MS`], so that the plugin stops a take first.
+const LIMIT: Duration = Duration::from_millis(MAX_MS + 10_000);
+
 /// What has been recorded so far, capped at [`MAX_SAMPLES`].
 #[derive(Default)]
 struct Take {
@@ -40,6 +48,10 @@ impl Take {
         let room = MAX_SAMPLES.saturating_sub(self.samples.len());
         self.samples
             .extend_from_slice(&part[..part.len().min(room)]);
+    }
+
+    fn is_full(&self) -> bool {
+        self.samples.len() >= MAX_SAMPLES
     }
 
     fn ms(&self) -> u64 {
@@ -61,15 +73,21 @@ struct Running {
 }
 
 /// The default input device.
-#[derive(Default)]
 pub struct WaveIn {
+    /// Whether the plugin still runs.
+    wanted: Arc<dyn Fn() -> bool + Send + Sync>,
     running: Mutex<Option<Running>>,
     recorded_ms: Arc<AtomicU64>,
 }
 
 impl WaveIn {
-    pub fn new() -> WaveIn {
-        WaveIn::default()
+    /// Records only while `wanted` says so; asked about every 50 ms during a take.
+    pub fn new(wanted: impl Fn() -> bool + Send + Sync + 'static) -> WaveIn {
+        WaveIn {
+            wanted: Arc::new(wanted),
+            running: Mutex::default(),
+            recorded_ms: Arc::default(),
+        }
     }
 }
 
@@ -85,9 +103,10 @@ impl Microphone for WaveIn {
         let (opened, opened_rx) = mpsc::channel();
         let thread = {
             let stop = stop.clone();
+            let wanted = self.wanted.clone();
             std::thread::Builder::new()
                 .name("phoecord-microphone".into())
-                .spawn(move || record(&stop, &recorded, &opened))
+                .spawn(move || record(&stop, &*wanted, &recorded, &opened))
                 .map_err(|e| e.to_string())?
         };
         match opened_rx.recv() {
@@ -260,9 +279,33 @@ impl Drop for Device {
     }
 }
 
-/// The recording thread: open, say so, record until `stop`, give the take.
+/// Fills a take with `next` (waits for sound; `false`: the device failed) until `stop`, `limit`, a
+/// full take, or the plugin no longer runs: then nothing is kept.
+fn fill(
+    stop: &AtomicBool,
+    wanted: &dyn Fn() -> bool,
+    limit: Duration,
+    recorded_ms: &AtomicU64,
+    mut next: impl FnMut(&mut Take) -> bool,
+) -> Take {
+    let started = Instant::now();
+    let mut take = Take::default();
+    while !stop.load(Ordering::SeqCst) && !take.is_full() && started.elapsed() < limit {
+        if !wanted() {
+            return Take::default();
+        }
+        if !next(&mut take) {
+            break;
+        }
+        recorded_ms.store(take.ms(), Ordering::SeqCst);
+    }
+    take
+}
+
+/// The recording thread: open, say so, record (see [`fill`]), close, give the take.
 fn record(
     stop: &AtomicBool,
+    wanted: &dyn Fn() -> bool,
     recorded_ms: &AtomicU64,
     opened: &mpsc::Sender<Result<(), String>>,
 ) -> Take {
@@ -274,14 +317,13 @@ fn record(
         }
     };
     let _ = opened.send(Ok(()));
-    let mut take = Take::default();
-    while !stop.load(Ordering::SeqCst) {
+    let mut take = fill(stop, wanted, LIMIT, recorded_ms, |take| {
         // SAFETY: the device's own event, open while `device` lives.
         unsafe { WaitForSingleObject(device.event, 50) };
-        if device.collect(&mut take, true).is_err() {
-            break;
-        }
-        recorded_ms.store(take.ms(), Ordering::SeqCst);
+        device.collect(take, true).is_ok()
+    });
+    if !wanted() {
+        return Take::default();
     }
     // SAFETY: the open device; the buffer it was filling comes back marked done.
     unsafe { waveInReset(device.handle) };
@@ -308,8 +350,38 @@ mod tests {
 
     #[test]
     fn stop_without_a_start_gives_nothing() {
-        let mic = WaveIn::new();
+        let mic = WaveIn::new(|| true);
         assert!(mic.stop().is_empty());
         assert_eq!(mic.recorded_ms(), 0);
+    }
+
+    /// 100 ms of sound per call, without a device.
+    fn sound(take: &mut Take) -> bool {
+        take.push(&[1; BUFFER_SAMPLES]);
+        true
+    }
+
+    #[test]
+    fn a_plugin_switched_off_ends_the_recording_and_keeps_nothing() {
+        let asked = AtomicU64::new(0);
+        let wanted = || asked.fetch_add(1, Ordering::SeqCst) < 3;
+        let (stop, ms) = (AtomicBool::new(false), AtomicU64::new(0));
+        let take = fill(&stop, &wanted, LIMIT, &ms, sound);
+        assert_eq!(ms.load(Ordering::SeqCst), 300, "it was recording");
+        assert!(take.samples.is_empty());
+    }
+
+    #[test]
+    fn a_recording_nobody_stops_ends_by_itself() {
+        let (stop, ms) = (AtomicBool::new(false), AtomicU64::new(0));
+        let take = fill(&stop, &|| true, LIMIT, &ms, sound);
+        assert_eq!(take.ms(), MAX_MS, "a full take");
+        // A device that gives no sound: by the clock.
+        let limit = Duration::from_millis(30);
+        let silent = |_: &mut Take| {
+            std::thread::sleep(Duration::from_millis(5));
+            true
+        };
+        assert_eq!(fill(&stop, &|| true, limit, &ms, silent).ms(), 0);
     }
 }
