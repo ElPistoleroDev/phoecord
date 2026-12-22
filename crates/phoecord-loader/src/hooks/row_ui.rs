@@ -149,34 +149,41 @@ pub fn set_remote_marks(marks: RemoteMarks) {
     let _ = REMOTE_MARKS.set(marks);
 }
 
-/// Rows to draw again, and when: an answer of the proxy came after its row was drawn.
-static REDRAW: Mutex<Vec<(u64, Instant)>> = Mutex::new(Vec::new());
+/// Rows to draw again, when, and whether the new data was already there when queued (else the
+/// row only has to look again later): an answer of the proxy came after its row was drawn.
+static REDRAW: Mutex<Vec<(u64, Instant, bool)>> = Mutex::new(Vec::new());
 const REDRAW_MAX: usize = 256;
 
 /// Has `message`'s row drawn again at the first frame after `at` ([`repaint_marked`]).
 pub fn redraw_at(message: u64, at: Instant) {
+    let landed = at <= Instant::now();
     let mut queue = REDRAW.lock().unwrap_or_else(PoisonError::into_inner);
-    if !queue.contains(&(message, at)) {
+    if !queue.contains(&(message, at, landed)) {
         if queue.len() >= REDRAW_MAX {
             queue.remove(0);
         }
-        queue.push((message, at));
+        queue.push((message, at, landed));
     }
 }
 
-/// The queued rows whose time has come, each once.
-fn take_redraws(now: Instant) -> Vec<u64> {
-    let mut due = Vec::new();
+/// The queued rows whose time has come: those with new data, and those that only look again,
+/// each once.
+fn take_redraws(now: Instant) -> (Vec<u64>, Vec<u64>) {
+    let (mut landed, mut later) = (Vec::new(), Vec::new());
     REDRAW
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .retain(|&(id, at)| {
-            if at <= now && !due.contains(&id) {
-                due.push(id);
+        .retain(|&(id, at, new_data)| {
+            if at <= now {
+                let due = if new_data { &mut landed } else { &mut later };
+                if !due.contains(&id) {
+                    due.push(id);
+                }
             }
             at > now
         });
-    due
+    later.retain(|id| !landed.contains(id));
+    (landed, later)
 }
 
 /// The built-in plugins of this process, with the header marks switched on at start.
@@ -456,6 +463,9 @@ static ROW_FRAMES: OnceLock<Frames> = OnceLock::new();
 static PENDING_WAKE: std::sync::Mutex<Vec<(u64, u32, bool)>> = std::sync::Mutex::new(Vec::new());
 /// When [`wake_on_frame`] last refreshed the window.
 static WAKE_REFRESHED: AtomicU32 = AtomicU32::new(0);
+/// A row that was drawn has new data and no view of its own to notify: the next
+/// [`wake_on_frame`] refreshes the window once.
+static REFRESH_WANTED: AtomicBool = AtomicBool::new(false);
 /// How long to keep refreshing while waiting for a translation.
 const WAKE_LIMIT_MS: u32 = 20_000;
 /// How often [`wake_on_frame`] refreshes the window while a translation is on its way.
@@ -469,6 +479,13 @@ const WAKE_EVERY_MS: u32 = 80;
 /// On the client's UI thread, outside a draw, with the client's live window.
 pub unsafe fn wake_on_frame(window: usize) {
     use phoecord_plugins::translate::MessageTranslation;
+    // [`repaint_marked`]'s fallback; a busy window is tried again at the next frame.
+    if REFRESH_WANTED.swap(false, Ordering::Relaxed)
+        // SAFETY: the caller's contract: the client's live window, outside a draw.
+        && !unsafe { crate::hooks::element_rules::refresh::refresh_window(window) }
+    {
+        REFRESH_WANTED.store(true, Ordering::Relaxed);
+    }
     let now = frames::now_ms();
     let mut pending = match PENDING_WAKE.try_lock() {
         Ok(pending) => pending,
@@ -587,34 +604,36 @@ pub unsafe fn wake_row(clicked: usize, app: usize, message: u64, dismiss: bool) 
 
 /// Asks the client to draw again the rows of the messages whose marks a push just made deleted
 /// or edited ([`super::logger_marks::take_dirty`]), so a deletion is red within a frame instead
-/// of after `MessageLogger`'s delayed bare update (which stays as the fallback). A message
-/// whose row was never drawn has no entity here and is skipped: it draws with its mark when it
-/// scrolls in. Returns how many views were asked.
+/// of after `MessageLogger`'s delayed bare update (which stays as the fallback), and the rows of
+/// translations, pictures and other answers that landed. A message whose row was never drawn
+/// is skipped: it draws with its mark when it scrolls in. A drawn row with no view entity (on
+/// 2.0.x the row is an element, not a view) has the whole window refreshed once by
+/// [`wake_on_frame`], for new data only. Returns how many views were asked.
 ///
 /// # Safety
 /// On the client's UI thread with its own `app`, outside a draw (a frame callback).
 pub unsafe fn repaint_marked(app: usize) -> usize {
-    let mut ids = super::logger_marks::take_dirty();
-    ids.extend(super::translations::take_dirty());
-    ids.extend(take_redraws(Instant::now()));
+    let mut changed = super::logger_marks::take_dirty();
+    changed.extend(super::translations::take_dirty());
+    let (landed, later) = take_redraws(Instant::now());
+    changed.extend(landed);
     let Some(shared) = LIVE.get() else {
         return 0;
     };
-    if ids.is_empty() {
+    if changed.is_empty() && later.is_empty() {
         return 0;
     }
-    let entities: Vec<u64> = {
-        let inner = shared.lock();
-        ids.iter()
-            .filter_map(|id| inner.entities.get(id).copied())
-            .collect()
-    };
+    let (entities, window) = shared.lock().to_repaint(&changed, &later);
+    if window {
+        REFRESH_WANTED.store(true, Ordering::Relaxed);
+    }
     let repaints = REPAINTS.fetch_add(1, Ordering::Relaxed);
     if repaints < 20 {
         Logger::from_env().log(&format!(
-            "message rows: repaint: {} marked, {} with an entity",
-            ids.len(),
-            entities.len()
+            "message rows: repaint: {} marked, {} with an entity{}",
+            changed.len() + later.len(),
+            entities.len(),
+            if window { ", the window refreshed" } else { "" }
         ));
     }
     for &entity in &entities {
@@ -639,6 +658,8 @@ struct Inner {
     state: RowState,
     entities: HashMap<u64, u64>,
     order: VecDeque<u64>,
+    /// The messages of the rows drawn last, with or without an entity.
+    drawn: VecDeque<u64>,
     /// The window of the last row drawn: a click asks it for a frame (0 before any).
     window: usize,
 }
@@ -653,6 +674,7 @@ impl Shared {
                 state: RowState::default(),
                 entities: HashMap::new(),
                 order: VecDeque::new(),
+                drawn: VecDeque::new(),
                 window: 0,
             }),
         })
@@ -664,6 +686,30 @@ impl Shared {
 }
 
 impl Inner {
+    fn note_drawn(&mut self, message: u64) {
+        if !self.drawn.contains(&message) {
+            self.drawn.push_back(message);
+            if self.drawn.len() > ENTITIES {
+                self.drawn.pop_front();
+            }
+        }
+    }
+
+    /// The view entities to notify for `changed` (new data) and `later` (look again), and
+    /// whether the window must be refreshed: a drawn row in `changed` has no entity. `later`
+    /// never asks for that, or rows that ask to look again would keep an idle window drawing.
+    fn to_repaint(&self, changed: &[u64], later: &[u64]) -> (Vec<u64>, bool) {
+        let entities = changed
+            .iter()
+            .chain(later)
+            .filter_map(|id| self.entities.get(id).copied())
+            .collect();
+        let window = changed
+            .iter()
+            .any(|id| !self.entities.contains_key(id) && self.drawn.contains(id));
+        (entities, window)
+    }
+
     fn note_entity(&mut self, message: u64, entity: u64) {
         if self.entities.insert(message, entity).is_none() {
             self.order.push_back(message);
@@ -1179,8 +1225,16 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let now = Instant::now();
         let (mut plan, moving) = {
             let mut inner = self.shared.lock();
-            match frames::entity_of(&self.memory, call.cx)
-                .or_else(|| frames::entity_of(&self.memory, call.window))
+            inner.note_drawn(id);
+            // The 2.0.x row (the one with a text column) is an element, not a view: its `cx` is
+            // the app, which holds no entity id.
+            let view = super::message_row::text_column() == 0.0;
+            match view
+                .then(|| {
+                    frames::entity_of(&self.memory, call.cx)
+                        .or_else(|| frames::entity_of(&self.memory, call.window))
+                })
+                .flatten()
             {
                 Some(entity) => {
                     if inner.entities.get(&id) != Some(&entity) {
@@ -2185,19 +2239,39 @@ mod tests {
         for (id, at) in [(71, now), (71, now), (72, later), (71, later)] {
             redraw_at(id, at);
         }
+        // (new data, look again)
         let due = |at| {
-            let mut ids = take_redraws(at);
-            ids.retain(|id| [71, 72].contains(id));
-            ids
+            let (mut landed, mut again) = take_redraws(at);
+            landed.retain(|id| [71, 72].contains(id));
+            again.retain(|id| [71, 72].contains(id));
+            (landed, again)
         };
-        assert_eq!(due(now), [71]);
-        assert!(due(now).is_empty());
-        assert_eq!(due(later), [72, 71]);
+        assert_eq!(due(now), (vec![71], vec![]));
+        assert_eq!(due(now), (vec![], vec![]));
+        assert_eq!(due(later), (vec![], vec![72, 71]));
         for id in 0..2 * REDRAW_MAX as u64 {
             redraw_at(1_000 + id, later);
         }
         assert!(REDRAW.lock().unwrap().len() <= REDRAW_MAX);
         take_redraws(later);
+    }
+
+    #[test]
+    fn a_drawn_row_without_an_entity_refreshes_the_window_for_new_data_only() {
+        let shared = Shared::new(false);
+        let mut inner = shared.lock();
+        inner.note_drawn(1);
+        inner.note_drawn(2);
+        inner.note_entity(2, 22);
+        assert_eq!(inner.to_repaint(&[2], &[]), (vec![22], false));
+        assert_eq!(inner.to_repaint(&[1], &[]), (vec![], true));
+        assert_eq!(inner.to_repaint(&[], &[1, 2]), (vec![22], false));
+        assert_eq!(inner.to_repaint(&[3], &[]), (vec![], false), "never drawn");
+        for id in 10..10 + ENTITIES as u64 {
+            inner.note_drawn(id);
+        }
+        assert_eq!(inner.drawn.len(), ENTITIES);
+        assert_eq!(inner.to_repaint(&[1], &[]), (vec![], false));
     }
 
     /// On 2.0.x the header is built of nodes during the row's render: the render says which
