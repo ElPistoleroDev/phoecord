@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A power cut or two PhoeCord windows saving at once could empty `config.toml` or a plugin's saved data (pins, tags, history). These files are replaced whole now. Not seen live yet.
 - A plugin's saved data (pins, tags, history) was lost if a backup or a virus scanner held the file when PhoeCord first read it. Not seen live yet.
 - macOS and Linux: a plugin's first lookup after the computer slept could hang for 15 seconds. Not seen live yet.
+- A file whose name has letters outside English could be lost from a message that a plugin changed. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
