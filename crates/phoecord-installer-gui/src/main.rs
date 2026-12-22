@@ -11,6 +11,7 @@
 mod app;
 mod backdrop;
 mod backend;
+mod bypass;
 #[cfg(debug_assertions)]
 mod devshot;
 mod discord_build;

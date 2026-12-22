@@ -1170,6 +1170,7 @@ mod tests {
             proxy_exe_found: true,
             discord_autostart: false,
             phoenix_blocked: false,
+            flow_driver: None,
         }
     }
 

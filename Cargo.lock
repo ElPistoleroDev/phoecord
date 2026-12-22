@@ -3812,6 +3812,7 @@ dependencies = [
  "egui-phosphor",
  "fastrand",
  "image",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",
@@ -3825,6 +3826,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml_edit",
  "winit",
  "winresource",
 ]
@@ -5297,6 +5299,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
