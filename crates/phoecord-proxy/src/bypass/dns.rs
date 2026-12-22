@@ -249,13 +249,23 @@ pub fn never_discord(ip: &IpAddr) -> bool {
 }
 
 /// Whether the system's answer `system` is a lie, given `true_` from DNS-over-HTTPS (empty when
-/// no resolver could be reached). Discord's addresses differ from place to place but stay in the
-/// same few networks, so one address near a true one is enough.
+/// no resolver could be reached: then there is nothing better than the system's answer, and asking
+/// again for each connection would only cost seconds). Discord's addresses differ from place to
+/// place but stay in the same few networks, so one address near a true one is enough.
 pub fn is_lie(system: &[IpAddr], true_: &[IpAddr]) -> bool {
+    if true_.is_empty() || system.iter().any(stands_in) {
+        return false;
+    }
     if system.iter().all(never_discord) {
         return true; // also: no answer at all
     }
-    !true_.is_empty() && !system.iter().any(|a| true_.iter().any(|b| near(a, b)))
+    !system.iter().any(|a| true_.iter().any(|b| near(a, b)))
+}
+
+/// An address of 198.18.0.0/15, which nobody has on the internet: VPN programs (Clash, sing-box)
+/// answer with one for each name and send what goes there to the name's real server.
+fn stands_in(ip: &IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(ip) if ip.octets()[0] == 198 && ip.octets()[1] & 0xfe == 18)
 }
 
 fn near(a: &IpAddr, b: &IpAddr) -> bool {
@@ -323,8 +333,11 @@ mod tests {
     fn tells_a_lie_from_another_true_address() {
         let truth = ips(&["162.159.128.233"]);
         assert!(is_lie(&[], &truth));
-        assert!(is_lie(&[], &[]));
-        assert!(is_lie(&ips(&["195.175.254.2"]), &[]));
+        // Without a true address there is nothing to use instead.
+        assert!(!is_lie(&[], &[]));
+        assert!(!is_lie(&ips(&["195.175.254.2"]), &[]));
+        // A VPN's stand-in address: it knows the way to Discord by it.
+        assert!(!is_lie(&ips(&["198.18.0.7"]), &truth));
         assert!(is_lie(&ips(&["0.0.0.0"]), &truth));
         assert!(is_lie(&ips(&["5.5.5.5"]), &truth));
         assert!(!is_lie(&ips(&["162.159.135.232"]), &truth));
