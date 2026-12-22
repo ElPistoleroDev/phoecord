@@ -86,8 +86,18 @@ impl Doh {
                 );
                 Ok(addresses)
             }
-            // An answer that is too old is better than none.
-            Err(e) => old.ok_or(e),
+            // An answer that is too old is better than none, and good for a while: every
+            // connection would wait for all resolvers otherwise.
+            Err(e) => {
+                let old = old.ok_or(e)?;
+                let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(k) = kept.get_mut(&host) {
+                    k.until = k
+                        .until
+                        .max(Instant::now() + Duration::from_secs(*KEEP.start()));
+                }
+                Ok(old)
+            }
         }
     }
 
@@ -327,6 +337,24 @@ mod tests {
         let mut refused = m.clone();
         refused[3] |= 5;
         assert!(addresses(&refused).is_err());
+    }
+
+    #[tokio::test]
+    async fn without_a_resolver_an_old_answer_is_not_asked_for_each_time() {
+        let doh = Doh::with(crate::upstream_tls(None), Vec::new());
+        let old = Kept {
+            addresses: ips(&["162.159.128.233"]),
+            until: Instant::now(),
+        };
+        let kept = |doh: &Doh| doh.kept.lock().unwrap()["discord.com"].until > Instant::now();
+        doh.kept.lock().unwrap().insert("discord.com".into(), old);
+        assert!(!kept(&doh));
+        let found = doh.resolve("discord.com").await.unwrap();
+        assert_eq!(found, ips(&["162.159.128.233"]));
+        assert!(
+            kept(&doh),
+            "the next connection does not wait for the resolvers"
+        );
     }
 
     #[test]
