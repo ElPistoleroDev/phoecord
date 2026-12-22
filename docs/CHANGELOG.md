@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - ShowAllMessageButtons on Windows: it logged `patched` but the bar over a message kept its usual buttons, and pressing Shift alone no longer reached Discord. It now changes the flag the bar is built from, so the extra buttons show without Shift; clicks still see the real Shift, so "Delete" still asks. Not checked live yet.
+- Built-in theme **Midnight**: a long title on the SpotifyControls card ends in "…" inside the card. The card is narrower there, and titles were still shortened for its full width. Any theme that sets the card's side margins counts now. Not checked live yet.
 - Built-in theme **Midnight**: the SpotifyControls card lines up with the user panel; it began left of it and its right end was cut. Not checked live yet.
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.

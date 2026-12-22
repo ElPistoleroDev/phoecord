@@ -33,7 +33,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::user_stack::StackTop;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
-use crate::ui::spotify_player::{Colours, clock, colours, ellipsize, filled};
+use crate::ui::spotify_player::{CARD_ID, Colours, clock, colours, ellipsize, filled, margins};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -70,7 +70,6 @@ const BUTTON_ICON: f32 = 18.0;
 /// artists, the row of buttons (each has its own, [`BUTTONS`]), the row with the times, and the
 /// progress bar with what is played of it. A theme's rule wins over the looks written here; the
 /// names are left off where the client's click functions are not located.
-const CARD_ID: &str = "phoecord-spotify-card";
 const TITLE_ID: &str = "phoecord-spotify-title";
 const ARTIST_ID: &str = "phoecord-spotify-artist";
 const BUTTONS_ID: &str = "phoecord-spotify-buttons";
@@ -177,9 +176,15 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
 const GAP: f32 = 8.0;
 const COVER: f32 = 36.0;
 const BAR_HEIGHT: f32 = 4.0;
-/// What the card's rows have inside the border and the padding, and what a name takes beside
-/// the cover.
-const INNER: f32 = PANEL_WIDTH - 2.0 - 2.0 * GAP;
+
+/// How wide a line of text may be in a card `margins` pixels narrower than the panel: what the
+/// card's rows have inside the border and the padding, less the cover beside the names.
+fn names_width(margins: f32, has_cover: bool) -> f32 {
+    let inner = PANEL_WIDTH - margins - 2.0 - 2.0 * GAP;
+    let cover = if has_cover { COVER + GAP } else { 0.0 };
+    (inner - cover).max(0.0)
+}
+
 const TITLE_SIZE: f32 = 14.0;
 const ARTIST_SIZE: f32 = 12.0;
 
@@ -432,11 +437,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         let text = |s: &str| intern(s).map(Child::Text);
 
         let has_cover = playing.cover.is_some();
-        let names_width = if has_cover {
-            INNER - COVER - GAP
-        } else {
-            INNER
-        };
+        let names_width = names_width(margins(), has_cover);
         let mut lines = Vec::new();
         for (id, line, size, color) in [
             (TITLE_ID, &playing.title, TITLE_SIZE, colours.text),
@@ -599,6 +600,19 @@ mod tests {
     use crate::found::View;
     use crate::hooks::element::{interned_at, stand_in};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_name_is_cut_to_the_card_the_theme_leaves() {
+        // Without a theme's margins, as before they were read.
+        assert_eq!(names_width(0.0, false), 341.0);
+        assert_eq!(names_width(0.0, true), 297.0);
+        assert_eq!(names_width(94.0, true), 203.0);
+        assert_eq!(names_width(1000.0, true), 0.0);
+        let title = "x".repeat(40);
+        let wide = ellipsize(&title, names_width(0.0, true), TITLE_SIZE);
+        let narrow = ellipsize(&title, names_width(94.0, true), TITLE_SIZE);
+        assert!(narrow.ends_with('…') && narrow.chars().count() < wide.chars().count());
+    }
 
     /// Reads the test's own memory: the stand-in `Div`s and elements are real allocations here.
     struct Local;
