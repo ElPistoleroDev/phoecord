@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 pub const MAX_OPEN: usize = 8;
 /// Modals open at once for one plugin.
 pub const MAX_PER_PLUGIN: usize = 3;
-/// The most field states the client's text input keeps (`hooks::input::STATES`); a field past
-/// that is drawn as its label only.
+/// The most fields open at once in all modals; a field past that is drawn as its label only. The
+/// numbers of a closed modal's fields are given out again ([`FieldKey`]).
 pub const MAX_FIELDS: usize = 200;
 
 /// What the click key's low bits hold: `0` the area outside the panel, `1 + n` the n-th button
@@ -94,8 +94,18 @@ struct Open {
     /// number is what the modal replaced: a click there, or text typed there, is not for it.
     shown: bool,
     /// The key of each field's state in the client's text input, by field id.
-    field_keys: HashMap<String, usize>,
+    field_keys: HashMap<String, FieldKey>,
     typed: HashMap<String, String>,
+}
+
+/// Which state of the client's text input a field uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldKey {
+    /// The state's number, given out again once its modal is gone.
+    pub state: usize,
+    /// The opening it is for: a state whose opening changed has to start blank
+    /// (`hooks::input::Fields::opened`).
+    pub opening: u64,
 }
 
 /// One part of the top modal's body, ready to draw.
@@ -105,7 +115,7 @@ pub struct DrawnItem {
     /// For a field: what the user has typed so far.
     pub typed: String,
     /// For a field: its state's number in the text input; `None` past [`MAX_FIELDS`].
-    pub field_key: Option<usize>,
+    pub field_key: Option<FieldKey>,
 }
 
 /// What the top modal looks like now.
@@ -126,6 +136,10 @@ pub struct Modals {
     out: Vec<Outgoing>,
     next_seq: u64,
     next_field: usize,
+    /// Field numbers of modals that are gone.
+    free_fields: Vec<usize>,
+    /// Counts the openings, replacing ones too ([`FieldKey::opening`]).
+    openings: u64,
     /// Counts every change, so a hook can tell whether it has to draw again.
     version: u64,
 }
@@ -158,13 +172,15 @@ impl Modals {
         if self.open.len() >= MAX_OPEN {
             return Err(format!("{MAX_OPEN} modals are open already"));
         }
+        self.openings += 1;
         let mut field_keys = HashMap::new();
         for item in modal.side.iter().chain(&modal.body) {
             if let ModalItem::Field { id, .. } = item
-                && self.next_field < MAX_FIELDS
+                && !field_keys.contains_key(id)
+                && let Some(state) = self.field_state()
             {
-                self.next_field += 1;
-                field_keys.insert(id.clone(), self.next_field);
+                let opening = self.openings;
+                field_keys.insert(id.clone(), FieldKey { state, opening });
             }
         }
         let seq = replaced.unwrap_or_else(|| {
@@ -181,6 +197,24 @@ impl Modals {
         });
         self.version += 1;
         Ok(())
+    }
+
+    /// A field number no open modal uses.
+    fn field_state(&mut self) -> Option<usize> {
+        self.free_fields.pop().or_else(|| {
+            (self.next_field < MAX_FIELDS).then(|| {
+                self.next_field += 1;
+                self.next_field
+            })
+        })
+    }
+
+    /// Takes the modal at `at` out of the stack; its field numbers are free again.
+    fn take(&mut self, at: usize) -> Open {
+        let open = self.open.remove(at);
+        self.free_fields
+            .extend(open.field_keys.values().map(|k| k.state));
+        open
     }
 
     /// Closes the plugin's modal `id` without telling the plugin; `false` if it is not open.
@@ -344,7 +378,7 @@ impl Modals {
                 self.finish_quiet(at, reason);
             }
             None => {
-                self.open.remove(at);
+                self.take(at);
                 self.version += 1;
             }
         }
@@ -353,7 +387,7 @@ impl Modals {
     /// Removes the modal at `at` and tells the plugin it closed, without its fields (a button
     /// already said them).
     fn finish_quiet(&mut self, at: usize, reason: CloseReason) {
-        let open = self.open.remove(at);
+        let open = self.take(at);
         self.out.push(Outgoing::Closed {
             plugin: open.plugin,
             modal: open.modal.id,
@@ -593,6 +627,7 @@ mod tests {
             for slot in [Slot::Outside, Slot::Button(0), Slot::Button(1)] {
                 keys.insert(click_key(view.seq, slot));
             }
+            assert!(view.body[1].field_key.is_some(), "opening {i}");
             m.close("raw", "a");
             m.take_outgoing();
         }

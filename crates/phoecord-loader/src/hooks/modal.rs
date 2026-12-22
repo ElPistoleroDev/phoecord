@@ -869,19 +869,20 @@ unsafe fn field(
     id: &str,
     label: &str,
     typed: &str,
-    key: Option<usize>,
+    key: Option<crate::ui::modal::FieldKey>,
 ) -> Option<Child> {
     // SAFETY (every call below): forwarded from the caller's contract.
     let label = unsafe { text(builders, label, text_style(13.0, MUTED_TEXT)) };
     let input = match (inputs, key) {
         (Some(inputs), Some(key)) => {
             let mut said = None;
+            inputs.fields.opened(key.state, key.opening);
             let field = unsafe {
                 builders.text_input(
                     mem,
                     &mut *inputs.fields,
                     inputs.at,
-                    key,
+                    key.state,
                     typed,
                     "",
                     |text| said = Some(text.to_string()),
