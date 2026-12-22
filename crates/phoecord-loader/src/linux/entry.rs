@@ -427,6 +427,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         && menus.is_none()
         && mentions.is_none()
     {
+        // The panel stack's hooks may be prepared: none is live, so this cannot fail.
+        let _ = set.roll_back(before);
         #[cfg(target_arch = "x86_64")]
         crate::worker::linux_panel_stack_installed(log, false);
         return false;

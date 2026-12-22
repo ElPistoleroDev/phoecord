@@ -2423,6 +2423,20 @@ impl Builders {
         Ok(built.clickable)
     }
 
+    /// Fallback for an inactive component. Always initializes its return slot.
+    ///
+    /// # Safety
+    /// As [`Builders::append`].
+    #[cfg(all(native_hooks, feature = "dll"))]
+    pub(super) unsafe fn empty_element(&self) -> [usize; 4] {
+        // SAFETY: the component is running on the GPUI thread with the live builders.
+        unsafe {
+            self.make(Child::EmptyDiv)
+                .expect("empty Div needs no optional builders")
+                .0
+        }
+    }
+
     /// One child as an `AnyElement`.
     ///
     /// # Safety

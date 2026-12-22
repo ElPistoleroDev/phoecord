@@ -102,8 +102,12 @@ impl Delivery {
 
     /// The payloads waiting for the client, oldest first. Only the dispatch detour calls this: it
     /// feeds them to the client's own handlers, without running the plugin chain on them again.
+    /// One that no longer holds stays out ([`Engine::local_goes_out`]).
     pub fn take_locals(&self) -> Vec<Val> {
-        self.queue().drain(..).collect()
+        // Taken first: a plugin is asked with the queue unlocked.
+        let mut waiting: Vec<Val> = self.queue().drain(..).collect();
+        waiting.retain_mut(|payload| self.engine.local_goes_out(payload));
+        waiting
     }
 
     pub fn dropped(&self) -> Dropped {
@@ -941,6 +945,41 @@ mod tests {
         let lines = lines.lock().unwrap();
         let logged = lines.iter().filter(|l| l.starts_with("no dispatch hook"));
         assert_eq!(logged.count(), 1, "the first drop only");
+    }
+
+    /// Translate is asked about its update when it is taken for the client, not when it is queued.
+    #[test]
+    fn a_translation_overtaken_by_an_edit_stays_out() {
+        use phoecord_plugins::translate::{LOCAL_MARK, Translate};
+        let engine = Arc::new(Engine::new(
+            Chain::new(vec![Box::new(Translate::new())]),
+            Shared::new(std::env::temp_dir().join("phoecord-in-process-translate")),
+            Config::default(),
+        ));
+        engine.chain.set_enabled(["translate".to_string()]);
+        let transport = InProcessTransport::new(engine, all(), logger().0);
+        let message = |content: &str| {
+            serde_json::json!({"id": "5", "channel_id": "8", "content": content}).to_string()
+        };
+        transport.dispatch("MESSAGE_CREATE", message("Hello").as_bytes());
+        // What an undone translation queues.
+        let restore = || {
+            let d: serde_json::Value = serde_json::from_str(&message("Hello")).unwrap();
+            let mut frame =
+                Val::from_json(serde_json::json!({"op": 0, "t": "MESSAGE_UPDATE", "d": d}));
+            frame.set(LOCAL_MARK, Val::Bool(true));
+            transport.delivery().gateway(vec![frame], Vec::new());
+        };
+        restore();
+        let taken = transport.delivery().take_locals();
+        assert_eq!(names(&taken), ["MESSAGE_UPDATE"]);
+        assert_eq!(taken[0].get(LOCAL_MARK), None);
+        // Queued while the gateway thread is at the edit.
+        restore();
+        let queued = std::mem::take(&mut *transport.delivery().queue());
+        transport.dispatch("MESSAGE_UPDATE", message("Goodbye").as_bytes());
+        transport.delivery().queue().extend(queued);
+        assert!(transport.delivery().take_locals().is_empty());
     }
 
     #[test]

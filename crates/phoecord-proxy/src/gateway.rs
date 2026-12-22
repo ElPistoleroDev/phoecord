@@ -311,8 +311,11 @@ where
                 // A plugin send from outside a frame, already through the Send chain.
                 u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
             }
-            Ok(v) = locals.recv() => {
+            Ok(mut v) = locals.recv() => {
                 // A payload a plugin made for this client alone (e.g. a slash command answer).
+                if !app.engine.local_goes_out(&mut v) {
+                    continue;
+                }
                 c_tx.send(frame(codec, Some(&mut deflater), codec.encode(&v))?).await?;
             }
             Ok(()) = reloads.changed() => {
@@ -386,6 +389,74 @@ mod tests {
             to_client(false, true, v("frame"), Vec::new()),
             Some(vec![v("frame")])
         );
+    }
+
+    /// Translate is asked about its update when this connection writes it, after the frames before.
+    #[tokio::test]
+    async fn a_translation_overtaken_by_an_edit_stays_out() {
+        use super::{Codec, Compression, Encoding, Message, bridge};
+        use futures_util::{SinkExt, StreamExt};
+        use phoecord_plugins::translate::{LOCAL_MARK, Translate};
+        use phoecord_transport::config::{Config, Paths};
+        use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
+
+        let dir = std::env::temp_dir().join(format!("phoecord-bridge-tr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = Paths {
+            config: dir.join("config.toml"),
+            data: dir.join("data"),
+        };
+        let mut cfg = Config::default();
+        cfg.set_enabled("translate", true).unwrap();
+        let chain = phoecord_plugin_runtime::Chain::new(vec![Box::new(Translate::new())]);
+        let app = crate::Proxy::new(paths, cfg, chain, false).unwrap();
+        let (client_end, client) = tokio::io::duplex(1 << 16);
+        let (server_end, upstream) = tokio::io::duplex(1 << 16);
+        let mut client_end = WebSocketStream::from_raw_socket(client_end, Role::Client, None).await;
+        let mut server_end = WebSocketStream::from_raw_socket(server_end, Role::Server, None).await;
+        let codec = Codec {
+            encoding: Encoding::Json,
+            compression: Compression::None,
+        };
+        let running = tokio::spawn(bridge(
+            app.clone(),
+            WebSocketStream::from_raw_socket(client, Role::Server, None).await,
+            WebSocketStream::from_raw_socket(upstream, Role::Client, None).await,
+            codec,
+        ));
+        let message = |name: &str, content: &str| {
+            serde_json::json!({"op": 0, "t": name,
+                "d": {"id": "5", "channel_id": "8", "content": content}})
+        };
+        // What an undone translation queues.
+        let restore = || {
+            let mut frame = Val::from_json(message("MESSAGE_UPDATE", "Hello"));
+            frame.set(LOCAL_MARK, Val::Bool(true));
+            frame
+        };
+        let mut next = async |sent: Option<serde_json::Value>| {
+            if let Some(sent) = sent {
+                server_end
+                    .send(Message::text(sent.to_string()))
+                    .await
+                    .unwrap();
+            }
+            let wait = std::time::Duration::from_secs(5);
+            let got = tokio::time::timeout(wait, client_end.next()).await;
+            let text = got.unwrap().unwrap().unwrap().into_text().unwrap();
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()
+        };
+        let created = message("MESSAGE_CREATE", "Hello");
+        assert_eq!(next(Some(created.clone())).await, created);
+        app.locals.send(restore()).unwrap();
+        assert_eq!(next(None).await, message("MESSAGE_UPDATE", "Hello"));
+        let edit = message("MESSAGE_UPDATE", "Goodbye");
+        assert_eq!(next(Some(edit.clone())).await, edit);
+        app.locals.send(restore()).unwrap();
+        let after = message("MESSAGE_CREATE", "after");
+        app.locals.send(Val::from_json(after.clone())).unwrap();
+        assert_eq!(next(None).await, after, "the way back came too late");
+        running.abort();
     }
 
     #[test]

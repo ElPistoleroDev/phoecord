@@ -20,6 +20,8 @@
 //! **Text fields:** where the client's text input is located a [`Node::Field`] is one; elsewhere
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
 
+mod languages;
+
 use super::backup::{self, Plan};
 use super::chat_buttons::ChatButton;
 use super::packages::Ui;
@@ -130,6 +132,7 @@ pub struct Button {
 /// Which text a [`Node::Field`] holds.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FieldId {
+    LanguageSearch(String),
     Search,
     Upstream,
     /// A text, number or list setting; a list is one item per line.
@@ -283,6 +286,9 @@ pub enum Node {
 /// What the user clicked. A switch also says the state it now shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Press {
+    LanguageMenu(String),
+    LanguagePage(String, usize),
+    LanguagePick(String, String),
     Quick(QuickAction),
     AskRestart,
     /// The restart card's button: restarts at once, as Vencord's does.
@@ -417,6 +423,7 @@ pub struct Notice {
 /// What the pages remember between draws.
 #[derive(Default)]
 pub struct State {
+    languages: languages::Picker,
     page: Option<SectionPage>,
     pub view: plugins_page::View,
     /// The filter's list is open.
@@ -443,6 +450,7 @@ impl State {
         if self.page.replace(page).is_some_and(|last| last != page) {
             self.pending = None;
             self.notice = None;
+            self.languages = Default::default();
             self.open = None;
             self.buttons_open = false;
             self.filter_open = false;
@@ -463,6 +471,7 @@ impl State {
     /// Escape, or the page left while a modal was open: closes it. Whether one was.
     pub fn escape(&mut self) -> bool {
         let was = self.modal_open();
+        self.languages = Default::default();
         self.open = None;
         self.buttons_open = false;
         self.pending = None;
@@ -494,7 +503,19 @@ impl State {
         if !matches!(press, Press::TagMenu | Press::Tag(_)) {
             self.tags_open = false;
         }
+        if !matches!(
+            press,
+            Press::LanguageMenu(_) | Press::LanguagePage(..) | Press::LanguagePick(..)
+        ) {
+            self.languages = Default::default();
+        }
         Some(match press {
+            Press::LanguageMenu(_) | Press::LanguagePage(..) | Press::LanguagePick(..) => {
+                if self.open.as_deref() != Some("translate") {
+                    return None;
+                }
+                return self.languages.press(press);
+            }
             Press::FilterMenu => {
                 self.filter_open = !self.filter_open;
                 return None;
@@ -615,6 +636,10 @@ impl State {
     /// Text typed into the field `id`: where a text input, once there is one, reports.
     pub fn typed(&mut self, id: &FieldId, text: &str) -> Option<Effect> {
         Some(match id {
+            FieldId::LanguageSearch(key) => {
+                self.languages.search(key, text);
+                return None;
+            }
             FieldId::Search => {
                 self.view.query = text.to_string();
                 self.open = None;
@@ -1186,7 +1211,7 @@ fn plugin_modal(state: &State, src: &Source<'_>, remove_label: &str, ui: Ui<'_>)
     }
     let id = state.open.as_deref()?;
     let dialog = plugins_page::dialog(src, id)?;
-    Some(settings_modal(dialog, remove_label, ui))
+    Some(settings_modal(dialog, remove_label, ui, &state.languages))
 }
 
 /// A plugin's name as the site's URL segment, as the site's `slugOf`: runs of anything but ASCII
@@ -1206,7 +1231,12 @@ pub fn site_slug(name: &str) -> String {
 
 /// A plugin's modal, after Vencord's `PluginModal`: what it does and who made it, then its
 /// settings, then removing a package.
-fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
+fn settings_modal(
+    dialog: Dialog,
+    remove_label: &str,
+    ui: Ui<'_>,
+    languages: &languages::Picker,
+) -> Node {
     let plain = |key: &str| ui(key, &[]);
     let mut children = vec![Node::Text(dialog.description.clone())];
     // Vencord's tags: what the plugin touches.
@@ -1257,6 +1287,15 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
                 plugin: plugin.clone(),
                 key: key.clone(),
             });
+        if plugin == "translate" && control.kind == SettingKind::Text && languages::supported(&key)
+        {
+            children.push(Node::Label {
+                text: control.label,
+                reset,
+            });
+            languages.draw(&mut children, &key, &control.text, ui);
+            continue;
+        }
         match control.kind {
             SettingKind::Bool => {
                 let press = Press::Flag {
