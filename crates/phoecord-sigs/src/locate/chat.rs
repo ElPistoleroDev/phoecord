@@ -62,13 +62,12 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
     let [runner] = runner.as_slice() else {
         return Err(format!("message command runners: {runner:?}"));
     };
-    let shim = super::busiest(
-        "message command shim",
-        runner
-            .callers()
-            .iter()
-            .map(|func| (func.flat_callers().iter().count(), *func)),
-    )?;
+    let shim = runner
+        .callers()
+        .iter()
+        .max_by_key(|func| func.flat_callers().iter().count())
+        .copied()
+        .ok_or("message command runner has no callers")?;
     let callbacks = shim.flat_callers();
     let runner_callers = runner.callers();
     let callback = |command: u64| {
