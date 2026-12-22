@@ -24,7 +24,7 @@ use crate::hooks::element::{
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::input::Inputs;
-use crate::hooks::input_handler::{Draft, DraftReader};
+use crate::hooks::input_handler::{Draft, DraftReader, Slot, entity_slot};
 use crate::hooks::style::{Align, Direction, Edges, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use phoecord_plugins::character_counter::{Counter, Tone};
@@ -237,6 +237,8 @@ pub struct Fetcher {
     /// ([`now_ms`], 0 never).
     prepared: AtomicU32,
     fetched: AtomicU32,
+    /// The composer's entity ([`Fetcher::set_composer`]), 0 until it was drawn.
+    composer: AtomicU64,
 }
 
 /// How often the composer view is looked at, and the draft read (memory reads only).
@@ -250,10 +252,17 @@ impl Fetcher {
             text: Mutex::new(None),
             prepared: AtomicU32::new(0),
             fetched: AtomicU32::new(0),
+            composer: AtomicU64::new(0),
         }
     }
 
-    fn describe(&self) -> String {
+    /// The composer's entity, from its draw: [`Self::read`] checks an editor against it without
+    /// waiting for its next draw.
+    pub(crate) fn set_composer(&self, entity: u64) {
+        self.composer.store(entity, Ordering::Release);
+    }
+
+    pub(crate) fn describe(&self) -> String {
         self.reader
             .lock()
             .ok()
@@ -297,7 +306,14 @@ impl Fetcher {
         let Some(reader) = guard.as_mut() else {
             return false;
         };
-        let draft = reader.fetch(mem, app, window, log);
+        let mut draft = reader.fetch(mem, app, window, log);
+        let composer = self.composer.load(Ordering::Acquire) as usize;
+        if draft == Draft::Nothing
+            && let Slot::Live { state, .. } = entity_slot(mem, app, composer)
+            && reader.check(mem, state, app, log)
+        {
+            draft = reader.fetch(mem, app, window, log);
+        }
         drop(guard);
         self.store(draft)
     }
@@ -529,6 +545,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
         self.ask_for_next_frame(call, REFRESH);
         if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
             COMPOSER_ENTITY.store(entity, Ordering::Release);
+            self.fetcher().set_composer(entity);
         }
         // The render's `&mut Context` starts with the `&mut App`.
         let Some(app) = self.memory.word(call.cx) else {

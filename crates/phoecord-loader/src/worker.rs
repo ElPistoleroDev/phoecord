@@ -4384,6 +4384,10 @@ fn preview_draft(plugin: &str, entry: &str) -> bool {
         return false;
     }
     let Some(text) = crate::hooks::draft::current() else {
+        Logger::from_env().log(&format!(
+            "preview message: no draft ({}), its window opens",
+            crate::hooks::draft::describe()
+        ));
         return false;
     };
     let channel = crate::hooks::typing::shown_channel();

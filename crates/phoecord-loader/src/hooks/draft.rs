@@ -14,13 +14,20 @@ use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use std::sync::{Arc, OnceLock};
 
 /// How often the draft is read at most, in milliseconds: often enough for a click after typing.
-const EVERY: u32 = 150;
+const EVERY: u32 = 50;
 
 static DRAFT: OnceLock<Arc<Fetcher>> = OnceLock::new();
 
 /// The text in the message box now; `None` when it is empty, or when nothing reads it here.
 pub fn current() -> Option<String> {
     text_of(DRAFT.get()?)
+}
+
+/// What the reader knows, for the log; nothing of the text.
+pub fn describe() -> String {
+    DRAFT
+        .get()
+        .map_or_else(|| "no reader".to_owned(), |f| f.describe())
 }
 
 fn text_of(fetcher: &Fetcher) -> Option<String> {
@@ -44,6 +51,9 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for DraftWatch<M> {
             return;
         }
         // The render's `&mut Context` starts with the `&mut App`.
+        if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
+            self.fetcher.set_composer(entity);
+        }
         if let Some(app) = self.memory.word(call.cx) {
             self.fetcher
                 .prepare(&self.memory, call.state, app, &self.log);

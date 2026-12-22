@@ -23,7 +23,8 @@
 //! path holds no link; a view whose search found nothing is not searched again for a while.
 //!
 //! **Drawing.** After the client's render, while the render's `out` holds an element, it becomes
-//! a root `div` holding it, with the button pinned at its top right ([`Builders::compose`]).
+//! a root `div` holding it, with the button pinned at its top right ([`Builders::compose`]); a video's
+//! at its top left, as the client's own download button comes up at the right.
 //!
 //! **A click** runs what the surface was given ([`Action`]): on Windows the loader opens a voice
 //! message's link in the browser, which saves the file (as Vencord's plugin does on the desktop),
@@ -488,7 +489,8 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
                     top: 6.0,
                     right: 6.0,
                     from_bottom: false,
-                    from_left: false,
+                    // The client puts its own "Download" at a video's top right on hover, over ours.
+                    from_left: self.kind == Kind::Video,
                 },
             )),
             // The chat's video player is as tall as its frame, in parts of it: in a root without

@@ -107,6 +107,10 @@ const SEARCH_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } e
 /// How often the handler is looked for while no editor is known, and after many misses.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 const SLOW_EVERY: Duration = Duration::from_secs(5);
+/// The slow pace while a composer is on the screen: a draft typed there is asked for soon.
+const SHOWN_EVERY: Duration = Duration::from_secs(2);
+/// A composer drawn this long ago still counts as on the screen.
+const SHOWN_FOR: Duration = Duration::from_secs(5);
 const SLOW_AFTER: u32 = 30;
 
 /// The walk from the composer view: bytes of the view and of each entity state, of a block
@@ -519,6 +523,8 @@ pub struct DraftReader {
     searched: Option<Instant>,
     /// The search under way.
     search: Option<Locate>,
+    /// The composer view drawn last, and when.
+    shown: Option<(usize, Instant)>,
     tries: u32,
     logged: HashSet<String>,
     lines: HashMap<&'static str, u32>,
@@ -543,6 +549,7 @@ impl DraftReader {
             home: None,
             searched: None,
             search: None,
+            shown: None,
             tries: 0,
             logged: HashSet::new(),
             lines: HashMap::new(),
@@ -551,13 +558,14 @@ impl DraftReader {
 
     /// For the log: the editor and where its handler was found.
     pub fn describe(&self) -> String {
-        match (self.editor, self.home) {
-            (Some(e), home) => format!(
+        match (self.editor, self.pending) {
+            (Some(e), _) => format!(
                 "editor entity {:#x}, handler pair at {:#x}",
                 e.id,
-                home.unwrap_or(0)
+                self.home.unwrap_or(0)
             ),
-            (None, _) => "no editor yet".to_owned(),
+            (None, Some(p)) => format!("editor entity {:#x}, not known as the composer's", p.id),
+            (None, None) => format!("no editor yet, {} tries", self.tries),
         }
     }
 
@@ -647,14 +655,32 @@ impl DraftReader {
     /// channel's): it is dropped only when its entity is gone, or replaced when the handler
     /// holds another editor a composer reaches.
     pub fn prepare(&mut self, mem: &dyn Memory, view: usize, app: usize, log: &LogFn) {
-        if view == 0 || app == 0 || self.mode == Mode::AnyEditor {
+        if view == 0 {
             return;
         }
+        // A composer that was not on the screen a moment ago (a channel opened, somebody back at
+        // the keyboard): the handler is looked for at the full pace again.
+        if !self
+            .shown
+            .is_some_and(|(v, t)| v == view && t.elapsed() < SHOWN_FOR)
+        {
+            self.tries = 0;
+        }
+        self.shown = Some((view, Instant::now()));
+        self.check(mem, view, app, log);
+    }
+
+    /// The check of [`Self::prepare`], which must not wait for the composer's next draw: typing
+    /// draws only the editor. `view` is a composer's state, alive now. Whether the composer's editor is known by it.
+    pub fn check(&mut self, mem: &dyn Memory, view: usize, app: usize, log: &LogFn) -> bool {
+        if view == 0 || app == 0 || self.mode == Mode::AnyEditor {
+            return false;
+        }
         let Some(p) = self.pending else {
-            return;
+            return false;
         };
         if self.verdicts.contains_key(&(view, p.id)) {
-            return;
+            return false;
         }
         if self.verdicts.len() >= 256 {
             self.verdicts.retain(|_, yes| *yes);
@@ -669,16 +695,23 @@ impl DraftReader {
                 self.tries = 0;
                 self.once(
                     log,
-                    format!("editor: entity {:#x}, reached from the composer at{path}", p.id),
+                    format!(
+                        "editor: entity {:#x}, reached from the composer at{path}",
+                        p.id
+                    ),
                 );
+                true
             }
-            Reach::NotFound(reads) => self.once(
+            Reach::NotFound(reads) => {
+                self.once(
                 log,
                 format!(
                     "the handler's editor {:#x} is not reached from composer view {view:#x} ({reads} blocks read)",
                     p.id
                 ),
-            ),
+            );
+                false
+            }
         }
     }
 
@@ -747,10 +780,11 @@ impl DraftReader {
         let mut search = match self.search.take() {
             Some(search) if (search.window, search.app) == (window, app) => search,
             _ => {
-                let every = if self.tries >= SLOW_AFTER {
-                    SLOW_EVERY
-                } else {
-                    SEARCH_EVERY
+                let shown = self.shown.is_some_and(|(_, t)| t.elapsed() < SHOWN_FOR);
+                let every = match self.tries >= SLOW_AFTER {
+                    true if shown => SHOWN_EVERY,
+                    true => SLOW_EVERY,
+                    false => SEARCH_EVERY,
                 };
                 if self.searched.is_some_and(|t| t.elapsed() < every) {
                     return;
