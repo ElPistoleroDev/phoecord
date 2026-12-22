@@ -12,27 +12,33 @@
 //! * when Discord closes an idle connection and the host was used in the last
 //!   [`KEEP_WARM_FOR`], a new one is opened at once, so the next send does not pay for it;
 //! * a request that never left (the connection closed under it) is sent again on a fresh
-//!   connection instead of failing with 502.
+//!   connection instead of failing with 502; a GET that left and got no answer from a kept
+//!   connection is too, once, since asking twice changes nothing;
+//! * a connection idle for [`MAX_AGE`] is not used any more: after sleep or a network change it
+//!   still looks open here though the far side is long gone.
 
 use crate::egress;
-use crate::rest::Body;
+use crate::rest::{Body, empty};
 use anyhow::{Context, Result};
-use hyper::body::Incoming;
+use hyper::body::{Body as _, Incoming};
 use hyper::client::conn::http1::SendRequest;
-use hyper::{Request, Response};
+use hyper::{Method, Request, Response};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::Notify;
 
 /// Connections kept per host; more are closed after their request.
 const MAX_IDLE: usize = 8;
 /// After a request, keep one connection open (re-opening it when Discord closes it) this long.
 pub const KEEP_WARM_FOR: Duration = Duration::from_secs(10 * 60);
+/// A connection idle this long is closed instead of used. Discord closes idle ones itself after a
+/// few minutes, which a computer that slept meanwhile never hears.
+const MAX_AGE: Duration = Duration::from_secs(2 * 60);
 /// A connection that lived less than this is not replaced when it closes (no reconnect loop when
 /// the far side closes every connection at once).
 const MIN_LIFE_FOR_REWARM: Duration = Duration::from_secs(5);
@@ -123,6 +129,30 @@ impl Pool {
     }
 }
 
+/// A kept connection and since when, by both clocks: `Instant` stands still while a Mac or a
+/// Linux computer sleeps, and the wall clock can be set back.
+struct Kept {
+    sender: SendRequest<Body>,
+    since: Instant,
+    wall: SystemTime,
+}
+
+impl Kept {
+    fn new(sender: SendRequest<Body>) -> Kept {
+        Kept {
+            sender,
+            since: Instant::now(),
+            wall: SystemTime::now(),
+        }
+    }
+
+    fn usable(&self, now: Instant, wall: SystemTime) -> bool {
+        !self.sender.is_closed()
+            && now.saturating_duration_since(self.since) < MAX_AGE
+            && wall.duration_since(self.wall).unwrap_or_default() < MAX_AGE
+    }
+}
+
 /// The kept connections to one host.
 pub struct HostPool {
     host: String,
@@ -130,7 +160,7 @@ pub struct HostPool {
     tls: Arc<rustls::ClientConfig>,
     test: Option<SocketAddr>,
     /// Open connections, the most recently used last. Some may be busy (an answer streaming).
-    idle: Mutex<Vec<SendRequest<Body>>>,
+    idle: Mutex<Vec<Kept>>,
     /// A connection is being opened in the background ([`HostPool::warm`]); it goes to `idle`.
     warming: AtomicBool,
     /// Woken when a background connect ends (well or not).
@@ -146,16 +176,18 @@ impl HostPool {
     /// Whether an open connection is ready for a request right now.
     fn has_ready(&self) -> bool {
         let mut idle = self.idle.lock().unwrap();
-        idle.retain(|s| !s.is_closed());
-        idle.iter().any(SendRequest::is_ready)
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        idle.retain(|k| k.usable(now, wall));
+        idle.iter().any(|k| k.sender.is_ready())
     }
 
     /// The most recently used open connection that is ready for a request.
     fn take_ready(&self) -> Option<SendRequest<Body>> {
         let mut idle = self.idle.lock().unwrap();
-        idle.retain(|s| !s.is_closed());
-        let i = idle.iter().rposition(SendRequest::is_ready)?;
-        Some(idle.remove(i))
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        idle.retain(|k| k.usable(now, wall));
+        let i = idle.iter().rposition(|k| k.sender.is_ready())?;
+        Some(idle.remove(i).sender)
     }
 
     /// Start opening a connection in the background unless one is ready or already opening.
@@ -224,10 +256,10 @@ impl HostPool {
             return;
         }
         let mut idle = self.idle.lock().unwrap();
-        idle.push(s);
+        idle.push(Kept::new(s));
         if idle.len() > MAX_IDLE {
             // The oldest that is not busy goes; if all are busy, the oldest.
-            let i = idle.iter().position(SendRequest::is_ready).unwrap_or(0);
+            let i = idle.iter().position(|k| k.sender.is_ready()).unwrap_or(0);
             idle.remove(i);
         }
     }
@@ -239,6 +271,8 @@ impl HostPool {
         let (mut s, conn) = self.checkout().await?;
         let connect = started.elapsed();
         let sent_at = Instant::now();
+        // Only a kept connection can have died unnoticed; a new one that fails says so.
+        let again = (conn != Conn::New).then(|| copy_of_get(&req)).flatten();
         match s.try_send_request(req).await {
             Ok(r) => {
                 let wait = sent_at.elapsed();
@@ -255,12 +289,17 @@ impl HostPool {
             }
             Err(mut e) => {
                 // Never written: the connection closed under it (an idle one the host had just
-                // dropped). Safe to send again, even a POST.
-                let Some(req) = e.take_message() else {
+                // dropped). Safe to send again, even a POST. One that was written may have reached
+                // the host: only a GET without an answer goes again, never what could send a
+                // message twice.
+                let Some(req) = e.take_message().or(again) else {
                     return Err(e.into_error().into());
                 };
+                if e.error().is_parse() {
+                    return Err(e.into_error().into());
+                }
                 tracing::debug!(
-                    "{}: connection closed before the request went out; sending it again",
+                    "{}: the kept connection was closed; sending the request again",
                     self.host
                 );
                 let again = Instant::now();
@@ -300,6 +339,19 @@ impl HostPool {
     }
 }
 
+/// The same request once more, for a GET without a body; `None` for any other.
+fn copy_of_get(req: &Request<Body>) -> Option<Request<Body>> {
+    if req.method() != Method::GET || !req.body().is_end_stream() {
+        return None;
+    }
+    let mut copy = Request::new(empty());
+    *copy.method_mut() = Method::GET;
+    *copy.uri_mut() = req.uri().clone();
+    *copy.version_mut() = req.version();
+    *copy.headers_mut() = req.headers().clone();
+    Some(copy)
+}
+
 async fn handshake<T>(io: TokioIo<T>, pool: Weak<HostPool>) -> Result<SendRequest<Body>>
 where
     T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -315,4 +367,103 @@ where
         }
     });
     Ok(sender)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rest::full;
+    use std::sync::atomic::AtomicUsize;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    fn pool(addr: SocketAddr) -> Arc<HostPool> {
+        let pool = Pool::default();
+        pool.set_test_target(Some(addr));
+        pool.host("discord.com", &crate::upstream_tls(None), None)
+    }
+
+    fn request(method: Method, body: &'static str) -> Request<Body> {
+        let body = if body.is_empty() { empty() } else { full(body) };
+        let mut r = Request::new(body);
+        *r.method_mut() = method;
+        *r.uri_mut() = "/api/v9/x".parse().unwrap();
+        r.headers_mut()
+            .insert("host", "discord.com".parse().unwrap());
+        r
+    }
+
+    /// Answers the first request of a connection and hangs up on the second one, once it has
+    /// read it. Counts the requests it read.
+    async fn hangs_up_on_the_second() -> (SocketAddr, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(AtomicUsize::new(0));
+        let counter = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let counter = counter.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    for answer in [true, false] {
+                        if s.read(&mut buf).await.unwrap_or(0) == 0 {
+                            return;
+                        }
+                        counter.fetch_add(1, Ordering::SeqCst);
+                        if answer {
+                            let ok = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";
+                            s.write_all(ok).await.unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        (addr, seen)
+    }
+
+    /// Sends the first request and waits until its connection is ready again.
+    async fn used_once(p: &Arc<HostPool>) {
+        let (_, sent) = p.send(request(Method::GET, "")).await.unwrap();
+        assert_eq!(sent.conn, Conn::New);
+        for _ in 0..200 {
+            if p.has_ready() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the connection was not kept");
+    }
+
+    #[tokio::test]
+    async fn a_get_a_dead_connection_swallowed_is_sent_again_once() {
+        let (addr, seen) = hangs_up_on_the_second().await;
+        let p = pool(addr);
+        used_once(&p).await;
+        let (answer, sent) = p.send(request(Method::GET, "")).await.unwrap();
+        assert_eq!(answer.status(), 200);
+        assert!(sent.retried);
+        assert_eq!(seen.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn a_post_that_may_have_arrived_is_never_sent_again() {
+        let (addr, seen) = hangs_up_on_the_second().await;
+        let p = pool(addr);
+        used_once(&p).await;
+        assert!(p.send(request(Method::POST, "{}")).await.is_err());
+        assert_eq!(seen.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_connection_idle_too_long_by_either_clock_is_not_used() {
+        let (addr, _) = hangs_up_on_the_second().await;
+        let p = pool(addr);
+        used_once(&p).await;
+        let kept = p.idle.lock().unwrap().pop().unwrap();
+        let (now, wall) = (kept.since, kept.wall);
+        assert!(kept.usable(now, wall));
+        assert!(!kept.usable(now + MAX_AGE, wall));
+        assert!(!kept.usable(now, wall + MAX_AGE), "asleep meanwhile");
+        assert!(kept.usable(now, wall - MAX_AGE), "the clock was set back");
+    }
 }
