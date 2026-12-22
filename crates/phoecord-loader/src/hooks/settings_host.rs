@@ -716,8 +716,6 @@ impl Host {
         crate::hooks::loading_tip::apply(&config);
     }
 
-    }
-
     /// Writes a setting of PhoeCord's own to `config.toml`; why it did not, for the user.
     fn commit_own(&self, edit: &phoecord_page::Edit) -> Result<(), String> {
         let saved = match &self.plugins {
