@@ -310,7 +310,7 @@ fn days_in_month(y: i64, m: i64) -> i64 {
 }
 
 /// The local UTC offset in seconds at this unix time (0 when the system will not say).
-fn local_offset(unix_secs: i64) -> i64 {
+pub(crate) fn local_offset(unix_secs: i64) -> i64 {
     time::OffsetDateTime::from_unix_timestamp(unix_secs)
         .ok()
         .and_then(|t| time::UtcOffset::local_offset_at(t).ok())
@@ -320,7 +320,7 @@ fn local_offset(unix_secs: i64) -> i64 {
 /// What JavaScript's `new Date(text).getTime()` gives for the shapes the panel's date inputs make:
 /// `YYYY-MM-DD` (UTC), `YYYY-MM-DDTHH:MM[:SS[.fff]]` (local time), and the same with `Z` or
 /// `+HH:MM` (that zone). `None` for anything else.
-fn parse_date(text: &str) -> Option<i64> {
+pub(crate) fn parse_date(text: &str) -> Option<i64> {
     let text = text.trim();
     let (date, rest) = match text.split_once(['T', ' ']) {
         Some((d, r)) => (d, Some(r)),
@@ -377,7 +377,7 @@ fn parse_date(text: &str) -> Option<i64> {
     Some(naive - offset * 1000)
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -431,7 +431,7 @@ fn num(v: &Val) -> Option<f64> {
 }
 
 /// X of "rate limited: ... retry in X.Xs".
-fn retry_in(err: &str) -> Option<f64> {
+pub(crate) fn retry_in(err: &str) -> Option<f64> {
     if !err.contains("rate limited") {
         return None;
     }
@@ -1689,7 +1689,7 @@ fn text_of(v: &Val) -> Option<String> {
 }
 
 /// `(subcommand, options)` of a `/phoecord <sub>` interaction.
-fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
+pub(crate) fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
     let data = body.get("data")?;
     if data.get("name").and_then(text_of).as_deref() != Some("phoecord") {
         return None;
@@ -1716,11 +1716,11 @@ fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
     Some((name, options))
 }
 
-fn is_interaction(method: &str, route: &str) -> bool {
+pub(crate) fn is_interaction(method: &str, route: &str) -> bool {
     method == "POST" && route.trim_end_matches('/') == "/interactions"
 }
 
-fn opt<'a>(options: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(crate) fn opt<'a>(options: &'a [(String, String)], name: &str) -> Option<&'a str> {
     options
         .iter()
         .find(|(k, _)| k == name)

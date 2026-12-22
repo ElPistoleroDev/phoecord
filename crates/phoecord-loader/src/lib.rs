@@ -102,6 +102,10 @@ pub mod net;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod download;
 
+/// The files ExportMessages writes, page by page.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod export_file;
+
 /// ImageZoom's lens over the client's viewer (2.3.18).
 #[cfg(feature = "dll")]
 pub mod lens_window;

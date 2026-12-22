@@ -91,6 +91,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_HiDpi",
     # Opening a picture's link in the browser (ViewIcons, 2.4.9).
     "Win32_UI_Shell",
+    # Showing an exported file in its folder (ExportMessages).
+    "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",

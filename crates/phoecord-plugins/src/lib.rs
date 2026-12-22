@@ -45,6 +45,7 @@ pub mod disable_call_idle;
 pub mod dont_round_my_timestamps;
 pub mod experiment_data;
 pub mod experiments;
+pub mod export_messages;
 pub mod expression_manager;
 pub mod fake_deafen;
 pub mod fake_nitro;
@@ -674,6 +675,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "add_attachments",
         "es",
         include_str!("../i18n/es/add_attachments.ftl"),
+    ),
+    (
+        "export_messages",
+        "en",
+        include_str!("../i18n/en/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "ru",
+        include_str!("../i18n/ru/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "pl",
+        include_str!("../i18n/pl/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "es",
+        include_str!("../i18n/es/export_messages.ftl"),
     ),
     (
         "pdf_preview",
@@ -2742,6 +2763,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let voice_chat_utilities_command = voice_chat_utilities.command();
     let rmcord = rmcord::Rmcord::new();
     let rmcord_command = rmcord.command();
+    let export_messages = export_messages::ExportMessages::new();
+    let export_messages_command = export_messages.command();
     let silent_delete = silent_delete::SilentDelete::new();
     let silent_delete_commands = silent_delete.commands();
     let quest_master = quest_master::QuestMaster::new();
@@ -2877,6 +2900,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(decor::Decor::new()),
         Box::new(voice_chat_utilities),
         Box::new(rmcord),
+        Box::new(export_messages),
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(hide_nitro_clutter::HideNitroClutter::new()),
@@ -3008,6 +3032,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         .with(anti_rickroll_command)
         .with(voice_chat_utilities_command)
         .with(rmcord_command)
+        .with(export_messages_command)
         .with(quest_master_command);
     for c in silent_delete_commands {
         commands = commands.with(c);

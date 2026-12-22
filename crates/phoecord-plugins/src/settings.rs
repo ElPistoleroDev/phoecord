@@ -71,6 +71,7 @@ pub const KNOWN: &[&str] = &[
     "image_zoom",
     "account_panel_server_profile",
     "picture_in_picture",
+    "export_messages",
     "voice_download",
     "call_timer",
     "message_click_actions",
@@ -1054,6 +1055,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-zoom-speed",
             ),
         ],
+        "export_messages" => vec![SettingSpec::new(
+            crate::export_messages::SETTING_OPEN,
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-open-file-after-export",
+        )],
         "picture_in_picture" => vec![SettingSpec::new(
             "loop",
             SettingKind::Bool,
