@@ -34,11 +34,11 @@
 
 ## Highlights
 
-- **120+ plugins** with Vencord's names: MessageLogger (deleted messages stay under a red tint with the edit history), FakeNitro, PermissionsViewer, ImageZoom, PinDMs, SpotifyControls, QuestMaster and more.
+- **150+ plugins** with Vencord's names: MessageLogger (deleted messages stay under a red tint with the edit history), FakeNitro, PermissionsViewer, ImageZoom, PinDMs, SpotifyControls, QuestMaster and more.
 - **Import from Vencord**: your plugin settings carry over 1:1 (`phoecord import-vencord`), Vencord themes convert with `phoecord theme import`.
 - **Plugin list export/import**: the Plugins page and `phoecord plugins export <file>` / `phoecord plugins import <file>` save which plugins are on and their settings to a `phoecord-plugins.toml` and read one back (never tokens, proxy or paths; asks before applying).
 - **Themes** that cover the whole Phoenix window (a theme can also style Discord's own panels with CSS rules, [`docs/element-rules.md`](docs/element-rules.md)), plus PhoeCord's own settings pages inside the client.
-- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates. The on-screen layer (settings pages, themes, plugins that draw in the client) runs on Windows and Linux; on macOS (Apple Silicon) its first part runs since the next release.
+- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates. The on-screen layer (settings pages, themes, plugins that draw in the client) runs in Discord Phoenix on Windows, Linux (since 1.0.0) and macOS with Apple Silicon (since 1.2.0, fewer on-screen plugins).
 - **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
 - **WASM plugins** (Rust or TypeScript) load without a restart; install third-party plugins without rebuilding anything.
 - **Private**: a certificate made on your machine, limited to Discord's domains. No telemetry.
@@ -51,26 +51,26 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 | | |
 |:---|:---|
 | 🌐 **Network** | A local proxy rewrites Discord's REST and Gateway traffic. Most plugins live here |
-| 🎨 **UI** | A small in-process loader for themes, a settings tab and on-screen extras. If it misses after an update, only the UI turns off |
+| 🎨 **UI** | A small in-process loader for themes, settings pages and on-screen plugins. If it misses after an update, only the UI turns off |
 
 ## Install
 
-Download the installer for Windows, Linux or macOS from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest), run it, then open Discord with the **Discord Phoenix (PhoeCord)** shortcut. Installed copies update themselves.
+Download the installer for Windows, Linux or macOS from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest), run it, then open Discord with the **Discord Phoenix (PhoeCord)** shortcut. Installed copies update themselves. Which Discord builds work: [Requirements](https://phoecord.dev/wiki#requirements).
 
 ## Plugins
 
-Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English and Russian.
+Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English, Russian, Polish and Spanish.
 
 <details>
 <summary>Plugins that ship today (grouped)</summary>
 
-- **Messages:** MessageLogger, ClearURLs, TextReplace, SilentTyping, SilentMessageToggle, NoReplyMention, ReplyTimestamp, MessageClickActions, QuickReply, QuickMention, AddAttachments, CtrlEnterSend, ComposerSelect, TypingTweaks, NoTypingAnimation, ViewRaw, Translate, ShikiCodeblocks
-- **Media and nitro:** FakeNitro, ImageZoom, ViewIcons, AlwaysAnimate, NoMosaic, BetterGifAltText, GifPaste, BetterUploadButton, VoiceMessages, VoiceDownload, VolumeBooster, PictureInPicture, GreetStickerPicker, StickerPaste, SuperReactionTweaks
-- **Servers, DMs and users:** PinDMs, PermissionsViewer, ShowConnections, MemberCount, PlatformIndicators, RelationshipNotifier, ForceOwnerCrown, RoleColorEverywhere, BetterRoleDot, RadialStatus, ColorSighted, MentionAvatars, IrcColors, UserVoiceShow, WhoReacted, ServerListIndicators, ReadAllNotificationsButton
-- **Voice and music:** CallTimer, VoiceChatDoubleClick, SpotifyControls, SpotifyShareCommands, MusicRichPresence, DisableCallIdle
-- **Privacy and cleanup:** NoTrack (on by default), AnonymiseFileNames, NoBlockedMessages, NoPendingCount, NoF1, NoSystemBadge, AlwaysTrust, StreamerModeOnStream
+- **Messages:** MessageLogger, ClearURLs, TextReplace, SilentTyping, SilentMessageToggle, NoReplyMention, ReplyTimestamp, MessageClickActions, QuickReply, QuickMention, AddAttachments, CtrlEnterSend, ComposerSelect, NoMaskedUrlPaste, NoServerEmojis, TypingTweaks, NoTypingAnimation, ViewRaw, Translate, TimezoneDB, ShikiCodeblocks
+- **Media and nitro:** FakeNitro, ImageZoom, ViewIcons, AlwaysAnimate, NoMosaic, BetterGifAltText, GifPaste, BetterUploadButton, VoiceMessages, VoiceDownload, PictureInPicture, GreetStickerPicker, StickerPaste, SuperReactionTweaks
+- **Servers, DMs and users:** PinDMs, PermissionsViewer, ShowConnections, MemberCount, PlatformIndicators, RelationshipNotifier, ForceOwnerCrown, RoleColorEverywhere, BetterRoleDot, RadialStatus, ColorSighted, MentionAvatars, IrcColors, UserVoiceShow, WhoReacted, ServerListIndicators, MutedServersActivityBadge, AccountPanelServerProfile, ReadAllNotificationsButton
+- **Voice and music:** CallTimer, VolumeBooster, VoiceChatDoubleClick, IgnoreCalls, StreamCodecSelector, SpotifyControls, SpotifyTweaks, SpotifyShareCommands, MusicRichPresence, DisableCallIdle
+- **Privacy and cleanup:** NoTrack (on by default), GameActivityToggle, AnonymiseFileNames, NoBlockedMessages, NoPendingCount, NoF1, NoSystemBadge, AlwaysTrust, StreamerModeOnStream, NoMiddleClickPaste (Linux)
 - **Client:** BetterSettings, BetterSessions, Experiments, ClientTheme, USRBG, Decor, QuestMaster, CharacterCounter (Windows)
-- **Themes:** Default, High Contrast, Light and Midnight, which update themselves with PhoeCord (a theme you edited is kept)
+- **Themes:** Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours) and Cyberpunk, which update themselves with PhoeCord (a theme you edited is kept)
 
 Everything except NoTrack is off until you turn it on.
 

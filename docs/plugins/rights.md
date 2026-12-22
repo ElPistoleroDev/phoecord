@@ -4,7 +4,7 @@ Checked against code: `1714b943`, 2026-12-16 (the WIT, the nine rights, the host
 
 A WASM plugin runs in a sandbox: no WASI, no files, no sockets, no clock. Its only door to the outside is the `host` interface of [`wit/phoecord.wit`](../../wit/phoecord.wit), and most of that door is locked until `plugin.toml` lists the **right** for it. This page lists every right, the `Host` methods behind it, the limits that apply, and what the user sees. Back to the [index](README.md).
 
-Sources: the table at the top of [`package.rs`](../../crates/phoecord-plugin-runtime/src/package.rs), `Right` and `WasmLimits` in [`wasm.rs`](../../crates/phoecord-plugin-runtime/src/wasm.rs), `ProxyHost` in [`crates/phoecord-transport/src/host.rs`](../../crates/phoecord-transport/src/host.rs), `Net` in [`crates/phoecord-proxy/src/hostnet.rs`](../../crates/phoecord-proxy/src/hostnet.rs).
+Sources: the table at the top of [`package.rs`](../../crates/phoecord-plugin-runtime/src/package.rs), `Right` and `WasmLimits` in [`wasm.rs`](../../crates/phoecord-plugin-runtime/src/wasm.rs), `ProxyHost` in [`crates/phoecord-transport/src/host.rs`](../../crates/phoecord-transport/src/host.rs), `Net` in [`crates/phoecord-proxy/src/hostnet.rs`](../../crates/phoecord-proxy/src/hostnet.rs), its limits in [`net_rules.rs`](../../crates/phoecord-transport/src/net_rules.rs).
 
 ## How rights work
 
@@ -80,7 +80,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 | URL | `https://` only, port 443 only, no `user:pass@`, no spaces or control characters |
 | Redirects | **Not followed.** A 3xx comes back as the answer; the `location` header is available |
 | Credentials | No Discord credentials, no cookies. Refused request headers: `Host`, `Authorization`, `Cookie`, `Proxy-*`, `Connection`, `Content-Length`, `Transfer-Encoding`, `TE`, `Upgrade`, `Keep-Alive`, `Trailer`, and anything with CR or LF |
-| Size | Request body at most 1 MB; the answer is capped at 5 MB |
+| Size | Request body at most 1 MB; the answer is capped at 16 MB |
 | Time | 15 s for the whole call, connect to last byte |
 | Through the user's proxy | When the user set an upstream proxy for PhoeCord (VPN, zapret …), plugin calls take it too |
 
@@ -95,7 +95,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 - **The route is a plain path** such as `/channels/123/messages?limit=5`, optionally with `/api/v9` in front. Absolute URLs, other hosts, `..`, `//`, backslashes, `#` and whitespace are refused.
 - **The client must be signed in** first: until Discord has made an authenticated API request through PhoeCord, calls return an error ("client not signed in yet"). Retry after the first event you see.
 - **Limits:** 5 calls per 5 s per plugin (a short burst is fine, 1 a second on average), 5 per second over all plugins, and Discord's own rate-limit buckets (`X-RateLimit-*`, `Retry-After`) are remembered per route. A refusal says `retry in X s`; treat it like a 429.
-- Size and time: request body at most 1 MB, answer at most 5 MB, 15 s per call. `rest-files` sends `multipart/form-data` the way the client uploads attachments (`payload_json` + `files[n]`): **at most 10 files and 25 MB** in total.
+- Size and time: request body at most 1 MB, answer at most 16 MB, 15 s per call. `rest-files` sends `multipart/form-data` the way the client uploads attachments (`payload_json` + `files[n]`): **at most 10 files and 25 MB** in total.
 - **This right acts as the user.** A plugin that sends, edits or deletes messages in bulk can get an account rate-limited or flagged: say so in the description. The user shown: "Use the Discord API as you: send, edit and delete on your behalf".
 
 ### `plugins`

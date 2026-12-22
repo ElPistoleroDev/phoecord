@@ -31,7 +31,7 @@ my_plugin/
 ├── plugin.wasm        # the component
 └── i18n/              # optional
     ├── en.ftl
-    └── ru.ftl
+    └── ru.ftl            # also pl.ftl, es.ftl
 ```
 
 ## Which language

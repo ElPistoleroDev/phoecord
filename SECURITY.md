@@ -4,8 +4,8 @@ PhoeCord sits between your Discord client and Discord's servers and decrypts tha
 
 | Version | Supported |
 |:---|:---|
-| `1.0.x` (the latest release) and `main` | yes |
-| `0.x` | no: update to 1.0.x (installed copies do it themselves) |
+| The [latest release](https://github.com/Nanda070/phoecord/releases/latest) and `main` | yes |
+| Anything older | no: update to the latest release (installed copies do it themselves; 0.10.3 and older need one update by hand) |
 
 ## The local CA certificate
 
@@ -25,9 +25,17 @@ All other traffic (CDN, media, voice, other sites) goes through a plain tunnel: 
 
 ## The loader (UI layer)
 
-Status: the loader ships in releases and runs inside Discord Phoenix on Windows. `phoecord launch --channel phoenix` starts the client and injects it (the early-access Phoenix is never changed on disk); for an older client that loads a `version.dll`, the setup puts it beside the client only on an explicit user command and `phoecord uninstall` removes it. On Linux (since 1.0.0) `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`): it acts only inside `discord-phoenix`, reports to the proxy over a per-user Unix socket (folder `0700`, peer uid checked), and hooks the client's UI functions; the network stays with the proxy. Requirements the loader meets: it loads only plugins installed in PhoeCord's own folder, never downloads code from the network and has no function that reads the token.
+Status: the loader ships in releases and runs inside Discord Phoenix on Windows, Linux (since 1.0.0) and macOS on Apple Silicon (since 1.2.0). On Windows `phoecord launch --channel phoenix` starts the client and injects it (the early-access Phoenix is never changed on disk); for an older client that loads a `version.dll`, the setup puts it beside the client only on an explicit user command and `phoecord uninstall` removes it. On Linux `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`): it acts only inside `discord-phoenix`, reports to the proxy over a per-user Unix socket (folder `0700`, peer uid checked), and hooks the client's UI functions; the network stays with the proxy. On macOS `phoecord launch` makes a copy of Discord's Phoenix app in PhoeCord's data folder, re-signs that copy ad hoc and starts it with `libphoecord_loader.dylib` (`DYLD_INSERT_LIBRARIES`); Discord's own app is not changed, and the network stays with the proxy there too. Requirements the loader meets: it loads only plugins installed in PhoeCord's own folder, never downloads code from the network and has no function that reads the token.
 
-**The IPC pipe is a local attack surface.** `phoecord run` / `launch` open the named pipe `\\.\pipe\phoecord-<user SID>`. Who can connect: only the Windows user who runs the proxy (a protected ACL with a single entry for that user's SID; no `Everyone`, no `SYSTEM`, no `Administrators`) and only from this computer (`PIPE_REJECT_REMOTE_CLIENTS`). What a connected process can do: tell the proxy about the client build (logged), read and write scalar keys of the `[loader]` table in `config.toml` (nothing else in the file), and send UI events (logged, ignored). It cannot read the token. Every other process of the same user can do this too, as it could edit `config.toml` directly. When WhoReacted is on, a process of the same user can also ask for a known message id's reaction groups (emoji, counts and up to five user ids and avatar hashes per emoji). This can queue the plugin's normal rate-limited lookups for reactions the client has already loaded; the caller cannot supply a channel, emoji or API route. Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 8 connections are served. Known limits: another user who creates the same pipe name first can make the loader report to them (build and hash only; the loader never trusts what a pipe answers beyond its own settings); the proxy then reports that it could not create the pipe.
+**The IPC pipe is a local attack surface.** `phoecord run` / `launch` open the named pipe `\\.\pipe\phoecord-<user SID>`. Who can connect: only the Windows user who runs the proxy (a protected ACL with a single entry for that user's SID; no `Everyone`, no `SYSTEM`, no `Administrators`) and only from this computer (`PIPE_REJECT_REMOTE_CLIENTS`). What a connected process can do: tell the proxy about the client build (logged), read and write scalar keys of the `[loader]` table in `config.toml` (nothing else in the file), and use what the on-screen part of the plugins uses:
+
+- **Act as you, through plugins that are on.** Click a plugin's menu entry or button, or use a plugin's window. MessageClickActions also turns a message click into a delete (of your own message, or of any message where you may manage messages), a Reply or an Edit. So such a process can make a plugin send its usual requests to Discord as you.
+- **Read what plugins know.** Your account id, the list of plugins and the settings they offer, a server's owner and the data about it that plugins hold, member counts, the state of your call, profiles the client has loaded, the deleted and edited messages MessageLogger marks, translations, and the pictures plugins swap in.
+- **Tell the proxy small facts.** Where Phoenix keeps its data, which of your own deleted messages the client kept, and that a translation was dismissed.
+
+It cannot read the token. Every other process of the same user can do this too, as it could edit `config.toml` directly. When WhoReacted is on, a process of the same user can also ask for a known message id's reaction groups (emoji, counts and up to five user ids and avatar hashes per emoji). This can queue the plugin's normal rate-limited lookups for reactions the client has already loaded; the caller cannot supply a channel, emoji or API route.
+
+Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 8 connections are served. Known limits: another user of the same PC who creates the same pipe name first can make the loader talk to them instead of the proxy; the proxy then reports that it could not create the pipe.
 
 ## Automatic updates
 
@@ -35,11 +43,11 @@ An installed PhoeCord updates itself from this repository's GitHub Releases (tas
 
 | | |
 |:---|:---|
-| **What it contacts** | Once a day: `api.github.com` (the release list) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Nothing about you or your Discord account is sent; GitHub sees your IP address, as with any download |
-| **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries the owner's minisign signature for that version (checked with the public key compiled into PhoeCord, `crates/phoecord-installer/update-key.pub`) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
-| **When it installs** | At the next start of the PhoeCord window or of its background proxy, never in the middle of a session. The file is hashed again just before it runs |
-| **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published by the owner after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key (finding A1 of the audit below) |
-| **What it does not protect against** | A stolen signing key. The installers themselves have no publisher certificate, so a file downloaded by hand is checked by you: against `SHA256SUMS`, and `SHA256SUMS` with `minisign -Vm SHA256SUMS -p update-key.pub` |
+| **What it contacts** | At most once an hour: `api.github.com` (the release list; `github.com` when that is rate-limited) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Nothing about you or your Discord account is sent; GitHub sees your IP address, as with any download |
+| **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries PhoeCord's minisign signature for that version (checked with the public keys compiled into PhoeCord: `crates/phoecord-installer/update-key-2.pub`, used since 1.0.0, and `update-key.pub`, used up to 0.10.4) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
+| **When it installs** | When you start Discord with PhoeCord's shortcut while no Discord is open, when the PhoeCord window or its background proxy starts, or in the background once Discord is closed; never in the middle of a session. The file is hashed again just before it runs |
+| **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published only after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key (finding A1 of the audit below) |
+| **What it does not protect against** | A stolen signing key. The installers themselves have no publisher certificate, so a file downloaded by hand is checked by you: against `SHA256SUMS`, and `SHA256SUMS` with `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` for 0.10.4 and older; both are in `crates/phoecord-installer/`) |
 | **How to turn it off** | Settings in the PhoeCord window, or `[update] auto = false` in `config.toml`. `phoecord upgrade` still checks when you ask |
 
 ## Your Discord session
@@ -48,8 +56,7 @@ To let plugins call Discord's API the way the client does (`Host::rest`), the pr
 
 ## Third-party plugins
 
-Status: the WASM runtime works (stage 1.3). WASM plugins run in a sandbox with no access to files, network or the process, only through the host API, and only with the `rights` their `plugin.toml` lists (none by default). A plugin sees only the events its manifest subscribes to. Each event has a time limit (50 ms soft with strikes, 1 s hard) and a 32 MiB memory limit. Native plugins are code with full rights: install them only from sources you trust.
-
+WASM plugins run in a sandbox with no access to files, network or the process, only through the host API, and only with the `rights` their `plugin.toml` lists (none by default). A plugin sees only the events its manifest subscribes to. Each event has a time limit (50 ms soft with strikes, 1 s hard) and a 32 MiB memory limit. Native plugins are code with full rights: install them only from sources you trust.
 
 ## Audit (task 2.4.6)
 
@@ -64,7 +71,7 @@ Checked against code: `main` after PR #132, 2026-11-26. Scope: the CA, the proxy
 | A5 | Loader | Two `unsafe { mem::zeroed() }` in `inject.rs` had no `// SAFETY:` comment (repository rule). Both were sound. | Info | Fixed |
 | A6 | Proxy | Any process on this computer can use the proxy as a `CONNECT` tunnel to any host and port, including other local services. | Low | Accepted: only loopback peers are served, and such a process can open those connections itself. Nothing is decrypted outside `intercept` |
 | A7 | Proxy | JSON request bodies and `/interactions` multipart bodies are read whole without a size cap (message bodies with files: 64 MiB, then streamed). | Low | Accepted: only the local client sends them |
-| A8 | Plugins | `Host::fetch` does not look at what a host resolves to, so a plugin's own listed host could resolve to `127.0.0.1`. | Info | Accepted: only `https://` on port 443, no redirects, no credentials or cookies, 5 MB answers; a local service would also need TLS on 443 |
+| A8 | Plugins | `Host::fetch` does not look at what a host resolves to, so a plugin's own listed host could resolve to `127.0.0.1`. | Info | Accepted: only `https://` on port 443, no redirects, no credentials or cookies, 16 MB answers (5 MB at the time of the audit); a local service would also need TLS on 443 |
 
 Verified and holding:
 

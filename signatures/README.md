@@ -4,9 +4,9 @@ AOB (array-of-bytes) signatures that let the PhoeCord loader find functions in a
 
 **The tables here are public and compiled into PhoeCord** (owner's ruling 2026-11-27, task 2.2.10): `phoenix.toml` holds Desktop Phoenix's, so every user has them without a download and gets new ones with PhoeCord's own signed updates. Add a build's signatures there once `phoecord check` finds them all. Never commit client binaries, disassembly or dumps of them: a signature is a short byte mask plus a name.
 
-## The supported build: `discord.json`
+## `discord.json`: the last build with a table
 
-`discord.json` names the Phoenix build these tables were checked on (`desktop`, per OS) and Discord's own package of that build (`distros`, per OS and CPU: `version`, `url` on Discord's download server, `sha256`, `size`). It is compiled into PhoeCord and the app reads it from `main` as well, so moving users to a new build is a change to this file: take the values from Discord's updater, never from a mirror. The URL must be `https://` on `dl.discordapp.net` or `dl2.discordapp.net` (or a subdomain of them), or the whole file is refused. Bump it only together with signature tables for that build.
+`discord.json` names the Phoenix build these tables were checked on, Development 0.1.0.2498. **It is not the list of supported builds**: the Stable and Canary 2.0.x builds PhoeCord supports need no table (see "Builds without a table" below), and Development is no longer supported; the current list is in [`docs/RUNBOOK.md`](../docs/RUNBOOK.md) §3h. It holds that build's version (`desktop`, per OS) and Discord's own package of it (`distros`, per OS and CPU: `version`, `url` on Discord's download server, `sha256`, `size`). It is compiled into PhoeCord and the app reads it from `main` as well, to compare it with the build on the PC. If a build with a table is ever added, take the values from Discord's updater, never from a mirror. The URL must be `https://` on `dl.discordapp.net` or `dl2.discordapp.net` (or a subdomain of them), or the whole file is refused. Bump it only together with signature tables for that build.
 
 ## Where the loader looks
 
@@ -18,7 +18,7 @@ The loader reads the folder at every client start, so a new table needs no new D
 
 1. Find the signatures in the new build and write them under its build key.
 2. Check them: `phoecord check <client exe> --signatures <folder>` must exit with code 0.
-3. Give users the file. Where real tables are published is not decided yet.
+3. Give users the file (a table that ships with PhoeCord goes into `phoenix.toml` instead).
 4. Users run `phoecord signatures install <file or folder>` and restart Discord.
 
 `signatures install` checks every file first and writes nothing if one does not load, holds no signature, has an empty build table or is not `*.toml`; all files are written under temporary names first and only then renamed into place. It replaces a file of the same name and warns when a file that is read later defines the same build. `phoecord signatures list` shows what is installed. `phoecord uninstall` removes the files it added; a file you had put there yourself stays, even after it was replaced.
@@ -60,4 +60,4 @@ A build no table names still gets every target the structural locators find (`cr
 
 `phoecord sigs` prints the layouts and the table names after the locators ("Struct layouts the hooks read", "Signature-table names found structurally: N of M"); the daily build watch posts the same output. With `[phoenix] gate_only = "auto"` a build without a table starts with every hook when the transport and the settings layouts are found (`phoecord_loader::check::structurally_ready`), and gate-only otherwise.
 
-Per-build results are in [`builds.md`](builds.md).
+Per-build results: the issues the build watch opens, and [`docs/RUNBOOK.md`](../docs/RUNBOOK.md) §3h.

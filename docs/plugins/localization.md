@@ -14,11 +14,11 @@ my_plugin/
 ├── plugin.wasm
 └── i18n/
     ├── en.ftl        the source language and the fallback: always ship it
-    └── ru.ftl
+    └── ru.ftl        also read: pl.ftl, es.ftl
 ```
 
 - The format is [Fluent](https://projectfluent.org/): `key = text`, with `{ $name }` placeholders. One file per language, named by the language code.
-- **Languages today: `en` and `ru`.** A file for another language is ignored with a warning in the log (an install also accepts names like `pt-BR`, but nothing would read them). English is the source of truth; Russian is the first translation.
+- **Languages today: `en`, `ru`, `pl` and `es`** (`phoecord_i18n::SUPPORTED`). A file for another language is ignored with a warning in the log (an install also accepts names like `pt-BR`, but nothing would read them). English is the source of truth; every other file is optional, and a key it does not have falls back to English.
 - The files are loaded with the package and **again on every hot reload**; a deleted `.ftl` file disappears with the next reload. `phoecord dev watch` copies `i18n/*.ftl` for you.
 - Limits: at most 16 files per package, each at most 256 KiB (a bigger one is skipped and reported).
 - A syntax error in a file keeps the messages that did parse, so one bad line does not blank your strings.
@@ -82,10 +82,10 @@ default = true
 label = "setting-sort-keys"
 ```
 
-PhoeCord shows the entry with `Host::t("menu-copy-raw")` in the user's language, falling back to English and then to the key itself. So every `label` needs a message in `en.ftl` (and `ru.ftl`), and the click arrives as `ui:menu_action` with `entry = "copy_raw"` ([Events](events.md#menu_action)).
+PhoeCord shows the entry with `Host::t("menu-copy-raw")` in the user's language, falling back to English and then to the key itself. So every `label` needs a message in `en.ftl` (and in each translation you ship), and the click arrives as `ui:menu_action` with `entry = "copy_raw"` ([Events](events.md#menu_action)).
 
 ## What is not localized
 
 - `name` and `description` in `plugin.toml` are English; there is no translated-manifest table (`[i18n]` in `plugin.toml` is not a field and makes the package fail to load).
 - Log lines (`host::log`) stay English: they are for people debugging, not for the user's screen.
-- PhoeCord's CI checks that every key of `en` exists in `ru` for its own crates, but it does not look at third-party packages: check yours (every key of `en.ftl` in `ru.ftl`; a missing one falls back to English, not to an error).
+- PhoeCord's CI checks its own crates' translations, but it does not look at third-party packages: check yours (every key of `en.ftl` in each translation; a missing one falls back to English, not to an error).
