@@ -69,6 +69,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - FavoriteEmojiFirst with two accounts signed in: saving the emoji you used most puts back the scores of the account that saves, not the other one's, so its real scores are not overwritten. Not seen live yet.
 - ExpressionManager: cloning a message with more than about three emoji clones them all; the later ones failed with "rate limited". Not seen live yet.
 - ExpressionManager: the emoji of a forwarded message can be cloned; the menu entry was there, but its window said there were none. Not seen live yet.
+### Added
+
+- "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Not seen live yet. Asked by MacroLogic.
 
 ## [1.4.4] - 2026-12-22
 

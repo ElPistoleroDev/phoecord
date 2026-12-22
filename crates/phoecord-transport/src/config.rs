@@ -31,6 +31,11 @@ pub struct Config {
     /// `launch`, `setup` and the window look in them next to the default places.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clients: Vec<PathBuf>,
+    /// The plugins [`Config::turn_all_off`] turned off and [`Config::turn_back_on`] turns on
+    /// again; empty (and not written) otherwise. A plugin switched by hand leaves it
+    /// ([`Config::set_enabled`]). While it holds any, no plugin is on by default.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugins_off: Vec<String>,
     /// `[phoenix]`: how `phoecord launch --channel phoenix` runs Desktop Phoenix (2.2.8).
     pub phoenix: Phoenix,
     /// One table per plugin id; `enabled` is a key inside it, the rest are the plugin's own settings.
@@ -61,6 +66,7 @@ impl Default for Config {
             language: None,
             upstream: None,
             clients: Vec::new(),
+            plugins_off: Vec::new(),
             phoenix: Phoenix::default(),
             plugins,
             extra: toml::Table::new(),
@@ -306,7 +312,8 @@ impl Config {
         Ok(())
     }
 
-    /// Whether a plugin runs: its `enabled` key, else the default (only [`DEFAULT_ON`] are on).
+    /// Whether a plugin runs: its `enabled` key, else the default (only [`DEFAULT_ON`] are on, and
+    /// none while all plugins are turned off, so an update that adds one does not start it).
     /// An archived plugin ([`phoecord_core::archived`]) never runs.
     pub fn is_enabled(&self, id: &str) -> bool {
         if phoecord_core::archived::reason(id).is_some() {
@@ -316,9 +323,10 @@ impl Config {
             .get(id)
             .and_then(|t| t.get("enabled"))
             .and_then(|v| v.as_bool())
-            .unwrap_or_else(|| DEFAULT_ON.contains(&id))
+            .unwrap_or_else(|| self.plugins_off.is_empty() && DEFAULT_ON.contains(&id))
     }
 
+    /// Switches one plugin, as the user chose it: turning all back on leaves it alone from then on.
     pub fn set_enabled(&mut self, id: &str, on: bool) -> Result<()> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
             bail!("invalid plugin id {id:?}");
@@ -327,6 +335,38 @@ impl Config {
             .entry(id.to_string())
             .or_default()
             .insert("enabled".into(), on.into());
+        self.plugins_off.retain(|off| off != id);
+        Ok(())
+    }
+
+    /// Turns off every plugin of `ids` that is on and remembers which they were; their settings
+    /// stay. Done again while some are remembered, it adds the ones turned on since.
+    pub fn turn_all_off<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        // Which are on is read before the first is remembered: that changes the defaults.
+        let on: Vec<&str> = ids.into_iter().filter(|id| self.is_enabled(id)).collect();
+        for id in on {
+            self.set_enabled(id, false)?;
+            self.plugins_off.push(id.to_string());
+        }
+        Ok(())
+    }
+
+    /// The plugins [`Config::turn_back_on`] would turn on: the remembered ones still off. One
+    /// whose section is gone (a removed package) or that the file switched on itself is not.
+    pub fn turned_off(&self) -> impl Iterator<Item = &str> {
+        self.plugins_off
+            .iter()
+            .map(String::as_str)
+            .filter(|id| self.plugins.contains_key(*id) && !self.is_enabled(id))
+    }
+
+    /// Turns the plugins on again that [`Config::turn_all_off`] turned off, and forgets them.
+    pub fn turn_back_on(&mut self) -> Result<()> {
+        let ids: Vec<String> = self.turned_off().map(str::to_string).collect();
+        for id in ids {
+            self.set_enabled(&id, true)?;
+        }
+        self.plugins_off.clear();
         Ok(())
     }
 
@@ -573,6 +613,79 @@ mod tests {
         // An explicit `enabled = false` beats the default.
         let off: Config = toml::from_str("[plugins.no_track]\nenabled = false\n").unwrap();
         assert!(!off.is_enabled("no_track"));
+    }
+
+    const IDS: [&str; 4] = ["no_track", "unindent", "translate", "fake_nitro"];
+
+    fn on(c: &Config) -> Vec<&'static str> {
+        IDS.into_iter().filter(|id| c.is_enabled(id)).collect()
+    }
+
+    /// `c` as the next start reads it.
+    fn restarted(c: &Config) -> Config {
+        toml::from_str(&toml::to_string_pretty(c).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn all_plugins_go_off_and_the_same_ones_come_back_after_a_restart() {
+        // NoTrack is on by default only: nothing in the file says so.
+        let mut c: Config = toml::from_str(
+            "[plugins.unindent]\nenabled = true\nwidth = 3\n[plugins.translate]\nenabled = false\n[plugins.toolbox]\nenabled = true\n",
+        )
+        .unwrap();
+        c.turn_all_off(IDS).unwrap();
+        let mut c = restarted(&c);
+        assert!(on(&c).is_empty());
+        assert_eq!(c.plugins["no_track"]["enabled"].as_bool(), Some(false));
+        assert_eq!(c.plugins["unindent"]["width"].as_integer(), Some(3));
+        assert!(c.is_enabled("toolbox"), "a section that is no plugin");
+        assert_eq!(c.turned_off().collect::<Vec<_>>(), ["no_track", "unindent"]);
+        c.turn_back_on().unwrap();
+        assert_eq!(on(&c), ["no_track", "unindent"]);
+        assert_eq!(c.plugins["unindent"]["width"].as_integer(), Some(3));
+        assert!(
+            !toml::to_string_pretty(&c).unwrap().contains("plugins_off"),
+            "nothing left in the file"
+        );
+    }
+
+    #[test]
+    fn turning_back_on_leaves_what_was_switched_by_hand() {
+        let mut c = Config::default();
+        c.set_enabled("unindent", true).unwrap();
+        c.turn_all_off(IDS).unwrap();
+        // On and off again: off is what the user wants now.
+        c.set_enabled("unindent", true).unwrap();
+        c.set_enabled("unindent", false).unwrap();
+        c.set_enabled("translate", true).unwrap();
+        c.turn_back_on().unwrap();
+        assert_eq!(on(&c), ["no_track", "translate"]);
+    }
+
+    #[test]
+    fn all_off_twice_remembers_both_rounds() {
+        let mut c = Config::default();
+        c.turn_all_off(IDS).unwrap();
+        c.turn_all_off(IDS).unwrap();
+        c.set_enabled("translate", true).unwrap();
+        c.turn_all_off(IDS).unwrap();
+        assert!(on(&c).is_empty());
+        c.turn_back_on().unwrap();
+        assert_eq!(on(&c), ["no_track", "translate"]);
+    }
+
+    #[test]
+    fn a_default_plugin_of_an_update_stays_off_and_a_removed_package_away() {
+        let mut c: Config = toml::from_str("[plugins.my_wasm]\nenabled = true\n").unwrap();
+        // NoTrack stands for a plugin only the next version has.
+        c.plugins.remove("no_track");
+        c.turn_all_off(["my_wasm"]).unwrap();
+        assert!(!c.is_enabled("no_track"));
+        c.plugins.remove("my_wasm");
+        assert_eq!(c.turned_off().count(), 0);
+        c.turn_back_on().unwrap();
+        assert!(!c.plugins.contains_key("my_wasm"));
+        assert!(c.is_enabled("no_track"), "its own default again");
     }
 
     #[test]

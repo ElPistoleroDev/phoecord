@@ -623,6 +623,9 @@ impl Host {
     }
 
     fn commit(&self, edit: &settings::Edit) -> Result<(), EditError> {
+        // Switching all at once: which plugins it changed is known only afterwards.
+        let all = matches!(edit, settings::Edit::AllOff | settings::Edit::BackOn);
+        let before = all.then(|| self.enabled_ids());
         let saved = match &self.plugins {
             Plugins::Engine(engine) => settings::engine_commit(engine, edit),
             Plugins::Proxy(_) => {
@@ -634,6 +637,23 @@ impl Host {
             if let settings::Edit::Enable { plugin, on } = edit {
                 self.show_enabled(plugin, *on);
             }
+            if let Some(before) = before {
+                let after = self.enabled_ids();
+                let changed: Vec<&String> = before.symmetric_difference(&after).collect();
+                (self.log)(&format!(
+                    "settings page: {} plugins turned {} at once",
+                    changed.len(),
+                    if *edit == settings::Edit::AllOff {
+                        "off"
+                    } else {
+                        "on"
+                    }
+                ));
+                for id in changed {
+                    self.show_enabled(id, after.contains(id));
+                    lock(&self.state).switched(id);
+                }
+            }
             // The plugins' own buttons follow their `showButton` switch at once.
             // So do NotificationVolume's volumes and SecretRingToneEnabler's tone.
             let config = self.config();
@@ -641,6 +661,16 @@ impl Host {
             crate::hooks::sounds::apply(&config);
         }
         saved
+    }
+
+    /// The plugins that are on.
+    fn enabled_ids(&self) -> BTreeSet<String> {
+        self.with_source(|src| {
+            let ids = src.manifests.iter().map(|m| &m.id);
+            ids.filter(|id| src.config.is_enabled(id))
+                .cloned()
+                .collect()
+        })
     }
 
     /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
@@ -1097,5 +1127,46 @@ mod tests {
         assert_eq!(host.enabled("game_activity_toggle"), Some(true));
         assert_eq!(host.enabled("clear_urls"), None);
         assert!(lock(&host.cache).items_version > version, "built again");
+    }
+
+    #[test]
+    fn all_plugins_go_off_and_back_on_with_the_restart_card_following() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: dir.path().join("config.toml"),
+            data: dir.path().join("data"),
+        };
+        let at_start = crate::ui::restart::AT_START[0];
+        let mut config = Config::default();
+        config.set_enabled(at_start, true).unwrap();
+        config.save(&paths.config).unwrap();
+        let host = Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        );
+        let info = |id: &str| -> PluginInfo {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": id, "version": "1", "description": ""
+            }))
+            .unwrap()
+        };
+        lock(&host.cache).infos = Some(Arc::new(vec![info("no_track"), info(at_start)]));
+        let click = |press: section::Press| {
+            let key = host.presses().key(&press);
+            host.section_press(key, true);
+        };
+        click(section::Press::AskAllOff);
+        assert_eq!(host.enabled_ids().len(), 2, "nothing before the confirm");
+        click(section::Press::Yes);
+        assert!(host.enabled_ids().is_empty());
+        assert!(lock(&host.state).restart.contains(at_start));
+        click(section::Press::BackOn);
+        assert_eq!(host.enabled_ids().len(), 2);
+        assert!(
+            lock(&host.state).restart.is_empty(),
+            "as Discord started with it"
+        );
+        assert!(lock(&host.state).notice.is_none());
     }
 }

@@ -401,6 +401,10 @@ pub fn parse_input(kind: SettingKind, text: &str) -> Result<Val, EditError> {
 pub enum Edit {
     /// The plugin's switch.
     Enable { plugin: String, on: bool },
+    /// Every plugin off at once; the config remembers which were on.
+    AllOff,
+    /// The plugins [`Edit::AllOff`] turned off on again, but for those switched by hand since.
+    BackOn,
     /// A new value for a setting (a switch, a picked option, a parsed field).
     Set {
         plugin: String,
@@ -421,6 +425,12 @@ pub fn apply(cfg: &mut Config, manifests: &[Manifest], edit: &Edit) -> Result<()
             cfg.set_enabled(plugin, *on)
                 .map_err(|e| EditError::Config(format!("{e:#}")))
         }
+        Edit::AllOff => cfg
+            .turn_all_off(manifests.iter().map(|m| m.id.as_str()))
+            .map_err(|e| EditError::Config(format!("{e:#}"))),
+        Edit::BackOn => cfg
+            .turn_back_on()
+            .map_err(|e| EditError::Config(format!("{e:#}"))),
         Edit::Set { plugin, key, value } => {
             let spec = spec_of(find(plugin), key)?;
             if !spec.kind.accepts(value, &spec.options) {
@@ -1253,6 +1263,51 @@ mod tests {
             Err(EditError::Unknown)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn all_off_and_back_on_go_through_the_running_engine_in_one_write_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut shared = phoecord_transport::host::Shared::new(dir.path().join("plugins"));
+        shared.config_path = path.clone();
+        let mut start = Config::default();
+        start.set_enabled("message_logger", true).unwrap();
+        start.save(&path).unwrap();
+        let engine = phoecord_transport::Engine::new(
+            phoecord_plugin_runtime::Chain::new(phoecord_plugins::builtin()),
+            shared,
+            start,
+        );
+        let running = || {
+            let mut ids = engine.chain.enabled_ids();
+            ids.sort();
+            ids
+        };
+        let were = running();
+        assert_eq!(were, ["message_logger", "no_track"]);
+        engine_commit(&engine, &Edit::AllOff).unwrap();
+        assert!(running().is_empty(), "stopped live");
+        assert_eq!(Config::load(&path).unwrap().turned_off().count(), 2);
+        engine_commit(&engine, &Edit::BackOn).unwrap();
+        assert_eq!(running(), were);
+        assert_eq!(Config::load(&path).unwrap().turned_off().count(), 0);
+    }
+
+    #[test]
+    fn all_off_on_the_proxy_transport_takes_the_plugins_it_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[plugins.translate]\nenabled = true\ntarget = \"ru\"\n[plugins.toolbox]\nenabled = true\n",
+        )
+        .unwrap();
+        let cfg = file_commit(&path, &infos(), &Edit::AllOff).unwrap();
+        assert!(!cfg.is_enabled("translate") && cfg.is_enabled("toolbox"));
+        let cfg = file_commit(&path, &infos(), &Edit::BackOn).unwrap();
+        assert!(cfg.is_enabled("translate"));
+        assert_eq!(cfg.plugins["translate"]["target"].as_str(), Some("ru"));
     }
 
     #[test]
