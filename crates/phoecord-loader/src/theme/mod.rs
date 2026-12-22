@@ -763,6 +763,113 @@ mod tests {
         }
     }
 
+    /// WCAG contrast of two opaque tokens of `theme`.
+    fn contrast(theme: &Theme, text: &str, back: &str) -> f64 {
+        let light = |key: &str| {
+            let [r, g, b, _] = parse::hsla_to_rgb8(theme.colors[key]).map(|v| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let (a, b) = (light(text), light(back));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn text_on_coloured_backgrounds_and_the_plain_themes_is_readable() {
+        macro_rules! built_in {
+            ($id:literal) => {
+                Theme::from_toml(
+                    include_str!(concat!("../../../../themes/", $id, ".toml")),
+                    $id,
+                )
+                .unwrap()
+                .0
+            };
+        }
+        let check = |theme: &Theme, text: &str, back: &str, least: f64| {
+            let got = contrast(theme, text, back);
+            assert!(got >= least, "{}: {text} on {back}: {got:.2}", theme.name);
+        };
+        for theme in [built_in!("midnight"), built_in!("system24")] {
+            check(
+                &theme,
+                "notice-text-critical",
+                "notice-background-critical",
+                4.5,
+            );
+        }
+        for theme in [
+            built_in!("catppuccin-mocha"),
+            built_in!("catppuccin-macchiato"),
+            built_in!("catppuccin-frappe"),
+        ] {
+            check(
+                &theme,
+                "badge-notification-text",
+                "badge-notification-background",
+                4.5,
+            );
+            for state in ["default", "hover", "active"] {
+                // Frappé's pressed blue is the darkest: 4.05.
+                let least = if state == "active" { 4.0 } else { 4.5 };
+                for control in ["control-primary", "control-connected"] {
+                    for on in ["text", "icon"] {
+                        check(
+                            &theme,
+                            &format!("{control}-{on}-{state}"),
+                            &format!("{control}-background-{state}"),
+                            least,
+                        );
+                    }
+                }
+            }
+        }
+        let contrasty = built_in!("high-contrast");
+        for state in ["default", "hover", "active"] {
+            let back = format!("control-primary-background-{state}");
+            check(
+                &contrasty,
+                &format!("control-primary-text-{state}"),
+                &back,
+                7.0,
+            );
+        }
+        for (theme, least) in [(contrasty, 7.0), (built_in!("light"), 4.5)] {
+            for text in [
+                "text-strong",
+                "text-subtle",
+                "chat-text-muted",
+                "channels-default",
+                "redesign-channel-name-text",
+                "interactive-text-default",
+                "interactive-text-hover",
+                "interactive-text-active",
+                "icon-default",
+                "input-text-default",
+                "input-placeholder-text-default",
+                "channel-text-area-placeholder",
+                "text-code",
+            ] {
+                for back in [
+                    "background-base-lower",
+                    "background-base-lowest",
+                    "background-surface-highest",
+                    "input-background-default",
+                    "interactive-background-selected",
+                    "background-code",
+                ] {
+                    check(&theme, text, back, least);
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_user_theme_sits_next_to_the_config() {
         assert_eq!(

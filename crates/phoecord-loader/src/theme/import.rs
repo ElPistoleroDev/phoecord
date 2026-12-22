@@ -475,6 +475,17 @@ mod tests {
     const MIDNIGHT_REFERENCE: &str = include_str!("midnight/reference.txt");
     const MIDNIGHT_TOML: &str = include_str!("../../../../themes/midnight.toml");
 
+    /// The one colour the shipped Midnight and system24 do not take from the original: the
+    /// critical notice is there drawn in the panels' colour under text of nearly the same colour
+    /// (contrast 1.1). An import keeps the original's.
+    fn with_readable_notice(want: &str) -> String {
+        let line = want
+            .lines()
+            .find(|l| l.starts_with("notice-background-critical = "))
+            .unwrap();
+        want.replace(line, "notice-background-critical = \"#ca6e8c\"")
+    }
+
     /// The `[colors]` text `phoecord theme import midnight.theme.css` makes.
     fn midnight_import_toml() -> String {
         import(MIDNIGHT_THEME).to_toml("Midnight")
@@ -575,7 +586,7 @@ mod tests {
 
     #[test]
     fn the_shipped_midnight_theme_is_what_the_import_makes() {
-        let want = midnight_import_toml();
+        let want = with_readable_notice(&midnight_import_toml());
         let (generated, elements) = split_elements(MIDNIGHT_TOML);
         if std::env::var_os("PHOECORD_REGEN_MIDNIGHT").is_some() {
             let header = generated
@@ -645,7 +656,7 @@ mod tests {
 
     #[test]
     fn the_shipped_system24_theme_is_what_the_import_makes() {
-        let want = import(SYSTEM24_THEME).to_toml("system24");
+        let want = with_readable_notice(&import(SYSTEM24_THEME).to_toml("system24"));
         let (generated, elements) = split_elements(SYSTEM24_TOML);
         if std::env::var_os("PHOECORD_REGEN_SYSTEM24").is_some() {
             let header = generated

@@ -28,6 +28,7 @@ PhoeCord writes the font files into its themes folder (`fonts/`) at start, so th
 
 | Midnight | Here | Why |
 |:---|:---|:---|
+| `--notice-background-critical` is `--bg-3`, the panels' colour | `#ca6e8c`, its critical button's red | its text is nearly the same colour (contrast 1.1) and could not be read |
 | Transitions: list rows glide (0.2s), the moon spins (0.4s), borders fade | instant | element rules have no transitions or transforms |
 | Moon white while DMs are open | only on hover | rules have no selected state |
 | Mention and reply backgrounds fade out to the right (`--mention`, `--reply`: gradients) | one flat colour | gradients cannot be painted |
