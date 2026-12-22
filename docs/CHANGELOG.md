@@ -71,6 +71,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS on Apple Silicon: a picture in a pop-up, a message row, a profile or on the SpotifyControls card could crash Discord. Until Discord's own picture element is found there, these places show their text or icon instead; the theme's background picture is still drawn. Not seen live yet.
 - PictureInPicture on Windows: the player opens also when the WebView2 runtime is installed for your user alone. Not seen live yet.
 - PhoeCord Portable (Windows): a moment when the saved logins could not be read (an antivirus or a sync program held the file) no longer wipes them at the next save. A damaged file is kept beside the new one as `credentials.bin.damaged`. Not seen live yet.
+- PhoeCord's Plugins page: "Show New" lists the plugins of the last three releases again; since 1.4.0 it showed those of 1.3.6 to 1.3.9 and left out the newer ones. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
