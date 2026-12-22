@@ -52,6 +52,12 @@ fn the_core_targets_are_found_on_the_given_linux_builds() {
         let ix = Index::new(image, Isa::X86_64 { win64: false });
         let targets = phoecord_sigs::targets::Targets::locate(&ix);
         assert!(targets.core_found(), "{name}: {:#?}", targets.report());
+        // Translate's toolbar button (P.96) is optional: only say whether this build has it.
+        let toolbar = targets
+            .hover_bar
+            .as_ref()
+            .map(|h| h.mount.is_some() && h.node_component.is_some());
+        eprintln!("{name}: message toolbar node ABI {toolbar:?}");
     }
 }
 

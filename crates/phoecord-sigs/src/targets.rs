@@ -224,7 +224,7 @@ pub struct Targets {
     #[serde(default = "voice_name_view_not_run")]
     pub voice_name_view: Found<VoiceNameView>,
     /// The message hover bar's builder, wrapper, native button builder and append
-    /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
+    /// (`locate::hover_bar::hover_bar`) with the node calls that add to it, as RVAs;
     /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
     /// from [`Targets::report`] like `tweaks`.
     #[serde(default = "hover_bar_not_run")]
@@ -1306,13 +1306,11 @@ impl Targets {
                 crate::locate::hover_bar::HoverBar {
                     mount: h.mount.map(|m| m.map(rva)),
                     component: h.component.map(|c| c.map(rva)),
+                    node_component: h.node_component.map(|c| c.map(rva)),
                     build: rva(h.build),
                     wrap: rva(h.wrap),
                     button: rva(h.button),
-                    interactivity: rva(h.interactivity),
                     append: rva(h.append),
-                    message_id: h.message_id,
-                    icon: h.icon,
                 }
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
@@ -1658,14 +1656,16 @@ impl Targets {
                     .as_ref()
                     .map(|h| {
                         format!(
-                            "build {:#010x}, wrap {:#010x}, button {:#010x}, append {:#010x}, interactivity {:#010x}, message id +{:#x}, icon {:#x}",
+                            "build {:#010x}, wrap {:#010x}, button {:#010x}, append {:#010x}, node ABI {}",
                             h.build,
                             h.wrap,
                             h.button,
                             h.append,
-                            h.interactivity,
-                            h.message_id,
-                            h.icon
+                            if h.component.is_some() || h.node_component.is_some() {
+                                "found"
+                            } else {
+                                "missed"
+                            }
                         )
                     })
                     .map_err(Clone::clone),

@@ -4,7 +4,7 @@
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
 mod debug;
-mod flow;
+pub(crate) mod flow;
 
 use self::flow::{Abi, Body, Flow, Val, decode};
 use crate::{
@@ -1509,7 +1509,7 @@ fn node_new(ix: &Index<'_>, render: usize) -> Found<usize> {
 /// Whether `func`, past leading jumps (build 2383 chains two thunks), takes
 /// nothing and first tries its pool, `call; test rax, rax`. macOS keeps frame
 /// pointers, so its thunks push and pop `rbp` around the jump.
-fn pooled(ix: &Index<'_>, mut func: usize) -> bool {
+pub(crate) fn pooled(ix: &Index<'_>, mut func: usize) -> bool {
     const THUNKS: usize = 4;
     for _ in 0..THUNKS {
         let Ok(head) = ix.func(func).map(|f| f.head(4)) else {
@@ -1590,7 +1590,7 @@ fn keyed_component(ix: &Index<'_>, abi: Abi, wrapper: usize) -> Found<(usize, us
 
 /// The functions `func` calls before its last return. Linux builds put
 /// unwind cleanup after it, Windows builds in separate funclets.
-fn returning_calls(func: Func<'_>) -> Vec<usize> {
+pub(crate) fn returning_calls(func: Func<'_>) -> Vec<usize> {
     let end = func
         .steps()
         .iter()
@@ -1610,7 +1610,7 @@ fn returning_calls(func: Func<'_>) -> Vec<usize> {
 /// several byte-for-byte equivalent copies of it where Windows folds them,
 /// so the copy nearest the keyed constructor, from the same codegen unit,
 /// stands for them all.
-fn node_component(ix: &Index<'_>, abi: Abi, keyed: usize) -> Found<usize> {
+pub(crate) fn node_component(ix: &Index<'_>, abi: Abi, keyed: usize) -> Found<usize> {
     let calls = returning_calls(
         ix.function(keyed)
             .ok_or("keyed component constructor is not a function")?,
@@ -1683,7 +1683,7 @@ fn context_drop(ix: &Index<'_>, vtable: usize, context: usize) -> Found<usize> {
 
 /// The push boxes the component by copying it whole with `rep movsb` in its
 /// first callee.
-fn element_size(ix: &Index<'_>, push: usize) -> Found<usize> {
+pub(crate) fn element_size(ix: &Index<'_>, push: usize) -> Found<usize> {
     let steps = ix
         .function(push)
         .and_then(|f| ix.function(*f.calls().first()?))
