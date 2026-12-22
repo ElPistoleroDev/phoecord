@@ -105,6 +105,7 @@ pub const KNOWN: &[&str] = &[
     "client_theme",
     "no_mosaic",
     "notification_volume",
+    "secret_ring_tone_enabler",
     "call_timer",
     "pin_dms",
 ];
@@ -2011,6 +2012,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-other-volume",
             ),
         ],
+        "secret_ring_tone_enabler" => vec![SettingSpec::new(
+            "onlySnow",
+            SettingKind::Bool,
+            Val::Bool(false),
+            "setting-only-snow",
+        )],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

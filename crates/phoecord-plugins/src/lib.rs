@@ -138,6 +138,7 @@ pub mod review_db;
 pub mod rmcord;
 pub mod role_color_everywhere;
 pub mod role_colors;
+pub mod secret_ring_tone_enabler;
 pub mod send_and_forget;
 pub mod send_timestamps;
 pub mod server_list_indicators;
@@ -2381,6 +2382,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/notification_volume.ftl"),
     ),
+    (
+        "secret_ring_tone_enabler",
+        "en",
+        include_str!("../i18n/en/secret_ring_tone_enabler.ftl"),
+    ),
+    (
+        "secret_ring_tone_enabler",
+        "ru",
+        include_str!("../i18n/ru/secret_ring_tone_enabler.ftl"),
+    ),
+    (
+        "secret_ring_tone_enabler",
+        "pl",
+        include_str!("../i18n/pl/secret_ring_tone_enabler.ftl"),
+    ),
+    (
+        "secret_ring_tone_enabler",
+        "es",
+        include_str!("../i18n/es/secret_ring_tone_enabler.ftl"),
+    ),
     ("no_mosaic", "en", include_str!("../i18n/en/no_mosaic.ftl")),
     ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
     ("no_mosaic", "pl", include_str!("../i18n/pl/no_mosaic.ftl")),
@@ -2797,6 +2818,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
