@@ -603,6 +603,10 @@ css = '''
     background: var(--panel);
     border-radius: 12px;
 }
+/* PhoeCord's SpotifyControls card is pinned to the host's edges, which the host's padding does not
+   move: without this it began left of the panel and ran under the chat. The same insets as that
+   padding, so it lies over the panel. */
+#phoecord-spotify-card { margin: 0 46px 0 48.8px; }
 /* One card, one border, also in a voice call (the voice block, its four buttons and the account
    row): Phoenix's own fill and border for the panel (its surface fill, 1px outside the panel,
    with Phoenix's corners) is hidden, and the account row's nameplate, which Phoenix draws 0.8px

@@ -52,7 +52,7 @@ const UNMATCHED: [(&str, &str); 4] = [
 #app-body > div:not([id]) > div:not([id]) > SurfaceFill > div,
 #rail-nav > div:not([id]) > SurfaceFill > div, #rail-nav > SurfaceFill > div,
 #sidebar-nav > SurfaceFill > div, #user-panels > SurfaceFill > div,
-#friends-header, #dm-profile-aside, #embed-article-*,
+#friends-header, #dm-profile-aside, #embed-article-*, #phoecord-spotify-card,
 #guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) > Text > div,
 #guild-header > div:nth-child(3) > div:nth-child(2) svg,
 #guild-header-invite > div > div:nth-child(2) svg

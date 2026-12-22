@@ -10,11 +10,14 @@
 //! again from a whole recording.
 
 use super::Theme;
+use super::elements::props::{Edges, Prop};
 use super::elements::rules::Rule;
 use super::elements::selector::{Level, Target};
 
 const MIDNIGHT_TOML: &str = include_str!("../../../../themes/midnight.toml");
 const PATHS: &str = include_str!("midnight/element-paths.txt");
+/// PhoeCord's own Spotify card (`hooks::spotify_player`), which no recording has.
+const SPOTIFY: &[&str] = &["user-panels-host", "div", "phoecord-spotify-card"];
 
 /// One recorded name as a level of a path. The recorder writes a container without an ID as
 /// `div`, or `div:nth-child(n)` where it knows the place (the count is not recorded, so it is
@@ -117,6 +120,7 @@ fn every_midnight_selector_matches_a_recorded_path() {
     assert!(!recorded.is_empty());
     recorded.extend(paths(super::builtin_101989::PATHS));
     recorded.extend(paths(super::builtin_101989::OVER_BANNER));
+    recorded.push(SPOTIFY.to_vec());
     let unmatched: Vec<String> = elements
         .dark
         .rules
@@ -125,6 +129,32 @@ fn every_midnight_selector_matches_a_recorded_path() {
         .map(|rule| format!("{:?}", rule.selector))
         .collect();
     assert!(unmatched.is_empty(), "no recorded path for {unmatched:#?}");
+}
+
+/// The Spotify card is pinned to the edges of the panel's host, past its padding, which is what
+/// places the panel: the card's margins are that padding, so the two line up.
+#[test]
+fn the_spotify_card_is_inset_as_the_user_panel() {
+    let theme = theme();
+    let elements = theme.elements.expect("an [elements] table");
+    let sides = |path: &[&str], edges: Edges| -> Vec<Prop> {
+        elements
+            .dark
+            .rules
+            .iter()
+            .filter(|rule| rule.target() == Target::Div && matches_last(rule, path))
+            .flat_map(|rule| rule.props.iter())
+            .filter_map(|prop| match prop {
+                Prop::Edge(of, side @ (1 | 3), length) if *of == edges => {
+                    Some(Prop::Edge(Edges::Margin, *side, *length))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let card = sides(SPOTIFY, Edges::Margin);
+    assert_eq!(card.len(), 2, "{card:?}");
+    assert_eq!(card, sides(&SPOTIFY[..1], Edges::Padding));
 }
 
 #[test]
