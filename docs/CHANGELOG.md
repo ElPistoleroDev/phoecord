@@ -6,20 +6,20 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [1.5.1] - 2026-12-22
 
-QuestMaster does the quests played inside Discord; fixes for PhoeCord Portable and for several signed-in accounts.
+QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.
 
 ### Added
 
 - QuestMaster does the quests that are played inside Discord ("Launch Quest", like Werwulf), the way Equicord's Questify does. It asks before the quest's app gets access to your account, and takes the access away again afterwards. Asked for by Kimmy.
+- RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed) in Discord's new channel list too: the members of a voice channel there are drawn in their top role's colour, as in the classic list. A highlighted or hovered name keeps Discord's colour, and a colour learned later may only show once the row is drawn anew. The name's render is found structurally (`voice_name_view`, read on Stable 2.0.101989); not seen live yet. By jinjer.
 
 ### Fixed
 
+- The PhoeCord window's "Discord build" card says "Gate-only" only for a build that really starts without plugins. It asked for a signature table, which no 2.0.x build has any more. For the same reason a Stable or Canary build PhoeCord had downloaded itself could start without plugins although it is supported. The texts of the window, the command line, the site and the docs say the same.
+- On Stable 2.0.101989 and 2.0.101652 (Windows) the plugins' parts in profiles are drawn again: ShowConnections, GlobalBadges, ReviewDB, MutualGroupDMs, ViewIcons, BetterActivities, PlatformIndicators and UserVoiceShow. The Plugins page said "Partly off on this build: profile" for them.
 - With several accounts signed in, PhoeCord's windows, buttons and settings pages act for the account on screen. They took the one that connected last, so QuestMaster could show and do another account's quests.
 - PhoeCord Portable: after "Restart now", plugins no longer stop answering (QuestMaster's page said "No answer from the plugin", the Plugins page had no list). The new PhoeCord process asked for its connection to Discord once, while the old one still had it, and every later start used that process. It now asks until it gets it. Found by Kimmy.
 - PhoeCord Portable: `PhoeCord Settings.exe` opens again on PCs where Windows took the settings window for a setup and asked for administrator rights (error 740). Found by Kimmy.
-### Added
-
-- RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed) in Discord's new channel list too: the members of a voice channel there are drawn in their top role's colour, as in the classic list. A highlighted or hovered name keeps Discord's colour, and a colour learned later may only show once the row is drawn anew. The name's render is found structurally (`voice_name_view`, read on Stable 2.0.101989); not seen live yet.
 
 ## [1.5.0] - 2026-12-22
 
