@@ -68,6 +68,13 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-manage-icons",
     "phoenix-plugins-manage-cog",
     "phoenix-plugins-filters",
+    "phoenix-plugins-all-off",
+    "phoenix-plugins-all-off-title",
+    "phoenix-plugins-all-off-body",
+    "phoenix-plugins-all-off-restart",
+    "phoenix-plugins-all-off-yes",
+    "phoenix-plugins-back-on",
+    "phoenix-plugins-back-on-about",
     "phoenix-plugins-ui-elements",
     "phoenix-plugins-ui-elements-about",
     "phoenix-plugins-ui-elements-none",
@@ -314,6 +321,10 @@ pub enum Press {
     /// The modal's X, a click outside it.
     Close,
     Enable(String),
+    /// "Turn all plugins off": asks first.
+    AskAllOff,
+    /// "Turn them back on".
+    BackOn,
     Flag {
         plugin: String,
         key: String,
@@ -406,6 +417,8 @@ pub enum Effect {
 pub enum Pending {
     /// Restart Discord; `plugin` is the id of the plugin whose switch asks for it.
     Restart,
+    /// Turn all plugins off.
+    AllOff,
     Remove {
         id: String,
         name: String,
@@ -476,6 +489,14 @@ impl State {
         self.buttons_open = false;
         self.pending = None;
         was
+    }
+
+    /// `plugin` was switched on or off: one read only at start asks for a restart, and no more
+    /// when it is back to what Discord started with.
+    pub fn switched(&mut self, plugin: &str) {
+        if restart::needs_restart(plugin) && !self.restart.remove(plugin) {
+            self.restart.insert(plugin.to_string());
+        }
     }
 
     pub fn tell(&mut self, failed: bool, lines: Vec<String>) {
@@ -580,15 +601,17 @@ impl State {
                 return None;
             }
             Press::Enable(plugin) => {
-                // Switched back, it is as Discord started with it.
-                if restart::needs_restart(plugin) && !self.restart.remove(plugin) {
-                    self.restart.insert(plugin.clone());
-                }
+                self.switched(plugin);
                 Effect::Plugin(settings::Edit::Enable {
                     plugin: plugin.clone(),
                     on,
                 })
             }
+            Press::AskAllOff => {
+                self.pending = Some(Pending::AllOff);
+                return None;
+            }
+            Press::BackOn => Effect::Plugin(settings::Edit::BackOn),
             Press::Flag { plugin, key } => setting(plugin, key, Val::Bool(on)),
             Press::Choose { plugin, key, index } => Effect::Choose {
                 plugin: plugin.clone(),
@@ -613,6 +636,7 @@ impl State {
             Press::Import => Effect::PickBackup,
             Press::Yes => match self.pending.take()? {
                 Pending::Restart => Effect::Quick(QuickAction::RestartDiscord),
+                Pending::AllOff => Effect::Plugin(settings::Edit::AllOff),
                 Pending::Remove { id, name } => {
                     self.open = None;
                     Effect::Remove { id, name }
@@ -1091,19 +1115,43 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
             },
         });
     }
-    out.push(card(vec![
+    let mut manage = vec![
         Node::Heading(plain("phoenix-plugins-manage")),
         Node::Muted(plain("phoenix-plugins-manage-icons")),
         Node::Muted(plain("phoenix-plugins-manage-cog")),
-        Node::Buttons(vec![
-            button(page.install_label, ButtonTone::Primary, Press::Install),
-            button(
-                plain("phoenix-plugins-ui-elements"),
+    ];
+    let mut buttons = vec![
+        button(page.install_label, ButtonTone::Primary, Press::Install),
+        button(
+            plain("phoenix-plugins-ui-elements"),
+            ButtonTone::Plain,
+            Press::ManageButtons,
+        ),
+    ];
+    if loaded {
+        // Both only when some were turned on by hand after all went off.
+        if on(src).next().is_some() {
+            buttons.push(button(
+                plain("phoenix-plugins-all-off"),
                 ButtonTone::Plain,
-                Press::ManageButtons,
-            ),
-        ]),
-    ]));
+                Press::AskAllOff,
+            ));
+        }
+        let off = src.config.turned_off().count();
+        if off > 0 {
+            manage.push(Node::Text(ui(
+                "phoenix-plugins-back-on-about",
+                &[("count", &off.to_string())],
+            )));
+            buttons.push(button(
+                plain("phoenix-plugins-back-on"),
+                ButtonTone::Primary,
+                Press::BackOn,
+            ));
+        }
+    }
+    manage.push(Node::Buttons(buttons));
+    out.push(card(manage));
     out.push(Node::Heading(plain("phoenix-plugins-filters")));
     // The search goes here, above the filter.
     out.push(Node::Field {
@@ -1174,6 +1222,34 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
     out
 }
 
+/// The ids of the plugins that are on, whatever the search and the filter show.
+fn on<'a>(src: &'a Source<'_>) -> impl Iterator<Item = &'a str> {
+    let ids = src.manifests.iter().map(|m| m.id.as_str());
+    ids.filter(|id| src.config.is_enabled(id))
+}
+
+/// The confirm step of "Turn all plugins off": how many go, that they can come back, and how many
+/// of them stop only after a restart.
+fn all_off_modal(src: &Source<'_>, ui: Ui<'_>) -> Node {
+    let plain = |key: &str| ui(key, &[]);
+    let count = on(src).count().to_string();
+    let mut lines = vec![ui("phoenix-plugins-all-off-body", &[("count", &count)])];
+    let late = on(src).filter(|id| restart::needs_restart(id)).count();
+    if late > 0 {
+        lines.push(ui(
+            "phoenix-plugins-all-off-restart",
+            &[("count", &late.to_string())],
+        ));
+    }
+    confirm_modal(
+        plain("phoenix-plugins-all-off-title"),
+        lines,
+        plain("phoenix-plugins-all-off-yes"),
+        plain("gui-cancel"),
+        ButtonTone::Danger,
+    )
+}
+
 fn plugin_tile(c: &Card) -> Node {
     Node::Plugin(PluginTile {
         name: c.name.clone(),
@@ -1197,6 +1273,7 @@ fn plugin_tile(c: &Card) -> Node {
 fn plugin_modal(state: &State, src: &Source<'_>, remove_label: &str, ui: Ui<'_>) -> Option<Node> {
     match &state.pending {
         Some(Pending::Restart) => return Some(restart_modal(ui)),
+        Some(Pending::AllOff) => return Some(all_off_modal(src, ui)),
         Some(Pending::Remove { id, name }) => {
             let confirm = super::packages::remove_confirm(id, name, ui);
             return Some(confirm_modal(
