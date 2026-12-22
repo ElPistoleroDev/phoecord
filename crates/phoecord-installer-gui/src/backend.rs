@@ -194,6 +194,9 @@ impl System for DrySystem {
     fn systemd_disable(&self, _: &str) -> Result<()> {
         Ok(())
     }
+    fn systemd_restart(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
     fn stop_proxies(&self, _: &[PathBuf]) -> Result<Vec<u32>> {
         Ok(Vec::new())
     }

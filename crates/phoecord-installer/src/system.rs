@@ -106,6 +106,8 @@ pub trait System {
     /// Linux: `systemctl --user enable --now <unit>`.
     fn systemd_enable(&self, unit: &str) -> Result<()>;
     fn systemd_disable(&self, unit: &str) -> Result<()>;
+    /// Linux: `systemctl --user restart <unit>` (starts it when it does not run).
+    fn systemd_restart(&self, unit: &str) -> Result<()>;
     /// Stop the PhoeCord proxy processes (`<exe> run` or `<exe> launch ...`) of the binaries in
     /// `exes`, except the calling process. Returns the process ids stopped; none running is `Ok([])`.
     fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>>;
@@ -389,6 +391,11 @@ impl System for RealSystem {
             .args(["--user", "disable", "--now", unit]))
     }
 
+    fn systemd_restart(&self, unit: &str) -> Result<()> {
+        host_write_now("systemd")?;
+        run(phoecord_proxy::process::command("systemctl").args(["--user", "restart", unit]))
+    }
+
     fn shortcut_create(
         &self,
         lnk: &Path,
@@ -544,6 +551,9 @@ pub mod fake {
         }
         fn systemd_disable(&self, unit: &str) -> Result<()> {
             self.hit(format!("systemd_disable {unit}"))
+        }
+        fn systemd_restart(&self, unit: &str) -> Result<()> {
+            self.hit(format!("systemd_restart {unit}"))
         }
         fn shortcut_create(
             &self,

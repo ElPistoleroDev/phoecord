@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Linux: the PhoeCord that starts at sign-in runs again right after an update from the window, instead of staying off until the next sign-in. Not seen live yet.
 - Uninstall on Windows no longer stays "incomplete" for good when a start-up entry it wants to remove is already gone. Not seen live yet.
 - Windows with non-Latin letters in the user name: `phoecord stop` and uninstall did not find the running PhoeCord and left it running. Not seen live yet.
 - An update that failed to install twice no longer stops the search for newer ones when PhoeCord is started only by its shortcut. The version that failed is not downloaded again; the next release is. Not seen live yet.

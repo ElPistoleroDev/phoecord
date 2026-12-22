@@ -133,7 +133,7 @@ fn apply_ready(u: &Updater<'_>) -> Result<(), String> {
     };
     let restart = || {
         let env = Env::system()?;
-        phoecord_installer::uninstall::stop_proxies(&env, &RealSystem).map(|_| ())
+        phoecord_installer::uninstall::restart_proxies(&env, &RealSystem)
     };
     let _ = u.begin_apply();
     match update::execute(&actions, &restart) {

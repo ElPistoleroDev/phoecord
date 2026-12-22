@@ -140,6 +140,20 @@ pub fn stop_proxies(env: &Env, sys: &dyn System) -> Result<Vec<u32>> {
     sys.stop_proxies(&proxy_exes(env, &entries))
 }
 
+/// After an update put new files in place (macOS, Linux): stop the proxies, so the ones that start
+/// at sign-in run the new build. launchd starts its own again (`KeepAlive`); systemd takes the stop
+/// for a clean exit (`Restart=on-failure`), so its unit is started here.
+pub fn restart_proxies(env: &Env, sys: &dyn System) -> Result<()> {
+    let entries = InstallLog::in_dir(&env.data_dir).read()?;
+    let stopped = sys.stop_proxies(&proxy_exes(env, &entries));
+    for e in &entries {
+        if let Step::SystemdUnit { unit } = &e.step {
+            sys.systemd_restart(unit)?;
+        }
+    }
+    stopped.map(|_| ())
+}
+
 /// Undo everything the installer logged, newest step first.
 pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
     let log = InstallLog::in_dir(&env.data_dir);
@@ -422,6 +436,30 @@ mod tests {
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.is_clean(), "{:?}", r.failed);
         assert!(!e.data_dir.exists());
+    }
+
+    #[test]
+    fn after_an_update_the_systemd_unit_runs_again() {
+        for (os, restarted) in [(Os::Linux, true), (Os::MacOs, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let e = env(os, t.path());
+            let sys = FakeSystem::default();
+            install(&e, &sys).unwrap();
+            restart_proxies(&e, &sys).unwrap();
+            let calls = sys.calls();
+            let stop = calls.iter().position(|c| c.starts_with("stop_proxies"));
+            let start = calls
+                .iter()
+                .position(|c| c == "systemd_restart phoecord.service");
+            assert!(stop.is_some());
+            assert_eq!(start.is_some(), restarted, "{os:?}");
+            assert!(start.is_none() || stop < start, "stopped first");
+        }
+        // No autostart: nothing is started.
+        let t = tempfile::tempdir().unwrap();
+        let sys = FakeSystem::default();
+        restart_proxies(&env(Os::Linux, t.path()), &sys).unwrap();
+        assert_eq!(sys.calls().len(), 1);
     }
 
     #[test]
