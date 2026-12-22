@@ -21,6 +21,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - VoiceMessages: "Send" clicked right after "Record again" no longer leaves the microphone recording with nothing to stop it. Not seen live yet.
 - VoiceChatUtilities: someone who left the voice channel before their turn is no longer disconnected, muted or moved in the channel they went to. Not seen live yet.
 - UserMessagesPronouns with `showSelf` off hides your pronouns for both accounts signed in, not only for one at a time. Not seen live yet.
+- USRBG switched off and on again refreshes its list of banners without a client restart. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
