@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Restoring a backup applies NotificationVolume's volumes, SecretRingToneEnabler's tone and the plugins' `showButton` switches at once, as changing them on the page does. Not seen live yet.
 - Exporting a backup while `config.toml` cannot be read says so, instead of saving a backup of the default settings. Not seen live yet.
 - With two Discords open, a plugin marked as favourite or a chat bar button hidden in one is no longer lost when the other saves its own. Not seen live yet.
+- BetterSessions: a name typed for one session is no longer saved to the next one you open on the page. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

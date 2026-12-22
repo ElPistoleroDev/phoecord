@@ -781,6 +781,29 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
     assert_eq!(options[0].tone, ButtonTone::Plain);
 }
 
+/// The name typed for one session was saved to the next one too.
+#[test]
+fn what_is_typed_in_a_window_goes_with_one_press_only() {
+    let mut state = State::default();
+    let field = |plugin: &str| FieldId::Window {
+        plugin: plugin.into(),
+        field: "name".into(),
+    };
+    state.typed(&field("better_sessions"), "laptop");
+    state.typed(&field("other"), "kept");
+    let press = |plugin: &str| Press::Window {
+        plugin: plugin.into(),
+        action: "save".into(),
+    };
+    let mut sent = |plugin: &str| match state.press(&press(plugin), false) {
+        Some(Effect::Window { fields, .. }) => fields.into_iter().map(|(_, v)| v).collect(),
+        _ => vec!["no window effect".to_string()],
+    };
+    assert_eq!(sent("better_sessions"), ["laptop"]);
+    assert!(sent("better_sessions").is_empty());
+    assert_eq!(sent("other"), ["kept"]);
+}
+
 #[test]
 fn a_windows_list_lines_and_side_pane_are_on_its_page() {
     let window = phoecord_core::Modal::new("quest_master", "QuestMaster")
