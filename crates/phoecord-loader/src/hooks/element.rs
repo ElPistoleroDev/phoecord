@@ -43,6 +43,7 @@
 //! said in [`Built`]. [`Builders::text_input`] ([`Builders::with_inputs`]) is a child too: the
 //! client's text field ([`crate::hooks::input`]).
 
+use crate::div_layout::{Groups, NAME_LEN};
 use crate::hooks::abi::Memory;
 use crate::hooks::click::Clicks;
 use crate::hooks::input::{Draw, Fields, Inputs};
@@ -98,47 +99,30 @@ const NO_POSITION: u8 = 2;
 /// 0.1.0.2208 (ken, 2026-12-04): with 1 here a block over the title bar's drag area made
 /// `WM_NCHITTEST` answer "client" and a click reached the switch in it; the byte at 0x4d9
 /// written before did neither.
-const BLOCKS_HITS: usize = 0x4df;
+#[cfg(test)]
+const BLOCKS_HITS: usize = crate::div_layout::FIRST.groups.blocks_hits;
 
 /// Where the running build keeps [`GROUP`], [`GROUP_HOVER`] and [`BLOCKS_HITS`] in a `Div`'s
-/// interactivity: decoded from its code when the three are laid out as on the builds before (the
-/// hover name right after the name, the byte past the hover style), else 0.1.0.2498's.
-/// 2.0.101321 and 2.0.101329 moved the byte to `0x4e7` (the interactivity grew by a word in its
-/// tail); Stable 2.0.101989 moved all three by `0x38` (`0x3f0`, `0x408`, `0x4ef`), where the
-/// fixed offsets wrote over its element id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Groups {
-    group: usize,
-    hover: usize,
-    blocks_hits: usize,
-}
-
-fn groups() -> Groups {
-    crate::structural::layouts()
-        .and_then(|layouts| layouts.interactivity.as_ref().ok())
-        .filter(|found| {
-            (0x300..0x500).contains(&found.group)
-                && found.group_hover == found.group + (GROUP_HOVER - GROUP)
-                && found.blocks_hits > found.group_hover + (GROUP_HOVER_STYLE - GROUP_HOVER)
-                && found.blocks_hits < 0x600
-        })
-        .map_or(
-            Groups {
-                group: GROUP,
-                hover: GROUP_HOVER,
-                blocks_hits: BLOCKS_HITS,
-            },
-            |found| Groups {
-                group: found.group,
-                hover: found.group_hover,
-                blocks_hits: found.blocks_hits,
-            },
-        )
-}
-
-/// [`BLOCKS_HITS`] on the running build ([`groups`]).
-fn blocks_hits() -> usize {
-    groups().blocks_hits
+/// interactivity (`crate::div_layout`); `None`, said once in the log, where that is not known:
+/// then nothing is written there. 2.0.101321 moved the byte to `0x4e7` (the interactivity grew by
+/// a word in its tail), Stable 2.0.101989 all three by `0x38`, where the fixed offsets wrote over
+/// its element id.
+fn groups() -> Option<Groups> {
+    static AT: OnceLock<Option<Groups>> = OnceLock::new();
+    // Before the locators have run, and where they cannot read the client: the signature table's
+    // builds.
+    let Some(layouts) = crate::structural::layouts() else {
+        return Some(crate::div_layout::FIRST.groups);
+    };
+    *AT.get_or_init(|| {
+        crate::div_layout::groups(layouts, crate::structural::build())
+            .map_err(|e| {
+                crate::log::Logger::from_env().log(&format!(
+                    "element: no hover groups and no blocks that stop a click on this build ({e})"
+                ));
+            })
+            .ok()
+    })
 }
 
 /// What keeps this build's `Div` from the handles PhoeCord makes it in, if anything: it is larger
@@ -160,11 +144,14 @@ pub fn div_moved(div: &DivLayout) -> Option<String> {
 
 /// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
 /// unset.
-const GROUP: usize = 0x3b8;
+#[cfg(test)]
+const GROUP: usize = crate::div_layout::FIRST.groups.group;
 /// The group hover style: the group's name, unset as [`GROUP`], then at [`GROUP_HOVER_STYLE`]
 /// a boxed `StyleRefinement`.
-const GROUP_HOVER: usize = 0x3d0;
-const GROUP_HOVER_STYLE: usize = GROUP_HOVER + 24;
+#[cfg(test)]
+const GROUP_HOVER: usize = crate::div_layout::FIRST.groups.hover;
+#[cfg(test)]
+const GROUP_HOVER_STYLE: usize = GROUP_HOVER + NAME_LEN;
 
 /// The group of a marked element and of the lines it reveals. The client keeps a stack for each
 /// name, so every marked element may use the same one.
@@ -446,10 +433,13 @@ impl Styling {
     /// # Safety
     /// `div` is a `Div` `div()` has just made.
     unsafe fn name_group(&self, div: usize, name: &'static str) -> bool {
+        let Some(at) = groups() else {
+            return false;
+        };
         // SAFETY: the caller's contract; the field is 24 bytes inside the interactivity,
         // aligned to 8. An unset name owns nothing, and the static form nothing either.
         unsafe {
-            let group = ((self.interactivity)(div) as *mut u8).add(groups().group);
+            let group = ((self.interactivity)(div) as *mut u8).add(at.group);
             if group.read() != 0xff {
                 return false;
             }
@@ -465,12 +455,15 @@ impl Styling {
     /// # Safety
     /// `div` is a `Div` `div()` has just made, and a `Div` of the group `name` will hold it.
     unsafe fn reveal_on_hover(&self, div: usize, name: &'static str, until: f32) -> bool {
+        let Some(at) = groups() else {
+            return false;
+        };
         // SAFETY: the caller's contract. The fields written are inside the style and the
         // interactivity and own nothing before; the box is the client's own allocation of a
         // `StyleRefinement`, filled by its `default()`, which the client frees with the `Div`.
         unsafe {
             let style = (self.style)(div) as *mut u8;
-            let hover = ((self.interactivity)(div) as *mut u8).add(groups().hover);
+            let hover = ((self.interactivity)(div) as *mut u8).add(at.hover);
             if style.add(STYLE_OPACITY).cast::<u32>().read() != 0 || hover.read() != 0xff {
                 return false;
             }
@@ -481,10 +474,7 @@ impl Styling {
             (self.default_style)(shown as usize);
             set_opacity(shown, 1.0);
             hover.cast::<SharedString>().write(SharedString::of(name));
-            hover
-                .add(GROUP_HOVER_STYLE - GROUP_HOVER)
-                .cast::<*mut u8>()
-                .write(shown);
+            hover.add(NAME_LEN).cast::<*mut u8>().write(shown);
             set_opacity(style, until);
         }
         true
@@ -2381,9 +2371,10 @@ impl Builders {
             };
             if block.style.blocks_hits
                 && let Some(styling) = self.styling
+                && let Some(at) = groups()
             {
                 let hits =
-                    ((styling.interactivity)(address(&mut div)) as *mut u8).add(blocks_hits());
+                    ((styling.interactivity)(address(&mut div)) as *mut u8).add(at.blocks_hits);
                 if hits.read() == 0 {
                     hits.write(1);
                 }

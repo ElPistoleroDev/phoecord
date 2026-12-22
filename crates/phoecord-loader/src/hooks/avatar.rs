@@ -86,6 +86,23 @@ pub fn layout() -> Layout {
     decoded().unwrap_or(LAYOUT_2208)
 }
 
+/// Where the size byte may be written: the decoded place, or 0.1.0.2208's on that build and where
+/// no locator ran. Every 2.0.x build read keeps it elsewhere, so without a decoded one it is `None`.
+pub fn size_to_write() -> Option<usize> {
+    size_known(
+        decoded(),
+        crate::structural::layouts().is_some(),
+        crate::structural::build(),
+    )
+}
+
+fn size_known(decoded: Option<Layout>, located: bool, build: &str) -> Option<usize> {
+    match decoded {
+        Some(layout) => Some(layout.size_at),
+        None => (!located || build == "0.1.0.2208").then_some(SIZE_AT),
+    }
+}
+
 /// The sides in pixels the size byte picks from, as the client's render reads them.
 pub const SIDES: [u16; 16] = [
     16, 20, 24, 32, 40, 44, 48, 56, 72, 80, 96, 120, 152, 30, 60, 100,
@@ -595,6 +612,18 @@ mod tests {
         m.put(TEXT, &[0u8; 16]);
         m.put(at, link.as_bytes());
         m
+    }
+
+    #[test]
+    fn the_size_byte_is_written_only_where_this_build_keeps_it() {
+        let moved = Layout {
+            size_at: 0x17c,
+            ..LAYOUT_2208
+        };
+        assert_eq!(size_known(Some(moved), true, "2.0.109999"), Some(0x17c));
+        assert_eq!(size_known(None, true, "2.0.109999"), None);
+        assert_eq!(size_known(None, true, "0.1.0.2208"), Some(SIZE_AT));
+        assert_eq!(size_known(None, false, ""), Some(SIZE_AT));
     }
 
     #[test]
