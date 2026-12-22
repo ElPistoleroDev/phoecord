@@ -4,7 +4,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-
 ### Fixed
 
 - Linux: Discord Phoenix trusts PhoeCord's certificate right after the setup. The setup put it only where the Electron client looks, so Phoenix could not connect through PhoeCord until you added the certificate to the system yourself, as root. Not seen live yet.
