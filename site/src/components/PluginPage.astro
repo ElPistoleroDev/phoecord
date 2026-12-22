@@ -2,6 +2,7 @@
 import { t, type Lang } from "../i18n";
 import { absoluteLinks, releaseOf, type Plugin } from "../lib/plugins";
 import { labelOf, settingsOf } from "../lib/settings";
+import { page } from "../lib/links";
 import { inline } from "../lib/richtext";
 import { REPO } from "../lib/release";
 
@@ -9,7 +10,7 @@ interface Props { plugin: Plugin; lang: Lang }
 const { plugin, lang } = Astro.props;
 const s = t(lang).pluginsPage;
 const p = s.page;
-const list = `${t(lang).prefix}/plugins`;
+const list = page(`${t(lang).prefix}/plugins`);
 const release = releaseOf(plugin.target);
 const filterLink = (key: string, value: string) => `${list}?${new URLSearchParams({ [key]: value })}`;
 const note = inline(absoluteLinks(plugin.note, `${REPO}/blob/main/docs`));

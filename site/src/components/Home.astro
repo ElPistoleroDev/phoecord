@@ -1,5 +1,6 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
+import { page } from "../lib/links";
 import { loadPlugins } from "../lib/plugins";
 import { getRelease } from "../lib/release";
 import PluginCard from "./PluginCard.astro";
@@ -25,12 +26,12 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
         <a
           class="btn btn-primary"
           id="hero-download"
-          href={s.prefix + "/download"}
+          href={page(s.prefix + "/download")}
           data-windows={s.hero.downloadFor.windows}
           data-macos={s.hero.downloadFor.macos}
           data-linux={s.hero.downloadFor.linux}
         >{s.hero.download}</a>
-        <a class="btn btn-ghost" href={s.prefix + "/about"}>{s.hero.about}</a>
+        <a class="btn btn-ghost" href={page(s.prefix + "/about")}>{s.hero.about}</a>
       </div>
       <div class="ledger">
         <p><b>{ready}</b><span>{s.stats.ready}</span></p>
@@ -48,7 +49,7 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
   <section class="section">
     <div class="sec-head">
       <h2>{s.highlights.title}</h2>
-      <a href={s.prefix + "/plugins"}>{s.highlights.all} →</a>
+      <a href={page(s.prefix + "/plugins")}>{s.highlights.all} →</a>
     </div>
     <div class="plugin-grid">
       {highlights.map((p) => <PluginCard plugin={p} lang={lang} />)}
@@ -65,9 +66,9 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
 </div>
 
 <script>
+  import { osOf } from "../lib/os";
   // Obsidian's idea: name the visitor's system on the button. Without JS it stays "Download".
   const a = document.getElementById("hero-download");
-  const ua = navigator.userAgent;
-  const os = /Windows/i.test(ua) ? "windows" : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "macos" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : null;
+  const os = osOf(navigator.userAgent, navigator.maxTouchPoints);
   if (a && os && a.dataset[os]) a.textContent = a.dataset[os]!;
 </script>

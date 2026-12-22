@@ -1,6 +1,7 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
 import { FAQ } from "../lib/faq";
+import { page } from "../lib/links";
 import { inline } from "../lib/richtext";
 
 interface Props { lang: Lang }
@@ -9,6 +10,7 @@ const s = t(lang);
 const p = s.faqPage;
 const cats = FAQ[lang];
 ---
+<noscript><style is:inline>.doc-search { display: none; }</style></noscript>
 <div class="wrap doc">
   <header class="doc-hero">
     <h1>{p.title}</h1>
@@ -24,19 +26,19 @@ const cats = FAQ[lang];
       <h2>{c.title}</h2>
       {c.items.map((it) => (
         <details class="faq-item" data-q={(it.q + " " + it.a).toLowerCase()}>
-          <summary>{it.q}</summary>
+          <summary set:html={inline(it.q)} />
           <div class="faq-a" set:html={inline(it.a)} />
         </details>
       ))}
     </section>
   ))}
-  <p class="doc-empty" id="faq-empty" hidden>{p.empty}</p>
+  <div role="status"><p class="doc-empty" id="faq-empty" hidden>{p.empty}</p></div>
 
   <section class="doc-cta">
     <h2>{p.stillTitle}</h2>
     <p>{p.stillText}</p>
     <div class="doc-actions">
-      <a class="btn btn-ghost" href={`${s.prefix}/wiki`}>{p.wiki}</a>
+      <a class="btn btn-ghost" href={page(`${s.prefix}/wiki`)}>{p.wiki}</a>
       <a class="btn btn-discord" href={DISCORD} rel="noopener">{s.community.button}</a>
     </div>
   </section>

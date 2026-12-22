@@ -55,10 +55,11 @@ async function load(): Promise<Release> {
   }
 }
 
-// PhoeCord Portable (github.com/Nanda070/phoecord-portable): its latest release, if it has one.
-// Before the first release `zip` is null and the download page shows "coming soon" with a link
-// to the repository; the daily rebuild turns the button on once a release is out.
+// PhoeCord Portable (github.com/Nanda070/phoecord-portable): its latest release. When GitHub does
+// not answer or the release has no zip, the button leads to the releases/latest page; only "no
+// release at all" (404) leaves `zip` null, and the download page then says "coming soon".
 export const PORTABLE_REPO = "https://github.com/Nanda070/phoecord-portable";
+export const PORTABLE_LATEST = `${PORTABLE_REPO}/releases/latest`;
 
 export interface PortableRelease {
   tag: string | null;
@@ -80,11 +81,12 @@ async function loadPortable(): Promise<PortableRelease> {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) return { tag: null, zip: null };
+    if (res.status === 404) return { tag: null, zip: null };
+    if (!res.ok) return { tag: null, zip: PORTABLE_LATEST };
     const data = (await res.json()) as { tag_name: string; assets: { name: string; browser_download_url: string }[] };
     const hit = data.assets.find((a) => /^PhoeCord-Portable-.*-win-x64\.zip$/.test(a.name));
-    return { tag: data.tag_name, zip: hit ? hit.browser_download_url : null };
+    return { tag: data.tag_name, zip: hit ? hit.browser_download_url : PORTABLE_LATEST };
   } catch {
-    return { tag: null, zip: null };
+    return { tag: null, zip: PORTABLE_LATEST };
   }
 }
