@@ -4,7 +4,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-## [1.5.1] - 2026-12-22
+## [1.5.1] - 2026-12-23
 
 QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.
 
