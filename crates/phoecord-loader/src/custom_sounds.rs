@@ -14,7 +14,7 @@ use phoecord_plugins::custom_sounds::{LIMITS, PLUGIN_ID, SOUNDS};
 use phoecord_plugins::soundboard_sound::{RATE, decode_within};
 use phoecord_transport::config::Config;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -357,11 +357,8 @@ fn run(orders: &Receiver<Order>) {
 fn session(mixer: &mut Mixer, orders: &Receiver<Order>) -> Result<(), String> {
     let mut device = Device::open()?;
     loop {
-        loop {
-            match orders.recv_timeout(Duration::ZERO) {
-                Ok(order) => mixer.take(order),
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
-            }
+        while let Ok(order) = orders.try_recv() {
+            mixer.take(order);
         }
         let mut busy = 0;
         for i in 0..BUFFERS {

@@ -28,7 +28,7 @@ use super::packages::Ui;
 use super::phoecord_page::{self, QuickAction};
 use super::plugins_page::{self, Card, Dialog, Filter};
 use super::restart;
-use super::settings::{self, Source, Stored};
+use super::settings::{self, Control, Source, Stored};
 use super::themes_page;
 use crate::theme::Hsla;
 use phoecord_core::Layer;

@@ -972,7 +972,7 @@ fn a_sounds_row_names_its_file_and_plays_only_one_that_is_set() {
     assert!(named(&set, "ping.mp3"));
     if crate::hooks::sounds::PLAYS_FILES {
         let pick = Press::SoundPick("message".into());
-        assert_eq!(presses(&own), [pick.clone()]);
+        assert_eq!(presses(&own), std::slice::from_ref(&pick));
         let play = Press::SoundPlay {
             key: "message".into(),
             path: r"C:\sounds\ping.mp3".into(),
