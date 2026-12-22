@@ -43,6 +43,20 @@ const MAX_AGE: Duration = Duration::from_secs(2 * 60);
 /// the far side closes every connection at once).
 const MIN_LIFE_FOR_REWARM: Duration = Duration::from_secs(5);
 
+/// The longest opening one connection may take: over what a slow network, or an `upstream` proxy
+/// at both its limits, needs, so only an attempt nobody answers ends here.
+pub const CONNECT_LIMIT: Duration = Duration::from_secs(45);
+/// How long a request waits for a connection being opened in the background before it opens its
+/// own beside it; whichever is ready first carries it.
+const WARM_WAIT: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 2 });
+
+/// `connecting`, given up after [`CONNECT_LIMIT`].
+pub async fn limited<T>(connecting: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(CONNECT_LIMIT, connecting)
+        .await
+        .map_err(|_| anyhow::anyhow!("no answer in {} s", CONNECT_LIMIT.as_secs()))?
+}
+
 /// How the connection of one request was found, for the timing log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Conn {
@@ -213,6 +227,10 @@ impl HostPool {
     /// Open a new connection. Its driver task re-warms the pool when the host closes it while
     /// the pool is in use.
     async fn connect(self: &Arc<Self>) -> Result<SendRequest<Body>> {
+        limited(self.open()).await
+    }
+
+    async fn open(self: &Arc<Self>) -> Result<SendRequest<Body>> {
         let weak = Arc::downgrade(self);
         if let Some(addr) = self.test {
             let tcp = tokio::net::TcpStream::connect(addr).await?;
@@ -240,9 +258,23 @@ impl HostPool {
             return Ok((s, Conn::Reused));
         }
         if self.warming.load(Ordering::SeqCst) {
-            warmed.await;
-            if let Some(s) = self.take_ready() {
-                return Ok((s, Conn::Warmed));
+            // That attempt may hang (begun on a network that is gone), so it is not waited for alone.
+            let own = async {
+                tokio::time::sleep(WARM_WAIT).await;
+                self.connect().await
+            };
+            tokio::select! {
+                biased;
+                () = &mut warmed => {
+                    if let Some(s) = self.take_ready() {
+                        return Ok((s, Conn::Warmed));
+                    }
+                }
+                own = own => {
+                    let mut s = own?;
+                    s.ready().await?;
+                    return Ok((s, Conn::New));
+                }
             }
         }
         let mut s = self.connect().await?;
@@ -452,6 +484,26 @@ mod tests {
         used_once(&p).await;
         assert!(p.send(request(Method::POST, "{}")).await.is_err());
         assert_eq!(seen.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_background_connect_that_hangs_holds_no_request() {
+        let (addr, _) = hangs_up_on_the_second().await;
+        let p = pool(addr);
+        p.warming.store(true, Ordering::SeqCst); // one that never ends
+        let sending = p.send(request(Method::POST, "{}"));
+        let sent = tokio::time::timeout(Duration::from_secs(10), sending).await;
+        assert_eq!(sent.expect("not held").unwrap().1.conn, Conn::New);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_connect_gets_through_and_a_dead_one_ends() {
+        let slow = async {
+            tokio::time::sleep(Duration::from_secs(40)).await;
+            Ok(1)
+        };
+        assert_eq!(limited(slow).await.unwrap(), 1);
+        assert!(limited(std::future::pending::<Result<()>>()).await.is_err());
     }
 
     #[tokio::test]

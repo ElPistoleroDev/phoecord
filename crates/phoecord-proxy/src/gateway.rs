@@ -59,14 +59,19 @@ pub async fn upgrade(
             up_req.headers_mut().insert(h.clone(), v.clone());
         }
     }
-    let tcp = crate::egress::connect(app.upstream_route()?.as_ref(), &host, 443).await?;
-    tcp.set_nodelay(true).ok();
-    let tls = tokio_rustls::TlsConnector::from(app.upstream_tls.clone())
-        .connect(ServerName::try_from(host.clone())?, tcp)
-        .await?;
-    let (upstream, _) = tokio_tungstenite::client_async(up_req, tls)
-        .await
-        .context("gateway handshake")?;
+    let route = app.upstream_route()?;
+    let upstream = crate::pool::limited(async {
+        let tcp = crate::egress::connect(route.as_ref(), &host, 443).await?;
+        tcp.set_nodelay(true).ok();
+        let tls = tokio_rustls::TlsConnector::from(app.upstream_tls.clone())
+            .connect(ServerName::try_from(host.clone())?, tcp)
+            .await?;
+        let (upstream, _) = tokio_tungstenite::client_async(up_req, tls)
+            .await
+            .context("gateway handshake")?;
+        Ok(upstream)
+    })
+    .await?;
 
     tokio::spawn(async move {
         let upgraded = match hyper::upgrade::on(req).await {
