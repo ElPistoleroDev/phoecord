@@ -367,11 +367,12 @@ mod tests {
             }
         }
 
-        /// A loader that answers every question with "muted".
-        struct Muted(Arc<MicRelay>);
+        /// A loader that answers every question with "muted", and says when it is within reach.
+        struct Muted(Arc<MicRelay>, std::sync::mpsc::Sender<()>);
 
         impl std::io::Write for Muted {
             fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+                let _ = self.1.send(());
                 if let Ok(Msg::MicPush { id, .. }) = ipc::decode_line(line.trim_ascii_end()) {
                     self.0.done(id, ipc::WireMic::Muted, false);
                 }
@@ -397,10 +398,13 @@ mod tests {
             // This process's loader, and another client's.
             for pid in [std::process::id(), 1] {
                 let relay = relay.clone();
+                let (within_reach, wait) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     let tick = std::time::Duration::from_millis(20);
-                    relay.serve(&mut Muted(relay.clone()), Some(pid), tick)
+                    relay.serve(&mut Muted(relay.clone(), within_reach), Some(pid), tick)
                 });
+                wait.recv_timeout(std::time::Duration::from_secs(30))
+                    .unwrap();
             }
             let manifest = phoecord_core::Manifest::new("asks", "Asks", "1", "");
             let config: Config = toml::from_str("[plugins.asks]\nenabled = true").unwrap();

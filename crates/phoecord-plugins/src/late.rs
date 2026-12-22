@@ -26,7 +26,10 @@ const CAP: usize = 200;
 const TTL: Duration = Duration::from_secs(600);
 /// A timer this late does not come any more (the plugin was off when it was due).
 const LOST: Duration = Duration::from_secs(2);
-const TAG: &str = "late:";
+/// How the tag of a [`Late`] timer begins. The driver runs these one after the other, whatever
+/// their plugin: an update goes out when its timer ends, and of two that build on each other's
+/// result the newer one has to go last.
+pub const TAG: &str = "late:";
 
 struct Waiting {
     id: u64,

@@ -134,9 +134,10 @@ fn detect(
     log: &Logger,
     exe: &std::path::Path,
 ) -> Result<(version::ClientVersion, Option<&'static [u8]>), String> {
-    let (mut v, image) = detect_in_memory()?;
+    let image = mapped_image()?;
+    let (mut v, hash) = version::detect_both(image, exe).map_err(|e| e.to_string())?;
     let mut patched = None;
-    match version::file_text_hash(image, exe) {
+    match hash {
         Ok(h) if h == v.text_hash => {}
         Ok(h) => {
             patched = Some(image);
@@ -156,23 +157,21 @@ fn detect(
     Ok((v, patched))
 }
 
-/// Detects the build from the exe already mapped in this process: no file read.
-fn detect_in_memory() -> Result<(version::ClientVersion, &'static [u8]), String> {
+/// The exe already mapped in this process.
+fn mapped_image() -> Result<&'static [u8], String> {
     // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
     // The first page holds the PE headers (the loader maps whole pages); `SizeOfImage` bytes from
     // the base are the mapped image, and we read only the headers, `.text` and the version
     // resource, all of which are mapped.
-    let image = unsafe {
+    unsafe {
         let base = GetModuleHandleW(std::ptr::null()) as *const u8;
         if base.is_null() {
             return Err("cannot get host module handle".into());
         }
         let size = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000))
             .map_err(|e| e.to_string())?;
-        std::slice::from_raw_parts(base, size)
-    };
-    let v = version::detect_mapped(image).map_err(|e| e.to_string())?;
-    Ok((v, image))
+        Ok(std::slice::from_raw_parts(base, size))
+    }
 }
 
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {

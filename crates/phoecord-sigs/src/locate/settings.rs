@@ -385,13 +385,10 @@ fn section_captures(
         }
     });
     let after = |at: usize| head.iter().position(|step| step.at == at).map(|i| i + 1);
-    let Some((page_offset, this)) = loads
-        .iter()
-        .find_map(|&(at, reg, offset)| {
-            let page = page_byte(ix, &head[after(at)?..], reg, switched, far)?;
-            Some((page, offset))
-        })
-    else {
+    let Some((page_offset, this)) = loads.iter().find_map(|&(at, reg, offset)| {
+        let page = page_byte(ix, &head[after(at)?..], reg, switched, far)?;
+        Some((page, offset))
+    }) else {
         return Ok(None);
     };
     // The context is the capture whose own first word is read next (the `&mut App`,
@@ -1822,7 +1819,12 @@ mod section_tests {
         let render_end = RENDER + code.len();
         text[..code.len()].copy_from_slice(&code);
         let mut code = Vec::new();
-        rel(&mut code, OTHER, &[0x48, 0x8D, 0x0D], text_at(ids.len() - 1));
+        rel(
+            &mut code,
+            OTHER,
+            &[0x48, 0x8D, 0x0D],
+            text_at(ids.len() - 1),
+        );
         code.push(0xC3);
         text[OTHER - TEXT..][..code.len()].copy_from_slice(&code);
         for value in 0..=u8::try_from(CARRIER_LAST).unwrap() {

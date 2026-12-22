@@ -365,7 +365,7 @@ fn game_quest_sends_presence_and_desktop_heartbeats_then_restores() {
         Some("idle"),
         "the latest real presence comes back"
     );
-    assert!(st.lock().fake_games.is_empty());
+    assert!(p.spoof.lock().fake_games.is_empty());
 }
 
 #[test]
@@ -971,11 +971,9 @@ fn the_picker_toggles_filters_and_starts_only_the_checked_quests_it_shows() {
     press(&p, &mut h, "opt:hide");
     assert!(entries_side(last_window(&h)).contains(&"Game quests at once: 2".to_string()));
     press(&p, &mut h, "start");
+    let hides = p.spoof.lock().hide_activity;
     let s = st.lock();
-    assert_eq!(
-        (s.games_at_once, s.videos_at_once, s.hide_activity),
-        (2, 4, true)
-    );
+    assert_eq!((s.games_at_once, s.videos_at_once, hides), (2, 4, true));
     assert_eq!(s.phase, Phase::Running);
     assert_eq!(s.selected, BTreeSet::from(["2".to_string()]));
     assert!(s.auto_claim, "the picker's option applies to the run");
@@ -1566,4 +1564,56 @@ fn ready_and_tick(p: &QuestMaster, h: &mut Rec, ready: &mut Val) {
             "the gateway does not wait"
         );
     }
+}
+
+/// While a run asks Discord it holds the engine for as long as the answer takes (0.5 s at every
+/// start in a real log). The client's presence, which the whole gateway waits behind, and its own
+/// quest list went only after it.
+#[test]
+fn the_clients_presence_and_quest_list_do_not_wait_for_a_run() {
+    let (p, st) = plugin();
+    p.spoof.lock().fake_games.push(FakeGame {
+        quest: "4".into(),
+        app_id: "555".into(),
+        name: "Real Game".into(),
+        start: NOW,
+    });
+    let busy = st.lock();
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let mut presence = j(r#"{"op":3,"d":{"status":"idle","activities":[]}}"#);
+            let mut list = j(&quests_body(&[quest(
+                "4",
+                r#"{"PLAY_ON_DESKTOP_V2":{"target":900}}"#,
+                true,
+                "",
+            )]));
+            let mut h = Rec::default();
+            let verdict = p.on_event(
+                &mut h,
+                Event::Send {
+                    op: 3,
+                    payload: &mut presence,
+                },
+            );
+            p.on_event(
+                &mut h,
+                Event::RestResponse {
+                    method: "GET",
+                    route: "/quests/@me",
+                    status: 200,
+                    body: &mut list,
+                },
+            );
+            done.send((verdict, presence)).unwrap();
+        });
+        let got = waited.recv_timeout(std::time::Duration::from_secs(5));
+        drop(busy);
+        let (verdict, presence) = got.expect("it waited for the run");
+        assert_eq!(verdict, Verdict::Changed);
+        let games = presence.at(&["d", "activities"]).unwrap().as_list();
+        assert_eq!(games[0].str_at(&["name"]), Some("Real Game"));
+    });
+    assert!(st.lock().cached("4").is_some(), "noted once the run let go");
 }

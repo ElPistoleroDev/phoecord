@@ -462,8 +462,8 @@ impl BetterActivities {
                 // Busy or broken for now: no answer about this one, it is asked again when seen.
                 Ok(r) if r.status == 429 || r.status >= 500 => return,
                 Ok(_) => None,
-                // Too many calls in a short time: the rest waits for the next ticks.
                 Err(e) if e.starts_with("rate limited") => {
+                    // PhoeCord's own limit, shared with other plugins' calls: the next tick asks.
                     self.model.lock().apps.queue.push_front(app);
                     return;
                 }
@@ -787,5 +787,90 @@ mod tests {
         );
         assert!(model.lock().apps.queue.is_empty());
         assert_eq!(model.icons(5, IconOptions::default())[0].url, None);
+    }
+
+    /// A host at PhoeCord's own limit of Discord calls until `free`.
+    struct Limited {
+        free: bool,
+        asked: usize,
+        inner: Rec,
+    }
+
+    impl Host for Limited {
+        fn setting(&self, key: &str) -> Option<Val> {
+            self.inner.setting(key)
+        }
+        fn kv_get(&self, _: &str) -> Option<Val> {
+            None
+        }
+        fn kv_set(&mut self, _: &str, _: Val) {}
+        fn self_id(&self) -> Option<u64> {
+            None
+        }
+        fn notify(&mut self, _: &str, _: &str) {}
+        fn log(&mut self, _: &str) {}
+        fn emit_send(&mut self, _: i64, _: Val) {}
+        fn guild_emojis(&self, _: u64) -> Vec<u64> {
+            Vec::new()
+        }
+        fn channel_guild(&self, _: u64) -> Option<u64> {
+            None
+        }
+        fn schedule(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
+            self.inner.schedule(after_ms, tag)
+        }
+        fn rest(
+            &mut self,
+            method: &str,
+            route: &str,
+            body: Option<&Val>,
+        ) -> Result<phoecord_core::plugin::HostResponse, String> {
+            self.asked += 1;
+            if !self.free {
+                return Err("rate limited: at most 5 Discord API calls per 5 s per plugin".into());
+            }
+            self.inner.rest(method, route, body)
+        }
+    }
+
+    /// Two calls a second against five in 5 seconds: from the sixth application on, the icons
+    /// were never asked for.
+    #[test]
+    fn a_refusal_of_phoecords_own_limit_keeps_the_applications_waiting() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let mut h = Limited {
+            free: false,
+            asked: 0,
+            inner: Rec::default().answer(
+                "GET",
+                "/applications/9/rpc",
+                200,
+                r#"{"id":"9","icon":"abc"}"#,
+            ),
+        };
+        let run = |h: &mut Limited, name: &str, payload: &str| {
+            p.on_event(
+                h,
+                Event::Dispatch {
+                    name,
+                    payload: &mut j(payload),
+                    extra: &mut Vec::new(),
+                },
+            );
+        };
+        run(
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"op":0,"t":"PRESENCE_UPDATE","d":{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G","application_id":"9"}]}}"#,
+        );
+        let tick = r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"app_icons"}}"#;
+        run(&mut h, TIMER_EVENT, tick);
+        assert_eq!(h.asked, 1, "it stops at the refusal");
+        assert_eq!(h.inner.scheduled.len(), 2, "and comes back");
+        h.free = true;
+        run(&mut h, TIMER_EVENT, tick);
+        assert!(model.lock().apps.queue.is_empty());
+        assert!(model.icons(5, IconOptions::default())[0].url.is_some());
     }
 }

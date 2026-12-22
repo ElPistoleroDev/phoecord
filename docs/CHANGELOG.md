@@ -149,6 +149,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - MoreQuickReactions on Canary (Windows, 2.0.102020 and later): the number of quick reactions in the hover bar changes again. The plugin rewrote the level of one of Discord's log lines instead of the count. Not seen live yet.
+### Fixed
+
+- A plugin that waits for Discord or downloads a list no longer holds up the other plugins: what they do a moment later (an answer to a click, a clock, a cleaned-up message) could come up to 2.5 seconds late while ValidUser looked people up. Not seen live yet.
+- QuestMaster: while it asks Discord about a quest, messages no longer wait behind your status change, and Discord's own quest list no longer comes half a second late at start. Not seen live yet.
+- BetterActivities: with more than five games to look up at once, the rest get their icons too. Not seen live yet.
+- PhoeCord uses less CPU while nothing happens: a clock for downloaded plugins ran a thousand times a second even without any. Not seen live yet.
+- Discord gets its servers and messages from PhoeCord sooner after a start, and the theme and the other changes to its window go in sooner. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
