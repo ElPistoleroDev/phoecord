@@ -147,3 +147,70 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: cargo check --workspace
+
+  # TEMPORARY (fix/hunt2-linux): PhoeCord as a user of a tar.gz meets it.
+  linux-user:
+    name: linux user (temporary)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p phoecord-cli -p phoecord-loader
+      - name: Archive in a folder with a space
+        run: |
+          mkdir -p "dist/My programs"
+          cp target/debug/phoecord target/debug/libphoecord_loader.so "dist/My programs/"
+          cat > client.c <<'C'
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <unistd.h>
+          extern char **environ;
+          int main(void){char p[512];snprintf(p,512,"%s/client-env",getenv("HOME"));FILE*f=fopen(p,"w");
+          for(char**e=environ;*e;e++)fprintf(f,"%s\n",*e);fclose(f);
+          return system("cp /proc/$PPID/maps $HOME/client-maps; curl -sS -m 25 -o /dev/null -w '%{http_code}\\n' https://discord.com/api/v9/gateway > $HOME/client-curl 2>&1; sleep 2");}
+          C
+          gcc -o dist/discord-phoenix client.c
+          cat > dist/user.sh <<'S'
+          set -ux
+          phoecord="/dist/My programs/phoecord"
+          "$phoecord" --version; "$phoecord" paths; "$phoecord" selftest | tail -5
+          b="$HOME/.config/discord/phoenix-2.0.101989/bin"; mkdir -p "$b" "$HOME/.config/discord/phoenix"
+          cp /dist/discord-phoenix "$b/"; printf '#!/bin/sh\nexec "$(dirname "$0")/bin/discord-phoenix" "$@"\n' > "$b/../Discord"; chmod +x "$b/../Discord"
+          mkdir -p "$HOME/.local/share/pki/nssdb" "$HOME/.var/app/com.discordapp.Discord"
+          which systemctl
+          "$phoecord" setup; echo "setup: $?"
+          "$phoecord" setup; echo "setup again: $?"
+          find "$HOME" -name cert9.db
+          timeout 90 "$phoecord" launch --channel phoenix; echo "launch: $?"
+          grep -E 'LD_PRELOAD|SSL_CERT|PROXY' "$HOME/client-env"
+          grep -m1 loader "$HOME/client-maps"
+          cat "$HOME/client-curl"
+          "$phoecord" uninstall; echo "uninstall: $?"
+          find "$HOME/.local/share/phoecord" "$HOME/.config/phoecord" 2>/dev/null
+          grep -qx 200 "$HOME/client-curl" && grep -q loader "$HOME/client-maps" && echo USER-OK
+          S
+      - name: Debian 12
+        if: always()
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:12 bash -c "
+            apt-get update -qq && apt-get install -yqq curl ca-certificates libnss3-tools >/dev/null 2>&1
+            useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
+      - name: Fedora 41
+        if: always()
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:41 bash -c "
+            dnf install -yq nss-tools curl findutils >/dev/null 2>&1
+            useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
+      - name: openSUSE Leap
+        if: always()
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" opensuse/leap:15.6 bash -c "
+            zypper -nq install mozilla-nss-tools curl ca-certificates-mozilla findutils which >/dev/null 2>&1
+            useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
+      - name: Arch
+        if: always()
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" archlinux:latest bash -c "
+            pacman -Sy --noconfirm nss which >/dev/null 2>&1
+            useradd -m u && su u -c 'bash /dist/user.sh'" 2>&1 | tee log; grep -q ^USER-OK log
