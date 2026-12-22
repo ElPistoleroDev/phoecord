@@ -32,6 +32,16 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS and Linux: a plugin's first lookup after the computer slept could hang for 15 seconds. Not seen live yet.
 - A file whose name has letters outside English could be lost from a message that a plugin changed. Not seen live yet.
 - With two accounts signed in, a rate limit on one no longer stops the plugins of the other. Not seen live yet.
+- Setup no longer fails at the shortcut when the path has a typographic apostrophe in it (a Windows user folder like `O’Brien`). Not seen live yet.
+- Updates are looked for again after the PC's clock was wrong: a check made with the clock ahead stopped every later one until that date. Not seen live yet.
+- Linux: `phoecord phoenix install` that was stopped (Ctrl+C) can be started again at once; it said "another Phoenix download is running" for an hour. Not seen live yet.
+- macOS: an automatic update no longer replaces PhoeCord while Discord Canary or PTB is open. Not seen live yet.
+- Linux: `phoecord uninstall` finishes when its systemd unit was already removed; it said "incomplete" every time. Not seen live yet.
+- "Collect logs": the name of your Windows user folder is hidden in the install log as well. Not seen live yet.
+- Installing Discord Phoenix from PhoeCord: when it stopped after the download (a typo in `config.toml`, a refused shortcut), trying again finishes it instead of saying "already installed", and settings changed during `phoecord phoenix install` are kept. Not seen live yet.
+- Downloading Discord Phoenix or a PhoeCord update no longer fails when an antivirus holds a new file for a moment, and a cancel while unpacking keeps the downloaded package. Not seen live yet.
+- Windows: `phoecord.log` is no longer broken (zero bytes, lines written over each other) when the proxy and the start of Discord both write to it. Not seen live yet.
+- macOS: a start of Discord Phoenix that was stopped or ran out of disk while making PhoeCord's copy no longer leaves half a copy (hundreds of MB) behind each time. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

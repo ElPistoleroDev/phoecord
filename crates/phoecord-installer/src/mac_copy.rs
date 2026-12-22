@@ -116,15 +116,18 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
     }
     std::fs::create_dir_all(&copy_dir)
         .with_context(|| format!("creating {}", copy_dir.display()))?;
+    remove_unfinished(&copy_dir, std::time::SystemTime::now());
     let name = app.file_name().context("bundle name")?;
     let fresh = copy_dir.join(format!(
         "{}.new-{}",
         name.to_string_lossy(),
         std::process::id()
     ));
-    let _ = std::fs::remove_dir_all(&fresh);
-    run(Command::new("/usr/bin/ditto").arg(&app).arg(&fresh))
-        .with_context(|| format!("copying {}", app.display()))?;
+    if let Err(e) = run(Command::new("/usr/bin/ditto").arg(&app).arg(&fresh)) {
+        // A full disk: half a copy must not keep it full.
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err(e.context(format!("copying {}", app.display())));
+    }
     // Ad hoc, without `--options runtime` and without Discord's entitlements.
     let signed = run(Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-"])
@@ -139,6 +142,40 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
     std::fs::write(copy_dir.join(STAMP), stamp.to_text())
         .with_context(|| format!("writing {}", copy_dir.join(STAMP).display()))?;
     Ok(copy_exe)
+}
+
+/// Removes the half-made copies (`Discord.app.new-<pid>`, hundreds of MB each) that starts which
+/// were stopped or ran out of disk left in `copy_dir`. One changed in the last minutes may be
+/// another start's and stays.
+fn remove_unfinished(copy_dir: &Path, now: std::time::SystemTime) {
+    const RECENT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+    for entry in std::fs::read_dir(copy_dir).into_iter().flatten().flatten() {
+        let unfinished = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.rsplit_once(".app.new-"))
+            .is_some_and(|(_, pid)| pid.parse::<u32>().is_ok());
+        let recent = entry
+            .metadata()
+            .and_then(|m| changed(&m))
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age < RECENT));
+        if unfinished && !recent {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// When the folder itself last changed. Not its modification time on Unix: `ditto` sets that to
+/// the original's, so a copy made a second ago looks as old as Discord's bundle.
+#[cfg(unix)]
+fn changed(m: &std::fs::Metadata) -> std::io::Result<std::time::SystemTime> {
+    let secs = std::os::unix::fs::MetadataExt::ctime(m);
+    Ok(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(secs).unwrap_or(0)))
+}
+
+#[cfg(not(unix))]
+fn changed(m: &std::fs::Metadata) -> std::io::Result<std::time::SystemTime> {
+    m.modified()
 }
 
 /// Bakes the loader and transport variables `vars` into the copy `bundle`'s `Info.plist` as
@@ -229,6 +266,26 @@ mod tests {
         };
         assert_eq!(Stamp::parse(&s.to_text()), Some(s));
         assert_eq!(Stamp::parse("x\ny\nnot a number\n1\n"), None);
+    }
+
+    #[test]
+    fn half_made_copies_of_stopped_starts_are_removed() {
+        let t = tempfile::tempdir().unwrap();
+        for d in ["Discord.app", "Discord.app.new-41", "Discord.app.new-x"] {
+            std::fs::create_dir_all(t.path().join(d).join("Contents")).unwrap();
+        }
+        let left = |after: u64| {
+            let now = std::time::SystemTime::now() + std::time::Duration::from_secs(after);
+            remove_unfinished(t.path(), now);
+            let mut names: Vec<String> = std::fs::read_dir(t.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(left(60).len(), 3, "another start may be making it now");
+        assert_eq!(left(3600), ["Discord.app", "Discord.app.new-x"]);
     }
 
     #[test]

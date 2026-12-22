@@ -119,7 +119,18 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
             }
             Ok(Outcome::Removed)
         }
-        Step::SystemdUnit { unit } => sys.systemd_disable(unit).map(|()| Outcome::Removed),
+        Step::SystemdUnit { unit } => {
+            // `systemctl disable` fails for a unit whose file is already gone (removed by hand, or
+            // by an uninstall that got this far): nothing is left to disable then.
+            let there = entries.iter().any(
+                |e| matches!(&e.step, Step::File { path } if path.ends_with(unit) && path.exists()),
+            );
+            match sys.systemd_disable(unit) {
+                Err(e) if there => Err(e),
+                Err(_) => Ok(Outcome::Kept(Kept::AlreadyGone)),
+                Ok(()) => Ok(Outcome::Removed),
+            }
+        }
         // Only a record of the user's choice: nothing on disk to undo.
         Step::LoaderWanted { .. } => Ok(Outcome::Removed),
         // Ours only while it still holds bytes PhoeCord wrote there (this copy or a later update of
@@ -298,6 +309,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
+        crate::phoenix_release::LOCK_FILE,
         crate::phoenix_release::DEVELOPMENT_NOTICE,
     ] {
         let path = env.data_dir.join(name);
@@ -454,6 +466,23 @@ mod tests {
     }
 
     #[test]
+    fn a_systemd_unit_removed_by_hand_does_not_keep_the_uninstall_incomplete() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        // `systemctl` fails while the unit is there: that stays to be done.
+        *sys.fail_on.borrow_mut() = Some("systemd_disable".into());
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(matches!(r.failed[..], [(Step::SystemdUnit { .. }, _)]));
+        // Now its file is gone, and it still fails: "Unit file phoecord.service does not exist".
+        assert!(!e.config_home.join("systemd/user/phoecord.service").exists());
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        assert!(!e.data_dir.exists());
+    }
+
+    #[test]
     fn after_an_update_the_systemd_unit_runs_again() {
         for (os, restarted) in [(Os::Linux, true), (Os::MacOs, false)] {
             let t = tempfile::tempdir().unwrap();
@@ -485,7 +514,12 @@ mod tests {
         phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
-        for f in ["dev-token", "launch.log", "onboarded"] {
+        for f in [
+            "dev-token",
+            "launch.log",
+            "onboarded",
+            "phoenix-update.lock",
+        ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
         std::fs::create_dir_all(e.data_dir.join("updates")).unwrap();
@@ -503,6 +537,7 @@ mod tests {
             "dev-token",
             "launch.log",
             "onboarded",
+            "phoenix-update.lock",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
