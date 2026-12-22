@@ -139,6 +139,7 @@ pub mod quick_mention;
 pub mod quick_reply;
 pub mod radial_status;
 pub mod read_all_notifications;
+pub mod read_receipts;
 pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reply_timestamp;
@@ -1699,6 +1700,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("gif_names", "pl", include_str!("../i18n/pl/gif_names.ftl")),
     ("gif_names", "es", include_str!("../i18n/es/gif_names.ftl")),
     (
+        "read_receipts",
+        "en",
+        include_str!("../i18n/en/read_receipts.ftl"),
+    ),
+    (
+        "read_receipts",
+        "ru",
+        include_str!("../i18n/ru/read_receipts.ftl"),
+    ),
+    (
         "no_server_emojis",
         "en",
         include_str!("../i18n/en/no_server_emojis.ftl"),
@@ -2775,6 +2786,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 ///   loader draws, P.57).
 /// - `better_role_dot`: feeds the names model (the role colours of the dots under a profile's roles, P.58).
 /// - `reply_timestamp`: when a replied-to message was sent (the reply row).
+/// - `read_receipts`: your last message in each DM and the other person's activity after it
+///   (the "Sent" / "Seen" line, P.107).
 /// - `shiki_codeblocks`: the code blocks of each message (the highlight).
 /// - `show_timeout_duration`: each member's timeout end (the timeout line).
 /// - `user_messages_pronouns`: pronouns seen in messages (the line above a message).
@@ -2829,6 +2842,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "better_role_dot",
     "show_me_your_name",
     "reply_timestamp",
+    "read_receipts",
     "shiki_codeblocks",
     "show_timeout_duration",
     "user_messages_pronouns",
@@ -3133,6 +3147,10 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(message_click_actions::MessageClickActions::new()),
         Box::new(reply_timestamp::ReplyTimestamp::with_store(
             reply_timestamp::shared_replies(),
+        )),
+        // P.107: "Sent" / "Seen" under your last DM message (the row hook reads the notes).
+        Box::new(read_receipts::ReadReceipts::with_store(
+            read_receipts::shared_receipts(),
         )),
         Box::new(shiki_codeblocks::ShikiCodeblocks::with_store(
             shiki_codeblocks::shared_code(),

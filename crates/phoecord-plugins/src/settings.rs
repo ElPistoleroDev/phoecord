@@ -44,6 +44,7 @@ pub const KNOWN: &[&str] = &[
     "gif_names",
     "server_list_indicators",
     "no_server_emojis",
+    "read_receipts",
     "implicit_relationships",
     "message_latency",
     "timezone_db",
@@ -514,6 +515,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-gif-names-replace",
         )],
+        "read_receipts" => vec![
+            SettingSpec::new(
+                crate::read_receipts::SHOW_SENT,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-read-receipts-show-sent",
+            ),
+            SettingSpec::new(
+                crate::read_receipts::SHOW_AVATAR,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-read-receipts-show-avatar",
+            ),
+        ],
         "no_server_emojis" => vec![SettingSpec::choice(
             crate::no_server_emojis::SHOWN,
             vec![
