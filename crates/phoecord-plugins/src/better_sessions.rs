@@ -5,7 +5,8 @@
 //! 2023 Vendicated and contributors; author amia). Vencord reads `GET /auth/sessions`, remembers
 //! the session ids it has seen and shows a notification for one it has not. This is the same data
 //! part: the call goes through `Host::rest`, the known session ids live in the plugin's kv store
-//! (`known_sessions`), and an unknown session raises `Host::notify`.
+//! (`known_sessions.<account id>`: each account of the switcher has its own sessions), and an
+//! unknown session raises `Host::notify`.
 //!
 //! Switching it on: `[plugins.better_sessions] enabled = true`, or
 //! `/phoecord toggle better_sessions`.
@@ -18,7 +19,8 @@
 //!   are set: on the next `MESSAGE_CREATE` after the interval has passed. That is an approximation:
 //!   a quiet account is checked later than the interval.
 //!
-//! The first check with an empty kv store only records the sessions (Vencord alerts about every
+//! The first check of an account only records the sessions, also after an update from a PhoeCord
+//! that kept one list for all accounts (Vencord alerts about every
 //! session then; a burst of alerts on first start is not useful here).
 //!
 //! The sessions window (P.23). The devices page of the client's settings is not located yet, so
@@ -192,6 +194,15 @@ fn parse_sessions(body: &Val) -> Vec<Session> {
         .collect()
 }
 
+/// The store's key of `base` for the account signed in; `base` itself while none is known, which
+/// is also where a PhoeCord before 1.4.4 kept every account's.
+fn own_key(host: &dyn Host, base: &str) -> String {
+    match host.self_id() {
+        Some(account) => format!("{base}.{account}"),
+        None => base.to_string(),
+    }
+}
+
 fn load_set(host: &dyn Host, key: &str) -> Option<HashSet<String>> {
     match host.kv_get(key)? {
         Val::List(l) => Some(
@@ -244,7 +255,8 @@ fn check(host: &mut dyn Host) -> Result<Report, String> {
     }
     let body = r.body.ok_or("empty answer")?;
     let sessions = parse_sessions(&body);
-    let known = load_set(host, KV_KNOWN);
+    let (known_key, unseen_key) = (own_key(host, KV_KNOWN), own_key(host, KV_UNSEEN));
+    let known = load_set(host, &known_key);
     let first_run = known.is_none();
     let new = match &known {
         Some(k) => sessions
@@ -254,15 +266,23 @@ fn check(host: &mut dyn Host) -> Result<Report, String> {
             .collect(),
         None => HashSet::new(),
     };
-    if !new.is_empty() {
+    if first_run && load_set(host, &unseen_key).is_none() {
+        // The badges of before that are this account's.
         let mut unseen = load_set(host, KV_UNSEEN).unwrap_or_default();
+        unseen.retain(|id| sessions.iter().any(|s| s.id == *id));
+        if !unseen.is_empty() {
+            save_set(host, &unseen_key, &unseen);
+        }
+    }
+    if !new.is_empty() {
+        let mut unseen = load_set(host, &unseen_key).unwrap_or_default();
         unseen.extend(new.iter().cloned());
-        save_set(host, KV_UNSEEN, &unseen);
+        save_set(host, &unseen_key, &unseen);
     }
     // Like Vencord: an empty list never wipes the memory.
     if !sessions.is_empty() {
         host.kv_set(
-            KV_KNOWN,
+            &known_key,
             Val::List(sessions.iter().map(|s| Val::Str(s.id.clone())).collect()),
         );
     }
@@ -335,7 +355,7 @@ fn title_of(s: &Session, names: &HashMap<String, String>) -> String {
 
 fn draw(host: &dyn Host, w: &Window) -> Modal {
     let names = load_names(host);
-    let unseen = load_set(host, KV_UNSEEN).unwrap_or_default();
+    let unseen = load_set(host, &own_key(host, KV_UNSEEN)).unwrap_or_default();
     let count = w.sessions.len().to_string();
     let mut modal = Modal::new(
         WINDOW,
@@ -499,13 +519,14 @@ impl BetterSessions {
         let Some(w) = self.window().take() else {
             return;
         };
-        if let Some(mut unseen) = load_set(host, KV_UNSEEN) {
+        let key = own_key(host, KV_UNSEEN);
+        if let Some(mut unseen) = load_set(host, &key) {
             let before = unseen.len();
             for s in &w.sessions {
                 unseen.remove(&s.id);
             }
             if unseen.len() != before {
-                save_set(host, KV_UNSEEN, &unseen);
+                save_set(host, &key, &unseen);
             }
         }
     }
@@ -631,6 +652,35 @@ mod tests {
         h3.kv = h2.kv.clone();
         dispatch(&p, &mut h3, "READY");
         assert!(h3.notes.is_empty());
+    }
+
+    #[test]
+    fn each_account_has_its_own_sessions_and_the_update_raises_no_alert() {
+        let p = BetterSessions::new();
+        let other = TWO.replace(r#""a""#, r#""x""#).replace(r#""b""#, r#""y""#);
+        let ready = |kv: &HashMap<String, Val>, account: u64, body: &str| {
+            let mut h = Rec::default().answer("GET", "/auth/sessions", 200, body);
+            h.self_id = Some(account);
+            h.kv = kv.clone();
+            dispatch(&p, &mut h, "READY");
+            h
+        };
+        // What the version before kept: the other account's sessions, "a" still with its badge.
+        let set = |ids: &[&str]| Val::List(ids.iter().map(|s| Val::Str((*s).into())).collect());
+        let mut kv = HashMap::new();
+        kv.insert(KV_KNOWN.to_string(), set(&["x", "y"]));
+        kv.insert(KV_UNSEEN.to_string(), set(&["a", "x"]));
+        let h = ready(&kv, 1, TWO);
+        assert!(h.notes.is_empty(), "the first check after the update");
+        assert_eq!(h.kv["unseen_sessions.1"], set(&["a"]));
+        // Back and forth: nothing is new to either.
+        let h = ready(&h.kv, 2, &other);
+        let h = ready(&h.kv, 1, TWO);
+        let h = ready(&h.kv, 2, &other);
+        assert!(h.notes.is_empty());
+        // A session that is new is still told.
+        let h = ready(&h.kv, 1, &TWO.replace(r#""b""#, r#""c""#));
+        assert_eq!(h.notes.len(), 1);
     }
 
     #[test]
