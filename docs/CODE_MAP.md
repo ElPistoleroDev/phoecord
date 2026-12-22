@@ -26,6 +26,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `.github/workflows/ci.yml` | CI: rustfmt, generated docs freshness, check/clippy/test on Linux, Windows, macOS, MSRV 1.88; a PR's older run is cancelled by its next push, every commit on `main` gets its own run |
 | `.github/workflows/package.yml` | Native installers (2.4.5): the NSIS setup `.exe` on Windows (checked to carry `loader\version.dll`), `.app` in a `.dmg` on macOS arm64 (no Intel build since 0.10.1), `.deb` (cargo-packager) and `.rpm` (cargo-generate-rpm) on Ubuntu 22.04, both test-installed (Ubuntu runner, Fedora container); `SHA256SUMS`, workflow artifacts; by hand (a PR that changes packaging runs it on its branch) and called by `release.yml`, on every push to main and on a tag; no longer on PRs (2026-12-08) |
 | `.github/workflows/release.yml` | Every push to main outside `docs/`, `site/` and `*.md`: the same build without publishing, to keep the tag run's Rust caches warm. Releases on a `v*` tag: checks the tag against `Cargo.toml`, builds and archives the CLI (and the loader) for 4 targets (the Windows zip is made by `scripts/package/windows-zip.sh`, its name and layout are PhoeCord Portable's contract, M4), reuses `package.yml` for installers, writes `SHA256SUMS`, leaves the GitHub release as a draft for the owner to sign and publish (`scripts/sign-release.ps1`; prerelease for `-` tags); a tag fails without a key in `update-key.pub`; manual run is a dry run |
+| `.github/workflows/flow.yml` | "Flow": installs the flow service on a Windows runner, loads WinDivert, runs every strategy, takes the client away in every way and removes it (`scripts/package/flow-check.ps1`); by hand and on `feat/flow*` branches | Its package is signed with a public test key (feature `test-key`) |
 | `.github/ISSUE_TEMPLATE/` | Bug, feature and plugin forms; blank issues disabled |
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR form with the living-docs checklist |
 | `.github/dependabot.yml` | Weekly cargo updates (grouped), monthly GitHub Actions updates; Dependabot opens the `dependabot/*` branches |
@@ -62,6 +63,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-i18n` | `crates/phoecord-i18n/` | lib | none |
 | `phoecord-sigs` | `crates/phoecord-sigs/` | lib (no `unsafe`) | none |
 | `phoecord-bypass` | `crates/phoecord-bypass/` | lib | |
+| `phoecord-flow` | `crates/phoecord-flow/` | lib, bin `phoecord-flow` (Windows) | bypass |
 | `phoecord-catalog` | `crates/phoecord-catalog/` | lib | plugin-runtime, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
 
@@ -89,6 +91,29 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | What the parts of the bypass share (experimental, `docs/BYPASS.md`): the `[bypass]` settings, the steps of the ladder, `bypass-status.json`, and the flow service's pipe (`FlowRequest`, `FlowReply`) | The service takes a strategy's name only |
+
+### `phoecord-flow`
+
+The flow service (experimental, `docs/BYPASS-FLOW.md`). It runs as SYSTEM: read the threat model there before changing anything.
+
+| File | What | Easy to break |
+|:---|:---|:---|
+| `src/main.rs` | `phoecord-flow.exe`: `service`, `install <folder>`, `uninstall`; says "not available" off Windows | |
+| `src/lib.rs` | Names, `version.txt`, `Exit`: the elevated step's answers | The exit codes are read by `phoecord_installer::flow` |
+| `src/table.rs` | `packaging/flow/flow.json`, compiled in: the strategies' command lines, the hashes | |
+| `src/server.rs` | One connection of the pipe over any stream; `Runner` is what runs winws2 | Nothing from a request may reach winws2 |
+| `src/files.rs` | Files locked while they are hashed and used | |
+| `src/package.rs` | The signed package: signature, version, hash, contents | |
+| `src/setup.rs` | The elevated steps behind `Host`, so tests run them without rights | Copy first, check the copy |
+| `src/test_key.rs` | The "Flow" workflow's key, accepted only with the feature `test-key` | |
+| `src/win/mod.rs` | Known folders, handles, `harden` | |
+| `src/win/acl.rs` | The rights of the folder, the service and the pipe (SDDL) | |
+| `src/win/pipe.rs` | The named pipe, overlapped, one client at a time | |
+| `src/win/service.rs` | The Windows service's entry and stop | |
+| `src/win/winws.rs` | Starting winws2 and seeing that it captures; the job it dies in | Waits for winws2's "capture is started" line |
+| `src/win/driver.rs` | Other tools that use WinDivert, strays, unloading the driver | Only a driver of our folder is ever stopped |
+| `src/win/host.rs` | `Host` on Windows: the folder, the service, removing the running program | |
+| `src/win/elevate.rs` | One administrator question, with a time limit | |
 
 ### `phoecord-transport`
 
@@ -671,7 +696,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/install.rs`, `src/uninstall.rs` | `install()` (idempotent), `install_with_progress` (reports each `Phase` start/end for the window) and `uninstall_all()` (undoes the log newest-first, `UninstallReport`; also removes `phoenix-check.json`, which `launch` writes unlogged) |
 | `src/apply_lock.rs` | `ApplyLock`: one PhoeCord update is put in at a time (`updates/apply.lock`, an OS lock the Windows setup inherits as its standard input) | Ends with its holder, so a crash blocks nobody; `installer.nsi` has a mutex for setups started without it |
 | `src/log.rs` | `install.log` (JSON lines in the data folder): every step the installer made, so rollback removes only what it created |
-| `src/flow.rs` | Flow (experimental, `docs/BYPASS.md`): `installed`, `install`, `uninstall` of the flow service and its driver | |
+| `src/flow.rs` | Flow (experimental, `docs/BYPASS-FLOW.md`): `installed` (one small file), `outdated`, `install` (PhoeCord's own signed package of the running version, then one elevated step), `uninstall` / `remove` (also half installed; called by `uninstall_all`) | Error texts are shown to the user as they are; every step has a time limit |
 | `src/update.rs` | PhoeCord's own automatic updates from GitHub Releases (2.4.5): `parse_releases` (no drafts, prereleases or `-` tags), `detect` (`Kind`: NSIS, Mac `.app`, `.deb`, `.rpm`, portable), `asset_name`, `parse_sums`, `UPDATE_KEY` (`update-key.pub`, compiled in), `verify_sums` (minisign signature of `SHA256SUMS`, trusted comment `phoecord <version>`), `Updater` (`portable` field: in portable mode `check` returns `Checked::Portable` and `ready` nothing, no request, no download, one `portable: skipped` log line; `check` at most once an hour (`CHECK_EVERY`): signature, then download + SHA-256 against the release's `SHA256SUMS`; `ready` hashes again; `settle` records an applied update; `updates/state.json`), `plan` / `execute` (silent NSIS setup, `.app` swap from the `.dmg`, `pkexec dpkg`/`rpm`), `auto_enabled` / `set_auto` (`[update] auto`); 2026-12-11: `Who::Launch` (`/LAUNCHCLIENT`), `apply_at_launch` / `proxy_may_apply` / `discord_in` / `discord_running` (decisions), `save_relaunch` / `take_relaunch` (`updates/relaunch.json`), `RECHECK_EVERY` 1 h, `Applied::toast_shown` and `State::ready_toast` (Discord's toast marks); network only through the `Fetch` trait | Every refusal (no key, missing or bad signature, missing asset, missing sums, unlisted, mismatch) installs nothing; replacing `update-key.pub` cuts installed copies off updates; asset names must match `scripts/package/name-files.sh`; NSIS flags must not start with `P`, `R` or `S` (`GetOptions` matches prefixes) |
 | `src/update_splash.rs` | 2026-12-13: the protocol of the update splash window (`phoecord-installer-gui/src/update_splash.rs`): `start` (writes `updates/splash.json`, copies the installer window to `%TEMP%\phoecord-splash\` and starts it), `finish` (writes `updates/splash-end.json`: `Started` or `Failed`; nothing when no splash is up), `next` (the splash's decision: wait, close, failed, or close after `MAX_SECS` = 180), `clear`. `phoecord launch` calls `start` before the NSIS setup and `finish` when the client started or the launch ended | The setup ends `phoecord-installer.exe` by name, hence the copy under another name; the splash never blocks or delays the update |
 | `src/uninstall.rs`, `src/autostart.rs` additions | `stop_proxies` (`phoecord stop`: the proxies of every binary in the log), `autostart::is_installed` | |
@@ -864,6 +889,10 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | `scripts/update_contributors.py` | Rewrites the README contributors block (avatars between `<!-- contributors:* -->` markers) from GitHub's contributors list, bots left out; `--check` exits 1 if stale. Run by `.github/workflows/contributors.yml` after each push to main and daily; it opens `chore/contributors`, starts CI and auto-merges |
 | `scripts/package/make_art.py`, `scripts/package/name-files.sh`, `scripts/package/README.md` | Renders the app icons and installer pictures from `icon.svg`; renames the packaged `.exe`/`.msi` to `PhoeCord_<version>_…`; how to build the installers locally (`cargo packager`, config in `crates/phoecord-installer-gui/Cargo.toml`) |
 | `scripts/package/windows-zip.sh` | `windows-zip.sh <tag> <out> [<release-dir>]` builds `phoecord-<tag>-windows-x86_64.zip` (release.yml, Windows runner): `phoecord.exe`, `phoecord-installer.exe` (the settings window, built by release.yml's own step), `loader\version.dll`, licences, no top folder; checks the three files are in it; also usable locally with the built `target/release` | PhoeCord Portable's launcher matches `^phoecord-.*-windows-x86_64\.zip$` and unpacks it into `app\`; the window is in it since M5 (PhoeCord Portable shows it from `app\phoecord-installer.exe`) |
+| `scripts/package/flow-zip.py` | Builds `phoecord-flow-<version>.zip` (release.yml, Windows runner): the service, the third-party files fetched by `gen_flow.py --fetch`, the licences; refuses a test build or one that needs the Visual C++ runtime | `phoecord_flow::package::unpack` accepts exactly this layout |
+| `scripts/package/flow-check.ps1` | The checks of the "Flow" workflow | For a GitHub runner only: it loads a driver and makes a user |
+| `scripts/gen_flow.py` | Makes `packaging/flow/{flow.json,hosts.txt,filter.txt}` from a pinned commit of Flowseal's repository; `--check`; `--fetch <dir>` downloads the pinned files | Raise `REVISION` with every change to Flow |
+| `packaging/flow/` | Flow's strategies, file hashes, the driver's filter, Discord's hosts, licences of what the package carries | Generated, except the licences and `THIRD-PARTY.txt` |
 | `scripts/package/build-dmg.sh` | macOS: `cargo packager -f app -f dmg`; when create-dmg cannot style the Finder window (background job, ssh, no Automation permission) it cleans the half-made `rw.*.dmg` and builds again with `CI=true` | The fallback .dmg is complete, only its window has no background picture; checks it with `hdiutil verify` |
 | `scripts/package/sign-macos.sh` | Run on macOS after `cargo packager`, before `name-files.sh`: ad-hoc signs `PhoeCord.app` and puts the signed copy into the `.dmg` (without it macOS says the app "is damaged") | The `.dmg` is converted read-write and back so its layout and background stay |
 | `scripts/dev/New-TestVm.ps1` | Creates a throwaway Hyper-V VM (Gen 2, Secure Boot, vTPM, Default Switch) for the manual checks 1.4.6 and 1.5.7, so they never touch your own Discord; run elevated |

@@ -29,9 +29,11 @@ Voice and the rest climb separately: chat may work directly while voice needs Fl
 - When PhoeCord's connection closes (it quit or crashed), Flow stops and the driver is unloaded.
 - Switching it on: one administrator question. Switching it off removes the service, the driver and the folder.
 
+How to talk to it, what the driver sees, the strategies (also for Turkey) and the threat model: [`BYPASS-FLOW.md`](BYPASS-FLOW.md).
+
 ## Files and updates
 
-Flow is not inside the installer, so that an antivirus that dislikes WinDivert never blocks PhoeCord itself. It is a file of its own in PhoeCord's release (`phoecord-flow-<version>.zip`), listed in the signed `SHA256SUMS`, fetched only when the user turns the driver on. The elevated part verifies signature and hashes again. PhoeCord never downloads anything from Flowseal's repository. The version in use is pinned in `packaging/flow/`, with the source, hashes and licences.
+Flow is not inside the installer, so that an antivirus that dislikes WinDivert never blocks PhoeCord itself. It is a file of its own in PhoeCord's release (`phoecord-flow-<version>.zip`), listed in the signed `SHA256SUMS`, fetched only when the user turns the driver on. The elevated part verifies signature and hashes again. PhoeCord never downloads anything from Flowseal's repository. The version in use is pinned in `packaging/flow/`, with the source, hashes and licences; the release build fetches it from there and stops when a file is gone or differs.
 
 ## Settings (`[bypass]`)
 
