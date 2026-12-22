@@ -277,7 +277,8 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
             // SAFETY: forwarded from the caller's contract.
             match unsafe { kit.draw(n) } {
                 Some(child) => children.push(child),
-                None => return Ok(false),
+                // No room for a new text: nothing in this draw, not off for good.
+                None => return Ok(crate::hooks::element::strings_full()),
             }
         }
         let row = Block {

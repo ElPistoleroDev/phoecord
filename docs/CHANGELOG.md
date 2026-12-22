@@ -68,6 +68,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Element rules on Linux: a rule change now redraws cached views at once, as on Windows, instead of when they next redraw on their own (`window_refresh`, read from the client's SPIR-V shaders; checked statically only).
 - `phoecord sigs` lists `settings_sidebar_list` under "Optional" on a build whose settings render makes the list's call itself and that call is found: the loader redirects the call there, so nothing is missing.
 - Long sessions, quickest with the QuestMaster window open: after some hundred refreshes its buttons and ✕ stopped answering, and then new buttons all over PhoeCord did too, until Discord was restarted. A window that is drawn again now keeps its click numbers. Not seen live yet.
+- Long sessions: new translations, edit history, settings texts and window labels came out empty once PhoeCord had shown some 8000 different texts, and the title bar buttons, the account panel button and the Spotify card turned themselves off. There is room for 16 times as many texts now, ShowTimeoutDuration's countdown no longer uses it up, and those surfaces come back by themselves. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 
