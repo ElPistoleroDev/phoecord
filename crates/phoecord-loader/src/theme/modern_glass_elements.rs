@@ -15,6 +15,23 @@ const DARK: &str = include_str!("../../../../themes/modern-glass.toml");
 const LIGHT: &str = include_str!("../../../../themes/modern-glass-light.toml");
 const PATHS: &str = include_str!("modern_glass/element-paths.txt");
 
+/// The parts of PhoeCord's own Spotify card (`hooks::spotify_player`), newer than the recordings:
+/// a path under the host the card is put in stands for each.
+const SPOTIFY: [&str; 12] = [
+    "phoecord-spotify-card",
+    "phoecord-spotify-title",
+    "phoecord-spotify-artist",
+    "phoecord-spotify-buttons",
+    "phoecord-spotify-times",
+    "phoecord-spotify-track",
+    "phoecord-spotify-progress",
+    "spotify-shuffle",
+    "spotify-previous",
+    "spotify-toggle",
+    "spotify-next",
+    "spotify-repeat",
+];
+
 /// Where the settings end and the rules both versions share begin.
 const RULES: &str = "/* ==== Rules ==== */";
 
@@ -27,7 +44,7 @@ fn theme(text: &str) -> Theme {
 #[test]
 fn modern_glass_reads_with_no_problem() {
     for (text, name, base, accent, ink) in [
-        (DARK, "Modern Glass", "#1f1f1f", "#ececf1", "#141416"),
+        (DARK, "Modern Glass", "#1d1d1d", "#ececf1", "#141416"),
         (LIGHT, "Modern Glass Light", "#f2f3f5", "#1c1c21", "#f5f5f7"),
     ] {
         let theme = theme(text);
@@ -66,7 +83,8 @@ fn the_two_versions_differ_in_colours_and_settings_only() {
 #[test]
 fn every_modern_glass_selector_matches_a_recorded_path() {
     let elements = theme(DARK).elements.expect("an [elements] table");
-    let recorded = paths(PATHS);
+    let mut recorded = paths(PATHS);
+    recorded.extend(SPOTIFY.map(|id| vec!["user-panels-host", id]));
     let unmatched: Vec<String> = elements
         .dark
         .rules
@@ -79,7 +97,7 @@ fn every_modern_glass_selector_matches_a_recorded_path() {
 
 /// Writes `modern_glass/element-paths.txt` from the recording `PHOECORD_ELEMENT_IDS` names and
 /// Midnight's paths, when `PHOECORD_REGEN_MODERN_GLASS` is set: for each rule, the shortest path
-/// of the recording it matches, or of Midnight's file where the recording has none.
+/// of the recording it matches, or of the present file or Midnight's where the recording has none.
 #[test]
 fn regenerate_the_recorded_paths_when_asked() {
     let (Some(_), Some(json)) = (
@@ -99,6 +117,7 @@ fn regenerate_the_recorded_paths_when_asked() {
         .map(Iterator::collect)
         .collect();
     all.sort_by_key(|p| (p.len(), p.join(" > ")));
+    all.extend(paths(PATHS));
     all.extend(paths(include_str!("midnight/element-paths.txt")));
     let elements = theme(DARK).elements.expect("an [elements] table");
     let mut kept: Vec<String> = elements

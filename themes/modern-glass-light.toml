@@ -252,13 +252,22 @@ css = '''
     --mg-message-box: var(--chat-input-background);
     --mg-dock: var(--panel-bg);
     --mg-menu: #fafafc;
+    --mg-group: #00000008;
     --mg-tooltip: #fafafc;
     --mg-new-messages: #3a3a42;
     --mg-well: #16161e12;
+    /* The chat card's hairline, its rows' faint one, and the icons of the header and the message
+       box. */
+    --mg-card-line: #0000001f;
+    --mg-row-line: #0000000d;
+    --mg-icons: #3a3a3f;
+    --mg-accent: var(--control-brand-foreground);
     --mg-line: #16161e1f;
 
     /* Room under and beside the message box, and under the dock. */
     --mg-safe-zone: 12px;
+    /* Room beside and under the chat card; under the header it starts at once. */
+    --mg-card-gap: 8px;
     /* Room between two servers in the server list. */
     --mg-server-gap: 10px;
 
@@ -302,20 +311,40 @@ css = '''
 #inbox { background: var(--mg-well); border-radius: 12px; }
 
 /* Server list: on the base, its own fill, the backing of its bottom fade and its scrollbar strip
-   hidden (the wheel scrolls it); a fixed gap over each server; Home on a rounded tile. */
+   hidden (the wheel scrolls it); a fixed gap over each server; Home and a folder on a rounded tile
+   of a server's size, Add and Discover round; the open server's mark 24px long. */
 #rail-nav, #rail, #rail-list { background-tint: #00000000; border-width: 0; }
 #rail-nav > SurfaceFill > div,
 #rail-nav > div:not([id]) > SurfaceFill > div,
 #rail-nav > div:nth-child(3) { display: none; }
 #rail-list > div > div:nth-child(1) { padding-top: var(--mg-server-gap); }
 #home-face { background: var(--mg-well); border-radius: 12px; }
+#folder > div:nth-child(3) {
+    width: 40px;
+    height: 40px;
+    background: var(--mg-well);
+    border: 1px solid var(--mg-line);
+    border-radius: 12px;
+}
+#folder > div:nth-child(3) > div:nth-child(1) { margin: -5px; }
+#rail-add::box, #rail-discover::box { border-radius: 20px; }
+#home NativeHalfPill > div > div:nth-child(1),
+#guild NativeHalfPill > div > div:nth-child(1),
+#folder NativeHalfPill > div > div:nth-child(1) { max-height: 24px; }
 
-/* Channel list: on the base. Rows and the DM search rounded; name plates in the DM list hidden. */
+/* Channel list: on the base, no line under the server's name. Rows rounded, with a faint hairline
+   where Discord paints one (the open and the hovered row: a rule on ::box reaches painted boxes
+   only); category names quieter than the channels; the DM search a pill with its words at the left;
+   name plates in the DM list hidden. */
 #sidebar-nav { background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
+#guild-header-row, #dm-header { border-width: 0; }
 #ch-wrap ListItem > #el, #dm-wrap ListItem > #el, #dm-top-item #el { border-radius: var(--mg-row-radius); }
+#ch-wrap ListItem > #el::box, #dm-wrap ListItem > #el::box { border: 1px solid var(--mg-row-line); }
+#channel-list-box #mh.*.kcat-*::text { color: var(--text-muted); }
 #vu-row { border-radius: var(--mg-row-radius); }
-#dm-header > #el > #el { background: var(--mg-well); border-radius: 16px; border-width: 0; }
+#dm-header > #el > #el { background: var(--mg-well); border: 1px solid var(--mg-line); border-radius: 16px; }
+#dm-header > #el > #el > div:nth-child(2) { justify-content: flex-start; padding-left: 14px; }
 #dm-plate { display: none; }
 
 /* Server banner: padding inside Phoenix's own box makes the picture a card under the server's
@@ -323,37 +352,60 @@ css = '''
 #guild-banner { padding: var(--mg-banner-top) var(--mg-banner-side) var(--mg-banner-bottom) var(--mg-banner-side); }
 #guild-banner::image { border-radius: var(--mg-banner-radius); }
 
-/* The dock: the user panel, the voice panel above it and what else Phoenix stacks there, one card
-   with one hairline drawn last (::after), over the rows; Phoenix's own fill and frame hidden. The
-   account row's name plate keeps to the row and follows the card's bottom corners. */
-#user-panels-host { bottom: var(--mg-safe-zone); }
-#user-panels { background: var(--mg-dock); border-radius: var(--mg-dock-radius); }
+/* The dock: one card for all that Phoenix and PhoeCord stack at the window's foot (the
+   SpotifyControls card, the voice panel, the account row). The host of the stack is painted, with
+   one hairline drawn last (::after); Phoenix's own fill and frame of the panel are hidden, and the
+   Spotify card gives up its own, with a line where it meets the panel. The account row's name
+   plate is taken away, picture and colour, as in the lists. */
+#user-panels-host { bottom: var(--mg-safe-zone); background: var(--mg-dock); border-radius: var(--mg-dock-radius); }
+#user-panels { background: #00000000; border-width: 0; }
 #user-panels > SurfaceFill > div { display: none; }
-#user-panels::after {
+#user-panels > #el { background: #00000000; border-width: 0; }
+#user-panels-host::after {
     content: "";
     position: absolute;
     inset: 0;
     border: 1px solid var(--mg-line);
     border-radius: var(--mg-dock-radius);
 }
-#account-row > #el { inset: 0; border-bottom-left-radius: 15px; border-bottom-right-radius: 15px; }
+#account-row > #el { background: #00000000; border-width: 0; }
+#account-row > #el > #el { display: none; }
+#phoecord-spotify-card {
+    background: #00000000;
+    border-color: var(--mg-line);
+    border-width: 0 0 1px 0;
+    border-radius: 0;
+}
+#phoecord-spotify-card::image { border-radius: 8px; }
+#phoecord-spotify-title { color: var(--text-strong); }
+#phoecord-spotify-artist { color: var(--text-subtle); }
+#phoecord-spotify-times { color: var(--text-muted); }
+#phoecord-spotify-buttons { justify-content: space-between; }
+#phoecord-spotify-buttons::icon { color: var(--mg-icons); }
+#spotify-shuffle, #spotify-previous, #spotify-toggle, #spotify-next, #spotify-repeat { border-radius: 13px; }
+#spotify-shuffle:hover, #spotify-previous:hover, #spotify-toggle:hover, #spotify-next:hover, #spotify-repeat:hover { background: var(--mg-well); }
+#phoecord-spotify-track { background: var(--slider-track-background); }
+#phoecord-spotify-progress { background: var(--mg-accent); }
 #settings ColorLayer > div, #activity-panel-go-live ColorLayer > div { border-radius: 16px; }
 
-/* Headers: on the base, no line under them; the search field a pill (its place among the header's
-   buttons changes with how many there are). */
+/* Headers: on the base, no line under them; what is painted in them round (the search
+   field a pill, the buttons' wells circles), the icons near the text's colour. */
 #channel-header, #thread-header, #friends-main > #el { background: var(--mg-base); border-width: 0; }
-#channel-header > div:nth-child(4) > div:nth-child(3) > div:not([id]),
-#channel-header > div:nth-child(4) > div:nth-child(5) > div:not([id]),
-#channel-header > div:nth-child(4) > div:nth-child(6) > div:not([id]) { border-radius: 16px; }
+#channel-header::box, #thread-header::box { border-radius: 16px; }
+#tb-threads::icon, #tb-bell::icon, #tb-pins::icon, #tb-members::icon { color: var(--mg-icons); }
 #friends-tab-panel SearchBar > #el { border-radius: 16px; }
 
-/* The chat, a forum and the friends list: a card on the base with round top corners, down to the
-   window's bottom. */
+/* The chat, a forum and the friends list: a card on the base, right under the header, with a gap
+   beside and under it, round corners and a hairline. The friends list is as high as what holds
+   it, which therefore keeps the gap; a forum fills its place, with no gap. */
 #chat-pane, #forum-page, #friends-tab-panel {
     background: var(--mg-card);
-    border-width: 0;
-    border-radius: var(--mg-card-radius) var(--mg-card-radius) 0 0;
+    border: 1px solid var(--mg-card-line);
+    border-radius: var(--mg-card-radius);
 }
+#chat-pane { margin: 0 var(--mg-card-gap) var(--mg-card-gap) var(--mg-card-gap); }
+#friends-tab-panel { margin: 0 var(--mg-card-gap); }
+#friends-main > div:not([id]) { padding-bottom: var(--mg-card-gap); }
 #chat-messages-document, #chat-messages-section, #chat-messages, #friends-main { background-tint: #00000000; }
 
 /* Message box: a pill with the safe zone around it, one hairline, round button wells; the apps
@@ -363,27 +415,35 @@ css = '''
 #composer-area > div:not([id]) > div:not([id]),
 #composer-area > div:not([id]) > SurfaceFill > div,
 #composer-area > div:not([id]) > ColorLayer > div { border-radius: var(--mg-message-box-radius); }
+#composer-area > div:not([id]) > SurfaceFill > div,
+#composer-area > div:not([id]) > div:not([id]) > SurfaceFill > div { background: var(--mg-message-box); border-radius: var(--mg-message-box-radius); }
 #composer-area > div:not([id]) > ColorLayer > div { border-color: var(--mg-line); }
+#composer-scroller #attach::icon, #composer-scroller #gif::icon, #composer-scroller #sticker::icon, #composer-scroller #emoji::icon { color: var(--mg-icons); }
 #composer-scroller #attach ColorLayer > div,
 #composer-scroller #gif ColorLayer > div,
 #composer-scroller #sticker ColorLayer > div,
 #composer-scroller #emoji ColorLayer > div { border-radius: 16px; }
 #composer-scroller #apps { display: none; }
 
-/* Messages: rounded rows, embeds and pictures; reactions as pills; the new-messages bar a pill
-   inside the card's top. */
+/* Messages: rounded rows, the mark of one that mentions you in the accent, not amber; rounded
+   embeds and pictures; reactions as pills; the new-messages bar a pill inside the card's top. */
 #msg { border-radius: var(--mg-row-radius); }
+#msg Lowered > * > #el > div:nth-child(3) { background-tint: var(--mg-accent); }
 #embed-article-* { border-radius: 14px; }
 #chat-image-drag::image { border-radius: 12px; }
 #reaction-*, #reaction-* > div { border-radius: 14px; }
 #new-messages-bar-controls { top: 8px; }
 #new-messages-bar-controls::box { background: var(--mg-new-messages); border-radius: 14px; }
 
-/* Member list: flat on the base, no line; rows rounded; the pictures of name plates hidden. */
+/* Member list: flat on the base, no line; rows rounded; name plates taken away, picture
+   and colour; the activity cards in the chat card's colour. */
 #member-list-aside { background: var(--mg-base); border-width: 0; }
 #member-list { background-tint: #00000000; }
 #member { border-radius: var(--mg-row-radius); }
+#member > #el, #member > #el > #el { background: #00000000; }
 #member > #el > div:not([id]) { display: none; }
+#member-list div > #el > #el > #el > SurfaceFill > div { background: var(--mg-card); border: 1px solid var(--mg-line); border-radius: 12px; }
+#member-list div > #el > #el > #el > #el > SurfaceFill > div { background: var(--mg-card); border-width: 0; border-radius: 11px; }
 
 /* Friends: rounded rows; Active Now on the base, its entries cards; forum posts cards. */
 #friend { border-radius: 10px; }
@@ -410,7 +470,31 @@ css = '''
 #layers-tips ScaleFade > div > div > div > div:nth-child(1) { background: var(--mg-tooltip); border: 1px solid var(--mg-line); border-radius: 8px; }
 #layers-tips ScaleFade > div > div > div > div:nth-child(2) { display: none; }
 
-/* Dialogs rounder; the settings' list of pages on the base, so the page beside it is the card. */
+/* Dialogs rounder. */
 #mana-modal-content > div > div > #el { border-radius: 16px; }
-#user-settings-sidebar { background: var(--mg-base); }
+
+/* Settings: the list of pages and the title row on the base, the page a card with a round corner
+   where they meet, its groups cards of their own; tabs rounded, with a faint hairline on the open
+   and the hovered one; your profile a card; the close button round, red under the pointer. */
+#user-settings-sidebar-landmark, #user-settings-sidebar { background: var(--mg-base); }
+#user-settings-content {
+    background: var(--mg-card);
+    border-color: var(--mg-line);
+    border-width: 1px 0 0 1px;
+    border-radius: var(--mg-card-radius) 0 var(--mg-card-radius) 0;
+}
+#user-settings-content-anchor > #el > #*-category-anchor-* {
+    margin: -18px -24px;
+    padding: 18px 24px;
+    background: var(--mg-group);
+    border: 1px solid var(--mg-line);
+    border-radius: 20px;
+}
+#us-profile-card { background: var(--mg-group); border: 1px solid var(--mg-line); border-radius: 16px; }
+#user-settings-search > #el { border-radius: 12px; }
+ButtonBase > #us-*, ButtonBase > #phoecord-sidebar-* { border-radius: 10px; }
+#user-settings-sidebar-scroller ActiveFill > div { border-radius: 10px; }
+ButtonBase > #us-*::box, ButtonBase > #phoecord-sidebar-*::box { border: 1px solid var(--mg-row-line); }
+#user-settings-close { background: var(--mg-well); border-radius: 16px; }
+#user-settings-close:hover { background: #d83c3e; color: #ffffff; }
 '''

@@ -498,11 +498,11 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     // Modern Glass, new in the release after 1.4.3.
     (
         "modern-glass",
-        &["26c60213eb230923bb331d30c910b4d825aca179d123f279aa4fa84a825c5170"],
+        &["804a55cbd0a3312151c0c2c938b8904fa3b96ed923f830b999d1eeaff11db46b"],
     ),
     (
         "modern-glass-light",
-        &["a30c2cec528b5f7d931348f8a007e4e6682c783ba7bff8277c6c84cd2acdd48e"],
+        &["5b3fec5cd9ffb9b2ef799ab0cdae7a5b7a433a6b2e509e2424630777530c3334"],
     ),
 ];
 
