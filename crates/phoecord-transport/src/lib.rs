@@ -221,10 +221,10 @@ impl Engine {
 
     /// An account a connection proved (its token) is one of this client's accounts.
     fn know(&self, account: Option<u64>) {
-        if let Some(id) = account {
-            if self.shared.account.lock().unwrap().known_ids.insert(id) {
-                phoecord_plugins::menu_gate::note_account(id);
-            }
+        if let Some(id) = account
+            && self.shared.account.lock().unwrap().known_ids.insert(id)
+        {
+            phoecord_core::message_facts::note_account(id);
         }
     }
 

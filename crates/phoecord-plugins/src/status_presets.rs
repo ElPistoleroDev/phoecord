@@ -503,7 +503,7 @@ fn parse_emoji(s: &str) -> Option<(String, u64)> {
     // keycaps start with a digit.
     let good = !s.is_empty()
         && s.chars().count() <= 16
-        && s.chars().any(|c| !c.is_ascii())
+        && !s.is_ascii()
         && !s
             .chars()
             .any(|c| c.is_alphabetic() && u32::from(c) < 0x2000)

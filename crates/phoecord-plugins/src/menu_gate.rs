@@ -27,8 +27,6 @@
 use crate::{message_logger, status_presets, voice_chat_utilities, voice_download};
 use phoecord_core::MenuWhen;
 use phoecord_core::message_facts::{self, bit};
-use std::collections::BTreeSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// One set of ids the menu gate decides from, as the proxy pushes it to the loader.
@@ -58,20 +56,8 @@ pub enum Kind {
     /// Messages MessageLogger kept after their deletion: "Remove Deleted Message" is drawn on
     /// these. A loader that does not know this kind leaves it out of its copy and asks per target.
     DeletedMessages = 11,
-    /// This client's own accounts ([`note_account`]): "Status presets…" is drawn on these users.
+    /// This client's own accounts ([`message_facts::note_account`]): "Status presets…" is drawn on these users.
     OwnAccounts = 12,
-}
-
-fn own_accounts() -> MutexGuard<'static, BTreeSet<u64>> {
-    static OWN: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
-    OWN.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Says that `id` is one of this client's accounts (the transport, as it learns them).
-pub fn note_account(id: u64) {
-    if own_accounts().insert(id) {
-        changed();
-    }
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
@@ -152,7 +138,7 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
         Kind::LoggedMessages => message_logger::shared_marks().ids(),
         Kind::DeletedMessages => message_logger::shared_marks().deleted_ids(),
         Kind::NonVoiceChannels => voice_chat_utilities::non_voice_channels(),
-        Kind::OwnAccounts => own_accounts().iter().copied().collect(),
+        Kind::OwnAccounts => message_facts::accounts(),
         other => other
             .flag()
             .map(|f| message_facts::shared().ids(f))
@@ -212,7 +198,7 @@ pub fn answer(code: u8, target: u64) -> bool {
         2 => message_logger::shared_marks().is_deleted(target),
         3 => message_logger::shared_marks().get(target).is_some(),
         4 => voice_chat_utilities::is_voice_channel(target),
-        5 => own_accounts().contains(&target),
+        5 => message_facts::is_account(target),
         c => Kind::of_code(c)
             .and_then(Kind::flag)
             .is_none_or(|f| message_facts::shared().has(target, f)),
@@ -255,8 +241,8 @@ mod tests {
     #[test]
     fn status_presets_are_in_the_menus_of_your_own_accounts_only() {
         let (mine, second, friend) = (7_100_001, 7_100_002, 7_100_003);
-        note_account(mine);
-        note_account(second);
+        message_facts::note_account(mine);
+        message_facts::note_account(second);
         let code = code("status_presets", "status_presets").unwrap();
         for (user, shown) in [(mine, true), (second, true), (friend, false)] {
             assert_eq!(answer(code, user), shown);
