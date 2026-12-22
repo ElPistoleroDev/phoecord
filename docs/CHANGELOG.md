@@ -4,6 +4,16 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Two accounts in one client: signing in to the second no longer makes PhoeCord forget what it knew for the first: blocked people (NoBlockedMessages, ReviewDB), statuses and activities (PlatformIndicators, BetterActivities), streams, people in voice, shared group DMs, implicit friends and the online count. Not seen live yet.
+- Two accounts at once: a plugin's own message, such as the answer to a slash command, shows only for the account it is for. Not seen live yet.
+- MemberCount asks for the member counts of every signed-in account's servers, not only the newest one's. Not seen live yet.
+- RelationshipNotifier tells when any of your accounts is removed from a group DM, and says each thing once when the same account is open in two clients. Not seen live yet.
+- BetterSessions no longer holds up Discord's events while it checks your sessions. Not seen live yet.
+- Settings are no longer lost when the PC loses power or two PhoeCord programs save at once. Not seen live yet.
+- A plugin's stored data is no longer overwritten when its file cannot be read for a moment; a damaged file is kept beside it as `kv.json.damaged`. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
