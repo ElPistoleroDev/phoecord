@@ -137,6 +137,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - "Save to PhoeCord" says so when the theme's picture could not be saved, instead of saving the theme without it. Not seen live yet.
 - Importing a Vencord CSS theme that has both dark and light colours takes the dark ones. Not seen live yet.
 - Themes: Discord's red notices can be read in Midnight and system24; so can blue and green buttons and the unread badges in Catppuccin Mocha, Macchiato and Frappé. High Contrast and Discord Light now also colour names, headings, channels, icons, text fields and code, and High Contrast's buttons have black text on the accent colour. A theme file you edited is left as it is. Not seen live yet.
+### Fixed
+
+- PictureInPicture on Discord 2.0.x: videos in the chat no longer stay black under the ⧉ button while the plugin is on. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
