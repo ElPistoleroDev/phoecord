@@ -3247,8 +3247,12 @@ pub fn message_row_surface(
         )
         .with_text(base + text.rva as usize)
     };
-    // Strike-through and history on hover, apart: without them every line is shown unstyled.
-    let builders = match scan.element_styling() {
+    // Strike-through and history on hover, apart: without them every line is shown unstyled. Only
+    // with the style's layout: they write at its offsets.
+    let styling = scan
+        .element_styling()
+        .and_then(|styling| scan.element_layout().map(|_| styling));
+    let builders = match styling {
         Ok(found) => {
             // SAFETY: each address is the unique match of that function's locator in this image.
             let styling = unsafe {
@@ -3269,9 +3273,7 @@ pub fn message_row_surface(
     let lang = crate::ui::settings::language(&config);
     // The 2.4.9 row, drawn with the UI kit: it needs the style functions and their layout, else
     // the older marks and lines below are drawn.
-    if builders.styling.is_some()
-        && let Ok(_) = scan.element_layout()
-    {
+    if builders.styling.is_some() {
         row_ui_surface(hooks, scan, base, log, builders, &config, &lang);
         return;
     }
@@ -6425,6 +6427,11 @@ pub fn toolbox_surface(
     let found = scan
         .element_builders()
         .and_then(|b| Ok((b, scan.element_styling()?)))
+        .and_then(|both| {
+            // Pinning writes into the style: never without its layout on this build.
+            scan.element_layout()?;
+            Ok(both)
+        })
         .map_err(|e| e.to_string())
         .and_then(|both| {
             Ok((
@@ -6440,9 +6447,6 @@ pub fn toolbox_surface(
             return;
         }
     };
-    // The row of switches is laid out when the style's layout is found; else one under the
-    // other (the title bar cuts off all but the first).
-    let laid_out = scan.element_layout().is_ok();
     let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
         log.log("toolbox surface: off (no switch row layout for this build)");
         return;
@@ -6461,7 +6465,8 @@ pub fn toolbox_surface(
                 abs(styling.target.interactivity_rva),
                 abs(styling.target.default_style_rva),
                 abs(styling.target.alloc_rva),
-            )),
+            ))
+            .with_layout(),
             switch::Switches::at(
                 abs(rows.switch_row_rva),
                 abs(rows.switch_label_rva),
@@ -6470,16 +6475,10 @@ pub fn toolbox_surface(
             ),
         )
     };
-    let builders = if laid_out {
-        // SAFETY: the style's layout was located in this image.
-        unsafe { builders.with_layout() }
-    } else {
-        builders
-    };
     // The button with a menu (2.3.23) needs the text element, the click functions and a route for
     // the click; without any of them the first switch stays.
-    let builders = match (laid_out, scan.element_text(), scan.element_clicks()) {
-        (true, Ok(text), Ok(clicks)) => {
+    let builders = match (scan.element_text(), scan.element_clicks()) {
+        (Ok(text), Ok(clicks)) => {
             // SAFETY: each address is the unique match of that function's locator in this image.
             let with_button = unsafe {
                 builders

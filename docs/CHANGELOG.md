@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
 - A group of hooks that could not be prepared to the end left its first ones behind, and the next install switched them on without what they need (PlainFolderIcon could then crash on a folder). Nothing of it stays now.
 - A right click on a message in the very moment PhoeCord hooked the message menu at start could crash the client.
+- On a future Discord build whose element style changed, message rows and the toolbox no longer write into it at the old places: the rows are drawn unstyled, the toolbox stays off.
 
 ## [1.4.3] - 2026-12-20
 
