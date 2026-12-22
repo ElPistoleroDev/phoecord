@@ -9,6 +9,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Built-in themes **Modern Glass** and **Modern Glass Light** (for Discord's Light appearance), inspired by Alexis Modern by AlexisJonsson and its Revamped version by hxntxihero (written from scratch for Phoenix, nothing of them copied): one flat base under the title bar, server list, channel list and member list, the chat a rounded card on it with a gap and a hairline around it, a pill message box, the user panel, voice panel and Spotify card one floating dock, no name plates, settings in cards, rounded menus and tooltips, rounded profile popouts and emoji, GIF and sticker pickers, a near-white (light: near-black) accent. The server list stays vertical and there is no blur: `docs/themes/modern-glass.md` says why. The dark version ran on Stable 2.0.101989; what was reworked after that run (message box colour, mention mark, member list name plates, popouts, pickers) and the light version are not checked live.
 - The SpotifyControls card and its parts have element IDs a theme can style (`#phoecord-spotify-card`, `-title`, `-artist`, `-buttons`, `-times`, `-track`, `-progress`; `docs/element-rules.md`); its default look is unchanged. `phoecord theme elements dump` shows PhoeCord's own IDs too, as the documentation said. Not checked live.
 
+### Fixed
+
+- Built-in themes **Midnight**, **system24**, **ClearVision** and **Cyberpunk** on Stable 2.0.101989: the server list's scrollbar and fade, the Friends header and the message box's typing row get their own rules again (Discord no longer draws its `SurfaceFill` containers, which moved their neighbours).
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.

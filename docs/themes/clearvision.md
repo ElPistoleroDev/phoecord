@@ -39,6 +39,12 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 | Saturation factor (`--saturation-factor`, Discord's accessibility setting) | not followed | colours are fixed |
 | Strong and subtle texts, interactive texts and icons left to Discord's Dark | written in ClearVision's light text colours (`text-strong`, `text-subtle`, `interactive-*`, `icon-*`, `channels-default`) | a token left unset keeps the client's own colour, which in user settings drew titles and labels dark grey on the settings layer (live check, Stable 2.0.101989) |
 
+## Stable 2.0.101989
+
+2.0.101989 has no `SurfaceFill` containers and draws the Friends header without an ID of its own. Changed: the Friends header is shaded as `#friends-main > #el`, and the chat bar's ring no longer goes round the typing row's empty slot as well. The rules for `SurfaceFill`s and `#friends-header` are kept for older builds.
+
+Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a DM's profile.
+
 ## Not checked live
 
 Nothing of this theme is checked on a running client yet:
