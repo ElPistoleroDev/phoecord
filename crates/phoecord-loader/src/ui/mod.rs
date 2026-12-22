@@ -101,6 +101,7 @@ pub mod settings;
 #[cfg(feature = "dll")]
 pub mod settings_view;
 /// The `showButton` switch of the plugins' own buttons.
+#[cfg(feature = "dll")]
 pub mod show_button;
 #[cfg(feature = "dll")]
 pub mod spotify_player;
