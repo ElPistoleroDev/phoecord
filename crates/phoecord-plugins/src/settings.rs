@@ -106,6 +106,7 @@ pub const KNOWN: &[&str] = &[
     "client_theme",
     "no_mosaic",
     "notification_volume",
+    "soundboard_to_voice",
     "secret_ring_tone_enabler",
     "call_timer",
     "pin_dms",
@@ -2033,6 +2034,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(false),
             "setting-only-snow",
         )],
+        "soundboard_to_voice" => vec![
+            SettingSpec::new(
+                "volume",
+                SettingKind::Number,
+                Val::Int(100),
+                "setting-soundboard-to-voice-volume",
+            )
+            .ranged(0.0, 200.0),
+            SettingSpec::new(
+                "hearSounds",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-soundboard-to-voice-hear",
+            ),
+        ],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

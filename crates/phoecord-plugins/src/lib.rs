@@ -153,6 +153,8 @@ pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
 pub mod sort_friend_requests;
+pub mod soundboard_sound;
+pub mod soundboard_to_voice;
 pub mod spoiler_mode;
 pub mod spotify_controls;
 pub mod spotify_share_commands;
@@ -2384,6 +2386,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/client_theme.ftl"),
     ),
     (
+        "soundboard_to_voice",
+        "en",
+        include_str!("../i18n/en/soundboard_to_voice.ftl"),
+    ),
+    (
+        "soundboard_to_voice",
+        "ru",
+        include_str!("../i18n/ru/soundboard_to_voice.ftl"),
+    ),
+    (
+        "soundboard_to_voice",
+        "pl",
+        include_str!("../i18n/pl/soundboard_to_voice.ftl"),
+    ),
+    (
+        "soundboard_to_voice",
+        "es",
+        include_str!("../i18n/es/soundboard_to_voice.ftl"),
+    ),
+    (
         "notification_volume",
         "en",
         include_str!("../i18n/en/notification_volume.ftl"),
@@ -2840,6 +2862,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(soundboard_to_voice::SoundboardToVoice::new()),
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
