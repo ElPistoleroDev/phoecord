@@ -9,6 +9,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - ImageZoom's window and FullSearchContext's search results work past the first click: "+", "−" and every line of the menu did nothing after the window was drawn again, so a second zoom step or confirming a delete was not possible. Not seen live yet.
 - BetterSearch works: its filters (`slop:`, `sort_by:` and the others) reached Discord as plain search text, because the plugin looked for the query where it never is. Not seen live yet.
 - ClearURLs no longer breaks a message with Markdown links: `[https://a.com/?utm_source=x](https://b.com)`, or two such links side by side, lost everything after the removed parameter. Not seen live yet.
+- AnonymiseFileNames: a picture you marked as a spoiler is sent as a spoiler. The new name dropped the mark, so everyone saw the picture at once. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
