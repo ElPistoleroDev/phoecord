@@ -4,10 +4,11 @@ A PhoeCord theme is a small TOML file with a name and a palette. The Phoenix loa
 paints the client with it (task 2.3.1); while you edit the file, the client follows within two
 seconds.
 
-> **Status.** The format, the colour parser, the file watcher, the four built-in themes, the
+> **Status.** The format, the colour parser, the file watcher, the built-in themes, the
 > hook that writes a theme into Phoenix's palette and the element rules (below) are written; the
 > palette hook runs on Windows, Linux and, since #887, macOS (Apple Silicon). The element rules
-> go in on Stable 2.0.101321 first (Windows x64); each other build or OS needs its locators.
+> run on the supported Windows builds; on Linux and macOS a few of them (made hover styles, `::before`
+> and `::after`, `@font-face` files) do nothing yet, see [`element-rules.md`](../element-rules.md).
 > Discord's own colour theme (a Nitro gradient theme such as Midnight Blurple) paints over a
 > PhoeCord theme: use Discord's Dark or Light (Settings, Appearance); PhoeCord's Themes page says
 > so when it sees one on.
@@ -150,6 +151,7 @@ In [`themes/`](../../themes/) of the repository:
 | `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 12px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
 | `clearvision.toml` | ClearVision v7 by the ClearVision Team (Apache-2.0): its "Sapphire" picture behind the whole client (by link), see-through panels with its shading, its blue accent; what is 1:1 and what differs: [`docs/themes/clearvision.md`](../themes/clearvision.md) |
 | `system24.toml` | system24 by refact0r (MIT), from its Discord Phoenix version: its palette and, as element rules, its TUI layout (square panels with thin borders, labels in the borders, DM Mono from `themes/fonts/`); what ships and what differs: [`docs/themes/system24.md`](../themes/system24.md) |
+| `catppuccin-latte.toml`, `catppuccin-frappe.toml`, `catppuccin-macchiato.toml`, `catppuccin-mocha.toml` | Catppuccin's four flavours (MIT), colours only: [`docs/themes/catppuccin.md`](../themes/catppuccin.md) |
 | `cyberpunk.toml` | Cyberpunk, PhoeCord's own, inspired by bielak's "Cyberpunk 2077" BetterDiscord theme (nothing copied: it has no licence): neon red lines, cyan text, yellow mentions and selection, black and wine panels, square boxes with a cut corner, Rajdhani from `themes/fonts/`; what it does and can't: [`docs/themes/cyberpunk.md`](../themes/cyberpunk.md) |
 
 A built-in theme an update adds is written to the themes folder at start and when the Themes page

@@ -18,7 +18,7 @@ my_plugin/
 ├── LICENSE                optional, kept (also LICENSE.md, LICENSE.txt)
 └── i18n/
     ├── en.ftl             optional: your strings, see Localization
-    └── ru.ftl
+    └── ru.ftl             optional, also pl.ftl, es.ftl
 ```
 
 - The folder name equals `id` (`plugins/<id>/`). Installing from a path or a zip names the folder for you.
