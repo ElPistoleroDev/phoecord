@@ -3043,6 +3043,9 @@ impl Plugin for WithSettings {
     fn wants_gateway(&self) -> bool {
         self.inner.wants_gateway()
     }
+    fn menu_label(&self, entry: &str) -> Option<&'static str> {
+        self.inner.menu_label(entry)
+    }
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         self.inner.on_event(host, event)
     }
@@ -3050,6 +3053,25 @@ impl Plugin for WithSettings {
 
 #[cfg(test)]
 mod tests {
+    /// A built-in with settings is wrapped ([`super::WithSettings`]): its entry's label must
+    /// still follow its state.
+    #[test]
+    fn a_plugin_with_settings_keeps_its_changing_menu_label() {
+        use phoecord_core::{Event, UiEvent};
+        let plugins = super::builtin();
+        let deafen = plugins
+            .iter()
+            .find(|p| p.manifest().id == "fake_deafen")
+            .expect("built in");
+        assert!(!deafen.manifest().settings.is_empty());
+        let button = deafen.manifest().menu[0].id.clone();
+        assert_eq!(deafen.menu_label(&button), None);
+        let mut h = crate::testutil::Rec::default();
+        let click = UiEvent::ChatBarAction { entry: &button };
+        deafen.on_event(&mut h, Event::Ui(click));
+        assert_eq!(deafen.menu_label(&button), Some("menu-off"));
+    }
+
     /// Every built-in entry of a context menu names one of the client's icons (issue #497), so
     /// none shows the icon of the native entry its record is copied from. The names are icons of
     /// Phoenix 2.0.101321 (`icons/<Name>.svg`); the loader shows none for a name a build lacks.
