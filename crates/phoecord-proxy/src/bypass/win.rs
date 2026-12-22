@@ -13,11 +13,11 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::Services::{
-    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
-    QueryServiceStatusEx, SC_HANDLE, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO,
-    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_STATUS_PROCESS,
-    StartServiceW,
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_HANDLE,
+    SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_START,
+    SERVICE_STATUS_PROCESS, StartServiceW,
 };
 
 /// A running program.
@@ -115,29 +115,31 @@ impl Service {
         }
         Ok(status.dwProcessId)
     }
+}
 
-    /// The account it runs as.
-    fn account(&self) -> io::Result<String> {
-        // 8 KB is the most Windows answers with; the fields are pointers into the buffer.
-        let mut buffer = vec![0u64; 1024];
-        let mut needed = 0;
-        // SAFETY: the buffer is aligned for the structure and its size is given; on success the
-        // account's name is a zero-terminated string inside the buffer, which outlives its use.
-        unsafe {
-            let config: *mut QUERY_SERVICE_CONFIGW = buffer.as_mut_ptr().cast();
-            if QueryServiceConfigW(self.handle, config, 8192, &mut needed) == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let name = (*config).lpServiceStartName;
-            if name.is_null() {
-                return Ok(String::new());
-            }
-            let len = (0..256).take_while(|i| *name.add(*i) != 0).count();
-            Ok(String::from_utf16_lossy(std::slice::from_raw_parts(
-                name, len,
-            )))
-        }
+/// The account the service `name` runs as. From the registry: the flow service lets users ask
+/// whether it runs, not how it is set up.
+fn service_account(name: &str) -> io::Result<String> {
+    let mut text = [0u16; 128];
+    let mut bytes = size_of_val(&text) as u32;
+    // SAFETY: zero-terminated names; the buffer is writable, its size is given in bytes, and the
+    // answer is a zero-terminated string within it.
+    let error = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(&format!(r"SYSTEM\CurrentControlSet\Services\{name}")).as_ptr(),
+            wide("ObjectName").as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if error != NO_ERROR {
+        return Err(io::Error::from_raw_os_error(error as i32));
     }
+    let len = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+    Ok(String::from_utf16_lossy(&text[..len]))
 }
 
 /// The process of the service `name`, 0 while it does not run.
@@ -170,10 +172,9 @@ pub fn is_the_service(
     if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut server) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    let service = Service::open(name, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)?;
     Ok(server != 0
-        && service.process()? == server
-        && service.account()?.eq_ignore_ascii_case("LocalSystem"))
+        && service_process(name)? == server
+        && service_account(name)?.eq_ignore_ascii_case("LocalSystem"))
 }
 
 /// What tells the network in use from others: its router's hardware address, or the adapter and
@@ -262,17 +263,13 @@ mod tests {
     fn asks_about_services() {
         // Every Windows has these two; the second runs as another account.
         assert_ne!(service_process("EventLog").unwrap(), 0);
-        let open = |name| Service::open(name, SERVICE_QUERY_CONFIG).unwrap().account();
-        assert!(
-            open("Schedule")
-                .unwrap()
-                .eq_ignore_ascii_case("LocalSystem")
-        );
-        assert!(
-            !open("EventLog")
-                .unwrap()
-                .eq_ignore_ascii_case("LocalSystem")
-        );
+        let system = |name| {
+            let account = service_account(name).unwrap();
+            account.eq_ignore_ascii_case("LocalSystem")
+        };
+        assert!(system("Schedule"));
+        assert!(!system("EventLog"));
+        assert!(service_account("PhoeCordNoSuchService").is_err());
         assert!(service_process("PhoeCordNoSuchService").is_err());
     }
 

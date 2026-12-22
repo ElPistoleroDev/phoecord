@@ -2,7 +2,7 @@
 //! whose other end is checked to be the real service. Flow runs as long as the connection is
 //! open. Windows only; elsewhere there is no Flow.
 
-use phoecord_bypass::{FlowReply, FlowRequest};
+use phoecord_bypass::{FLOW_OTHER_TOOL, FlowReply, FlowRequest};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -18,6 +18,8 @@ pub enum Failure {
     Gone(String),
     /// It answered no.
     Refused(String),
+    /// Somebody else's tool of the same kind runs.
+    OtherTool,
 }
 
 /// An open connection to the service.
@@ -57,10 +59,13 @@ impl<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> Client<S> {
             strategy: strategy.into(),
         };
         let reply = self.ask(&request).await?;
-        if reply.ok {
+        let error = reply.error.unwrap_or_default();
+        if reply.ok && reply.running.as_deref() == Some(strategy) {
             Ok(())
+        } else if error.starts_with(FLOW_OTHER_TOOL) {
+            Err(Failure::OtherTool)
         } else {
-            Err(Failure::Refused(reply.error.unwrap_or_default()))
+            Err(Failure::Refused(error))
         }
     }
 
@@ -91,12 +96,13 @@ pub async fn connect() -> Result<Client<Pipe>, Failure> {
     use tokio::net::windows::named_pipe::ClientOptions;
     let gone = |e: std::io::Error| Failure::Gone(e.to_string());
 
-    if win::service_process(SERVICE).map_err(gone)? == 0 {
-        win::start_service(SERVICE).map_err(gone)?;
-    }
     // The pipe appears a moment after the service starts, and may be busy with another PhoeCord.
     let mut last = None;
     for _ in 0..50 {
+        // Also in the middle: it may have been ending when this began.
+        if win::service_process(SERVICE).map_err(gone)? == 0 {
+            win::start_service(SERVICE).map_err(gone)?;
+        }
         // The default lets the server ask who we are and never act as us.
         match ClientOptions::new().open(PIPE) {
             Ok(pipe) => {
@@ -191,6 +197,7 @@ mod tests {
                 r#"{"ok":true,"running":"A"}"#,
                 r#"{"ok":true,"running":"A"}"#,
                 r#"{"ok":false,"error":"no such strategy"}"#,
+                r#"{"ok":false,"error":"other-tool: winws.exe"}"#,
             ] {
                 let mut line = String::new();
                 io.read_line(&mut line).await.unwrap();
@@ -207,13 +214,15 @@ mod tests {
             c.start("Z").await,
             Err(Failure::Refused("no such strategy".into()))
         );
+        assert_eq!(c.start("B").await, Err(Failure::OtherTool));
         assert_eq!(
             service.await.unwrap(),
             [
                 r#"{"do":"status"}"#,
                 r#"{"do":"start","strategy":"A"}"#,
                 r#"{"do":"status"}"#,
-                r#"{"do":"start","strategy":"Z"}"#
+                r#"{"do":"start","strategy":"Z"}"#,
+                r#"{"do":"start","strategy":"B"}"#
             ]
         );
         // It hung up.

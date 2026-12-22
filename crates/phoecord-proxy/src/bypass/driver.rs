@@ -23,6 +23,8 @@ const LOOK: Duration = Duration::from_secs(10);
 const FLOW_ALIVE: Duration = Duration::from_secs(10);
 /// The status is written again this often when nothing changes.
 const REFRESH: Duration = Duration::from_secs(STATUS_STALE_SECS / 4);
+/// The flow service refused because of another tool: it is not asked again for this long.
+const OTHER_TOOL: Duration = Duration::from_secs(5 * 60);
 /// The service says a strategy runs; its driver needs a moment to take the first packets.
 const FLOW_BEGINS: Duration = Duration::from_secs(1);
 
@@ -182,6 +184,8 @@ struct Driver {
     /// The strategy that runs.
     running: Option<String>,
     alive_at: Instant,
+    /// When the service saw another tool, which may go by a name not known here.
+    other_tool: Option<Instant>,
 
     looked_network: Option<Instant>,
     looked_neighbours: Option<Instant>,
@@ -208,6 +212,7 @@ impl Driver {
             asking: None,
             running: None,
             alive_at: Instant::now(),
+            other_tool: None,
             looked_network: None,
             looked_neighbours: None,
             voice_seen: bypass_voice::latest().map(|o| o.at),
@@ -303,7 +308,8 @@ impl Driver {
                 self.ladder.network(name, now);
             }
             Done::Neighbours(seen) => {
-                self.ladder.other_tool(seen.other_tool, now);
+                let told = self.other_tool.is_some_and(|t| t.elapsed() < OTHER_TOOL);
+                self.ladder.other_tool(seen.other_tool || told, now);
                 self.ladder.game(seen.game, now);
             }
             Done::Flow(client, act, result) => {
@@ -320,6 +326,10 @@ impl Driver {
                     (Act::Start(name), Ok(_)) => {
                         self.running = Some(name);
                         self.alive_at = Instant::now();
+                    }
+                    (Act::Start(_), Err(Failure::OtherTool)) => {
+                        self.other_tool = Some(Instant::now());
+                        self.ladder.other_tool(true, now);
                     }
                     (Act::Start(name), Err(e)) => {
                         self.running = None;

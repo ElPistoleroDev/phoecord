@@ -45,7 +45,7 @@ webpki-roots = "1"
 
 [target.'cfg(windows)'.dependencies]
 # Which client a connection comes from (`peer`); the bypass's network, processes and service.
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Services"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Services"] }
 
 [lints]
 workspace = true
