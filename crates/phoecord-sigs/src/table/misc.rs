@@ -6,7 +6,7 @@
 
 use crate::{
     Found,
-    index::{Func, Index, Isa, Native, Op, Value, flow},
+    index::{Func, Index, Isa, Native, Op, Step, Value, flow},
     one,
 };
 
@@ -34,8 +34,9 @@ fn loads_prefix(ix: &Index<'_>, func: &Func<'_>, prefix: &[u8]) -> bool {
 }
 
 /// Whether `func` writes `value` as the first word of what its first argument points to, through
-/// any register (the out pointer is moved into a callee-saved one first).
-fn stores_first_word(func: &Func<'_>, value: u64) -> bool {
+/// any register (the out pointer is moved into a callee-saved one first). The Linux build makes
+/// some of its constants from another ([`adjusted`]).
+fn stores_first_word(ix: &Index<'_>, func: &Func<'_>, value: u64) -> bool {
     let steps = func.steps();
     steps.iter().enumerate().any(|(at, step)| match step.op {
         Op::Store {
@@ -50,13 +51,49 @@ fn stores_first_word(func: &Func<'_>, value: u64) -> bool {
             offset: 0,
             size: 8,
             ..
-        } => steps[..at]
-            .iter()
-            .rev()
-            .find(|before| before.writes & 1 << reg != 0)
-            .is_some_and(|before| matches!(before.op, Op::Imm { value: v, .. } if v == value)),
+        } => {
+            let mut writes = steps[..at]
+                .iter()
+                .rev()
+                .filter(|before| before.writes & 1 << reg != 0);
+            let imm = |step: &Step| match step.op {
+                Op::Imm { value, .. } => Some(value),
+                _ => None,
+            };
+            writes.next().is_some_and(|last| {
+                imm(last)
+                    .or_else(|| adjusted(ix, last, writes.next().and_then(imm)?))
+                    .is_some_and(|stored| stored == value)
+            })
+        }
         _ => None::<()>.is_some(),
     })
+}
+
+/// What `step` leaves in the 64-bit register it changes when that held `before`: `inc reg` and
+/// `or reg, imm`, as in Linux's `movabs rax, 8000000000000000h; or rax, 2`.
+fn adjusted(ix: &Index<'_>, step: &Step, before: u64) -> Option<u64> {
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind};
+    if !matches!(step.native, Native::X86(Mnemonic::Inc | Mnemonic::Or)) {
+        return None;
+    }
+    let code = ix.image.read(step.at, usize::from(step.len))?;
+    let ins = Decoder::with_ip(64, code, step.at as u64, DecoderOptions::NONE).decode();
+    if ins.op0_kind() != OpKind::Register || !ins.op0_register().is_gpr64() {
+        return None;
+    }
+    match (ins.mnemonic(), ins.op_count()) {
+        (Mnemonic::Inc, 1) => Some(before.wrapping_add(1)),
+        (Mnemonic::Or, 2)
+            if matches!(
+                ins.op1_kind(),
+                OpKind::Immediate8to64 | OpKind::Immediate32to64
+            ) =>
+        {
+            Some(before | ins.immediate(1))
+        }
+        _ => None,
+    }
 }
 
 /// `suspicious_download(out: *mut Option<Sus>, url, len) -> out`: the one function that loads the
@@ -67,7 +104,7 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
         .text(b"archive/refs")
         .into_iter()
         .flat_map(|hit| ix.loaders(hit..hit + 1).iter().copied().collect::<Vec<_>>())
-        .filter(|func| stores_first_word(func, u64::MAX))
+        .filter(|func| stores_first_word(ix, func, u64::MAX))
         .map(|func| func.start)
         .collect::<Vec<_>>();
     found.sort_unstable();
@@ -127,7 +164,7 @@ fn jump_rejection(ix: &Index<'_>) -> Found<usize> {
         .literal(b"a Display implementation returned an error")
         .iter()
         .filter(|func| {
-            (0..3).all(|kind| stores_first_word(func, ALLOWED | kind))
+            (0..3).all(|kind| stores_first_word(ix, func, ALLOWED | kind))
                 && checks_client_message_first(ix, func)
         })
         .map(|func| func.start)
@@ -395,5 +432,46 @@ mod tests {
         assert!(linux(&[(0, &PICK)], &got, last_editable_pick).is_err());
         let both: [(usize, &[u8]); 3] = [(0, &PICK), (0x40, &one), (0x80, &two)];
         assert!(linux(&both, &got, last_editable_pick).is_err());
+    }
+
+    /// A check that writes "allowed" as is and the two refusals made from it, the second with
+    /// `or rax, second`.
+    fn rejection(second: u8) -> Vec<u8> {
+        const ALLOWED: [u8; 10] = [0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0x80]; // mov rax, 8000...h
+        const STORE: [u8; 3] = [0x48, 0x89, 0x03]; // mov [rbx], rax
+        let mut code = vec![
+            0x53, // push rbx
+            0x48, 0x89, 0xfb, // mov rbx, rdi
+            0x48, 0x89, 0xf7, // mov rdi, rsi
+            0x48, 0x89, 0xd6, // mov rsi, rdx
+            0xe8, 0xf1, 0x00, 0x00, 0x00, // call BASE + 100h
+            0x84, 0xc0, // test al, al
+        ];
+        code.extend(ALLOWED);
+        code.extend(STORE);
+        code.extend(ALLOWED);
+        code.extend([0x48, 0xff, 0xc0]); // inc rax
+        code.extend(STORE);
+        code.extend(ALLOWED);
+        code.extend([0x48, 0x83, 0xc8, second]); // or rax, second
+        code.extend(STORE);
+        code.extend([0x48, 0x8d, 0x3d]); // lea rdi, [TEXT]
+        let next = code.len() + 4;
+        code.extend(i32::try_from(TEXT - BASE - next).unwrap().to_le_bytes());
+        code.extend([0x5b, 0xc3]); // pop rbx; ret
+        code
+    }
+
+    #[test]
+    fn refusals_made_from_the_allowed_value_are_read() {
+        let on = |second| {
+            linux(
+                &[(0, &rejection(second)), (0x100, &[0xc3])],
+                &[],
+                jump_rejection,
+            )
+        };
+        assert_eq!(on(2), Ok(BASE));
+        assert!(on(4).is_err());
     }
 }
