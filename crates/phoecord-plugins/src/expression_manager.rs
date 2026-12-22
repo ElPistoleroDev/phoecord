@@ -150,7 +150,8 @@ impl Default for ExpressionManager {
     }
 }
 
-/// The custom emoji of a message: `<:name:id>` / `<a:name:id>` in its text, then its reactions'
+/// The custom emoji of a message: `<:name:id>` / `<a:name:id>` in its text and in the text of the
+/// messages it forwards, then its reactions'
 /// custom emoji; each once, at most [`MAX_EMOJI`].
 pub fn emojis_of(message: &Val) -> Vec<Emoji> {
     let mut out: Vec<Emoji> = Vec::new();
@@ -159,13 +160,20 @@ pub fn emojis_of(message: &Val) -> Vec<Emoji> {
             out.push(e);
         }
     };
-    let content = message.get("content").and_then(Val::as_str).unwrap_or("");
-    let mut rest = content;
-    while let Some(start) = rest.find('<') {
-        rest = &rest[start + 1..];
-        let Some(end) = rest.find('>') else { break };
-        if let Some(e) = parse_tag(&rest[..end]) {
-            add(e);
+    let forwarded = message.get("message_snapshots").map(Val::as_list);
+    let texts = std::iter::once(message.str_at(&["content"])).chain(
+        forwarded
+            .unwrap_or_default()
+            .iter()
+            .map(|s| s.str_at(&["message", "content"])),
+    );
+    for mut rest in texts.flatten() {
+        while let Some(start) = rest.find('<') {
+            rest = &rest[start + 1..];
+            let Some(end) = rest.find('>') else { break };
+            if let Some(e) = parse_tag(&rest[..end]) {
+                add(e);
+            }
         }
     }
     if let Some(Val::List(reactions)) = message.get("reactions") {
@@ -658,6 +666,14 @@ mod tests {
             "no edit: not one emoji"
         );
         assert_eq!(m.buttons[0].label, "Clone to Mine");
+    }
+
+    #[test]
+    fn a_forwarded_messages_emoji_are_found() {
+        let message = j(
+            r#"{"id":"20","content":"","message_snapshots":[{"message":{"content":"hi <:wave:111>"}}]}"#,
+        );
+        assert_eq!(emojis_of(&message)[0].id, 111);
     }
 
     #[test]

@@ -26,6 +26,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - FakeNitro: an emoji's text inside code (`<:name:id>` between backticks) is sent as you typed it instead of turning into a link. Not seen live yet.
 - FavoriteEmojiFirst with two accounts signed in: saving the emoji you used most puts back the scores of the account that saves, not the other one's, so its real scores are not overwritten. Not seen live yet.
 - ExpressionManager: cloning a message with more than about three emoji clones them all; the later ones failed with "rate limited". Not seen live yet.
+- ExpressionManager: the emoji of a forwarded message can be cloned; the menu entry was there, but its window said there were none. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
