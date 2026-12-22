@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - An idle Discord window no longer redraws more and more the longer it runs: the plugin buttons in the title bar and in the server list ask for one redraw every 3 seconds, however often Discord draws them for other reasons.
+- ImageZoom's lens no longer keeps a 60-times-a-second timer running until Discord closes: it runs only while the lens shows.
 
 ## [1.4.3] - 2026-12-20
 

@@ -8,7 +8,8 @@
 //!
 //! The viewer's render hook ([`crate::hooks::image_zoom`]) arms it with [`show`] for one press of
 //! the left button; the lens hides itself and forgets that press when the button is let go, so a
-//! later press elsewhere in the client shows nothing. Where capture cannot be excluded the lens
+//! later press elsewhere in the client shows nothing. Its timer runs only while it shows: hiding
+//! stops it and the next [`show`] starts it again. Where capture cannot be excluded the lens
 //! would show itself, so it is not shown at all (one log line).
 
 use std::sync::Mutex;
@@ -61,11 +62,15 @@ pub fn physical(logical: f32, dpi: u32) -> i32 {
 /// The press the lens shows, until the button is let go.
 static ARMED: Mutex<Option<Spec>> = Mutex::new(None);
 
-/// Shows the lens for the press going on now (the first call starts its window).
+/// Shows the lens for the press going on now (the first call starts its window, each one its
+/// timer when that is stopped).
 pub fn show(spec: Spec) {
     *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(spec);
     #[cfg(all(windows, target_arch = "x86_64"))]
-    win::start_once();
+    {
+        win::start_once();
+        win::wake();
+    }
 }
 
 /// Hides the lens and forgets the press.
@@ -73,9 +78,38 @@ pub fn hide() {
     *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// What the lens shows at a tick, with the left button `down` or not. Letting go forgets the
+/// press here, under the same lock, so a press armed after this look is never forgotten by it.
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
-fn armed() -> Option<Spec> {
-    *ARMED.lock().unwrap_or_else(|e| e.into_inner())
+fn at_tick(down: bool) -> Option<Spec> {
+    let mut armed = ARMED.lock().unwrap_or_else(|e| e.into_inner());
+    if !down {
+        *armed = None;
+    }
+    *armed
+}
+
+/// Whether the lens's timer runs: only from a [`show`] to the tick that finds nothing to show.
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[derive(Default)]
+struct Ticking(bool);
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+impl Ticking {
+    /// Starts the timer with `start` (whether it started) unless it runs: setting it again at
+    /// each render of the viewer would put its next tick off.
+    fn wake(&mut self, start: impl FnOnce() -> bool) {
+        if !self.0 {
+            self.0 = start();
+        }
+    }
+
+    /// Stops the timer with `stop` when it runs.
+    fn rest(&mut self, stop: impl FnOnce()) {
+        if std::mem::take(&mut self.0) {
+            stop();
+        }
+    }
 }
 
 /// Whether the left button is held down in a window of the calling thread that has the focus
@@ -93,9 +127,9 @@ pub fn left_held_here() -> Option<u32> {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod win {
-    use super::{Spec, armed, blit, hide};
+    use super::{Spec, Ticking, at_tick, blit};
     use crate::log::Logger;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         COLORONCOLOR, CreateEllipticRgn, CreateRectRgn, GetDC, HALFTONE, ReleaseDC, SRCCOPY,
@@ -107,12 +141,20 @@ mod win {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetForegroundWindow,
-        GetMessageW, GetWindowThreadProcessId, HWND_TOPMOST, LWA_ALPHA, MSG, RegisterClassW,
-        SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer,
-        SetWindowDisplayAffinity, SetWindowPos, ShowWindow, TranslateMessage,
-        WDA_EXCLUDEFROMCAPTURE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        GetMessageW, GetWindowThreadProcessId, HWND_TOPMOST, KillTimer, LWA_ALPHA, MSG,
+        PostMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        SetLayeredWindowAttributes, SetTimer, SetWindowDisplayAffinity, SetWindowPos, ShowWindow,
+        TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WM_APP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
+
+    /// The timer's id and its period in milliseconds.
+    const TIMER: usize = 1;
+    const TICK_MS: u32 = 16;
+    /// Posted to the lens's window by [`wake`].
+    const WAKE: u32 = WM_APP + 1;
+    /// The lens's window once it is ready; null before, or when there is no lens.
+    static WINDOW: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 
     fn log(line: &str) {
         Logger::from_env().log(line);
@@ -149,6 +191,7 @@ mod win {
         /// The spec and side the window's shape was last made for.
         shape: Option<(i32, bool)>,
         visible: bool,
+        ticking: Ticking,
     }
 
     thread_local! {
@@ -159,9 +202,12 @@ mod win {
         SHOWN.with(|s| {
             let mut s = s.borrow_mut();
             let Some(shown) = s.as_mut() else { return };
-            let spec = armed().filter(|_| left_down());
-            let Some(spec) = spec else {
-                hide();
+            let Some(spec) = at_tick(left_down()) else {
+                let hwnd = shown.hwnd;
+                // SAFETY: this thread's window and its timer.
+                shown.ticking.rest(|| unsafe {
+                    KillTimer(hwnd, TIMER);
+                });
                 if shown.visible {
                     // SAFETY: this thread's window.
                     unsafe { ShowWindow(shown.hwnd, SW_HIDE) };
@@ -176,6 +222,29 @@ mod win {
             }
             draw(shown, &spec, (p.x, p.y));
         });
+    }
+
+    /// Starts the timer unless it runs, on the lens's thread.
+    fn start_timer() {
+        SHOWN.with(|s| {
+            if let Some(shown) = s.borrow_mut().as_mut() {
+                let hwnd = shown.hwnd;
+                // SAFETY: this thread's window; no callback.
+                shown
+                    .ticking
+                    .wake(|| unsafe { SetTimer(hwnd, TIMER, TICK_MS, None) } != 0);
+            }
+        });
+    }
+
+    /// Has the lens look at the press just armed. Before its window is ready this does nothing:
+    /// the window looks by itself once it is.
+    pub fn wake() {
+        let hwnd = WINDOW.load(Ordering::Acquire);
+        if !hwnd.is_null() {
+            // SAFETY: a posted message without pointers; the window lives as long as the process.
+            unsafe { PostMessageW(hwnd, WAKE, 0, 0) };
+        }
     }
 
     fn draw(shown: &mut Shown, spec: &Spec, cursor: (i32, i32)) {
@@ -229,6 +298,10 @@ mod win {
             tick();
             return 0;
         }
+        if msg == WAKE {
+            start_timer();
+            return 0;
+        }
         // SAFETY: the window's own message.
         unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
     }
@@ -277,9 +350,12 @@ mod win {
                     hwnd,
                     shape: None,
                     visible: false,
+                    ticking: Ticking::default(),
                 })
             });
-            SetTimer(hwnd, 1, 16, None);
+            // Seen by [`wake`] from here on; a press armed before that is looked at now.
+            WINDOW.store(hwnd, Ordering::Release);
+            start_timer();
             log("image zoom: lens window ready");
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
@@ -349,9 +425,44 @@ mod tests {
 
     #[test]
     fn a_hide_forgets_the_press() {
-        show(spec(100, 2.0));
-        assert!(armed().is_some());
+        // Armed as `show` does, without its window (whose own ticks would forget the press).
+        let arm = || *ARMED.lock().unwrap() = Some(spec(100, 2.0));
+        arm();
+        assert_eq!(at_tick(true), Some(spec(100, 2.0)));
         hide();
-        assert!(armed().is_none());
+        assert_eq!(at_tick(true), None);
+        // Letting the button go forgets it too: a later press shows nothing by itself.
+        arm();
+        assert_eq!(at_tick(false), None);
+        assert_eq!(at_tick(true), None);
+    }
+
+    #[test]
+    fn the_timer_runs_only_while_the_lens_shows() {
+        let started = std::cell::Cell::new(0);
+        let stopped = std::cell::Cell::new(0);
+        let start = || {
+            started.set(started.get() + 1);
+            true
+        };
+        let stop = || stopped.set(stopped.get() + 1);
+        let mut timer = Ticking::default();
+        // Many renders of the viewer during one press.
+        for _ in 0..50 {
+            timer.wake(start);
+        }
+        assert_eq!((started.get(), stopped.get()), (1, 0));
+        // Let go: stopped once, and a tick already on its way changes nothing.
+        timer.rest(stop);
+        timer.rest(stop);
+        assert_eq!((started.get(), stopped.get()), (1, 1));
+        // The next press.
+        timer.wake(start);
+        assert_eq!((started.get(), stopped.get()), (2, 1));
+        timer.rest(stop);
+        // A timer the system refused is asked for again.
+        timer.wake(|| false);
+        timer.wake(start);
+        assert_eq!(started.get(), 3);
     }
 }
