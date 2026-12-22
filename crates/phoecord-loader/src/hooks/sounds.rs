@@ -1,5 +1,5 @@
 //! The client's own sounds, changed on their way to the thread that plays them:
-//! NotificationVolume (P.103).
+//! NotificationVolume (P.103) and SecretRingToneEnabler (P.71).
 //!
 //! Phoenix asks its sound thread for a sound with a command built on the caller's stack and one
 //! `send` function (`phoecord_sigs::locate::sounds`). The detour on `send` looks at the command's
@@ -11,15 +11,23 @@
 //! A sound is never made louder: a share is 0 to 100 percent, and a volume that is not a number
 //! from 0 to 1, as the client clamps it, is left alone.
 //!
-//! Windows x64 and Linux x86-64. `[plugins.notification_volume]`, off by default: `enabled` is
-//! read when the client starts, the shares again after each edit of the settings page.
+//! SecretRingToneEnabler gives a `Ring` that names the usual tone, `call_ringing`, one of the two
+//! tones the client itself picks once in a thousand calls. The sound thread looks a tone up by its
+//! name's text and starts over when the text changes, so one tone is kept until the ringing stops.
+//! The Halloween and winter packs' tones and the outgoing call's have other names and stay.
+//!
+//! Windows x64 and Linux x86-64. `[plugins.notification_volume]` and
+//! `[plugins.secret_ring_tone_enabler]`, off by default: `enabled` is read when the client starts,
+//! the other settings again after each edit of the settings page.
 
-use phoecord_sigs::locate::sounds::SoundCommands;
+use phoecord_sigs::locate::sounds::{SECRET_TONES, SoundCommands};
 use phoecord_transport::config::Config;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-/// The plugin's table in `config.toml`.
+/// NotificationVolume's table in `config.toml`.
 pub const ID: &str = "notification_volume";
+/// SecretRingToneEnabler's table in `config.toml`.
+pub const RING_ID: &str = "secret_ring_tone_enabler";
 
 /// What a sound is for; each kind has its own volume setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,8 +85,80 @@ pub fn share_in(config: &Config, kind: Kind) -> u8 {
     }
 }
 
-/// Takes the shares of `config`.
+/// Whether the client has the secret tones; set before the detour goes in.
+static BUNDLED: AtomicBool = AtomicBool::new(false);
+/// The [`Secret`] in force, as its number.
+static SECRET: AtomicU8 = AtomicU8::new(Secret::Off as u8);
+/// The tone the ringing now going on was given: its place in [`SECRET_TONES`], or [`NO_TONE`].
+static TONE: AtomicU8 = AtomicU8::new(NO_TONE);
+const NO_TONE: u8 = u8::MAX;
+/// The usual ring tone.
+const USUAL_TONE: &str = "call_ringing";
+const BEAT: u8 = 0;
+const SNOW: u8 = 1;
+
+/// Which secret ring tone is played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Secret {
+    /// The client's own choice.
+    Off,
+    /// Either of the two, picked anew for each call.
+    Either,
+    /// Only Snow Halation (Vencord's `onlySnow`).
+    Snow,
+}
+
+/// What `config` asks for.
+pub fn secret_in(config: &Config) -> Secret {
+    let only_snow = || {
+        config
+            .plugins
+            .get(RING_ID)
+            .and_then(|t| t.get("onlySnow"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    };
+    match config.is_enabled(RING_ID) {
+        false => Secret::Off,
+        true if only_snow() => Secret::Snow,
+        true => Secret::Either,
+    }
+}
+
+/// The tone to play in place of `name`, `None` to leave it, and the tone to keep until the
+/// ringing stops. `kept` is the one kept so far, `coin` picks between the two.
+fn tone(secret: u8, name: Option<&str>, kept: u8, coin: bool) -> (Option<u8>, u8) {
+    let rings = name == Some(USUAL_TONE);
+    // The client's own one in a thousand; Vencord's `onlySnow` takes the beat out of it.
+    let own_beat = name == Some(SECRET_TONES[usize::from(BEAT)]);
+    let snow = secret == Secret::Snow as u8;
+    if secret == Secret::Off as u8 || !(rings || own_beat && snow) {
+        return (None, NO_TONE);
+    }
+    let tone = match kept {
+        _ if snow => SNOW,
+        BEAT | SNOW => kept,
+        _ if coin => SNOW,
+        _ => BEAT,
+    };
+    (Some(tone), tone)
+}
+
+/// A coin: `RandomState` is seeded by the system and differs at each call.
+fn coin() -> bool {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(0_u8) & 1 == 1
+}
+
+/// Takes the settings of `config`.
 pub fn apply(config: &Config) {
+    let secret = if BUNDLED.load(Ordering::Relaxed) {
+        secret_in(config)
+    } else {
+        Secret::Off
+    };
+    SECRET.store(secret as u8, Ordering::Relaxed);
     for kind in Kind::ALL {
         SHARES[kind as usize].store(share_in(config, kind), Ordering::Relaxed);
     }
@@ -124,11 +204,11 @@ unsafe fn text<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     std::str::from_utf8(unsafe { std::slice::from_raw_parts(ptr, len) }).ok()
 }
 
-/// Turns the volume in `command` down to its kind's share.
+/// Gives a call tone in `command` its secret name and turns the volume down to its kind's share.
 ///
 /// # Safety
 /// `command` must be a live command of the client, laid out as `at` says, and `at` must [`fits`].
-pub unsafe fn turn_down(at: &SoundCommands, command: *mut u8) {
+pub unsafe fn change(at: &SoundCommands, command: *mut u8) {
     if command.is_null() {
         return;
     }
@@ -138,6 +218,17 @@ pub unsafe fn turn_down(at: &SoundCommands, command: *mut u8) {
         let word = |offset: usize| command.add(offset).cast::<usize>().read_unaligned();
         let tag = command.cast::<u64>().read_unaligned();
         let (kind, volume) = if tag == at.ring.tag {
+            // An `Option<&'static str>`: pointer, length.
+            let name = text(word(at.ring.name) as *const u8, word(at.ring.name + 8));
+            let kept = TONE.load(Ordering::Relaxed);
+            let (secret, keep) = tone(SECRET.load(Ordering::Relaxed), name, kept, coin());
+            TONE.store(keep, Ordering::Relaxed);
+            if let Some(secret) = secret {
+                let secret: &'static str = SECRET_TONES[usize::from(secret)];
+                let field = command.add(at.ring.name).cast::<usize>();
+                field.write_unaligned(secret.as_ptr() as usize);
+                field.add(1).write_unaligned(secret.len());
+            }
             (Kind::Call, at.ring.volume)
         } else if tag == at.play.tag {
             // A `String`: capacity, pointer, length.
@@ -161,13 +252,14 @@ pub use install::prepare_configured;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod install {
-    use super::{ID, Kind};
+    use super::{ID, Kind, RING_ID, Secret};
     use crate::hook::{HookError, HookSet};
     use crate::log::Logger;
     use phoecord_sigs::locate::sounds::SoundCommands;
     use phoecord_transport::config::Config;
     use std::panic::{self, AssertUnwindSafe};
     use std::sync::OnceLock;
+    use std::sync::atomic::Ordering;
 
     /// `fn(command: *mut Command)`; the return register is passed on, whatever it holds.
     type SendFn = unsafe extern "C-unwind" fn(*mut u8) -> usize;
@@ -180,7 +272,7 @@ mod install {
     static STATE: OnceLock<State> = OnceLock::new();
 
     /// Prepares the detour in `set` when `config` switches a plugin of this module on, from the
-    /// structural `sounds` target of the client at `base`, and takes the shares. Logs why not;
+    /// structural `sounds` target of the client at `base`, and takes the settings. Logs why not;
     /// returns what to log once the set is installed.
     ///
     /// # Safety
@@ -191,25 +283,38 @@ mod install {
         base: usize,
         config: &Config,
     ) -> Option<String> {
-        if !config.is_enabled(ID) || crate::hooks::skip::skipped("sounds") {
+        let ids = [ID, RING_ID]
+            .into_iter()
+            .filter(|id| config.is_enabled(id))
+            .collect::<Vec<_>>();
+        if ids.is_empty() || crate::hooks::skip::skipped("sounds") {
             return None;
         }
+        let ids = ids.join(", ");
         let found = match crate::structural::current().map(|s| &s.targets.sounds) {
             Some(Ok(found)) => *found,
             Some(Err(e)) => {
-                log.log(&format!("{ID}: off ({e})"));
+                log.log(&format!("{ids}: off ({e})"));
                 return None;
             }
             None => {
-                log.log(&format!("{ID}: off (no structural locators on this build)"));
+                log.log(&format!(
+                    "{ids}: off (no structural locators on this build)"
+                ));
                 return None;
             }
         };
         if !super::fits(&found) {
             log.log(&format!(
-                "{ID}: off (no sound command has this layout: {found:x?})"
+                "{ids}: off (no sound command has this layout: {found:x?})"
             ));
             return None;
+        }
+        super::BUNDLED.store(found.secret_tones, Ordering::Relaxed);
+        if !found.secret_tones && config.is_enabled(RING_ID) {
+            log.log(&format!(
+                "{RING_ID}: off (this build has no secret ring tones)"
+            ));
         }
         super::apply(config);
         let at = SoundCommands {
@@ -219,14 +324,19 @@ mod install {
         // SAFETY: the sender is the unique match of its locator in this image, with the layout
         // the locator read from the functions that build the commands, checked above.
         if let Err(e) = unsafe { prepare(set, at) } {
-            log.log(&format!("{ID}: not installed ({e})"));
+            log.log(&format!("{ids}: not installed ({e})"));
             return None;
         }
         let shares = Kind::ALL.map(|kind| format!("{} {}%", kind.setting(), super::share(kind)));
         Some(format!(
-            "{ID}: on (sender rva {:#x}, {})",
+            "{ids}: on (sender rva {:#x}, {}, secret ring tone {:?})",
             found.send,
-            shares.join(", ")
+            shares.join(", "),
+            if found.secret_tones {
+                super::secret_in(config)
+            } else {
+                Secret::Off
+            }
         ))
     }
 
@@ -249,10 +359,10 @@ mod install {
         let Some(state) = STATE.get() else {
             return 0;
         };
-        // Nothing may unwind into the client; a sound left as it was is only louder than asked.
+        // Nothing may unwind into the client; a sound left as it was plays as Discord's own.
         let _ = panic::catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: the client passes the command it just built on its stack.
-            unsafe { super::turn_down(&state.at, command) }
+            unsafe { super::change(&state.at, command) }
         }));
         // SAFETY: stored by `prepare` before the hook was installed; the client's own argument.
         unsafe {
@@ -284,6 +394,7 @@ mod tests {
             name: 0x08,
             volume: 0x18,
         },
+        secret_tones: true,
     };
 
     fn config(text: &str) -> Config {
@@ -329,7 +440,7 @@ mod tests {
         fn sent(mut self, volume_at: usize) -> f32 {
             let before = self.0;
             // SAFETY: the command is live and laid out as `AT` says.
-            unsafe { turn_down(&AT, self.0.as_mut_ptr()) };
+            unsafe { change(&AT, self.0.as_mut_ptr()) };
             for (i, (was, is)) in before.iter().zip(&self.0).enumerate() {
                 assert!(
                     was == is || (volume_at..volume_at + 4).contains(&i),
@@ -422,12 +533,103 @@ mod tests {
             let mut c = Command::new(tag, 0x48, 0.5);
             let before = c.0;
             // SAFETY: the command is live; its tag is neither of `AT`'s.
-            unsafe { turn_down(&AT, c.0.as_mut_ptr()) };
+            unsafe { change(&AT, c.0.as_mut_ptr()) };
             assert_eq!(before, c.0, "{tag:#x}");
         }
         apply(&Config::default());
         // SAFETY: a null command is refused.
-        unsafe { turn_down(&AT, std::ptr::null_mut()) };
+        unsafe { change(&AT, std::ptr::null_mut()) };
+    }
+
+    #[test]
+    fn a_ringing_keeps_one_secret_tone_and_the_next_picks_again() {
+        let either = Secret::Either as u8;
+        let ring = Some(USUAL_TONE);
+        for (coin, picked) in [(false, BEAT), (true, SNOW)] {
+            assert_eq!(tone(either, ring, NO_TONE, coin), (Some(picked), picked));
+            // Asked for again while it rings (a volume moved), whatever the coin says then.
+            assert_eq!(tone(either, ring, picked, !coin), (Some(picked), picked));
+            // Silence and the outgoing tone end it.
+            assert_eq!(tone(either, None, picked, coin), (None, NO_TONE));
+            assert_eq!(
+                tone(either, Some("call_calling"), picked, coin),
+                (None, NO_TONE)
+            );
+        }
+    }
+
+    #[test]
+    fn only_snow_is_always_snow_and_off_is_the_clients_own() {
+        let snow = Secret::Snow as u8;
+        let beat = Some("call_ringing_beat");
+        for name in [Some(USUAL_TONE), beat] {
+            for kept in [NO_TONE, BEAT, SNOW] {
+                assert_eq!(tone(snow, name, kept, false), (Some(SNOW), SNOW));
+                assert_eq!(tone(Secret::Off as u8, name, kept, true), (None, NO_TONE));
+            }
+        }
+        // Its own rare pick stays with either tone allowed, and the packs' tones always do.
+        assert_eq!(tone(Secret::Either as u8, beat, NO_TONE, true).0, None);
+        for name in ["halloween_call_ringing", "winter_call_ringing"] {
+            assert_eq!(tone(snow, Some(name), NO_TONE, true).0, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_secret_tone_is_read_from_the_config() {
+        let secret = |text: &str| secret_in(&config(text));
+        assert_eq!(secret(""), Secret::Off);
+        assert_eq!(
+            secret("[plugins.secret_ring_tone_enabler]\nonlySnow = true"),
+            Secret::Off
+        );
+        let on = "[plugins.secret_ring_tone_enabler]\nenabled = true\n";
+        assert_eq!(secret(on), Secret::Either);
+        assert_eq!(secret(&format!("{on}onlySnow = false")), Secret::Either);
+        assert_eq!(secret(&format!("{on}onlySnow = true")), Secret::Snow);
+    }
+
+    #[test]
+    fn a_ring_command_gets_the_secret_name_and_nothing_else_changes() {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let snow = config("[plugins.secret_ring_tone_enabler]\nenabled = true\nonlySnow = true");
+        let sent = |name| {
+            let mut c = Command::ring(name, 0.7);
+            let before = c.0;
+            // SAFETY: a live command laid out as `AT` says; its name is a static text.
+            unsafe {
+                change(&AT, c.0.as_mut_ptr());
+                let word = |at: usize| c.0.as_ptr().add(at).cast::<usize>().read_unaligned();
+                let name = text(word(AT.ring.name) as *const u8, word(AT.ring.name + 8));
+                assert_eq!(before[AT.ring.volume..], c.0[AT.ring.volume..]);
+                assert_eq!(before[..AT.ring.name], c.0[..AT.ring.name]);
+                name
+            }
+        };
+        // A client without the tones keeps its own.
+        BUNDLED.store(false, Ordering::Relaxed);
+        apply(&snow);
+        assert_eq!(sent(Some("call_ringing")), Some("call_ringing"));
+        BUNDLED.store(true, Ordering::Relaxed);
+        apply(&snow);
+        assert_eq!(
+            sent(Some("call_ringing")),
+            Some("call_ringing_snow_halation")
+        );
+        assert_eq!(sent(Some("call_calling")), Some("call_calling"));
+        assert_eq!(sent(None), None);
+        apply(&config(
+            "[plugins.secret_ring_tone_enabler]\nenabled = true",
+        ));
+        let first = sent(Some("call_ringing"));
+        assert!(first.is_some_and(|name| SECRET_TONES.contains(&name)));
+        for _ in 0..20 {
+            assert_eq!(sent(Some("call_ringing")), first);
+        }
+        assert_eq!(sent(None), None);
+        apply(&Config::default());
+        assert_eq!(sent(Some("call_ringing")), Some("call_ringing"));
+        BUNDLED.store(false, Ordering::Relaxed);
     }
 
     #[test]
