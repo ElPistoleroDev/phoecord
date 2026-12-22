@@ -29,10 +29,15 @@ impl Plugin for Early {
         match d.name.as_str() {
             "HASHMAP" => {
                 let mut m = std::collections::HashMap::new();
-                m.insert(d.name.clone(), 1);
-                host::log(&format!("map of {}", m.len()));
+                m.extend((0..20).map(|i| (i, ())));
+                let order: Vec<i32> = m.into_keys().collect();
+                host::log(&format!("map of {}: {order:?}", order.len()));
             }
             "PRINT" => println!("hello"),
+            "RANDOM" => {
+                let bytes = wasip2::random::random::get_random_bytes(8);
+                host::log(&format!("{}", bytes.len()));
+            }
             "TIME" => host::log(&format!("{:?}", std::time::Instant::now())),
             "PANIC" => panic!("the author's own words"),
             _ => {

@@ -584,6 +584,24 @@ impl wit_host::Host for State {
     }
 }
 
+/// What every guest's `HashMap` and `HashSet` are seeded with: the same in every run, so it is no
+/// source of randomness and nothing secret may come from it.
+const HASH_SEED: (u64, u64) = (0x70_686f_6563_6f72, 0x6420_706c_7567_696e);
+
+/// `wasi:random/insecure-seed`, the one WASI call a guest gets: without it the first `HashMap` of
+/// a Rust plugin would stop it. The component names the version of WASI it was built for.
+fn define_hash_seed(linker: &mut Linker<State>, component: &Component) -> Result<(), Error> {
+    let ty = component.component_type();
+    for (name, _) in ty.imports(component.engine()) {
+        if name.starts_with("wasi:random/insecure-seed@0.2.") {
+            linker
+                .instance(name)?
+                .func_wrap("insecure-seed", |_, ()| Ok((HASH_SEED,)))?;
+        }
+    }
+    Ok(())
+}
+
 /// Start the clock for one guest call.
 fn begin_job(store: &mut Store<State>) {
     let s = store.data_mut();
@@ -945,10 +963,12 @@ impl WasmPlugin {
     pub fn new(runtime: &Arc<WasmRuntime>, wasm: &[u8], setup: Setup) -> Result<WasmPlugin, Error> {
         let component = Component::new(&runtime.engine, wasm)?;
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
-        // The guest links `std`, which imports WASI. No WASI is provided: any call traps. These
+        // The guest links `std`, which imports WASI. No WASI is provided but the seed of `std`'s
+        // hash maps ([`define_hash_seed`]): any other call traps. These
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
         linker.define_unknown_imports_as_traps(&component)?;
+        define_hash_seed(&mut linker, &component)?;
         wit_host::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
         // A component built against another WIT (a package for PhoeCord 0.5 or earlier, before
         // the v1 freeze added the `ui` event) fails these type checks.
