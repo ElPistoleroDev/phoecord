@@ -680,6 +680,11 @@ pub struct Composed<'a> {
     /// Pixels the children below are moved right, into the message text's column: they go into
     /// one column `div` with this left padding. `0.0`: straight into the root.
     pub indent: f32,
+    /// The root is as tall as the slot too, for an element that is (the chat's video player fills
+    /// its place): in a root of its content's height such an element has no height of its own to
+    /// take a part of, and nothing of it shows. Where the slot has no height of its own, this is
+    /// the content's height again.
+    pub fill: bool,
 }
 
 /// The column the children below go into with [`Composed::indent`]: as wide as the root, its
@@ -1503,6 +1508,7 @@ impl Builders {
                     &Style {
                         flex: Some(style::Direction::Column),
                         width: Some(style::Length::Fraction(1.0)),
+                        height: composed.fill.then_some(style::Length::Fraction(1.0)),
                         ..Style::default()
                     },
                 );
