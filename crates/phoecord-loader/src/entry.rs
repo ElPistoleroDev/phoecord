@@ -976,6 +976,15 @@ fn install_context_menus(
         }
         let names: Vec<&str> = targets.iter().map(|t| t.kind.name()).collect();
         let names = names.join(", ");
+        // Which user menus are a voice row's: FakeDeafen's entry is only in your own (P.98).
+        match structural().map(|s| &s.targets.layouts.voice_menu) {
+            Some(Ok(at)) => context_menu::know_voice_menus(*at),
+            miss => log.log(&format!(
+                "context menu: no Fake deafen entry in your own voice row's menu ({})",
+                miss.and_then(|m| m.as_ref().err())
+                    .map_or("no structural layouts", String::as_str)
+            )),
+        }
         let sink: std::sync::Arc<dyn MenuSink> = match crate::start::running() {
             Some(t) => {
                 crate::shell::register_outside();
@@ -3933,28 +3942,70 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
     let probe = std::env::var_os(voice_user_card::PROBE_VAR).is_some_and(|v| v == "1");
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    let Ok(mut set) = crate::hook::global().lock() else {
-        log.log("call timer: no hover card (hook set poisoned)");
-        return;
-    };
-    // SAFETY: the target is the unique match of its locator in this image, the builders are
-    // the client's own.
-    let placed = unsafe {
-        voice_user_card::prepare(
-            &mut set,
-            base + row.rva as usize,
-            builders,
-            format,
-            probe,
-            out,
-        )
-    }
-    .and_then(|()| set.install_all());
-    match placed {
+    // SAFETY: the builders are the client's own.
+    let card = unsafe { voice_user_card::Card::new(builders, format, probe, out) };
+    match voice_row_part(base + row.rva as usize, Box::new(card)) {
         Ok(()) if probe => log.log("call timer: hover card on, argument log on"),
         Ok(()) => log.log("call timer: hover card on"),
         Err(e) => log.log(&format!("call timer: no hover card ({e})")),
     }
+}
+
+/// FakeDeafen's marks on your own voice row (P.98): placed wherever the row builder and the flags
+/// in its record are found, whether the plugin is on or not, as it is switched on without a
+/// restart.
+#[cfg(target_arch = "x86_64")]
+fn voice_mark_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{voice_mark, voice_user_row};
+    if crate::hooks::skip::skipped("voice_mark") {
+        return;
+    }
+    let off = |why: &str| {
+        log.log(&format!(
+            "fake deafen: no marks on your own voice row ({why})"
+        ))
+    };
+    let row = match scan.voice_user_row() {
+        Ok(row) => base + row.rva as usize,
+        Err(e) => return off(&e.to_string()),
+    };
+    let flags = match crate::structural::layouts().map(|l| &l.voice_row) {
+        Some(Ok(flags)) => *flags,
+        Some(Err(e)) => return off(e),
+        None => return off("no structural layouts"),
+    };
+    // A copy of the record is this long; what the row reads past it would be lost.
+    if flags.last >= voice_user_row::RECORD_MIN {
+        return off(&format!("the record is longer: read at +{:#x}", flags.last));
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    match voice_row_part(row, Box::new(voice_mark::Marks::new(flags, out))) {
+        Ok(()) => log.log(&format!(
+            "fake deafen: marks on your own voice row on (mute +{:#x}, deafen +{:#x})",
+            flags.self_mute, flags.self_deaf
+        )),
+        Err(e) => off(&e.to_string()),
+    }
+}
+
+/// Adds `part` to the hook on the voice row builder at `target`, placing the hook when it is the
+/// first.
+#[cfg(target_arch = "x86_64")]
+fn voice_row_part(
+    target: usize,
+    part: Box<dyn crate::hooks::voice_user_row::Part>,
+) -> Result<(), crate::hook::HookError> {
+    let failed = |why: &str| crate::hook::HookError::Detour(why.into());
+    let mut set = crate::hook::global()
+        .lock()
+        .map_err(|_| failed("hook set poisoned"))?;
+    // SAFETY: `target` is the unique match of the row builder's locator in this image.
+    unsafe { crate::hooks::voice_user_row::install(&mut set, target) }?;
+    if !crate::hooks::voice_user_row::add(part) {
+        return Err(failed("no room in the voice row's hook"));
+    }
+    set.install_all()
 }
 
 /// The marks after a name in the member list (2.3.13): ForceOwnerCrown's crown and
@@ -4979,6 +5030,7 @@ fn install_view_wraps(
         crate::worker::panel_buttons_surface(&mut hooks, &scan, base, log);
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
+        voice_mark_surface(&scan, base, log);
         let rail_wanted = crate::worker::rail_wanted();
         let open_server = open_server_target(log);
         if hooks.is_empty() && !rail_wanted && open_server.is_none() {

@@ -1790,6 +1790,9 @@ pub fn watch_groups(log: &Logger) {
     }
 }
 
+/// How long the proxy gets to run a click on FakeDeafen's switch before its state is read.
+const SWITCH_SETTLES: std::time::Duration = std::time::Duration::from_millis(60);
+
 /// The menu's entries and clicks through the proxy (loader IPC, one connection per request).
 pub struct IpcMenu(pub String);
 
@@ -1800,7 +1803,11 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
 
     fn try_items(&self) -> Option<Vec<crate::hooks::menu_sink::Item>> {
         match crate::pipe::request(&self.0, &crate::ipc::Msg::MenuGet { id: 1 }) {
-            Ok(crate::ipc::Msg::MenuItems { items, .. }) => Some(
+            Ok(crate::ipc::Msg::MenuItems { items, .. }) => Some({
+                // No entry of the plugin (it is off), or none with a call: no row is marked.
+                let own = items.iter().find_map(|i| i.voice).map(Into::into);
+                phoecord_plugins::fake_deafen::set_own_voice(own);
+                crate::hooks::voice_mark::redraw_if_changed();
                 items
                     .into_iter()
                     .inspect(|i| {
@@ -1826,8 +1833,8 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
                         icon: i.icon,
                         when: i.when,
                     })
-                    .collect(),
-            ),
+                    .collect()
+            }),
             _ => None,
         }
     }
@@ -1835,7 +1842,14 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
     fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
         let msg = crate::ipc::menu_action(plugin, entry, &ipc_click(click));
         if let Err(e) = crate::pipe::send_all(&self.0, &[msg]) {
-            Logger::from_env().log(&format!("message menu: click not sent to the proxy ({e})"));
+            return Logger::from_env()
+                .log(&format!("message menu: click not sent to the proxy ({e})"));
+        }
+        // Your voice row and its menu show the switch: read it once the proxy has the click, not
+        // at the next poll. (Clicks run off the UI thread.)
+        if plugin == phoecord_plugins::fake_deafen::PLUGIN_ID {
+            std::thread::sleep(SWITCH_SETTLES);
+            self.try_items();
         }
     }
 }
@@ -1928,6 +1942,8 @@ pub struct InProcessMenu(pub std::sync::Arc<crate::transport::InProcessTransport
 
 impl crate::hooks::menu_sink::MenuSink for InProcessMenu {
     fn items(&self) -> Vec<crate::hooks::menu_sink::Item> {
+        // `/phoecord fakedeafen` flips it too.
+        crate::hooks::voice_mark::redraw_if_changed();
         self.0
             .menu_items()
             .into_iter()
@@ -1946,6 +1962,7 @@ impl crate::hooks::menu_sink::MenuSink for InProcessMenu {
         if let Err(e) = self.0.menu_action(plugin, entry, click) {
             Logger::from_env().log(&format!("message menu: {e}"));
         }
+        crate::hooks::voice_mark::redraw_if_changed();
     }
 }
 

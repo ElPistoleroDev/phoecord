@@ -1622,6 +1622,7 @@ mod tests {
                 on: None,
                 icon: None,
                 when: None,
+                voice: None,
             }]
         }
         fn menu_action(&self, plugin: &str, entry: &str, c: &ipc::Click) -> Result<(), String> {
