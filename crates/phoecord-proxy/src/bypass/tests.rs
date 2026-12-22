@@ -316,7 +316,12 @@ async fn a_frozen_connection_does_not_pass_for_a_good_one() {
         Some(filtered(server, Filter::Freeze).await),
         Some(server),
     );
-    assert_eq!(net.check(How::default(), false).await, all(false));
+    let (found, said) = net.look(How::default(), false).await;
+    assert_eq!(found, all(false));
+    // The report tells it from a reset at the hello, and says how much came through.
+    let part = |name: &str| said.split(", ").find(|s| s.starts_with(name)).unwrap();
+    assert!(part("login").starts_with("login fails after 1"), "{said}");
+    assert!(part("login").contains(" KB (silence)"), "{said}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -704,6 +709,23 @@ async fn follows_the_config_while_it_runs() {
     set(Mode::Off, None);
     until("off", || phase() == Some(Phase::Off)).await;
     assert!(super::way("discord.com").is_none());
+
+    // What a tester sends in: every step with what each part did, also when it is off again.
+    let report = read_status(&status).unwrap().report;
+    let at = |what: &str| {
+        report
+            .iter()
+            .position(|l| l.contains(what))
+            .unwrap_or_else(|| panic!("no {what:?} in {report:#?}"))
+    };
+    assert!(at("settings: mode light, driver not allowed") < at("tried direct ("));
+    assert!(at("): login fails at the TLS hello (") < at("tried record ("));
+    assert!(at("; the internet works; the system's DNS is right") < at("tried record ("));
+    assert!(at("login works, chat works, media works") < at("now Working, step record, voice"));
+    assert!(
+        !report.iter().any(|l| l.contains("127.0.0.1")),
+        "{report:#?}"
+    );
 
     // The proxy ends: so does the task.
     drop(proxy);

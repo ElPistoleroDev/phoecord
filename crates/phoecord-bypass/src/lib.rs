@@ -57,7 +57,7 @@ impl Default for Settings {
         Settings {
             mode: Mode::Off,
             driver: false,
-            pause_for_games: true,
+            pause_for_games: false,
             pick: 0,
         }
     }
@@ -142,6 +142,9 @@ pub struct Status {
     pub doh: bool,
     /// Seconds since the epoch; an old status with no proxy running means "off".
     pub at: u64,
+    /// What was tried and how it ended, oldest first, for a person to send in. It outlives a
+    /// restart and the mode "off". No addresses and no network names.
+    pub report: Vec<String>,
 }
 
 /// A request to the flow service. It takes a strategy's NAME only: paths and arguments from a user
@@ -175,7 +178,7 @@ mod tests {
     fn off_unless_asked_for() {
         let s: Settings = toml::from_str("").unwrap();
         assert_eq!(s, Settings::default());
-        assert!(!s.may_go_light() && !s.may_use_flow());
+        assert!(!s.may_go_light() && !s.may_use_flow() && !s.pause_for_games);
     }
 
     #[test]

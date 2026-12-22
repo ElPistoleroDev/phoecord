@@ -12,6 +12,7 @@ mod hosts;
 mod ladder;
 mod memory;
 mod network;
+mod report;
 mod shape;
 #[cfg(test)]
 mod tests;

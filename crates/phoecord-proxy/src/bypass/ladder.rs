@@ -358,6 +358,7 @@ impl Ladder {
             of: if climbing { of as u32 } else { 0 },
             doh: self.doh,
             at: 0,
+            report: Vec::new(),
         }
     }
 
@@ -416,11 +417,12 @@ impl Ladder {
         }
     }
 
-    /// The network in use, by its hashed name; `None` while there is none.
-    pub fn network(&mut self, name: Option<String>, now: Now) {
+    /// The network in use, by its hashed name; `None` while there is none. Whether it is another
+    /// one than before.
+    pub fn network(&mut self, name: Option<String>, now: Now) -> bool {
         let Some(name) = name else {
             self.no_route = true;
-            return;
+            return false;
         };
         let back = std::mem::take(&mut self.no_route);
         if name != self.network {
@@ -428,7 +430,9 @@ impl Ladder {
             if self.state != State::Off {
                 self.start(now);
             }
-        } else if back
+            return true;
+        }
+        if back
             && matches!(
                 self.state,
                 State::Waiting {
@@ -439,6 +443,7 @@ impl Ladder {
         {
             self.begin(Some(self.step.clone()), now);
         }
+        false
     }
 
     /// Another zapret, GoodbyeDPI or the like runs. The light steps go on: they only touch
@@ -533,13 +538,14 @@ impl Ladder {
     }
 
     /// One of Discord's own connections (to a host of `part`) died the way blocked ones do.
-    pub fn strike(&mut self, part: Part, now: Now) {
+    /// Whether that is news.
+    pub fn strike(&mut self, part: Part, now: Now) -> bool {
         if !matches!(self.state, State::Settled { .. }) || self.job.is_some() {
-            return;
+            return false;
         }
         // Known to be blocked with the best step there is: no news.
         if self.health.get(&part) == Some(&Health::Blocked) {
-            return;
+            return false;
         }
         self.strikes.push_back(now);
         while self
@@ -553,6 +559,7 @@ impl Ladder {
             self.recheck_not_before = self.recheck.next(AFTER_RECHECK, now);
             self.begin(Some(self.step.clone()), now);
         }
+        true
     }
 
     /// A check is done.
@@ -672,11 +679,12 @@ impl Ladder {
         }
     }
 
-    /// How a voice connection that began to be judged at `at` ended.
-    pub fn voice(&mut self, works: bool, at: Now, now: Now) {
+    /// How a voice connection that began to be judged at `at` ended. Whether it counts for the
+    /// step in use.
+    pub fn voice(&mut self, works: bool, at: Now, now: Now) -> bool {
         let grace = if works { Duration::ZERO } else { VOICE_GRACE };
         if self.state == State::Off || at < self.voice.since + grace {
-            return;
+            return false;
         }
         if self.paused() && matches!(self.voice_step(), Step::Flow(_)) {
             // Says nothing about the strategy, which does not run.
@@ -685,7 +693,7 @@ impl Ladder {
             } else {
                 Health::Blocked
             };
-            return;
+            return false;
         }
         if works {
             let step = self.voice_step();
@@ -702,11 +710,12 @@ impl Ladder {
                 };
                 self.remember();
             }
-            return;
+            return true;
         }
         self.voice.health = Health::Blocked;
         self.voice.failed = true;
         self.judge_voice(now);
+        true
     }
 
     /// Climbs for a voice failure once it means something: not while the rest is not well, Flow
@@ -1067,6 +1076,7 @@ mod tests {
         Settings {
             mode: Mode::Auto,
             driver: true,
+            pause_for_games: true,
             ..Settings::default()
         }
     }
@@ -1694,14 +1704,18 @@ mod tests {
                     l.settings(set, s(now));
                 }
                 1 => l.settings(Settings::default(), s(now)),
-                2 => l.network(
-                    [None, Some("home".into()), Some("work".into())][dice(3) as usize].clone(),
-                    s(now),
-                ),
+                2 => {
+                    let names = [None, Some("home".into()), Some("work".into())];
+                    l.network(names[dice(3) as usize].clone(), s(now));
+                }
                 3 => l.game(dice(2) == 0, s(now)),
                 4 => l.other_tool(dice(2) == 0, s(now)),
-                5 | 6 => l.voice(dice(3) == 0, s(now), s(now)),
-                7..=12 => l.strike(Part::Chat, s(now)),
+                5 | 6 => {
+                    l.voice(dice(3) == 0, s(now), s(now));
+                }
+                7..=12 => {
+                    l.strike(Part::Chat, s(now));
+                }
                 13 => l.flow_lost(s(now)),
                 14 => {
                     if let Some(name) = want.flow {

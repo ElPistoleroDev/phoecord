@@ -17,7 +17,7 @@ Voice and the rest climb separately: chat may work directly while voice needs Fl
 - **A check fails fast** (a few seconds) and tells "blocked" from "no internet" and "Discord is down": a neutral host is asked too. Only "blocked" climbs.
 - **Memory per network.** The step that worked is tried first next time; after failures while running, the ladder starts over, with growing pauses, never in a tight loop.
 - **Another tool runs** (winws, winws2, GoodbyeDPI, a foreign WinDivert user): PhoeCord starts no Flow and stops nothing that is not its own.
-- **Games:** Flow stops when Valorant or FACEIT starts and comes back after. Whether an anti-cheat accepts the driver is not promised.
+- **Games:** with the switch on (off by default, like everything on the tab; owner's ruling, 2026-12-22), Flow stops when Valorant or FACEIT starts and comes back after. Whether an anti-cheat accepts the driver is not promised.
 - **An `upstream` proxy in the config wins:** the ladder stays off then.
 
 ## The light step for sign-in, chat and media
@@ -70,7 +70,7 @@ Flow is not inside the installer, so that an antivirus that dislikes WinDivert n
 |:---|:---|:---|
 | `mode` | `"off"` | `off`, `light` (no driver), `auto` (all the way up) |
 | `driver` | `false` | Flow and its driver are allowed |
-| `pause_for_games` | `true` | stop Flow while Valorant or FACEIT runs |
+| `pause_for_games` | `false` | stop Flow while Valorant or FACEIT runs |
 | `pick` | `0` | raised by "Pick again" |
 
-The proxy writes `bypass-status.json` for the setup window, and `bypass-networks.json` as its memory. No addresses and no network names in logs.
+The proxy writes `bypass-status.json` for the setup window, and `bypass-networks.json` as its memory. `report` in the status file is the story in words (each step tried, how each part failed, voice, Flow): it survives a restart and the switch, and [`BYPASS-TESTERS.md`](BYPASS-TESTERS.md) says how to read it. No addresses and no network names in logs or in these files.

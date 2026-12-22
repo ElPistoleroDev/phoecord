@@ -308,6 +308,9 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
+        // The bypass (`phoecord-bypass`): its last state and what worked on which network.
+        "bypass-status.json",
+        "bypass-networks.json",
         crate::phoenix_release::DEVELOPMENT_NOTICE,
     ] {
         let path = env.data_dir.join(name);
@@ -559,6 +562,8 @@ mod tests {
         let own = [
             "phoecord.log",
             "phoenix-update.log",
+            "bypass-status.json",
+            "bypass-networks.json",
             "phoenix-development-notice",
             "discord/2.0.1.distro",
             "phoenix-update/discord/2.0.1/Discord.exe",

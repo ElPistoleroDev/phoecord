@@ -15,7 +15,7 @@ use futures_util::stream::{FuturesUnordered, StreamExt};
 use phoecord_bypass::Part;
 use rustls::pki_types::ServerName;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -123,12 +123,88 @@ enum Why {
     Cut,
 }
 
+/// How far a connection got before it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Name,
+    Connect,
+    Hello,
+    /// With this many bytes from the network, the handshake included.
+    Data(u64),
+}
+
+/// How it ended there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    Refused,
+    Reset,
+    Closed,
+    Unreachable,
+    Silence,
+    Other,
+}
+
+impl End {
+    fn of(e: &std::io::Error) -> End {
+        use std::io::ErrorKind as K;
+        match e.kind() {
+            K::ConnectionRefused => End::Refused,
+            K::ConnectionReset | K::ConnectionAborted | K::BrokenPipe => End::Reset,
+            K::UnexpectedEof => End::Closed,
+            K::HostUnreachable | K::NetworkUnreachable => End::Unreachable,
+            K::TimedOut => End::Silence,
+            _ => End::Other,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fail {
+    why: Why,
+    at: Stage,
+    end: End,
+}
+
+impl Fail {
+    fn cut(at: Stage, end: End) -> Fail {
+        let why = Why::Cut;
+        Fail { why, at, end }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum One {
     Works,
     /// Discord's own server answered that it is not well.
     Down,
-    Fails(Why),
+    Fails(Fail),
+}
+
+/// The words of the report ([`super::report`]): which stage tells one kind of filter from another.
+impl std::fmt::Display for One {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fail = match self {
+            One::Works => return f.write_str("works"),
+            One::Down => return f.write_str("answers with a server error"),
+            One::Fails(fail) => fail,
+        };
+        match (fail.why, fail.at) {
+            (Why::NoAddress, _) => return f.write_str("has no address"),
+            (Why::Certificate, _) => return f.write_str("is answered by somebody else"),
+            (Why::Cut, Stage::Name) => f.write_str("fails at DNS")?,
+            (Why::Cut, Stage::Connect) => f.write_str("fails at connecting")?,
+            (Why::Cut, Stage::Hello) => f.write_str("fails at the TLS hello")?,
+            (Why::Cut, Stage::Data(n)) => write!(f, "fails after {} KB", n / 1024)?,
+        }
+        f.write_str(match fail.end {
+            End::Refused => " (refused)",
+            End::Reset => " (reset)",
+            End::Closed => " (closed)",
+            End::Unreachable => " (unreachable)",
+            End::Silence => " (silence)",
+            End::Other => " (error)",
+        })
+    }
 }
 
 impl Net {
@@ -165,7 +241,7 @@ impl Net {
             .collect()
     }
 
-    async fn open(&self, host: &str, port: u16, how: How) -> Result<Out, Why> {
+    async fn addresses(&self, host: &str, port: u16, how: How) -> Vec<SocketAddr> {
         let mut addresses = Vec::new();
         if how.doh {
             addresses = self.real(host, port).await;
@@ -173,10 +249,26 @@ impl Net {
         if addresses.is_empty() {
             addresses = self.system(host, port).await;
         }
+        addresses
+    }
+
+    /// `at` is told how far it got, for a caller that stops waiting.
+    async fn open(&self, host: &str, port: u16, how: How, at: &Mutex<Stage>) -> Result<Out, Fail> {
+        let reach = |stage| *at.lock().unwrap_or_else(|e| e.into_inner()) = stage;
+        let addresses = self.addresses(host, port, how).await;
         if addresses.is_empty() {
-            return Err(Why::NoAddress);
+            return Err(Fail {
+                why: Why::NoAddress,
+                at: Stage::Name,
+                end: End::Other,
+            });
         }
-        let out = how.dial(addresses, host).await.map_err(|_| Why::Cut)?;
+        reach(Stage::Connect);
+        let out = how.dial(addresses, host).await.map_err(|e| {
+            let end = e.downcast_ref().map_or(End::Other, End::of);
+            Fail::cut(Stage::Connect, end)
+        })?;
+        reach(Stage::Hello);
         out.set_nodelay(true).ok();
         Ok(out)
     }
@@ -186,51 +278,58 @@ impl Net {
         host: &str,
         how: How,
         limits: Limits,
-    ) -> Result<tokio_rustls::client::TlsStream<Out>, Why> {
+    ) -> Result<tokio_rustls::client::TlsStream<Out>, Fail> {
+        let at = Mutex::new(Stage::Name);
         let opening = async {
-            let out = self.open(host, 443, how).await?;
-            let name = ServerName::try_from(host.to_string()).map_err(|_| Why::Cut)?;
+            let out = self.open(host, 443, how, &at).await?;
+            let name = ServerName::try_from(host.to_string())
+                .map_err(|_| Fail::cut(Stage::Hello, End::Other))?;
             tokio_rustls::TlsConnector::from(self.tls.clone())
                 .connect(name, out)
                 .await
                 .map_err(|e| why(&e))
         };
-        tokio::time::timeout(limits.open, opening)
-            .await
-            .unwrap_or(Err(Why::Cut))
+        let opened = tokio::time::timeout(limits.open, opening).await;
+        opened.unwrap_or_else(|_| {
+            let at = *at.lock().unwrap_or_else(|e| e.into_inner());
+            Err(Fail::cut(at, End::Silence))
+        })
     }
 
     /// Sends `requests` and reads until `done` says so, or the server ends the connection
-    /// properly. The status of the first answer and everything read.
+    /// properly. The status of the first answer and everything read; else how it ended.
     async fn exchange(
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         requests: &str,
         limits: Limits,
         done: impl Fn(&[u8]) -> bool,
-    ) -> Result<(u16, Vec<u8>)> {
+    ) -> Result<(u16, Vec<u8>), End> {
+        let mut got = Vec::with_capacity(ENOUGH);
         let talk = async {
-            io.write_all(requests.as_bytes()).await?;
-            io.flush().await?;
-            let mut got = Vec::with_capacity(ENOUGH);
+            let end = |e: std::io::Error| End::of(&e);
+            io.write_all(requests.as_bytes()).await.map_err(end)?;
+            io.flush().await.map_err(end)?;
             let mut buf = vec![0; 16 * 1024];
             while !done(&got) {
                 let read = tokio::time::timeout(limits.silence, io.read(&mut buf));
-                match read.await.context("silence")?? {
+                match read.await.map_err(|_| End::Silence)?.map_err(end)? {
                     // Without TLS's own end this is an error already.
                     0 => break,
                     n => got.extend_from_slice(&buf[..n]),
                 }
             }
-            let status = got
-                .strip_prefix(b"HTTP/1.1 ")
-                .and_then(|s| std::str::from_utf8(s.get(..3)?).ok()?.parse().ok())
-                .context("not an HTTP answer")?;
-            Ok((status, got))
+            Ok(())
         };
-        tokio::time::timeout(limits.whole, talk)
-            .await
-            .context("too slow")?
+        let talked = tokio::time::timeout(limits.whole, talk).await;
+        talked.unwrap_or(Err(End::Silence))?;
+        let status = got
+            .strip_prefix(b"HTTP/1.1 ")
+            .and_then(|s| std::str::from_utf8(s.get(..3)?).ok()?.parse().ok());
+        match status {
+            Some(status) => Ok((status, got)),
+            None => Err(End::Other),
+        }
     }
 
     /// Reads [`ENOUGH`] from `host` by asking for `path` `times` times on one connection.
@@ -241,10 +340,10 @@ impl Net {
         };
         let mut requests = get(host, path, "").repeat(times - 1);
         requests.push_str(&get(host, path, "Connection: close\r\n"));
-        verdict(
-            self.exchange(&mut tls, &requests, limits, |got| got.len() >= ENOUGH)
-                .await,
-        )
+        let answer = self
+            .exchange(&mut tls, &requests, limits, |got| got.len() >= ENOUGH)
+            .await;
+        verdict(answer, tls.get_ref().0)
     }
 
     /// Opens the gateway's websocket and waits for its first event.
@@ -265,7 +364,8 @@ impl Net {
             (got.len() > 12 && !got.starts_with(b"HTTP/1.1 101"))
                 || got.windows(heartbeat.len()).any(|w| w == heartbeat)
         };
-        verdict(self.exchange(&mut tls, &upgrade, limits, greeted).await)
+        let answer = self.exchange(&mut tls, &upgrade, limits, greeted).await;
+        verdict(answer, tls.get_ref().0)
     }
 
     async fn part(&self, part: Part, how: How, limits: Limits) -> One {
@@ -292,13 +392,25 @@ impl Net {
         }
     }
 
-    /// Checks every part of Discord. `sure`: what failed is looked at once more, with more
-    /// patience, before it counts: the network may be slow, or have come up under the check.
+    #[cfg(test)]
     pub async fn check(&self, how: How, sure: bool) -> Found {
+        self.look(how, sure).await.0
+    }
+
+    /// Checks every part of Discord, and says in words what each did, for the report. `sure`: what
+    /// failed is looked at once more, with more patience, before it counts: the network may be
+    /// slow, or have come up under the check.
+    pub async fn look(&self, how: How, sure: bool) -> (Found, String) {
         let mut seen = join_all(PARTS.map(|part| self.part(part, how, self.limits))).await;
         let nothing = seen.iter().all(|one| matches!(one, One::Fails(_)));
-        if nothing && (!self.internet().await || self.discord_is_down().await) {
-            return Found::Offline;
+        if nothing {
+            if !self.internet().await {
+                return (Found::Offline, words(&seen) + NO_INTERNET);
+            }
+            if self.discord_is_down().await {
+                let said = words(&seen) + "; Discord's status page says it is down";
+                return (Found::Offline, said);
+            }
         }
         if sure && seen.iter().any(|one| matches!(one, One::Fails(_))) {
             let limits = self.limits.patient();
@@ -311,49 +423,62 @@ impl Net {
             .await;
             // Or it went down under the check.
             if seen.iter().any(|one| matches!(one, One::Fails(_))) && !self.internet().await {
-                return Found::Offline;
+                return (Found::Offline, words(&seen) + NO_INTERNET);
             }
         }
+        let mut said = words(&seen);
         if seen.iter().all(|one| *one == One::Works) {
-            return Found::Parts {
+            let found = Found::Parts {
                 works: PARTS.into_iter().map(|p| (p, true)).collect(),
                 dns_lies: false,
             };
+            return (found, said);
         }
         // Discord's own servers answered: whatever is wrong, a filter it is not.
         if seen.iter().all(|one| *one == One::Down) {
-            return Found::Offline;
+            return (Found::Offline, said);
         }
         let failed: Vec<_> = PARTS
             .into_iter()
             .zip(&seen)
             .filter_map(|(part, one)| match one {
-                One::Fails(why) => Some((part, *why)),
+                One::Fails(fail) => Some((part, fail.why)),
                 _ => None,
             })
             .collect();
-        let lies = join_all(
-            failed
+        if nothing && failed.len() == PARTS.len() {
+            said += "; the internet works";
+        }
+        let mut lies = false;
+        if !how.doh {
+            let asked = failed
                 .iter()
-                .map(|(part, why)| async { !how.doh && self.dns_lies(host(*part), *why).await }),
-        )
-        .await
-        .contains(&true);
-        tracing::debug!("bypass: check failed for {failed:?}, DNS lies: {lies}");
-        Found::Parts {
+                .map(|(part, why)| self.dns_lies(host(*part), *why));
+            let asked = join_all(asked).await;
+            lies = asked.iter().any(|(lies, _)| *lies);
+            said += match lies {
+                true => "; the system's DNS lies",
+                false if asked.iter().all(|(_, answered)| *answered) => {
+                    "; the system's DNS is right"
+                }
+                false => "; DNS-over-HTTPS does not answer",
+            };
+        }
+        let found = Found::Parts {
             works: PARTS
                 .into_iter()
                 .map(|p| (p, failed.iter().all(|(f, _)| *f != p)))
                 .collect(),
             dns_lies: lies,
-        }
+        };
+        (found, said)
     }
 
-    /// Whether the system's DNS is why `host` failed.
-    async fn dns_lies(&self, host: &str, why: Why) -> bool {
+    /// Whether the system's DNS is why `host` failed, and whether DNS-over-HTTPS answered.
+    async fn dns_lies(&self, host: &str, why: Why) -> (bool, bool) {
         #[cfg(test)]
         if let Some(fake) = &self.fake {
-            return fake.lies;
+            return (fake.lies, true);
         }
         let (system, real) = tokio::join!(self.system(host, 443), async {
             tokio::time::timeout(self.limits.whole, self.real(host, 443))
@@ -364,7 +489,8 @@ impl Net {
         let (system, real) = (ips(&system), ips(&real));
         // An IPv6 answer is not compared; somebody else's certificate behind it says enough.
         let foreign = why == Why::Certificate && system.iter().any(IpAddr::is_ipv6);
-        is_lie(&system, &real) || (foreign && !real.is_empty())
+        let answered = !real.is_empty();
+        (is_lie(&system, &real) || (foreign && answered), answered)
     }
 
     /// Whether anything outside Discord answers, and it is not a hotspot's sign-in page.
@@ -380,7 +506,10 @@ impl Net {
                         .ok()?;
                     self.exchange(&mut io, &request, self.limits, has).await
                 } else {
-                    let mut io = self.open(host, port, How::default()).await.ok()?;
+                    let mut io = self
+                        .open(host, port, How::default(), &Mutex::new(Stage::Name))
+                        .await
+                        .ok()?;
                     self.exchange(&mut io, &request, self.limits, has).await
                 };
                 got.ok().map(|(_, got)| has(&got))
@@ -415,6 +544,25 @@ impl Net {
     }
 }
 
+/// A part's name in the report, as in the status.
+pub(super) fn part_name(part: Part) -> &'static str {
+    match part {
+        Part::Login => "login",
+        Part::Chat => "chat",
+        Part::Media => "media",
+        Part::Voice => "voice",
+    }
+}
+
+/// What each part did, for the report.
+fn words(seen: &[One]) -> String {
+    let each = PARTS.iter().zip(seen);
+    let each = each.map(|(part, one)| format!("{} {one}", part_name(*part)));
+    each.collect::<Vec<_>>().join(", ")
+}
+
+const NO_INTERNET: &str = "; nothing else answers either: no internet";
+
 fn host(part: Part) -> &'static str {
     match part {
         Part::Login => "discord.com",
@@ -429,19 +577,24 @@ fn get(host: &str, path: &str, more: &str) -> String {
     )
 }
 
-fn verdict(answer: Result<(u16, Vec<u8>)>) -> One {
+fn verdict(answer: Result<(u16, Vec<u8>), End>, over: &Out) -> One {
     match answer {
         Ok((500..=599, _)) => One::Down,
         Ok(_) => One::Works,
-        Err(_) => One::Fails(Why::Cut),
+        Err(end) => One::Fails(Fail::cut(Stage::Data(over.received()), end)),
     }
 }
 
 /// A certificate that is not the host's, or a connection cut in the handshake.
-fn why(e: &std::io::Error) -> Why {
-    match e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()) {
+fn why(e: &std::io::Error) -> Fail {
+    let why = match e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()) {
         Some(rustls::Error::InvalidCertificate(_)) => Why::Certificate,
         _ => Why::Cut,
+    };
+    Fail {
+        why,
+        at: Stage::Hello,
+        end: End::of(e),
     }
 }
 
