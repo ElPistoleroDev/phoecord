@@ -4,22 +4,26 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+Bypass and Flow for networks that block Discord (experimental); ExportMessages, PdfPreview, EditUsers, StatusPresets, VoiceChannelLog, VoiceRejoin, CustomSounds, ActiveAccountNotifications, LoadingQuotes, AnsiColors and NormalizeMessageLinks; themes by the time of day; "Turn all plugins off"; and some 140 fixes.
+
 ### Added
 
 - Bypass, an experimental tab in the PhoeCord window: gets Discord through a network that blocks it (made for Russia and Turkey). Off until you turn it on, for Discord's traffic only, with no servers of anyone in between and no DNS or hosts changes. PhoeCord tries light methods first and remembers what works on each network. Flow, a separate 2 MB download for Windows with a service and the WinDivert driver, goes further when they are not enough; one button removes it. Not tried on a blocked network yet. See `docs/BYPASS.md`.
 - ActiveAccountNotifications (`[plugins.active_account_notifications]`, off by default, needs a client restart): with several accounts signed in, only the one on screen shows and plays message notifications; the others' messages still count as unread. `keep` lets their direct messages and mentions through, and each account can be set to always notify. Not seen live yet.
 - CustomSounds (`[plugins.custom_sounds]`, off by default, needs a client restart; Windows x64), after Equicord's: your own MP3, WAV or Ogg file for messages, mentions, incoming and outgoing calls, joining and leaving voice, muting, streams and push to talk, with a preview and a reset. It follows NotificationVolume, and a file that cannot be used leaves Discord's sound. Not seen live yet.
-- "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Not seen live yet. Asked by MacroLogic.
+- "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Asked by MacroLogic.
 - NormalizeMessageLinks (`[plugins.normalize_message_links]`, off by default; from Equicord): `canary.` and `ptb.` are removed from the message links in messages you send and edit. English, Russian, Polish and Spanish. Not seen live yet.
 - AnsiColors (`[plugins.ansi_colors]`, off by default): coloured text in `ansi` code blocks works in messages you send and edit; Discord's new message box dropped the character the colour codes need. English, Russian, Polish and Spanish. Not seen live yet.
-- ExportMessages (`[plugins.export_messages]`, off by default), after Equicord's plugin: "Export Messages" in a channel's or a DM's menu, or `/phoecord export`, saves the chat to your Downloads folder as HTML, text or JSON: the last N messages, from a date on, or all of it. It shows how far it is, can be stopped, cancelled and resumed after an error, and keeps to Discord's rate limits. "Export Message" in the message menu saves one message. Not seen live yet.
-- PdfPreview (`[plugins.pdf_preview]`, off by default, Windows): "Preview PDF" in the menu of a message with a PDF opens it in a window, without downloading it (up to 16 MB). Scripts and links in the file are blocked and nothing is left on disk. Package authors get the menu condition `has_pdfs`. Not seen live yet.
+- ExportMessages (`[plugins.export_messages]`, off by default), after Equicord's plugin: "Export Messages" in a channel's or a DM's menu, or `/phoecord export`, saves the chat to your Downloads folder as HTML, text or JSON: the last N messages, from a date on, or all of it. It shows how far it is, can be stopped, cancelled and resumed after an error, and keeps to Discord's rate limits. "Export Message" in the message menu saves one message.
+- PdfPreview (`[plugins.pdf_preview]`, off by default, Windows): "Preview PDF" in the menu of a message with a PDF opens it in a window, without downloading it (up to 16 MB). Scripts and links in the file are blocked and nothing is left on disk. Package authors get the menu condition `has_pdfs`.
 - LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
 - RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed): the members of a voice channel in the channel list are drawn in their top role's colour in that server, as Vencord's `voiceUsers`. Only in Discord's classic channel list for now: in the new one the names keep their colour. The row builder and the name's palette slot are found structurally (`voice_user_row`, read on Stable 2.0.101652); not seen live yet.
 - StatusPresets (`[plugins.status_presets]`, off by default), after Equicord's plugin: keep your custom statuses (text, emoji, "Clear after", online state) and set one again from your own right-click menu ("Status presets…") or with `/phoecord status`. Nothing else in Discord's settings is touched. Not seen live yet.
 - Themes page: "Theme by time of day" switches between two PhoeCord themes at two times you choose, or with Windows' light and dark mode (Windows only). Your own `theme.toml` is not touched and comes back when you turn it off. Off by default. Not seen live yet.
 - EditUsers (`[plugins.edit_users]`, off by default, from Vencord): "Edit User" in a user's right-click menu gives them your own name, name colour, avatar and banner, seen only by you, with a reset. The name shows on servers (in direct messages Discord has its own friend nickname); the colour in chat and the pictures need Windows x64 and a client restart. Nothing of it is sent to Discord: nickname changes, messages, threads and commands get the real name back. English, Russian, Polish and Spanish. Not seen live yet.
-- VoiceChannelLog (`[plugins.voice_channel_log]`, off by default), from Equicord: "View Voice Channel Logs" in a voice channel's menu lists who joined, left, moved, was muted by the server, turned the camera on or streamed there, with times. Kept in memory only, for each account on its own; `keepOnDisk` keeps it over a restart. Not seen live yet.
+- VoiceChannelLog (`[plugins.voice_channel_log]`, off by default), from Equicord: "View Voice Channel Logs" in a voice channel's menu lists who joined, left, moved, was muted by the server, turned the camera on or streamed there, with times. Kept in memory only, for each account on its own; `keepOnDisk` keeps it over a restart.
 - VoiceRejoin (`[plugins.voice_rejoin]`, off by default), from Equicord: after Discord restarted or crashed you are back in the voice channel you were in, if that was in the last three minutes (`rejoinTimeout`) and someone is still there. Never after you left it yourself, and never with two accounts at once. Not seen live yet.
 - InstantScreenshare `autoMute` and `autoDeafen` (off by default, Windows x64), asked in #feature-request: you are muted or deafened while you stream, and back to how you were after it. Not seen live yet.
 - For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, when hot reload works). Not seen live yet.
@@ -28,7 +32,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
-- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
+- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen.
 
 ### Fixed
 
@@ -50,8 +54,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MemberCount asks for the member counts of every signed-in account's servers, not only the newest one's. Not seen live yet.
 - RelationshipNotifier says each thing once when the same account is open in two clients. Not seen live yet.
 - A plugin's damaged `kv.json` is kept beside the new one as `kv.json.damaged`. Not seen live yet.
-- Everything PhoeCord draws in Discord follows Discord's zoom (Settings, Appearance, or Ctrl +/-): buttons, badges, cards, windows and the settings page kept one size, so they were too small above 100% and too big below it. Not seen live yet.
-- The buttons PhoeCord adds to the chat bar (silent messages, SilentTyping, preview and others) have the size, spacing and colour of Discord's own GIF and emoji buttons, and brighten under the pointer like them (thanks UnLedMann). Not seen live yet.
+- Everything PhoeCord draws in Discord follows Discord's zoom (Settings, Appearance, or Ctrl +/-): buttons, badges, cards, windows and the settings page kept one size, so they were too small above 100% and too big below it.
+- The buttons PhoeCord adds to the chat bar (silent messages, SilentTyping, preview and others) have the size, spacing and colour of Discord's own GIF and emoji buttons, and brighten under the pointer like them (thanks UnLedMann).
 - PhoeCord's icons in the server list, the message toolbar and the account panel take their grey from the theme, as Discord's own do. Not seen live yet.
 - FakeNitro no longer writes a line under every message with a fake emoji or sticker: only the picture is there, and its name and the FakeNitro notice show in a tooltip while the pointer is on it (thanks deceasedpotato). Not seen live yet.
 - MessageLatency no longer writes "◷ clock" beside a name: a wrong clock on the sender's computer gets no mark (it is only in `/phoecord latency`), and an old Android app is called that. Not seen live yet.
@@ -176,6 +180,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
 - Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
 - Community plugins: one that failed, hung, was too slow or needed too much memory is shown as stopped, with the reason, on PhoeCord's Plugins page and in the dev console; it looked as if it still ran. Not seen live yet.
+- Security: a downloaded community plugin that reads Discord's sign-in could see your account token, password and codes in it. It now gets placeholders, and PhoeCord puts the real ones back.
+- Security: a theme could point a font or picture at a network folder (`\\server\...`), and Windows then sent that server your sign-in name and password hash. A theme's files are local files only.
+- Security: a community plugin's data file can no longer be a Windows device (`NUL`, `com1.txt`) or a short name of another file (`PLUGIN~1.TOM`).
 
 ## [1.4.4] - 2026-12-22
 
