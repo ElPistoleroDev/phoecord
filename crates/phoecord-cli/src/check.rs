@@ -299,6 +299,7 @@ mod tests {
             settings_page: Err("not in this test".into()),
             access_gate: Err("not in this test".into()),
             access_enforced: Err("not in this test".into()),
+            alert_hold: Err("not in this test".into()),
             access_enforced_inlined: Err("not in this test".into()),
             build_expiry: Err("not in this test".into()),
             element_ids: Err("not in this test".into()),

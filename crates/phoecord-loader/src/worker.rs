@@ -2071,6 +2071,8 @@ pub fn settings_host_of_process()
     };
     let log: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let host = HOST.get_or_init(|| Host::new(plugins, Paths::resolve(), log));
+    // The switches are built on a thread: started here, they are there at the first draw.
+    host.items();
     let clicks = host.clone();
     crate::hooks::switch::set_handler(move |key, on, app| {
         clicks.click(key, on);

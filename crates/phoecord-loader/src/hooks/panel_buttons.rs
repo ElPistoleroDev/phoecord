@@ -536,6 +536,9 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         // SAFETY: the trait's contract: the live stack `Div` of the running render, on the UI
         // thread; the builders are the client's own (`new`). The element is used once, here.
         let Some(element) = (unsafe { kit.draw(&node) }) else {
+            if crate::hooks::element::strings_full() {
+                return;
+            }
             return self.fail("the row could not be built".into());
         };
         let elements: [Child; 1] = [element];

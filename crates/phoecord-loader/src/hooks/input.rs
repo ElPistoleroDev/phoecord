@@ -84,7 +84,7 @@ fn text_input_offsets(bar_len: usize) -> Option<(usize, usize)> {
 const BAR_ID: usize = 0x28;
 const NAME: u8 = 2;
 /// The most input states one [`Fields`] makes; none is ever released.
-pub const STATES: usize = 256;
+pub const STATES: usize = 1024;
 /// The longest text a field is given or read, in bytes.
 pub const TEXT_LIMIT: usize = 16 * 1024;
 
@@ -160,6 +160,8 @@ struct Field {
     given: String,
     /// The state was given a value and has not been read with any text since.
     awaiting: bool,
+    /// The opening it was last drawn for ([`Fields::opened`]).
+    opening: u64,
 }
 
 /// The states of a page's fields, by the page's own keys. Used on the client's UI thread only.
@@ -167,6 +169,18 @@ struct Field {
 pub struct Fields {
     fields: HashMap<usize, Field>,
     made: usize,
+    /// The opening each key is drawn for now ([`Fields::opened`]); 0 for a key never told.
+    openings: HashMap<usize, u64>,
+}
+
+impl Fields {
+    /// Before a draw of the field `key`: it is part of the window's opening number `opening`.
+    /// When that changed, the key's state is another field's: it is used again only when it
+    /// holds exactly the value it is drawn with (the user typed nothing into it), and what it
+    /// holds is not reported as typed.
+    pub fn opened(&mut self, key: usize, opening: u64) {
+        self.openings.insert(key, opening);
+    }
 }
 
 impl Inputs {
@@ -233,8 +247,26 @@ impl Inputs {
         if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 || self.bar_len > BAR_MAX {
             return None;
         }
+        let opening = fields.openings.get(&key).copied().unwrap_or(0);
+        // The state of an earlier opening: only what it really holds now counts, read here.
+        let kept = fields
+            .fields
+            .get(&key)
+            .filter(|f| f.opening != opening && f.window == at.window && !f.awaiting)
+            .map(|f| f.entity)
+            // SAFETY: the caller's contract; the field's entity is held for good.
+            .is_some_and(|entity| {
+                unsafe { self.text(mem, &entity, at.app) }.is_some_and(|text| text == value)
+            });
+        if kept && let Some(field) = fields.fields.get_mut(&key) {
+            value.clone_into(&mut field.text);
+            value.clone_into(&mut field.given);
+            field.opening = opening;
+        }
         let stale = fields.fields.get(&key).is_none_or(|field| {
-            field.window != at.window || (value != field.given && value != field.text)
+            field.window != at.window
+                || field.opening != opening
+                || (value != field.given && value != field.text)
         });
         if stale {
             if fields.made >= STATES {
@@ -261,6 +293,7 @@ impl Inputs {
                     text,
                     given: value.to_string(),
                     awaiting,
+                    opening,
                 },
             );
         }
@@ -1118,6 +1151,30 @@ mod tests {
         let other = Draw { window: 0x22, ..AT };
         assert_eq!(draw(&mut fields, other, "reset"), (Some(3), None));
         assert_eq!(made(), ["", "", ""], "a new field is empty");
+    }
+
+    #[test]
+    fn a_window_opened_again_reuses_a_blank_state_and_never_shows_what_was_typed_before() {
+        let mut fields = Fields::default();
+        for opening in 1..500 {
+            fields.opened(1, opening);
+            assert_eq!(draw(&mut fields, AT, ""), (Some(1), None), "{opening}");
+        }
+        // Typed and never drawn since: the window went with the next click.
+        type_into(0, "secret");
+        fields.opened(1, 500);
+        assert_eq!(
+            draw(&mut fields, AT, ""),
+            (Some(2), None),
+            "a new, blank one"
+        );
+        // Typed and drawn, then the window is opened again.
+        type_into(1, "abc");
+        assert_eq!(draw(&mut fields, AT, "").1.as_deref(), Some("abc"));
+        fields.opened(1, 501);
+        assert_eq!(draw(&mut fields, AT, ""), (Some(3), None));
+        type_into(2, "x");
+        assert_eq!(draw(&mut fields, AT, "").1.as_deref(), Some("x"));
     }
 
     #[test]

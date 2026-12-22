@@ -72,8 +72,10 @@ pub const CLICK_LISTENERS: usize = 0x2e8;
 const NOTHING: usize = 8;
 /// One listener: the `Rc` pointer, then the vtable.
 const LISTENER: usize = 16;
-/// The most distinct keys [`callback`] makes boxes for; each is a few words, never freed.
-pub const CALLBACKS: usize = 4096;
+/// The most distinct keys [`callback`] makes boxes for; each is a few words, never freed. The
+/// surfaces reuse their keys, so a session stays far below it; past it an element is drawn
+/// without its click.
+pub const CALLBACKS: usize = 1 << 16;
 /// So large that the client's counting never reaches zero.
 const STRONG: usize = 1 << 60;
 

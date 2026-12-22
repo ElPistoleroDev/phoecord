@@ -57,9 +57,19 @@ pub enum Plugins {
     Proxy(String),
 }
 
+/// The switches as last built.
+struct Items {
+    at: Instant,
+    /// The [`Cache::items_version`] they were built for.
+    version: u64,
+    items: Arc<Vec<Item>>,
+}
+
 #[derive(Default)]
 struct Cache {
-    items: Option<(Instant, Arc<Vec<Item>>)>,
+    items: Option<Items>,
+    /// Counts what makes [`Cache::items`] out of date before its time.
+    items_version: u64,
     labels: Option<(Instant, Labels)>,
     /// The page of PhoeCord's section last laid out.
     section: Option<(Instant, SectionPage, Arc<Vec<Node>>)>,
@@ -83,6 +93,8 @@ pub struct Host {
     presses: Mutex<Presses>,
     /// A thread with a dialog or slow work is running.
     busy: AtomicBool,
+    /// A thread is building [`Cache::items`].
+    building: AtomicBool,
     /// Threads whose answer the page waits for: the proxy's plugin list and background work.
     working: AtomicUsize,
     /// Whether the title bar's toolbox is open (2.3.23).
@@ -105,6 +117,7 @@ impl Host {
             state: Mutex::default(),
             presses: Mutex::default(),
             busy: AtomicBool::new(false),
+            building: AtomicBool::new(false),
             working: AtomicUsize::new(0),
             toolbox: AtomicBool::new(false),
         })
@@ -153,15 +166,80 @@ impl Host {
         Some(labels)
     }
 
-    /// What the account panel's and the toolbox's switches are taken from.
+    /// What the account panel's and the toolbox's switches are taken from, as last built; empty
+    /// before the first time. Asked for in the client's draws, and building them reads the config
+    /// and every theme from disk: that is done on a thread, and the next draw has the result.
     pub fn items(self: &Arc<Host>) -> Arc<Vec<Item>> {
         self.ask_the_proxy();
-        let mut cache = lock(&self.cache);
-        if let Some((at, items)) = &cache.items
-            && at.elapsed() < FRESH
-        {
-            return items.clone();
+        let (items, due) = {
+            let cache = lock(&self.cache);
+            match &cache.items {
+                Some(built) => (
+                    built.items.clone(),
+                    built.version != cache.items_version || built.at.elapsed() >= FRESH,
+                ),
+                None => (Arc::default(), true),
+            }
+        };
+        if due && !self.building.swap(true, Ordering::AcqRel) {
+            /// Also when the build panics.
+            struct Done(Arc<Host>);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    self.0.building.store(false, Ordering::Release);
+                }
+            }
+            let done = Done(self.clone());
+            // Without a thread the closure, and `done` in it, is dropped: tried at the next draw.
+            let _ = std::thread::Builder::new()
+                .name("phoecord-switches".into())
+                .spawn(move || done.0.build_items());
         }
+        items
+    }
+
+    /// Builds [`Cache::items`], again when something changed meanwhile. Reads files.
+    fn build_items(&self) {
+        loop {
+            let (version, infos) = {
+                let cache = lock(&self.cache);
+                (cache.items_version, cache.infos.clone())
+            };
+            let items = Arc::new(self.read_items(infos));
+            let mut cache = lock(&self.cache);
+            if cache.items_version == version {
+                cache.items = Some(Items {
+                    at: Instant::now(),
+                    version,
+                    items,
+                });
+                return;
+            }
+        }
+    }
+
+    /// `plugin`'s switch among the built items shows `on` from the next draw, before they are
+    /// built again.
+    fn show_enabled(&self, plugin: &str, on: bool) {
+        let mut cache = lock(&self.cache);
+        cache.items_version += 1;
+        let Some(built) = &mut cache.items else {
+            return;
+        };
+        for item in Arc::make_mut(&mut built.items) {
+            if let Item::Switch {
+                on: shown,
+                action: Action::Enable { plugin: p },
+                ..
+            } = item
+                && p == plugin
+            {
+                *shown = on;
+            }
+        }
+    }
+
+    fn read_items(&self, infos: Option<Arc<Vec<PluginInfo>>>) -> Vec<Item> {
         let config = self.config();
         let lang = settings::language(&config);
         let page = match &self.plugins {
@@ -169,7 +247,6 @@ impl Host {
                 settings::engine_page(engine, &self.paths.data.join("plugins"), "")
             }
             Plugins::Proxy(_) => {
-                let infos = cache.infos.clone();
                 let answered = infos.is_some();
                 let mut page: Page =
                     settings::ipc_page(infos.as_deref().map_or(&[], |i| i), &config, &lang, "");
@@ -182,9 +259,7 @@ impl Host {
         };
         let tr = Localizer::new(&lang);
         let themes = themes::page(&self.themes_dir(), &self.theme_file());
-        let items = Arc::new(settings_view::items(&page, &themes, &|key| tr.t(key)));
-        cache.items = Some((Instant::now(), items.clone()));
-        items
+        settings_view::items(&page, &themes, &|key| tr.t(key))
     }
 
     /// On the proxy transport, asks for the plugins on a thread of its own when due.
@@ -215,7 +290,7 @@ impl Host {
                         .collect();
                     let mut cache = lock(&host.cache);
                     cache.infos = Some(Arc::new(infos));
-                    cache.items = None;
+                    cache.items_version += 1;
                     cache.section = None;
                 }
                 Err(e) => (host.log)(&format!(
@@ -240,7 +315,7 @@ impl Host {
     /// asked again.
     fn forget(&self) {
         let mut cache = lock(&self.cache);
-        cache.items = None;
+        cache.items_version += 1;
         cache.section = None;
         cache.asked = None;
     }
@@ -379,7 +454,7 @@ impl Host {
             self.run(effect);
         }
         lock(&self.cache).section = None;
-        lock(&self.cache).items = None;
+        lock(&self.cache).items_version += 1;
     }
 
     /// Whether a modal is open on the page: a plugin's or a confirm step.
@@ -405,7 +480,7 @@ impl Host {
             self.run(effect);
         }
         lock(&self.cache).section = None;
-        lock(&self.cache).items = None;
+        lock(&self.cache).items_version += 1;
     }
 
     fn run(self: &Arc<Host>, effect: Effect) {
@@ -548,6 +623,9 @@ impl Host {
             }
         };
         if saved.is_ok() {
+            if let settings::Edit::Enable { plugin, on } = edit {
+                self.show_enabled(plugin, *on);
+            }
             // The plugins' own buttons follow their `showButton` switch at once.
             // So do NotificationVolume's volumes and SecretRingToneEnabler's tone.
             let config = self.config();
@@ -742,7 +820,7 @@ impl Host {
                     Err(e) => self.report_theme_failure(&e),
                 }
             }
-            lock(&self.cache).items = None;
+            lock(&self.cache).items_version += 1;
             return;
         }
         let Some(edit) = settings_view::edit(&action, on) else {
@@ -751,7 +829,7 @@ impl Host {
         if let Err(e) = self.commit(&edit) {
             self.report_refusal(&e);
         }
-        lock(&self.cache).items = None;
+        lock(&self.cache).items_version += 1;
     }
 
     fn report_refusal(&self, e: &EditError) {
@@ -842,7 +920,7 @@ impl crate::hooks::panel_buttons::Toggles for Arc<Host> {
             plugin: plugin.to_owned(),
             on,
         })));
-        lock(&self.cache).items = None;
+        lock(&self.cache).items_version += 1;
     }
 }
 
@@ -878,7 +956,7 @@ impl crate::hooks::gif_provider::ProviderSource for Arc<Host> {
             value: phoecord_core::Val::Str(value.to_owned()),
         })));
         lock(&self.cache).section = None;
-        lock(&self.cache).items = None;
+        lock(&self.cache).items_version += 1;
     }
 }
 
@@ -967,4 +1045,49 @@ fn window_page(state: &State, page: PhoeCordPage, ui: crate::ui::packages::Ui<'_
         plugin_pages::gave_up(plugin),
         ui,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hooks::panel_buttons::Toggles as _;
+
+    #[test]
+    fn the_switches_are_built_off_the_draw_and_an_edit_shows_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: dir.path().join("config.toml"),
+            data: dir.path().join("data"),
+        };
+        let host = Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        );
+        assert!(host.items().is_empty(), "the first draw does not wait");
+        let until = Instant::now() + Duration::from_secs(20);
+        while host.items().is_empty() || host.building.load(Ordering::Acquire) {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // As if the proxy had listed the plugin; a build must not take it away meanwhile.
+        host.building.store(true, Ordering::Release);
+        let version = lock(&host.cache).items_version;
+        lock(&host.cache).items = Some(Items {
+            at: Instant::now(),
+            version,
+            items: Arc::new(vec![Item::Switch {
+                label: "GameActivityToggle".into(),
+                on: false,
+                action: Action::Enable {
+                    plugin: "game_activity_toggle".into(),
+                },
+            }]),
+        });
+        assert_eq!(host.enabled("game_activity_toggle"), Some(false));
+        host.show_enabled("game_activity_toggle", true);
+        assert_eq!(host.enabled("game_activity_toggle"), Some(true));
+        assert_eq!(host.enabled("clear_urls"), None);
+        assert!(lock(&host.cache).items_version > version, "built again");
+    }
 }

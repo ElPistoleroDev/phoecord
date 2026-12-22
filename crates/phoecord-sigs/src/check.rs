@@ -289,9 +289,9 @@ pub const OPTIONAL_TABLE: &[&str] = &[
 /// layout) instead of `MemberRowView`.
 pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 
-/// Plugin targets of one platform only: the taskbar and tray (Windows), the access screen's
+/// Plugin targets of one platform only: the taskbar, tray and held message alerts (Windows), the access screen's
 /// patches (macOS); elsewhere their misses are listed apart.
-const WINDOWS_ONLY: &[&str] = &["taskbar_overlay", "tray_icon"];
+const WINDOWS_ONLY: &[&str] = &["taskbar_overlay", "tray_icon", "alert_hold"];
 const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.

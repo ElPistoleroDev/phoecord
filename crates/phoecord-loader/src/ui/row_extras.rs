@@ -99,9 +99,29 @@ pub fn remaining(ms: i64) -> String {
     }
 }
 
+/// `text` as a row of its numbers and what stands between them, for a text that changes every
+/// second: a string is kept for good once drawn (`hooks::element::intern`), and the pieces of a
+/// countdown are the same few over and over.
+fn ticking(text: &str, tone: Tone, size: Size) -> Node {
+    let mut pieces: Vec<String> = Vec::new();
+    let mut last = None;
+    for c in text.chars() {
+        let digit = c.is_ascii_digit();
+        if last != Some(digit) {
+            pieces.push(String::new());
+            last = Some(digit);
+        }
+        // A piece's own edge spaces would be dropped.
+        let c = if c == ' ' { '\u{a0}' } else { c };
+        pieces.last_mut().expect("pushed above").push(c);
+    }
+    let pieces = pieces.into_iter().map(|p| Node::text(p, tone, size));
+    Node::row(0.0, pieces.collect())
+}
+
 /// ReplyTimestamp's text: the replied-to message's time, with its day when it is not the day of
-/// the reply. `offset` is the local time's offset from UTC, in seconds.
-pub fn reply_time(reply: &Reply, offset: i64) -> String {
+/// the reply. `offset` is the local time's offset from UTC at a time, in seconds.
+pub fn reply_time(reply: &Reply, offset: &dyn Fn(i64) -> i64) -> String {
     clock::short(reply.referenced_ms / 1000, reply.base_ms / 1000, offset)
 }
 
@@ -159,7 +179,7 @@ pub fn add(
     tr: &Localizer,
     now: Instant,
     now_ms: i64,
-    offset: i64,
+    offset: &dyn Fn(i64) -> i64,
     motions: &mut Motions,
     plan: &mut RowPlan,
 ) {
@@ -182,8 +202,8 @@ pub fn add(
     }
     if let Some(timeout) = &extras.timeout {
         let left = remaining(timeout.until_ms - now_ms);
-        let mut line = Node::text(
-            t1(tr, "phoenix-row-timeout", "time", &left),
+        let mut line = ticking(
+            &t1(tr, "phoenix-row-timeout", "time", &left),
             Tone::Danger,
             Size::Small,
         );
@@ -274,7 +294,12 @@ fn no_content(tr: &Localizer, files: usize, embeds: usize) -> Option<String> {
 }
 
 /// One linked message under the row.
-fn link_preview(preview: &Preview, tr: &Localizer, now_ms: i64, offset: i64) -> Node {
+fn link_preview(
+    preview: &Preview,
+    tr: &Localizer,
+    now_ms: i64,
+    offset: &dyn Fn(i64) -> i64,
+) -> Node {
     let mut name = vec![Node::text(preview.author.clone(), Tone::Text, Size::Small)];
     if let Some(time) = preview.time.as_deref().and_then(clock::parse) {
         name.push(Node::text(
@@ -365,7 +390,7 @@ mod tests {
             &Localizer::new("en"),
             Instant::now(),
             now_ms,
-            0,
+            &|_| 0,
             motions,
             &mut plan,
         );
@@ -388,12 +413,12 @@ mod tests {
             referenced_ms: 1_796_385_600_000,
             base_ms: 1_796_385_660_000,
         };
-        assert_eq!(reply_time(&same, 0), "12:00");
+        assert_eq!(reply_time(&same, &|_| 0), "12:00");
         let other = Reply {
             referenced_ms: 1_796_385_600_000 - 86_400_000,
             base_ms: 1_796_385_660_000,
         };
-        assert_eq!(reply_time(&other, 0), "03.12 12:00");
+        assert_eq!(reply_time(&other, &|_| 0), "03.12 12:00");
     }
 
     #[test]
@@ -424,7 +449,10 @@ mod tests {
             [
                 "↩ replying to the message from 12:00",
                 "• he/him",
-                "1m 1s timeout remaining"
+                "1",
+                "m\u{a0}",
+                "1",
+                "s\u{a0}timeout\u{a0}remaining"
             ]
         );
         assert!(!plan.reveals);
@@ -439,6 +467,16 @@ mod tests {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
             }
         }
+    }
+
+    #[test]
+    fn an_hour_of_countdown_draws_from_few_strings() {
+        let mut seen = std::collections::HashSet::new();
+        for ms in (0..3_600).map(|s| s * 1000) {
+            let line = ticking(&remaining(ms), Tone::Danger, Size::Small);
+            seen.extend(line.texts().into_iter().map(str::to_string));
+        }
+        assert!(seen.len() < 70, "{}", seen.len());
     }
 
     #[test]
@@ -457,7 +495,10 @@ mod tests {
         assert!(!plan.counts);
         assert!(!motions.moving(Instant::now()));
         let hovered = plan_of(&extras, 4_000, &mut motions);
-        assert_eq!(hovered.below[0].texts(), ["6s timeout remaining"]);
+        assert_eq!(
+            hovered.below[0].texts(),
+            ["6", "s\u{a0}timeout\u{a0}remaining"]
+        );
         let node = plan.below[0]
             .boxed()
             .expect("hover wraps the text in a box");

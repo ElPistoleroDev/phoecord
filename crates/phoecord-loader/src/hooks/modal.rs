@@ -47,6 +47,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// The clicks of the modals are routed from this key up (`click::route`): above the message rows'
 /// and the profile's.
 pub const KEYS: usize = crate::hooks::click::ROUTED_KEYS + (2 << 20);
+/// The next surface's keys start here: a modal's click must not reach it.
+const _: () = assert!(KEYS + crate::ui::modal::KEY_SPAN <= crate::hooks::chat_bar::CHAT_BAR_KEYS);
 
 /// Where what a modal says goes: to the plugin that opened it, off the UI thread.
 pub type Deliver = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;
@@ -867,19 +869,20 @@ unsafe fn field(
     id: &str,
     label: &str,
     typed: &str,
-    key: Option<usize>,
+    key: Option<crate::ui::modal::FieldKey>,
 ) -> Option<Child> {
     // SAFETY (every call below): forwarded from the caller's contract.
     let label = unsafe { text(builders, label, text_style(13.0, MUTED_TEXT)) };
     let input = match (inputs, key) {
         (Some(inputs), Some(key)) => {
             let mut said = None;
+            inputs.fields.opened(key.state, key.opening);
             let field = unsafe {
                 builders.text_input(
                     mem,
                     &mut *inputs.fields,
                     inputs.at,
-                    key,
+                    key.state,
                     typed,
                     "",
                     |text| said = Some(text.to_string()),
