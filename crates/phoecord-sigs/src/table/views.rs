@@ -577,43 +577,26 @@ pub fn voice_user_row(ix: &Index<'_>) -> Found<usize> {
 /// argument first, leaving the fifth's load and its first read some 50 instructions in.
 fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
     const HEAD: usize = 96;
-    const ARG5: i64 = 0x28;
     let code = ix
         .image
         .read(func, 0x400)
         .ok_or("the voice user row is not readable")?;
-    let mut decoder = Decoder::with_ip(64, code, func as u64, DecoderOptions::NONE);
-    let (mut pushed, mut sub, mut rbp_from_rsp) = (0_i64, 0_i64, None);
+    let head = Decoder::with_ip(64, code, func as u64, DecoderOptions::NONE)
+        .into_iter()
+        .take(HEAD)
+        .collect::<Vec<_>>();
+    let slot = super::voice::stack_slot(&head, super::voice::ARG5);
     let mut arg = None;
-    for _ in 0..HEAD {
-        let insn = decoder.decode();
-        match insn.mnemonic() {
-            Mnemonic::Push => pushed += 8,
-            Mnemonic::Sub if insn.op0_register() == Register::RSP => {
-                sub = insn.immediate(1) as i64;
-            }
-            Mnemonic::Lea
-                if insn.op0_register() == Register::RBP && insn.memory_base() == Register::RSP =>
-            {
-                rbp_from_rsp = Some(insn.memory_displacement64() as i64);
-            }
-            Mnemonic::Mov
-                if insn.memory_base() == Register::RBP
-                    && insn.op0_register().is_gpr64()
-                    && rbp_from_rsp.is_some_and(|m| {
-                        insn.memory_displacement64() as i64 + m - sub - pushed == ARG5
-                    }) =>
-            {
-                arg = Some(insn.op0_register());
-            }
-            Mnemonic::Mov
-                if arg.is_some_and(|reg| insn.memory_base() == reg)
-                    && insn.op0_register().is_gpr64() =>
-            {
-                return usize::try_from(insn.memory_displacement64())
-                    .map_err(|_| "a negative offset".to_owned());
-            }
-            _ => {}
+    for insn in head.iter().filter(|insn| insn.mnemonic() == Mnemonic::Mov) {
+        if insn.memory_base() == Register::RBP
+            && insn.op0_register().is_gpr64()
+            && Some(insn.memory_displacement64() as i64) == slot
+        {
+            arg = Some(insn.op0_register());
+        } else if arg.is_some_and(|reg| insn.memory_base() == reg) && insn.op0_register().is_gpr64()
+        {
+            return usize::try_from(insn.memory_displacement64())
+                .map_err(|_| "a negative offset".to_owned());
         }
     }
     Err("no read through the fifth argument in the voice user row's head".to_owned())

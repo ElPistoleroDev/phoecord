@@ -1,7 +1,8 @@
 //! `PHOECORD_SKIP`: parts of the loader left out of one launch, to find which one breaks something
 //! in the client. A comma-separated list of view render names (`app_render`,
 //! `member_row_render`, ..., `server_list`) and `observer`, `context_menu`, `patches` (every
-//! other hook and byte patch), `voice_card`, `call_timer_stack`, `panel_buttons` (the account
+//! other hook and byte patch), `voice_card`, `voice_mark` (FakeDeafen's marks on your own voice
+//! row), `call_timer_stack`, `panel_buttons` (the account
 //! panel's plugin buttons), `owner_crown`, `open_server`, `element_ids` (the element ID
 //! recorder), `header_nodes` (the message header's name hooks on 2.0.x), `panel_room` (the lists' room
 //! under SpotifyControls' card).

@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{permissions_viewer, pin_dms, timezone_db};
+use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -1062,8 +1062,9 @@ unsafe extern "C" fn build_entry() {
 }
 
 #[cfg(windows)]
-/// The detour on the user menu's builder: keeps the user's id (`rdx`) and the server's (`r9`),
-/// then runs the builder with every argument register as it came.
+/// The detour on the user menu's builder: keeps the user's id (`rdx`) and the server's (`r9`)
+/// and whether its options (the fifth argument) say it is a voice row's, then runs the builder
+/// with every argument register as it came.
 #[unsafe(naked)]
 unsafe extern "C" fn user_entry() {
     std::arch::naked_asm!(
@@ -1074,6 +1075,8 @@ unsafe extern "C" fn user_entry() {
         "sub rsp, 0x28",
         "mov rcx, rdx",
         "mov rdx, r9",
+        // The fifth argument, the menu's options (see `dm_inline_entry`).
+        "mov r8, qword ptr [rsp + 0x70]",
         "call {hook}",
         "add rsp, 0x28",
         "pop r9",
@@ -1139,7 +1142,7 @@ unsafe extern "C" fn build_entry() {
 #[unsafe(naked)]
 unsafe extern "C" fn user_entry() {
     std::arch::naked_asm!(
-        sysv_saved!("mov rdi, rsi", "mov rsi, rcx"; "{hook}"),
+        sysv_saved!("mov rdi, rsi", "mov rsi, rcx", "xor edx, edx"; "{hook}"),
         "jmp qword ptr [rip + {original}]",
         hook = sym on_user,
         original = sym USER_ORIGINAL,
@@ -1228,7 +1231,7 @@ unsafe extern "C" fn build_entry() {
 #[unsafe(naked)]
 unsafe extern "C" fn user_entry() {
     std::arch::naked_asm!(
-        aapcs_saved!("mov x1, x2"; "{hook}"),
+        aapcs_saved!("mov x1, x2", "mov x2, xzr"; "{hook}"),
         aapcs_jump!("{original}"),
         hook = sym on_user,
         original = sym USER_ORIGINAL,
@@ -1659,7 +1662,42 @@ fn insert_record(state: &State, vec: usize) {
     }
 }
 
-extern "C" fn on_user(user: u64, guild: u64) {
+/// The offset of the byte that says so in a user menu's options, plus one ([`know_voice_menus`]);
+/// 0: not known on this build.
+static VOICE_MENU_AT: AtomicUsize = AtomicUsize::new(0);
+/// The user menu built last is a voice row's.
+static VOICE_MENU: AtomicBool = AtomicBool::new(false);
+
+/// The options of the user menu's builder (its fifth argument) say at `+at` whether the menu is a
+/// voice row's (`phoecord_sigs::table::voice::voice_menu`).
+pub fn know_voice_menus(at: usize) {
+    VOICE_MENU_AT.store(at + 1, Ordering::Relaxed);
+}
+
+/// Whether the `options` a user menu is built with say it is a voice row's; `known` is
+/// [`VOICE_MENU_AT`].
+fn is_voice_menu(mem: &dyn Memory, options: usize, known: usize) -> bool {
+    let mut byte = [0u8];
+    options != 0
+        && known
+            .checked_sub(1)
+            .and_then(|at| options.checked_add(at))
+            .is_some_and(|at| mem.read(at, &mut byte))
+        && byte[0] == 1
+}
+
+/// Whether the open user menu is a voice row's.
+pub(super) fn voice_menu_open() -> bool {
+    VOICE_MENU.load(Ordering::Relaxed)
+}
+
+/// Whether FakeDeafen's entry for your own voice row goes in the user menu of `user`: a voice
+/// row's (`voice`), of your account in the call.
+fn own_voice_row(user: u64, voice: bool, own: Option<fake_deafen::OwnVoice>) -> bool {
+    voice && own.is_some_and(|own| own.user == user)
+}
+
+extern "C" fn on_user(user: u64, guild: u64, options: usize) {
     count_call(CALL_USER);
     let Some(state) = STATE.get() else { return };
     state.breaker.guard(
@@ -1667,6 +1705,14 @@ extern "C" fn on_user(user: u64, guild: u64) {
         || (),
         || {
             remember_user(user, guild);
+            VOICE_MENU.store(
+                is_voice_menu(
+                    &ProcessMemory,
+                    options,
+                    VOICE_MENU_AT.load(Ordering::Relaxed),
+                ),
+                Ordering::Relaxed,
+            );
             note_user_built();
             DM_CHANNEL.store(0, Ordering::Relaxed);
             // A user menu, not a DM row's: where one function builds both (Canary 2.0.102037), a
@@ -1717,6 +1763,7 @@ extern "C" fn on_dm(user: u64, channel: u64) {
         || (),
         || {
             remember_user(user, 0);
+            VOICE_MENU.store(false, Ordering::Relaxed);
             note_user_built();
             let channel = if layout::plausible_user_id(channel) {
                 channel
@@ -2354,7 +2401,8 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
 /// Whether `slot` belongs in the menu of `click`: PinDMs shows the lines of
 /// `pin_dms::menu_lines` (Vencord's "Pin DMs" submenu: one where `grouped`, the build's
 /// Submenu record known, flat and shorter otherwise),
-/// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`), and
+/// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`),
+/// FakeDeafen's is only in your own voice row's menu ([`own_voice_row`]), and
 /// some entries fit only some messages or channels ([`super::menu_gate`]), and a message entry may
 /// declare a condition ([`MenuWhen`]).
 fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
@@ -2376,6 +2424,9 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     match click {
         MenuClick::User { guild_id: None, .. } if slot.plugin == permissions_viewer::PLUGIN_ID => {
             false
+        }
+        MenuClick::User { user_id, .. } if slot.plugin == fake_deafen::PLUGIN_ID => {
+            own_voice_row(*user_id, voice_menu_open(), fake_deafen::own_voice())
         }
         MenuClick::User {
             user_id,
@@ -2934,7 +2985,13 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usi
             }
             let _ = std::thread::Builder::new()
                 .name("phoecord-menu-click".into())
-                .spawn(move || sink.click(&slot.plugin, &slot.entry, click));
+                .spawn(move || {
+                    sink.click(&slot.plugin, &slot.entry, click);
+                    // Its label says what the next click does.
+                    if slot.plugin == fake_deafen::PLUGIN_ID {
+                        refresh();
+                    }
+                });
             // The plugin may open a modal on that thread: watch the next frames for it.
             // SAFETY: a click handler runs on the client's UI thread, outside a draw, with its
             // own window.
@@ -3160,6 +3217,34 @@ mod tests {
             appends_said: AtomicU32::new(0),
             grow: None,
         }
+    }
+
+    #[test]
+    fn a_voice_rows_menu_is_told_by_the_known_byte_of_its_options() {
+        let voice = |byte: u8, known| {
+            let mut options = [0u8; 0xc0];
+            options[0xb6] = byte;
+            let options = std::hint::black_box(options);
+            is_voice_menu(&ProcessMemory, options.as_ptr() as usize, known)
+        };
+        assert!(voice(1, 0xb7));
+        assert!(!voice(0, 0xb7));
+        assert!(!voice(0x40, 0xb7), "not a bool");
+        assert!(!voice(1, 0), "not known on this build");
+        assert!(!is_voice_menu(&ProcessMemory, 0, 0xb7));
+    }
+
+    #[test]
+    fn the_fake_deafen_entry_is_in_your_own_voice_rows_menu_only() {
+        let own = Some(fake_deafen::OwnVoice {
+            user: 7,
+            mute: false,
+            deaf: false,
+        });
+        assert!(own_voice_row(7, true, own));
+        assert!(!own_voice_row(7, false, own), "your name in chat");
+        assert!(!own_voice_row(8, true, own), "someone else's row");
+        assert!(!own_voice_row(7, true, None), "no call known");
     }
 
     #[test]

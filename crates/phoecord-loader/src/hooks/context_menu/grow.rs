@@ -242,14 +242,15 @@ static DM_SAID: AtomicUsize = AtomicUsize::new(0);
 pub const USER_MENU_IDS: &[&str] = &["message-user", "note"];
 
 /// Whether `ids` (a finished Vec's element ids) are a user menu's: `user-profile` and one of
-/// [`USER_MENU_IDS`].
-pub fn is_user_menu(ids: impl IntoIterator<Item = Option<String>>) -> bool {
+/// [`USER_MENU_IDS`]. Your own voice row's menu has neither: while the menu built last is a voice
+/// row's (`voice`), its `user-profile` is enough.
+pub fn is_user_menu(ids: impl IntoIterator<Item = Option<String>>, voice: bool) -> bool {
     let (mut profile, mut other) = (false, false);
     for id in ids.into_iter().flatten() {
         profile |= id == "user-profile";
         other |= USER_MENU_IDS.contains(&id.as_str());
     }
-    profile && other
+    profile && (other || voice)
 }
 
 /// The element ids of the records of the Vec at `vec` (`None` per record without one or not
@@ -295,7 +296,7 @@ fn insert_user(state: &State, index: usize, vec: usize) -> bool {
     let Some((len, ids)) = vec_ids(menu, vec) else {
         return false;
     };
-    if !is_user_menu(ids) {
+    if !is_user_menu(ids, super::voice_menu_open()) {
         return false;
     }
     super::USER_PENDING.store(false, Ordering::Relaxed);
@@ -876,39 +877,57 @@ mod tests {
             Some("row-server-mute"),
             Some("row-disconnect"),
         ]);
-        assert!(is_user_menu(voice));
+        assert!(is_user_menu(voice, false));
         // The user menu's own pass, and a DM row's.
-        assert!(is_user_menu(owned([
-            None,
-            Some("user-profile"),
-            None,
-            Some("message-user"),
-            None,
-            Some("note"),
-        ])));
-        assert!(is_user_menu(owned([
-            Some("pin-dm"),
-            Some("user-profile"),
-            Some("note"),
-            Some("close-dm"),
-        ])));
+        assert!(is_user_menu(
+            owned([
+                None,
+                Some("user-profile"),
+                None,
+                Some("message-user"),
+                None,
+                Some("note"),
+            ]),
+            false
+        ));
+        assert!(is_user_menu(
+            owned([
+                Some("pin-dm"),
+                Some("user-profile"),
+                Some("note"),
+                Some("close-dm"),
+            ]),
+            false
+        ));
         // A channel menu, a message menu, a lone profile entry: not a user menu.
-        assert!(!is_user_menu(owned([
-            Some("mark-read"),
-            None,
-            Some("copy-link"),
-            Some("mute-channel"),
-            Some("copy-id"),
-        ])));
-        assert!(!is_user_menu(owned([
-            Some("reply"),
-            Some("forward"),
-            Some("copy-text"),
-            Some("copy-link"),
-            Some("copy-id"),
-        ])));
-        assert!(!is_user_menu(owned([Some("user-profile"), None])));
-        assert!(!is_user_menu(Vec::<Option<String>>::new()));
+        assert!(!is_user_menu(
+            owned([
+                Some("mark-read"),
+                None,
+                Some("copy-link"),
+                Some("mute-channel"),
+                Some("copy-id"),
+            ]),
+            false
+        ));
+        assert!(!is_user_menu(
+            owned([
+                Some("reply"),
+                Some("forward"),
+                Some("copy-text"),
+                Some("copy-link"),
+                Some("copy-id"),
+            ]),
+            false
+        ));
+        assert!(!is_user_menu(owned([Some("user-profile"), None]), false));
+        // Your own voice row's menu: told by its builder's options, and only with its profile.
+        assert!(is_user_menu(
+            owned([None, Some("user-profile"), None]),
+            true
+        ));
+        assert!(!is_user_menu(owned([Some("copy-link"), None]), true));
+        assert!(!is_user_menu(Vec::<Option<String>>::new(), true));
     }
 
     /// A client `Vec` header over a buffer of the global allocator, as the stand-in grow frees it.

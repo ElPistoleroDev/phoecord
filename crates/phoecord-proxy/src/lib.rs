@@ -572,6 +572,18 @@ fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
     Some(armed.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Your account in the call, with FakeDeafen's button: the loader marks that account's voice row.
+fn call_state(plugin: &str, entry: &str) -> Option<phoecord_loader::ipc::OwnVoice> {
+    use phoecord_plugins::fake_deafen;
+    ((plugin, entry) == (fake_deafen::PLUGIN_ID, fake_deafen::BUTTON))
+        .then(fake_deafen::own_voice)?
+        .map(|own| phoecord_loader::ipc::OwnVoice {
+            user: own.user,
+            mute: own.mute,
+            deaf: own.deaf,
+        })
+}
+
 impl Proxy {
     /// Whether plugin `id` is on and has not crashed: what it keeps is then current.
     fn runs(&self, id: &str) -> bool {
@@ -646,6 +658,7 @@ impl ipc::UiHost for Proxy {
             .into_iter()
             .map(|m| phoecord_loader::ipc::MenuItem {
                 on: switch_state(&m.plugin, &m.entry),
+                voice: call_state(&m.plugin, &m.entry),
                 plugin: m.plugin,
                 entry: m.entry,
                 label: m.label,

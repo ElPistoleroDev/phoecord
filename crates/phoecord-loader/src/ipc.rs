@@ -928,6 +928,19 @@ pub struct MenuItem {
     /// from older proxies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// FakeDeafen's button: your account in the call and what of its voice state is faked
+    /// (absent: in no call, for every other entry, and from older proxies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<OwnVoice>,
+}
+
+/// `phoecord_plugins::fake_deafen::OwnVoice` on the wire (this module is built without that crate
+/// too).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnVoice {
+    pub user: u64,
+    pub mute: bool,
+    pub deaf: bool,
 }
 
 fn message_menu() -> String {
@@ -1868,6 +1881,11 @@ mod tests {
                     on: None,
                     icon: Some("Code".into()),
                     when: Some("own_message".into()),
+                    voice: Some(OwnVoice {
+                        user: 1_315_719_335_662_190_733,
+                        mute: false,
+                        deaf: true,
+                    }),
                 }],
             },
             Msg::PicturesSub { banner: true },
@@ -1968,6 +1986,7 @@ mod tests {
             serde_json::from_value(json!({"plugin": "p", "entry": "e", "label": "l"})).unwrap();
         assert_eq!(item.menu, "message");
         assert_eq!(item.when, None, "an older proxy names no condition");
+        assert_eq!(item.voice, None, "an older proxy names no call");
     }
 
     #[test]

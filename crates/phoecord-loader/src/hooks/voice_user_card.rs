@@ -1,7 +1,7 @@
-//! CallTimer's hover card on a voice user (task P.25): an inline hook on the function that builds
-//! a voice user's row under a voice channel (`voice_user_row`). It is not a view's render: the
-//! channel list calls it for each row. It calls through and then puts the card
-//! ([`crate::hooks::call_timer::user_card`]) over the element the builder wrote, which is the
+//! CallTimer's hover card on a voice user (task P.25), a part of the hook on the function that
+//! builds a voice user's row under a voice channel ([`crate::hooks::voice_user_row`]). It is not a
+//! view's render: the channel list calls it for each row. After it ran, the card
+//! ([`crate::hooks::call_timer::user_card`]) goes over the element the builder wrote, which is the
 //! whole of `out`.
 //!
 //! The row's user id is the word at `+0x48` of the struct the fifth argument points at: the
@@ -17,13 +17,21 @@
 use crate::hooks::abi::Memory;
 use crate::hooks::call_timer::user_card;
 use crate::hooks::element::Builders;
+use crate::hooks::voice_user_row::USER_AT;
 use crate::ui::call_timer::Format;
 use std::time::Duration;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use {
+    crate::hooks::ProcessMemory,
+    crate::hooks::guard::LogFn,
+    crate::hooks::voice_user_row::{Part, Row},
+    std::collections::HashSet,
+    std::sync::atomic::{AtomicBool, Ordering},
+    std::sync::{Mutex, PoisonError},
+};
 
 /// The environment variable that turns the argument log on.
 pub const PROBE_VAR: &str = "PHOECORD_RE_VOICE_ROW";
-/// Where the struct behind the fifth argument holds the row's user id.
-const ARG5_AT: usize = 0x48;
 /// The words of the sixth argument's struct.
 const ARG6_WORDS: usize = 5;
 /// The most users the argument log names.
@@ -31,12 +39,6 @@ pub const PROBE_MAX: usize = 100;
 /// The most rows logged without the probe.
 #[cfg(all(windows, target_arch = "x86_64"))]
 const ROW_LINES: usize = 20;
-
-/// The row's user, from the fifth argument. Read it before the builder runs.
-pub fn row_user(mem: &dyn Memory, arg5: usize) -> Option<u64> {
-    let id = mem.word(arg5.checked_add(ARG5_AT)?)? as u64;
-    (id != 0).then_some(id)
-}
 
 /// Draws the card over the row at `out` when `elapsed` knows the row's user.
 ///
@@ -83,147 +85,84 @@ pub fn probe_line(
     format!(
         "voice row probe: r8={} r9={key} arg5+0x48={} in_voice={seen} arg6=[{}]",
         flag & 0xff,
-        word(arg5.checked_add(ARG5_AT)),
+        word(arg5.checked_add(USER_AT)),
         words.join(" ")
     )
 }
 
+/// The hover card as a part of the row's hook.
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::prepare;
+pub struct Card {
+    builders: Builders,
+    format: Format,
+    log: LogFn,
+    /// The rows already logged: (user, whether seen in voice).
+    rows: Mutex<HashSet<(u64, bool)>>,
+    drawn: AtomicBool,
+    /// The ids already logged; `None` when the argument log is off.
+    probed: Option<Mutex<HashSet<usize>>>,
+}
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-mod install {
-    use super::*;
-    use crate::hook::{HookError, HookSet};
-    use crate::hooks::ProcessMemory;
-    use crate::hooks::guard::LogFn;
-    use std::collections::HashSet;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::{Mutex, OnceLock, PoisonError};
-
-    /// Windows x64: the row builder takes four registers and at least five stack words. Twelve
-    /// words are passed on, so that none it reads is lost; the spare ones are the caller's own
-    /// stack, which it never looks at.
-    type RowFn = unsafe extern "C-unwind" fn(
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-    ) -> usize;
-
-    struct State {
-        builders: Builders,
-        format: Format,
-        log: LogFn,
-        /// The rows already logged: (user, whether seen in voice).
-        rows: Mutex<HashSet<(u64, bool)>>,
-        drawn: AtomicBool,
-        /// The ids already logged; `None` when the argument log is off.
-        probed: Option<Mutex<HashSet<usize>>>,
-    }
-
-    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-    static STATE: OnceLock<State> = OnceLock::new();
-
-    /// Prepares the hook over the row builder at `target`; the caller installs the set.
-    ///
+impl Card {
     /// # Safety
-    /// `target` must be the entry of the voice user row builder, located by its signature, and
-    /// `builders` (with text, styling and layout) the client's own functions.
-    pub unsafe fn prepare(
-        set: &mut HookSet,
-        target: usize,
-        builders: Builders,
-        format: Format,
-        probe: bool,
-        log: LogFn,
-    ) -> Result<(), HookError> {
-        let _ = STATE.set(State {
+    /// `builders` (with text, styling and layout) must be the client's own functions.
+    pub unsafe fn new(builders: Builders, format: Format, probe: bool, log: LogFn) -> Card {
+        Card {
             builders,
             format,
             log,
             rows: Mutex::default(),
             drawn: AtomicBool::new(false),
             probed: probe.then(Mutex::default),
-        });
-        // SAFETY: forwarded from the caller's contract; `row` has the ABI of the function it
-        // covers and passes its arguments on unchanged.
-        let hook = unsafe { set.add(target as *const (), row as RowFn as *const ()) }?;
-        ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        Ok(())
+        }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    unsafe extern "C-unwind" fn row(
-        out: usize,
-        a2: usize,
-        flag: usize,
-        key: usize,
-        a5: usize,
-        a6: usize,
-        a7: usize,
-        a8: usize,
-        a9: usize,
-        a10: usize,
-        a11: usize,
-        a12: usize,
-    ) -> usize {
-        // Before the call: the builder may consume what the arguments point at.
-        let user = std::panic::catch_unwind(|| {
-            probe(flag, key, a5, a6);
-            row_user(&ProcessMemory, a5)
-        })
-        .unwrap_or(None);
-        // SAFETY: the trampoline stored before install, called with the arguments given here.
-        let returned = unsafe {
-            let original: RowFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
-            original(out, a2, flag, key, a5, a6, a7, a8, a9, a10, a11, a12)
-        };
-        let _ = std::panic::catch_unwind(|| card(out, user));
-        returned
-    }
-
-    fn probe(flag: usize, key: usize, arg5: usize, arg6: usize) {
-        let Some(state) = STATE.get() else {
-            return;
-        };
-        let Some(probed) = &state.probed else {
+    fn probe(&self, row: &Row) {
+        let Some(probed) = &self.probed else {
             return;
         };
         {
             let mut probed = probed.lock().unwrap_or_else(PoisonError::into_inner);
-            if probed.len() >= PROBE_MAX || !probed.insert(arg5) {
+            if probed.len() >= PROBE_MAX || !probed.insert(row.record) {
                 return;
             }
         }
-        let channel = row_user(&ProcessMemory, arg5)
+        let channel = row
+            .user
             .and_then(|user| phoecord_plugins::call_timer::shared_call().channel_of(user));
-        (state.log)(&probe_line(&ProcessMemory, flag, key, arg5, arg6, channel));
+        (self.log)(&probe_line(
+            &ProcessMemory,
+            row.flag,
+            row.guild,
+            row.record,
+            row.arg6,
+            channel,
+        ));
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl Part for Card {
+    fn record(&self, row: &Row) -> Vec<(usize, u8)> {
+        // Before the builder runs, which may consume what the arguments point at.
+        self.probe(row);
+        Vec::new()
     }
 
-    fn card(out: usize, user: Option<u64>) {
-        let Some(state) = STATE.get() else {
-            return;
-        };
+    unsafe fn after(&self, row: &Row, out: usize) {
+        let user = row.user;
         if let Some(user) = user {
             // The rows of the first users, once before and once after they are seen in voice.
             let seen = phoecord_plugins::call_timer::shared_call()
                 .channel_of(user)
                 .is_some();
-            let mut rows = state.rows.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut rows = self.rows.lock().unwrap_or_else(PoisonError::into_inner);
             if rows.len() < ROW_LINES && rows.insert((user, seen)) {
                 let yours = crate::start::observer()
                     .and_then(|e| e.shared.account.lock().ok().and_then(|a| a.user_id))
                     == Some(user);
-                (state.log)(&format!(
+                (self.log)(&format!(
                     "call timer: voice row built, seen in voice: {seen}, yours: {yours}"
                 ));
             }
@@ -237,20 +176,20 @@ mod install {
         }
         let call = phoecord_plugins::call_timer::shared_call();
         if user.and_then(|u| call.in_channel(u)).is_some()
-            && !state.drawn.swap(true, Ordering::AcqRel)
+            && !self.drawn.swap(true, Ordering::AcqRel)
         {
-            (state.log)("call timer: drawing a hover card");
+            (self.log)("call timer: drawing a hover card");
         }
-        // SAFETY: `prepare`'s contract: the builders are the client's own, and the original has
-        // just written the row's element to `out`, on this thread.
+        // SAFETY: `new`'s contract: the builders are the client's own; forwarded from the
+        // caller's: the row's element has just been written to `out`, on this thread.
         unsafe {
             decorate(
-                &state.builders,
+                &self.builders,
                 &ProcessMemory,
                 out,
                 user,
                 |user| call.in_channel(user),
-                state.format,
+                self.format,
             )
         };
     }
@@ -298,17 +237,6 @@ mod tests {
             )
         };
         (out, stand_in::take())
-    }
-
-    #[test]
-    fn the_user_is_read_behind_the_fifth_argument() {
-        let mut words = Words::default();
-        words.0.insert(0x1000 + 0x48, USER);
-        words.0.insert(0x2000 + 0x48, 0);
-        assert_eq!(row_user(&words, 0x1000), Some(USER));
-        for unread in [0, 0x2000, usize::MAX] {
-            assert_eq!(row_user(&words, unread), None, "{unread:#x}");
-        }
     }
 
     #[test]
