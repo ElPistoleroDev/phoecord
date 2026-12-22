@@ -1922,13 +1922,16 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
 }
 
 /// Sends the message menu's build call at `site` through [`build_entry`]; returns where
-/// [`build_entry`] goes on to (the build function, or its relocated opening).
+/// [`build_entry`] goes on to (the build function, or its relocated opening). [`BUILDER`] is set
+/// first: the call is live from the moment it is redirected, and a right click then would jump
+/// to 0.
 ///
 /// # Safety
 /// `site` must be the call of the message menu's build function in the client's code.
 #[cfg(not(target_os = "macos"))]
 unsafe fn hook_build(_set: &mut HookSet, site: usize, entry: usize) -> Result<usize, HookError> {
     note_site("message menu build call", site);
+    BUILDER.store(build_target(site)?, Ordering::Release);
     // SAFETY: forwarded from the caller's contract.
     unsafe { redirect_call(site, entry) }
 }
@@ -1960,17 +1963,28 @@ unsafe fn hook_build(set: &mut HookSet, site: usize, entry: usize) -> Result<usi
 /// build function in the client's code, whose opening the detour engine can relocate.
 #[cfg(not(target_os = "macos"))]
 unsafe fn hook_builder(set: &mut HookSet, site: usize, entry: usize) -> Result<usize, HookError> {
-    let builder = [5, 6]
-        .into_iter()
-        .find_map(|len| called_before(&ProcessMemory, site + len))
-        .ok_or_else(|| {
-            HookError::Detour(format!("the build call at {site:#x} is not a call to read"))
-        })?;
+    let builder = build_target(site)?;
     // SAFETY: forwarded from the caller's contract; `entry` ([`grow::build_entry_after`]) passes
     // every argument register and eight stack words on to the original.
     let hook = unsafe { set.add(builder as *const (), entry as *const ()) }?;
     note_site("message menu builder", builder);
     Ok(hook.original() as usize)
+}
+
+/// The function the call at `site` (`call rel32`, or `call [rip + slot]` on Linux) enters now.
+#[cfg(not(target_os = "macos"))]
+fn build_target(site: usize) -> Result<usize, HookError> {
+    // Told by the opcode at `site`: bytes before a call may look like one too.
+    let mut opcode = [0u8; 1];
+    let len = match ProcessMemory.read(site, &mut opcode).then_some(opcode) {
+        Some([0xE8]) => Some(5),
+        Some([0xFF]) => Some(6),
+        _ => None,
+    };
+    len.and_then(|len| called_before(&ProcessMemory, site + len))
+        .ok_or_else(|| {
+            HookError::Detour(format!("the build call at {site:#x} is not a call to read"))
+        })
 }
 
 /// macOS arm64: [`hook_build`] already detours the build function.
@@ -3252,6 +3266,36 @@ mod tests {
             called_before(&ProcessMemory, other.as_ptr() as usize + 5),
             None
         );
+    }
+
+    /// The redirected call is live before [`hook_build`]'s caller goes on, so where
+    /// [`build_entry`] jumps to must be known by then.
+    #[test]
+    #[cfg(windows)]
+    fn a_build_call_reaches_its_builder_as_soon_as_it_is_redirected() {
+        extern "C" fn builder(a: usize) -> usize {
+            a + 7
+        }
+        let page = alloc_near(builder as *const () as usize).unwrap();
+        // `sub rsp, 0x28; call builder; add rsp, 0x28; ret`.
+        let site = page + 4;
+        let rel = i32::try_from(builder as *const () as i64 - (site as i64 + 5)).unwrap();
+        let mut code = vec![0x48, 0x83, 0xEC, 0x28, 0xE8];
+        code.extend(rel.to_le_bytes());
+        code.extend([0x48, 0x83, 0xC4, 0x28, 0xC3]);
+        // SAFETY: a fresh executable page of ours; the code is a function of one argument.
+        let call: extern "C" fn(usize) -> usize = unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), page as *mut u8, code.len());
+            std::mem::transmute(page)
+        };
+        assert_eq!(call(1), 8);
+        // SAFETY: `site` is the call above, of a function taking the entry's arguments.
+        let old =
+            unsafe { hook_build(&mut HookSet::new(), site, build_entry as *const () as usize) };
+        assert_eq!(old.unwrap(), builder as *const () as usize);
+        assert_eq!(call(1), 8, "through the entry");
+        // Not a call: refused, nothing redirected.
+        assert!(build_target(page).is_err());
     }
 
     #[test]

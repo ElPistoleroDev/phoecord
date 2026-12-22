@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
 - A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
 - A group of hooks that could not be prepared to the end left its first ones behind, and the next install switched them on without what they need (PlainFolderIcon could then crash on a folder). Nothing of it stays now.
+- A right click on a message in the very moment PhoeCord hooked the message menu at start could crash the client.
 
 ## [1.4.3] - 2026-12-20
 
