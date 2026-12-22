@@ -2,6 +2,8 @@
 
 ## Status: Shipped with the native hover-bar button OFF by default; floating Translate button verified live on 2.0.101989
 
+**In progress (2026-12-22, not merged):** a Translate button in the client's own message toolbar on Windows, PR #1215 by an outside contributor (KAVALDi), changes requested. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
+
 ### Goal
 Move the translate button from the floating overlay into Discord's native message hover bar
 alongside the reply/edit/more buttons.

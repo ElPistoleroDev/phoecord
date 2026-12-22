@@ -2,6 +2,8 @@
 
 Phase 1 makes PhoeCord fully work on today's Discord through the network layer, adds the WASM plugin runtime and English/Russian localization, and prototypes the installer and the DLL loader before Phoenix Canary ships. Owner: Nanda.
 
+**Closed 26.11.2026: no open task here**, kept as history. Open tasks are in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md).
+
 ## Step 0: ask who the developer is
 
 At the start of every new session, before reading code or changing anything, ask:
@@ -11,7 +13,7 @@ At the start of every new session, before reading code or changing anything, ask
 | Developer | Who | Area | Tasks |
 |:---|:---|:---|:---|
 | **Nanda** | owner: decisions, Plugin API, reviews, merges, releases | core, proxy, CA and trust, loader, installer, runtime, i18n core | see "Who does what" in `docs/phase-1/README.md` |
-| **Contributor** | anyone, through a PR that Nanda merges | plugins, SDK examples, tests and fixtures, translations, docs, research | 1.1.9, 1.2.1–1.2.4, 1.2.7, 1.2.9, 1.3.6, 1.3.7, 1.6.2, 1.6.4, 1.7.3, 1.7.5 |
+| **Contributor** | anyone, through a PR that Nanda merges | plugins, SDK examples, tests and fixtures, translations, docs, research | had: 1.1.9, 1.2.1–1.2.4, 1.2.7, 1.2.9, 1.3.6, 1.3.7, 1.6.2, 1.6.4, 1.7.3, 1.7.5 |
 
 If unsure, stop and ask the human to check `docs/phase-1/README.md`.
 
