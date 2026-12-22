@@ -14,7 +14,7 @@ use phoecord_core::{
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -611,7 +611,55 @@ const TICK: Duration = Duration::from_millis(1);
 pub struct WasmRuntime {
     engine: Engine,
     limits: WasmLimits,
-    stop: Arc<AtomicBool>,
+    clock: Arc<Clock>,
+}
+
+/// The epoch clock wakes a thousand times a second, so it only runs while there is a plugin.
+#[derive(Default)]
+struct Clock {
+    state: Mutex<ClockState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ClockState {
+    plugins: usize,
+    stop: bool,
+}
+
+impl Clock {
+    fn update(&self, f: impl FnOnce(&mut ClockState)) {
+        f(&mut self.state.lock().unwrap());
+        self.changed.notify_all();
+    }
+
+    fn run(&self, engine: &Engine) {
+        loop {
+            let state = self.state.lock().unwrap();
+            let idle = |s: &mut ClockState| s.plugins == 0 && !s.stop;
+            if self.changed.wait_while(state, idle).unwrap().stop {
+                return;
+            }
+            std::thread::sleep(TICK);
+            engine.increment_epoch();
+        }
+    }
+}
+
+/// Keeps the clock running while it lives.
+struct Ticking(Arc<WasmRuntime>);
+
+impl Ticking {
+    fn new(runtime: &Arc<WasmRuntime>) -> Ticking {
+        runtime.clock.update(|s| s.plugins += 1);
+        Ticking(runtime.clone())
+    }
+}
+
+impl Drop for Ticking {
+    fn drop(&mut self) {
+        self.0.clock.update(|s| s.plugins -= 1);
+    }
 }
 
 impl WasmRuntime {
@@ -624,22 +672,17 @@ impl WasmRuntime {
         config.wasm_component_model(true);
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;
-        let stop = Arc::new(AtomicBool::new(false));
+        let clock = Arc::new(Clock::default());
         {
-            let (engine, stop) = (engine.clone(), stop.clone());
+            let (engine, clock) = (engine.clone(), clock.clone());
             std::thread::Builder::new()
                 .name("phoecord-wasm-clock".into())
-                .spawn(move || {
-                    while !stop.load(Ordering::Relaxed) {
-                        std::thread::sleep(TICK);
-                        engine.increment_epoch();
-                    }
-                })?;
+                .spawn(move || clock.run(&engine))?;
         }
         Ok(Arc::new(WasmRuntime {
             engine,
             limits,
-            stop,
+            clock,
         }))
     }
 
@@ -650,7 +693,7 @@ impl WasmRuntime {
 
 impl Drop for WasmRuntime {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.clock.update(|s| s.stop = true);
     }
 }
 
@@ -780,8 +823,6 @@ impl Setup {
 
 /// A plugin that is a WASM component.
 pub struct WasmPlugin {
-    /// Keeps the epoch clock running for as long as the plugin lives.
-    _runtime: Arc<WasmRuntime>,
     manifest: Manifest,
     events: EventFilter,
     worker: Mutex<Worker>,
@@ -802,6 +843,9 @@ impl WasmPlugin {
         let component = Component::new(&runtime.engine, wasm)?;
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
         // The guest links `std`, which imports WASI. No WASI is provided: any call traps. These
+    /// Keeps the epoch clock running for as long as the plugin lives (after `worker`, so it is
+    /// dropped once the guest is gone).
+    _ticking: Ticking,
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
         linker.define_unknown_imports_as_traps(&component)?;
@@ -817,6 +861,7 @@ impl WasmPlugin {
                 )
             })?;
         let engine = runtime.engine.clone();
+        let ticking = Ticking::new(runtime);
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
@@ -908,7 +953,7 @@ impl WasmPlugin {
             )));
         }
         Ok(WasmPlugin {
-            _runtime: runtime.clone(),
+            _ticking: ticking,
             manifest,
             events: setup.events,
             worker: Mutex::new(Worker {
@@ -1093,3 +1138,17 @@ mod tests {
         assert!(tree_to_val(&deep).is_err());
     }
 }
+
+    #[test]
+    fn the_clock_runs_only_while_a_plugin_lives() {
+        let rt = WasmRuntime::new().unwrap();
+        let plugins = || rt.clock.state.lock().unwrap().plugins;
+        assert_eq!(plugins(), 0);
+        let one = Ticking::new(&rt);
+        assert_eq!(plugins(), 1);
+        // A package that fails to load does not leave it running.
+        assert!(WasmPlugin::from_bytes(&rt, b"(component)").is_err());
+        assert_eq!(plugins(), 1);
+        drop(one);
+        assert_eq!(plugins(), 0);
+    }
