@@ -257,6 +257,7 @@ plugin-desc-always_expand_roles = Показывать все роли во вс
 plugin-desc-no_f1 = F1 больше не открывает справку Discord (Phoenix)
 plugin-desc-no_pending_count = Скрывать число входящих заявок в друзья (Phoenix)
 plugin-desc-no_animations = Новые и удалённые сообщения появляются и исчезают сразу, без затухания (Phoenix)
+plugin-desc-notification_volume = Уведомления, звонки и другие звуки приложения тише, а голоса как были (Phoenix, нужен перезапуск)
 plugin-desc-better_settings = Настройки без затухания и меню шестерёнки с подменю (Phoenix)
 plugin-desc-voice_chat_double_click = Заходить в голосовой канал двойным кликом, а не одиночным (Phoenix)
 voice-double-click-hint-title = Голосовой канал

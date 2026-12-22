@@ -104,6 +104,7 @@ pub const KNOWN: &[&str] = &[
     "composer_select",
     "client_theme",
     "no_mosaic",
+    "notification_volume",
     "call_timer",
     "pin_dms",
 ];
@@ -1989,6 +1990,27 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Str(crate::client_theme::DEFAULT_COLOR.into()),
             "setting-client-theme-color",
         )],
+        // Percents, 0 to 100; Vencord has the first alone, for every sound.
+        "notification_volume" => vec![
+            SettingSpec::new(
+                "notificationVolume",
+                SettingKind::Number,
+                Val::Int(100),
+                "setting-notification-volume",
+            ),
+            SettingSpec::new(
+                "callVolume",
+                SettingKind::Number,
+                Val::Int(100),
+                "setting-call-volume",
+            ),
+            SettingSpec::new(
+                "otherVolume",
+                SettingKind::Number,
+                Val::Int(100),
+                "setting-other-volume",
+            ),
+        ],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

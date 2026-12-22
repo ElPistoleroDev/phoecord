@@ -253,6 +253,7 @@ plugin-desc-always_expand_roles = Wszystkie role w okienkach profilu, bez przyci
 plugin-desc-no_f1 = F1 nie otwiera strony pomocy Discorda (Phoenix)
 plugin-desc-no_pending_count = Ukryj liczbę przychodzących zaproszeń do znajomych (Phoenix)
 plugin-desc-no_animations = Nowe i usunięte wiadomości pojawiają się od razu, bez zanikania (Phoenix)
+plugin-desc-notification_volume = Ciszej powiadomienia, dzwonki i inne dźwięki aplikacji, bez zmiany głosów (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-better_settings = Ustawienia bez zanikania i menu koła zębatego z podmenu (Phoenix)
 plugin-desc-voice_chat_double_click = Dołączaj do kanału głosowego dwuklikiem zamiast pojedynczym kliknięciem (Phoenix)
 voice-double-click-hint-title = Kanał głosowy

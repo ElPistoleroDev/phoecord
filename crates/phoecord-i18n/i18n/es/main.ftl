@@ -251,6 +251,7 @@ plugin-desc-always_expand_roles = Muestra todos los roles en las ventanas emerge
 plugin-desc-no_f1 = Impide que F1 abra la página de ayuda de Discord (Phoenix)
 plugin-desc-no_pending_count = Oculta el contador de solicitudes de amistad entrantes (Phoenix)
 plugin-desc-no_animations = Muestra los mensajes nuevos y eliminados al instante, sin fundido (Phoenix)
+plugin-desc-notification_volume = Baja las notificaciones, los tonos de llamada y otros sonidos de la aplicación, sin tocar las voces (Phoenix, hace falta reiniciar)
 plugin-desc-better_settings = Ajustes sin fundido y el menú del engranaje con submenús (Phoenix)
 plugin-desc-voice_chat_double_click = Únete a un canal de voz con doble clic en lugar de uno solo (Phoenix)
 voice-double-click-hint-title = Canal de voz
