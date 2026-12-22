@@ -298,12 +298,26 @@ struct State {
     rights: Vec<Right>,
     /// Rights a call was refused for, so each is logged once.
     refused: Vec<Right>,
+    /// Whether there is a caller to answer host calls: not while the guest is instantiated and
+    /// asked for its manifest, where waiting for an answer would never end.
+    serving: bool,
+    /// The guest called the host before `serving`; said once at its first event.
+    called_early: bool,
+    /// The last line it logged before `serving`: where it panicked, if it does not start.
+    early_log: Option<String>,
 }
+
+/// What a host call answers while the plugin starts, and the log line about it.
+const TOO_EARLY: &str = "the host answers no calls while the plugin starts (its `new` and `manifest`): call it from `on_event`";
 
 impl State {
     /// Ask the caller to run a host call and wait for its answer.
     fn call(&mut self, call: HostCall) -> Result<HostReply, String> {
         const GONE: &str = "the host went away";
+        if !self.serving {
+            self.called_early = true;
+            return Err(TOO_EARLY.into());
+        }
         let asked = Instant::now();
         self.up.send(Up::Host(call)).map_err(|_| GONE)?;
         let reply = self.down.recv();
@@ -324,7 +338,7 @@ impl State {
             "this plugin has no `{}` right (add it to `rights` in plugin.toml)",
             right.name()
         );
-        if !self.refused.contains(&right) {
+        if self.serving && !self.refused.contains(&right) {
             self.refused.push(right);
             let _ = self.call_unit(HostCall::Log(msg.clone()));
         }
@@ -374,10 +388,10 @@ impl wit_host::Host for State {
     }
     fn kv_get(&mut self, key: String) -> Result<Option<wit::Tree>, String> {
         self.allow(Right::Kv)?;
-        Ok(self
-            .call_val(HostCall::KvGet(key))
-            .as_ref()
-            .map(val_to_tree))
+        match self.call(HostCall::KvGet(key))? {
+            HostReply::Val(v) => Ok(v.as_ref().map(val_to_tree)),
+            _ => Err("unexpected host reply".into()),
+        }
     }
     fn kv_set(&mut self, key: String, value: wit::Tree) -> Result<(), String> {
         self.allow(Right::Kv)?;
@@ -394,6 +408,9 @@ impl wit_host::Host for State {
         self.call_unit(HostCall::Notify(title, body))
     }
     fn log(&mut self, message: String) {
+        if !self.serving {
+            self.early_log = Some(message.clone());
+        }
         let _ = self.call_unit(HostCall::Log(message));
     }
     fn emit_send(&mut self, op: i64, payload: wit::Tree) -> Result<(), String> {
@@ -826,6 +843,9 @@ pub struct WasmPlugin {
     manifest: Manifest,
     events: EventFilter,
     worker: Mutex<Worker>,
+    /// Keeps the epoch clock running for as long as the plugin lives (after `worker`, so it is
+    /// dropped once the guest is gone).
+    _ticking: Ticking,
     disabled: AtomicBool,
     limits: WasmLimits,
     /// When recent overruns happened.
@@ -841,11 +861,9 @@ impl WasmPlugin {
     /// Compile `wasm` (a component) and start its worker.
     pub fn new(runtime: &Arc<WasmRuntime>, wasm: &[u8], setup: Setup) -> Result<WasmPlugin, Error> {
         let component = Component::new(&runtime.engine, wasm)?;
+        let ticking = Ticking::new(runtime);
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
         // The guest links `std`, which imports WASI. No WASI is provided: any call traps. These
-    /// Keeps the epoch clock running for as long as the plugin lives (after `worker`, so it is
-    /// dropped once the guest is gone).
-    _ticking: Ticking,
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
         linker.define_unknown_imports_as_traps(&component)?;
@@ -861,7 +879,6 @@ impl WasmPlugin {
                 )
             })?;
         let engine = runtime.engine.clone();
-        let ticking = Ticking::new(runtime);
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
@@ -885,6 +902,9 @@ impl WasmPlugin {
                         hard_timeout: limits.hard_timeout,
                         rights,
                         refused: Vec::new(),
+                        serving: false,
+                        called_early: false,
+                        early_log: None,
                     },
                 );
                 store.limiter(|s| &mut s.limits);
@@ -912,12 +932,18 @@ impl WasmPlugin {
                         let _ = ready_tx.send(Ok(m));
                     }
                     Err(e) => {
-                        let _ = ready_tx.send(Err(format!("{e:#}")));
+                        let said = store.data_mut().early_log.take();
+                        let said = said.map(|s| format!("{s}: ")).unwrap_or_default();
+                        let _ = ready_tx.send(Err(format!("{said}{e:#}")));
                         return;
                     }
                 }
+                store.data_mut().serving = true;
                 while let Ok(Down::Job(job)) = store.data().down.recv() {
                     begin_job(&mut store);
+                    if std::mem::take(&mut store.data_mut().called_early) {
+                        let _ = store.data_mut().call_unit(HostCall::Log(TOO_EARLY.into()));
+                    }
                     let result = instance
                         .call_wants(&mut store, &job.kind)
                         .and_then(|wanted| {
@@ -1137,7 +1163,6 @@ mod tests {
         };
         assert!(tree_to_val(&deep).is_err());
     }
-}
 
     #[test]
     fn the_clock_runs_only_while_a_plugin_lives() {
@@ -1152,3 +1177,4 @@ mod tests {
         drop(one);
         assert_eq!(plugins(), 0);
     }
+}
