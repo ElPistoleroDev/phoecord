@@ -17,7 +17,7 @@
 //!     -> *mut Answer
 //! ```
 //!
-//! Read from Stable 2.0.101989. Nothing is taken for granted: the function is found by its check
+//! Read from Stable 2.0.101989; Canary 2.0.102113 has the same function. Nothing is taken for granted: the function is found by its check
 //! that the block is `channels * 480` samples for 1 to 8 channels; its one caller must pass it a
 //! 48 kHz block with an input whose "muted" byte is the engine's own mute flag, and must keep the
 //! answer's gate byte as the state it publishes. Anything else is a miss, and the feature is off.

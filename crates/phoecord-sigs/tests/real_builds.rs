@@ -841,14 +841,21 @@ fn the_context_menus_hook_sites_are_found_on_the_given_builds() {
             assert!(found.is_ok(), "{name}: {wanted}: {found:?}");
         }
         // A DM row's own menu builder (2.0.101989, #1136): found once the records are 0x220
-        // bytes (older builds build DM rows' menus with the user builder).
-        let (_, dm) = names
-            .iter()
-            .find(|(n, _)| n == "dm_menu_builder")
-            .unwrap_or_else(|| panic!("{name}: dm_menu_builder not reported"));
-        eprintln!("{name}: dm_menu_builder {dm:x?}");
+        // bytes (older builds build DM rows' menus with the user builder), or, since Canary
+        // 2.0.102037, the row's own function that builds it in place.
+        let [dm, inline] = ["dm_menu_builder", "dm_menu_inline"].map(|wanted| {
+            let (_, found) = names
+                .iter()
+                .find(|(n, _)| n == wanted)
+                .unwrap_or_else(|| panic!("{name}: {wanted} not reported"));
+            eprintln!("{name}: {wanted} {found:x?}");
+            found
+        });
         if menu.layout.size >= 0x220 {
-            assert!(dm.is_ok(), "{name}: dm_menu_builder: {dm:?}");
+            assert!(
+                dm.is_ok() != inline.is_ok(),
+                "{name}: not one DM menu: {dm:?}, {inline:?}"
+            );
         }
     }
 }

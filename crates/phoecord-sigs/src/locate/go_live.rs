@@ -4,7 +4,7 @@
 //! Everything is one of the client's own actions, called with the arguments its listeners give:
 //!
 //! - **open**: `open(window, cx)`, the one caller of the window's opener (which loads "browser
-//!   picker" and "MediaEngineStore.supportsInApp") that asks for the screens tab, a word of 1 at
+//!   picker" and "go live", its two ways on) that asks for the screens tab, a word of 1 at
 //!   [`TAB`] of the options it builds. It fills the window's state with your last quality and
 //!   sound settings before it returns.
 //! - **start**: `start_as(source: *mut Option<String>, pid_tag, pid, window, cx)`, what a click
@@ -19,7 +19,8 @@
 //!   connection of this client and the key of your stream in its channel. Where they keep their
 //!   answer is checked against how the stop function reads it.
 //!
-//! Windows x64 only. On a build whose code has another shape every part is a miss.
+//! Windows x64 only: Stable 2.0.101989, Canary 2.0.102037 and 2.0.102113; on Stable 2.0.101652
+//! the start takes other arguments, a miss. On a build whose code has another shape every part is a miss.
 
 use crate::{
     Found,
@@ -78,7 +79,7 @@ pub fn go_live(ix: &Index<'_>) -> Found<GoLive> {
     }
     let open = ix
         .literal(b"browser picker")
-        .and(&ix.literal(b"MediaEngineStore.supportsInApp"))
+        .and(&ix.literal(b"go live"))
         .callers()
         .filter(|f| opens_on_screens(&f.steps()))
         .one("go live: the opener on the screens tab")?
