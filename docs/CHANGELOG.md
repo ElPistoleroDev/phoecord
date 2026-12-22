@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Windows: a thread the client started just as PhoeCord installed or removed a hook was not paused with the others and could run into half-changed code. Threads started meanwhile are now paused too.
 - A set of hooks that failed to install half way freed the ones already in, though a client thread could still be inside one of them. They are now taken out but kept in memory.
 - A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
+- A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
 
 ## [1.4.3] - 2026-12-20
 

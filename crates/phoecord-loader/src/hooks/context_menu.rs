@@ -2909,7 +2909,7 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usi
                 // The translation is drawn under this row: wake it now and while the answer is
                 // on its way (P.96).
                 // SAFETY: a click runs on the UI thread with the client's own app, outside a draw.
-                unsafe { crate::hooks::row_ui::wake_row(app, message_id) };
+                unsafe { crate::hooks::row_ui::wake_row(window, app, message_id) };
             }
             let _ = std::thread::Builder::new()
                 .name("phoecord-menu-click".into())

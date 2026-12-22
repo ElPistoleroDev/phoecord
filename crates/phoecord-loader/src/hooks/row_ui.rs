@@ -445,9 +445,12 @@ pub unsafe fn wake_on_frame(window: usize) {
 /// start (P.96): a click in the client's hover bar runs outside the row's draw, so without
 /// this its "Translating…" and its pulse are not drawn until the next natural frame.
 ///
+/// `clicked` is the window the client gave a listener that is not one of [`crate::hooks::click`]'s
+/// (a menu item's), `0` for one that is.
+///
 /// # Safety
-/// On the client's UI thread with its own `app`, outside a draw.
-pub unsafe fn wake_row(app: usize, message: u64) -> bool {
+/// On the client's UI thread with its own `app` and live `clicked`, outside a draw.
+pub unsafe fn wake_row(clicked: usize, app: usize, message: u64) -> bool {
     if let Ok(mut pending) = PENDING_WAKE.lock()
         && !pending.iter().any(|&(id, _)| id == message)
         && pending.len() < 32
@@ -467,7 +470,11 @@ pub unsafe fn wake_row(app: usize, message: u64) -> bool {
     };
     let (entity, window) = {
         let inner = shared.lock();
-        (inner.entities.get(&message).copied(), inner.window)
+        let window = match clicked {
+            0 => crate::hooks::click::window_or(inner.window),
+            clicked => clicked,
+        };
+        (inner.entities.get(&message).copied(), window)
     };
     let Some(entity) = entity else {
         return false;
@@ -475,7 +482,7 @@ pub unsafe fn wake_row(app: usize, message: u64) -> bool {
     // SAFETY: the caller's contract; `entity` is an id the client gave this hook's renders.
     let notified = unsafe { frames::notify(app, entity) };
     if let Some(frames) = ROW_FRAMES.get() {
-        // SAFETY: on the UI thread, `window` the one the row was drawn in; the delayed asks
+        // SAFETY: on the UI thread, `window` the clicked one, live now; the delayed asks
         // redraw the row while Translate's answer is on its way (a few frames each, not a frame
         // per millisecond: each is a callback per frame until its time comes).
         for delay in [0, 150, 400, 1000, 2500, 5000, 9000] {
@@ -1304,9 +1311,9 @@ impl RowClicks {
         self
     }
 
-    /// The window of the last row drawn.
+    /// The window to ask for a frame: the clicked one, else that of the last row drawn.
     fn window(&self) -> usize {
-        self.shared.lock().window
+        crate::hooks::click::window_or(self.shared.lock().window)
     }
 
     /// Where the "Details" link under a rickroll goes (channel, message).
@@ -1378,7 +1385,7 @@ impl RowClicks {
                 if let Some(frames) = self.frames {
                     let window = self.window();
                     // SAFETY: the client's own functions; a click runs on the UI thread, and
-                    // `window` is the one the row was drawn in.
+                    // `window` is the clicked one, live while its handler runs.
                     let pushed = unsafe {
                         frames.request_entity(&crate::hooks::ProcessMemory, window, entity)
                     };
@@ -2110,6 +2117,27 @@ mod tests {
         }
         assert_eq!(clicks.press(key), Some(5 << 32 | 3));
         assert_eq!(clicks.window(), 0x1234);
+    }
+
+    /// The window of the last row drawn may be closed by the time a row in another is clicked:
+    /// the frame is asked of the clicked one.
+    #[cfg(native_hooks)]
+    #[test]
+    fn a_click_asks_the_window_it_was_made_in() {
+        use crate::hooks::frames::tests::{frames, kept_window};
+        let (last_drawn, last_drawn_asked) = kept_window();
+        let (clicked, clicked_asked) = kept_window();
+        let shared = Shared::new(false);
+        let key = shared.lock().actions.key(&RowAction::History(ID));
+        {
+            let mut inner = shared.lock();
+            inner.note_entity(ID, 5 << 32 | 3);
+            inner.window = last_drawn;
+        }
+        let clicks = RowClicks::new(shared, |_, _| (), |_| ()).with_frames(Some(frames()));
+        assert!(clicks.route());
+        crate::hooks::click::stand_in::press(ROW_KEYS + key, clicked, 0xA9);
+        assert_eq!((clicked_asked(), last_drawn_asked()), (1, 0));
     }
 
     /// P.8: the "Details" link under a rickroll opens AntiRickroll's window for that message.

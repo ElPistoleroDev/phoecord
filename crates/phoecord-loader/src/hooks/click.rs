@@ -187,6 +187,17 @@ pub fn last_context() -> Option<(usize, usize)> {
     CONTEXT.with(|c| c.get())
 }
 
+/// The window to ask for a frame after a click: that of the click whose handler is running, which
+/// is live, else `last_drawn`, the one a render was given last, which may have been closed since.
+/// What was clicked is drawn in the clicked window, and a callback on any live window's frames
+/// notifies a view by its entity, in whichever window shows it.
+pub fn window_or(last_drawn: usize) -> usize {
+    last_context()
+        .map(|(window, _)| window)
+        .filter(|&window| window != 0)
+        .unwrap_or(last_drawn)
+}
+
 /// The client's `__rust_alloc(size, align)`.
 pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 /// `Fn::call(data, event, window, app)`.
@@ -290,10 +301,11 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: u
         POSITION.with(|p| p.set(fields.and_then(|(_, position)| position)));
         CONTEXT.with(|c| c.set(Some((window, app))));
         dispatch(key, app);
-        CONTEXT.with(|c| c.set(None));
-        POSITION.with(|p| p.set(None));
-        LAST.with(|l| l.set(None));
     }));
+    // After a panic too: a window kept past its click may be closed when it is used.
+    CONTEXT.with(|c| c.set(None));
+    POSITION.with(|p| p.set(None));
+    LAST.with(|l| l.set(None));
 }
 
 /// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
@@ -464,6 +476,12 @@ pub(crate) mod stand_in {
                 ((*vtable).call)((rc + 16) as *const usize, event, 0x71, 0xA9);
             }
         }
+    }
+
+    /// A click on an element of `window` whose listener reports `key`.
+    pub fn press(key: usize, window: usize, app: usize) {
+        // SAFETY: the listener's data is one key, and 0xE7 is no address (as in [`click`]).
+        unsafe { on_click(&raw const key, 0xE7, window, app) }
     }
 }
 
@@ -666,6 +684,31 @@ mod tests {
         }
         assert_eq!(*SEEN.lock().unwrap(), [Some(double_shift), None]);
         assert_eq!(last_click(), None, "nothing outside a handler");
+    }
+
+    /// A handler that panics must not leave its window and app behind: the window may be closed
+    /// by the time something outside a click asks.
+    #[test]
+    fn a_panic_in_a_handler_leaves_no_click_behind() {
+        let base = ROUTED_KEYS + (200 << 20);
+        assert!(route(base, |_, _| panic!("a handler's panic")));
+        stand_in::press(base, 0x71, 0xA9);
+        assert_eq!(last_context(), None);
+        assert_eq!((last_click(), last_position()), (None, None));
+    }
+
+    #[test]
+    fn the_window_to_ask_is_the_clicked_one_only_while_its_handler_runs() {
+        static ASKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+        let base = ROUTED_KEYS + (203 << 20);
+        assert!(route(base, |_, _| ASKED
+            .lock()
+            .unwrap()
+            .push(window_or(0x33))));
+        stand_in::press(base, 0x71, 0xA9);
+        stand_in::press(base, 0, 0xA9);
+        assert_eq!(*ASKED.lock().unwrap(), [0x71, 0x33]);
+        assert_eq!(window_or(0x33), 0x33, "outside a click");
     }
 
     #[test]
