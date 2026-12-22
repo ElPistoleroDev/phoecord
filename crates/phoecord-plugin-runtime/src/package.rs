@@ -638,13 +638,8 @@ impl PackagePlugin {
     /// line to log: the package was reloaded, or it changed but the old version keeps running.
     /// `None` when nothing changed. A broken new version leaves the old one running.
     pub fn reload_if_changed(&self) -> Option<String> {
-        {
-            let mut w = self.watch.lock().unwrap();
-            let now = stamp(&self.dir);
-            if now == w.seen {
-                return None;
-            }
-            w.seen = now;
+        if !self.files_changed() {
+            return None;
         }
         match build(&self.runtime, &self.dir, Some(&self.manifest.id)) {
             Ok(new) => {
@@ -655,13 +650,25 @@ impl PackagePlugin {
                 self.problems.lock().unwrap().extend(new.problems);
                 Some(format!("plugin {} reloaded", self.manifest.id))
             }
-            Err(e) => Some(format!(
-                "plugin {} was changed on disk but not reloaded (the old version keeps running): {e}",
-                self.manifest.id
-            )),
+            Err(e) => Some(not_reloaded(&self.manifest.id, &e)),
         }
     }
 }
+
+    /// Whether the files differ from the ones last looked at (which these now are).
+    fn files_changed(&self) -> bool {
+        let mut w = self.watch.lock().unwrap();
+        let now = stamp(&self.dir);
+        let changed = now != w.seen;
+        w.seen = now;
+        changed
+    }
+}
+
+fn not_reloaded(id: &str, why: &str) -> String {
+    format!(
+        "plugin {id} was changed on disk but not reloaded (the old version keeps running): {why}"
+    )
 
 impl Plugin for PackagePlugin {
     fn manifest(&self) -> &Manifest {
@@ -814,13 +821,21 @@ impl PackageSet {
         let mut next: Vec<Arc<dyn Plugin>> = Vec::new();
         for (dir, name) in dirs.iter().zip(&present) {
             if let Some(p) = running.iter().find(|p| &p.manifest().id == name) {
-                next.push(p.clone());
-                if let Some(typed) = self.loaded.get(name)
-                    && let Some(line) = typed.reload_if_changed()
-                {
-                    logs.push(line);
+                // A changed package becomes a new instance, not new code in the old one: the
+                // manifest (fetch hosts, menu entries, settings, version) changes with it, and
+                // an event the old version is still busy with holds up nobody.
+                if self.loaded.get(name).is_some_and(|l| l.files_changed()) {
+                    match PackagePlugin::load_with(&self.runtime, dir, self.strings.clone()) {
+                        Ok(new) => {
+                            logs.push(format!("plugin {name} reloaded"));
+                            next.push(self.adopt(name, new));
+                            continue;
+                        }
+                        Err(e) => logs.push(not_reloaded(name, &e)),
+                    }
                 }
                 continue;
+                next.push(p.clone());
             }
             let now = stamp(dir);
             if self.failed.get(name) == Some(&now) {
