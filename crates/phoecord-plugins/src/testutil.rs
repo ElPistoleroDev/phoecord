@@ -141,6 +141,8 @@ pub struct Rec {
     pub channel_guilds: HashMap<u64, u64>,
     /// Every `message_command` the host ran, in order.
     pub message_commands: Vec<(phoecord_core::MessageCommand, u64)>,
+    /// Every link `open_link_in_client` took, in order.
+    pub client_links: Vec<phoecord_core::client_link::ClientLink>,
     /// Why `message_command` refuses, when it does.
     pub commands_refused: Option<String>,
     /// What `guild_emojis` answers, by guild.
@@ -254,6 +256,11 @@ impl Host for Rec {
     }
     fn channel_guild(&self, channel: u64) -> Option<u64> {
         self.channel_guilds.get(&channel).copied()
+    }
+    fn open_link_in_client(&mut self, url: &str) -> Result<(), String> {
+        let link = phoecord_core::client_link::ClientLink::parse(url).ok_or("not a link")?;
+        self.client_links.push(link);
+        Ok(())
     }
     fn message_command(
         &mut self,

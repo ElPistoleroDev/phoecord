@@ -24,7 +24,7 @@
 //! | `avatars.push` | proxy → loader | `users`: pairs of user id and nullable avatar hash; empty for keep-alive |
 //! | `profile.get` | loader → proxy | `id`, `user` |
 //! | `profile.data` | proxy → loader | `id`, `url?`, `body?` (JSON text) |
-//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
+//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, or a channel or message link to go to) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
@@ -1135,12 +1135,27 @@ pub fn parse_menu_action(payload: &Value) -> Option<(String, String, Click)> {
     Some((s("plugin")?, s("entry")?, click))
 }
 
-/// A plugin's window opening or closing, as the proxy tells the loader.
+/// What a plugin in the proxy asks of the client: its window opening or closing, or a place to go
+/// to (`Host::open_link_in_client`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum ModalOp {
-    Open { plugin: String, modal: WireModal },
-    Close { plugin: String, modal: String },
+    Open {
+        plugin: String,
+        modal: WireModal,
+    },
+    Close {
+        plugin: String,
+        modal: String,
+    },
+    Link {
+        plugin: String,
+        /// A channel or message link; the loader reads it again.
+        url: String,
+        account: u64,
+        /// Whether another account is known beside it.
+        several: bool,
+    },
 }
 
 /// A [`Modal`] on the wire.

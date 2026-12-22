@@ -64,6 +64,7 @@ Ask: *"Could a program between the client and Discord do this by changing the tr
 | a command that needs its channel, `rest`, `fetch` or kv as itself (`execute(args, { channel })`) | the plugin watches `POST /interactions`, reads the call with `commands::invocation`, does the work and keeps the answer; `commands::kept_answer` shows it (an empty answer shows nothing, e.g. after sending a real message) | e.g. `custom_commands.rs`, `petpet.rs` |
 | `UserStore.getCurrentUser()` | `host.self_id()` | more account facts: `host.guild_emojis`, `host.channel_guild` |
 | chat bar buttons, keys, buttons in the server list or title bar, a settings page | `Manifest.menu` with `MenuKind::ChatBar`, `Shortcut`, `ServerList`, `TitleBar`, `SettingsPage` | Phoenix only; also offer a `/phoecord` command, for Electron |
+| `NavigationRouter.transitionTo`, `MessageActions.jumpToMessage` | `host.open_link_in_client("https://discord.com/channels/<server or @me>/<channel>/<message>")` | built-in plugins, Windows; only for something the user did; `Err` when the client cannot be told or another account is on screen: offer the link instead |
 | a modal (`openModal`) | `host.open_modal(Modal { .. })`, answers as `UiEvent::ModalField`, `ModalAction`, `ModalClosed` | text, fields, images and buttons, not React; `Err` where the client's UI is not hooked |
 | other React components | a loader hook (3.5) | |
 | `start()` / `stop()` | nothing: the host calls `wants` / `on_event` only while the plugin is enabled | keep state inside the plugin struct |

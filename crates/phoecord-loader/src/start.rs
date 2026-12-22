@@ -77,6 +77,8 @@ pub fn engine_from(
     shared.modals = Arc::new(crate::ui::modal::SharedSink);
     // The client's own reply and edit commands, for MessageClickActions (2.4.18).
     shared.message_commands = Arc::new(crate::hooks::message_command::SharedSink);
+    // A plugin's channel or message link goes to the client this runs in.
+    shared.client_links = Arc::new(crate::client_link::Here);
     // The client's own streamer mode switch, for StreamerModeOnStream (P.73).
     shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
     let soundboard = cfg.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID);

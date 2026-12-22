@@ -3285,7 +3285,7 @@ pub fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
 }
 
 /// Takes the windows the proxy's plugins open and close (`modal.poll`) and gives them to the
-/// modal surface. Ends when this process turns out to run the plugins itself. A proxy that came
+/// modal surface, and the links they go to. Ends when this process turns out to run the plugins itself. A proxy that came
 /// late or was started anew is told first who this client is ([`crate::report`]).
 pub fn relay_windows() {
     use phoecord_transport::modal::ModalSink;
@@ -3318,6 +3318,20 @@ pub fn relay_windows() {
                         op: Some(crate::ipc::ModalOp::Close { plugin, modal }),
                         ..
                     }) => sink.close(&plugin, &modal),
+                    Ok(Msg::ModalOp {
+                        op:
+                            Some(crate::ipc::ModalOp::Link {
+                                plugin,
+                                url,
+                                account,
+                                several,
+                            }),
+                        ..
+                    }) => {
+                        if let Err(e) = open_link(&plugin, &url, account, several) {
+                            Logger::from_env().log(&format!("client link: {plugin}: {e}"));
+                        }
+                    }
                     Ok(_) => {}
                     // No proxy (yet): ask again later.
                     Err(_) => std::thread::sleep(Duration::from_secs(2)),
@@ -3327,6 +3341,19 @@ pub fn relay_windows() {
     if let Err(e) = spawned {
         Logger::from_env().log(&format!("modal: no thread for the proxy's windows ({e})"));
     }
+}
+
+/// Goes to the place a plugin in the proxy asked for.
+fn open_link(plugin: &str, url: &str, account: u64, several: bool) -> Result<(), String> {
+    use phoecord_transport::client_link::{Asked, ClientLinkSink};
+    let link = phoecord_core::client_link::ClientLink::parse(url)
+        .ok_or("not a link to a Discord channel or message")?;
+    let asked = Asked {
+        link,
+        account,
+        several,
+    };
+    crate::client_link::Here.go(plugin, asked)
 }
 
 /// Whether a plugin that draws in the message rows is on at start.

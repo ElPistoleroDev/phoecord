@@ -2,11 +2,13 @@
 //! store, rate limits). The only network-shaped part is the [`Network`] a transport supplies.
 
 use crate::account::Account;
+use crate::client_link::{Asked, ClientLinkSink, NoClientLinks};
 use crate::config::Config;
 use crate::message_command::{MessageCommandSink, NoMessageCommands};
 use crate::modal::{ModalSink, NoModals};
 use crate::streamer_mode::{NoStreamerMode, StreamerModeSink};
 use crate::timers::Timers;
+use phoecord_core::client_link::ClientLink;
 use phoecord_core::{ChainHost, FilePart, Host, HostResponse, MessageCommand, Modal, Val};
 use phoecord_i18n::PluginStrings;
 use std::collections::{HashMap, VecDeque};
@@ -292,6 +294,11 @@ type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 pub const PLUGIN_REST_BURST: usize = 5;
 pub const PLUGIN_REST_WINDOW: Duration = Duration::from_secs(5);
 
+/// Links one plugin may open in the client (`Host::open_link_in_client`) per
+/// [`CLIENT_LINK_WINDOW`]: a person clicking about, not a loop.
+pub const CLIENT_LINK_BURST: usize = 5;
+pub const CLIENT_LINK_WINDOW: Duration = Duration::from_secs(10);
+
 /// State shared by every [`ProxyHost`]. Each lock is taken per call, never held across the chain.
 pub struct Shared {
     pub account: Mutex<Account>,
@@ -306,6 +313,7 @@ pub struct Shared {
     config_lock: Mutex<()>,
     notify_limit: Mutex<RateLimiter>,
     rest_limit: Mutex<RateLimiter>,
+    client_link_limit: Mutex<RateLimiter>,
     notifier: Notifier,
     /// Pending plugin timers (`Host::schedule`), fired by the proxy's timer driver.
     pub timers: Arc<Timers>,
@@ -329,6 +337,9 @@ pub struct Shared {
     /// Where `Host::message_command` sends the client's own reply and edit commands (task
     /// 2.4.18): [`NoMessageCommands`] until a host that drives the client's UI puts its own here.
     pub message_commands: Arc<dyn MessageCommandSink>,
+    /// Where `Host::open_link_in_client` sends a channel or message link: [`NoClientLinks`] until
+    /// a host that reaches the client's loader puts its own here.
+    pub client_links: Arc<dyn ClientLinkSink>,
     /// Where `Host::set_streamer_mode` switches the client's streamer mode (P.73):
     /// [`NoStreamerMode`] until a host inside the client puts its own here. The observer behind
     /// the proxy may have one too: the switch is the client's own state, not the wire's.
@@ -486,6 +497,7 @@ impl Shared {
             notify_limit: Mutex::new(RateLimiter::new(5, Duration::from_secs(60))),
             // Discord API calls per plugin: 1 a second on average, in bursts of up to 5.
             rest_limit: Mutex::new(RateLimiter::new(PLUGIN_REST_BURST, PLUGIN_REST_WINDOW)),
+            client_link_limit: Mutex::new(RateLimiter::new(CLIENT_LINK_BURST, CLIENT_LINK_WINDOW)),
             notifier,
             timers: Arc::new(Timers::default()),
             dev: Arc::new(crate::dev::DevBus::default()),
@@ -496,6 +508,7 @@ impl Shared {
             messages: |_, _, _| {},
             modal_accounts: Mutex::default(),
             message_commands: Arc::new(NoMessageCommands),
+            client_links: Arc::new(NoClientLinks),
             streamer_mode: Arc::new(NoStreamerMode),
             read_only: false,
         }
@@ -758,6 +771,24 @@ impl Host for ProxyHost<'_> {
         self.shared
             .message_commands
             .run(&self.plugin, command, message_id)
+    }
+
+    fn open_link_in_client(&mut self, url: &str) -> Result<(), String> {
+        let link = ClientLink::parse(url).ok_or("not a link to a Discord channel or message")?;
+        let account = self.self_id().ok_or("no account is signed in yet")?;
+        let several = self.self_ids().iter().any(|id| *id != account);
+        self.shared
+            .client_link_limit
+            .lock()
+            .unwrap()
+            .check(&self.plugin, Instant::now())
+            .map_err(|wait| format!("too many links; again in {} ms", wait.as_millis()))?;
+        let asked = Asked {
+            link,
+            account,
+            several,
+        };
+        self.shared.client_links.go(&self.plugin, asked)
     }
 
     fn set_streamer_mode(&mut self, on: bool) -> Result<(), String> {
