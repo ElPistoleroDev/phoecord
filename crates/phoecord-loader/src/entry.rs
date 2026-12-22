@@ -482,7 +482,6 @@ fn analyze(log: &Logger) -> Option<Report> {
         if patches {
             patched = install_behaviour_patches(log, sigs, text, &v);
             patched |= install_no_unblock_to_jump(log, sigs, text, &v);
-            patched |= install_show_all_message_buttons(log, sigs, text, &v);
             patched |= install_edit_last_patch(log, sigs, text, &v);
             patched |= install_emoji_command_patch(log, sigs, text, &v);
             patched |= install_list_order(log, sigs, text, &v);
@@ -1173,9 +1172,8 @@ const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 /// where this gate holds, as is the avatar (its size byte moved and was not read live). The
 /// view wraps that read a view's struct have their own per-build layouts
 /// ([`crate::hooks::view_layout`], read live on both builds).
-/// The attachment size, the volume booster, the show-all-buttons patch and CallTimer read no
-/// view's struct: they have their own, per-build checks ([`build_checked`],
-/// `behaviour::shift_offset_for_build`, `VolumeSite::offset`) and are on for 0.1.0.2498.
+/// The attachment size, the volume booster and CallTimer read no view's struct: they have their
+/// own, per-build checks ([`build_checked`], `VolumeSite::offset`) and are on for 0.1.0.2498.
 /// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
 fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
@@ -3272,79 +3270,6 @@ fn install_emoji_command_patch(
             }
             Err(e) => {
                 log.log(&format!("{id}: +:emoji: patch not installed ({e})"));
-                false
-            }
-        }
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        let _ = (log, sigs, text, v);
-        false
-    }
-}
-
-/// ShowAllMessageButtons (2.3.20), if the user switched it on. Returns whether it is.
-fn install_show_all_message_buttons(
-    log: &Logger,
-    sigs: &[signatures::Signature],
-    text: &[u8],
-    v: &version::ClientVersion,
-) -> bool {
-    #[cfg(target_arch = "x86_64")]
-    {
-        use crate::hooks::behaviour;
-        let Some(shift_at) = behaviour::shift_offset_for_build(v.file_version.as_deref()) else {
-            log.log(&format!(
-                "show all message buttons: off (the Shift byte of build {} is not known, 2.5.1)",
-                v.file_version.as_deref().unwrap_or("unknown")
-            ));
-            return false;
-        };
-        use phoecord_transport::config::{Config, Paths};
-        let id = behaviour::SHOW_BUTTONS_ID;
-        let paths = Paths::resolve();
-        if !paths.config.is_file() {
-            return false;
-        }
-        // An unreadable config is already reported by the patches before this one.
-        if !Config::load(&paths.config).is_ok_and(|cfg| behaviour::show_buttons_wanted(&cfg)) {
-            return false;
-        }
-        let scan = crate::hooks::found::Scan {
-            sigs,
-            text,
-            text_rva: v.text_rva,
-            image_len: image_len(),
-            structural: structural(),
-            build: v.file_version.as_deref().unwrap_or(""),
-        };
-        let rva = match scan.modifier_update() {
-            Ok(found) => found.rva,
-            Err(e) => {
-                log.log(&format!("{id}: off ({e})"));
-                return false;
-            }
-        };
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let installed = match crate::hook::global().lock() {
-            // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => set.install_new(|set| unsafe {
-                behaviour::prepare_show_buttons(set, base + rva as usize, shift_at)
-            }),
-            Err(_) => {
-                log.log(&format!("{id}: off (hook set poisoned)"));
-                return false;
-            }
-        };
-        match installed {
-            Ok(()) => {
-                log.log(&format!("{id}: patched"));
-                true
-            }
-            Err(e) => {
-                log.log(&format!("{id}: not installed ({e})"));
                 false
             }
         }

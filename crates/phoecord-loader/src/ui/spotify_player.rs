@@ -1,5 +1,6 @@
 //! SpotifyControls' card (task 2.3.17) as plain data: the table in `config.toml` and how wide the
-//! progress bar is drawn, and the card's colours for the theme in effect. The hook that draws it is [`crate::hooks::spotify_player`].
+//! progress bar is drawn, and the card's colours and side margins for the theme in effect. The hook
+//! that draws it is [`crate::hooks::spotify_player`].
 //!
 //! ```toml
 //! [plugins.spotify_controls]
@@ -8,11 +9,16 @@
 
 use super::contrast::{BLACK, ICON_RATIO, TEXT_RATIO, WHITE, mix, ratio, reach};
 use crate::theme::Theme;
+use crate::theme::elements::props::{Block, Edges, Len, Prop};
+use crate::theme::elements::selector::{Level, Target};
 use phoecord_transport::config::Config;
 use std::sync::{PoisonError, RwLock};
 
 /// The table in `config.toml`.
 pub const ID: &str = "spotify_controls";
+
+/// The card's element ID (element rules, docs/element-rules.md).
+pub const CARD_ID: &str = "phoecord-spotify-card";
 
 /// Whether the card is wanted: the table is enabled.
 pub fn wanted(config: &Config) -> bool {
@@ -99,6 +105,48 @@ static COLOURS: RwLock<Colours> = RwLock::new(Colours::DEFAULT);
 /// has its colours.
 pub fn note_theme(theme: &Theme) {
     *COLOURS.write().unwrap_or_else(PoisonError::into_inner) = Colours::of(theme);
+    *MARGINS.write().unwrap_or_else(PoisonError::into_inner) = side_margins(theme);
+}
+
+/// [`side_margins`] of the theme in effect.
+static MARGINS: RwLock<f32> = RwLock::new(0.0);
+
+/// How many pixels narrower than the panel's host the theme in effect makes the card.
+pub fn margins() -> f32 {
+    *MARGINS.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The card's left and right margins together, as `theme`'s element rules set them; 0 without
+/// such a rule. The dark sheet is the one in effect (`hooks::element_rules::apply`), and of two
+/// rules the later one wins.
+fn side_margins(theme: &Theme) -> f32 {
+    let Some(elements) = &theme.elements else {
+        return 0.0;
+    };
+    let named = |name: &'static str| Level {
+        name: name.as_bytes(),
+        ..Level::EMPTY
+    };
+    let path = [named("user-panels-host"), Level::EMPTY, named(CARD_ID)];
+    let (mut left, mut right) = (0.0, 0.0);
+    let rules = elements.dark.rules.iter().filter(|rule| {
+        rule.block == Block::Set
+            && rule.selector.target() == Target::Div
+            && rule.selector.matches(&path)
+    });
+    for prop in rules.flat_map(|rule| rule.props.iter()) {
+        let (side, px) = match prop {
+            Prop::Edge(Edges::Margin, side, Len::Px(px) | Len::Dpx(px)) => (*side, *px),
+            Prop::Edge(Edges::Margin, side, _) => (*side, 0.0),
+            _ => continue,
+        };
+        match side {
+            1 => right = px,
+            3 => left = px,
+            _ => {}
+        }
+    }
+    left + right
 }
 
 /// The colours to draw the card with.
@@ -229,6 +277,46 @@ mod tests {
             assert!(on(card.icon) >= ICON_RATIO, "{name}: {card:x?}");
             assert!(on(card.fill) >= ICON_RATIO, "{name}: {card:x?}");
         }
+    }
+
+    #[test]
+    fn only_midnight_makes_the_card_narrower() {
+        let of = |text: &str| side_margins(&Theme::from_toml(text, "x").expect("a theme").0);
+        let midnight = of(include_str!("../../../../themes/midnight.toml"));
+        assert!((midnight - 94.8).abs() < 0.01, "{midnight}");
+        for text in [
+            include_str!("../../../../themes/default.toml"),
+            include_str!("../../../../themes/clearvision.toml"),
+            include_str!("../../../../themes/cyberpunk.toml"),
+            include_str!("../../../../themes/catppuccin-frappe.toml"),
+            include_str!("../../../../themes/catppuccin-latte.toml"),
+            include_str!("../../../../themes/catppuccin-macchiato.toml"),
+            include_str!("../../../../themes/light.toml"),
+            include_str!("../../../../themes/modern-glass.toml"),
+            include_str!("../../../../themes/modern-glass-light.toml"),
+            include_str!("../../../../themes/system24.toml"),
+        ] {
+            assert_eq!(of(text), 0.0);
+        }
+        assert_eq!(side_margins(&Theme::default()), 0.0);
+    }
+
+    #[test]
+    fn a_later_rule_sets_the_cards_margin_and_others_do_not() {
+        let of = |css: &str| {
+            let text = format!("[elements]\ncss = '''\n{css}\n'''\n");
+            side_margins(&Theme::from_toml(&text, "x").expect("a theme").0)
+        };
+        let card = "#phoecord-spotify-card { margin: 0 10px 0 20px; }";
+        assert_eq!(of(card), 30.0);
+        assert_eq!(
+            of(&format!(
+                "{card}\n#user-panels-host #phoecord-spotify-card {{ margin-left: 0; }}"
+            )),
+            10.0
+        );
+        assert_eq!(of("#phoecord-spotify-title { margin: 0 10px; }"), 0.0);
+        assert_eq!(of("#phoecord-spotify-card { padding: 0 10px; }"), 0.0);
     }
 
     #[test]

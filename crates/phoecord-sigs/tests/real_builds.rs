@@ -316,6 +316,33 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
     }
 }
 
+/// ShowAllMessageButtons: the `and` with the row's Shift mark is found exactly once on each given
+/// build, with the register and offsets of 2.0.101989 or others, and one store can write its patch.
+#[test]
+fn the_message_buttons_patch_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let patch = phoecord_sigs::locate::message_buttons::expanded_patch(&ix)
+            .unwrap_or_else(|e| panic!("{name}: message_buttons: {e}"));
+        eprintln!(
+            "{name}: message_buttons at {:#x}: {:02x?} -> {:02x?}",
+            patch.site,
+            &patch.shipped[..patch.len],
+            &patch.patched[..patch.len]
+        );
+        assert_eq!(patch.len, 4, "{name}");
+        assert_eq!(patch.patched[..2], [0x0F, 0x1F], "{name}");
+        assert!(patch.site % 64 + patch.len <= 64, "{name}");
+    }
+}
+
 /// The roles section's builder (P.58) is found on every given build, once: the one function
 /// loading "Collapse Roles" on a build whose toggle is whole, the toggle's caller's caller on a
 /// build that splits it off (Stable 2.0.101321, whose builder reads 13 arguments), and never the

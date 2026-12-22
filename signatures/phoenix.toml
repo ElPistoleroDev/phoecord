@@ -180,7 +180,8 @@ last_editable_pick        = { aob = "56 48 83 EC 20 80 7A 08 00 74 04 31 C0 EB 2
 reaction_add              = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 20 04 00 00 FE FF FF FF 48 8D 45 B0" }
 reaction_command_step     = { aob = "55 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 B0 00 00 00 FE FF FF FF 48 89 CB 0F B6 42 38" }
 
-# ShowAllMessageButtons's modifier-state writer (2.3.20): on a key event, reads ctrl/alt/shift/win
+# The modifier-state writer ShowAllMessageButtons detoured until 1.4.4 (2.3.20; no hook uses it
+# now, see `phoecord-sigs/src/locate/message_buttons.rs`): on a key event, reads ctrl/alt/shift/win
 # with `GetKeyState` and keeps them in the platform window's last-reported cache (`+0xe6f..+0xe72`);
 # found live (int3 attach plus a hardware read-watchpoint on the shift byte) and checked with
 # `phoecord check` on 0.1.0.2208 (`re-2-3-20-shift-probe-2026-12-01.md`). It has a near-identical

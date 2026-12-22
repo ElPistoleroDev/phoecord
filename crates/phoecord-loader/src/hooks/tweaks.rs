@@ -19,6 +19,7 @@
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
+//! | ShowAllMessageButtons | (enabled) | the flag that gives a message's hover bar its extra buttons no longer needs Shift: an `and` with the row's "Shift is held" mark becomes a `nop`; no card on the Plugins page |
 //! | ColorSighted | (enabled) | the function that cuts a status mark at rest and the one that shapes its animation see every status as online (three patches on Windows, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
 //! | AlwaysAnimate | (enabled) | the profile banner's hover gate asks the media policy for the DM's user profile panel too (its `or` of the panel's "hover only" flag becomes a `test`, two bytes), so the panel's animated banner plays without the pointer on it, as in popouts and the full profile (#1010); logged as `enabled (DM profile panel banner)` |
@@ -69,6 +70,8 @@ pub const ANIMATE_ID: &str = "always_animate";
 pub const BETTER_SETTINGS_ID: &str = "better_settings";
 /// ColorSighted's table in `config.toml` (P.59).
 pub const COLOR_SIGHTED_ID: &str = "color_sighted";
+/// ShowAllMessageButtons' table in `config.toml` (2.3.20).
+pub const MESSAGE_BUTTONS_ID: &str = "show_all_message_buttons";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -125,13 +128,16 @@ pub enum Switch {
     /// MutedServersActivityBadge, which has no switch but `enabled`: a muted server keeps its
     /// activity badge.
     MutedBadge,
+    /// ShowAllMessageButtons, which has no switch but `enabled`: a message's hover bar shows its
+    /// extra buttons without Shift.
+    MessageButtons,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 20] = [
+    pub const SWITCHES: [Switch; 21] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -152,6 +158,7 @@ impl Switch {
         Switch::SettingsFade,
         Switch::StatusShape,
         Switch::MutedBadge,
+        Switch::MessageButtons,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -168,6 +175,7 @@ impl Switch {
             Switch::NoOnboardingDelay => ONBOARDING_ID,
             Switch::StatusShape => COLOR_SIGHTED_ID,
             Switch::MutedBadge => MUTED_BADGE_ID,
+            Switch::MessageButtons => MESSAGE_BUTTONS_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji
@@ -190,6 +198,7 @@ impl Switch {
             | Switch::NoOnboardingDelay
             | Switch::StatusShape
             | Switch::MutedBadge
+            | Switch::MessageButtons
             | Switch::RoundDown
             | Switch::AnimateEmoji
             | Switch::AnimateGifs
@@ -288,6 +297,7 @@ impl Switch {
             }
             Switch::StreamHd => &tweaks.stream_hd,
             Switch::MutedBadge => &tweaks.muted_badge,
+            Switch::MessageButtons => &tweaks.message_buttons,
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
@@ -812,6 +822,23 @@ enabled = true"
             vec![Switch::StatusShape]
         );
         assert!(wanted(&config("[plugins.color_sighted]\nenabled = false")).is_empty());
+    }
+
+    #[test]
+    fn show_all_message_buttons_is_one_patch_off_until_enabled() {
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::MessageButtons.patches(&t).is_err());
+        let and = patch(&[0x44, 0x22, 0x79, 0x41], &[0x0f, 0x1f, 0x40, 0x00]);
+        t.message_buttons = Ok(and);
+        assert_eq!(Switch::MessageButtons.patches(&t), Ok(vec![and]));
+        assert_eq!(check(&and, &[0x44, 0x22, 0x79, 0x41]), Ok(true));
+        assert_eq!(
+            wanted(&config(
+                "[plugins.show_all_message_buttons]\nenabled = true"
+            )),
+            vec![Switch::MessageButtons]
+        );
+        assert!(wanted(&config("[plugins.always_trust]\nenabled = true")).is_empty());
     }
 
     #[test]
