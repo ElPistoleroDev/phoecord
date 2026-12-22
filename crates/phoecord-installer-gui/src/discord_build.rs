@@ -30,9 +30,17 @@ pub struct Found {
     pub pick: Option<Pick>,
     /// Every build kept beside the installed one, `(version, executable)`.
     pub beside: Vec<(String, PathBuf)>,
+    /// The versions on this PC that start gate-only: no table names them and the structural
+    /// locators do not find what a full start rests on.
+    pub gate_only: Vec<String>,
 }
 
 impl Found {
+    /// Whether the build of `version` on this PC starts with no plugins.
+    pub fn starts_gate_only(&self, version: &str) -> bool {
+        self.gate_only.iter().any(|v| v == version)
+    }
+
     /// Discord's newest build, when this PC does not have it.
     pub fn newer(&self) -> Option<&Distro> {
         let latest = self.latest.as_ref().ok()?;
@@ -124,28 +132,6 @@ fn signatures() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
-/// gate-only (`[phoenix] gate_only = "auto"`).
-pub fn has_table(version: &str) -> bool {
-    // Signature tables are for Windows builds; elsewhere no build is "gate-only".
-    if !cfg!(windows) {
-        return true;
-    }
-    static SET: std::sync::OnceLock<phoecord_loader::signatures::SignatureSet> =
-        std::sync::OnceLock::new();
-    let set = SET.get_or_init(|| {
-        phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
-            .unwrap_or_default()
-    });
-    set.builds().any(|(key, count)| {
-        count > 0
-            && key
-                .split('+')
-                .next()
-                .is_some_and(|k| discord_build::same_build(k, version))
-    })
-}
-
 /// A made-up newest build for `--dry-run`.
 fn dry_distro() -> Distro {
     Distro {
@@ -196,12 +182,27 @@ impl State {
                     rules::passes_check(exe, &signatures)
                 })
             });
+            let beside = discord_build::beside_builds(&client.root);
+            let here = installed.map(|(exe, v)| (v.to_string(), exe.to_path_buf()));
+            let gate_only = here
+                .iter()
+                .chain(&beside)
+                .filter(|(_, exe)| {
+                    !dry && phoecord_installer::phoenix::gate_only::unchecked_build(
+                        exe,
+                        Some(&signatures),
+                    )
+                    .is_some()
+                })
+                .map(|(v, _)| v.clone())
+                .collect();
             Some(Msg::DiscordBuild(Event::Found(Box::new(Found {
                 release,
                 latest,
                 here: builds.into_iter().map(|b| b.version).collect(),
                 pick,
-                beside: discord_build::beside_builds(&client.root),
+                beside,
+                gate_only,
             }))))
         });
     }
@@ -431,6 +432,7 @@ mod tests {
             here: here.iter().map(|v| v.to_string()).collect(),
             pick: None,
             beside: Vec::new(),
+            gate_only: Vec::new(),
         }
     }
 
@@ -477,6 +479,28 @@ mod tests {
         assert!(run().is_ok(), "{:?}", run());
         let cfg = phoecord_proxy::config::Config::load(&config).unwrap();
         assert_eq!(cfg.clients, std::slice::from_ref(&app));
+    }
+
+    /// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
+    /// gate-only (`[phoenix] gate_only = "auto"`).
+    fn has_table(version: &str) -> bool {
+        // Signature tables are for Windows builds; elsewhere no build is "gate-only".
+        if !cfg!(windows) {
+            return true;
+        }
+        static SET: std::sync::OnceLock<phoecord_loader::signatures::SignatureSet> =
+            std::sync::OnceLock::new();
+        let set = SET.get_or_init(|| {
+            phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
+                .unwrap_or_default()
+        });
+        set.builds().any(|(key, count)| {
+            count > 0
+                && key
+                    .split('+')
+                    .next()
+                    .is_some_and(|k| discord_build::same_build(k, version))
+        })
     }
 
     /// The build `signatures/discord.json` lists (the loader warns against it, the build watch

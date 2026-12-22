@@ -171,17 +171,22 @@ pub fn pick(builds: &[Build], mut passes: impl FnMut(&Build) -> bool) -> Option<
     }
 }
 
-/// `phoecord check` of `exe` with a signature table: every hook and locator found.
+/// Whether `exe` gets a full start: `phoecord check` passes with a signature table, or, for a build
+/// no table names (every 2.0.x one), the structural locators find what a full start rests on. The
+/// same question as [`crate::phoenix::gate_only::unchecked_build`].
 #[must_use]
 pub fn passes_check(exe: &Path, signatures: &Path) -> bool {
     // The check reads the Windows build; elsewhere nothing is held back or gate-only.
     if !cfg!(windows) {
         return true;
     }
-    fs::read(exe)
+    let checked = fs::read(exe)
         .ok()
-        .and_then(|bytes| phoecord_loader::check::check(&bytes, signatures).ok())
-        .is_some_and(|r| r.table.is_some() && r.passed() && r.locators_passed())
+        .and_then(|bytes| phoecord_loader::check::check(&bytes, signatures).ok());
+    match checked {
+        Some(r) if r.table.is_some() => r.passed() && r.locators_passed(),
+        _ => phoecord_loader::check::structurally_ready(exe),
+    }
 }
 
 /// [`passes_check`], remembered in `data_dir` until PhoeCord, the signature folder or the exe
