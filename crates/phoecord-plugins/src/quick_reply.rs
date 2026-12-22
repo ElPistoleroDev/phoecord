@@ -98,6 +98,14 @@ impl State {
         self.channels.insert(channel, messages);
     }
 
+    /// A new session: what was sent and deleted since the last one was not told, so every channel
+    /// is read again when it is next needed. The reply already picked stays: it names its message.
+    fn reconnected(&mut self) {
+        self.channels.clear();
+        self.order.clear();
+        self.guilds.clear();
+    }
+
     fn created(&mut self, m: &Val) {
         let Some(channel) = m.id_at(&["channel_id"]) else {
             return;
@@ -339,7 +347,9 @@ impl Plugin for QuickReply {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::RestRequest { method, route } => send_channel(method, route).is_some(),
-            EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | "MESSAGE_DELETE"),
+            EventKind::Dispatch { name } => {
+                matches!(*name, "READY" | "MESSAGE_CREATE" | "MESSAGE_DELETE")
+            }
             EventKind::Ui { name } => matches!(*name, "shortcut_action" | "chat_bar_action"),
             _ => false,
         }
@@ -365,6 +375,7 @@ impl Plugin for QuickReply {
                 let data = crate::state::dispatch_data(payload);
                 let mut state = self.shared.lock();
                 match name {
+                    "READY" => state.reconnected(),
                     "MESSAGE_CREATE" => state.created(data),
                     "MESSAGE_DELETE" => state.deleted(data),
                     _ => {}
@@ -504,6 +515,29 @@ mod tests {
         key(&chain, &mut h, DOWN);
         assert_eq!(shared.label(), None);
         assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    #[test]
+    fn after_a_reconnect_the_messages_are_read_again() {
+        let (chain, shared, mut h) = setup();
+        key(&chain, &mut h, UP);
+        assert_eq!(shared.label().as_deref(), Some("↩ Annie"));
+        // The PC slept: a message came that no event told of.
+        let mut answer = HostResponse::new(200);
+        answer.body = Some(j(
+            r#"[{"id":"104","type":0,"author":{"id":"4","username":"dan"}},
+                {"id":"103","type":0,"author":{"id":"1","username":"ann"}}]"#,
+        ));
+        h.rest_answers
+            .insert(format!("GET /channels/{C}/messages?limit={KEPT}"), answer);
+        let mut ready = j(r#"{"op":0,"t":"READY","d":{}}"#);
+        chain.dispatch(&mut h, "READY", &mut ready, &mut Vec::new());
+        assert!(shared.label().is_some(), "the picked reply stays");
+        key(&chain, &mut h, DOWN);
+        assert_eq!(shared.label(), None);
+        key(&chain, &mut h, UP);
+        assert_eq!(shared.label().as_deref(), Some("↩ dan"));
+        assert_eq!(h.rest_calls.len(), 2);
     }
 
     #[test]
