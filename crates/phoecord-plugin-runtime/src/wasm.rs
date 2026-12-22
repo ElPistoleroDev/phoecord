@@ -350,6 +350,9 @@ struct State {
     up: Sender<Up>,
     down: Receiver<Down>,
     limits: Limits,
+    /// Whether a caller answers host calls: only while an event runs. Before the first one (the
+    /// guest starting, its `manifest`) nobody listens, and a call would wait for ever.
+    serving: bool,
     /// When the current job started, and how long it has spent waiting for the host since.
     started: Instant,
     host_wait: Duration,
@@ -364,6 +367,9 @@ impl State {
     /// Ask the caller to run a host call and wait for its answer.
     fn call(&mut self, call: HostCall) -> Result<HostReply, String> {
         const GONE: &str = "the host went away";
+        if !self.serving {
+            return Err("the host answers only while an event runs".into());
+        }
         let asked = Instant::now();
         self.up.send(Up::Host(call)).map_err(|_| GONE)?;
         let reply = self.down.recv();
@@ -892,6 +898,7 @@ impl WasmPlugin {
                         up: up_tx,
                         down: down_rx,
                         limits: Limits::new(limits.memory),
+                        serving: false,
                         started: Instant::now(),
                         host_wait: Duration::ZERO,
                         hard_timeout: limits.hard_timeout,
@@ -928,6 +935,7 @@ impl WasmPlugin {
                         return;
                     }
                 }
+                store.data_mut().serving = true;
                 while let Ok(Down::Job(job)) = store.data().down.recv() {
                     begin_job(&mut store);
                     let result = instance

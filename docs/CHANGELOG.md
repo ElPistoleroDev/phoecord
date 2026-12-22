@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- A community plugin that calls PhoeCord while it is still starting no longer hangs PhoeCord; the call gets an error. Not seen live yet.
 - A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
