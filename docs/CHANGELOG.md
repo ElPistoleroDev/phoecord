@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Setup no longer fails at the shortcut when the path has a typographic apostrophe in it (a Windows user folder like `O’Brien`). Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
