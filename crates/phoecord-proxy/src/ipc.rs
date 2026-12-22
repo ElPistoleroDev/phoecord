@@ -310,6 +310,14 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::NamesGet { id } => {
+                let facts = phoecord_plugins::names::shared_names().facts();
+                let facts = facts.iter().filter_map(|f| serde_json::to_value(f).ok());
+                let lines = ipc::names_lines(id, facts.collect());
+                if let Err(e) = lines.iter().try_for_each(|m| reply_to(&mut writer, m)) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::OwnerGet { id, guild } => {
                 let owner = UI.get().and_then(|ui| ui.guild_owner(guild));
                 let data = UI
@@ -538,6 +546,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             Msg::MenuItems { .. }
             | Msg::PluginsList { .. }
             | Msg::AccountValue { .. }
+            | Msg::NamesValue { .. }
             | Msg::OwnerValue { .. }
             | Msg::MembersValue { .. }
             | Msg::CallValue { .. }

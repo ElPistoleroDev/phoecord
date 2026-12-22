@@ -373,11 +373,12 @@ pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).
 #[cfg(feature = "dll")]
 pub mod voice_dm;
-/// CallTimer's hover card on a voice user's row (task P.25).
+/// FakeDeafen's marks on your own voice row (P.98).
 pub mod voice_mark;
 /// UserVoiceShow's speaker icon on the member list (task 2.4.27).
 #[cfg(feature = "dll")]
 pub mod voice_row;
+/// CallTimer's hover card on a voice user's row (task P.25).
 pub mod voice_user_card;
 pub mod voice_user_row;
 #[cfg(windows)]
