@@ -29,7 +29,7 @@
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -244,8 +244,8 @@ struct AppIcons {
 
 struct State {
     users: Bounded<u64, Vec<Activity>>,
-    me: Option<u64>,
-    mine: Option<Vec<Activity>>,
+    /// Your own activities, by which of your accounts.
+    mine: HashMap<u64, Vec<Activity>>,
     apps: AppIcons,
 }
 
@@ -253,8 +253,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             users: Bounded::new(CAP),
-            me: None,
-            mine: None,
+            mine: HashMap::new(),
             apps: AppIcons::default(),
         }
     }
@@ -312,7 +311,7 @@ impl State {
         }
     }
 
-    fn sessions(&mut self, sessions: &Val) {
+    fn sessions(&mut self, me: Option<u64>, sessions: &Val) {
         // The first session that has activities speaks for you, as the client's own presence.
         let mine = sessions
             .as_list()
@@ -321,15 +320,17 @@ impl State {
             .find(|a| !a.is_empty())
             .unwrap_or_default();
         self.want_icons(&mine);
-        self.mine = Some(mine);
+        if let Some(me) = me {
+            self.mine.insert(me, mine);
+        }
     }
 
-    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
-        self.me = me.or(self.me);
+    /// One dispatch of the account `me`; `only` when the client has no other one signed in.
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>, only: bool) {
         match name {
             "PRESENCE_UPDATE" => self.presence(d),
             "PRESENCES_REPLACE" => self.presences(Some(d)),
-            "SESSIONS_REPLACE" => self.sessions(d),
+            "SESSIONS_REPLACE" => self.sessions(me, d),
             "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" => self.presences(d.get("presences")),
             "GUILD_MEMBER_LIST_UPDATE" => {
                 for op in d.get("ops").map(Val::as_list).unwrap_or(&[]) {
@@ -343,10 +344,11 @@ impl State {
             }
             "READY" | "READY_SUPPLEMENTAL" => {
                 if name == "READY" {
-                    self.users.clear();
-                    self.me = d.id_at(&["user", "id"]).or(self.me);
+                    if only {
+                        self.users.clear();
+                    }
                     if let Some(s) = d.get("sessions") {
-                        self.sessions(s);
+                        self.sessions(d.id_at(&["user", "id"]).or(me), s);
                     }
                 }
                 self.presences(d.get("presences"));
@@ -362,10 +364,8 @@ impl State {
     }
 
     fn of(&self, user: u64) -> Vec<Activity> {
-        match &self.mine {
-            Some(mine) if self.me == Some(user) => mine.clone(),
-            _ => self.users.get(&user).cloned().unwrap_or_default(),
-        }
+        let known = self.mine.get(&user).or_else(|| self.users.get(&user));
+        known.cloned().unwrap_or_default()
     }
 
     fn app_icon(&self, app: u64) -> Option<String> {
@@ -493,8 +493,10 @@ impl Plugin for BetterActivities {
             self.ticking.store(false, Ordering::Relaxed);
             self.fetch(host);
         } else {
-            let me = host.self_id();
-            self.model.lock().observe(name, dispatch_data(payload), me);
+            let (me, only) = (host.self_id(), host.self_ids().len() < 2);
+            self.model
+                .lock()
+                .observe(name, dispatch_data(payload), me, only);
         }
         let queued = !self.model.lock().apps.queue.is_empty();
         if queued
@@ -651,6 +653,33 @@ mod tests {
         );
         assert_eq!(model.profile(1)[0].name, "Mine");
         assert_eq!(model.profile(2)[0].name, "Spotify");
+    }
+
+    #[test]
+    fn each_of_two_accounts_shows_its_own_activities_and_keeps_its_friends() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let ready = |me: u64, friend: u64| {
+            let mut h = Rec {
+                self_id: Some(me),
+                other_accounts: vec![3 - me],
+                ..Rec::default()
+            };
+            dispatch(
+                &p,
+                &mut h,
+                "READY",
+                &format!(
+                    r#"{{"user":{{"id":"{me}"}},"sessions":[{{"activities":[{{"type":0,"name":"Of {me}"}}]}}],
+                       "merged_presences":{{"friends":[{{"user_id":"{friend}","status":"online","activities":[{{"type":0,"name":"G"}}]}}]}}}}"#
+                ),
+            );
+        };
+        ready(1, 10);
+        ready(2, 20);
+        assert_eq!(model.profile(1)[0].name, "Of 1");
+        assert_eq!(model.profile(2)[0].name, "Of 2");
+        assert_eq!(model.profile(10).len(), 1);
     }
 
     #[test]
