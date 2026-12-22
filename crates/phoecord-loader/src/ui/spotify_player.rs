@@ -1,12 +1,15 @@
 //! SpotifyControls' card (task 2.3.17) as plain data: the table in `config.toml` and how wide the
-//! progress bar is drawn. The hook that draws it is [`crate::hooks::spotify_player`].
+//! progress bar is drawn, and the card's colours for the theme in effect. The hook that draws it is [`crate::hooks::spotify_player`].
 //!
 //! ```toml
 //! [plugins.spotify_controls]
 //! enabled = true
 //! ```
 
+use super::contrast::{BLACK, ICON_RATIO, TEXT_RATIO, WHITE, mix, ratio, reach};
+use crate::theme::Theme;
 use phoecord_transport::config::Config;
+use std::sync::{PoisonError, RwLock};
 
 /// The table in `config.toml`.
 pub const ID: &str = "spotify_controls";
@@ -14,6 +17,93 @@ pub const ID: &str = "spotify_controls";
 /// Whether the card is wanted: the table is enabled.
 pub fn wanted(config: &Config) -> bool {
     config.is_enabled(ID)
+}
+
+/// The card's colours, `0xRRGGBB`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colours {
+    pub background: u32,
+    pub border: u32,
+    /// The track's name.
+    pub text: u32,
+    /// The artists and the times.
+    pub quiet: u32,
+    /// The buttons' icons.
+    pub icon: u32,
+    /// The progress bar, and what is played of it.
+    pub track: u32,
+    pub fill: u32,
+}
+
+impl Colours {
+    /// The card's own look, with no theme: dark, with Discord's interactive gray and Spotify's
+    /// green.
+    pub const DEFAULT: Self = Self {
+        background: 0x16_16_18,
+        border: 0x2b_2b_2e,
+        text: 0xf2_f3_f5,
+        quiet: 0xb5_ba_c1,
+        icon: 0xb5_ba_c1,
+        track: 0x3f_41_45,
+        fill: 0x1d_b9_54,
+    };
+
+    /// The colours for `theme`'s palette. The icons take its icon colour; the rest stays
+    /// [`Self::DEFAULT`] unless the theme's panels are light, where the card takes their colour and
+    /// the theme's text. A colour too faint on the card is moved until it reads.
+    pub fn of(theme: &Theme) -> Self {
+        // Colour and opacity of the first of `names` the theme sets and does not make see-through.
+        let first = |names: &[&str], least: f32| {
+            names
+                .iter()
+                .filter_map(|&name| theme.colors.get(name))
+                .find(|color| color.a >= least)
+                .map(|color| (color.to_packed_rgba() >> 8, f64::from(color.a)))
+        };
+        let panel = first(
+            &[
+                "panel-bg",
+                "background-base-lowest",
+                "background-base-lower",
+            ],
+            1.0,
+        );
+        let mut card = Self::DEFAULT;
+        let light = panel.filter(|&(rgb, _)| ratio(rgb, BLACK) > ratio(rgb, WHITE));
+        if let Some((background, _)) = light {
+            let text = |names: &[&str], own: u32| {
+                let (rgb, a) = first(names, 0.3).unwrap_or((own, 1.0));
+                reach(mix(background, rgb, a), BLACK, &[background], TEXT_RATIO)
+            };
+            card.background = background;
+            card.text = text(&["text-strong", "text-default"], 0x2e_33_38);
+            card.quiet = text(&["text-subtle", "text-muted"], 0x4e_50_58);
+            card.icon = card.quiet;
+            card.border = mix(background, card.text, 0.12);
+            card.track = mix(background, card.text, 0.2);
+            card.fill = reach(card.fill, BLACK, &[background], ICON_RATIO);
+        }
+        if let Some((rgb, a)) = first(&["interactive-icon-default", "icon-default"], 0.3) {
+            let ground = card.background;
+            let limit = if light.is_some() { BLACK } else { WHITE };
+            card.icon = reach(mix(ground, rgb, a), limit, &[ground], ICON_RATIO);
+        }
+        card
+    }
+}
+
+/// [`Colours`] of the theme in effect.
+static COLOURS: RwLock<Colours> = RwLock::new(Colours::DEFAULT);
+
+/// The theme in effect changed: the card's next draw, at most a second later while a track plays,
+/// has its colours.
+pub fn note_theme(theme: &Theme) {
+    *COLOURS.write().unwrap_or_else(PoisonError::into_inner) = Colours::of(theme);
+}
+
+/// The colours to draw the card with.
+pub fn colours() -> Colours {
+    *COLOURS.read().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// How many pixels of a bar `full` pixels wide are filled `position` seconds into a track of
@@ -57,6 +147,89 @@ pub fn ellipsize(text: &str, width: f32, size: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn built_in(text: &str) -> Colours {
+        Colours::of(&Theme::from_toml(text, "x").expect("a theme").0)
+    }
+
+    #[test]
+    fn a_theme_that_sets_no_icon_colour_keeps_the_cards_look() {
+        assert_eq!(Colours::of(&Theme::default()), Colours::DEFAULT);
+        for text in [
+            include_str!("../../../../themes/default.toml"),
+            include_str!("../../../../themes/high-contrast.toml"),
+        ] {
+            assert_eq!(built_in(text), Colours::DEFAULT);
+        }
+    }
+
+    #[test]
+    fn a_dark_theme_gives_the_icons_its_colour_only() {
+        let mocha = built_in(include_str!("../../../../themes/catppuccin-mocha.toml"));
+        let want = Colours {
+            icon: 0xcd_d6_f4,
+            ..Colours::DEFAULT
+        };
+        assert_eq!(mocha, want);
+    }
+
+    #[test]
+    fn a_light_theme_makes_the_card_light() {
+        let latte = built_in(include_str!("../../../../themes/catppuccin-latte.toml"));
+        assert_eq!(latte.background, 0xe6_e9_ef);
+        assert_eq!((latte.text, latte.icon), (0x4c_4f_69, 0x4c_4f_69));
+        // It sets no icon colour: the icons go with the quiet text.
+        let light = built_in(include_str!("../../../../themes/light.toml"));
+        assert_eq!(light.background, 0xf2_f3_f5);
+        assert_eq!(light.text, 0x31_33_38);
+        assert_eq!((light.quiet, light.icon), (0x5c_5e_66, 0x5c_5e_66));
+        let glass = built_in(include_str!("../../../../themes/modern-glass-light.toml"));
+        assert_eq!(glass.icon, 0x4f_56_60);
+    }
+
+    #[test]
+    fn the_card_reads_in_every_built_in_theme() {
+        for (name, text) in [
+            (
+                "clearvision",
+                include_str!("../../../../themes/clearvision.toml"),
+            ),
+            (
+                "cyberpunk",
+                include_str!("../../../../themes/cyberpunk.toml"),
+            ),
+            (
+                "frappe",
+                include_str!("../../../../themes/catppuccin-frappe.toml"),
+            ),
+            (
+                "latte",
+                include_str!("../../../../themes/catppuccin-latte.toml"),
+            ),
+            ("light", include_str!("../../../../themes/light.toml")),
+            (
+                "macchiato",
+                include_str!("../../../../themes/catppuccin-macchiato.toml"),
+            ),
+            ("midnight", include_str!("../../../../themes/midnight.toml")),
+            (
+                "glass",
+                include_str!("../../../../themes/modern-glass.toml"),
+            ),
+            (
+                "glass light",
+                include_str!("../../../../themes/modern-glass-light.toml"),
+            ),
+            ("system24", include_str!("../../../../themes/system24.toml")),
+        ] {
+            let card = built_in(text);
+            let on = |rgb| ratio(rgb, card.background);
+            assert!(on(card.text) >= TEXT_RATIO, "{name}: {card:x?}");
+            assert!(on(card.quiet) >= TEXT_RATIO, "{name}: {card:x?}");
+            assert!(on(card.icon) >= ICON_RATIO, "{name}: {card:x?}");
+            assert!(on(card.fill) >= ICON_RATIO, "{name}: {card:x?}");
+        }
+    }
 
     #[test]
     fn a_time_is_short_and_compact() {

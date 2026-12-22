@@ -792,6 +792,7 @@ pub fn watch_theme(
     let _ = watcher.poll();
     let config_seen = file_stamp(&config);
     crate::ui::theme_hint::note_theme(paints(&theme));
+    crate::ui::spotify_player::note_theme(&theme);
     // The theme's `[elements]` rules: their hooks go in now, or once the locators ran.
     #[cfg(native_hooks)]
     crate::hooks::element_rules::apply(&theme, &Logger::from_env());
@@ -905,6 +906,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         }
     }
     if changed {
+        crate::ui::spotify_player::note_theme(&state.theme);
         #[cfg(native_hooks)]
         crate::hooks::element_rules::apply(&state.theme, log);
         match crate::hooks::mana_theme::set_theme(&state.theme) {

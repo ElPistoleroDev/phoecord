@@ -33,7 +33,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::user_stack::StackTop;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
-use crate::ui::spotify_player::{clock, ellipsize, filled};
+use crate::ui::spotify_player::{Colours, clock, colours, ellipsize, filled};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -65,8 +65,6 @@ pub const BUTTONS: [(&str, &str, &str, &str); 5] = [
 
 /// The side of a button's icon.
 const BUTTON_ICON: f32 = 18.0;
-/// A button icon's colour: Discord's interactive gray.
-const BUTTON_COLOR: u32 = 0xb5_ba_c1;
 
 /// The element IDs (element rules, docs/element-rules.md): the card, the track's name, its
 /// artists, the row of buttons (each has its own, [`BUTTONS`]), the row with the times, and the
@@ -181,12 +179,6 @@ const BAR_HEIGHT: f32 = 4.0;
 const INNER: f32 = PANEL_WIDTH - 2.0 - 2.0 * GAP;
 const TITLE_SIZE: f32 = 14.0;
 const ARTIST_SIZE: f32 = 12.0;
-const BACKGROUND: u32 = 0x161618;
-const BORDER: u32 = 0x2b2b2e;
-const TEXT: u32 = 0xf2_f3_f5;
-const QUIET: u32 = 0xb5_ba_c1;
-const TRACK: u32 = 0x3f_41_45;
-const FILL: u32 = 0x1d_b9_54;
 
 /// The card's rows have fixed heights, so the card's is known and the room in the stack is
 /// exactly it: the cover's row, the buttons' row, the progress row.
@@ -211,17 +203,17 @@ const CARD_AT: Placement = Placement {
     from_left: true,
 };
 
-fn card_style() -> Style {
+fn card_style(colours: &Colours) -> Style {
     Style {
         flex: Some(Direction::Column),
         gap: Some(ROW_GAP),
         height: Some(Length::Px(CARD_HEIGHT)),
         min_width: Some(Length::Px(0.0)),
         padding: Some(Edges::all(GAP)),
-        background: Some(Hsla::rgb(BACKGROUND, 1.0)),
+        background: Some(Hsla::rgb(colours.background, 1.0)),
         border: Some(Border {
             width: 1.0,
-            color: Hsla::rgb(BORDER, 1.0),
+            color: Hsla::rgb(colours.border, 1.0),
         }),
         radius: Some(8.0),
         clip: true,
@@ -407,6 +399,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
     /// As [`StackTop::begin`].
     unsafe fn build_card(&self, playing: &Playing) -> Result<(Child, Child), String> {
         let b = &self.builders;
+        let colours = colours();
         let named = |id: Option<&'static str>, style: Style, children: &[Child]| {
             // SAFETY: the caller's contract.
             match unsafe {
@@ -433,8 +426,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         };
         let mut lines = Vec::new();
         for (id, line, size, color) in [
-            (TITLE_ID, &playing.title, TITLE_SIZE, TEXT),
-            (ARTIST_ID, &playing.artists, ARTIST_SIZE, QUIET),
+            (TITLE_ID, &playing.title, TITLE_SIZE, colours.text),
+            (ARTIST_ID, &playing.artists, ARTIST_SIZE, colours.quiet),
         ] {
             let t = text(&ellipsize(line, names_width, size))
                 .ok_or_else(|| "the interned strings are full".to_string())?;
@@ -475,11 +468,11 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                     padding: Some(Edges::xy(8.0, 4.0)),
                     pointer: true,
                     text_size: Some(16.0),
-                    text_color: Some(Hsla::rgb(TEXT, 1.0)),
+                    text_color: Some(Hsla::rgb(colours.text, 1.0)),
                     ..Style::default()
                 };
                 // SAFETY: the caller's contract.
-                let child = unsafe { b.icon(icon, BUTTON_ICON, BUTTON_COLOR) }
+                let child = unsafe { b.icon(icon, BUTTON_ICON, colours.icon) }
                     .unwrap_or(Child::Text(glyph));
                 // SAFETY: the caller's contract.
                 let built = unsafe {
@@ -511,7 +504,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             Some(PROGRESS_ID),
             bar_style(
                 Length::Fraction(filled(playing.position, playing.length, 1.0)),
-                FILL,
+                colours.fill,
             ),
             &[],
         )?;
@@ -520,7 +513,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             Style {
                 grow: Some(1.0),
                 min_width: Some(Length::Px(0.0)),
-                ..bar_style(Length::Auto, TRACK)
+                ..bar_style(Length::Auto, colours.track)
             },
             &[fill],
         )?;
@@ -542,14 +535,14 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             Some(TIMES_ID),
             Style {
                 text_size: Some(11.0),
-                text_color: Some(Hsla::rgb(QUIET, 1.0)),
+                text_color: Some(Hsla::rgb(colours.quiet, 1.0)),
                 height: Some(Length::Px(TIMES_ROW)),
                 ..row_style(GAP)
             },
             &[elapsed, track, length],
         )?;
         rows.push(bottom);
-        let card = named(Some(CARD_ID), card_style(), &rows)?;
+        let card = named(Some(CARD_ID), card_style(&colours), &rows)?;
         let room = block(
             Style {
                 height: Some(Length::Px(ROOM)),

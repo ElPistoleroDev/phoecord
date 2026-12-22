@@ -44,7 +44,7 @@ PhoeCord's overlay containers (what it draws over Discord's window) carry elemen
 | `#phoecord-chat-bar-buttons` | the plugin buttons row beside Discord's chat input buttons (in flow, no position) | none |
 | `#phoecord-account-card` | the quick-switch card over the account panel | its corner |
 | `#phoecord-call-timer` | the call timer row on the voice panel | its row |
-| `#phoecord-spotify-card` | the SpotifyControls card at the top of the user panel's stack (inside `#user-panels-host`); its cover is `#phoecord-spotify-card::image` | none (its place is a holder's) |
+| `#phoecord-spotify-card` | the SpotifyControls card at the top of the user panel's stack (inside `#user-panels-host`); its cover is `#phoecord-spotify-card::image`; without rules it takes the palette's icon colour, and from a light theme its `panel-bg` and text colours too | none (its place is a holder's) |
 | `#phoecord-spotify-title`, `#phoecord-spotify-artist` | the card's two lines of text | none |
 | `#phoecord-spotify-buttons` | the card's row of buttons, each with its own ID: `#spotify-shuffle`, `#spotify-previous`, `#spotify-toggle`, `#spotify-next`, `#spotify-repeat` (`#spotify-toggle::icon` is its icon) | none |
 | `#phoecord-spotify-times` | the row with the two times and the bar between them | none |
