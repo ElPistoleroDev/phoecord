@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.1. **107 tasks: 93 done, 3 partly done, 2 to do, 1 put off, 1 not needed, 7 removed.**
+23.12.2026, release 1.5.1. **107 tasks: 94 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
 
 | Left to do | Owner |
 |:--|:--|
@@ -14,7 +14,6 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 | **P.96** Translate: the toolbar button on Linux | jinjer |
 | **P.98** FakeDeafen: the mark and the menu entry on Linux | Nanda |
 | **P.104** WebScreenShare ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) | meeeooooowwwwwww |
-| **P.107** ReadReceipts ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) | ibryew |
 
 Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.94, P.95, P.96, P.97 (new channel list), P.98, P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
 
@@ -30,7 +29,7 @@ Released, tested on stand-ins and found in the client's code, but nobody of the 
 | jinjer | media, pictures, stickers, role colours in voice; the main session runs his Windows checks | P.16, P.28, P.34, P.44, P.47, P.48, P.49, P.50, P.51, P.52, P.53, P.55, P.56, P.78, P.83, P.97 | P.96 |
 | ctyzc | macOS, plugin windows, settings pages | P.18, P.19, P.22, P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.66, P.68, P.75, P.77, P.89, P.92, P.93, P.95 | — |
 | buslan | voice, channel list | P.12, P.25, P.80, P.82 | — |
-| ibryew | chat input, message rows | P.37, P.38, P.39 | P.107 |
+| ibryew | chat input, message rows | P.37, P.38, P.39, P.107 | — |
 | matvee | roles, status marks | P.57, P.58, P.59, P.67 | — |
 
 The toolbar button of P.96 on Windows is by KAVALDi, an outside contributor (#1215).
@@ -102,7 +101,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.104** | WebScreenShare | 🛠 to do | meeeooooowwwwwww | all of it: Go Live's resolution, frame rate, encoding hints and system audio ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) |
 | **P.105** | GameActivityToggle | ✅ done, 1.4.1 | Nanda | — |
 | **P.106** | TimezoneDB | ✅ done, 1.4.3 | meeeooooowwwwwww | the line in the profile popout |
-| **P.107** | ReadReceipts | 🛠 to do | ibryew | all of it: "Sent" and "Seen" under your own direct messages ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) |
+| **P.107** | ReadReceipts | ✅ done | ibryew | group DMs, servers ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) |
 | **P.26** | AddAttachments | ✅ done | meeeooooowwwwwww | — |
 | **P.27** | BetterGifPicker | ✅ done | Nanda | — |
 | **P.28** | BetterUploadButton | ✅ done, 1.3.7 | jinjer | Linux |
