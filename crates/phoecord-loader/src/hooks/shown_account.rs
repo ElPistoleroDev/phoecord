@@ -8,13 +8,17 @@
 //! own. The place of the id is kept, so a render reads a few words; the whole state is searched
 //! again when no known id is there any more, and every [`SEARCH_EVERY`].
 //!
+//! At a start the panel is often drawn once, before the second account is signed in: what looked
+//! like an id in it is kept, and compared at the app view's renders once both are known.
+//!
 //! Without it (another platform, a build whose panel is not located) the client's saved choice and its requests tell the account.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::account_profile::{BOXED_BYTES, STATE_BYTES, pointer, words};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 const SEARCH_EVERY: Duration = Duration::from_secs(2);
@@ -33,6 +37,17 @@ fn read(mem: &dyn Memory, state: usize, place: Place) -> Option<u64> {
         Some(_) if !pointer(word) => return None,
         Some(at) => mem.word(word.checked_add(at)?)? as u64,
     })
+}
+
+/// What looks like an id in the state at `state` or in what it points to.
+fn ids_in(mem: &dyn Memory, state: usize) -> Vec<u64> {
+    let own = words(mem, state, STATE_BYTES);
+    let boxed = own.iter().copied().filter(|&word| pointer(word));
+    let boxed: Vec<usize> = boxed.flat_map(|at| words(mem, at, BOXED_BYTES)).collect();
+    let all = own.into_iter().chain(boxed);
+    all.filter(|&word| like_an_id(word))
+        .map(|word| word as u64)
+        .collect()
 }
 
 /// The one account of `known` in the state at `state` or in what it points to, and where it is
@@ -70,6 +85,15 @@ struct Seen {
     place: Option<Place>,
     searched: Option<Instant>,
     told: Option<u64>,
+    /// What looked like an id in the panel while one account was known.
+    early: Vec<u64>,
+    /// The miss was logged.
+    missed: bool,
+}
+
+/// Above every address, below any flag word: what an id of this decade looks like.
+fn like_an_id(word: usize) -> bool {
+    (1 << 54..1 << 62).contains(&(word as u64))
 }
 
 /// The hook on the account panel.
@@ -79,6 +103,10 @@ pub struct ShownAccount<M> {
     known: Box<dyn Fn() -> Vec<u64> + Send + Sync>,
     /// Hears the account each time it is another one. Must not wait.
     tell: Box<dyn Fn(u64) + Send + Sync>,
+    /// The log.
+    note: fn(&str),
+    /// Whether `Seen::early` waits for a second account.
+    waits: AtomicBool,
     seen: Mutex<Seen>,
 }
 
@@ -87,22 +115,34 @@ impl<M: Memory> ShownAccount<M> {
         memory: M,
         known: impl Fn() -> Vec<u64> + Send + Sync + 'static,
         tell: impl Fn(u64) + Send + Sync + 'static,
+        note: fn(&str),
     ) -> ShownAccount<M> {
         ShownAccount {
             memory,
             known: Box::new(known),
             tell: Box::new(tell),
+            note,
+            waits: AtomicBool::new(false),
             seen: Mutex::default(),
         }
     }
 
     fn look(&self, state: usize, now: Instant) {
         let known = (self.known)();
-        // With one account there is nothing to tell apart.
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        // With one account there is nothing to tell apart: only kept in case another signs in.
         if known.len() < 2 {
+            let due = seen
+                .searched
+                .is_none_or(|at| now.saturating_duration_since(at) >= SEARCH_EVERY);
+            if due {
+                seen.searched = Some(now);
+                seen.early = ids_in(&self.memory, state);
+                self.waits.store(!seen.early.is_empty(), Ordering::Relaxed);
+            }
             return;
         }
-        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        self.waits.store(false, Ordering::Relaxed);
         let mut account = seen
             .place
             .and_then(|place| read(&self.memory, state, place))
@@ -115,6 +155,8 @@ impl<M: Memory> ShownAccount<M> {
             if let Some((id, place)) = search(&self.memory, state, &known) {
                 seen.place = Some(place);
                 account = Some(id);
+            } else if account.is_none() && !std::mem::replace(&mut seen.missed, true) {
+                (self.note)("shown account: the panel names none of the accounts, or several");
             }
         }
         if let Some(id) = account
@@ -124,12 +166,41 @@ impl<M: Memory> ShownAccount<M> {
             (self.tell)(id);
         }
     }
+
+    /// Another view was drawn: the account of a panel drawn before the second one signed in.
+    fn settle(&self) {
+        if !self.waits.load(Ordering::Relaxed) {
+            return;
+        }
+        let known = (self.known)();
+        if known.len() < 2 {
+            return;
+        }
+        self.waits.store(false, Ordering::Relaxed);
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut early = std::mem::take(&mut seen.early);
+        early.retain(|id| known.contains(id));
+        early.sort_unstable();
+        early.dedup();
+        match early[..] {
+            [id] if seen.told.is_none() => {
+                seen.told = Some(id);
+                drop(seen);
+                (self.tell)(id);
+            }
+            [_] => {}
+            _ => (self.note)("shown account: the panel's first draw names none, or several"),
+        }
+    }
 }
 
-impl<M: Memory + Send + Sync + 'static> ViewHook for ShownAccount<M> {
+/// On [`View::AccountPanel`], and on a view drawn more often.
+impl<M: Memory + Send + Sync + 'static> ViewHook for Arc<ShownAccount<M>> {
     fn after(&self, call: &RenderCall) {
         if call.view == View::AccountPanel {
             self.look(call.state, Instant::now());
+        } else {
+            self.settle();
         }
     }
 }
@@ -232,6 +303,7 @@ mod tests {
             Ranges(ranges),
             move || known.clone(),
             move |id| hears.lock().unwrap().push(id as usize),
+            |_| {},
         );
         (hook, told)
     }
@@ -260,6 +332,31 @@ mod tests {
         }
         hook.look(at, t0 + Duration::from_millis(48));
         assert_eq!(*told.lock().unwrap(), [MAIN, ALT, MAIN]);
+    }
+
+    /// A start: the panel is drawn once, then the second account signs in.
+    #[test]
+    fn a_panel_drawn_before_the_second_account_is_known_still_counts() {
+        let mut state = vec![0usize; 64];
+        state[3] = MAIN;
+        state[5] = 0x1ff_0000_1000;
+        let known = Arc::new(Mutex::new(vec![ALT as u64]));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let (now_known, hears) = (known.clone(), told.clone());
+        let hook = ShownAccount::new(
+            Ranges(vec![(state.as_ptr() as usize, size_of_val(&state[..]))]),
+            move || now_known.lock().unwrap().clone(),
+            move |id| hears.lock().unwrap().push(id as usize),
+            |_| {},
+        );
+        hook.settle();
+        hook.look(state.as_ptr() as usize, Instant::now());
+        hook.settle();
+        assert!(told.lock().unwrap().is_empty());
+        known.lock().unwrap().push(MAIN as u64);
+        hook.settle();
+        hook.settle();
+        assert_eq!(*told.lock().unwrap(), [MAIN]);
     }
 
     #[test]

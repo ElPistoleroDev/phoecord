@@ -5030,7 +5030,7 @@ pub fn account_profile_surface(
 
 /// The account on screen ([`crate::hooks::shown_account`]): for ActiveAccountNotifications, and for
 /// what the user does in a window or with a button that names no channel. With one account signed
-/// in it reads nothing.
+/// in it tells nothing.
 #[cfg(target_arch = "x86_64")]
 pub fn shown_account_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger) {
     use crate::hooks::shown_account::{ShownAccount, proxy_teller};
@@ -5043,10 +5043,11 @@ pub fn shown_account_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log
         }
     };
     let known = || crate::ui::accounts::ids();
-    hooks.add(
-        crate::found::View::AccountPanel,
-        ShownAccount::new(crate::hooks::ProcessMemory, known, tell),
-    );
+    let note = |line: &str| Logger::from_env().log(line);
+    let hook = ShownAccount::new(crate::hooks::ProcessMemory, known, tell, note);
+    let hook = std::sync::Arc::new(hook);
+    hooks.add(crate::found::View::AccountPanel, hook.clone());
+    hooks.add(crate::found::View::App, hook);
     log.log("shown account: the account panel is watched");
 }
 
