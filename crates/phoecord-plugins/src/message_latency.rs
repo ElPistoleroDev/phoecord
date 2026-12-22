@@ -28,7 +28,10 @@
 //! delay after the author's name, placed by the loader's row hook
 //! (`phoecord_loader::hooks::row_ui`, from [`shared_clocks`]). No tooltip. On a proxy launch the
 //! loader's own copy ([`MessageLatency::observer`]) notes the clocks; history has none, as its
-//! messages carry no nonce to compare.
+//! messages carry no nonce to compare. A wrong clock on the sender's computer (ahead of the
+//! server's, or two minutes and more behind it) says nothing about how long the message took:
+//! those messages get no mark and are only in `/phoecord latency`, where there is room to say
+//! what it means (Vencord says it in its icon's tooltip).
 
 use crate::bounded::Bounded;
 use crate::commands::{FnCmd, Subcommand};
@@ -45,22 +48,21 @@ const TROLL_LIMIT_MS: i64 = 2 * 60 * 1000;
 const LOG_CAP: usize = 200;
 /// Messages whose header clock is kept, the oldest dropped first (as the reference mod plugin).
 const MARKED: usize = 4096;
-/// The clock's colours, Vencord's: yellow, red, grey, and green for the old Android client.
+/// The clock's colours, Vencord's: yellow, red, and green for the old Android client.
 const YELLOW: u32 = 0xF0B232;
 const RED: u32 = 0xF23F43;
-const GREY: u32 = 0x949BA4;
 const GREEN: u32 = 0x23A55A;
 /// Entries one command shows.
 const SHOW: usize = 15;
 
-/// How bad one slow message looks, Vencord's three colours plus the grey cases.
+/// How bad one slow message looks, Vencord's three colours plus the cases with no mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// Old Android client (green in Vencord).
     Kotlin,
-    /// The sender's clock is ahead (grey).
+    /// The sender's clock is ahead.
     ClockAhead,
-    /// Two minutes or more (grey): probably a clock problem, not the network.
+    /// Two minutes or more: probably a clock problem, not the network.
     Implausible,
     /// At least twice the threshold (red).
     Slow,
@@ -223,20 +225,20 @@ fn describe(v: &Latency) -> String {
     }
 }
 
-/// The clock after the author's name: its short text and colour.
-fn clock(v: &Latency) -> Mark {
+/// The clock after the author's name: its short text and colour. `None` where only the sender's
+/// own clock is off: the time would say nothing about the message.
+fn clock(v: &Latency) -> Option<Mark> {
     let color = match v.kind {
         Kind::Kotlin => GREEN,
-        Kind::ClockAhead | Kind::Implausible => GREY,
+        Kind::ClockAhead | Kind::Implausible => return None,
         Kind::Slow => RED,
         Kind::Mild => YELLOW,
     };
     let text = match v.kind {
-        Kind::Kotlin if v.text.is_none() => "\u{25F7} Android".to_string(),
-        Kind::ClockAhead => "\u{25F7} clock".to_string(),
+        Kind::Kotlin if v.text.is_none() => "\u{25F7} old Android app".to_string(),
         _ => format!("\u{25F7} {:.1}s", v.delay_ms.max(0) as f64 / 1000.0),
     };
-    Mark { text, color }
+    Some(Mark { text, color })
 }
 
 /// The header clocks of the built-in plugin, which the loader's row hook reads.
@@ -393,13 +395,10 @@ impl Plugin for MessageLatency {
         {
             let mut st = self.state.lock();
             st.users.observe("MESSAGE_CREATE", d);
-            st.marks.put(
-                id,
-                HeaderMark {
-                    names: author_names(d),
-                    mark: clock(&v),
-                },
-            );
+            if let Some(mark) = clock(&v) {
+                let names = author_names(d);
+                st.marks.put(id, HeaderMark { names, mark });
+            }
             st.log.push(Entry {
                 channel: d.id_at(&["channel_id"]).unwrap_or(0),
                 message: id,
@@ -555,6 +554,11 @@ mod tests {
         assert_eq!(v, Verdict::Pass, "the sender's clock is ahead");
         let (v, _) = content_of(&p, &mut h, flake(T + 3 * 60_000), flake(T));
         assert_eq!(v, Verdict::Pass, "two minutes or more is a clock problem");
+        let clocks = Clocks(p.state.clone());
+        for id in [flake(T), flake(T + 3 * 60_000)] {
+            assert_eq!(clocks.of_message(id), None, "no mark for a wrong clock");
+        }
+        assert_eq!(p.state.lock().log.len(), 2, "the command still lists both");
     }
 
     #[test]
