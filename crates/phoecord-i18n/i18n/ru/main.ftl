@@ -129,6 +129,7 @@ plugin-desc-voice_download = Скачивает голосовые сообще�
 plugin-desc-bigger_stream_preview = Открывает превью стрима крупно из меню пользователя (Phoenix)
 plugin-desc-message_click_actions = Backspace и клик — удалить, двойной клик — изменить или ответить (Phoenix)
 plugin-desc-reply_timestamp = Показывает время сообщения, на которое отвечают (Phoenix)
+plugin-desc-read_receipts = «Отправлено» и «Просмотрено» под вашим последним сообщением в личке, по активности собеседника (Phoenix)
 plugin-desc-shiki_codeblocks = Цвета блоков кода как в VS Code, под сообщением (Phoenix)
 plugin-desc-show_connections = Показывает привязанные аккаунты значками в профиле (Phoenix)
 plugin-desc-show_timeout_duration = Показывает, сколько ещё длится тайм-аут пользователя (Phoenix)

@@ -128,6 +128,7 @@ plugin-desc-voice_download = Pobieraj wiadomości głosowe z menu wiadomości
 plugin-desc-bigger_stream_preview = Otwiera duży podgląd transmisji z menu użytkownika (Phoenix)
 plugin-desc-message_click_actions = Przytrzymaj Backspace i kliknij, aby usunąć; kliknij dwukrotnie, aby edytować lub odpowiedzieć (Phoenix)
 plugin-desc-reply_timestamp = Pokazuje godzinę wiadomości, na którą odpowiada odpowiedź (Phoenix)
+plugin-desc-read_receipts = „Wysłano” i „Wyświetlono” pod twoją ostatnią wiadomością w DM, na podstawie aktywności rozmówcy (Phoenix)
 plugin-desc-shiki_codeblocks = Kolorowanie bloków kodu w stylu VS Code, pod wiadomością (Phoenix)
 plugin-desc-show_connections = Pokazuje połączone konta jako ikony w profilu (Phoenix)
 plugin-desc-show_timeout_duration = Pokazuje, jak długo jeszcze potrwa przerwa użytkownika (Phoenix)
