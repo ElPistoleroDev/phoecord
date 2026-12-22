@@ -33,6 +33,7 @@ Read them with care:
 | [`modal-stack-2026-12-03.md`](modal-stack-2026-12-03.md) | 2.3.12 modals: what PhoeCord does and why (Nanda; static, 2026-12-03) |
 | [`phoenix-recon.md`](phoenix-recon.md) | Desktop Phoenix reconnaissance (stage 2.1) |
 | [`plan-status-2026-12-19.md`](plan-status-2026-12-19.md) | Not reverse engineering: the old status paragraphs of the Phase 2, Phase 2 plugins and Phase 3 plans, up to 2026-12-19 |
+| [`architecture-history-2026-12-22.md`](architecture-history-2026-12-22.md) | The long paragraphs of `ARCHITECTURE.md` as they were before 2026-12-22: how the transport choice, menus, deleted messages, element IDs and updates were built |
 | [`probes-2.3.13-names.md`](probes-2.3.13-names.md) | 2.3.13 user names probe, v4 (jinjer, 2026-12-03) |
 | [`probes-2.3.3-settings.md`](probes-2.3.3-settings.md) | 2.3.3 settings page probe, for Nanda (from ken, 2026-11-27) |
 | [`probes-p15-p16-media.md`](probes-p15-p16-media.md) | P.15 / P.16 / 2.3.18 / P.53 media probe (jinjer, 2026-12-07) |
