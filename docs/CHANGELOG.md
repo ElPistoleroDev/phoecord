@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- TimezoneDB: a person's context menu has "Local time" with their time in it ("Local time: 14:05"). A click shows the time and the zone in a notification. Someone who set no zone gets no entry; while the service is still being asked, the entry stands without a time. English, Russian, Polish and Spanish. Not seen live yet.
+- FakeNitro on Windows Stable: received fake emoji and stickers are drawn as pictures under the message (up to 16 emoji and 3 stickers), and Discord's own preview of the link is hidden, as FakeNitro already did where plugins run inside Discord. The link itself stays in the message's text. `transformEmojis`, `transformStickers`, `transformCompoundSentence` or the plugin turned off take the pictures away within a few seconds; Discord's previews are back once the messages are loaded again. FakeNitro alone now also turns the message rows on. Not seen live yet.
+
 ### Fixed
 
 - Plugins' marks in the message rows on Windows Stable, where the plugins run in PhoeCord's proxy and not inside Discord: MessageLatency's clock, AntiRickroll's red line (new messages and history), TimezoneDB's local time and WhoReacted's faces under a message were never drawn there. AntiRickroll or WhoReacted alone now also turns the message rows on. TimezoneDB shows the time on older messages too: the author of a loaded message is looked up once their message is on screen, a few a second. Not seen live yet.
