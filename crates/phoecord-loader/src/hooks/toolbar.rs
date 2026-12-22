@@ -203,7 +203,7 @@ unsafe extern "C-unwind" fn render(
             id: "pc-translate-action".into(),
             key: KEY_BASE,
         };
-        let color = super::mana_theme::action_icon().or_else(super::theme::live_text_default);
+        let color = super::icon_colour::known().or_else(super::theme::live_text_default);
         if color.is_some() {
             event(4, "theme color");
         } else {

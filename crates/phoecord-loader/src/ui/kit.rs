@@ -87,6 +87,12 @@ pub enum Surface {
     IconButton,
     /// A hover label positioned outside the action strip layout.
     ActionHint,
+    /// Layout: exactly over the first child of the box it is in (its own hover look): takes no
+    /// room.
+    Over,
+    /// A tooltip over the box it is in, `above` px over that box's bottom edge (its height):
+    /// takes no room.
+    Tip { above: f32 },
     /// [`Surface::IconButton`] filled with the tone: a switch that is on.
     IconSwitch(Tone),
     /// A round button of the server list, as wide as the list's own icons are tall.

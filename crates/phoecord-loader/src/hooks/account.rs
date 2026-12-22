@@ -316,8 +316,8 @@ mod tests {
         assert_eq!(pushed, 5);
         let looks = stand_in::take_looks();
         let holder = looks.iter().find(|l| l.layout.position == 1).unwrap();
-        assert_eq!(holder.layout.bottom, (0, 74.0));
-        assert_eq!(holder.layout.left, (0, 8.0));
+        assert_eq!(holder.layout.bottom, (1, 74.0 / 16.0));
+        assert_eq!(holder.layout.left, (1, 0.5));
         let root = looks.last().unwrap();
         assert_eq!(
             (root.layout.width, root.layout.height),

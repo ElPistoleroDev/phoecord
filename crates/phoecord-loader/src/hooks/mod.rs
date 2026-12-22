@@ -6,6 +6,7 @@
 //! * [`guard`]: the panic guard every hook entry runs under.
 //! * [`view_wrap`]: PhoeCord code around a Phoenix view's render, keyed by view (2.3.10).
 //! * [`theme`]: writes a loaded theme into the live `ManaTheme` palette by token name, from a detour on the accessor (2.3.1).
+//! * [`icon_colour`]: the theme's colours for icon buttons, rest and hover, as [`mana_theme`] last read them.
 //! * [`mana_theme`]: the theme from the client's start, a detour on `App::set_global::<ManaTheme>` (2.4.20); [`theme`] is its fallback.
 //! * [`http`], [`gateway`]: client data in, `Engine` call, verdict out.
 //! * [`HookRuntime`]: the three entry points a detour calls ([`HookRuntime::request`],
@@ -226,6 +227,8 @@ pub mod header_nodes;
 #[cfg(feature = "dll")]
 pub mod hide_nitro_clutter;
 pub mod http;
+/// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
+pub mod icon_colour;
 /// The client's text field on PhoeCord's pages (task 2.3.24).
 pub mod input;
 pub mod input_handler;
@@ -241,7 +244,6 @@ pub mod loading_tip;
 /// MessageLogger's marks pushed by the proxy for the message rows.
 #[cfg(feature = "dll")]
 pub mod logger_marks;
-/// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 pub mod mana_theme;
 /// VoiceDownload's and PictureInPicture's buttons on the chat's own voice and video players
 /// (P.16, P.83; Discord 2.0.x).

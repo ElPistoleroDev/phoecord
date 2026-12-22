@@ -22,10 +22,10 @@
 //! that opens the plugin's Rickroll Check window.
 //!
 //! FakeNitro (task 2.4.11): a message whose links stand for emoji or stickers
-//! ([`phoecord_plugins::fake_nitro_view`]) gets a line under it naming them, with Vencord's notice
-//! ("renders like a real emoji only for you") at its end, shown while the row is hovered. Vencord puts that
-//! notice in the emoji's popout. Over the line, the emoji and stickers themselves (2.4.10, with
-//! the client's image element of 2.4.12; not drawn where it is not located).
+//! ([`phoecord_plugins::fake_nitro_view`]) gets the pictures under it (2.4.10, with the client's
+//! image element of 2.4.12; nothing where it is not located) and no words: the name and Vencord's
+//! notice ("renders like a real emoji only for you") are in a tooltip over the picture the
+//! pointer is on, as Vencord has them in the emoji's popout.
 
 use super::actions::Actions;
 use super::kit::{Axis, Hover, Node, Press, Size, Surface, Tone};
@@ -316,8 +316,6 @@ impl RowPlan {
     }
 }
 
-/// The most names listed on FakeNitro's line; the rest are counted.
-const FAKE_NAMES: usize = 6;
 /// The most emoji and stickers FakeNitro draws in a row (2.4.10), and their sizes.
 const FAKE_EMOJI_IMAGES: usize = crate::ipc::FAKE_EMOJIS;
 const FAKE_STICKER_IMAGES: usize = crate::ipc::FAKE_STICKERS;
@@ -385,8 +383,7 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
     if let Some(fake) = row.fake.filter(|f| !f.is_empty())
         && !out.hide
     {
-        out.below.push(fake_nitro(row.id, fake, ctx));
-        out.reveals = true;
+        out.below.extend(fake_nitro(fake, ctx));
     }
     if let Some(hit) = row.rickroll
         && !out.hide
@@ -471,71 +468,55 @@ fn rickroll(id: u64, hit: &Rickroll, ctx: &mut Ctx<'_>) -> Node {
     Node::row(6.0, vec![warning, details]).wrap_children()
 }
 
-/// FakeNitro's pictures (2.4.10): the emoji, then the stickers, over its line. Where the client's
-/// image element is not located they are not drawn and the line stays alone.
-fn fake_images(fake: &Transformed) -> Vec<Node> {
-    let emojis = fake
-        .emojis
-        .iter()
-        .take(FAKE_EMOJI_IMAGES)
-        .map(|e| Node::image(e.image_url(64), FAKE_EMOJI_PX, FAKE_EMOJI_PX));
-    let stickers = fake
-        .stickers
-        .iter()
-        .take(FAKE_STICKER_IMAGES)
-        .map(|s| Node::image(s.image_url(160), FAKE_STICKER_PX, FAKE_STICKER_PX));
-    emojis.chain(stickers).collect()
-}
-
-/// FakeNitro's pictures over its line: a pill, the names, and the notice while the row is hovered.
-fn fake_nitro(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
-    let line = fake_line(id, fake, ctx);
-    let images = fake_images(fake);
-    if images.is_empty() {
-        return line;
-    }
-    Node::column(4.0, vec![Node::row(4.0, images).wrap_children(), line])
-}
-
-fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
-    let names: Vec<String> = fake
-        .emojis
-        .iter()
-        .map(|e| format!(":{}:", e.name))
-        .chain(fake.stickers.iter().map(|s| s.name.clone()))
+/// FakeNitro's pictures (2.4.10): the emoji, then the stickers, each with its name and Vencord's
+/// notice in a tooltip over it. `None` for a message with none.
+fn fake_nitro(fake: &Transformed, ctx: &Ctx<'_>) -> Option<Node> {
+    let emojis = fake.emojis.iter().take(FAKE_EMOJI_IMAGES).map(|e| {
         // The proxy sends no names.
-        .filter(|name| !name.is_empty() && name != "::")
-        .collect();
-    let mut listed = names
-        .iter()
-        .take(FAKE_NAMES)
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if names.len() > FAKE_NAMES {
-        listed.push_str(&format!(" +{}", names.len() - FAKE_NAMES));
-    }
-    let notice = if fake.emojis.is_empty() {
-        FAKE_STICKER_NOTICE
-    } else {
-        FAKE_EMOJI_NOTICE
-    };
-    let pill = ctx.pop(
-        Node::pill("✨ FakeNitro", Tone::Accent),
-        Key::new("fn-pill", id, 0),
-    );
-    // On the same line: a hidden box keeps its room, and a line of its own would stay blank.
-    let notice = Node::text(ctx.t(notice), Tone::Muted, Size::Caption).hover(Hover::Reveal {
-        group: ROW_GROUP,
-        until: 0.0,
+        let name = (!e.name.is_empty()).then(|| format!(":{}:", e.name));
+        (e.image_url(64), FAKE_EMOJI_PX, name, FAKE_EMOJI_NOTICE)
     });
-    let mut line = vec![pill];
-    if !listed.is_empty() {
-        line.push(Node::text(listed, Tone::Muted, Size::Small));
-    }
-    line.push(notice);
-    Node::row(6.0, line).wrap_children()
+    let stickers = fake.stickers.iter().take(FAKE_STICKER_IMAGES).map(|s| {
+        let name = (!s.name.is_empty()).then(|| s.name.clone());
+        (s.image_url(160), FAKE_STICKER_PX, name, FAKE_STICKER_NOTICE)
+    });
+    let pictures: Vec<Node> = emojis
+        .chain(stickers)
+        .zip(fake_groups())
+        .map(|((url, side, name, notice), group)| {
+            let mut lines = Vec::new();
+            lines.extend(name.map(|name| Node::text(name, Tone::Rgb(TIP_NAME), Size::Small)));
+            lines.push(Node::text(
+                ctx.t(notice),
+                Tone::Rgb(TIP_TEXT),
+                Size::Caption,
+            ));
+            let tip = Node::column(2.0, lines)
+                .surface(Surface::Tip { above: side })
+                .hover(Hover::Reveal { group, until: 0.0 });
+            Node::row(0.0, vec![Node::image(url, side, side), tip]).hover(Hover::Group(group))
+        })
+        .collect();
+    (!pictures.is_empty()).then(|| Node::row(4.0, pictures).wrap_children())
 }
+
+/// The hover groups of [`fake_nitro`]'s pictures, one each: only the picture under the pointer
+/// shows its tooltip.
+fn fake_groups() -> impl Iterator<Item = &'static str> {
+    static NAMES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            (0..FAKE_EMOJI_IMAGES + FAKE_STICKER_IMAGES)
+                .map(|i| &*Box::leak(format!("phoecord-fake-{i}").into_boxed_str()))
+                .collect()
+        })
+        .iter()
+        .copied()
+}
+
+/// A tooltip's name and text, on [`Surface::Tip`].
+const TIP_NAME: u32 = 0x00ff_ffff;
+const TIP_TEXT: u32 = 0x00db_dee1;
 
 /// The reference mod red (`#F23F43`) for a deleted message's text and lines.
 pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 0x00FF_FFFF);
@@ -919,94 +900,89 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fake_nitro_names_its_emoji_and_reveals_the_notice_on_hover() {
-        let mut f = Fixture::new(true);
-        let fake = fake(&["wave", "cat"], &[]);
-        let r = Row {
-            fake: Some(&fake),
-            rickroll: None,
-            role_color: None,
-            ..row(None, None)
-        };
-        let out = f.plan(&r, &RowSettings::default(), &RowState::default());
-        assert!(out.reveals);
-        let texts = out.below[0].texts();
-        assert!(texts.contains(&"✨ FakeNitro"), "{texts:?}");
-        assert!(texts.contains(&":wave: :cat:"), "{texts:?}");
-        assert!(
-            texts.iter().any(|t| t.contains("FakeNitro emoji")),
-            "{texts:?}"
-        );
-        // The pictures (2.4.10) over the line.
-        let column = out.below[0].boxed().expect("pictures and a line");
-        let pictures = column.children[0].boxed().unwrap();
-        let urls: Vec<&str> = pictures
-            .children
+    /// The pictures of a FakeNitro row: each one's address, its tooltip's texts and its group.
+    fn pictures(below: &Node) -> Vec<(String, Vec<String>, &'static str)> {
+        let row = below.boxed().expect("a row of pictures");
+        row.children
             .iter()
-            .filter_map(|n| match n {
-                Node::Image { url, width, .. } if *width == FAKE_EMOJI_PX => Some(url.as_str()),
-                _ => None,
+            .map(|one| {
+                let one = one.boxed().expect("a picture and its tooltip");
+                let [Node::Image { url, .. }, tip] = &one.children[..] else {
+                    panic!("not a picture and a tooltip: {one:?}");
+                };
+                let Hover::Group(group) = one.hover else {
+                    panic!("no hover group: {one:?}");
+                };
+                let boxed = tip.boxed().unwrap();
+                assert!(matches!(boxed.surface, Surface::Tip { .. }));
+                assert_eq!(boxed.hover, Hover::Reveal { group, until: 0.0 });
+                let texts = tip.texts().into_iter().map(str::to_owned).collect();
+                (url.clone(), texts, group)
             })
-            .collect();
-        assert_eq!(urls.len(), 2);
-        assert!(
-            urls[0].starts_with("https://cdn.discordapp.com/emojis/"),
-            "{urls:?}"
-        );
-        let line = column.children[1].boxed().expect("one line");
-        let notice = line.children.last().and_then(Node::boxed).unwrap();
-        assert!(matches!(
-            notice.hover,
-            Hover::Reveal {
-                group: ROW_GROUP,
-                ..
-            }
-        ));
+            .collect()
+    }
+
+    fn fake_row(fake: &Transformed) -> Row<'_> {
+        Row {
+            fake: Some(fake),
+            rickroll: None,
+            role_color: None,
+            ..row(None, None)
+        }
     }
 
     #[test]
-    fn fake_nitro_stickers_get_their_notice_and_long_lists_are_counted() {
+    fn fake_nitro_shows_only_pictures_and_names_them_in_their_own_tooltips() {
+        let mut f = Fixture::new(true);
+        let fake = fake(&["wave", "cat"], &["Wumpus"]);
+        let out = f.plan(
+            &fake_row(&fake),
+            &RowSettings::default(),
+            &RowState::default(),
+        );
+        assert!(!out.reveals, "nothing waits on the row's own hover");
+        assert_eq!(out.below.len(), 1);
+        let shown = pictures(&out.below[0]);
+        assert_eq!(shown.len(), 3);
+        assert!(
+            shown[0]
+                .0
+                .starts_with("https://cdn.discordapp.com/emojis/1.")
+        );
+        for (picture, name, notice) in [
+            (0, ":wave:", "FakeNitro emoji"),
+            (1, ":cat:", "FakeNitro emoji"),
+            (2, "Wumpus", "FakeNitro sticker"),
+        ] {
+            let texts = &shown[picture].1;
+            assert_eq!(texts[0], name);
+            assert!(texts[1].contains(notice), "{texts:?}");
+        }
+        assert_ne!(shown[0].2, shown[1].2, "one tooltip at a time");
+    }
+
+    #[test]
+    fn fake_nitro_without_a_name_has_only_the_notice_and_nothing_for_no_pictures() {
         let mut f = Fixture::new(false);
-        let stickers = fake(&[], &["Wumpus"]);
-        let r = Row {
-            fake: Some(&stickers),
-            rickroll: None,
-            role_color: None,
-            ..row(None, None)
-        };
-        let out = f.plan(&r, &RowSettings::default(), &RowState::default());
-        assert!(
-            out.below[0]
-                .texts()
-                .iter()
-                .any(|t| t.contains("FakeNitro sticker"))
+        let (s, state) = (RowSettings::default(), RowState::default());
+        let nameless = fake(&[""], &[]);
+        let out = f.plan(&fake_row(&nameless), &s, &state);
+        assert_eq!(pictures(&out.below[0])[0].1.len(), 1);
+        let many = vec!["a"; FAKE_EMOJI_IMAGES + 4];
+        let many = fake(&many, &["s"; FAKE_STICKER_IMAGES + 1]);
+        let out = f.plan(&fake_row(&many), &s, &state);
+        assert_eq!(
+            pictures(&out.below[0]).len(),
+            FAKE_EMOJI_IMAGES + FAKE_STICKER_IMAGES
         );
-        let many = fake(&["a", "b", "c", "d", "e", "f", "g", "h"], &[]);
-        let r = Row {
-            fake: Some(&many),
-            rickroll: None,
-            role_color: None,
-            ..row(None, None)
-        };
-        let out = f.plan(&r, &RowSettings::default(), &RowState::default());
-        assert!(out.below[0].texts().contains(&":a: :b: :c: :d: :e: :f: +2"));
-        // Nothing to name, nothing drawn.
-        let none = fake(&[], &[]);
-        let r = Row {
-            fake: Some(&none),
-            rickroll: None,
-            role_color: None,
-            ..row(None, None)
-        };
         assert!(
-            f.plan(&r, &RowSettings::default(), &RowState::default())
-                .is_empty()
+            f.plan(&fake_row(&fake(&[], &[])), &s, &state).is_empty(),
+            "no pictures, nothing drawn"
         );
     }
 
     #[test]
-    fn a_folded_deleted_message_shows_no_fake_nitro_line() {
+    fn a_folded_deleted_message_shows_no_fake_nitro_pictures() {
         let mut f = Fixture::new(false);
         let mark = deleted();
         let fake = fake(&["wave"], &[]);
@@ -1021,12 +997,8 @@ mod tests {
             ..RowSettings::default()
         };
         let out = f.plan(&r, &s, &RowState::default());
-        assert!(out.hide && !out.reveals);
-        assert!(
-            out.below
-                .iter()
-                .all(|n| !n.texts().contains(&"✨ FakeNitro"))
-        );
+        assert!(out.hide);
+        assert!(!format!("{:?}", out.below).contains("Tip"));
     }
 
     /// 2026-12-02 10:31:00 and 10:00:00 / 10:01:00 UTC, in milliseconds.

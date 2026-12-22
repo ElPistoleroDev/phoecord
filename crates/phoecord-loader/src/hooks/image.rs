@@ -22,9 +22,11 @@
 //! on 0.1.0.2208 is in the recon note.
 
 use crate::hooks::element::{
-    ANY_ELEMENT_WORDS, Child, PIXELS, RELATIVE, STYLE_HEIGHT, STYLE_WIDTH, Two, length_unset,
+    ANY_ELEMENT_WORDS, Child, RELATIVE, REMS, STYLE_HEIGHT, STYLE_WIDTH, Two, length_unset,
     set_length,
 };
+
+use crate::hooks::style::ZOOM_REM;
 
 /// Size of the client's image element; its alignment is 8.
 pub const IMAGE_SIZE: usize = 0x320;
@@ -124,7 +126,7 @@ struct ImgSlot([u8; IMG_ROOM]);
 pub enum Size {
     /// As wide and as high as its parent (the client's `size_full()`).
     Fill,
-    /// A box of this many pixels.
+    /// A box of this many pixels at Discord's 100 % zoom; it follows the zoom.
     Pixels { width: f32, height: f32 },
 }
 
@@ -330,7 +332,7 @@ impl Images {
                 if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
                     return None;
                 }
-                ((PIXELS, width), (PIXELS, height))
+                ((REMS, width / ZOOM_REM), (REMS, height / ZOOM_REM))
             }
         };
         let mut buffer = Buffer([0; IMAGE_SIZE]);
@@ -408,7 +410,7 @@ pub(crate) mod stand_in {
                 out.add(field).cast::<u32>().write(0xffff_fffe);
             }
             if PRESIZED.with(|p| p.get()) {
-                set_length(out, STYLE_WIDTH, PIXELS, 7.0);
+                set_length(out, STYLE_WIDTH, crate::hooks::element::PIXELS, 7.0);
             }
             out.add(ID_AT).cast::<usize>().write(id);
             out.add(ID_AT + 8).cast::<usize>().write(id_len);
@@ -482,7 +484,7 @@ mod tests {
             stand_in::take(),
             Seen {
                 urls: vec![URL.to_owned()],
-                built: vec![(0x5eed, IMAGE_ID.to_owned(), [PIXELS, PIXELS], [48.0, 32.0])],
+                built: vec![(0x5eed, IMAGE_ID.to_owned(), [REMS, REMS], [3.0, 2.0])],
             }
         );
     }
@@ -593,7 +595,7 @@ mod tests {
         let image = image.unwrap();
         assert!(!image.sized);
         let built = stand_in::take().built;
-        assert_eq!(built[0].2, [PIXELS, 0xffff_fffe]);
+        assert_eq!(built[0].2, [crate::hooks::element::PIXELS, 0xffff_fffe]);
         assert_eq!(built[0].3[0], 7.0);
     }
 

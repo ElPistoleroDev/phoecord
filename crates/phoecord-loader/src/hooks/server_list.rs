@@ -136,7 +136,7 @@ pub fn node(index: usize, b: &Button) -> (Node, Option<String>) {
         Some(path) => Node::Icon {
             path,
             size: 18.0,
-            color: 0x00b5_bac1,
+            color: crate::hooks::icon_colour::rest(),
             text: if b.plugin == READ_ALL {
                 "\u{2713}\u{2713}".into()
             } else {

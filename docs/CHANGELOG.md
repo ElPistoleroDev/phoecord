@@ -35,6 +35,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MemberCount asks for the member counts of every signed-in account's servers, not only the newest one's. Not seen live yet.
 - RelationshipNotifier says each thing once when the same account is open in two clients. Not seen live yet.
 - A plugin's damaged `kv.json` is kept beside the new one as `kv.json.damaged`. Not seen live yet.
+- Everything PhoeCord draws in Discord follows Discord's zoom (Settings, Appearance, or Ctrl +/-): buttons, badges, cards, windows and the settings page kept one size, so they were too small above 100% and too big below it. Not seen live yet.
+- The buttons PhoeCord adds to the chat bar (silent messages, SilentTyping, preview and others) have the size, spacing and colour of Discord's own GIF and emoji buttons, and brighten under the pointer like them (thanks UnLedMann). Not seen live yet.
+- PhoeCord's icons in the server list, the message toolbar and the account panel take their grey from the theme, as Discord's own do. Not seen live yet.
+- FakeNitro no longer writes a line under every message with a fake emoji or sticker: only the picture is there, and its name and the FakeNitro notice show in a tooltip while the pointer is on it (thanks deceasedpotato). Not seen live yet.
 - MessageLatency no longer writes "◷ clock" beside a name: a wrong clock on the sender's computer gets no mark (it is only in `/phoecord latency`), and an old Android app is called that. Not seen live yet.
 - MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
 - Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.

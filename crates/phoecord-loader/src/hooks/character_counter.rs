@@ -40,16 +40,15 @@ const REFRESH: Duration = Duration::from_millis(300);
 
 /// Where the count is pinned over the composer when the client's button row is not hooked (the
 /// row draws it otherwise): left of the client's first button, vertically centred on the row. The
-/// client's own buttons are 32 px slots whose bottom edge is 14 px above the composer's, the first
-/// 172 px from the right (the gift button's slot is not there when it is hidden); the text is
-/// about 12 px high. Measured live on Stable 2.0.101321 (see `chat_bar::placement`).
+/// places are the chat bar's ([`crate::hooks::chat_bar::placement`], at 100 % zoom); the text is
+/// about 12 px high.
 fn at() -> Placement {
     let gift_hidden = crate::hooks::chat_bar::GIFT_HIDDEN.load(Ordering::Relaxed);
+    let row = crate::hooks::chat_bar::placement(gift_hidden);
     Placement {
-        top: 14.0 + (32.0 - 12.0) / 2.0,
-        right: 172.0 + 8.0 - if gift_hidden { 32.0 } else { 0.0 },
-        from_bottom: true,
-        from_left: false,
+        top: row.top + (32.0 - 12.0) / 2.0,
+        right: row.right + 8.0,
+        ..row
     }
 }
 
