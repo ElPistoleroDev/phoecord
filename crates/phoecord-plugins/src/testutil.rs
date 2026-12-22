@@ -105,6 +105,8 @@ pub struct Rec {
     pub self_id: Option<u64>,
     /// The client's other accounts (`Host::self_ids` adds them to `self_id`).
     pub other_accounts: Vec<u64>,
+    /// The accounts on screen (`Host::shown_accounts`).
+    pub shown: Vec<u64>,
     pub plugins: HashMap<String, bool>,
     /// `"METHOD route"` -> answer; a call with no entry gets status 404.
     pub rest_answers: HashMap<String, phoecord_core::plugin::HostResponse>,
@@ -228,6 +230,9 @@ impl Host for Rec {
             .into_iter()
             .chain(self.other_accounts.iter().copied())
             .collect()
+    }
+    fn shown_accounts(&self) -> Vec<u64> {
+        self.shown.clone()
     }
     fn request_query(&self) -> Option<String> {
         self.query.clone()

@@ -54,8 +54,8 @@ const LISTENER: usize = 16;
 const EMPTY: [usize; 3] = [0, 8, 0];
 
 /// How much of a view's state is searched for the handle, and of each box it points to.
-const STATE_BYTES: usize = 0x2000;
-const BOXED_BYTES: usize = 0x100;
+pub(crate) const STATE_BYTES: usize = 0x2000;
+pub(crate) const BOXED_BYTES: usize = 0x100;
 /// The handle is looked for again every this many renders of a view.
 const LOOK_EVERY: usize = 64;
 
@@ -119,7 +119,7 @@ struct Shared {
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 
 /// Whether `address` could be a heap pointer.
-fn pointer(address: usize) -> bool {
+pub(crate) fn pointer(address: usize) -> bool {
     address >= 0x10000 && address.is_multiple_of(8) && address < 1 << 47
 }
 
@@ -139,7 +139,7 @@ fn handle_at(mem: &dyn Memory, at: usize, kind: &[u8; 16]) -> Option<Handle> {
 }
 
 /// The words of the `len` bytes at `base`, up to the first that cannot be read.
-fn words(mem: &dyn Memory, base: usize, len: usize) -> Vec<usize> {
+pub(crate) fn words(mem: &dyn Memory, base: usize, len: usize) -> Vec<usize> {
     let mut found = Vec::new();
     let mut chunk = [0u8; 64];
     for at in (0..len).step_by(chunk.len()) {

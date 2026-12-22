@@ -232,6 +232,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
             sink(line);
         }
     };
+    // The account panel this connection tells of, if it does.
+    let mut panel: Option<PanelEntry> = None;
     let end = loop {
         let line = match ipc::read_line(&mut reader) {
             Err(e) => break format!("read failed: {e}"),
@@ -482,6 +484,10 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     phoecord_transport::phoenix_store::set_data_dir(dir);
                 }
             }
+            Msg::AccountShown { user } => {
+                let panel = panel.get_or_insert_with(PanelEntry::new);
+                phoecord_transport::on_screen::put(panel.0, user);
+            }
             Msg::LoggerKeptOwn { message } => {
                 phoecord_plugins::message_logger::shared_marks().note_client_kept(message);
             }
@@ -633,6 +639,22 @@ pub fn serve_connection<R: BufRead, W: Write>(
     };
     announce(&hello, &status, &mut announced);
     end
+}
+
+/// One client's account panel in `phoecord_transport::on_screen`: gone with its connection.
+struct PanelEntry(u64);
+
+impl PanelEntry {
+    fn new() -> PanelEntry {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        PanelEntry(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+impl Drop for PanelEntry {
+    fn drop(&mut self) {
+        phoecord_transport::on_screen::gone(self.0);
+    }
 }
 
 /// How long the push of the menu gate's sets waits for a change before it sends a keep-alive (a
@@ -1710,6 +1732,38 @@ mod tests {
         let end = serve_connection(Cursor::new(input), &mut w, &settings, &logged);
         assert!(end.contains("write failed"), "{end}");
         assert!(!w.lines.is_empty());
+    }
+
+    /// Reads a script and, at its end, looks at who is on screen.
+    struct AtTheEnd(Cursor<Vec<u8>>, Arc<Mutex<Vec<u64>>>);
+
+    impl std::io::Read for AtTheEnd {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(buf)?;
+            if n == 0 {
+                *self.1.lock().unwrap() = on_screen();
+            }
+            Ok(n)
+        }
+    }
+
+    const PANEL: [u64; 2] = [9_000_001, 9_000_002];
+
+    fn on_screen() -> Vec<u64> {
+        phoecord_transport::on_screen::shown(&PANEL.into_iter().collect(), None)
+    }
+
+    #[test]
+    fn an_account_is_on_screen_as_long_as_its_clients_connection_is_open() {
+        let input = script(&PANEL.map(|user| Msg::AccountShown { user }));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let reader = std::io::BufReader::new(AtTheEnd(Cursor::new(input), seen.clone()));
+        let settings = ConfigSettings::new(temp("account-shown"));
+        let sink: Sink = Arc::new(|_| {});
+        let end = serve_connection(reader, &mut Vec::new(), &settings, &sink);
+        assert_eq!(end, "closed");
+        assert_eq!(*seen.lock().unwrap(), [PANEL[1]], "the last one said");
+        assert!(on_screen().is_empty());
     }
 
     fn hello() -> Msg {

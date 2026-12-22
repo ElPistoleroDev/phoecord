@@ -604,6 +604,14 @@ impl Names {
         self.lock().avatars.get(&user).cloned()
     }
 
+    /// Whether `user` has any of `roles` on `guild`; `false` while their roles are not known.
+    pub fn has_any_role(&self, guild: u64, user: u64, roles: &[u64]) -> bool {
+        let state = self.lock();
+        let own = state.members.get(&(guild, user));
+        own.and_then(|m| m.roles.as_ref())
+            .is_some_and(|own| own.iter().any(|role| roles.contains(role)))
+    }
+
     /// The colour of `user`'s highest role on `guild` that has one, as `0xRRGGBB`; `None` when
     /// none of their roles has a colour, or their roles are not known.
     pub fn role_color(&self, guild: u64, user: u64) -> Option<u32> {

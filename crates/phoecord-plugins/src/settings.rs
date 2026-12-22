@@ -18,6 +18,8 @@ pub const KNOWN: &[&str] = &[
     "image_filename",
     "copy_emoji_markdown",
     "one_ping_per_dm",
+    "active_account_notifications",
+    "custom_sounds",
     "sort_friend_requests",
     "permission_free_will",
     "replace_google_search",
@@ -1479,6 +1481,38 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-copy-unicode",
         )],
+        "active_account_notifications" => {
+            use crate::active_account_notifications::{ALWAYS, KEEP, MENTIONS_DMS};
+            vec![
+                SettingSpec::choice(
+                    KEEP,
+                    vec![Val::Str("nothing".into()), Val::Str(MENTIONS_DMS.into())],
+                    Val::Str("nothing".into()),
+                    "setting-aan-keep",
+                ),
+                SettingSpec::new(
+                    ALWAYS,
+                    SettingKind::List,
+                    Val::List(vec![]),
+                    "setting-aan-always",
+                ),
+            ]
+        }
+        "custom_sounds" => crate::custom_sounds::SOUNDS
+            .iter()
+            .map(|(key, _)| {
+                let label = key
+                    .chars()
+                    .fold(String::from("setting-sound-"), |mut s, c| {
+                        if c.is_ascii_uppercase() {
+                            s.push('-');
+                        }
+                        s.push(c.to_ascii_lowercase());
+                        s
+                    });
+                SettingSpec::new(*key, SettingKind::Text, Val::Str("".into()), label)
+            })
+            .collect(),
         "one_ping_per_dm" => vec![
             SettingSpec::choice(
                 "channelToAffect",

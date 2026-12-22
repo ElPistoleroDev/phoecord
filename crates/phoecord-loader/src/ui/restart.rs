@@ -48,10 +48,13 @@ pub const AT_START: &[&str] = &[
     tweaks::FAKE_NITRO_ID,
     // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).
     crate::hooks::codecs::ID,
-    // The detour on the sound commands (`hooks::sounds`) of NotificationVolume and
-    // SecretRingToneEnabler; their other settings are live.
+    // The detour on the sound commands (`hooks::sounds`) of NotificationVolume,
+    // SecretRingToneEnabler and CustomSounds; their other settings are live.
     crate::hooks::sounds::ID,
     crate::hooks::sounds::RING_ID,
+    crate::hooks::sounds::CUSTOM_ID,
+    // The account panel is read for the account on screen (`hooks::shown_account`).
+    phoecord_plugins::active_account_notifications::PLUGIN_ID,
     // LoadingQuotes' detour on the loading tips (`hooks::loading_tip`); its settings are live.
     crate::hooks::loading_tip::ID,
     // SoundboardToVoice's detour in the voice engine (`hooks::mic_block`); its settings are live.

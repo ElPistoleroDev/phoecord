@@ -136,6 +136,10 @@ pub mod shell;
 #[cfg(feature = "dll")]
 pub mod start;
 
+/// CustomSounds: the user's own files in place of the client's sounds.
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod custom_sounds;
+
 /// A plugin's channel or message link, handed to the client this runs in.
 #[cfg(feature = "dll")]
 pub mod client_link;

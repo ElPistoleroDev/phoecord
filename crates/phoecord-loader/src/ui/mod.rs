@@ -32,6 +32,8 @@
 
 #[cfg(feature = "dll")]
 pub mod account;
+#[cfg(feature = "dll")]
+pub mod accounts;
 pub mod actions;
 #[cfg(feature = "dll")]
 pub mod avatar_zoom;

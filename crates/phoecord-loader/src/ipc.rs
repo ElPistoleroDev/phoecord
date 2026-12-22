@@ -372,6 +372,11 @@ pub enum Msg {
     /// hook gave up its pending delete). One line, no answer; an older proxy drops it.
     #[serde(rename = "logger.kept_own")]
     LoggerKeptOwn { message: u64 },
+    /// The client's account panel shows this account now (ActiveAccountNotifications). The loader
+    /// keeps the connection open and says each change on it; the account counts as on screen until
+    /// the connection ends. No answer; an older proxy drops the connection.
+    #[serde(rename = "account.shown")]
+    AccountShown { user: u64 },
     /// A change to MessageLogger's marks (pushed on a `logger.sub` connection): `reset` first
     /// empties the loader's copy; `marks` are put (a new one or a changed one, whole), `remove`
     /// are ids that no longer have one. A line with nothing in it is a keep-alive.

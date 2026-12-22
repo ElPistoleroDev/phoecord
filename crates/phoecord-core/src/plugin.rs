@@ -1020,6 +1020,12 @@ pub trait Host {
     fn self_ids(&self) -> Vec<u64> {
         self.self_id().into_iter().collect()
     }
+    /// The accounts the client windows show now (one per running client; the account switcher keeps
+    /// the others signed in behind them). Empty while that is not known, and from a host that does
+    /// not know it.
+    fn shown_accounts(&self) -> Vec<u64> {
+        Vec::new()
+    }
     /// Desktop notification (rate-limited by the host).
     fn notify(&mut self, title: &str, body: &str);
     fn log(&mut self, message: &str);

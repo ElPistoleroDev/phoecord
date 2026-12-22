@@ -509,6 +509,8 @@ pub fn prepare_linux_views(
     call_timer_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "x86_64")]
     account_profile_surface(&mut hooks, scan, base, log);
+    #[cfg(target_arch = "x86_64")]
+    shown_account_surface(&mut hooks, log);
     gif_provider_surface(&mut hooks, scan, base, log);
     spotify_player_surface(&mut hooks, scan, base, log);
     panel_buttons_surface(&mut hooks, scan, base, log);
@@ -5016,6 +5018,34 @@ pub fn account_profile_surface(
     for (view, hook) in made.into_iter().flatten() {
         hooks.add(view, hook);
     }
+}
+
+/// The account on screen, for ActiveAccountNotifications ([`crate::hooks::shown_account`]):
+/// registered only when the plugin is on at start.
+#[cfg(target_arch = "x86_64")]
+pub fn shown_account_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger) {
+    use crate::hooks::shown_account::{ShownAccount, proxy_teller};
+    use phoecord_transport::config::{Config, Paths};
+    const ID: &str = phoecord_plugins::active_account_notifications::PLUGIN_ID;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled(ID) {
+        return;
+    }
+    let to_proxy = in_process().is_none().then(proxy_teller);
+    let tell = move |account| {
+        Logger::from_env().log("shown account: another account is on screen");
+        match &to_proxy {
+            Some(tell) => tell(account),
+            None => phoecord_transport::on_screen::put(0, account),
+        }
+    };
+    let enabled = || crate::start::engine().is_none_or(|e| e.cfg().is_enabled(ID));
+    let known = || crate::ui::accounts::ids();
+    hooks.add(
+        crate::found::View::AccountPanel,
+        ShownAccount::new(crate::hooks::ProcessMemory, enabled, known, tell),
+    );
+    log.log("shown account: the account panel is watched");
 }
 
 /// The call timer on the account panel (2.3.16): registered only when `[plugins.call_timer]` is
