@@ -95,6 +95,11 @@ pub fn work_dir(exe: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The variable that names the certificates Phoenix trusts instead of the system's
+/// (`rustls-native-certs`, under its `rustls-platform-verifier`).
+#[cfg(target_os = "linux")]
+pub const CERT_FILE_VAR: &str = "SSL_CERT_FILE";
+
 /// The variable the dynamic linker reads the libraries to insert from: `LD_PRELOAD` on Linux,
 /// `DYLD_INSERT_LIBRARIES` on macOS (colon-separated there).
 pub const PRELOAD_VAR: &str = if cfg!(target_os = "macos") {

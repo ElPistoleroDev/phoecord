@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Linux: Discord Phoenix trusts PhoeCord's certificate right after the setup. The setup put it only where the Electron client looks, so Phoenix could not connect through PhoeCord until you added the certificate to the system yourself, as root. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

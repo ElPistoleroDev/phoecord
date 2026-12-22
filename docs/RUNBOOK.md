@@ -27,7 +27,7 @@ Write down right away: when it started (UTC), Discord client and version, PhoeCo
 | Symptom | What to do |
 |:---|:---|
 | Discord shows "connecting" forever | Is the proxy running (`phoecord run`)? Is the port free (`listen` in `config.toml`)? |
-| TLS / certificate errors in the client | CA not trusted: `phoecord trust`. On Linux, NSS `certutil` must be installed; Flatpak and Snap have their own NSS databases |
+| TLS / certificate errors in the client | CA not trusted: `phoecord trust`. On Linux, NSS `certutil` must be installed; Flatpak and Snap have their own NSS databases. Phoenix on Linux does not read NSS: `phoecord launch` gives it `ca-bundle.pem` (data folder) as `SSL_CERT_FILE`; if `phoecord.log` says "trusts the system's certificates only", no root certificate file was found and the CA has to go into the system's store |
 | Works in the browser, not in the app | The app was started without the proxy: quit Discord fully and use `phoecord launch` |
 | Breaks after enabling a plugin | Disable it (`phoecord disable <id>`), reproduce, attach the debug log to an issue |
 

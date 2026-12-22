@@ -289,6 +289,8 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
     // by pattern: whatever else is in the folder is the user's. `plugins/` goes only when empty.
     for name in [
         "dev-token",
+        // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
+        phoecord_proxy::trust::BUNDLE_FILE,
         "launch.log",
         "proxy.log",
         "proxy.log.old",

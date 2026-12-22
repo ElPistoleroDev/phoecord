@@ -227,6 +227,60 @@ fn nss_dbs() -> Vec<PathBuf> {
     v
 }
 
+/// The certificates a Phoenix started by `phoecord launch` trusts on Linux, in the data folder.
+pub const BUNDLE_FILE: &str = "ca-bundle.pem";
+
+/// Where distributions keep their root certificates in one PEM file, as `rustls-native-certs` and
+/// OpenSSL look for them: Debian, Ubuntu, Arch, Gentoo; Fedora; openSUSE; Alpine and others.
+pub const SYSTEM_BUNDLES: [&str; 6] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/var/lib/ca-certificates/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+];
+
+/// Writes [`BUNDLE_FILE`] into `data`: the root certificates this computer trusts and PhoeCord's
+/// CA from `ca_pem`. Phoenix on Linux checks servers against the system's bundle, not the NSS
+/// databases [`install`] fills, and only root may change that one; it reads the file
+/// `SSL_CERT_FILE` names in its place, so `phoecord launch` hands it this file.
+///
+/// `current` is `SSL_CERT_FILE` as the launch found it: the user's own file is the base then. When
+/// it is this very file (a restart from inside the client) it is kept, with the base it was made
+/// from. `system` is [`SYSTEM_BUNDLES`]; the first one that holds a certificate counts.
+pub fn client_bundle(
+    ca_pem: &Path,
+    data: &Path,
+    current: Option<&Path>,
+    system: &[&Path],
+) -> Result<std::path::PathBuf> {
+    let ca = std::fs::read(ca_pem).with_context(|| format!("reading {}", ca_pem.display()))?;
+    let ca = ca.trim_ascii();
+    let out = data.join(BUNDLE_FILE);
+    let holds = |text: &[u8], what: &[u8]| text.windows(what.len()).any(|w| w == what);
+    let own = std::fs::read(&out).unwrap_or_default();
+    if current == Some(out.as_path()) && holds(&own, ca) {
+        return Ok(out);
+    }
+    let base = current
+        .filter(|c| *c != out)
+        .into_iter()
+        .chain(system.iter().copied())
+        .filter_map(|p| std::fs::read(p).ok())
+        .find(|text| holds(text, b"-----BEGIN CERTIFICATE-----"))
+        .context("no file with the system's root certificates was found")?;
+    let mut text = base.trim_ascii_end().to_vec();
+    text.push(b'\n');
+    text.extend_from_slice(ca);
+    text.push(b'\n');
+    if text != own {
+        phoecord_core::atomic::write(&out, &text)
+            .with_context(|| format!("writing {}", out.display()))?;
+    }
+    Ok(out)
+}
+
 pub fn install(ca: &Path) -> Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -343,6 +397,35 @@ mod tests {
         let e = output_within(&mut slow(), Duration::from_millis(300)).unwrap_err();
         assert!(t.elapsed() < Duration::from_secs(10));
         assert!(format!("{e:#}").contains("did not finish"), "{e:#}");
+    }
+
+    #[test]
+    fn phoenix_on_linux_gets_the_system_s_roots_and_our_ca() {
+        let dir = std::env::temp_dir().join(format!("phoecord-bundle-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |n: &str| dir.join(n);
+        let pem =
+            |n: &str| format!("-----BEGIN CERTIFICATE-----\n{n}\n-----END CERTIFICATE-----\n");
+        std::fs::write(at("ca.pem"), pem("ours")).unwrap();
+        std::fs::write(at("empty.crt"), "").unwrap();
+        std::fs::write(at("roots.crt"), pem("system")).unwrap();
+        std::fs::write(at("mine.crt"), pem("user")).unwrap();
+        let (gone, empty, roots) = (at("gone.crt"), at("empty.crt"), at("roots.crt"));
+        let system = [gone.as_path(), empty.as_path(), roots.as_path()];
+        let make = |current: Option<&Path>| {
+            let out = client_bundle(&at("ca.pem"), &dir, current, &system).unwrap();
+            assert_eq!(out, at(BUNDLE_FILE));
+            std::fs::read_to_string(out).unwrap()
+        };
+        assert_eq!(make(None), pem("system") + &pem("ours"));
+        assert_eq!(make(Some(&at("mine.crt"))), pem("user") + &pem("ours"));
+        // A restart from inside the client: the file stays as it is, nothing is added twice.
+        assert_eq!(make(Some(&at(BUNDLE_FILE))), pem("user") + &pem("ours"));
+        // A new CA since: made again from the system's roots.
+        std::fs::write(at("ca.pem"), pem("newer")).unwrap();
+        assert_eq!(make(Some(&at(BUNDLE_FILE))), pem("system") + &pem("newer"));
+        assert!(client_bundle(&at("ca.pem"), &dir, None, &[&gone]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
