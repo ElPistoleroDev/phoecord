@@ -4096,7 +4096,8 @@ pub fn chat_bar_surface(
     // What "Manage plugin UI elements" switched off.
     let marks = crate::ui::plugin_marks::Marks::load(&crate::ui::plugin_marks::path(
         &Paths::resolve().data,
-    ));
+    ))
+    .unwrap_or_default();
     crate::ui::chat_buttons::hide(marks.hidden_buttons);
     if !bar.route() {
         return log.log("chat bar: off, clicks not routed");

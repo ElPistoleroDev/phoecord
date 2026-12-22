@@ -481,6 +481,7 @@ pub unsafe fn draw_phoecord_page(
         None => Vec::new(),
     };
     let (children, modal, typed) = {
+        let opening = page.host.opening();
         let mut presses = page.host.presses();
         let mut fields = page.fields.lock().unwrap_or_else(PoisonError::into_inner);
         let mut draw = Draw {
@@ -494,6 +495,7 @@ pub unsafe fn draw_phoecord_page(
                     mem,
                     at,
                     fields: &mut fields,
+                    opening,
                     typed: Vec::new(),
                 }),
         };

@@ -857,6 +857,49 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
 }
 
 #[test]
+fn a_modal_opened_and_a_setting_reset_are_a_new_opening() {
+    let mut state = State::default();
+    let cog = Press::Cog("translate".into());
+    state.press(&cog, false);
+    let first = state.opening();
+    state.press(&cog, false);
+    assert_eq!(state.opening(), first, "a second click on the same icon");
+    let reset = Press::Reset {
+        plugin: "translate".into(),
+        key: "apiKey".into(),
+    };
+    state.press(&reset, false);
+    let reset = state.opening();
+    assert_ne!(reset, first);
+    state.press(&Press::Close, false);
+    state.press(&cog, false);
+    assert_ne!(state.opening(), reset);
+}
+
+/// The name typed for one session was saved to the next one too.
+#[test]
+fn what_is_typed_in_a_window_goes_with_one_press_only() {
+    let mut state = State::default();
+    let field = |plugin: &str| FieldId::Window {
+        plugin: plugin.into(),
+        field: "name".into(),
+    };
+    state.typed(&field("better_sessions"), "laptop");
+    state.typed(&field("other"), "kept");
+    let press = |plugin: &str| Press::Window {
+        plugin: plugin.into(),
+        action: "save".into(),
+    };
+    let mut sent = |plugin: &str| match state.press(&press(plugin), false) {
+        Some(Effect::Window { fields, .. }) => fields.into_iter().map(|(_, v)| v).collect(),
+        _ => vec!["no window effect".to_string()],
+    };
+    assert_eq!(sent("better_sessions"), ["laptop"]);
+    assert!(sent("better_sessions").is_empty());
+    assert_eq!(sent("other"), ["kept"]);
+}
+
+#[test]
 fn a_windows_list_lines_and_side_pane_are_on_its_page() {
     let window = phoecord_core::Modal::new("quest_master", "QuestMaster")
         .with(ModalItem::Muted("Pick quests to run".into()))

@@ -455,6 +455,9 @@ pub struct State {
     pub notice: Option<Notice>,
     /// What is typed in the fields of plugins' windows, by plugin and field.
     window_typed: std::collections::BTreeMap<(String, String), String>,
+    /// Counts the plugin modals opened and the settings reset: a hidden field drawn for an
+    /// earlier count starts empty ([`State::opening`]).
+    opening: u64,
 }
 
 impl State {
@@ -469,6 +472,12 @@ impl State {
             self.filter_open = false;
             self.tags_open = false;
         }
+    }
+
+    /// The opening the settings' fields are drawn for now
+    /// ([`crate::hooks::input::Fields::opened`]).
+    pub fn opening(&self) -> u64 {
+        self.opening
     }
 
     /// The page last drawn.
@@ -592,6 +601,9 @@ impl State {
             // Always opens: a second click on the same icon must not close what the first
             // opened (0.9.2 opened only every other click).
             Press::Cog(id) => {
+                if self.open.as_ref() != Some(id) {
+                    self.opening += 1;
+                }
                 self.open = Some(id.clone());
                 return None;
             }
@@ -618,10 +630,13 @@ impl State {
                 key: key.clone(),
                 index: *index,
             },
-            Press::Reset { plugin, key } => Effect::Plugin(settings::Edit::Reset {
-                plugin: plugin.clone(),
-                key: key.clone(),
-            }),
+            Press::Reset { plugin, key } => {
+                self.opening += 1;
+                Effect::Plugin(settings::Edit::Reset {
+                    plugin: plugin.clone(),
+                    key: key.clone(),
+                })
+            }
             Press::Install => Effect::Install,
             Press::AskRemove { id, name } => {
                 self.pending = Some(Pending::Remove {
@@ -644,16 +659,23 @@ impl State {
                 Pending::Restore(plan) => Effect::Restore(plan),
             },
             Press::No | Press::Dismiss => return None,
-            Press::Window { plugin, action } => Effect::Window {
-                plugin: plugin.clone(),
-                action: action.clone(),
-                fields: self
-                    .window_typed
-                    .iter()
-                    .filter(|((p, _), v)| p == plugin && !v.is_empty())
-                    .map(|((_, f), v)| (f.clone(), v.clone()))
-                    .collect(),
-            },
+            Press::Window { plugin, action } => {
+                // Taken: the press hands them over, and the window shown next starts empty.
+                let (own, others) = std::mem::take(&mut self.window_typed)
+                    .into_iter()
+                    .partition(|((p, _), _)| p == plugin);
+                self.window_typed = others;
+                let own: std::collections::BTreeMap<(String, String), String> = own;
+                Effect::Window {
+                    plugin: plugin.clone(),
+                    action: action.clone(),
+                    fields: own
+                        .into_iter()
+                        .filter(|(_, v)| !v.is_empty())
+                        .map(|((_, f), v)| (f, v))
+                        .collect(),
+                }
+            }
         })
     }
 

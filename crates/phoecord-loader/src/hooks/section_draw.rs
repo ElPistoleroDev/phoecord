@@ -328,6 +328,8 @@ pub struct InputDraw<'a> {
     /// The draw the fields are part of.
     pub at: input::Draw,
     pub fields: &'a mut Fields,
+    /// [`crate::ui::section::State::opening`].
+    pub opening: u64,
     /// What the user typed since the last draw, by field, for the caller to act on.
     pub typed: Vec<(FieldId, String)>,
 }
@@ -1081,6 +1083,11 @@ impl Draw<'_> {
         let placeholder = if value.is_empty() { shown } else { "" };
         let key = self.presses.field_key(id);
         let input = self.input.as_mut()?;
+        // A key is drawn with no value (it is hidden): only the opening tells its field to let go
+        // of what was typed before.
+        if value.is_empty() && matches!(id, FieldId::Setting { .. }) {
+            input.fields.opened(key, input.opening);
+        }
         let mut said = None;
         // SAFETY: forwarded from the caller's contract.
         let field = unsafe {
@@ -1419,6 +1426,7 @@ mod tests {
                     window: 0x31,
                 },
                 fields: &mut fields,
+                opening: 0,
                 typed: Vec::new(),
             }),
             motion: Motion::default(),
@@ -1437,6 +1445,49 @@ mod tests {
             Some(vec![(FieldId::Upstream, "http://y".to_string())]),
             "what the user typed is handed back with the field's id"
         );
+    }
+
+    /// An API key stayed readable in its field after the modal was closed and opened again, and
+    /// after its reset.
+    #[test]
+    fn a_hidden_setting_opened_again_does_not_show_what_was_typed() {
+        use crate::hooks::input::{self, Fields};
+        let mem = input::stand_in::All;
+        let mut fields = Fields::default();
+        let mut presses = Presses::default();
+        input::stand_in::STATES_MADE.with(|s| s.borrow_mut().clear());
+        let mut page = |opening: u64| {
+            let mut draw = Draw {
+                builders: &elements::BUILDERS,
+                switches: &switches::SWITCHES,
+                presses: &mut presses,
+                input: Some(InputDraw {
+                    mem: &mem,
+                    at: input::Draw {
+                        app: 0xA99,
+                        window: 0x31,
+                    },
+                    fields: &mut fields,
+                    opening,
+                    typed: Vec::new(),
+                }),
+                motion: Motion::default(),
+            };
+            let id = FieldId::Setting {
+                plugin: "translate".into(),
+                key: "apiKey".into(),
+            };
+            // SAFETY: the stand-ins.
+            unsafe { draw.page(&field(id, "", "hidden")) };
+            draw.input.take().map(|i| i.typed.len())
+        };
+        assert_eq!(page(1), Some(0));
+        input::stand_in::type_into(0, "a-key");
+        assert_eq!(page(1), Some(1), "typed");
+        assert_eq!(page(1), Some(0));
+        assert_eq!(input::stand_in::made(), ["a-key"], "the field stays");
+        assert_eq!(page(2), Some(0));
+        assert_eq!(input::stand_in::made(), ["a-key", ""], "an empty one");
     }
 
     fn texts(calls: &[Call]) -> Vec<String> {

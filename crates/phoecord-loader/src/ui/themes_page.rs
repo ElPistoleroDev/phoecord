@@ -6,7 +6,9 @@
 use super::system::System;
 use super::themes::{self, ThemeError};
 use phoecord_transport::config::Paths;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 /// The largest CSS theme read; Vencord themes are far smaller.
 pub const MAX_CSS: u64 = 4 * 1024 * 1024;
@@ -71,11 +73,24 @@ pub struct Page {
     pub conflict: Option<String>,
 }
 
+/// [`themes::seed`] the first time this run shows the folder `dir`, and again when it is gone:
+/// the page is laid out on the draw thread every second, and the seeding reads every shipped font.
+fn seed_once(dir: &Path) {
+    static SEEDED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut seeded = SEEDED.lock().unwrap_or_else(PoisonError::into_inner);
+    if seeded.contains(dir) && dir.exists() {
+        return;
+    }
+    if themes::seed(dir).is_ok() {
+        seeded.insert(dir.to_path_buf());
+    }
+}
+
 /// The page. The first time, when there is no themes folder, the shipped themes are written into
 /// it ([`themes::seed`]); a failure there only leaves the list empty.
 pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page {
     let dir = folder(paths);
-    let _ = themes::seed(&dir);
+    seed_once(&dir);
     let active = active_file(paths);
     let entries = themes::page(&dir, &active).entries;
     Page {
@@ -181,6 +196,22 @@ mod tests {
         };
         std::fs::create_dir_all(t.path().join("cfg")).unwrap();
         (t, paths)
+    }
+
+    /// Every layout of the page read the shipped fonts (megabytes) on the draw thread. A font
+    /// changed after the first one shows whether they are read again.
+    #[test]
+    fn the_folder_is_seeded_once_and_again_when_it_is_gone() {
+        let (_t, paths) = fixture();
+        let dir = folder(&paths);
+        seed_once(&dir);
+        let font = dir.join(themes::SHIPPED_FILES[0].0);
+        std::fs::write(&font, "changed").unwrap();
+        seed_once(&dir);
+        assert_eq!(std::fs::read(&font).unwrap(), b"changed");
+        std::fs::remove_dir_all(&dir).unwrap();
+        seed_once(&dir);
+        assert_eq!(std::fs::read(&font).unwrap(), themes::SHIPPED_FILES[0].1);
     }
 
     #[test]
