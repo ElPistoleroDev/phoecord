@@ -337,9 +337,12 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
             report.removed.push(Step::Dir { path });
         }
     }
-    let plugins = env.data_dir.join("plugins");
-    if std::fs::remove_dir(&plugins).is_ok() {
-        report.removed.push(Step::Dir { path: plugins });
+    // The user's own plugins and themes stay: only an empty folder goes.
+    for name in ["plugins", "themes"] {
+        let path = env.data_dir.join(name);
+        if std::fs::remove_dir(&path).is_ok() {
+            report.removed.push(Step::Dir { path });
+        }
     }
 }
 
@@ -540,6 +543,7 @@ mod tests {
         std::fs::write(e.data_dir.join("updates/state.json"), b"{}").unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins")).unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins/mine")).unwrap();
+        std::fs::create_dir_all(e.data_dir.join("themes")).unwrap();
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
         let r = uninstall_all(&e, &sys).unwrap();
@@ -551,6 +555,8 @@ mod tests {
             "dev-token",
             "launch.log",
             "onboarded",
+            "ca-bundle.pem",
+            "phoenix-update.lock",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
@@ -562,6 +568,7 @@ mod tests {
             );
         }
         assert!(!e.data_dir.join("updates").exists());
+        assert!(!e.data_dir.join("themes").exists(), "empty");
         // The user's config and plugin packages stay.
         assert!(e.data_dir.join("config.toml").is_file());
         assert!(e.data_dir.join("plugins/mine").is_dir());
