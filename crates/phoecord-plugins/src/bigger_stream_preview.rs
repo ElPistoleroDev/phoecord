@@ -48,7 +48,13 @@ fn key(stream: Stream, user: u64) -> String {
 
 /// Who is streaming, by user id.
 #[derive(Default)]
-struct Streams(HashMap<u64, Stream>);
+struct Streams {
+    of: HashMap<u64, Stream>,
+    /// The account that told of each: its next login forgets them.
+    told_by: HashMap<u64, Option<u64>>,
+    /// The account of the event at hand.
+    me: Option<u64>,
+}
 
 impl Streams {
     /// One voice state of `guild`: it starts, moves or ends its user's stream.
@@ -59,12 +65,16 @@ impl Streams {
         let streams = state.at(&["self_stream"]).and_then(Val::as_bool) == Some(true);
         match state.id_at(&["channel_id"]) {
             Some(channel) if streams => {
-                self.0.insert(user, Stream { guild, channel });
+                self.of.insert(user, Stream { guild, channel });
+                self.told_by.insert(user, self.me);
             }
-            _ => {
-                self.0.remove(&user);
-            }
+            _ => self.end(user),
         }
+    }
+
+    fn end(&mut self, user: u64) {
+        self.of.remove(&user);
+        self.told_by.remove(&user);
     }
 
     fn list(&mut self, guild: Option<u64>, of: &Val) {
@@ -73,11 +83,14 @@ impl Streams {
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val) {
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
+        self.me = me;
         match name {
             "READY" | "READY_SUPPLEMENTAL" => {
                 if name == "READY" {
-                    self.0.clear();
+                    self.told_by.retain(|_, by| crate::state::anothers(*by, me));
+                    let told_by = &self.told_by;
+                    self.of.retain(|user, _| told_by.contains_key(user));
                 }
                 for guild in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.list(guild.id_at(&["id"]), guild);
@@ -104,7 +117,7 @@ impl Streams {
                     .iter()
                     .filter_map(Val::snowflake)
                 {
-                    self.0.remove(&user);
+                    self.end(user);
                 }
             }
             _ => {}
@@ -172,7 +185,7 @@ impl BiggerStreamPreview {
     fn show(&self, host: &mut dyn Host, user: u64) {
         let title = host.t("menu-stream-preview", &[]);
         // The lock is not held over the request.
-        let stream = self.streams().0.get(&user).copied();
+        let stream = self.streams().of.get(&user).copied();
         let Some(stream) = stream else {
             let body = host.t("notice-not-streaming", &[]);
             host.notify(&title, &body);
@@ -221,7 +234,8 @@ impl Plugin for BiggerStreamPreview {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } => {
-                self.streams().observe(name, dispatch_data(payload));
+                self.streams()
+                    .observe(name, dispatch_data(payload), host.self_id());
             }
             Event::Ui(UiEvent::UserMenuAction {
                 entry: MENU_PREVIEW,
@@ -395,5 +409,20 @@ mod tests {
         click(&p, &mut h, 7);
         assert_eq!(h.notes.len(), 1);
         assert_eq!(h.notes[0].1, URL);
+    }
+
+    #[test]
+    fn a_second_login_keeps_the_first_accounts_streams() {
+        let mut streams = Streams::default();
+        let ready = |user: u64| {
+            j(&format!(
+                r#"{{"guilds":[{{"id":"5","voice_states":[{{"user_id":"{user}","channel_id":"6","self_stream":true}}]}}]}}"#
+            ))
+        };
+        streams.observe("READY", &ready(10), Some(1));
+        streams.observe("READY", &ready(20), Some(2));
+        assert_eq!(streams.of.len(), 2);
+        streams.observe("READY", &j("{}"), Some(1));
+        assert!(!streams.of.contains_key(&10) && streams.of.contains_key(&20));
     }
 }
