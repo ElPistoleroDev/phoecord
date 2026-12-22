@@ -44,7 +44,7 @@ With the bypass **off**, open `bypass-networks.json` (this network is the entry 
 
 | # | Do | Expect |
 |:---|:---|:---|
-| D1 | **All the way, with Flow**, **Install the driver** | One administrator question. The tab: installed, with the version. R `settings: mode auto, driver allowed, …`. Nothing of Flow runs: `sc query WinDivert` finds no running driver, because `direct` works |
+| D1 | **Download Flow**, **Download and install** | One administrator question. The Flow card: installed, with the version, not running now. **How far to go** is on **All the way, with Flow**. R `settings: mode auto, driver allowed, …`. Nothing of Flow runs: `sc query WinDivert` finds no running driver, because `direct` works |
 | D2 | Bypass off; in the network's entry `"step": {"step": "flow", "name": "TR1"}`, `voice` removed; bypass on | R `tried flow TR1 (<n> s): login works, chat works, media works`, `now Working, step flow TR1, voice flow TR1`. `winws2.exe` runs |
 | D3 | Join a call, talk for two minutes; browse other sites, a big download beside it | R `voice with flow TR1: the server answers`. Sound both ways; other sites and the download are as fast as before |
 | D4 | Sleep for ten minutes in the call, wake | R perhaps `flow: Alive("TR1"): …` and `now Checking`; within a minute `now Working, step flow TR1, voice flow TR1` |

@@ -212,7 +212,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Keep the **Bypass** tab open: it shows what PhoeCord is trying and what works. The first search can take a few minutes.",
               "Join a voice channel once. If nobody hears you or it keeps connecting, stay for a minute, leave and join again: PhoeCord tries another method for voice after a failed attempt.",
             ] },
-            { p: "**Flow (Windows only).** When the methods without a driver are not enough, choose **All the way, with Flow** and press **Install the driver**. Windows asks for administrator rights once. This adds a service that PhoeCord starts only when it is needed, and WinDivert, a driver that can change network packets. An antivirus may object to WinDivert, and a game's anti-cheat may not accept it; PhoeCord can pause Flow while Valorant or FACEIT runs." },
+            { p: "**Flow (Windows only).** When the methods without a driver are not enough, press **Download Flow** on the same tab and then **Download and install**. Windows asks for administrator rights once, and **How far to go** changes to **All the way, with Flow**. This adds a service that PhoeCord starts only when it is needed, and WinDivert, a driver that can change network packets. An antivirus may object to WinDivert; if it blocks a file, PhoeCord goes on without Flow. And a game's anti-cheat may not accept it; PhoeCord can pause Flow while Valorant or FACEIT runs." },
             {
               table: {
                 head: ["Status", "What it means"],
@@ -233,13 +233,13 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**When nothing works:**" },
             { ul: [
               "Press **Pick again**: PhoeCord forgets this network's method and looks from the start.",
-              "On Windows, allow Flow, if you have not yet.",
+              "On Windows, download Flow, if you have not yet.",
               "Close other bypass tools and VPNs and press **Pick again**, or keep the one that works for you and switch PhoeCord's bypass off.",
               "Try another network, for example your phone's hotspot. If you have a proxy, set it in **Settings**.",
               "Discord hangs before its window opens? That is its updater, which the methods without a driver do not cover.",
               "Tell us in [Discord](" + DC + ") and attach `bypass-status.json` from PhoeCord's data folder (Windows: `%LOCALAPPDATA%\\PhoeCord`). It lists what was tried and how it ended, without addresses or network names.",
             ] },
-            { p: "**How to remove it.** Turn the switch off: PhoeCord stops checking and changing anything. If you installed Flow, press **Remove** next to **Flow driver**: the service, the driver and the `PhoeCord Flow` folder in Program Files are deleted. Uninstalling PhoeCord removes them too." },
+            { p: "**How to remove it.** Turn the switch off: PhoeCord stops checking and changing anything. If you installed Flow, press **Remove** on the Flow card: the service, the driver and the `PhoeCord Flow` folder in Program Files are deleted. Uninstalling PhoeCord removes them too." },
             { p: "Flow is built on [Flowseal's zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)." },
           ],
         },
@@ -765,7 +765,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Не закрывайте вкладку **Обход блокировок**: на ней видно, что PhoeCord пробует и что работает. Первый поиск может занять несколько минут.",
               "Один раз зайдите в голосовой канал. Если вас не слышно или подключение не заканчивается, подождите минуту, выйдите и зайдите снова: после неудачной попытки PhoeCord пробует для голоса другой способ.",
             ] },
-            { p: "**Flow (только Windows).** Если способов без драйвера мало, выберите **До конца, с Flow** и нажмите **Установить драйвер**. Windows один раз спросит права администратора. Появятся служба, которую PhoeCord запускает только при необходимости, и WinDivert, драйвер, который умеет менять сетевые пакеты. Антивирус может ругаться на WinDivert, а античит игры может его не принять; PhoeCord умеет останавливать Flow, пока запущен Valorant или FACEIT." },
+            { p: "**Flow (только Windows).** Если способов без драйвера мало, нажмите на той же вкладке **Скачать Flow**, а затем **Скачать и установить**. Windows один раз спросит права администратора, а **Как далеко заходить** переключится на **До конца, с Flow**. Появятся служба, которую PhoeCord запускает только при необходимости, и WinDivert, драйвер, который умеет менять сетевые пакеты. Антивирус может ругаться на WinDivert; если он заблокирует файл, PhoeCord продолжит работать без Flow. А античит игры может его не принять; PhoeCord умеет останавливать Flow, пока запущен Valorant или FACEIT." },
             {
               table: {
                 head: ["Состояние", "Что это значит"],
@@ -786,13 +786,13 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Если ничего не помогает:**" },
             { ul: [
               "Нажмите **Подобрать заново**: PhoeCord забудет способ для этой сети и начнёт поиск сначала.",
-              "В Windows разрешите Flow, если ещё не разрешили.",
+              "В Windows скачайте Flow, если ещё не скачали.",
               "Закройте другие программы для обхода и VPN и нажмите **Подобрать заново**. Или оставьте ту, которая у вас работает, и выключите обход в PhoeCord.",
               "Попробуйте другую сеть, например раздачу с телефона. Если у вас есть прокси, укажите его в **Настройках**.",
               "Discord зависает ещё до появления окна? Это его программа обновления, способы без драйвера на неё не действуют.",
               "Напишите нам в [Discord](" + DC + ") и приложите `bypass-status.json` из папки данных PhoeCord (Windows: `%LOCALAPPDATA%\\PhoeCord`). В нём записано, что пробовали и чем закончилось, без адресов и названий сетей.",
             ] },
-            { p: "**Как всё убрать.** Выключите переключатель: PhoeCord перестанет что-либо проверять и менять. Если вы ставили Flow, нажмите **Удалить** в пункте **Драйвер Flow**: служба, драйвер и папка `PhoeCord Flow` в Program Files удалятся. При удалении PhoeCord они тоже удаляются." },
+            { p: "**Как всё убрать.** Выключите переключатель: PhoeCord перестанет что-либо проверять и менять. Если вы ставили Flow, нажмите **Удалить** на карточке Flow: служба, драйвер и папка `PhoeCord Flow` в Program Files удалятся. При удалении PhoeCord они тоже удаляются." },
             { p: "Flow сделан на основе [zapret-discord-youtube от Flowseal](https://github.com/Flowseal/zapret-discord-youtube)." },
           ],
         },

@@ -61,7 +61,7 @@ Not in either: what Discord does before its window opens (its updater), and how 
 
 **Шаг 2. С драйвером (5 минут).** Нужны права администратора. Не хотите ставить драйвер, пропустите этот шаг.
 
-1. **Как далеко заходить**: **До конца, с Flow**. Нажмите **Установить драйвер** и разрешите.
+1. Нажмите **Скачать Flow**, потом **Скачать и установить** и разрешите. Антивирус заблокировал файл? Напишите об этом и переходите к шагу 3.
 2. Подождите до 4 минут, потом снова проверьте чат и картинки. С голосом так же: минута в канале, выйти, зайти ещё раз.
 
 **Шаг 3. Что прислать (1 минута)**
@@ -77,7 +77,7 @@ Not in either: what Discord does before its window opens (its updater), and how 
 
 В файле и в этих строках нет ваших сообщений, имени, аккаунта, IP-адресов и названия сети. Другие файлы из папки не присылайте.
 
-**Убрать всё:** на той же вкладке нажмите **Удалить** у драйвера и выключите переключатель. Сам PhoeCord удаляется как обычная программа.
+**Убрать всё:** на той же вкладке нажмите **Удалить** на карточке Flow и выключите переключатель. Сам PhoeCord удаляется как обычная программа.
 
 ---
 
@@ -101,7 +101,7 @@ Ses dahil her şey çalışıyor mu? 3. adıma geçin.
 
 **2. Adım: sürücüyle (5 dakika).** Yönetici izni gerekir. Sürücü kurmak istemiyorsanız bu adımı atlayın.
 
-1. **How far to go**: **All the way, with Flow**. **Install the driver** düğmesine basın ve izin verin.
+1. **Download Flow** düğmesine, sonra **Download and install** düğmesine basın ve izin verin. Antivirüs bir dosyayı engelledi mi? Bunu yazın ve 3. adıma geçin.
 2. En fazla 4 dakika bekleyin, sonra sohbeti ve resimleri yeniden deneyin. Ses için de aynısı: kanalda bir dakika kalın, çıkın, bir kez daha girin.
 
 **3. Adım: ne göndereceksiniz (1 dakika)**
@@ -117,7 +117,7 @@ Ses dahil her şey çalışıyor mu? 3. adıma geçin.
 
 Dosyada ve bu satırlarda mesajlarınız, adınız, hesabınız, IP adresleriniz ve ağınızın adı yoktur. Klasördeki başka dosyaları göndermeyin.
 
-**Her şeyi kaldırmak için:** aynı sekmede sürücünün yanındaki **Remove** düğmesine basın ve anahtarı kapatın. PhoeCord'un kendisi normal bir program gibi kaldırılır.
+**Her şeyi kaldırmak için:** aynı sekmede Flow kartındaki **Remove** düğmesine basın ve anahtarı kapatın. PhoeCord'un kendisi normal bir program gibi kaldırılır.
 
 ---
 
@@ -141,7 +141,7 @@ Everything works, voice too? Go to step 3.
 
 **Step 2. With the driver (5 minutes).** It needs administrator rights. If you do not want to install a driver, skip this step.
 
-1. **How far to go**: **All the way, with Flow**. Press **Install the driver** and allow it.
+1. Press **Download Flow**, then **Download and install**, and allow it. An antivirus blocked a file? Write that down and go to step 3.
 2. Wait up to 4 minutes, then try chat and pictures again. The same for voice: a minute in the channel, leave, join once more.
 
 **Step 3. What to send (1 minute)**
@@ -157,4 +157,4 @@ Everything works, voice too? Go to step 3.
 
 The file and these lines hold none of your messages, nor your name, account, IP addresses or network's name. Please do not send other files from that folder.
 
-**To remove everything:** on the same tab press **Remove** at the driver and turn the switch off. PhoeCord itself is uninstalled like any program.
+**To remove everything:** on the same tab press **Remove** on the Flow card and turn the switch off. PhoeCord itself is uninstalled like any program.
