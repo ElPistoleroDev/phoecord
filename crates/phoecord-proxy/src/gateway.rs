@@ -208,6 +208,18 @@ fn frame(codec: Codec, deflater: Option<&mut Deflater>, plain: Vec<u8>) -> Resul
     })
 }
 
+/// The next local payload that is waiting already, past any that were skipped.
+fn queued_local(locals: &mut broadcast::Receiver<Local>) -> Option<Local> {
+    use broadcast::error::TryRecvError;
+    loop {
+        match locals.try_recv() {
+            Ok(local) => return Some(local),
+            Err(TryRecvError::Lagged(_)) => {}
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return None,
+        }
+    }
+}
+
 /// A payload a plugin made for this client alone (e.g. a slash command answer), ready to send on
 /// the connection of `session`; `None` when it is another account's or no longer holds.
 fn local_frame(
@@ -280,6 +292,13 @@ where
                 let mut at = Instant::now();
                 let Some(plain) = inflater.push(&data)? else { continue };
                 t.inflate = lap(&mut at);
+                // What was queued before this frame goes out before it: a message update made from
+                // the older text must not land on top of the newer one.
+                while let Some(local) = queued_local(&mut locals) {
+                    if let Some(f) = local_frame(&app, session, local, codec, &mut deflater)? {
+                        c_tx.send(f).await?;
+                    }
+                }
                 let mut sends = Vec::new();
                 let mut name = None;
                 let size = plain.len();
@@ -484,6 +503,24 @@ mod tests {
 
     fn event(name: &str, id: &str) -> serde_json::Value {
         serde_json::json!({"op": 0, "t": name, "d": {"id": id, "user": {"id": id}}})
+    }
+
+    /// An update a plugin finished before Discord's next one is written before it, though both
+    /// waited when the connection got to them.
+    #[tokio::test]
+    async fn a_queued_local_payload_goes_out_before_a_newer_frame() {
+        let app = plain_proxy("order");
+        let (mut discord, mut client) = bridged(&app).await;
+        sends(&mut discord, event("READY", "1")).await;
+        gets(&mut client).await;
+        for _ in 0..30 {
+            // One thread, and nothing here waits: the bridge runs when both are there.
+            sends(&mut discord, event("MESSAGE_UPDATE", "new")).await;
+            let old = Val::from_json(event("MESSAGE_UPDATE", "old"));
+            app.locals.send(local(old)).unwrap();
+            assert_eq!(gets(&mut client).await.1, "old");
+            assert_eq!(gets(&mut client).await.1, "new");
+        }
     }
 
     /// Two accounts of one client: what one's click made (a channel marked as read, a DM of its

@@ -8,6 +8,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - With `upstream` set, the servers Discord's first answer left out were asked for without that proxy. They go through it too. Not seen live yet.
 - With two accounts signed in, what a plugin did for one no longer shows in the other: ReadAllNotificationsButton took the unread marks of shared channels off both, PinDMs put one account's DM into the other's list, and command answers showed in both. Not seen live yet.
+- An edit, or a link preview Discord added, could be undone at once by a plugin's slower change to the same message (Dearrow, MessageLinkEmbeds, ValidReply, ValidUser). Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
