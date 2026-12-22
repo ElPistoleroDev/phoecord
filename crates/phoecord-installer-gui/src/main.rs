@@ -62,12 +62,16 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([480.0, 520.0])
             .with_icon(theme::icon_data()),
         persist_window: fixed.is_none(),
-        // Portable mode keeps the window's own state in its data folder, not in `%APPDATA%`.
-        persistence_path: portable_ui::storage_path(if mode.portable() {
-            phoecord_core::portable::current()
-        } else {
-            None
-        }),
+        // Portable mode keeps the window's own state in its data folder, not in `%APPDATA%`; a dry
+        // run in its sandbox, so it never changes the real window's.
+        persistence_path: match &mode.sandbox {
+            Some(s) => Some(s.join("window.ron")),
+            None => portable_ui::storage_path(if mode.portable() {
+                phoecord_core::portable::current()
+            } else {
+                None
+            }),
+        },
         ..Default::default()
     };
     eframe::run_native(

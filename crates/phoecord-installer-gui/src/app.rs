@@ -309,6 +309,9 @@ impl App {
                 app.onboarding = None;
                 app.terms_needed = false;
             }
+            if crate::devshot::flow_dialog() {
+                app.dialog = Some(Dialog::FlowInstall);
+            }
             if let Some(s) = crate::devshot::step() {
                 app.onboarding = Some(s.min(crate::onboarding::DONE));
             }
