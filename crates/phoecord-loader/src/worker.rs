@@ -1730,7 +1730,7 @@ pub fn role_dots_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
-    let shared = role_dots::DotClicks::new(options, Box::new(crate::ui::clipboard::copy_text));
+    let shared = role_dots::DotClicks::new(options, Box::new(crate::ui::clipboard::copy_later));
     if !shared.route() {
         return log.log("role dots: off, clicks not routed");
     }
@@ -6101,7 +6101,8 @@ pub fn message_click_to_proxy(
 /// or an edit at once, so a longer wait is a stuck proxy, and the UI thread must not hang on it.
 const ROW_CLICK_WAIT: Duration = Duration::from_millis(400);
 
-/// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`].
+/// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`]; after
+/// a wait that ran out, the double clicks of the next seconds do nothing at once.
 pub(crate) fn message_click_waiting(
     press: crate::hooks::message_click::Press,
 ) -> Result<Vec<(phoecord_core::MessageCommand, u64)>, String> {
@@ -6112,19 +6113,13 @@ pub(crate) fn message_click_waiting(
     {
         return answer;
     }
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("phoecord-row-click".into())
-        .spawn(move || {
-            let _ = tx.send(message_click_to_proxy(&press));
-        })
-        .map_err(|e| format!("no thread ({e})"))?;
-    rx.recv_timeout(ROW_CLICK_WAIT).map_err(|_| {
-        format!(
-            "the proxy did not answer within {} ms",
-            ROW_CLICK_WAIT.as_millis()
-        )
-    })?
+    static WAIT: crate::hooks::ask::Wait = crate::hooks::ask::Wait::new();
+    WAIT.ask(
+        "phoecord-row-click",
+        std::time::Instant::now(),
+        ROW_CLICK_WAIT,
+        move || message_click_to_proxy(&press),
+    )?
 }
 
 /// Queues the commands the proxy's plugin asked for, for the listener that is running.

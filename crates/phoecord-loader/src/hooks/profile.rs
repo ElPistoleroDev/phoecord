@@ -843,7 +843,7 @@ impl KitShared {
                 None
             }
             ProfileAction::CopyText(text) => {
-                crate::ui::clipboard::copy_text(&text);
+                crate::ui::clipboard::copy_later(&text);
                 None
             }
             ProfileAction::Expand { plugin, user } => {

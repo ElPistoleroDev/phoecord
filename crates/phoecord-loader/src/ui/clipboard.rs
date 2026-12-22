@@ -30,6 +30,48 @@ pub fn copy_text(text: &str) -> bool {
     }
 }
 
+/// [`copy_text`] on a thread of its own, for a click on the client's UI thread: another program
+/// may hold the clipboard, and the tries wait for it. Of two copies the later one stays. `true`
+/// once the thread is started.
+pub fn copy_later(text: &str) -> bool {
+    static ORDER: Order = Order::new();
+    let (turn, text) = (ORDER.take(), text.to_owned());
+    std::thread::Builder::new()
+        .name("phoecord-copy".into())
+        .spawn(move || {
+            ORDER.run(turn, || copy_text(&text));
+        })
+        .is_ok()
+}
+
+/// Which of the copies under way is the last one asked for.
+struct Order {
+    asked: AtomicU32,
+    running: std::sync::Mutex<()>,
+}
+
+impl Order {
+    const fn new() -> Order {
+        Order {
+            asked: AtomicU32::new(0),
+            running: std::sync::Mutex::new(()),
+        }
+    }
+
+    fn take(&self) -> u32 {
+        self.asked.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
+    /// Runs `copy`, one at a time, unless a later one was asked for meanwhile.
+    fn run(&self, turn: u32, copy: impl FnOnce() -> bool) -> bool {
+        let _one = self
+            .running
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.asked.load(Ordering::Relaxed) == turn && copy()
+    }
+}
+
 /// Hands `text` to `program`'s input; `false` when it could not be run or failed.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn piped(program: &str, args: &[&str], text: &str) -> bool {
@@ -280,6 +322,15 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first copy's thread may run after the second's: it must not put its text over it.
+    #[test]
+    fn an_earlier_copy_does_not_replace_a_later_one() {
+        let order = Order::new();
+        let (first, second) = (order.take(), order.take());
+        assert!(order.run(second, || true));
+        assert!(!order.run(first, || panic!("the earlier text")));
+    }
 
     #[test]
     fn the_client_in_front_is_ours_in_process_and_on_the_proxy() {

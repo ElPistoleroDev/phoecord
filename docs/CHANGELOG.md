@@ -16,6 +16,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A right click on a message in the very moment PhoeCord hooked the message menu at start could crash the client.
 - On a future Discord build whose element style changed, message rows and the toolbox no longer write into it at the old places: the rows are drawn unstyled, the toolbox stays off.
 - Looking for the message box's draft no longer takes long stretches of the window's thread: the search goes on in rounds of 2 ms.
+- Clicks that copy something no longer hold the window up while another program has the clipboard open.
+- A double click on a message that PhoeCord's other half did not answer in time held the window for 0.4 seconds each time; after the first, the next 5 seconds of double clicks do not wait.
 
 ## [1.4.3] - 2026-12-20
 
