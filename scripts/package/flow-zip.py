@@ -77,8 +77,10 @@ def main():
         when = time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1))
         for f in stage.rglob("*"):
             os.utime(f, (when, when))
+        # Files by name: a folder would get an entry of its own.
+        names = sorted(p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file())
         done = subprocess.run(
-            ["7z", "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-mtc=off", "-bd", str(path.resolve()), "*"],
+            ["7z", "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=15", "-mtc=off", "-bd", str(path.resolve()), *names],
             cwd=stage,
             stdout=subprocess.DEVNULL,
         )

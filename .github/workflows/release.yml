@@ -171,6 +171,7 @@ jobs:
       - name: Nothing of Flow is in PhoeCord's own files
         run: python -I scripts/package/flow-outside.py parts
       - name: Windows Defender
+        if: always()
         run: |
           $files = Get-ChildItem parts -Recurse -File | Where-Object Name -match '\.(exe|zip)$'
           foreach ($f in $files | Where-Object Name -like '*.zip') { 7z x -y -bso0 "-ounpacked/$($f.BaseName)" $f.FullName }

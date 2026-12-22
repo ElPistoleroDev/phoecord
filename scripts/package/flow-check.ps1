@@ -94,7 +94,8 @@ function Web-Timestamps($host_, $path) { & $probe -I $script $host_ $path }
 $since = Get-Date
 $watching = (Get-MpComputerStatus).RealTimeProtectionEnabled
 function Defender-Finds {
-    @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1007, 1015, 1116, 1117, 1121; StartTime = $since } -ErrorAction SilentlyContinue)
+    @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1006, 1007, 1015, 1116, 1117, 1121; StartTime = $since } -ErrorAction SilentlyContinue |
+        Where-Object Message -notmatch 'EICAR_Test_File')
 }
 
 Say 'before'
@@ -251,8 +252,6 @@ try { [IO.File]::WriteAllText($f, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STAND' + 'A
 Start-Flow; $c = [Client]::new(); $r = $c.Start('ALT')
 Check "refused: $($r.error)" (-not $r.ok -and $r.error -like 'files: stun2.bin*antivirus*')
 $c.Close()
-$t = 0; while (@(Defender-Finds).Count -eq 0 -and $t++ -lt 30) { Start-Sleep 1 }
-$since = (Get-Date).AddSeconds(5); Start-Sleep 6
 
 Say 'installing repairs it'
 Check 'install' ((Flow-Tool 'install') -eq 0)
