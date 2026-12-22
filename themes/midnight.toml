@@ -298,8 +298,8 @@ white = "hsla(220, 15%, 10%, 1)"
 # Midnight's layout, as element rules (docs/element-rules.md), from build/midnight.css of the same
 # commit. Written by hand: the importer regenerates only the part above. What is 1:1 and what
 # differs is docs/themes/midnight.md. Selectors name the element IDs recorded on Stable
-# 2.0.101321 (crates/phoecord-loader/src/theme/midnight/element-paths.txt, a test holds every
-# selector to them); values Midnight computes with calc() are written out.
+# 2.0.101321 (crates/phoecord-loader/src/theme/midnight/element-paths.txt) and 2.0.101989
+# (theme/builtin_101989/element-paths.txt); tests hold the selectors to them. Values Midnight computes with calc() are written out.
 #
 # Every option of Midnight's midnight.theme.css (its default), and what this table does with it:
 #
@@ -547,11 +547,11 @@ css = '''
 #sidebar-nav { margin: 0 0 0 6px; padding: 0 18px 20px 12px; background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
 /* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line
-   in the island. The second child on 2.0.101321, the third on 2.0.101652 and 2.0.101989 (the
-   recording, and system24's port), where its thumb showed as a light bar right of the island (a
-   user's screenshot, 1.4.0). */
-#rail-nav > div:nth-child(2),
-#rail-nav > div:nth-child(3) { display: none; }
+   in the island. The second child on 2.0.101321 and 2.0.101989 (the third on 2.0.101652, whose
+   surface fills 2.0.101989 no longer has; the third child is now a full-size layer, left alone). */
+#rail-nav > div:nth-child(2):not([id]) { display: none; }
+/* The bottom fade, which 2.0.101989 paints itself (the fourth child). */
+#rail-nav > div:nth-child(4):not([id]) { background: #00000000; }
 /* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
    placed from the column's start, so the list's margin does not move it: at the column's edge it
    sat on the chat island's left border; 6px back, it is in the gap between the two islands. */
@@ -617,7 +617,8 @@ css = '''
 
 /* Chat title bar: a panel 50px high (--custom-channel-header-height: the 40px server icon, 8px
    and two borders), a gap above the chat; its right end is the title bar, above. */
-#channel-header, #friends-header {
+/* 2.0.101989 draws the Friends header as #friends-main's own child. */
+#channel-header, #friends-header, #friends-main > #el {
     height: 50px;
     min-height: 50px;
     margin: 0 96px 12px 0;
@@ -668,7 +669,11 @@ css = '''
    it), so it reaches nearly to the island's edges. */
 #composer-backing { border-radius: 12px; }
 #composer-area { padding-left: 4px; padding-right: 4px; padding-bottom: 4px; }
-#composer-area > div:not([id]) { border-radius: 12px; }
+/* The third child is the empty slot of the typing row. The colour layer lies over the box and is
+   what shows on 2.0.101989. */
+#composer-area > div:not([id]):not(:nth-child(3)) { border-radius: 12px; }
+#composer-area > div:not([id]) > ColorLayer > div,
+#composer-area > div:not([id]) > ColorLayer > Leaf > * { border-radius: 12px; }
 
 /* Tooltips (the server names, "Direct Messages"): Phoenix draws them in its tips layer beside
    the button, over the channel list's top, as Discord (and Midnight) do; their colour was the DM

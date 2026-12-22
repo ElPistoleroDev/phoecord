@@ -364,7 +364,7 @@ css = '''
 #friends-active-now,
 #dm-profile-aside,
 #channel-header,
-#friends-header {
+#friends-header, #friends-main > #el {
   background: var(--system24-bg-4);
   border: 2px solid var(--system24-border);
   border-radius: 0;
@@ -375,7 +375,7 @@ css = '''
 }
 
 /* The outline of a panel with a label (the channel list is drawn on its own, below). GPUI paints a border over its element's children, and a label is one of them, so a real top border would run through the text. Here the outline is the panel's own background in the border color, showing under a clear border and above a first child that fills the rest, and the label cuts it. */
-#friends-header,
+#friends-header, #friends-main > #el,
 #friends-tab-panel,
 #friends-active-now,
 #channel-header,
@@ -387,7 +387,7 @@ css = '''
   border-top-width: 0;
   padding-top: 2px;
 }
-#friends-header::before,
+#friends-header::before, #friends-main > #el::before,
 #friends-tab-panel::before,
 #friends-active-now::before,
 #channel-header::before,
@@ -399,7 +399,7 @@ css = '''
   inset: 2px 0 0 0;
   background: var(--system24-bg-4);
 }
-#friends-header:hover,
+#friends-header:hover, #friends-main > #el:hover,
 #friends-tab-panel:hover,
 #friends-active-now:hover,
 #channel-header:hover,
@@ -428,10 +428,12 @@ css = '''
 
 /* The fade Discord draws at the bottom of the rail. (PhoeCord: on Windows, Stable 2.0.101652, the fade is a component's container with no place, painted by its own surface fill; the fourth child is a full-size layer, so it is left alone.) */
 #rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
-/* The layer the rail's scrollbar is drawn on runs the height of #rail-nav, past the panel drawn on #rail; this keeps it inside the panel and clear of its corners. (PhoeCord: on Windows it is the third child, a 6.4px strip at the right edge.) */
-#rail-nav > div:nth-child(3) { top: 11px; bottom: 40px; right: 4px; }
-/* PhoeCord: the fourth child, a full-size layer painted over the panel (the file hides it as the fade on macOS), covered the panel's top border by the "nav" label on Windows (Stable 2.0.101989). It is kept, inside the panel's borders: 7px down and 2px for the line, its sides and the bottom border off. */
-#rail-nav > div:nth-child(4) { top: 9px; bottom: 36.25px; left: 2px; right: 2px; }
+/* The layer the rail's scrollbar is drawn on runs the height of #rail-nav, past the panel drawn on #rail; this keeps it inside the panel and clear of its corners. (PhoeCord: on Windows it is a 6.4px strip at the right edge, the second child on Stable 2.0.101989; the third on 2.0.101652, which had a surface fill before it.) */
+#rail-nav > div:nth-child(2):not([id]) { top: 11px; bottom: 40px; right: 4px; }
+/* PhoeCord: a full-size layer painted over the panel (the file hides it as the fade on macOS) covered the panel's top border by the "nav" label on Windows. It is kept, inside the panel's borders: 7px down and 2px for the line, its sides and the bottom border off. The third child on 2.0.101989. */
+#rail-nav > div:nth-child(3):not([id]) { top: 9px; bottom: 36.25px; left: 2px; right: 2px; }
+/* PhoeCord: the fade itself, which 2.0.101989 paints on its fourth child (12.8px at the rail's foot) and no longer through a surface fill. */
+#rail-nav > div:nth-child(4):not([id]) { background: #00000000; }
 /* PhoeCord: the rail's, the channel list's and the user panel's own surface fills, and the frame's around the content: Phoenix's backgrounds and frame lines, which on Windows showed as lines in the gaps between Midnight's islands (its port, Stable 2.0.101321 and 2.0.101652). The panels here are drawn by the rules. */
 #rail-nav > SurfaceFill > div,
 #sidebar-nav > SurfaceFill > div,
@@ -498,6 +500,10 @@ css = '''
 /* The input's box is rendered by a component, which gives it no position: it is the container without an ID that is not the third child, the empty slot for the typing row. (PhoeCord: inside it, the field's container is the third child on Windows, Stable 2.0.101652, the second on the macOS build this was written on; it is the box's one direct child without an ID either way.) */
 #composer-area > div:not([id]):not(:nth-child(3)) { background: var(--system24-bg-4); border: 2px solid var(--system24-border); border-radius: 0; }
 #composer-area > div:not([id]):not(:nth-child(3)) > div:not([id]) { background: var(--system24-bg-4); border-radius: 0; }
+/* PhoeCord: Stable 2.0.101989 has no surface fill over the input's colour layer, so the layer is what shows (Leaf holds it while its colour changes); the field's scroller is tinted the same. */
+#composer-area > div:not([id]):not(:nth-child(3)) > ColorLayer > div,
+#composer-area > div:not([id]):not(:nth-child(3)) > ColorLayer > Leaf > * { background: var(--system24-bg-4); border-radius: 0; }
+#composer-scroller { background-tint: var(--system24-bg-4); }
 /* Discord's own 1px outline just inside the panel's, which doubled up into a lighter line along its inner edge. (PhoeCord: on Windows the colour layer is inside the input's box.) */
 #composer-area ColorLayer::box { border-width: 0; }
 
@@ -506,15 +512,16 @@ css = '''
 
 /* Friends page: header, people column and Active Now as panels. */
 #friends-main, #friends-main > div:not([id]) { background: transparent; }
+/* PhoeCord: Stable 2.0.101989 draws the Friends header as #friends-main's own child, without an ID of its own; every Friends header rule names both. */
 /* The Friends header sits lower than the channel header by the content's top margin; this lines them up. */
-#friends-header { height: 49px; margin-top: -7px; margin-bottom: 12px; }
+#friends-header, #friends-main > #el { height: 49px; margin-top: -7px; margin-bottom: 12px; }
 #friends-active-now { margin-left: 12px; }
 
 /* Panel labels: system24's names on the panels' top borders, each on a patch of the background that cuts the line. A label is the last child of a container with an ID and stands 8px above and 8px right of the panel's corner: `left` counts from inside the side border, where the panel has one. They are a setting (`@param`). The server rail has none: the window's traffic lights sit on that corner. (PhoeCord: the labels are on; `opacity: 0` here hides them. Windows has no traffic lights there, so the rail gets system24's web label, "nav", on its top border: #rail-nav has no border and its panel's starts 7px down.) */
 #rail-nav::after,
 #sidebar-nav::after,
 #user-panels::after,
-#friends-header::after,
+#friends-header::after, #friends-main > #el::after,
 #friends-tab-panel::after,
 #friends-active-now::after,
 #channel-header::after,
@@ -535,7 +542,7 @@ css = '''
   line-height: 16px;
 }
 #sidebar-nav::after,
-#friends-header::after,
+#friends-header::after, #friends-main > #el::after,
 #friends-tab-panel::after,
 #friends-active-now::after,
 #channel-header::after,
@@ -545,7 +552,7 @@ css = '''
 #rail-nav::after { content: "nav"; top: 0; }
 #sidebar-nav::after { content: "channels"; top: 0; }
 #user-panels::after { content: "user"; top: -10px; left: 6px; }
-#friends-header::after { content: "friends"; }
+#friends-header::after, #friends-main > #el::after { content: "friends"; }
 #friends-tab-panel::after { content: "list"; }
 #friends-active-now::after { content: "activity"; }
 #channel-header::after { content: "channel"; }

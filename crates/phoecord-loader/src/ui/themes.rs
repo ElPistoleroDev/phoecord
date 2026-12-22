@@ -455,6 +455,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "82ac4269b76ed4f47a7014aef8e97d768117c2815d3598bcf7f71ae24ed1eb86",
             "99d1ea1c2b237f9f5c002e5763814d03adbdbbaebe1aefbdd9b9dd6b9fb16d68",
             "da517864749cfc92f3d19613472330de44a0fb83ddb0d62f44f684dcaf39bd9e",
+            "89ff44993928d2990c401972a3aefb6b7ad000ff7a518a0cf5dd0fba1e38be58",
         ],
     ),
     // Catppuccin, new in the release after 1.3.8.
@@ -480,6 +481,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         &[
             "b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64",
             "b332bbeb67dc5ee096025fe141fd4b443788927cfc05ca586154eca0a8f1253f",
+            "f525dfab2e0729ba6eec1f9ea350bbf78e470f4ee0b27e02afaaf16c4606adae",
         ],
     ),
     // system24, new in the release after 1.3.8.
@@ -488,12 +490,16 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         &[
             "514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804",
             "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
+            "4660107d7fa73ef840dbb3eb8bcccba2562f362b6165491d5ce3b9eb2058dc91",
         ],
     ),
     // Cyberpunk, new in the release after 1.4.0.
     (
         "cyberpunk",
-        &["7b86c631636a37f337a52e3bba2e7bbd0de78685ba1cb1697fba28956382dbda"],
+        &[
+            "7b86c631636a37f337a52e3bba2e7bbd0de78685ba1cb1697fba28956382dbda",
+            "76720a236a25ebd1c844e3ac54d9176bd254275eb1c7191b18047b4ea0e91899",
+        ],
     ),
     // Modern Glass, new in the release after 1.4.3.
     (

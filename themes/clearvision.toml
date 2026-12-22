@@ -134,7 +134,8 @@ control-critical-primary-background-active = "rgba(152, 41, 41, 0.8)"
 [elements]
 # ClearVision's panels, as element rules (docs/element-rules.md). Selectors name element IDs
 # recorded on Stable 2.0.101652 and 2.0.101321 (crates/phoecord-loader/src/theme/clearvision/
-# element-paths.txt; a test holds every selector to them).
+# element-paths.txt) and 2.0.101989 (theme/builtin_101989/element-paths.txt); tests hold the
+# selectors to them.
 #
 # ClearVision's shading (Ash): the whole app is --background-shading, rgba(0, 0, 0, 0.4); every
 # panel is its colour with the alpha --background-shading-percent (100%) times the panel's own
@@ -197,14 +198,16 @@ css = '''
 #user-panels > SurfaceFill > div { display: none; }
 
 /* Channel header (.themed): 0.5, no border. */
-#channel-header, #friends-header { background: var(--header-shading); border-width: 0; }
+/* 2.0.101989 draws the Friends header as #friends-main's own child. */
+#channel-header, #friends-header, #friends-main > #el { background: var(--header-shading); border-width: 0; }
 
 /* Chat (.chatContent): 0.4. */
 #chat-pane { background: var(--chat-shading); border-width: 0; }
 #chat-messages-document, #chat-messages-section, #chat-messages { background-tint: #00000000; }
 
 /* Chat bar (.channelTextArea): --input-shading with a 2px ring of the same at 0.1. */
-#composer-area > div:not([id]) { border: 2px solid var(--input-border); border-radius: 8px; }
+/* Not the third child, the empty slot of the typing row. */
+#composer-area > div:not([id]):not(:nth-child(3)) { border: 2px solid var(--input-border); border-radius: 8px; }
 
 /* Member list (.members) and the DM profile (.user-profile-sidebar): 0.3. */
 #member-list-aside, #dm-profile-aside { background: var(--members-shading); border-width: 0; }
