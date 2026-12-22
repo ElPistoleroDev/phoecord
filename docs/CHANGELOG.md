@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SoundboardToVoice plays a sound at the volume its server set even when no other plugin that reads Discord's events is on. Not seen live yet.
 - With two accounts signed in, the SpotifyControls card and the Spotify share commands no longer lose the track when the account without Spotify updates its status. Not seen live yet.
 - SilentTyping: a click on its chat bar button holds from the first letter; before, typing right after it could switch it back. Not seen live yet.
+- StickerPaste: a forward or a voice message sent while a sticker waits goes out, and the sticker waits for your next message; before, Discord refused the send and the sticker was lost. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
