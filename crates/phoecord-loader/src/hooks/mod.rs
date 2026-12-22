@@ -396,12 +396,24 @@ impl HookRuntime {
 
     /// Entry of the `send` hook: a REST request about to leave the client.
     pub fn request(&self, method: &str, url: &str, body: Option<&[u8]>) -> HttpOutcome {
+        self.request_as(None, method, url, body)
+    }
+
+    /// [`HookRuntime::request`] for the request of one account.
+    pub fn request_as(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        url: &str,
+        body: Option<&[u8]>,
+    ) -> HttpOutcome {
         if !self.plan.requests() {
             return pass_http();
         }
         self.http_request.guard_result(&self.log, pass_http, || {
             http::request(
                 &self.engine,
+                account,
                 method,
                 url,
                 body,
@@ -412,6 +424,18 @@ impl HookRuntime {
 
     /// Entry of the `poll` hook: a REST answer about to reach the client.
     pub fn response(&self, method: &str, url: &str, status: u16, body: &[u8]) -> HttpOutcome {
+        self.response_as(None, method, url, status, body)
+    }
+
+    /// [`HookRuntime::response`] for the answer to one account's request.
+    pub fn response_as(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        url: &str,
+        status: u16,
+        body: &[u8],
+    ) -> HttpOutcome {
         if !self.plan.responses() {
             return pass_http();
         }
@@ -424,6 +448,7 @@ impl HookRuntime {
         self.http_response.guard_result(&self.log, pass_http, || {
             http::response(
                 &self.engine,
+                account,
                 method,
                 url,
                 status,

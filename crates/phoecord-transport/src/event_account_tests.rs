@@ -2,14 +2,14 @@
 //! what stays that account's: its windows, its timers, its gateway frames, its missing servers.
 
 use crate::config::Config;
-use crate::host::Shared;
+use crate::host::{Network, Shared};
 use crate::menu::MenuClick;
 use crate::modal::ModalSink;
 use crate::{Effects, Engine};
 use phoecord_core::message_facts::{self, bit};
 use phoecord_core::{
-    CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, MenuWhen, Modal, Plugin,
-    TIMER_EVENT, UiEvent, Val, Verdict,
+    CloseReason, Event, EventKind, FilePart, Host, HostResponse, Manifest, MenuEntry, MenuKind,
+    MenuWhen, Modal, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
 use phoecord_plugin_runtime::Chain;
 use serde_json::json;
@@ -86,6 +86,9 @@ impl Plugin for Probe {
                 self.1.lock().unwrap().push(host.self_id());
                 host.schedule(50, "t").unwrap();
             }
+            Event::Dispatch { .. } | Event::Send { .. } | Event::RestRequest { .. } => {
+                self.1.lock().unwrap().push(host.self_id());
+            }
             _ => {}
         }
         Verdict::Pass
@@ -118,6 +121,7 @@ impl Rig {
             .on_dispatch_as(Some(FIRST), ready(FIRST, &[10, 20, 30]));
         rig.engine
             .on_dispatch_as(Some(SECOND), ready(SECOND, &[20, 30]));
+        rig.accounts();
         rig
     }
 
@@ -137,6 +141,7 @@ impl Rig {
         let route = format!("/channels/{channel}/messages");
         self.engine
             .on_request_as(Some(account), "GET", &route, None, &mut None);
+        self.asked.lock().unwrap().pop();
     }
 
     fn menu(&self, click: MenuClick, entry: &str) -> Effects {
@@ -186,6 +191,7 @@ fn an_account_that_signed_out_is_nobodys_choice() {
     rig.open(FIRST, 101);
     rig.engine
         .on_request_as(Some(FIRST), "POST", "/auth/logout", None, &mut None);
+    rig.accounts();
     rig.menu(MenuClick::ServerList, "just");
     assert_eq!(rig.accounts(), [Some(SECOND)]);
 }
@@ -309,4 +315,162 @@ fn each_account_misses_the_servers_of_its_own_cache() {
     e.learn(Some(FIRST), "GUILD_CREATE", j(json!({"id": "50"})));
     assert!(e.missing_guilds(Some(FIRST)).is_empty());
     assert_eq!(e.account_of_guild(50), Some(FIRST), "it has it now");
+}
+
+/// In-process a gateway event does not name its connection.
+#[test]
+fn an_event_of_no_known_connection_is_its_places_or_the_open_accounts() {
+    let rig = Rig::new("unnamed");
+    let tell = |t: &str, d: serde_json::Value| {
+        rig.engine.on_dispatch(j(json!({"op": 0, "t": t, "d": d})));
+        rig.accounts()
+    };
+    let typing = |channel: &str| json!({"channel_id": channel, "user_id": "5"});
+    assert_eq!(tell("SESSIONS_REPLACE", json!([])), [Some(SECOND)]);
+    assert_eq!(
+        tell("TYPING_START", typing("101")),
+        [Some(FIRST)],
+        "only the first has it"
+    );
+    assert_eq!(tell("TYPING_START", typing("201")), [Some(SECOND)]);
+    rig.open(FIRST, 201);
+    assert_eq!(tell("SESSIONS_REPLACE", json!([])), [Some(FIRST)]);
+    assert_eq!(tell("TYPING_START", typing("201")), [Some(FIRST)]);
+    assert_eq!(tell("GUILD_DELETE", json!({"id": "20"})), [Some(FIRST)]);
+    rig.engine.on_send(&mut j(json!({"op": 3, "d": {}})));
+    assert_eq!(rig.accounts(), [Some(FIRST)]);
+    // A request whose token was not read: the channel's account.
+    rig.open(SECOND, 201);
+    rig.engine
+        .on_request("POST", "/channels/101/messages", &mut None);
+    assert_eq!(rig.accounts(), [Some(FIRST)]);
+    // The connection, when it is known, always decides.
+    let d = json!({"op": 0, "t": "TYPING_START", "d": typing("101")});
+    rig.engine.on_dispatch_as(Some(SECOND), j(d));
+    assert_eq!(rig.accounts(), [Some(SECOND)]);
+}
+
+/// Answers what ExpressionManager asks and records the account of each call.
+#[derive(Default)]
+struct Emojis(Mutex<Vec<(Option<u64>, String)>>);
+
+impl Network for Emojis {
+    fn signed_in(&self) -> bool {
+        true
+    }
+    fn rest(
+        &self,
+        account: Option<u64>,
+        method: &str,
+        route: &str,
+        _: Option<&Val>,
+        _: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((account, format!("{method} {route}")));
+        let mut answer = HostResponse::new(200);
+        answer.body = Some(j(if route == "/users/@me/guilds" {
+            json!([{"id": "10", "name": "s", "owner": true}])
+        } else if method == "GET" {
+            json!([{"id": "1", "content": "<:wave:7>"}])
+        } else {
+            json!({})
+        }));
+        Ok(answer)
+    }
+    fn rest_files(
+        &self,
+        _: Option<u64>,
+        _: &str,
+        _: &str,
+        _: Option<&Val>,
+        _: &[FilePart],
+        _: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        Err("no".into())
+    }
+    fn fetch(
+        &self,
+        _: &[String],
+        _: &str,
+        _: &str,
+        _: Option<&Val>,
+        _: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        Err("no".into())
+    }
+    fn fetch_with(
+        &self,
+        _: &[String],
+        _: &str,
+        _: &str,
+        _: &[(&str, &str)],
+        _: Option<&Val>,
+        _: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        let mut picture = HostResponse::new(200);
+        picture.bytes = Some(vec![1]);
+        Ok(picture)
+    }
+}
+
+#[test]
+fn expression_managers_window_changes_emoji_as_the_account_that_opened_it() {
+    let plugin = phoecord_plugins::expression_manager::ExpressionManager::new();
+    let (id, menu) = (
+        plugin.manifest().id.clone(),
+        plugin.manifest().menu[0].id.clone(),
+    );
+    for wanted in ["rename", "clone-10", "delete"] {
+        let net = Arc::new(Emojis::default());
+        let dir = std::env::temp_dir().join(format!("phoecord-event-em-{}", std::process::id()));
+        let mut shared = Shared::with_network_and_notifier(dir, net.clone(), Box::new(|_, _| {}));
+        shared.modals = Arc::new(Windows);
+        let plugin = phoecord_plugins::expression_manager::ExpressionManager::new();
+        let engine = Engine::new(
+            Chain::new(vec![Box::new(plugin)]),
+            shared,
+            Config::default(),
+        );
+        engine.chain.set_enabled([id.clone()]);
+        let emoji = r#"{"op":0,"t":"GUILD_CREATE","d":{"id":"10","emojis":[{"id":"7"}]}}"#;
+        engine.on_dispatch_as(Some(FIRST), ready(FIRST, &[10, 20]));
+        engine.on_dispatch_as(
+            Some(FIRST),
+            Val::from_json(serde_json::from_str(emoji).unwrap()),
+        );
+        engine.on_dispatch_as(Some(SECOND), ready(SECOND, &[20]));
+        let click = MenuClick::Message {
+            channel_id: 101,
+            message_id: 1,
+        };
+        engine.menu_action(&id, &menu, click).unwrap();
+        // The second account is on screen when the window is answered.
+        engine.on_request_as(
+            Some(SECOND),
+            "GET",
+            "/channels/201/messages",
+            None,
+            &mut None,
+        );
+        let field = UiEvent::ModalField {
+            modal: "expressions",
+            field: "name",
+            value: "wave2",
+        };
+        engine.modal_event(&id, field).unwrap();
+        let press = |modal: &str, action: &str| {
+            let event = UiEvent::ModalAction { modal, action };
+            engine.modal_event(&id, event).unwrap();
+        };
+        press("expressions", wanted);
+        if wanted == "delete" {
+            press("expressions-delete", "yes");
+        }
+        let calls = net.0.lock().unwrap();
+        assert_eq!(calls.len(), 3, "{wanted}: {calls:?}");
+        assert!(calls.iter().all(|c| c.0 == Some(FIRST)), "{calls:?}");
+    }
 }

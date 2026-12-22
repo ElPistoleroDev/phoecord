@@ -265,10 +265,27 @@ impl Engine {
         self.place_account(channel, guild)
     }
 
-    /// [`Account::account_at`](account::Account::account_at), else the newest `READY`'s account.
+    /// [`Account::account_or_shown`](account::Account::account_or_shown).
     fn place_account(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
         let account = self.shared.account.lock().unwrap();
-        account.account_at(channel, guild).or(account.user_id)
+        account.account_or_shown(channel, guild)
+    }
+
+    /// The host for a REST call of `session`'s account, or, with that unknown, of the account its
+    /// route's channel or server tells.
+    fn rest_host<'a>(
+        &'a self,
+        cfg: &'a Config,
+        session: Option<u64>,
+        route: &str,
+        query: Option<&str>,
+    ) -> ProxyHost<'a> {
+        let host = ProxyHost::new(&self.shared, cfg).with_query(query);
+        if session.is_some() {
+            return host.acting_as(session);
+        }
+        let (channel, guild) = account::place_of_route(route);
+        host.with_session(self.place_account(channel, guild))
     }
 
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
@@ -319,9 +336,7 @@ impl Engine {
             .lock()
             .unwrap()
             .record_request(method, route, body.as_ref());
-        let mut host = ProxyHost::new(&self.shared, &cfg)
-            .with_query(query)
-            .acting_as(session);
+        let mut host = self.rest_host(&cfg, session, route, query);
         let outcome = self
             .chain
             .rest_request(&mut host, method, route, body.as_mut());
@@ -412,9 +427,8 @@ impl Engine {
     ) -> (bool, Effects) {
         let cfg = self.cfg();
         if status < 300 && self.wants_message_facts(method, route) {
-            let channel = route.trim_matches('/').strip_prefix("channels/");
-            let channel = channel.and_then(|r| r.split('/').next()?.parse().ok());
-            let me = session.or_else(|| self.place_account(channel, None));
+            let (channel, guild) = account::place_of_route(route);
+            let me = session.or_else(|| self.place_account(channel, guild));
             message_facts::see_response(route, body, me);
         }
         self.shared
@@ -427,9 +441,7 @@ impl Engine {
                     body: body.clone(),
                 }
             });
-        let mut host = ProxyHost::new(&self.shared, &cfg)
-            .with_query(query)
-            .acting_as(session);
+        let mut host = self.rest_host(&cfg, session, route, query);
         let outcome = self
             .chain
             .rest_response(&mut host, method, route, status, body);
@@ -443,7 +455,8 @@ impl Engine {
     }
 
     /// [`Engine::on_dispatch`] for a dispatch that arrived on the gateway connection of `session`'s
-    /// account (`None`: unknown, the newest READY's account stands in). A `READY` names its own
+    /// account (`None`: unknown, as in-process: the account its channel or server tells, else the
+    /// one that last opened a channel, else the newest `READY`'s). A `READY` names its own
     /// account, whatever `session` says.
     pub fn on_dispatch_as(&self, session: Option<u64>, mut payload: Val) -> DispatchResult {
         let cfg = self.cfg();
@@ -483,8 +496,8 @@ impl Engine {
                 account.brought(me, &name, d);
             }
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
-                let channel = d.id_at(&["channel_id"]);
-                let me = session.or_else(|| self.place_account(channel, None));
+                let (channel, guild) = account::place_of(&name, d);
+                let me = session.or_else(|| self.place_account(channel, guild));
                 message_facts::see_dispatch(&name, d, me);
             }
             if name == "READY" {
@@ -497,7 +510,11 @@ impl Engine {
                 self.log_ready_servers(session, d);
             }
         }
-        let session = ready_user_of(&name, &payload).or(session);
+        let session = ready_user_of(&name, &payload).or(session).or_else(|| {
+            let d = payload.get("d")?;
+            let (channel, guild) = account::place_of(&name, d);
+            self.place_account(channel, guild)
+        });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self
             .chain
@@ -610,6 +627,12 @@ impl Engine {
         if reads {
             tracing::info!("IDENTIFY: asked for every read state (ReadAllNotificationsButton)");
         }
+        let session = session.or_else(|| {
+            let (channel, guild) = payload
+                .get("d")
+                .map_or((None, None), |d| account::place_of("", d));
+            self.place_account(channel, guild)
+        });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {

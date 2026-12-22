@@ -64,6 +64,31 @@ impl Places {
     }
 }
 
+/// The channel and the server a gateway event is about.
+pub fn place_of(t: &str, d: &Val) -> (Option<u64>, Option<u64>) {
+    let id = d.id_at(&["id"]);
+    let own = |prefix: &str| id.filter(|_| t.starts_with(prefix));
+    let channel = d.id_at(&["channel_id"]).or_else(|| own("CHANNEL_"));
+    let channel = channel.or_else(|| {
+        id.filter(|_| matches!(t, "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE"))
+    });
+    let guild = d.id_at(&["guild_id"]);
+    let guild = guild
+        .or_else(|| id.filter(|_| matches!(t, "GUILD_CREATE" | "GUILD_UPDATE" | "GUILD_DELETE")));
+    (channel, guild)
+}
+
+/// The channel and the server a route is about.
+pub fn place_of_route(route: &str) -> (Option<u64>, Option<u64>) {
+    let mut parts = route.trim_matches('/').split('/');
+    let kind = parts.next();
+    let id = parts.next().and_then(|id| id.parse().ok());
+    (
+        id.filter(|_| kind == Some("channels")),
+        id.filter(|_| kind == Some("guilds")),
+    )
+}
+
 /// The account a user token belongs to: the first segment of a user token is the base64 of the
 /// account's id (digits). `None` for a token of another shape or garbage.
 pub fn token_user_id(token: &str) -> Option<u64> {
@@ -272,6 +297,7 @@ impl Account {
         if route == "auth/logout" {
             self.opened_by.retain(|_, by| *by != account);
             self.shown = self.shown.filter(|shown| *shown != account);
+            self.places.remove(&account);
             return None;
         }
         let mut parts = route.split('/');
@@ -312,6 +338,14 @@ impl Account {
                     || guild.is_some_and(|g| p.guilds.contains(&g))
             })
         })
+    }
+
+    /// [`Account::account_at`], else the account that last opened a channel, else the newest
+    /// `READY`'s: for an event nothing says the account of.
+    pub fn account_or_shown(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        self.account_at(channel, guild)
+            .or(self.shown)
+            .or(self.user_id)
     }
 
     /// Update from a gateway dispatch, before plugins see it.
