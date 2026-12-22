@@ -704,13 +704,18 @@ impl ValidUser {
     /// goes to the client as a `MESSAGE_UPDATE` with its mentions only.
     fn look_up_late(&self, host: &mut dyn Host) {
         let mut again = false;
+        // All lookups first: what is sent leaves only after this whole round, and by then the
+        // client may have got a newer version of a message settled before a slow lookup.
+        let mut round = Vec::new();
         for (id, msg) in self.late.of(host, PLUGIN_ID) {
             let ids = unlisted(
                 host,
                 &mention_text(&msg),
                 &mentions_of(&self.state.lock(), &msg),
             );
-            let why = ask(host, &self.state, &ids);
+            round.push((id, ask(host, &self.state, &ids)));
+        }
+        for (id, why) in round {
             self.late.settle(PLUGIN_ID, id, |msg| {
                 let mut st = self.state.lock();
                 let res = resolve(host, &mut st, msg);
@@ -1314,6 +1319,36 @@ mod tests {
         let sent = h.dispatched.len();
         timer(&p, &mut h);
         assert_eq!(h.dispatched.len(), sent);
+    }
+
+    #[test]
+    fn an_edit_while_another_message_is_looked_up_keeps_its_mentions() {
+        let p = ValidUser::new();
+        p.state.lock().pace.window = Duration::ZERO;
+        let mut h = crowd(2);
+        let late = p.late.clone();
+        h.on_rest = Some(Box::new(move |call| {
+            if call.contains("/users/101/") {
+                late.saw(
+                    "MESSAGE_UPDATE",
+                    &j(r#"{"id":"1","content":"done","mentions":[]}"#),
+                );
+            }
+        }));
+        for (id, user) in [(1, 100), (2, 101)] {
+            let mut m = j(&format!(
+                r#"{{"d":{{"id":"{id}","channel_id":"7","content":"<@{user}>","mentions":[]}}}}"#
+            ));
+            event(&p, &mut h, "MESSAGE_CREATE", &mut m);
+        }
+        timer(&p, &mut h);
+        assert_eq!(h.rest_calls.len(), 2);
+        let ids: Vec<_> = h
+            .dispatched
+            .iter()
+            .map(|u| u.str_at(&["d", "id"]))
+            .collect();
+        assert_eq!(ids, [Some("2")]);
     }
 
     #[test]

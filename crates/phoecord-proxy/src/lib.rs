@@ -5,6 +5,8 @@
 //! the account state and the plugin [`phoecord_plugin_runtime::Chain`]. [`server`] accepts
 //! `CONNECT`, [`rest`] and [`gateway`] run Discord's traffic through the engine.
 
+pub mod bypass;
+pub mod bypass_voice;
 pub mod ca;
 pub mod codec;
 pub mod dev;
@@ -63,6 +65,24 @@ pub struct Stats {
 /// (ReadAllNotificationsButton's acks, MessageLogger after a bulk deletion).
 const LOCALS: usize = 1024;
 
+/// A server → client payload made here, for the gateway connections.
+#[derive(Clone, Debug)]
+pub struct Local {
+    /// The account whose connections alone get it; `None`: every connection does.
+    pub account: Option<u64>,
+    pub payload: Val,
+}
+
+/// Whether a local payload may go to every account's connection. A changed or deleted message is
+/// the same one for all of them, and [`phoecord_plugins::late`] looks a message two accounts got up
+/// only once; anything else (a read mark, a DM, an answer to a command) is of the one account.
+fn for_every_account(payload: &Val) -> bool {
+    matches!(
+        payload.str_at(&["t"]),
+        Some("MESSAGE_UPDATE" | "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK")
+    )
+}
+
 /// What Discord answered about a server, by the account that asked and the server.
 type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
 
@@ -83,8 +103,8 @@ pub struct Proxy {
     /// Bumped on every config reload.
     pub reloads: watch::Sender<u64>,
     /// Server → client payloads made locally (`Host::emit_dispatch` from a REST event); every
-    /// gateway connection sends what it receives to its client.
-    pub locals: broadcast::Sender<Val>,
+    /// gateway connection sends what it receives, and is for its account, to its client.
+    pub locals: broadcast::Sender<Local>,
     /// Bridged gateway connections, for payloads plugins queue outside a gateway frame.
     pub live: LiveGateways,
     /// Client gateway connections open now, decoded or passed through ([`Proxy::gateways_open`]).
@@ -153,6 +173,10 @@ impl Proxy {
         let mut shared = Shared::with_network(paths.data.join("plugins"), net.clone());
         shared.config_path = paths.config.clone();
         shared.modals = modal_relay::shared();
+        // Only Windows' clients were read for how they take a link.
+        if cfg!(windows) {
+            shared.client_links = modal_relay::shared();
+        }
         shared.messages = phoecord_plugins::late::saw_frame;
         // MessageClickActions' reply and edit go back to the loader that asked (`message.click`).
         shared.message_commands = message_relay::shared();
@@ -248,8 +272,9 @@ impl Proxy {
         }
     }
 
-    /// Re-read config.toml whenever it changes (checked every 2 s; `plugins/` is followed by file-system notifications, with a scan as fallback). A broken file keeps the old config.
+    /// Re-read config.toml whenever it changes (checked every 2 s; `plugins/` is followed by file-system notifications, with a scan as fallback). A broken file keeps the old config. Also starts the bypass, which follows the config (`bypass`).
     pub fn spawn_reloader(self: &Arc<Self>) {
+        bypass::spawn(self);
         let proxy = self.clone();
         tokio::spawn(async move {
             let mtime = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -316,7 +341,7 @@ impl Proxy {
     /// [`Proxy::chain_queued`] for the gateway connection of one account.
     pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Vec<Val> {
         let effects = self.engine.chain_queued_as(account, sends);
-        self.publish(effects.locals);
+        self.publish(account, effects.locals);
         effects.frames
     }
 
@@ -337,7 +362,7 @@ impl Proxy {
     /// client, frames to the live gateway connection of the event's account (none: dropped with a
     /// log line).
     fn deliver(&self, effects: Effects) {
-        self.publish(effects.locals);
+        self.publish(effects.account, effects.locals);
         self.live.push(effects.account, effects.frames);
     }
 
@@ -437,10 +462,14 @@ impl Proxy {
         changed
     }
 
-    /// Hand local server → client payloads to the gateway connections (none open: dropped).
-    fn publish(&self, locals: Vec<Val>) {
-        for v in locals {
-            let _ = self.locals.send(v);
+    /// Hand local server → client payloads, queued by an event of `account`, to the gateway
+    /// connections (none open: dropped): to that account's, or to all of them where the account is
+    /// unknown, has none, or the payload is [`for_every_account`].
+    fn publish(&self, account: Option<u64>, locals: Vec<Val>) {
+        let account = account.filter(|a| !locals.is_empty() && self.live.has(*a));
+        for payload in locals {
+            let account = account.filter(|_| !for_every_account(&payload));
+            let _ = self.locals.send(Local { account, payload });
         }
     }
 
@@ -462,15 +491,19 @@ impl Proxy {
     /// [`Proxy::on_send`] for the gateway connection of one account.
     pub fn on_send_as(&self, session: Option<u64>, payload: &mut Val) -> SendResult {
         let mut result = self.engine.on_send_as(session, payload);
-        self.publish(std::mem::take(&mut result.locals));
+        self.publish(session, std::mem::take(&mut result.locals));
         result
     }
 }
 
 /// Asks Discord for `route` as the client's own session of `account`; the JSON body of a 2xx
-/// answer.
-fn rest_body(net: &Net, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
-    match net.rest(account, "GET", route, None, None) {
+/// answer. Like every connection it goes through `upstream` when one is set, or not at all.
+fn rest_body(proxy: &Proxy, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
+    let answer = match proxy.upstream_route() {
+        Ok(upstream) => proxy.net.rest(account, "GET", route, None, upstream),
+        Err(e) => Err(format!("{e:#}")),
+    };
+    match answer {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
@@ -510,16 +543,11 @@ impl Proxy {
     }
 
     fn fetch_guild(&self, account: Option<u64>, guild: u64) -> Option<Val> {
-        let mut d = rest_body(&self.net, account, guild, &format!("/guilds/{guild}"))?;
+        let mut d = rest_body(self, account, guild, &format!("/guilds/{guild}"))?;
         d.get("id")?;
-        let channels = rest_body(
-            &self.net,
-            account,
-            guild,
-            &format!("/guilds/{guild}/channels"),
-        );
+        let channels = rest_body(self, account, guild, &format!("/guilds/{guild}/channels"));
         let me = rest_body(
-            &self.net,
+            self,
             account,
             guild,
             &format!("/users/@me/guilds/{guild}/member"),
@@ -1058,7 +1086,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(local.get("d"), Some(&Val::Str("local".into())));
+        assert_eq!(local.payload.get("d"), Some(&Val::Str("local".into())));
         assert_eq!(ticker.1.load(Ordering::Relaxed), 1);
         assert_eq!(
             other.1.load(Ordering::Relaxed),
@@ -1068,6 +1096,88 @@ mod tests {
         assert_eq!(p.shared.timers.pending("ticker"), 1, "the later one waits");
         p.shared.timers.cancel("ticker", "later");
         assert_eq!(p.shared.timers.pending("ticker"), 0);
+    }
+
+    /// A timer that waits for an answer, as a lookup does: `slow` takes `HOLD`, and cancels `next`.
+    struct Waits(Manifest, std::sync::Mutex<Vec<String>>);
+
+    const HOLD: Duration = Duration::from_millis(1500);
+
+    impl Plugin for Waits {
+        fn manifest(&self) -> &Manifest {
+            &self.0
+        }
+        fn wants(&self, e: &EventKind) -> bool {
+            matches!(e, EventKind::Dispatch { name } if *name == TIMER_EVENT)
+        }
+        fn on_event(&self, host: &mut dyn Host, e: Event<'_>) -> Verdict {
+            if let Event::Dispatch { payload, .. } = e {
+                let tag = payload.str_at(&["d", "tag"]).unwrap_or("").to_string();
+                let slow = tag == "slow" || tag == "late:1";
+                self.1.lock().unwrap().push(tag);
+                if slow {
+                    tokio::task::block_in_place(|| std::thread::sleep(HOLD));
+                    host.cancel_schedule("next");
+                    self.1.lock().unwrap().push("done".into());
+                }
+            }
+            Verdict::Pass
+        }
+    }
+
+    /// ValidUser's timer took 2.5 s for its lookups, and every other plugin's timers (a click's
+    /// answer, a clock) waited for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_timer_that_waits_holds_up_only_its_own_plugin() {
+        let (p, _, _) = timer_proxy(&["ticker", "stamp"]);
+        let waits = Arc::new(Waits(manifest("other"), std::sync::Mutex::default()));
+        assert!(p.chain.swap_dynamic(waits.clone()));
+        let mut cfg = (*p.cfg()).clone();
+        cfg.set_enabled("other", true).unwrap();
+        p.apply(cfg);
+        let (_guard, mut rx) = p.live.register();
+        p.spawn_timers();
+        schedule_for(&p, "other", 0, "slow");
+        while waits.1.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let started = std::time::Instant::now();
+        schedule_for(&p, "other", 200, "next");
+        schedule_for(&p, "other", 201, "last");
+        schedule_for(&p, "ticker", 100, "click");
+        assert_eq!(next(&mut rx).await.str_at(&["d", "tag"]), Some("click"));
+        let took = started.elapsed();
+        println!("another plugin's timer, due after 100 ms, fired after {took:?}");
+        assert_eq!(
+            *waits.1.lock().unwrap(),
+            ["slow"],
+            "it waited for the slow one"
+        );
+        // The plugin's own ones wait, and the slow one could still cancel what was due meanwhile.
+        while waits.1.lock().unwrap().len() < 3 {
+            assert!(started.elapsed() < HOLD * 10);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(*waits.1.lock().unwrap(), ["slow", "done", "last"]);
+    }
+
+    /// Two plugins' late updates of one message build on each other: the second one's timer waits
+    /// for the first one's, whose update goes out when it ends.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn late_updates_go_out_one_after_the_other() {
+        let (p, _, _) = timer_proxy(&["ticker", "stamp"]);
+        let waits = Arc::new(Waits(manifest("other"), std::sync::Mutex::default()));
+        assert!(p.chain.swap_dynamic(waits.clone()));
+        let mut cfg = (*p.cfg()).clone();
+        cfg.set_enabled("other", true).unwrap();
+        p.apply(cfg);
+        let (_guard, mut rx) = p.live.register();
+        p.spawn_timers();
+        let started = std::time::Instant::now();
+        schedule_for(&p, "other", 0, "late:1");
+        schedule_for(&p, "ticker", 150, "late:1");
+        assert_eq!(next(&mut rx).await.str_at(&["d", "tag"]), Some("late:1"));
+        assert!(started.elapsed() >= HOLD, "{:?}", started.elapsed());
     }
 
     #[tokio::test]

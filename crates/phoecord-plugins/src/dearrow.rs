@@ -265,12 +265,15 @@ impl Dearrow {
         let replace = what_to_replace(host);
         let mut budget = MAX_LOOKUPS;
         let mut left = false;
-        for (id, message) in self.late.of(host, PLUGIN_ID) {
-            if replace.is_some() {
-                for video in videos(&message) {
-                    self.lookup(host, &video, &mut budget);
-                }
+        // All lookups first: what is sent leaves only after this whole round, and by then the
+        // client may have got a newer version of a message settled before a slow lookup.
+        let waiting = self.late.of(host, PLUGIN_ID);
+        if replace.is_some() {
+            for video in waiting.iter().flat_map(|(_, message)| videos(message)) {
+                self.lookup(host, &video, &mut budget);
             }
+        }
+        for (id, _) in waiting {
             self.late.settle(PLUGIN_ID, id, |message| {
                 let Some(replace) = replace else { return false };
                 // No budget: only what is known by now.
@@ -392,7 +395,7 @@ impl Plugin for Dearrow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Cfg, j};
+    use crate::testutil::{Cfg, OnCall, j};
     use phoecord_core::plugin::HostResponse;
     use phoecord_plugin_runtime::{Chain, Outcome};
 
@@ -403,6 +406,8 @@ mod tests {
         urls: Vec<String>,
         sent: Vec<Val>,
         timers: Vec<u64>,
+        /// Called with the URL while the answer is awaited.
+        on_fetch: Option<OnCall>,
     }
 
     impl Net {
@@ -413,6 +418,7 @@ mod tests {
                 urls: Vec::new(),
                 sent: Vec::new(),
                 timers: Vec::new(),
+                on_fetch: None,
             }
         }
     }
@@ -446,6 +452,9 @@ mod tests {
         }
         fn fetch(&mut self, _: &str, url: &str, _: Option<&Val>) -> Result<HostResponse, String> {
             self.urls.push(url.into());
+            if let Some(f) = &self.on_fetch {
+                f(url);
+            }
             let (status, body) = self.answer.map_err(str::to_string)?;
             Ok({
                 let mut r = HostResponse::new(status);
@@ -568,6 +577,26 @@ mod tests {
         p.late.saw("MESSAGE_DELETE", &j(r#"{"id":"1"}"#));
         tick(&p, &mut h);
         assert!(h.sent.is_empty());
+    }
+
+    #[test]
+    fn embeds_edited_while_another_message_is_looked_up_stay_as_edited() {
+        let p = Dearrow::new();
+        let mut h = Net::new(Ok((200, BRANDING)));
+        let late = p.late.clone();
+        h.on_fetch = Some(Box::new(move |url| {
+            if url.ends_with("video_____2") {
+                late.saw("MESSAGE_UPDATE", &j(r#"{"id":"1","embeds":[]}"#));
+            }
+        }));
+        for i in 1..3 {
+            let mut m = j(&message(&format!("video_____{i}")));
+            m.set("id", Val::Str(i.to_string()));
+            event(&p, &mut h, "MESSAGE_CREATE", &mut m);
+        }
+        tick(&p, &mut h);
+        assert_eq!((h.urls.len(), h.sent.len()), (2, 1));
+        assert_eq!(h.sent[0].str_at(&["d", "id"]), Some("2"));
     }
 
     #[test]

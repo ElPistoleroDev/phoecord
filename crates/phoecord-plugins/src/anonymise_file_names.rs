@@ -245,6 +245,9 @@ impl AnonymiseFileNames {
     }
 }
 
+/// What Discord knows a spoiler file by: the start of its name.
+const SPOILER: &str = "SPOILER_";
+
 /// An upload id as text (a string in JSON, a number in some clients).
 fn id_text(v: &Val) -> Option<String> {
     match v {
@@ -328,9 +331,16 @@ impl Plugin for AnonymiseFileNames {
                 .get("id")
                 .and_then(id_text)
                 .and_then(|id| names.remove(&(channel.clone(), id)));
-            let new = remembered.unwrap_or(from_path);
+            let mut new = remembered.unwrap_or(from_path);
             if new.is_empty() {
                 continue;
+            }
+            // The client marks a spoiler in the name it sends; the new name keeps the mark.
+            if !new.starts_with(SPOILER)
+                && a.str_at(&["filename"])
+                    .is_some_and(|name| name.starts_with(SPOILER))
+            {
+                new.insert_str(0, SPOILER);
             }
             if let Some(slot) = a.get_mut("filename")
                 && slot.as_str() != Some(new.as_str())
@@ -478,6 +488,23 @@ mod tests {
         let mut req = j(r#"{"files":[{"filename":"a.png","id":"0"}]}"#);
         let out = chain.rest_request(&mut off, "POST", "/channels/9/attachments", Some(&mut req));
         assert_eq!(out, Outcome::Untouched);
+    }
+
+    #[test]
+    fn a_file_marked_as_a_spoiler_stays_one() {
+        let chain = Chain::new(vec![Box::new(AnonymiseFileNames::new())]);
+        let mut h = Cfg::default()
+            .with("method", Val::Str("consistent".into()))
+            .with("consistent", Val::Str("pic".into()));
+        let mut req = j(r#"{"files":[{"filename":"me.png","id":"0"}]}"#);
+        chain.rest_request(&mut h, "POST", "/channels/9/attachments", Some(&mut req));
+        let mut msg = j(
+            r#"{"attachments":[{"id":"0","filename":"SPOILER_me.png","uploaded_filename":"abc/pic.png"},{"id":"5","filename":"SPOILER_b.png","uploaded_filename":"abc/zz.png"}]}"#,
+        );
+        chain.rest_request(&mut h, "POST", "/channels/9/messages", Some(&mut msg));
+        let a = msg.at(&["attachments"]).unwrap().as_list();
+        assert_eq!(a[0].str_at(&["filename"]), Some("SPOILER_pic.png"));
+        assert_eq!(a[1].str_at(&["filename"]), Some("SPOILER_zz.png"));
     }
 
     #[test]

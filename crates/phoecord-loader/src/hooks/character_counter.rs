@@ -245,7 +245,7 @@ const PREPARE_EVERY: u32 = 1000;
 const FETCH_EVERY: u32 = 50;
 
 impl Fetcher {
-    fn new(reader: Option<DraftReader>) -> Self {
+    pub(crate) fn new(reader: Option<DraftReader>) -> Self {
         Fetcher {
             reader: Mutex::new(reader),
             text: Mutex::new(None),
@@ -263,7 +263,7 @@ impl Fetcher {
     }
 
     /// Lets the reader check what the composer view `view` reaches (reads only).
-    fn prepare(&self, mem: &dyn Memory, view: usize, app: usize, log: &LogFn) {
+    pub(crate) fn prepare(&self, mem: &dyn Memory, view: usize, app: usize, log: &LogFn) {
         let now = now_ms();
         let last = self.prepared.load(Ordering::Acquire);
         if last != 0 && !has_come(now, last.wrapping_add(PREPARE_EVERY)) {
@@ -277,8 +277,34 @@ impl Fetcher {
         }
     }
 
+    /// Reads the draft after a frame, at most every `every` ms; whether the text shown changed.
+    pub(crate) fn read(
+        &self,
+        mem: &dyn Memory,
+        app: usize,
+        window: usize,
+        every: u32,
+        log: &LogFn,
+    ) -> bool {
+        let now = now_ms();
+        let last = self.fetched.load(Ordering::Acquire);
+        if last != 0 && !has_come(now, last.wrapping_add(every)) {
+            return false;
+        }
+        self.fetched.store(now.max(1), Ordering::Release);
+        let Ok(mut guard) = self.reader.try_lock() else {
+            return false;
+        };
+        let Some(reader) = guard.as_mut() else {
+            return false;
+        };
+        let draft = reader.fetch(mem, app, window, log);
+        drop(guard);
+        self.store(draft)
+    }
+
     /// Stores what a read gave; whether the text shown changed.
-    fn store(&self, draft: Draft) -> bool {
+    pub(crate) fn store(&self, draft: Draft) -> bool {
         let new = match draft {
             Draft::Text(text) => Some(text),
             Draft::Nothing => None,
@@ -290,7 +316,7 @@ impl Fetcher {
     }
 
     /// The last draft read.
-    fn take_result(&self) -> Option<String> {
+    pub(crate) fn take_result(&self) -> Option<String> {
         self.text.lock().ok().and_then(|t| t.clone())
     }
 }
@@ -308,24 +334,11 @@ pub fn spawn_fetch<M: Memory + Send + Sync + 'static>(
         if !ran.swap(true, Ordering::AcqRel) {
             log("character counter: the draft is read after frames");
         }
-        let now = now_ms();
-        let last = fetcher.fetched.load(Ordering::Acquire);
-        if last != 0 && !has_come(now, last.wrapping_add(FETCH_EVERY)) {
-            return;
-        }
-        fetcher.fetched.store(now.max(1), Ordering::Release);
-        let Ok(mut guard) = fetcher.reader.try_lock() else {
-            return;
-        };
-        let Some(reader) = guard.as_mut() else {
-            return;
-        };
-        let draft = reader.fetch(&memory, app, window, &log);
-        drop(guard);
+        let changed = fetcher.read(&memory, app, window, FETCH_EVERY, &log);
         // A changed draft draws the composer again at once, outside any draw, whether or not
         // the composer's own refresh is running.
         let entity = COMPOSER_ENTITY.load(Ordering::Acquire);
-        if fetcher.store(draft) && entity != 0 {
+        if changed && entity != 0 {
             // SAFETY: the watch chain runs after a frame on the client's UI thread with its
             // app; the id is the one the composer's render was given.
             unsafe { crate::hooks::frames::notify(app, entity) };

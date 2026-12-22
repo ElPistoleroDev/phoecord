@@ -10,7 +10,9 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+phoecord-core.workspace = true
 phoecord-plugin-runtime.workspace = true
+phoecord-plugins.workspace = true
 phoecord-transport.workspace = true
 anyhow.workspace = true
 semver = "1"

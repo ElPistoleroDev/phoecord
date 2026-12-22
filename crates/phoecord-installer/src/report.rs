@@ -21,11 +21,14 @@ const LIBDISCORD_BUDGET: usize = 4 * 1024 * 1024;
 
 /// Files of the data folder that go in, when they are there.
 const FILES: &[&str] = &[
+    "loader.log.old",
     "loader.log",
     "proxy.log.old",
     "proxy.log",
     "launch.log",
     "phoecord.log",
+    // `phoecord_bypass::STATUS_FILE`: what the bypass tried, in words.
+    "bypass-status.json",
     "install.log",
     "locators.json",
     "plugins/quest_master/questmaster.log",
@@ -382,8 +385,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path();
         write(&root.join("data/loader.log"), "mail me@example.com\n");
+        write(&root.join("data/bypass-status.json"), "{}");
+        write(&root.join("data/bypass-networks.json"), "{}");
         write(&root.join("data/dev-token"), "secret");
         write(&root.join("data/ca.key"), "key");
+        write(&root.join("data/loader.log.old"), "before\n");
         write(
             &root.join("data/plugins/message_logger/messages.jsonl"),
             "hi",
@@ -412,10 +418,12 @@ mod tests {
         assert_eq!(
             names,
             [
+                "bypass-status.json",
                 "config-summary.txt",
                 "crash-Discord-1.ips",
                 "info.txt",
                 "loader.log",
+                "loader.log.old",
                 "questmaster.log"
             ]
         );

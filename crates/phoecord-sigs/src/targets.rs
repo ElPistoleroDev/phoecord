@@ -22,6 +22,7 @@ use crate::{
         frames::WindowRefresh,
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
+        loading_tip::LoadingTip,
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
         member_header::MemberHeader,
@@ -36,6 +37,7 @@ use crate::{
         text_selection::TextSelection,
         transport,
         voice_join::VoiceJoin,
+        voice_user_row::VoiceUserRow,
     },
 };
 
@@ -125,6 +127,11 @@ pub struct Targets {
     /// [`Targets::report`] like `tweaks`.
     #[serde(default = "sounds_not_run")]
     pub sounds: Found<SoundCommands>,
+    /// What gives the connecting screen its tip (`locate::loading_tip`), `pick` as an RVA;
+    /// LoadingQuotes (P.78) answers in its place. Kept apart from [`Targets::report`] like
+    /// `tweaks`.
+    #[serde(default = "loading_tip_not_run")]
+    pub loading_tip: Found<LoadingTip>,
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
@@ -204,6 +211,11 @@ pub struct Targets {
     /// `builder`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "member_header_not_run")]
     pub member_header: Found<MemberHeader>,
+    /// The channel list's voice user row builder, its theme lookup and the name colour's palette
+    /// offset (`locate::voice_user_row`), as RVAs; RoleColorEverywhere's `voiceUsers` (P.97)
+    /// detours `builder`. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "voice_user_row_not_run")]
+    pub voice_user_row: Found<VoiceUserRow>,
     /// The message hover bar's builder, wrapper, native button builder and append
     /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
     /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
@@ -345,6 +357,10 @@ fn burst_toggle_not_run() -> Found<BurstToggle> {
     Err("not located by this locator code".to_owned())
 }
 
+fn loading_tip_not_run() -> Found<LoadingTip> {
+    Err("not located by this locator code".to_owned())
+}
+
 fn sounds_not_run() -> Found<SoundCommands> {
     Err("not located by this locator code".to_owned())
 }
@@ -402,6 +418,10 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 }
 
 fn member_header_not_run() -> Found<MemberHeader> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn voice_user_row_not_run() -> Found<VoiceUserRow> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -563,6 +583,10 @@ pub struct Tweaks {
     /// Not a patch; here so a miss is no failed build check.
     #[serde(default = "go_live_not_run")]
     pub go_live: Found<crate::locate::go_live::GoLive>,
+    /// InstantScreenshare `autoMute` and `autoDeafen`: the client's own mute and deafen of
+    /// yourself (`locate::self_mute`), as RVAs. Not a patch.
+    #[serde(default = "self_mute_not_run")]
+    pub self_mute: Found<crate::locate::self_mute::SelfMute>,
     /// FakeNitro `enableStreamQualityBypass`: one 4-byte patch per gated row of Phoenix's static
     /// `ApplicationStreamSettingRequirements` tables (`locate::stream::requirement_gates`), each
     /// opening the row's premium gates, in address order.
@@ -626,6 +650,10 @@ fn go_live_not_run() -> Found<crate::locate::go_live::GoLive> {
     Err("not run on this cached result".into())
 }
 
+fn self_mute_not_run() -> Found<crate::locate::self_mute::SelfMute> {
+    Err("not run on this cached result".into())
+}
+
 fn img_not_run() -> Found<crate::locate::image::ImgBuilders> {
     Err("not run on this cached result".into())
 }
@@ -649,6 +677,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "message_buttons",
     "streamer_mode",
     "go_live",
+    "self_mute",
     "stream_gates",
     "stream_hd",
     "animate_emoji",
@@ -685,6 +714,7 @@ impl Tweaks {
             message_buttons: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             go_live: Err(why.to_owned()),
+            self_mute: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
             animate_emoji: Err(why.to_owned()),
@@ -735,6 +765,7 @@ impl Tweaks {
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             go_live: crate::locate::go_live::go_live(ix).map(|g| g.map(rva)),
+            self_mute: crate::locate::self_mute::self_mute(ix).map(|m| m.map(rva)),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
@@ -881,6 +912,13 @@ impl Tweaks {
                     .map_err(Clone::clone),
             ),
             (
+                "self_mute",
+                self.self_mute
+                    .as_ref()
+                    .map(|found| format!("{found:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
                 "stream_gates",
                 self.stream_gates
                     .as_ref()
@@ -995,6 +1033,7 @@ impl Targets {
             calls: Err(not_x86()),
             collapse_channels: Err(not_x86()),
             sounds: Err(not_x86()),
+            loading_tip: Err(not_x86()),
             gif_send: Err(not_x86()),
             burst_toggle: Err(not_x86()),
             autocomplete: Err(not_x86()),
@@ -1015,6 +1054,7 @@ impl Targets {
             settings_menu: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
+            voice_user_row: Err(not_x86()),
             hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
@@ -1124,6 +1164,10 @@ impl Targets {
                 video: c.video,
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
+            loading_tip: crate::locate::loading_tip::loading_tip(ix).map(|t| LoadingTip {
+                pick: rva(t.pick),
+                ..t
+            }),
             sounds: crate::locate::sounds::sound_commands(ix).map(|s| SoundCommands {
                 send: rva(s.send),
                 ..s
@@ -1234,6 +1278,13 @@ impl Targets {
                 theme: rva(h.theme),
                 ..h
             }),
+            voice_user_row: crate::locate::voice_user_row::voice_user_row(ix).map(|v| {
+                VoiceUserRow {
+                    builder: rva(v.builder),
+                    theme: rva(v.theme),
+                    ..v
+                }
+            }),
             hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
                 crate::locate::hover_bar::HoverBar {
                     mount: h.mount.map(|m| m.map(rva)),
@@ -1338,6 +1389,13 @@ impl Targets {
                 self.resolve_font
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "loading_tip",
+                self.loading_tip
+                    .as_ref()
+                    .map(|t| format!("pick {:#010x}, {} tips", t.pick, t.count))
                     .map_err(Clone::clone),
             ),
             (
@@ -1537,6 +1595,18 @@ impl Targets {
                             "walk {:#010x}, run push {:#010x} ({} user runs), inline push \
                              {:#010x}, emoji URL {:#010x}",
                             m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_user_row",
+                self.voice_user_row
+                    .as_ref()
+                    .map(|v| {
+                        format!(
+                            "voice user row builder {:#010x} ({} args, theme lookup {:#010x}), name colour at palette +{:#x}",
+                            v.builder, v.args, v.theme, v.name_at
                         )
                     })
                     .map_err(Clone::clone),

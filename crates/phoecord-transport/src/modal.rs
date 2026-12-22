@@ -7,7 +7,7 @@
 //! [`Engine::modal_event`], which runs the `UiEvent` for the opening plugin only.
 
 use crate::{Effects, Engine};
-use phoecord_core::{Modal, UiEvent};
+use phoecord_core::{CloseReason, Modal, UiEvent};
 
 /// Where a plugin's modal is shown. `plugin` is the opening plugin's id: it names the modal
 /// together with its id, and is who the answers go back to.
@@ -51,7 +51,10 @@ impl Engine {
     /// does not listen to it runs nothing (`Err` says why, for the log).
     pub fn modal_event(&self, plugin: &str, event: UiEvent<'_>) -> Result<Effects, String> {
         let account = self.ui_session(plugin, &event);
-        if let UiEvent::ModalClosed { modal, .. } = event {
+        if let UiEvent::ModalClosed { modal, reason } = event
+            // Replaced: the window that took its place is open, and its account was noted.
+            && reason != CloseReason::Replaced
+        {
             // Before the plugin runs: it may open the window again.
             self.shared.forget_modal(plugin, modal);
         }

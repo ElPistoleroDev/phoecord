@@ -119,6 +119,10 @@ impl State {
             return;
         };
         if let Some(list) = self.channels.get_mut(&channel) {
+            // Two accounts in one channel: each connection brings the message.
+            if list.iter().any(|known| known.id == message.id) {
+                return;
+            }
             list.insert(0, message);
             list.truncate(KEPT);
             // The pick stays on its message, which is one further from the newest now.
@@ -516,6 +520,27 @@ mod tests {
         key(&chain, &mut h, DOWN);
         assert_eq!(shared.label(), None);
         assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    /// With two accounts in the channel the same message comes twice.
+    #[test]
+    fn a_message_told_twice_is_one_step() {
+        let (chain, shared, mut h) = setup();
+        key(&chain, &mut h, UP);
+        assert_eq!(shared.label().as_deref(), Some("↩ Annie"));
+        for _ in 0..2 {
+            let mut m = j(&format!(
+                r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"104","type":0,"channel_id":"{C}","author":{{"id":"4","username":"dan"}}}}}}"#
+            ));
+            chain.dispatch(&mut h, "MESSAGE_CREATE", &mut m, &mut Vec::new());
+        }
+        key(&chain, &mut h, DOWN);
+        assert_eq!(shared.label().as_deref(), Some("↩ dan"));
+        key(&chain, &mut h, UP);
+        assert_eq!(shared.label().as_deref(), Some("↩ Annie"));
+        key(&chain, &mut h, DOWN);
+        key(&chain, &mut h, DOWN);
+        assert_eq!(shared.label(), None);
     }
 
     #[test]

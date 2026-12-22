@@ -305,10 +305,12 @@ pub enum MenuWhen {
     HasCustomEmoji,
     /// A message with attachments, embeds, stickers or components.
     HasMedia,
+    /// A message with a PDF attachment. Added in v1 (2026-12-22).
+    HasPdfs,
 }
 
 impl MenuWhen {
-    pub const ALL: [MenuWhen; 8] = [
+    pub const ALL: [MenuWhen; 9] = [
         MenuWhen::Always,
         MenuWhen::OwnMessage,
         MenuWhen::HasAttachments,
@@ -317,6 +319,7 @@ impl MenuWhen {
         MenuWhen::HasTextFiles,
         MenuWhen::HasCustomEmoji,
         MenuWhen::HasMedia,
+        MenuWhen::HasPdfs,
     ];
 
     /// The stable name (`when` in `plugin.toml`, and on the loader pipe).
@@ -330,6 +333,7 @@ impl MenuWhen {
             MenuWhen::HasTextFiles => "has_text_files",
             MenuWhen::HasCustomEmoji => "has_custom_emoji",
             MenuWhen::HasMedia => "has_media",
+            MenuWhen::HasPdfs => "has_pdfs",
         }
     }
 
@@ -1195,6 +1199,20 @@ pub trait Host {
         let _ = (command, message_id);
         Err("Host::message_command is not supported by this host".into())
     }
+    /// Go to a channel or a message in the client, as a click on a link to it does:
+    /// `https://discord.com/channels/<server or @me>/<channel>[/<message>]` (also `ptb.`,
+    /// `canary.` and `discord://-/channels/…`); any other link is refused. It goes to the client
+    /// and the account the event came from, and brings its window to the front, so call it for
+    /// something the user did (a menu entry, a button), never on a gateway event. With several
+    /// accounts signed in only the one on screen can go anywhere. An `Ok` means the link was
+    /// handed over, not that the client had such a place. Windows only, with PhoeCord's loader in
+    /// the client; any other host answers `Err`, and so does a plugin that calls it too often.
+    /// Added to v1 as an additive method; not in the WIT; the default (a host without it) returns
+    /// `Err`.
+    fn open_link_in_client(&mut self, url: &str) -> Result<(), String> {
+        let _ = url;
+        Err("Host::open_link_in_client is not supported by this host".into())
+    }
     /// Message `message_id` of `channel_id` as the client keeps it in its own cache (Phoenix's
     /// `store/<account>/cache.sqlite`, read-only), its JSON as Discord sends it; `None` when the
     /// client keeps no such message or the host cannot read its cache. MessageLogger takes a
@@ -1612,6 +1630,10 @@ mod tests {
         assert_eq!(
             h.message_command(MessageCommand::Edit, 1),
             msg("message_command")
+        );
+        assert_eq!(
+            h.open_link_in_client("https://discord.com/channels/1/2"),
+            msg("open_link_in_client")
         );
         assert_eq!(h.request_query(), None);
         assert_eq!(h.t("key", &[]), "key");

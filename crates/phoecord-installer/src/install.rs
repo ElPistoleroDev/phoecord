@@ -119,8 +119,8 @@ pub fn install_target_with_progress(
     if env.portable {
         install_autostart(env, sys, &log)?; // logs the skip, writes nothing
         on(Phase::Autostart, PhaseState::Skipped);
-    } else {
-        step(on, Phase::Autostart, || install_autostart(env, sys, &log))?;
+    } else if !step(on, Phase::Autostart, || install_autostart(env, sys, &log))? {
+        on(Phase::Autostart, PhaseState::Skipped);
     }
     let shortcut = match target {
         Some(_) if env.portable => {
@@ -248,6 +248,49 @@ mod tests {
                 "{os:?}: no system call repeated"
             );
         }
+    }
+
+    #[test]
+    fn a_linux_without_systemd_is_set_up_without_autostart() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        let sys = FakeSystem::default();
+        *sys.no_systemd.borrow_mut() = true;
+        let mut seen = Vec::new();
+        let r = install_with_progress(&e, &sys, None, &mut |p, s| seen.push((p, s))).unwrap();
+        assert!(seen.contains(&(Phase::Autostart, PhaseState::Skipped)));
+        assert!(
+            seen.contains(&(Phase::Shortcut, PhaseState::Skipped)),
+            "went on"
+        );
+        assert!(
+            !r.log
+                .iter()
+                .any(|e| matches!(e.step, Step::SystemdUnit { .. }))
+        );
+        // Any other failure still stops the setup.
+        let t = tempfile::tempdir().unwrap();
+        let sys = FakeSystem::default();
+        *sys.fail_on.borrow_mut() = Some("systemd_enable".into());
+        assert!(install(&env(Os::Linux, t.path()), &sys).is_err());
+    }
+
+    #[test]
+    fn linux_repeat_runs_a_moved_phoecord_and_a_deleted_unit() {
+        let again = [
+            "systemd_enable phoecord.service".to_string(),
+            "systemd_restart phoecord.service".to_string(),
+        ];
+        let (_t, mut e, sys, first) = run(Os::Linux);
+        let before = sys.calls().len();
+        e.proxy_exe = e.home.join("moved/phoecord");
+        let r = install(&e, &sys).unwrap();
+        assert_eq!(sys.calls()[before..], again);
+        assert_eq!(r.log, first.log);
+        std::fs::remove_file(crate::autostart::unit_path(&e)).unwrap();
+        let before = sys.calls().len();
+        install(&e, &sys).unwrap();
+        assert_eq!(sys.calls()[before..], again);
     }
 
     #[test]

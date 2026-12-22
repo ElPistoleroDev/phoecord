@@ -54,5 +54,6 @@ Read them with care:
 | [`re-2-4-21-leftovers-2026-12-06.md`](re-2-4-21-leftovers-2026-12-06.md) | 2.4.21 on Phoenix 0.1.0.2498: leftovers (2026-12-06) |
 | [`re-2-4-21-nanda-sigs-2498-2026-12-06.md`](re-2-4-21-nanda-sigs-2498-2026-12-06.md) | 2.4.21: Nanda's signatures on Phoenix 0.1.0.2498 (RE, 2026-12-06) |
 | [`re-2-4-21-rest-2498-2026-12-07.md`](re-2-4-21-rest-2498-2026-12-07.md) | 2.4.21 on Phoenix 0.1.0.2498: the rest (2026-12-07) |
+| [`re-navigation-2026-12-22.md`](re-navigation-2026-12-22.md) | Going to a channel or a message: the client's own link hand-off (static, Stable 2.0.101989 and Canary 2.0.102113, 2026-12-22) |
 | [`re-p25-voice-user-row-2026-12-08.md`](re-p25-voice-user-row-2026-12-08.md) | P.25: the voice user row in the channel list (static, Phoenix 0.1.0.2498, 2026-12-08) |
 | [`tools-sigdiff-README.md`](tools-sigdiff-README.md) | sigdiff.py |

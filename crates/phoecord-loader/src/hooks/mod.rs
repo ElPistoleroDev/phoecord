@@ -127,6 +127,8 @@ pub mod context_menu;
 pub mod deleted_messages;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod detour;
+/// The message box's draft for PreviewMessage, read from memory (P.41).
+pub mod draft;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
 pub mod element;
@@ -181,8 +183,14 @@ pub mod spotify_player;
 pub mod status_bubble_probe;
 #[cfg(all(native_hooks, feature = "dll"))]
 pub mod toolbar;
+/// The bypass's light step for voice: the socket calls of the voice engine (`docs/BYPASS.md`).
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod voice_flow;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
+/// RoleColorEverywhere's `voiceUsers`: a voice user's row in the channel list takes their role
+/// colour (P.97).
+pub mod voice_user_color;
 pub use crate::found;
 /// MessageLogger's red text where the client takes the body's colour: the body builder.
 #[cfg(feature = "dll")]
@@ -229,6 +237,8 @@ pub mod line_select;
 /// The rail's and the DM list's order, and PinDMs' pin on a DM row (task 2.3.19).
 #[cfg(feature = "dll")]
 pub mod lists;
+/// LoadingQuotes (P.78): the user's quotes in place of the connecting screen's tip.
+pub mod loading_tip;
 /// MessageClickActions' click and Backspace on a message row (task 2.4.18).
 /// MessageLogger's marks pushed by the proxy for the message rows.
 #[cfg(feature = "dll")]

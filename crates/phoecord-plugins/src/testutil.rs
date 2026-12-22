@@ -82,6 +82,9 @@ pub fn j(s: &str) -> Val {
     Val::from_json(serde_json::from_str(s).unwrap())
 }
 
+/// Runs inside a scripted network call, told what is asked.
+pub type OnCall = Box<dyn Fn(&str) + Send + Sync>;
+
 /// One recorded `fetch_with` call: `("METHOD url", headers, body)`.
 pub type FetchCall = (String, Vec<(String, String)>, Option<Val>);
 
@@ -113,6 +116,11 @@ pub struct Rec {
     /// `"METHOD route"`): a route that answers differently on each call.
     pub rest_queue:
         HashMap<String, std::collections::VecDeque<phoecord_core::plugin::HostResponse>>,
+    /// Called with `"METHOD route"` on each `rest`: what happens while the answer is awaited.
+    pub on_rest: Option<OnCall>,
+    /// Why `rest` refuses, when it does (the host's own limits); such a call is not in
+    /// [`Rec::rest_calls`].
+    pub rest_refused: Option<String>,
     /// Language `Host::t` answers in (`""` = English).
     pub lang: &'static str,
     /// Every `schedule` call as `(after_ms, tag)`, in order (cancelled ones stay listed).
@@ -135,6 +143,8 @@ pub struct Rec {
     pub channel_guilds: HashMap<u64, u64>,
     /// Every `message_command` the host ran, in order.
     pub message_commands: Vec<(phoecord_core::MessageCommand, u64)>,
+    /// Every link `open_link_in_client` took, in order.
+    pub client_links: Vec<phoecord_core::client_link::ClientLink>,
     /// Why `message_command` refuses, when it does.
     pub commands_refused: Option<String>,
     /// What `guild_emojis` answers, by guild.
@@ -252,6 +262,11 @@ impl Host for Rec {
     fn channel_guild(&self, channel: u64) -> Option<u64> {
         self.channel_guilds.get(&channel).copied()
     }
+    fn open_link_in_client(&mut self, url: &str) -> Result<(), String> {
+        let link = phoecord_core::client_link::ClientLink::parse(url).ok_or("not a link")?;
+        self.client_links.push(link);
+        Ok(())
+    }
     fn message_command(
         &mut self,
         command: phoecord_core::MessageCommand,
@@ -269,8 +284,14 @@ impl Host for Rec {
         route: &str,
         body: Option<&Val>,
     ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        if let Some(why) = &self.rest_refused {
+            return Err(why.clone());
+        }
         let key = format!("{method} {route}");
         self.rest_calls.push((key.clone(), body.cloned()));
+        if let Some(f) = &self.on_rest {
+            f(&key);
+        }
         if let Some(r) = self.rest_queue.get_mut(&key).and_then(|q| q.pop_front()) {
             return Ok(r);
         }
@@ -379,6 +400,21 @@ impl Host for DuringFetch<'_> {
         (self.during)(self.rec);
         self.rec.fetch_with(method, url, headers, body)
     }
+}
+
+/// Hands `p` the dispatch `name` with the data `d` as one of the account `me`; the host it saw.
+pub(crate) fn as_account(p: &dyn phoecord_core::Plugin, me: u64, name: &str, d: &str) -> Rec {
+    let mut h = Rec {
+        self_id: Some(me),
+        ..Rec::default()
+    };
+    let event = phoecord_core::Event::Dispatch {
+        name,
+        payload: &mut j(&format!(r#"{{"op":0,"d":{d}}}"#)),
+        extra: &mut Vec::new(),
+    };
+    p.on_event(&mut h, event);
+    h
 }
 
 #[cfg(test)]

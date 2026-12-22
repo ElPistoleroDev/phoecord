@@ -26,7 +26,10 @@ const CAP: usize = 200;
 const TTL: Duration = Duration::from_secs(600);
 /// A timer this late does not come any more (the plugin was off when it was due).
 const LOST: Duration = Duration::from_secs(2);
-const TAG: &str = "late:";
+/// How the tag of a [`Late`] timer begins. The driver runs these one after the other, whatever
+/// their plugin: an update goes out when its timer ends, and of two that build on each other's
+/// result the newer one has to go last.
+pub const TAG: &str = "late:";
 
 struct Waiting {
     id: u64,
@@ -92,6 +95,33 @@ pub fn update(msg: &Val, keys: &[&str]) -> Val {
     frame.set("t", Val::Str("MESSAGE_UPDATE".into()));
     frame.set("d", d);
     frame
+}
+
+/// A plugin's own timer that is not set twice, for work with no message to it. The host drops a
+/// timer that falls due while its plugin is off, so one that is overdue counts as not set: a mere
+/// flag would then hold the plugin's work up until the next start.
+#[derive(Debug, Default)]
+pub struct Alarm(Option<Instant>);
+
+impl Alarm {
+    pub fn is_set(&self) -> bool {
+        self.0.is_some_and(|due| Instant::now() < due + LOST)
+    }
+
+    /// The timer was scheduled, or its work runs and takes at most `ms`.
+    pub fn set(&mut self, ms: u64) {
+        self.0 = Some(Instant::now() + Duration::from_millis(ms));
+    }
+
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    /// As it stands once the timer was due with the plugin off.
+    #[cfg(test)]
+    pub fn lose(&mut self) {
+        self.0 = Instant::now().checked_sub(LOST);
+    }
 }
 
 impl Late {

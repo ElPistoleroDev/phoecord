@@ -13,6 +13,7 @@ pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
 pub mod anonymise_file_names;
+pub mod ansi_colors;
 pub mod anti_rickroll;
 pub mod better_activities;
 pub mod better_gif_alt_text;
@@ -45,8 +46,10 @@ pub mod decor;
 pub mod direct_file_download;
 pub mod disable_call_idle;
 pub mod dont_round_my_timestamps;
+pub mod edit_users;
 pub mod experiment_data;
 pub mod experiments;
+pub mod export_messages;
 pub mod expression_manager;
 pub mod fake_deafen;
 pub mod fake_nitro;
@@ -84,6 +87,7 @@ pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod late;
+pub mod loading_quotes;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
@@ -112,12 +116,14 @@ pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
+pub mod normalize_message_links;
 pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
+pub mod pdf_preview;
 pub mod permission_free_will;
 pub mod permissions_viewer;
 pub mod petpet;
@@ -163,6 +169,7 @@ pub mod spotify_controls;
 pub mod spotify_share_commands;
 pub mod spotify_tweaks;
 pub mod state;
+pub mod status_presets;
 pub mod sticker_paste;
 pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
@@ -182,10 +189,12 @@ pub mod valid_reply;
 pub mod valid_user;
 pub mod view_icons;
 pub mod view_raw;
+pub mod voice_channel_log;
 pub mod voice_chat_double_click;
 pub mod voice_chat_utilities;
 pub mod voice_download;
 pub mod voice_messages;
+pub mod voice_rejoin;
 pub mod volume_booster;
 pub mod who_reacted;
 
@@ -675,6 +684,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "add_attachments",
         "es",
         include_str!("../i18n/es/add_attachments.ftl"),
+    ),
+    (
+        "export_messages",
+        "en",
+        include_str!("../i18n/en/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "ru",
+        include_str!("../i18n/ru/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "pl",
+        include_str!("../i18n/pl/export_messages.ftl"),
+    ),
+    (
+        "export_messages",
+        "es",
+        include_str!("../i18n/es/export_messages.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "en",
+        include_str!("../i18n/en/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "ru",
+        include_str!("../i18n/ru/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "pl",
+        include_str!("../i18n/pl/pdf_preview.ftl"),
+    ),
+    (
+        "pdf_preview",
+        "es",
+        include_str!("../i18n/es/pdf_preview.ftl"),
     ),
     (
         "copy_file_contents",
@@ -1301,6 +1350,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_activities.ftl"),
     ),
     (
+        "ansi_colors",
+        "en",
+        include_str!("../i18n/en/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "ru",
+        include_str!("../i18n/ru/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "pl",
+        include_str!("../i18n/pl/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "es",
+        include_str!("../i18n/es/ansi_colors.ftl"),
+    ),
+    (
         "clear_urls",
         "en",
         include_str!("../i18n/en/clear_urls.ftl"),
@@ -1379,6 +1448,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "quick_reply",
         "es",
         include_str!("../i18n/es/quick_reply.ftl"),
+    ),
+    (
+        "edit_users",
+        "en",
+        include_str!("../i18n/en/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "ru",
+        include_str!("../i18n/ru/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "pl",
+        include_str!("../i18n/pl/edit_users.ftl"),
+    ),
+    (
+        "edit_users",
+        "es",
+        include_str!("../i18n/es/edit_users.ftl"),
     ),
     (
         "irc_colors",
@@ -2125,6 +2214,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/spoiler_mode.ftl"),
     ),
     (
+        "status_presets",
+        "en",
+        include_str!("../i18n/en/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "ru",
+        include_str!("../i18n/ru/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "pl",
+        include_str!("../i18n/pl/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "es",
+        include_str!("../i18n/es/status_presets.ftl"),
+    ),
+    (
         "keyword_notify",
         "en",
         include_str!("../i18n/en/keyword_notify.ftl"),
@@ -2287,6 +2396,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "instant_screenshare",
         "es",
         include_str!("../i18n/es/instant_screenshare.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "en",
+        include_str!("../i18n/en/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "ru",
+        include_str!("../i18n/ru/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "pl",
+        include_str!("../i18n/pl/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_channel_log",
+        "es",
+        include_str!("../i18n/es/voice_channel_log.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "en",
+        include_str!("../i18n/en/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "ru",
+        include_str!("../i18n/ru/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "pl",
+        include_str!("../i18n/pl/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "es",
+        include_str!("../i18n/es/voice_rejoin.ftl"),
     ),
     (
         "voice_chat_double_click",
@@ -2469,6 +2618,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/notification_volume.ftl"),
     ),
     (
+        "loading_quotes",
+        "en",
+        include_str!("../i18n/en/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "ru",
+        include_str!("../i18n/ru/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "pl",
+        include_str!("../i18n/pl/loading_quotes.ftl"),
+    ),
+    (
+        "loading_quotes",
+        "es",
+        include_str!("../i18n/es/loading_quotes.ftl"),
+    ),
+    (
         "secret_ring_tone_enabler",
         "en",
         include_str!("../i18n/en/secret_ring_tone_enabler.ftl"),
@@ -2625,6 +2794,9 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `anti_rickroll`: which live messages hold a rickroll link (the line under the message). For
 ///   the history the loader asks the proxy (`rickroll.get`); "Details" goes to the proxy's copy.
 ///
+/// - `edit_users`: what is set for each user, read from the settings, for the colour and picture
+///   hooks. The observer's copy never touches a payload.
+///
 /// Left out on purpose:
 /// - `message_logger`: the proxy rewrites `MESSAGE_DELETE` into a marked `MESSAGE_UPDATE`, so a
 ///   second copy in the loader would read that update as an edit and corrupt its history.
@@ -2672,6 +2844,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "instant_screenshare",
     // Which message sound is a mention's, for the loader's sounds.
     "custom_sounds",
+    "edit_users",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -2765,6 +2938,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let voice_chat_utilities_command = voice_chat_utilities.command();
     let rmcord = rmcord::Rmcord::new();
     let rmcord_command = rmcord.command();
+    let export_messages = export_messages::ExportMessages::new();
+    let export_messages_command = export_messages.command();
     let silent_delete = silent_delete::SilentDelete::new();
     let silent_delete_commands = silent_delete.commands();
     let quest_master = quest_master::QuestMaster::new();
@@ -2772,6 +2947,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     // Stage 1.2.12 commands (off by default).
     let petpet = petpet::Petpet::new();
     let petpet_command = petpet.command();
+    let status_presets = status_presets::StatusPresets::new();
+    let status_presets_command = status_presets.command();
     let custom_commands = custom_commands::CustomCommands::new();
     let custom_commands_commands = custom_commands.commands();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
@@ -2830,6 +3007,9 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(quick_reply::QuickReply::new()),
         Box::new(no_reply_mention::NoReplyMention::new()),
         Box::new(text_replace::TextReplace::new()),
+        // After TextReplace, whose rules may write a link or a code of their own.
+        Box::new(normalize_message_links::NormalizeMessageLinks::new()),
+        Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
@@ -2857,6 +3037,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(pdf_preview::PdfPreview::new()),
         Box::new(quick_mention::QuickMention::new()),
         Box::new(radial_status::RadialStatus::new()),
         Box::new(add_attachments::AddAttachments::new()),
@@ -2898,7 +3079,10 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(usrbg::Usrbg::new()),
         Box::new(decor::Decor::new()),
         Box::new(voice_chat_utilities),
+        Box::new(voice_channel_log::VoiceChannelLog::new()),
+        Box::new(voice_rejoin::VoiceRejoin::new()),
         Box::new(rmcord),
+        Box::new(export_messages),
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(hide_nitro_clutter::HideNitroClutter::new()),
@@ -2911,6 +3095,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(active_account_notifications::ActiveAccountNotifications::new()),
         Box::new(soundboard_to_voice::SoundboardToVoice::new()),
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
+        Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
@@ -2991,6 +3176,14 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(view_raw),
         Box::new(spotify_share_commands),
         Box::new(custom_commands),
+        Box::new(status_presets),
+        // Last, so every other plugin reads the names Discord sent, and a request is looked at
+        // after all of them.
+        Box::new(if observer {
+            edit_users::EditUsers::observer()
+        } else {
+            edit_users::EditUsers::new()
+        }),
     ];
     // The settings tab's description of each plugin's settings (2.4.2, item e).
     // Archived plugins are left out: not listed, no menu entries, no hooks (`is_enabled`).
@@ -3032,6 +3225,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         .with(anti_rickroll_command)
         .with(voice_chat_utilities_command)
         .with(rmcord_command)
+        .with(export_messages_command)
         .with(quest_master_command);
     for c in silent_delete_commands {
         commands = commands.with(c);
@@ -3047,6 +3241,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     for c in custom_commands_commands {
         commands = commands.with(c);
     }
+    commands = commands.with(status_presets_command);
     commands = commands.with(petpet_command);
     for c in friend_invites_commands {
         commands = commands.with(c);
@@ -3129,6 +3324,7 @@ mod tests {
             "AngleBrackets",
             "ArrowLargeUp",
             "CircleInformation",
+            "ChatSmile",
             "Clock",
             "Copy",
             "Download",
@@ -3144,6 +3340,7 @@ mod tests {
             "MagnifyingGlass",
             "MagnifyingGlassPlus",
             "Pause",
+            "Pencil",
             "Pin",
             "PinUprightSlash",
             "Reaction",
@@ -3288,6 +3485,10 @@ mod tests {
             "RELATIONSHIP_ADD",
             "RELATIONSHIP_UPDATE",
             "RELATIONSHIP_REMOVE",
+            "SOUNDBOARD_SOUNDS",
+            "GUILD_SOUNDBOARD_SOUNDS_UPDATE",
+            "GUILD_SOUNDBOARD_SOUND_CREATE",
+            "GUILD_SOUNDBOARD_SOUND_UPDATE",
             "STREAM_CREATE",
             "STREAM_UPDATE",
             "STREAM_DELETE",
@@ -3411,7 +3612,8 @@ mod tests {
             }
             let id = text
                 .lines()
-                .find_map(|l| l.trim().strip_prefix("const PLUGIN_ID: &str = \""))
+                .map(|l| l.trim().trim_start_matches("pub "))
+                .find_map(|l| l.strip_prefix("const PLUGIN_ID: &str = \""))
                 .and_then(|r| r.strip_suffix("\";"))
                 .unwrap_or_else(|| panic!("{} has no PLUGIN_ID", path.display()));
             if phoecord_core::archived::ARCHIVED

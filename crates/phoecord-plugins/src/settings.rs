@@ -67,12 +67,15 @@ pub const KNOWN: &[&str] = &[
     "translate",
     "valid_reply",
     "valid_user",
+    "voice_channel_log",
     "voice_chat_utilities",
+    "voice_rejoin",
     "volume_booster",
     "unlocked_avatar_zoom",
     "image_zoom",
     "account_panel_server_profile",
     "picture_in_picture",
+    "export_messages",
     "voice_download",
     "call_timer",
     "message_click_actions",
@@ -110,6 +113,8 @@ pub const KNOWN: &[&str] = &[
     "notification_volume",
     "soundboard_to_voice",
     "secret_ring_tone_enabler",
+    "loading_quotes",
+    "status_presets",
     "call_timer",
     "pin_dms",
 ];
@@ -1056,6 +1061,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-zoom-speed",
             ),
         ],
+        "export_messages" => vec![SettingSpec::new(
+            crate::export_messages::SETTING_OPEN,
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-open-file-after-export",
+        )],
         "picture_in_picture" => vec![SettingSpec::new(
             "loop",
             SettingKind::Bool,
@@ -1384,6 +1395,70 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(30),
                 "setting-max-per-minute",
+            ),
+        ],
+        "voice_channel_log" => [
+            (
+                crate::voice_channel_log::JOIN_LEAVE,
+                true,
+                "setting-voice-log-join-leave",
+            ),
+            (
+                crate::voice_channel_log::MUTE_DEAFEN,
+                true,
+                "setting-voice-log-mute-deafen",
+            ),
+            (
+                crate::voice_channel_log::VIDEO,
+                true,
+                "setting-voice-log-video",
+            ),
+            (
+                crate::voice_channel_log::STREAM,
+                true,
+                "setting-voice-log-stream",
+            ),
+            (
+                crate::voice_channel_log::IGNORE_BLOCKED,
+                false,
+                "setting-voice-log-ignore-blocked",
+            ),
+            (
+                crate::voice_channel_log::KEEP,
+                false,
+                "setting-voice-log-keep",
+            ),
+        ]
+        .map(|(key, on, label)| SettingSpec::new(key, SettingKind::Bool, Val::Bool(on), label))
+        .to_vec(),
+        "voice_rejoin" => vec![
+            SettingSpec::new(
+                crate::voice_rejoin::DELAY,
+                SettingKind::Number,
+                Val::Int(crate::voice_rejoin::DEFAULT_DELAY),
+                "setting-voice-rejoin-delay",
+            )
+            .ranged(1.0, 10.0),
+            SettingSpec::new(
+                crate::voice_rejoin::TIMEOUT,
+                SettingKind::Number,
+                Val::Int(crate::voice_rejoin::DEFAULT_TIMEOUT),
+                "setting-voice-rejoin-timeout",
+            )
+            .ranged(5.0, 600.0),
+            SettingSpec::choice(
+                crate::voice_rejoin::PREVENT,
+                ["none", "dms", "servers", "both"]
+                    .map(|v| Val::Str(v.into()))
+                    .to_vec(),
+                Val::Str("both".into()),
+                "setting-voice-rejoin-prevent",
+            ),
+            SettingSpec::new(
+                crate::voice_rejoin::ONLY_DMS,
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-voice-rejoin-only-dms",
             ),
         ],
         "voice_chat_utilities" => vec![
@@ -1920,6 +1995,18 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(false),
                 "setting-instant-screenshare-join",
             ),
+            SettingSpec::new(
+                "autoMute",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-instant-screenshare-mute",
+            ),
+            SettingSpec::new(
+                "autoDeafen",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-instant-screenshare-deafen",
+            ),
         ],
         "voice_chat_double_click" => vec![
             SettingSpec::new(
@@ -2074,6 +2161,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-other-volume",
             ),
         ],
+        "loading_quotes" => vec![
+            SettingSpec::new(
+                "additionalQuotes",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-additional-quotes",
+            ),
+            SettingSpec::new(
+                "additionalQuotesDelimiter",
+                SettingKind::Text,
+                Val::Str(crate::loading_quotes::DEFAULT_DELIMITER.into()),
+                "setting-additional-quotes-delimiter",
+            ),
+            SettingSpec::new(
+                "enableDiscordPresetQuotes",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-discord-preset-quotes",
+            ),
+        ],
         "secret_ring_tone_enabler" => vec![SettingSpec::new(
             "onlySnow",
             SettingKind::Bool,
@@ -2095,6 +2202,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-soundboard-to-voice-hear",
             ),
         ],
+        "status_presets" => vec![SettingSpec::new(
+            "keepState",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-status-presets-keep-state",
+        )],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

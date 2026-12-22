@@ -19,6 +19,15 @@ pub fn register_outside() {
     phoecord_plugins::outside::set_downloader(crate::download::start);
     // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
     phoecord_plugins::outside::set_player(crate::video_window::open);
+    // ExportMessages writes its files to the Downloads folder and shows them there.
+    phoecord_plugins::outside::set_exporter(crate::export_file::start);
+    phoecord_plugins::outside::set_revealer(reveal);
+    std::thread::spawn(|| {
+        crate::export_file::clean(&crate::export_file::folder(), std::time::SystemTime::now())
+    });
+    // PdfPreview shows a PDF in a window of PhoeCord's own (WebView2's viewer: Windows only).
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    phoecord_plugins::outside::set_pdf_viewer(crate::pdf_window::open);
     // P.26: AddAttachments asks for a file in the system's open dialog.
     #[cfg(all(
         feature = "dll",
@@ -67,6 +76,58 @@ pub fn read_picked(path: &std::path::Path, max: u64) -> phoecord_plugins::outsid
     }
 }
 
+/// Shows the file at `path` in the system's file manager, selected where that is possible; on a
+/// thread of its own. `false` when there is no such file.
+pub fn reveal(path: &str) -> bool {
+    let path = std::path::PathBuf::from(path);
+    path.is_file()
+        && std::thread::Builder::new()
+            .name("phoecord-reveal".into())
+            .spawn(move || show_in_folder(&path))
+            .is_ok()
+}
+
+#[cfg(windows)]
+fn show_in_folder(path: &std::path::Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+    };
+    use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: this thread is new and becomes an apartment, as the shell wants; the path ends with
+    // a 0 and the item list is freed once used.
+    unsafe {
+        let com = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) >= 0;
+        let item = ILCreateFromPathW(wide.as_ptr());
+        if !item.is_null() {
+            SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+            ILFree(item);
+        }
+        if com {
+            CoUninitialize();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn show_in_folder(path: &std::path::Path) {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(path);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(path.parent().unwrap_or(path));
+        c
+    };
+    let _ = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
 /// Whether `url` has no spaces or control characters.
 fn plain(url: &str) -> bool {
     !url.chars().any(|c| c.is_control() || c == ' ')
@@ -109,6 +170,7 @@ fn shell_open(url: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
+            .envs(crate::ui::clipboard::desktop_env())
             .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

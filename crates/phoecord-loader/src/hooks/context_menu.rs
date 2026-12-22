@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db};
+use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, status_presets, timezone_db};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -2456,6 +2456,7 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
 /// `pin_dms::menu_lines` (Vencord's "Pin DMs" submenu: one where `grouped`, the build's
 /// Submenu record known, flat and shorter otherwise),
 /// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`),
+/// ExportMessages' user entry is for a DM, so it needs no server,
 /// FakeDeafen's is only in your own voice row's menu ([`own_voice_row`]), and
 /// some entries fit only some messages or channels ([`super::menu_gate`]), and a message entry may
 /// declare a condition ([`MenuWhen`]).
@@ -2463,6 +2464,8 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     let target = match click {
         MenuClick::Message { message_id, .. } => Some(*message_id),
         MenuClick::Channel { channel_id, .. } => Some(*channel_id),
+        // The one user entry with a gate: only on your own accounts.
+        MenuClick::User { user_id, .. } if slot.plugin == status_presets::ID => Some(*user_id),
         _ => None,
     };
     if let MenuClick::Message { message_id, .. } = click
@@ -2486,6 +2489,10 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
         MenuClick::User { guild_id: None, .. } if slot.plugin == permissions_viewer::PLUGIN_ID => {
             false
         }
+        // ExportMessages' user entry is for a DM's menu; a server's channels have their own.
+        MenuClick::User {
+            guild_id: Some(_), ..
+        } if slot.plugin == phoecord_plugins::export_messages::PLUGIN_ID => false,
         MenuClick::User { user_id, .. } if slot.plugin == fake_deafen::PLUGIN_ID => {
             own_voice_row(*user_id, voice_menu_open(), fake_deafen::own_voice())
         }
@@ -3499,7 +3506,7 @@ mod tests {
     }
 
     #[test]
-    fn the_permissions_entry_of_a_user_menu_needs_a_server() {
+    fn the_permissions_entry_of_a_user_menu_needs_a_server_and_the_export_a_dm() {
         let slot = |plugin: &str, entry: &str| Slot {
             index: 0,
             plugin: plugin.into(),
@@ -3525,6 +3532,10 @@ mod tests {
             "a DM or the friends list"
         );
         assert!(offered(&other, &click(None), false));
+        // The other way round: a DM's export has no place in a server.
+        let export = slot(phoecord_plugins::export_messages::PLUGIN_ID, "export_dm");
+        assert!(offered(&export, &click(None), false));
+        assert!(!offered(&export, &click(Some(3)), false));
     }
 
     /// What the stand-in originals below were called with.

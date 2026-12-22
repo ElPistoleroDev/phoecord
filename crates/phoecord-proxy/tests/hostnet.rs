@@ -714,3 +714,27 @@ fn a_server_missing_from_ready_is_fetched_with_its_accounts_token() {
         assert_eq!(request.header("authorization"), Some("MTAx.a.b"));
     }
 }
+
+/// A server `READY` left out is asked for through `upstream`: with one that cannot be used it is
+/// not fetched at all, never around it.
+#[test]
+fn a_missing_server_is_never_fetched_around_the_upstream_proxy() {
+    let (addr, seen) = fake(Box::new(|_| {
+        json(200, r#"{"id":"5","owner_id":"9","roles":[]}"#)
+    }));
+    let dir = std::env::temp_dir().join(format!("phoecord-missing-up-{}", std::process::id()));
+    let paths = phoecord_proxy::config::Paths {
+        config: dir.join("config.toml"),
+        data: dir,
+    };
+    let cfg = Config {
+        upstream: Some("socks5://no-port".into()),
+        ..Config::default()
+    };
+    let proxy = phoecord_proxy::Proxy::new(paths, cfg, Chain::new(Vec::new()), false).unwrap();
+    proxy.net.set_test_target(Target::Test { addr, tls: None });
+    let headers = client_headers("MTAx.a.b");
+    proxy.net.observe("discord.com", "/api/v9/x", &headers);
+    assert!(proxy.complete_guild(5).is_none());
+    assert!(seen.lock().unwrap().is_empty());
+}

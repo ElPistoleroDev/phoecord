@@ -51,16 +51,14 @@ impl Codec {
 
     pub fn decode(&self, plain: &[u8]) -> Result<Val> {
         match self.encoding {
-            Encoding::Json => Ok(Val::from_json(
-                serde_json::from_slice(plain).context("gateway JSON")?,
-            )),
+            Encoding::Json => serde_json::from_slice(plain).context("gateway JSON"),
             Encoding::Etf => etf::decode(plain),
         }
     }
 
     pub fn encode(&self, v: &Val) -> Vec<u8> {
         match self.encoding {
-            Encoding::Json => serde_json::to_vec(&v.to_json()).unwrap_or_default(),
+            Encoding::Json => serde_json::to_vec(v).unwrap_or_default(),
             Encoding::Etf => etf::encode(v),
         }
     }

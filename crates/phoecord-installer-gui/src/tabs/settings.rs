@@ -23,7 +23,7 @@ const SIMPLE_ICONS: &str = "https://github.com/simple-icons/simple-icons";
 
 impl App {
     /// A settings group: title and hint on the left, the control below on narrow windows.
-    fn setting(
+    pub(super) fn setting(
         &mut self,
         ui: &mut egui::Ui,
         title: &str,

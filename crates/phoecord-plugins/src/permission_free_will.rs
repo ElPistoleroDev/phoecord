@@ -30,8 +30,8 @@
 
 use crate::permissions_viewer::{known_bits, permission_label};
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
-    ModalItem, Plugin, UiEvent, Val, Verdict,
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -683,7 +683,11 @@ impl Plugin for PermissionFreeWill {
                 modal: WINDOW,
                 action,
             }) => self.act(host, action),
-            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => *self.window() = None,
+            // Every click draws the window again; the one it replaces is not the user closing it.
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason,
+            }) if reason != CloseReason::Replaced => *self.window() = None,
             _ => {}
         }
         Verdict::Pass
@@ -694,7 +698,6 @@ impl Plugin for PermissionFreeWill {
 mod tests {
     use super::*;
     use crate::testutil::Rec;
-    use phoecord_core::CloseReason;
 
     const GUILD: u64 = 100;
     const CHANNEL: u64 = 200;
@@ -996,6 +999,25 @@ mod tests {
         let shown = h.modals.len();
         click(&p, &mut h, SAVE);
         assert_eq!(h.modals.len(), shown);
+    }
+
+    /// The host says the old window was replaced each time a click draws it again.
+    #[test]
+    fn the_window_goes_on_after_it_is_drawn_again() {
+        let p = PermissionFreeWill::new();
+        let mut h = host();
+        open(&p, &mut h);
+        for shown in 2..5 {
+            click(&p, &mut h, "perm:13");
+            assert_eq!(h.modals.len(), shown);
+            p.on_event(
+                &mut h,
+                Event::Ui(UiEvent::ModalClosed {
+                    modal: WINDOW,
+                    reason: CloseReason::Replaced,
+                }),
+            );
+        }
     }
 
     #[test]

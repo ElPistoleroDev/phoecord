@@ -24,7 +24,7 @@
 //! | `avatars.push` | proxy → loader | `users`: pairs of user id and nullable avatar hash; empty for keep-alive |
 //! | `profile.get` | loader → proxy | `id`, `user` |
 //! | `profile.data` | proxy → loader | `id`, `url?`, `body?` (JSON text) |
-//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
+//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, or a channel or message link to go to) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
@@ -50,6 +50,7 @@
 //! | `mic.sub` | loader → proxy | `pid?`; the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
 //! | `mic.push` | proxy → loader | `id`, `until?`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
 //! | `mic.done` | loader → proxy | `id`, `mic` ([`WireMic`]), `full?` (the answer, on its own connection) |
+//! | `voice.outcome` | loader → proxy | `works` (whether the voice server answered, for the bypass ladder) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
 //! error, and the receiver drops the connection.
@@ -465,6 +466,11 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full: bool,
     },
+    /// Whether the voice server answered this client, for the bypass ladder (`docs/BYPASS.md`).
+    /// Sent once for each voice connection. No address. One line, no answer; an older proxy drops
+    /// the connection.
+    #[serde(rename = "voice.outcome")]
+    VoiceOutcome { works: bool },
     /// Subscribe to the emoji and stickers FakeNitro found in received messages: the loader's rows
     /// draw them as pictures, and while this connection stays open the proxy's plugin hides the
     /// embeds that would show them twice (`View::show_images`).
@@ -1134,12 +1140,27 @@ pub fn parse_menu_action(payload: &Value) -> Option<(String, String, Click)> {
     Some((s("plugin")?, s("entry")?, click))
 }
 
-/// A plugin's window opening or closing, as the proxy tells the loader.
+/// What a plugin in the proxy asks of the client: its window opening or closing, or a place to go
+/// to (`Host::open_link_in_client`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum ModalOp {
-    Open { plugin: String, modal: WireModal },
-    Close { plugin: String, modal: String },
+    Open {
+        plugin: String,
+        modal: WireModal,
+    },
+    Close {
+        plugin: String,
+        modal: String,
+    },
+    Link {
+        plugin: String,
+        /// A channel or message link; the loader reads it again.
+        url: String,
+        account: u64,
+        /// Whether another account is known beside it.
+        several: bool,
+    },
 }
 
 /// A [`Modal`] on the wire.

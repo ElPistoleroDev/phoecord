@@ -97,7 +97,13 @@ fn relaunch(launcher: &std::path::Path, pid: u32, mode: Option<Mode>) -> Command
         c.env_remove(name);
     }
     if mode == Some(Mode::Proxy) {
-        for name in ["HTTPS_PROXY", "https_proxy", "NO_PROXY"] {
+        for name in [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NO_PROXY",
+        ] {
             c.env_remove(name);
         }
     }
@@ -179,10 +185,11 @@ mod tests {
             "in-process: a proxy variable is the user's own"
         );
         let c = relaunch("phoecord.exe".as_ref(), 42, Some(Mode::Proxy));
-        assert!(
-            removed(&c)
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case("https_proxy"))
-        );
+        for name in ["https_proxy", "all_proxy"] {
+            assert!(
+                removed(&c).iter().any(|k| k.eq_ignore_ascii_case(name)),
+                "{name}"
+            );
+        }
     }
 }

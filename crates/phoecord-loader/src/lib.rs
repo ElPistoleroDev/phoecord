@@ -69,6 +69,9 @@ pub mod taskbar;
 pub mod theme;
 pub mod ui;
 pub mod version;
+/// The light step for voice (`docs/BYPASS.md`): recipes, the discovery packet, the outcome.
+#[cfg(feature = "dll")]
+pub mod voice_flow;
 
 #[cfg(windows)]
 pub mod pipe;
@@ -77,6 +80,10 @@ pub mod pipe;
 #[cfg(unix)]
 #[path = "pipe_unix.rs"]
 pub mod pipe;
+
+/// What the loader reports about its client, told again to a proxy that started anew.
+#[cfg(any(windows, unix))]
+pub mod report;
 
 /// In-process hooks: locators, panic guards and the bridge to `Engine` (tasks 2.2.2, 2.2.3).
 #[cfg(feature = "dll")]
@@ -102,13 +109,23 @@ pub mod net;
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod download;
 
+/// The files ExportMessages writes, page by page.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod export_file;
+
 /// ImageZoom's lens over the client's viewer (2.3.18).
 #[cfg(feature = "dll")]
 pub mod lens_window;
+/// PdfPreview's window: a PDF attachment in the runtime's own viewer, locked down.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod pdf_window;
 /// PictureInPicture's window: a message's video in a small window over the others (2.3.18).
 /// In the DLL for the in-process transport, and with `player` in the CLI for the proxy's.
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod video_window;
+/// WebView2 for PhoeCord's own windows: the runtime found, its COM pieces.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod webview;
 
 /// Links, apps, the clipboard and the rest of what a menu entry does outside the client.
 #[cfg(any(feature = "dll", feature = "player"))]
@@ -122,6 +139,11 @@ pub mod start;
 /// CustomSounds: the user's own files in place of the client's sounds.
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod custom_sounds;
+
+/// A plugin's channel or message link, handed to the client this runs in.
+#[cfg(feature = "dll")]
+pub mod client_link;
+
 #[cfg(all(windows, feature = "dll"))]
 pub mod entry;
 #[cfg(all(

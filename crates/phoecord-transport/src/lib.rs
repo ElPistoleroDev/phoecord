@@ -23,6 +23,7 @@
 //! go to the server as client → server frames. Nothing here knows about sockets, TLS or HTTP.
 
 pub mod account;
+pub mod client_link;
 pub mod config;
 pub mod dev;
 pub mod full_ready;
@@ -174,7 +175,16 @@ impl Engine {
     /// Compiling a WASM package takes a while, so call this off an async executor's threads.
     pub fn sync_packages(&self) -> bool {
         let logs = match self.packages.lock().unwrap().as_mut() {
-            Some(set) => set.sync(&self.chain),
+            Some(set) => {
+                let before = self.chain.dynamic_plugins();
+                let logs = set.sync(&self.chain);
+                for p in &before {
+                    if !self.chain.is_dynamic(&p.manifest().id) {
+                        self.shared.forget_plugin(&p.manifest().id);
+                    }
+                }
+                logs
+            }
             None => return false,
         };
         if logs.is_empty() {
@@ -222,8 +232,10 @@ impl Engine {
 
     /// An account a connection proved (its token) is one of this client's accounts.
     fn know(&self, account: Option<u64>) {
-        if let Some(id) = account {
-            self.shared.account.lock().unwrap().known_ids.insert(id);
+        if let Some(id) = account
+            && self.shared.account.lock().unwrap().known_ids.insert(id)
+        {
+            phoecord_core::message_facts::note_account(id);
         }
     }
 

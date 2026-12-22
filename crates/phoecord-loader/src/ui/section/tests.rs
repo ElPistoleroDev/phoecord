@@ -430,6 +430,81 @@ fn a_plugin_read_at_start_shows_the_restart_card_and_no_modal() {
 }
 
 #[test]
+fn all_plugins_go_off_after_a_confirm_and_come_back_with_one_click() {
+    let mut state = State::default();
+    let mut config = Config::default();
+    assert!(
+        !has(&list(&state, &config, 2), &Press::AskAllOff),
+        "none of these is on"
+    );
+    config.set_enabled("p00", true).unwrap();
+    // The filter hides it; it goes off all the same.
+    state.press(&Press::Filter(Filter::Off), true);
+    let page = list(&state, &config, 2);
+    assert!(has(&page, &Press::AskAllOff) && !has(&page, &Press::BackOn));
+    assert!(!has(
+        &with_source(&config, 2, |src| plugins(&state, src, false, &ui)),
+        &Press::AskAllOff
+    ));
+
+    assert!(state.press(&Press::AskAllOff, true).is_none(), "asks first");
+    let page = list(&state, &config, 2);
+    assert_unique(&page);
+    let modal = modal_of(&page).expect("confirm");
+    assert_eq!(modal.title, "phoenix-plugins-all-off-title");
+    let said = words(&modal.children);
+    assert!(said.contains(&"phoenix-plugins-all-off-body[count=1]".to_string()));
+    assert!(!said.iter().any(|w| w.contains("all-off-restart")));
+    assert!(matches!(
+        state.press(&Press::Yes, true),
+        Some(Effect::Plugin(settings::Edit::AllOff))
+    ));
+
+    config.turn_all_off(["p00", "p01"]).unwrap();
+    let page = list(&state, &config, 2);
+    assert!(has(&page, &Press::BackOn) && !has(&page, &Press::AskAllOff));
+    assert!(words(&page).contains(&"phoenix-plugins-back-on-about[count=1]".to_string()));
+    // One turned on by hand meanwhile: both are there.
+    config.set_enabled("p01", true).unwrap();
+    let page = list(&state, &config, 2);
+    assert!(has(&page, &Press::BackOn) && has(&page, &Press::AskAllOff));
+    assert_unique(&page);
+    assert!(matches!(
+        state.press(&Press::BackOn, true),
+        Some(Effect::Plugin(settings::Edit::BackOn))
+    ));
+}
+
+#[test]
+fn turning_all_off_says_how_many_wait_for_a_restart() {
+    let mut state = State::default();
+    let at_start = crate::ui::restart::AT_START[0];
+    let mut config = Config::default();
+    config.set_enabled(at_start, true).unwrap();
+    config.set_enabled("fake_deafen", true).unwrap();
+    state.press(&Press::AskAllOff, true);
+    let manifests = [at_start, "fake_deafen"].map(|id| Manifest::new(id, id, "1.0.0", "x"));
+    let src = Source {
+        manifests: &manifests,
+        packages: &[],
+        crashed: &[],
+        config: &config,
+        rights: &|_| vec![],
+        ui: &plain,
+        plugin_t: &|_, key| key.to_string(),
+    };
+    let said = words(&plugins(&state, &src, true, &ui));
+    assert!(said.contains(&"phoenix-plugins-all-off-body[count=2]".to_string()));
+    assert!(said.contains(&"phoenix-plugins-all-off-restart[count=1]".to_string()));
+    // Off asks for a restart, back on without one asks no more.
+    state.switched(at_start);
+    state.switched("fake_deafen");
+    assert_eq!(state.restart.len(), 1);
+    state.switched(at_start);
+    assert!(state.restart.is_empty());
+}
+
+#[test]
 fn the_tags_filter_picks_several_and_stays_open_while_picking() {
     use phoecord_core::Layer;
     let mut state = State::default();
@@ -608,6 +683,10 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         empty: None,
         note: "Needs Dark or Light".into(),
         conflict: Some("Colour theme on".into()),
+        schedule: crate::ui::theme_schedule::View {
+            schedule: Default::default(),
+            now: None,
+        },
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
@@ -644,6 +723,66 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         state.press(&Press::Theme("light".into()), true),
         Some(Effect::SelectTheme(id)) if id == "light"
     ));
+}
+
+#[test]
+fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
+    use crate::ui::theme_schedule::{Edit, Mode, Schedule, Slot, View};
+    let entry = |id: &str| crate::ui::themes::Entry {
+        id: id.into(),
+        name: id.to_uppercase(),
+        preview: Vec::new(),
+        active: false,
+    };
+    let model = |mode| themes_page::Page {
+        title: "t".into(),
+        subtitle: "s".into(),
+        actions: Vec::new(),
+        active_label: "Active".into(),
+        entries: vec![entry("light"), entry("midnight")],
+        empty: None,
+        note: "note".into(),
+        conflict: None,
+        schedule: View {
+            schedule: Schedule {
+                mode,
+                night: "gone".into(),
+                ..Schedule::default()
+            },
+            now: Some(Slot::Day),
+        },
+    };
+    let mut state = State::default();
+    state.enter(SectionPage::Themes);
+    let off = themes(&state, model(Mode::Off), &ui);
+    assert!(has(&off, &Press::Schedule(Edit::Mode(Mode::Time))));
+    assert!(!has(&off, &Press::ScheduleMenu(Slot::Day)));
+
+    let on = themes(&state, model(Mode::Time), &ui);
+    assert_unique(&on);
+    // The theme's name, or its id when its file is gone.
+    let said = words(&on);
+    assert!(said.contains(&"LIGHT".to_string()) && said.contains(&"gone".to_string()));
+    assert!(has(&on, &Press::Schedule(Edit::Move(Slot::Night, 30))));
+    let system = themes(&state, model(Mode::System), &ui);
+    assert!(!has(&system, &Press::Schedule(Edit::Move(Slot::Night, 30))));
+
+    // A half's list opens, a second click closes it, and a pick closes it and is written.
+    let pick = Press::Schedule(Edit::Theme(Slot::Night, "midnight".into()));
+    let opened = |state: &State| has(&themes(state, model(Mode::Time), &ui), &pick);
+    let menu = Press::ScheduleMenu(Slot::Night);
+    assert!(state.press(&menu, true).is_none());
+    assert!(opened(&state));
+    assert_unique(&themes(&state, model(Mode::Time), &ui));
+    assert!(state.press(&menu, true).is_none());
+    assert!(!opened(&state));
+    state.press(&menu, true);
+    assert!(matches!(
+        state.press(&pick, true),
+        Some(Effect::Own(crate::ui::phoecord_page::Edit::ThemeSchedule(Edit::Theme(Slot::Night, id))))
+            if id == "midnight"
+    ));
+    assert!(!opened(&state));
 }
 
 #[test]
@@ -779,6 +918,49 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
     assert_eq!(options[1].press, pressed("var:1:1"));
     assert_eq!(options[1].tone, ButtonTone::Selected);
     assert_eq!(options[0].tone, ButtonTone::Plain);
+}
+
+#[test]
+fn a_modal_opened_and_a_setting_reset_are_a_new_opening() {
+    let mut state = State::default();
+    let cog = Press::Cog("translate".into());
+    state.press(&cog, false);
+    let first = state.opening();
+    state.press(&cog, false);
+    assert_eq!(state.opening(), first, "a second click on the same icon");
+    let reset = Press::Reset {
+        plugin: "translate".into(),
+        key: "apiKey".into(),
+    };
+    state.press(&reset, false);
+    let reset = state.opening();
+    assert_ne!(reset, first);
+    state.press(&Press::Close, false);
+    state.press(&cog, false);
+    assert_ne!(state.opening(), reset);
+}
+
+/// The name typed for one session was saved to the next one too.
+#[test]
+fn what_is_typed_in_a_window_goes_with_one_press_only() {
+    let mut state = State::default();
+    let field = |plugin: &str| FieldId::Window {
+        plugin: plugin.into(),
+        field: "name".into(),
+    };
+    state.typed(&field("better_sessions"), "laptop");
+    state.typed(&field("other"), "kept");
+    let press = |plugin: &str| Press::Window {
+        plugin: plugin.into(),
+        action: "save".into(),
+    };
+    let mut sent = |plugin: &str| match state.press(&press(plugin), false) {
+        Some(Effect::Window { fields, .. }) => fields.into_iter().map(|(_, v)| v).collect(),
+        _ => vec!["no window effect".to_string()],
+    };
+    assert_eq!(sent("better_sessions"), ["laptop"]);
+    assert!(sent("better_sessions").is_empty());
+    assert_eq!(sent("other"), ["kept"]);
 }
 
 #[test]

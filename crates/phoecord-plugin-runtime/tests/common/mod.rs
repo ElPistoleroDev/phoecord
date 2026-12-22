@@ -18,7 +18,7 @@ pub fn compat_guest_wasm() -> &'static [u8] {
 }
 
 /// Builds the guest crate in `tests/<folder>` and reads its component.
-fn build_guest(folder: &str, artifact: &str) -> Vec<u8> {
+pub fn build_guest(folder: &str, artifact: &str) -> Vec<u8> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join(folder);

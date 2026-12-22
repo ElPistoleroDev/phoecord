@@ -232,12 +232,23 @@ fn main() {
         let dec = best(Box::new(|| {
             drop(black_box(codec.decode(&ready_bytes).unwrap()))
         }));
+        // What the codec did before: a `serde_json` tree between the text and the `Val`.
+        let old_dec = best(Box::new(|| {
+            let tree = serde_json::from_slice(&ready_bytes).unwrap();
+            drop(black_box(Val::from_json(tree)))
+        }));
         let v = codec.decode(&ready_bytes).unwrap();
+        let old_enc = best(Box::new(|| {
+            drop(black_box(serde_json::to_vec(&v.to_json()).unwrap()))
+        }));
         let chain = best(Box::new(|| drop(black_box(app.on_dispatch(v.clone())))));
         let clone = best(Box::new(|| drop(black_box(v.clone()))));
         let enc = best(Box::new(|| drop(black_box(codec.encode(&v)))));
         rows.push(format!(
             "READY 5 MB split (best of 5, all on): decode {dec:.1} ms, chain {chain:.1} ms (incl. a {clone:.1} ms clone made by the bench), encode {enc:.1} ms"
+        ));
+        rows.push(format!(
+            "READY 5 MB through a serde_json tree, as the codec was: decode {old_dec:.1} ms, encode {old_enc:.1} ms"
         ));
         // The first MESSAGE_CREATE on a fresh proxy, before any lazy state is warm.
         let fresh = proxy(true, &dir);

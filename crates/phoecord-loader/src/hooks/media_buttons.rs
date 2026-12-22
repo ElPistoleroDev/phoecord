@@ -491,6 +491,9 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
                     from_left: false,
                 },
             )),
+            // The chat's video player is as tall as its frame, in parts of it: in a root without
+            // a height it had none, and the frame stayed black under the button.
+            fill: self.kind == Kind::Video,
             ..Composed::default()
         };
         // SAFETY: forwarded from the caller's contract; the button is used here only.
@@ -740,6 +743,55 @@ mod tests {
         clicks.press(slot);
         clicks.press(slot + 1);
         assert_eq!(*seen.lock().unwrap(), [(Kind::Video, VIDEO.to_owned())]);
+    }
+
+    /// On Stable 2.0.101989 the client lays the player out in one of two ways, and the root it is
+    /// put in is the same for both. `size_full` in a `size_full` frame: the root passes the
+    /// frame's height on. A size in pixels in a frame without a height: all of nothing is the
+    /// content's height, the player's own. A voice message's player has a height of its own.
+    #[test]
+    fn the_video_player_keeps_the_height_of_its_frame() {
+        use crate::hooks::element::{CHILDREN, stand_in};
+        for (kind, url, height) in [
+            (Kind::Video, VIDEO, (2, 1.0)),
+            (Kind::Voice, VOICE, (0xffff_fffe, 0.0)),
+        ] {
+            let mut out = [0x11u64, 0x22, 0x33, 0];
+            let at = (&raw mut out) as usize;
+            let mut memory = Blocks::default();
+            memory.words(at, &out.map(|w| w as usize));
+            let button = MediaButton {
+                kind,
+                memory,
+                builders: stand_in::BUILDERS,
+                finder: Arc::new(LinkFinder::new()),
+                clicks: MediaClicks::new(Arc::new(|_, _: &str| {})),
+                log: Arc::new(|_: &str| {}),
+                off: AtomicBool::new(false),
+                found_once: AtomicBool::new(false),
+                pending: Mutex::new(Vec::new()),
+            };
+            stand_in::take();
+            stand_in::take_looks();
+            // SAFETY: the builders are the stand-ins and `out` is four writable words.
+            assert_eq!(unsafe { button.draw(at, url) }, Ok(true));
+            let holds_player = stand_in::take()
+                .into_iter()
+                .find_map(|c| match c {
+                    stand_in::Call::Push {
+                        children,
+                        child: [0x11, 0x22, 0x33, 0],
+                    } => Some(children - CHILDREN),
+                    _ => None,
+                })
+                .expect("the player is put into the root");
+            let root = stand_in::take_looks()
+                .into_iter()
+                .rfind(|l| l.div == holds_player)
+                .expect("the root's look");
+            assert_eq!(root.layout.width, (2, 1.0));
+            assert_eq!(root.layout.height, height, "{kind:?}");
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::state::{Guilds, Shared, dispatch_data};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const PLUGIN_ID: &str = "server_list_indicators";
@@ -56,13 +56,20 @@ impl Mode {
 #[derive(Default)]
 struct State {
     guilds: Guilds,
+    /// By account: the client may hold several, each with its own friends.
+    accounts: HashMap<Option<u64>, Friends>,
+}
+
+/// One account's friends.
+#[derive(Default)]
+struct Friends {
     friends: HashSet<u64>,
     /// Other relationships (blocked, pending): never counted, whatever presences say.
     others: HashSet<u64>,
     online: HashSet<u64>,
 }
 
-impl State {
+impl Friends {
     fn presence(&mut self, user: Option<u64>, status: &str) {
         let Some(user) = user else { return };
         if status == "offline" || status == "invisible" {
@@ -104,7 +111,6 @@ impl State {
     }
 
     fn observe(&mut self, name: &str, d: &Val) {
-        self.guilds.observe(name, d);
         match name {
             "READY" | "READY_SUPPLEMENTAL" => {
                 // Only a READY starts over: the supplemental one adds to it, whichever of the
@@ -140,9 +146,21 @@ impl State {
             _ => {}
         }
     }
+}
 
+impl State {
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
+        self.guilds.observe(name, d);
+        self.accounts.entry(me).or_default().observe(name, d);
+    }
+
+    /// Everyone online who is a friend of any of your accounts.
     fn online_friends(&self) -> usize {
-        self.online.intersection(&self.friends).count()
+        self.accounts
+            .values()
+            .flat_map(|a| a.online.intersection(&a.friends))
+            .collect::<HashSet<_>>()
+            .len()
     }
 
     fn text(&self, mode: Mode) -> String {
@@ -219,7 +237,7 @@ impl Plugin for ServerListIndicators {
         match event {
             Event::Dispatch { name, payload, .. } => {
                 let mut st = self.state.lock();
-                st.observe(name, dispatch_data(payload));
+                st.observe(name, dispatch_data(payload), host.self_id());
                 *self.text.lock().unwrap_or_else(|e| e.into_inner()) = st.text(Mode::of(host));
             }
             // A click does nothing: the counts follow the traffic.
@@ -392,5 +410,25 @@ mod tests {
             Event::Ui(UiEvent::ServerListAction { entry: BUTTON }),
         );
         assert_eq!(v, Verdict::Pass);
+    }
+
+    #[test]
+    fn friends_of_every_account_count_once() {
+        let mut st = State::default();
+        let ready = |friends: &[u64]| {
+            let list: Vec<_> = friends
+                .iter()
+                .map(|id| format!(r#"{{"user_id":"{id}","status":"online"}}"#))
+                .collect();
+            j(&format!(
+                r#"{{"merged_presences":{{"friends":[{}]}}}}"#,
+                list.join(",")
+            ))
+        };
+        st.observe("READY", &ready(&[10, 11]), Some(1));
+        st.observe("READY", &ready(&[11, 12]), Some(2));
+        assert_eq!(st.online_friends(), 3);
+        st.observe("READY", &ready(&[]), Some(1));
+        assert_eq!(st.online_friends(), 2);
     }
 }

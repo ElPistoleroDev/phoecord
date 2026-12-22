@@ -10,6 +10,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+phoecord-bypass = { workspace = true }
 phoecord-core.workspace = true
 phoecord-i18n = { path = "../phoecord-i18n" }
 phoecord-plugin-runtime.workspace = true

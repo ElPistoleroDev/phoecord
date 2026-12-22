@@ -169,6 +169,10 @@ struct State {
     me: Option<u64>,
     /// The nicknames ShowMeYourName wrote into the traffic, by [`ours`]: not the users' own.
     ours: Bounded<u64, ()>,
+    /// The server of the voice channel each user is in (`VOICE_STATE_UPDATE`, a server's
+    /// `voice_states`), for the channel list's voice users (RoleColorEverywhere's `voiceUsers`,
+    /// P.97).
+    voice: Bounded<u64, u64>,
 }
 
 impl Default for State {
@@ -183,6 +187,7 @@ impl Default for State {
             channels: HashMap::new(),
             me: None,
             ours: Bounded::new(USERS),
+            voice: Bounded::new(USERS),
         }
     }
 }
@@ -264,6 +269,10 @@ impl State {
                     .then_some(self.me)
                     .flatten()
             });
+        // First: `READY_SUPPLEMENTAL`'s servers have these, but neither an owner nor roles.
+        for v in g.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
+            self.voice_state(Some(id), v);
+        }
         // An unavailable server says nothing about itself.
         if owner.is_none() && g.get("roles").is_none() {
             return;
@@ -292,6 +301,7 @@ impl State {
 
     fn forget_server(&mut self, id: u64) {
         self.servers.remove(&id);
+        // A voice entry of this server stays: it finds no roles and colours nothing.
         self.members.retain(|&(guild, _)| guild != id);
         self.channels.retain(|_, guild| *guild != id);
     }
@@ -368,6 +378,23 @@ impl State {
                     self.avatars.insert(*id, hash.clone());
                 }
             }
+        }
+    }
+
+    /// One voice state: `user_id` is in a channel of `guild` (the state's own `guild_id` first),
+    /// or left voice there when its `channel_id` is null: a server they joined since stays. A
+    /// state of a call (no server) says nothing about servers.
+    fn voice_state(&mut self, guild: Option<u64>, v: &Val) {
+        let Some(user) = v.id_at(&["user_id"]) else {
+            return;
+        };
+        let Some(guild) = v.id_at(&["guild_id"]).or(guild) else {
+            return;
+        };
+        if v.id_at(&["channel_id"]).is_some() {
+            self.voice.insert(user, guild);
+        } else if self.voice.get(&user) == Some(&guild) {
+            self.voice.remove(&user);
         }
     }
 
@@ -458,6 +485,7 @@ impl State {
                     }
                 }
             }
+            "VOICE_STATE_UPDATE" => self.voice_state(None, d),
             "PRESENCE_UPDATE" | "RELATIONSHIP_ADD" => {
                 // A presence's user is often only an id; `user` learns nothing then.
                 if let Some(u) = d.get("user") {
@@ -597,6 +625,12 @@ impl Names {
             // Highest position first; equal positions: the lower id is higher, as Discord sorts.
             .max_by_key(|&(position, id, _)| (position, std::cmp::Reverse(id)))
             .map(|(_, _, color)| color)
+    }
+
+    /// The server of the voice channel `user` is in; `None` when they are in none, in a call, or
+    /// were never seen in voice (P.97).
+    pub fn voice_guild(&self, user: u64) -> Option<u64> {
+        self.lock().voice.get(&user).copied()
     }
 
     /// The colour of role `role` on server `guild`, as `0xRRGGBB`; `None` for a role with no
@@ -1096,6 +1130,45 @@ mod tests {
         names.observe("MESSAGE_CREATE", &user("null"));
         assert_eq!(names.avatar(ALICE), None, "null is the default avatar");
         assert_eq!(names.avatar(BOB), None);
+    }
+
+    #[test]
+    fn the_supplemental_readys_voice_states_are_learned() {
+        let names = Names::default();
+        names.observe("READY", &ready());
+        names.observe(
+            "READY_SUPPLEMENTAL",
+            &j(&format!(
+                r#"{{"guilds":[{{"id":"{G}","voice_states":[
+                    {{"user_id":"{BOB}","channel_id":"77"}}]}}]}}"#
+            )),
+        );
+        assert_eq!(names.voice_guild(BOB), Some(G));
+        assert_eq!(names.owner(G), Some(BOB), "the rest of the server stays");
+    }
+
+    #[test]
+    fn leaving_a_server_forgets_that_servers_voice_only() {
+        let names = Names::default();
+        let state = |guild: &str, channel: &str| {
+            names.observe(
+                "VOICE_STATE_UPDATE",
+                &j(&format!(
+                    r#"{{"user_id":"{BOB}","guild_id":{guild},"channel_id":{channel}}}"#
+                )),
+            );
+            names.voice_guild(BOB)
+        };
+        assert_eq!(state("\"10\"", "\"77\""), Some(10));
+        assert_eq!(state("\"20\"", "null"), Some(10), "another server's leave");
+        assert_eq!(state("null", "\"78\""), Some(10), "a call");
+        assert_eq!(state("\"20\"", "\"79\""), Some(20), "moved");
+        assert_eq!(
+            state("\"10\"", "null"),
+            Some(20),
+            "the old one's late leave"
+        );
+        assert_eq!(state("\"20\"", "null"), None);
     }
 
     #[test]

@@ -299,7 +299,7 @@ fn member_patch(method: &str, route: &str) -> Option<(u64, u64)> {
 
 /// Which REST answers carry member objects, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RestKind {
+pub(crate) enum RestKind {
     /// `GET /guilds/{g}/members/{u}`: the answer is a member.
     Member,
     /// `GET /guilds/{g}/members` and `.../members/search`: a list of members.
@@ -319,13 +319,13 @@ enum RestKind {
     PinItems,
 }
 
-struct RestShape {
-    kind: RestKind,
+pub(crate) struct RestShape {
+    pub(crate) kind: RestKind,
     /// The server, when the route names it.
-    guild: Option<u64>,
+    pub(crate) guild: Option<u64>,
 }
 
-fn rest_shape(method: &str, route: &str) -> Option<RestShape> {
+pub(crate) fn rest_shape(method: &str, route: &str) -> Option<RestShape> {
     let path = route.split('?').next().unwrap_or(route);
     let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
     let num = |s: &str| s.parse::<u64>().ok();
@@ -346,8 +346,89 @@ fn rest_shape(method: &str, route: &str) -> Option<RestShape> {
     Some(RestShape { kind, guild })
 }
 
+/// Calls `f` for every member object of a REST answer of `kind`, with the user object it belongs
+/// to when it has none of its own. EditUsers walks the same answers.
+pub(crate) fn rest_members_mut(
+    kind: RestKind,
+    body: &mut Val,
+    f: &mut dyn FnMut(Option<&Val>, &mut Val),
+) {
+    fn list<'a>(v: &'a mut Val, key: &str) -> &'a mut [Val] {
+        match v.get_mut(key).and_then(Val::as_list_mut) {
+            Some(l) => l.as_mut_slice(),
+            None => &mut [],
+        }
+    }
+    match kind {
+        RestKind::Member => f(None, body),
+        RestKind::Members => {
+            for m in body.as_list_mut().into_iter().flatten() {
+                f(None, m);
+            }
+        }
+        RestKind::MembersSearch => {
+            for item in list(body, "members") {
+                let target = match item.get_mut("member") {
+                    Some(m) => m,
+                    None => item,
+                };
+                f(None, target);
+            }
+        }
+        RestKind::Profile => {
+            let owner = body.get("user").cloned();
+            if let Some(m) = body.get_mut("guild_member") {
+                f(owner.as_ref(), m);
+            }
+        }
+        RestKind::Messages => {
+            for m in body.as_list_mut().into_iter().flatten() {
+                message_members_mut(m, f);
+            }
+        }
+        RestKind::Message => message_members_mut(body, f),
+        RestKind::Search => {
+            for group in list(body, "messages") {
+                for m in group.as_list_mut().into_iter().flatten() {
+                    message_members_mut(m, f);
+                }
+            }
+        }
+        RestKind::PinItems => {
+            for item in list(body, "items") {
+                if let Some(m) = item.get_mut("message") {
+                    message_members_mut(m, f);
+                }
+            }
+        }
+    }
+}
+
+/// A message object (REST): its author's member, its mentions' members and those of the message
+/// it replies to.
+fn message_members_mut(msg: &mut Val, f: &mut dyn FnMut(Option<&Val>, &mut Val)) {
+    let author = msg.get("author").cloned();
+    if let Some(m) = msg.get_mut("member") {
+        f(author.as_ref(), m);
+    }
+    for mention in msg
+        .get_mut("mentions")
+        .and_then(Val::as_list_mut)
+        .into_iter()
+        .flatten()
+    {
+        let user = mention.clone();
+        if let Some(m) = mention.get_mut("member") {
+            f(Some(&user), m);
+        }
+    }
+    if let Some(r) = msg.get_mut("referenced_message") {
+        message_members_mut(r, f);
+    }
+}
+
 /// `guild_id` of a query string.
-fn query_guild(query: &str) -> Option<u64> {
+pub(crate) fn query_guild(query: &str) -> Option<u64> {
     query
         .split('&')
         .find_map(|kv| kv.strip_prefix("guild_id="))
@@ -456,89 +537,9 @@ impl ShowMeYourName {
         me: Option<u64>,
     ) -> bool {
         let mut changed = false;
-        match kind {
-            RestKind::Member => changed |= self.rename_member(None, body, options, me),
-            RestKind::Members => {
-                for m in body.as_list_mut().into_iter().flatten() {
-                    changed |= self.rename_member(None, m, options, me);
-                }
-            }
-            RestKind::MembersSearch => {
-                for item in body
-                    .get_mut("members")
-                    .and_then(Val::as_list_mut)
-                    .into_iter()
-                    .flatten()
-                {
-                    let target = match item.get_mut("member") {
-                        Some(m) => m,
-                        None => item,
-                    };
-                    changed |= self.rename_member(None, target, options, me);
-                }
-            }
-            RestKind::Profile => {
-                let owner = body.get("user").cloned();
-                if let Some(m) = body.get_mut("guild_member") {
-                    changed |= self.rename_member(owner.as_ref(), m, options, me);
-                }
-            }
-            RestKind::Messages => {
-                for m in body.as_list_mut().into_iter().flatten() {
-                    changed |= self.rename_message(m, options, me);
-                }
-            }
-            RestKind::Message => changed |= self.rename_message(body, options, me),
-            RestKind::Search => {
-                for group in body
-                    .get_mut("messages")
-                    .and_then(Val::as_list_mut)
-                    .into_iter()
-                    .flatten()
-                {
-                    for m in group.as_list_mut().into_iter().flatten() {
-                        changed |= self.rename_message(m, options, me);
-                    }
-                }
-            }
-            RestKind::PinItems => {
-                for item in body
-                    .get_mut("items")
-                    .and_then(Val::as_list_mut)
-                    .into_iter()
-                    .flatten()
-                {
-                    if let Some(m) = item.get_mut("message") {
-                        changed |= self.rename_message(m, options, me);
-                    }
-                }
-            }
-        }
-        changed
-    }
-
-    /// A message object (REST): its author's member, its mentions' members and the message it
-    /// replies to.
-    fn rename_message(&self, msg: &mut Val, options: Options, me: Option<u64>) -> bool {
-        let mut changed = false;
-        let author = msg.get("author").cloned();
-        if let Some(m) = msg.get_mut("member") {
-            changed |= self.rename_member(author.as_ref(), m, options, me);
-        }
-        for mention in msg
-            .get_mut("mentions")
-            .and_then(Val::as_list_mut)
-            .into_iter()
-            .flatten()
-        {
-            let user = mention.clone();
-            if let Some(m) = mention.get_mut("member") {
-                changed |= self.rename_member(Some(&user), m, options, me);
-            }
-        }
-        if let Some(r) = msg.get_mut("referenced_message") {
-            changed |= self.rename_message(r, options, me);
-        }
+        rest_members_mut(kind, body, &mut |owner, member| {
+            changed |= self.rename_member(owner, member, options, me);
+        });
         changed
     }
 

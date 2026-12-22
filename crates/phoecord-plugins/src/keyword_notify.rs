@@ -254,7 +254,10 @@ impl State {
         let content = d.str_at(&["content"]).filter(|c| !c.is_empty())?;
         let author = d.get("author")?;
         if author.get("bot").and_then(Val::as_bool) == Some(true)
-            || author.id_at(&["id"]) == host.self_id()
+            // Any of your accounts: with two signed in, each sees what the other writes.
+            || author
+                .id_at(&["id"])
+                .is_some_and(|a| host.self_ids().contains(&a))
             || self.keywords.is_empty()
             || !watched(host, guild)
             || self.seen.contains(&id)
@@ -493,6 +496,17 @@ mod tests {
         };
         assert_eq!(saved.len(), 2);
         assert_eq!(saved[0].id_at(&["message"]), Some(11));
+    }
+
+    #[test]
+    fn a_message_of_your_other_account_is_yours_too() {
+        let p = KeywordNotify::new();
+        let mut h = host(&["phoecord"]);
+        h.other_accounts = vec![98];
+        send(&p, &mut h, "MESSAGE_CREATE", &msg(5, 1, 98, "phoecord"));
+        assert!(h.notes.is_empty(), "{:?}", h.notes);
+        send(&p, &mut h, "MESSAGE_CREATE", &msg(6, 1, 2, "phoecord"));
+        assert_eq!(h.notes.len(), 1);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use rustls::pki_types::ServerName;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub use phoecord_transport::host::GLOBAL_PER_SECOND;
 pub use phoecord_transport::net_rules::{
@@ -71,14 +71,30 @@ struct Kept {
 
 type KeptKey = (String, u16, Option<egress::Upstream>);
 /// A kept connection and since when it is idle.
-type Idle = (SendRequest<ReqBody>, Instant);
+type Idle = (SendRequest<ReqBody>, Since);
+
+/// A moment on both clocks: on macOS and Linux `Instant` stands still while the computer sleeps.
+#[derive(Clone, Copy)]
+struct Since(Instant, SystemTime);
+
+impl Since {
+    fn now() -> Since {
+        Since(Instant::now(), SystemTime::now())
+    }
+
+    /// Whether a connection idle since then may still be used at `now`.
+    fn fresh(self, now: Since) -> bool {
+        now.0.saturating_duration_since(self.0) < KEEP_IDLE
+            && now.1.duration_since(self.1).unwrap_or_default() < KEEP_IDLE
+    }
+}
 
 impl Kept {
     fn take(&self, key: &KeptKey) -> Option<SendRequest<ReqBody>> {
         let mut idle = self.idle.lock().unwrap();
         let list = idle.get_mut(key)?;
         while let Some((s, since)) = list.pop() {
-            if !s.is_closed() && s.is_ready() && since.elapsed() < KEEP_IDLE {
+            if !s.is_closed() && s.is_ready() && since.fresh(Since::now()) {
                 return Some(s);
             }
         }
@@ -88,8 +104,9 @@ impl Kept {
     fn put(&self, key: KeptKey, s: SendRequest<ReqBody>) {
         let mut idle = self.idle.lock().unwrap();
         let list = idle.entry(key).or_default();
-        list.retain(|(s, since)| !s.is_closed() && since.elapsed() < KEEP_IDLE);
-        list.push((s, Instant::now()));
+        let now = Since::now();
+        list.retain(|(s, since)| !s.is_closed() && since.fresh(now));
+        list.push((s, now));
         if list.len() > KEEP_PER_HOST {
             list.remove(0);
         }
@@ -544,7 +561,10 @@ async fn open(
                 .with_context(|| format!("connecting to {}", url.host))?,
             Some(tls_live),
         ),
-        Target::Test { addr, tls } => (tokio::net::TcpStream::connect(addr).await?, tls.clone()),
+        Target::Test { addr, tls } => (
+            tokio::net::TcpStream::connect(addr).await?.into(),
+            tls.clone(),
+        ),
     };
     tcp.set_nodelay(true).ok();
     let name = ServerName::try_from(url.host.clone()).map_err(|e| anyhow!("{e}"))?;
@@ -594,4 +614,20 @@ async fn read(resp: hyper::Response<hyper::body::Incoming>) -> Result<(Raw, bool
         },
         !close,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connection_from_before_a_sleep_is_not_used() {
+        let since = Since::now();
+        let second = Duration::from_secs(1);
+        assert!(since.fresh(Since(since.0 + second, since.1 + second)));
+        assert!(!since.fresh(Since(since.0 + KEEP_IDLE, since.1 + KEEP_IDLE)));
+        // Asleep for an hour: only the wall clock went on.
+        let hour = Duration::from_secs(3600);
+        assert!(!since.fresh(Since(since.0 + second, since.1 + hour)));
+    }
 }

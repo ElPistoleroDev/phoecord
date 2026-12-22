@@ -7,7 +7,8 @@
 //!    proxy transport. One entry per client, for Stable and Canary open at once;
 //! 2. Phoenix's own `desktop.main_account` of `device_prefs.json`, the account switched to last
 //!    ([`crate::phoenix_store::main_account`]). With one client it also outdoes a panel that has
-//!    not changed since the file did: a panel not drawn again would say the old account;
+//!    not changed since the file did: a panel not drawn again would say the old account. Not asked once
+//!    two clients' data folders were seen;
 //! 3. the account the client last asked Discord about a channel as.
 //!
 //! With none of them the answer is empty: nobody knows, and nothing may be decided on it.
@@ -95,7 +96,7 @@ struct Read {
 /// `desktop.main_account` and when it changed, read again only when the file did.
 fn main_account() -> Option<(u64, Option<Instant>)> {
     static LAST: Mutex<Option<Read>> = Mutex::new(None);
-    let dir = crate::phoenix_store::data_dir()?;
+    let dir = crate::phoenix_store::only_data_dir()?;
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     let before = last.take().filter(|l| l.dir == dir);
     let read = match before {

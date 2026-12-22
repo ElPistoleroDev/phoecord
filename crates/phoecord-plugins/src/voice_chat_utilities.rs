@@ -236,8 +236,28 @@ pub fn non_voice_channels() -> Vec<u64> {
         .collect()
 }
 
+/// The name of a channel this process saw.
+pub(crate) fn channel_name(id: u64) -> Option<String> {
+    let guilds = shared_guilds().lock().unwrap_or_else(|e| e.into_inner());
+    guilds.channel(id).map(|c| c.name.clone())
+}
+
+/// Notes the channels a dispatch names, for the menu gate and [`channel_name`]. VoiceChannelLog
+/// feeds it too, as this plugin may be off.
+pub(crate) fn note_channels(name: &str, d: &Val) {
+    if is_one_of(name, Guilds::EVENTS) {
+        shared_guilds()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .observe(name, d);
+        if is_one_of(name, CHANNEL_EVENTS) {
+            crate::menu_gate::changed();
+        }
+    }
+}
+
 /// Gateway events that change which channels are known and of which kind.
-const CHANNEL_EVENTS: &[&str] = &[
+pub(crate) const CHANNEL_EVENTS: &[&str] = &[
     "READY",
     "GUILD_CREATE",
     "GUILD_DELETE",
@@ -268,11 +288,22 @@ impl State {
             .is_none_or(|c| VOICE_KINDS.contains(&c.kind))
     }
 
-    /// One step of a job: PATCH the next member and schedule the one after it.
+    /// One step of a job: PATCH the next member and schedule the one after it. The script's
+    /// requests all leave at once; here a job takes a while, and someone who left the channel
+    /// meanwhile is no longer meant.
     fn step(&mut self, host: &mut dyn Host, id: u64) {
         let Some(pos) = self.jobs.iter().position(|j| j.id == id) else {
             return;
         };
+        let job = &mut self.jobs[pos];
+        while let Some(user) = job.users.get(job.next)
+            && self.voice.channel_of(*user) != Some(job.channel)
+        {
+            job.next += 1;
+        }
+        if job.next >= job.users.len() {
+            return self.finish(host, pos);
+        }
         let (user, guild, body, i) = {
             let j = &self.jobs[pos];
             (j.users[j.next], j.guild, j.body.clone(), j.next)
@@ -306,20 +337,22 @@ impl State {
         let job = &mut self.jobs[pos];
         job.next += 1;
         if job.next >= job.users.len() {
-            let (action, channel, n, bad) = (job.action, job.channel, job.users.len(), job.failed);
-            self.jobs.remove(pos);
-            host.log(&host.t(
-                "voice_chat_utilities-done",
-                &[
-                    ("action", action.name()),
-                    ("channel", &channel.to_string()),
-                    ("count", &n.to_string()),
-                    ("failed", &bad.to_string()),
-                ],
-            ));
-            return;
+            return self.finish(host, pos);
         }
         self.schedule(host, pos, wait.max(MIN_MS));
+    }
+
+    fn finish(&mut self, host: &mut dyn Host, pos: usize) {
+        let job = self.jobs.remove(pos);
+        host.log(&host.t(
+            "voice_chat_utilities-done",
+            &[
+                ("action", job.action.name()),
+                ("channel", &job.channel.to_string()),
+                ("count", &job.users.len().to_string()),
+                ("failed", &job.failed.to_string()),
+            ],
+        ));
     }
 
     fn failed(&mut self, host: &mut dyn Host, pos: usize, user: u64, why: &str) {
@@ -726,15 +759,7 @@ impl Plugin for VoiceChatUtilities {
                     self.state.lock().step(host, id);
                 }
             } else {
-                if is_one_of(name, Guilds::EVENTS) {
-                    shared_guilds()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .observe(name, d);
-                    if is_one_of(name, CHANNEL_EVENTS) {
-                        crate::menu_gate::changed();
-                    }
-                }
+                note_channels(name, d);
                 self.state.feed(name, d);
             }
         }
@@ -1036,5 +1061,22 @@ mod tests {
         assert!(shown.contains("Started mute"), "{shown}");
         tick(&chain, &mut h, "vcu:1");
         assert_eq!(h.rest_calls.len(), 2);
+    }
+
+    #[test]
+    fn someone_who_left_the_channel_before_their_turn_is_left_alone() {
+        let (chain, mut h, cmd) = setup();
+        let a = args(&[("action", "disconnect"), ("channel", "100")]);
+        go(&chain, &mut h, cmd.as_ref(), &a);
+        assert_eq!(h.rest_calls.len(), 1, "user 7");
+        // User 8 moves to another channel of the server while the job waits.
+        let mut moved = j(
+            r#"{"op":0,"t":"VOICE_STATE_UPDATE","d":{"guild_id":"9","user_id":"8","channel_id":"200"}}"#,
+        );
+        chain.dispatch(&mut h, "VOICE_STATE_UPDATE", &mut moved, &mut Vec::new());
+        let tag = h.scheduled.last().unwrap().1.clone();
+        tick(&chain, &mut h, &tag);
+        assert_eq!(h.rest_calls.len(), 1);
+        assert!(h.logs.iter().any(|l| l.contains('2')), "done: {:?}", h.logs);
     }
 }

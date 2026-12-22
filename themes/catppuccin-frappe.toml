@@ -13,6 +13,9 @@
 # paint the chat and the member list (base), `background-base-lowest` the server rail, channel
 # list, title bar and chat header (mantle), `app-frame-background` is crust. Not checked live.
 #
+# Not upstream's: the text and icons on the blue, green and badge backgrounds are crust, as
+# upstream has them on its notices (Discord's own white is at 1.5 to 2.7:1 there).
+#
 # Needs Discord's Dark theme (Settings > Appearance): a Nitro colour theme paints its own
 # backgrounds over any PhoeCord palette.
 
@@ -40,6 +43,7 @@ background-surface-high = "#303446"
 background-surface-higher = "#3b3e50"
 background-surface-highest = "#414559"
 badge-notification-background = "#e78284"
+badge-notification-text = "#232634"
 bg-surface-raised = "#292c3c"
 border-muted = "#414559"
 border-normal = "#232634"
@@ -69,6 +73,12 @@ control-connected-background-hover = "#98ca77"
 control-connected-border-active = "#9fcd80"
 control-connected-border-default = "#a6d189"
 control-connected-border-hover = "#9fcd80"
+control-connected-icon-active = "#232634"
+control-connected-icon-default = "#232634"
+control-connected-icon-hover = "#232634"
+control-connected-text-active = "#232634"
+control-connected-text-default = "#232634"
+control-connected-text-hover = "#232634"
 control-critical-primary-background-active = "#df575a"
 control-critical-primary-background-default = "#e78284"
 control-critical-primary-background-hover = "#e36d6f"
@@ -86,6 +96,12 @@ control-critical-secondary-text-hover = "#303446"
 control-primary-background-active = "#5481e6"
 control-primary-background-default = "#8caaee"
 control-primary-background-hover = "#6b91e9"
+control-primary-icon-active = "#232634"
+control-primary-icon-default = "#232634"
+control-primary-icon-hover = "#232634"
+control-primary-text-active = "#232634"
+control-primary-text-default = "#232634"
+control-primary-text-hover = "#232634"
 control-secondary-background-active = "#414557"
 control-secondary-background-default = "#51576d"
 control-secondary-background-hover = "#464b5e"

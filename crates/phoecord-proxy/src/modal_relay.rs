@@ -2,10 +2,12 @@
 //! and `Host::close_modal` ask, and the loader in the client takes it with `modal.poll` on the
 //! loader pipe, draws it, and sends back what the user does (`ui.event` `modal_event`). Several
 //! clients (Stable and Canary) may share the proxy: each has a queue of its own, and a window goes
-//! to the one whose click asked for it.
+//! to the one whose click asked for it. A channel or message link a plugin opens
+//! (`Host::open_link_in_client`) takes the same way.
 
 use phoecord_core::Modal;
 use phoecord_loader::ipc::{self, ModalOp, Msg};
+use phoecord_transport::client_link::{Asked, ClientLinkSink, on_screen};
 use phoecord_transport::modal::ModalSink;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -63,6 +65,28 @@ impl State {
             .or_else(open)
             .or_else(signed_in)
             .or_else(|| self.clients.last().map(|c| c.pid))
+    }
+
+    /// Where a link goes: to the client whose click is handled now, else to the one `account` is
+    /// signed in to, else to the only one. Never a guess between two.
+    fn place_link(&self, account: u64) -> Result<Option<u32>, String> {
+        if let Some(pid) = ipc::served_client() {
+            let here = self.clients.iter().any(|c| c.pid == Some(pid));
+            return if here {
+                Ok(Some(pid))
+            } else {
+                Err("the client that asked takes no links (PhoeCord's loader is not there)".into())
+            };
+        }
+        let mut of_account = self
+            .clients
+            .iter()
+            .filter(|c| c.accounts.contains(&account));
+        match (of_account.next(), of_account.next(), &self.clients[..]) {
+            (Some(one), None, _) | (None, None, [one]) => Ok(one.pid),
+            (_, _, []) => Err("no client to open it in (PhoeCord's loader is not there)".into()),
+            _ => Err("several clients are open and it is not known which one asked".into()),
+        }
     }
 
     fn push(&mut self, pid: Option<u32>, op: ModalOp) {
@@ -179,6 +203,31 @@ impl ModalSink for ModalRelay {
     }
 }
 
+impl ClientLinkSink for ModalRelay {
+    fn go(&self, plugin: &str, asked: Asked) -> Result<(), String> {
+        let mut state = self.state();
+        state.drop_gone();
+        let pid = state.place_link(asked.account)?;
+        // The loader checks this for its own client; with one client it can be said here already.
+        if let ([_], Some(files)) = (
+            &state.clients[..],
+            phoecord_transport::phoenix_store::data_dir(),
+        ) {
+            on_screen(Some(&files), &asked)?;
+        }
+        let op = ModalOp::Link {
+            plugin: plugin.to_string(),
+            url: asked.link.app_url(),
+            account: asked.account,
+            several: asked.several,
+        };
+        state.push(pid, op);
+        drop(state);
+        self.added.notify_all();
+        Ok(())
+    }
+}
+
 /// The one relay of the process.
 pub fn shared() -> Arc<ModalRelay> {
     static SHARED: OnceLock<Arc<ModalRelay>> = OnceLock::new();
@@ -201,6 +250,7 @@ mod tests {
         relay.next(pid, Duration::ZERO).map(|op| match op {
             ModalOp::Open { .. } => "open",
             ModalOp::Close { .. } => "close",
+            ModalOp::Link { .. } => "link",
         })
     }
 
@@ -261,6 +311,51 @@ mod tests {
         relay.gone(CANARY);
         relay.open_as(Some(2), "q", window()).unwrap();
         assert_eq!(told(&relay, STABLE), Some("open"));
+    }
+
+    fn link(relay: &ModalRelay, account: u64) -> Result<(), String> {
+        let url = "https://discord.com/channels/1/2/3";
+        let link = phoecord_core::client_link::ClientLink::parse(url).unwrap();
+        let asked = Asked {
+            link,
+            account,
+            several: true,
+        };
+        relay.go("pins", asked)
+    }
+
+    #[test]
+    fn a_link_goes_to_the_client_that_asked_and_is_never_guessed() {
+        assert!(link(&ModalRelay::default(), 1).is_err(), "no loader");
+        let relay = two();
+        ipc::serving(STABLE, || link(&relay, 1)).unwrap();
+        assert_eq!(told(&relay, CANARY), None);
+        let op = relay.next(STABLE, Duration::ZERO).unwrap();
+        let line = ipc::encode_line(&Msg::ModalOp {
+            id: 1,
+            op: Some(op),
+        })
+        .unwrap();
+        let Ok(Msg::ModalOp { op: Some(op), .. }) = ipc::decode_line(&line) else {
+            panic!("not a modal.op");
+        };
+        let sent = ModalOp::Link {
+            plugin: "pins".into(),
+            url: "discord://-/channels/1/2/3".into(),
+            account: 1,
+            several: true,
+        };
+        assert_eq!(op, sent);
+        // A click in a client whose loader is gone does not reach the other one.
+        assert!(ipc::serving(Some(30), || link(&relay, 1)).is_err());
+        // No click: the account's client, else nobody.
+        assert!(link(&relay, 1).is_err());
+        relay.signed_in(10, 1);
+        link(&relay, 1).unwrap();
+        assert_eq!(told(&relay, STABLE), Some("link"));
+        assert_eq!(told(&relay, CANARY), None);
+        relay.signed_in(20, 1);
+        assert!(link(&relay, 1).is_err(), "in both");
     }
 
     #[test]

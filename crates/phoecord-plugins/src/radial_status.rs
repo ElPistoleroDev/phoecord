@@ -11,9 +11,10 @@
 //! The status comes from PlatformIndicators' presence model
 //! ([`crate::platform_indicators::shared_presences`]), which this plugin feeds from the gateway
 //! while PlatformIndicators is off. A user with no presence seen (offline, or not in a list the
-//! client loaded) keeps the client's own avatar and dot. Not done: a ring for streaming (the
-//! model keeps no activities), and avatars without a picture of their own (Discord's default
-//! ones name no user). Needs a client restart.
+//! client loaded) keeps the client's own avatar and dot. Someone who streams needs nothing
+//! of the model: the client gives that avatar the status byte 4, and its ring is purple. Not done:
+//! avatars without a picture of their own (Discord's default ones name no user). Needs a client
+//! restart.
 
 use crate::platform_indicators::{EVENTS, Presences, Status, shared_presences};
 use crate::state::{dispatch_data, is_one_of};

@@ -26,6 +26,7 @@
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Bounded, Users, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "platform_indicators";
@@ -167,14 +168,16 @@ impl Platforms {
 }
 
 struct State {
-    online: Bounded<u64, Platforms>,
+    /// With the account whose connection told it: only that one's next session replaces it.
+    online: Bounded<u64, (Platforms, Option<u64>)>,
     /// Each user's status as the client shows it (the presence's own `status`), bots included:
     /// RadialStatus's ring (P.85). A bot's presence often has no `client_status` at all.
-    shown: Bounded<u64, Status>,
+    shown: Bounded<u64, (Status, Option<u64>)>,
     bots: Bounded<u64, ()>,
-    /// Your id and what your sessions say; kept apart, and never forgotten.
+    /// The account the last event came for.
     me: Option<u64>,
-    mine: Option<Platforms>,
+    /// What the sessions of each of your accounts say; kept apart, and never forgotten.
+    mine: HashMap<u64, Platforms>,
     users: Users,
 }
 
@@ -185,10 +188,20 @@ impl Default for State {
             shown: Bounded::new(CAP),
             bots: Bounded::new(CAP),
             me: None,
-            mine: None,
+            mine: HashMap::new(),
             users: Users::default(),
         }
     }
+}
+
+/// Drops what `account`'s connection told, and what came before any account was known.
+fn forget<V>(told: &mut Bounded<u64, (V, Option<u64>)>, account: Option<u64>) {
+    let old: HashSet<u64> = told
+        .iter()
+        .filter(|(_, (_, by))| by.is_none() || *by == account)
+        .map(|(user, _)| *user)
+        .collect();
+    told.retain(|user| !old.contains(user));
 }
 
 impl State {
@@ -196,7 +209,7 @@ impl State {
         if p.is_empty() {
             self.online.remove(&user);
         } else {
-            self.online.insert(user, p);
+            self.online.insert(user, (p, self.me));
         }
     }
 
@@ -222,7 +235,7 @@ impl State {
                 .unwrap_or_else(|| platforms.indicators().iter().map(|i| i.status).min())
             {
                 Some(status) => {
-                    self.shown.insert(id, status);
+                    self.shown.insert(id, (status, self.me));
                 }
                 None => {
                     self.shown.remove(&id);
@@ -257,7 +270,11 @@ impl State {
         match name {
             "PRESENCE_UPDATE" => self.presence(d),
             "PRESENCES_REPLACE" => self.presences(Some(d)),
-            "SESSIONS_REPLACE" => self.mine = Some(Platforms::from_sessions(d)),
+            "SESSIONS_REPLACE" => {
+                if let Some(me) = self.me {
+                    self.mine.insert(me, Platforms::from_sessions(d));
+                }
+            }
             "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" => {
                 for m in d.get("members").map(Val::as_list).unwrap_or(&[]) {
                     if let Some(u) = m.get("user") {
@@ -278,11 +295,18 @@ impl State {
             }
             "READY" | "READY_SUPPLEMENTAL" => {
                 if name == "READY" {
-                    // A new session: what the old one said no longer holds.
-                    self.online.clear();
-                    self.shown.clear();
+                    // A new session: what the account's old one said no longer holds. Another
+                    // account's stays.
                     self.me = d.id_at(&["user", "id"]).or(self.me);
-                    self.mine = d.get("sessions").map(Platforms::from_sessions);
+                    let me = self.me;
+                    forget(&mut self.online, me);
+                    forget(&mut self.shown, me);
+                    if let Some(me) = me {
+                        self.mine.remove(&me);
+                        if let Some(sessions) = d.get("sessions") {
+                            self.mine.insert(me, Platforms::from_sessions(sessions));
+                        }
+                    }
                     for u in d.get("users").map(Val::as_list).unwrap_or(&[]) {
                         self.learn(u);
                     }
@@ -302,9 +326,9 @@ impl State {
     /// The status the client shows for `user` (bots too): your own from your sessions, else the
     /// last presence's.
     fn shown_of(&self, user: u64) -> Option<Status> {
-        match self.mine {
-            Some(mine) if self.me == Some(user) => mine.indicators().iter().map(|i| i.status).min(),
-            _ => self.shown.get(&user).copied(),
+        match self.mine.get(&user) {
+            Some(mine) => mine.indicators().iter().map(|i| i.status).min(),
+            None => self.shown.get(&user).map(|&(status, _)| status),
         }
     }
 
@@ -312,16 +336,16 @@ impl State {
         if self.bots.get(&user).is_some() {
             return Platforms::default();
         }
-        match self.mine {
-            Some(mine) if self.me == Some(user) => mine,
-            _ => self.online.get(&user).copied().unwrap_or_default(),
+        match self.mine.get(&user) {
+            Some(mine) => *mine,
+            None => self.online.get(&user).map(|&(p, _)| p).unwrap_or_default(),
         }
     }
 
     /// Everyone with an icon, sorted by id.
     fn listed(&self) -> Vec<u64> {
-        let mine = self.me.filter(|_| self.mine.is_some());
-        let mut ids: Vec<u64> = self.online.keys().copied().chain(mine).collect();
+        let mine = self.mine.keys();
+        let mut ids: Vec<u64> = self.online.keys().chain(mine).copied().collect();
         ids.sort_unstable();
         ids.dedup();
         ids.retain(|&id| !self.platforms_of(id).is_empty());
@@ -585,6 +609,37 @@ mod tests {
         assert!(all.contains("bob: web (dnd)"));
         assert!(all.contains("<@2>: mobile (online)"));
         assert!(all.contains("cy: desktop (idle)"));
+    }
+
+    /// The second account signs in (or reconnects): the people the first one sees keep their
+    /// icons, and each account shows its own platforms.
+    #[test]
+    fn a_second_account_signing_in_forgets_nobody() {
+        let model = Presences::default();
+        let ready = |me: u64, client: &str| {
+            let d = format!(
+                r#"{{"user":{{"id":"{me}"}},"sessions":[{{"status":"online","client_info":{{"client":"{client}"}}}}]}}"#
+            );
+            model.observe("READY", &j(&d), Some(me));
+        };
+        let friend = |id: u64, me: u64| {
+            let d = format!(
+                r#"{{"user":{{"id":"{id}"}},"status":"dnd","client_status":{{"web":"dnd"}}}}"#
+            );
+            model.observe("PRESENCE_UPDATE", &j(&d), Some(me));
+        };
+        ready(1, "desktop");
+        friend(10, 1);
+        ready(2, "mobile");
+        friend(20, 2);
+        assert_eq!(model.indicators(10).len(), 1);
+        assert_eq!(model.status(10), Some(Status::DoNotDisturb));
+        assert_eq!(model.indicators(1)[0].platform, Platform::Desktop);
+        assert_eq!(model.indicators(2)[0].platform, Platform::Mobile);
+        // Its own next session replaces what it said.
+        ready(2, "mobile");
+        assert_eq!((model.status(20), model.indicators(20).len()), (None, 0));
+        assert_eq!(model.indicators(10).len(), 1);
     }
 
     #[test]

@@ -9,6 +9,8 @@
 # [colors]: the file's palette with its default settings (`@param`), generated:
 # `phoecord theme import system24.theme.css` makes the same `[colors]` (a test checks it;
 # PHOECORD_REGEN_SYSTEM24=1 cargo test rewrites it and keeps the header and [elements]).
+# One colour is not the original's: `notice-background-critical`, there the panels' own colour under
+# text of nearly the same colour (contrast 1.1).
 # [elements]: the file's element rules, its settings written in: the panel labels are on (to hide
 # them, set `opacity: 0` in the rule that styles them, "Panel labels" below); the colours are the
 # `--system24-*` variables at the top. What differs from the file and why is in
@@ -231,7 +233,7 @@ modal-background = "#141414"
 modal-footer-background = "#141414"
 nitro-tab-gradient-inner-ring = "#b589d680"
 nitro-tab-gradient-outer-ring = "#b589d600"
-notice-background-critical = "#1d1d1d"
+notice-background-critical = "#ca6e8c"
 notice-background-info = "#1aa0b9"
 notice-background-positive = "#24a684"
 notice-background-warning = "#bb9b39"

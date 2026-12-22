@@ -33,7 +33,7 @@ const SPOILER_PREFIX: &str = "SPOILER_";
 
 /// The byte ranges of `text` that are code: fenced blocks (```` ``` ````) and inline spans
 /// (`` ` ``). Spoiler bars inside them are text, not markup.
-fn code_ranges(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn code_ranges(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < text.len() {

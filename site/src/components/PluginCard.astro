@@ -1,11 +1,12 @@
 ---
 import { releaseOf, type Plugin } from "../lib/plugins";
+import { page } from "../lib/links";
 import { t, type Lang } from "../i18n";
 
 interface Props { plugin: Plugin; lang: Lang }
 const { plugin, lang } = Astro.props;
 const s = t(lang).pluginsPage;
-const href = `${t(lang).prefix}/plugins/${plugin.slug}`;
+const href = page(`${t(lang).prefix}/plugins/${plugin.slug}`);
 const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
 ---
 <article

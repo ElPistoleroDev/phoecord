@@ -1172,7 +1172,7 @@ extern "C" fn list_observed(_ctx: usize, regs: &phoecord_sigs::arm64::Regs) {
 /// (`crate::found::SidebarList::Register`), and [`prepare_list_call`] done.
 #[cfg(target_os = "macos")]
 pub unsafe fn redirect_blr(site: usize, image_end: usize) -> Result<(), HookError> {
-    use crate::macos::{detour, suspend::Suspended};
+    use crate::macos::detour;
     use phoecord_sigs::arm64::{Insn, call_site_patch, call_site_stub, decode};
     let fail = |why: &str| Err(HookError::Detour(why.to_owned()));
     if STATE.get().is_none() {
@@ -1210,16 +1210,9 @@ pub unsafe fn redirect_blr(site: usize, image_end: usize) -> Result<(), HookErro
     let Some(patch) = call_site_patch(displaced_at, stub) else {
         return fail("the stub is out of adrp's reach");
     };
-    let Some(held) = Suspended::all_other_threads() else {
-        return fail("cannot hold the other threads");
-    };
-    if held.any_inside(&[displaced_at], 8) {
-        return fail("a thread is at the list call; try again");
-    }
-    // SAFETY: the two words are this client's own code, every other thread is held and none is
-    // between them, and no branch lands on the second (`lands_on`).
-    unsafe { detour::write_code(displaced_at, &patch) }
-        .map_err(|e| HookError::Detour(format!("{e:?}")))
+    // SAFETY: the two words are this client's own code, `patch_code` writes them with every other
+    // thread held and none between them, and no branch lands on the second (`lands_on`).
+    unsafe { detour::patch_code(displaced_at, &patch) }
 }
 
 /// The 64-bit register number (0 = `rax` .. 15 = `r15`) of `reg`, or `None`.

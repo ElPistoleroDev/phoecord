@@ -22,6 +22,7 @@ PhoeCord's built-in system24 (`themes/system24.toml`) is refact0r's system24 (MI
 
 | system24 | Here | Why |
 |:---|:---|:---|
+| `--notice-background-critical` is the panels' colour | `#ca6e8c`, a red | its text is nearly the same colour (contrast 1.1) and could not be read |
 | Settings on the theme's card (colours, panel labels on or off) | fixed defaults | PhoeCord's themes have no settings: edit `[colors]` and the `--system24-*` variables; `opacity: 0` in the "Panel labels" rule hides the labels |
 | Flavours (Catppuccin, Nord, Rosé Pine, Tokyo Night, Everforest, light, ...) | the default flavour only | the Phoenix file ships one; a flavour is a palette edit |
 | The server list without a label (the macOS window buttons sit on its corner) | labelled "nav", as on the web version | Windows has no window buttons there |

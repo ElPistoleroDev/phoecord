@@ -6,6 +6,7 @@
 
 pub mod archived;
 pub mod atomic;
+pub mod client_link;
 pub mod etf;
 pub mod message_facts;
 pub mod modal;

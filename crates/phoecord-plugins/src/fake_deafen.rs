@@ -35,7 +35,7 @@
 //! Not ported: the keybind and `enableKeybind`.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::Shared;
+use crate::state::{Shared, dispatch_data};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
@@ -94,6 +94,9 @@ struct State {
     /// The script's `enabled`.
     enabled: bool,
     last: Option<Real>,
+    /// The voice session of the call in `last`, once Discord named it: another device of yours
+    /// has one of its own.
+    session: Option<String>,
     /// What [`own_voice`] says.
     own: Option<OwnVoice>,
     /// The next voice state is the refresh [`switch`] queued: it is about the call as it is, and
@@ -228,6 +231,34 @@ impl State {
         });
     }
 
+    /// Discord's word on where you are, which the client sends nothing about: someone moved or
+    /// disconnected you, or you joined from another device. Without it the switch's refresh would
+    /// take you back to the channel you were in.
+    fn follow(&mut self, host: &dyn Host, d: &Val) {
+        let user = d.id_at(&["user_id"]);
+        if user.is_none() || user != self.own.map(|own| own.user).or(host.self_id()) {
+            return;
+        }
+        let Some(last) = self.last.as_mut() else {
+            return;
+        };
+        let (known, now) = (last.channel_id.snowflake(), d.id_at(&["channel_id"]));
+        let theirs = d.str_at(&["session_id"]);
+        let same_session = self.session.is_some() && self.session.as_deref() == theirs;
+        if now.is_some() && now == known {
+            self.session = theirs.map(str::to_string);
+        } else if now.is_none() {
+            if same_session || self.session.is_none() {
+                last.channel_id = Val::Null;
+            }
+        } else if same_session {
+            last.channel_id = d.get("channel_id").cloned().unwrap_or(Val::Null);
+            last.guild_id = d.get("guild_id").cloned().unwrap_or(Val::Null);
+        } else if self.session.is_some() {
+            last.channel_id = Val::Null;
+        }
+    }
+
     /// Keeps which account the voice state `d` (as the client sent it) puts in a call and tells
     /// the loader, with what of it is `faked` (mute, deafen).
     fn publish(&mut self, host: &dyn Host, d: &Val, faked: (bool, bool)) {
@@ -280,6 +311,7 @@ impl Plugin for FakeDeafen {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
+            EventKind::Dispatch { name } => *name == "VOICE_STATE_UPDATE",
             EventKind::Ui { name } => matches!(*name, "chat_bar_action" | "user_menu_action"),
             _ => false,
         }
@@ -316,6 +348,14 @@ impl Plugin for FakeDeafen {
                 } else {
                     Verdict::Pass
                 }
+            }
+            Event::Dispatch {
+                name: "VOICE_STATE_UPDATE",
+                payload,
+                ..
+            } => {
+                self.state.lock().follow(&*host, dispatch_data(payload));
+                Verdict::Pass
             }
             Event::Ui(
                 UiEvent::ChatBarAction { entry: BUTTON }
@@ -439,6 +479,36 @@ mod tests {
         let mut off = j(r#"{"op":4,"d":{}}"#);
         off.set("d", h.sent[1].1.clone());
         assert_eq!(chain.send(&mut h, 4, &mut off), Outcome::Untouched);
+    }
+
+    #[test]
+    fn the_refresh_goes_where_a_moderator_moved_you_and_nowhere_once_disconnected() {
+        let (chain, cmd) = setup();
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        let told = |h: &mut Rec, session: &str, channel: &str| {
+            let mut f = j(&format!(
+                r#"{{"op":0,"t":"VOICE_STATE_UPDATE","d":{{"user_id":"1","guild_id":"9","session_id":"{session}","channel_id":{channel}}}}}"#
+            ));
+            chain.dispatch(h, "VOICE_STATE_UPDATE", &mut f, &mut Vec::new());
+        };
+        op4(&chain, &mut h, REAL);
+        told(&mut h, "pc", r#""20""#);
+        told(&mut h, "pc", r#""21""#);
+        cmd.run(&mut h, &args(None));
+        assert_eq!(h.sent[0].1.str_at(&["channel_id"]), Some("21"));
+        told(&mut h, "pc", "null");
+        cmd.run(&mut h, &args(None));
+        assert_eq!(h.sent.len(), 1, "in no call: nothing to send");
+
+        // Joining on the phone takes the call from this client.
+        op4(&chain, &mut h, REAL);
+        told(&mut h, "pc", r#""20""#);
+        told(&mut h, "phone", r#""30""#);
+        cmd.run(&mut h, &args(None));
+        assert_eq!(h.sent.len(), 1);
     }
 
     #[test]

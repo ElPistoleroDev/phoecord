@@ -36,6 +36,7 @@
 //! (2.5.1).
 
 use crate::bounded::Bounded;
+use crate::late::Alarm;
 use crate::picture_overrides::{Picture, PictureOverrides, shared_pictures};
 use crate::state::{Shared, dispatch_data_mut};
 use phoecord_core::{
@@ -102,13 +103,16 @@ struct Known {
     fetched_at: u64,
 }
 
+/// Longer than a request takes with its timeouts.
+const REQUEST_MS: u64 = 120_000;
+
 struct State {
     /// Users asked about, the most recently asked last (the oldest are forgotten first).
     users: Bounded<u64, Known>,
     queue: VecDeque<u64>,
     queued: HashSet<u64>,
     /// A request is scheduled or running (cleared when it has finished).
-    pending: bool,
+    pending: Alarm,
     /// Failed requests in a row, for the back-off.
     failures: u32,
     /// The decoration overrides this plugin set, with the remembered users wearing each; any
@@ -122,7 +126,7 @@ impl Default for State {
             users: Bounded::new(CACHE),
             queue: VecDeque::new(),
             queued: HashSet::new(),
-            pending: false,
+            pending: Alarm::default(),
             failures: 0,
             ours: HashMap::new(),
         }
@@ -319,14 +323,14 @@ impl Decor {
 
     fn schedule(&self, host: &mut dyn Host, after_ms: u64) {
         let mut st = self.state.lock();
-        if !st.queue.is_empty() && !st.pending && host.schedule(after_ms, TAG).is_ok() {
-            st.pending = true;
+        if !st.queue.is_empty() && !st.pending.is_set() && host.schedule(after_ms, TAG).is_ok() {
+            st.pending.set(after_ms);
         }
     }
 
     /// The request has finished: the next batch in `after_ms`, if any.
     fn finish(&self, host: &mut dyn Host, after_ms: u64) {
-        self.state.lock().pending = false;
+        self.state.lock().pending.clear();
         self.schedule(host, after_ms);
     }
 
@@ -335,18 +339,20 @@ impl Decor {
         if !self.pictures.hooked(Picture::Decoration) {
             // Nothing could show it; no user ids to a third party for nothing.
             let mut st = self.state.lock();
-            st.pending = false;
+            st.pending.clear();
             st.queue.clear();
             st.queued.clear();
             return;
         }
         let batch: Vec<u64> = {
             let mut st = self.state.lock();
+            // One request at a time, however long this one takes.
+            st.pending.set(REQUEST_MS);
             let n = st.queue.len().min(BATCH);
             st.queue.drain(..n).collect()
         };
         if batch.is_empty() {
-            self.state.lock().pending = false;
+            self.state.lock().pending.clear();
             return;
         }
         let url = users_url(&batch);
@@ -556,6 +562,18 @@ mod tests {
 
     const MSG: &str = r#"{"id":"9","author":{"id":"2","username":"bob","avatar_decoration_data":null},
         "mentions":[{"id":"3","username":"eve"}]}"#;
+
+    #[test]
+    fn a_request_lost_while_the_plugin_was_off_is_made_up_for() {
+        let mut s = setup(true);
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        assert_eq!(s.h.scheduled.len(), 1);
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        assert_eq!(s.h.scheduled.len(), 1);
+        s.p.state.lock().pending.lose();
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        assert_eq!(s.h.scheduled.len(), 2);
+    }
 
     #[test]
     fn seen_users_are_asked_about_in_one_batch_and_decorated_next_time() {
