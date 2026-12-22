@@ -81,6 +81,16 @@ pub fn locate(pe: &Pe<'_>, base: usize, text: Option<&[u8]>) -> Option<Targets> 
     Some(Targets::locate(&ix))
 }
 
+/// Only the RVA of what holds message alerts back, for a gate-only start: the index and one
+/// locator (seconds in the background, the whole set takes many times that).
+pub fn alert_hold(pe: &Pe<'_>, base: usize) -> Result<usize, String> {
+    let image = image(pe, base, None).ok_or("not an x86-64 exe with a function table")?;
+    let ix = Index::new(&image, Isa::X86_64 { win64: true });
+    let hold = phoecord_sigs::locate::alert_hold::alert_hold(&ix)?;
+    hold.checked_sub(base)
+        .ok_or_else(|| format!("{hold:#x} is below the image"))
+}
+
 /// Where `send`'s request keeps its fields and how `poll` hands back its answer, as the REST
 /// detours read them (`hooks::abi`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

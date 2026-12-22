@@ -7,8 +7,12 @@
 //! and tells the caller 0. The user's settings, mutes and focus are checked after it as always.
 //! macOS and Linux do their part of this in `entry.rs::patch_access` (`access_enforced`).
 //!
-//! Follows `[phoenix] access_gate`: `false` leaves the hook out. Not installed on a gate-only
-//! start, which runs no structural locators. Not seen live yet.
+//! Follows `[phoenix] access_gate`: `false` leaves the hook out. On a gate-only start it goes in
+//! too, beside the access gate: that start runs no structural locators, so [`gate_only_rva`] runs
+//! this one alone, on the loader's own thread, and remembers the answer. Not seen live yet.
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+use std::path::Path;
 
 /// What the client's own function answered, for `loader.log`.
 fn answer_line(answer: u8) -> String {
@@ -32,6 +36,28 @@ fn answer_line(answer: u8) -> String {
 fn first_time(seen: &std::sync::atomic::AtomicU8, answer: u8) -> bool {
     let bit = 1u8 << answer.min(7);
     seen.fetch_or(bit, std::sync::atomic::Ordering::Relaxed) & bit == 0
+}
+
+/// The hold's RVA for a gate-only start: what `cache` holds for this exact exe and PhoeCord
+/// release (`build`), else what `locate` finds, remembered there. A miss is not remembered.
+/// `true` when it came from the cache.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn gate_only_rva(
+    cache: Option<&Path>,
+    build: &str,
+    locate: impl FnOnce() -> Result<usize, String>,
+) -> Result<(usize, bool), String> {
+    use crate::hooks::access_gate::Cache;
+    let mut stored = cache.map(Cache::load).unwrap_or_default();
+    if let Some(rva) = stored.get(build) {
+        return Ok((rva as usize, true));
+    }
+    let rva = locate()?;
+    if let (Some(path), Ok(rva)) = (cache, u32::try_from(rva)) {
+        stored.put(build, rva);
+        let _ = stored.save(path);
+    }
+    Ok((rva, false))
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -101,6 +127,21 @@ mod detour {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_gate_only_start_locates_a_build_once_and_never_remembers_a_miss() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("alert-hold.json");
+        let cache = Some(path.as_path());
+        let miss = gate_only_rva(cache, "a", || Err("nothing".into()));
+        assert_eq!(miss, Err("nothing".into()));
+        assert_eq!(gate_only_rva(cache, "a", || Ok(0x10)), Ok((0x10, false)));
+        let again = gate_only_rva(cache, "a", || panic!("located twice"));
+        assert_eq!(again, Ok((0x10, true)));
+        assert_eq!(gate_only_rva(cache, "b", || Ok(0x20)), Ok((0x20, false)));
+        assert_eq!(gate_only_rva(None, "a", || Ok(0x30)), Ok((0x30, false)));
+    }
 
     #[test]
     fn each_answer_is_new_once() {

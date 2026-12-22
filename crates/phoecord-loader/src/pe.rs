@@ -37,6 +37,8 @@ pub struct Pe<'a> {
     pub exception_dir: (u32, u32),
     /// `Machine` from the file header.
     pub machine: u16,
+    /// The COFF header's `TimeDateStamp`: when it was linked, or a hash of a reproducible build.
+    pub timestamp: u32,
     /// `data` is a loaded image (sections at their RVAs), not a file (sections at raw offsets).
     mapped: bool,
     /// `ImageBase` from the optional header: the VA a static pointer in `.rdata` (a vtable slot,
@@ -132,6 +134,7 @@ impl<'a> Pe<'a> {
             resource_dir: dir(2)?,
             exception_dir: dir(3)?,
             machine: u16_at(data, pe + 4)?,
+            timestamp: u32_at(data, pe + 8)?,
             mapped,
             image_base,
         })

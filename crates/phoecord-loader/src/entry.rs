@@ -227,12 +227,16 @@ fn run() {
     report_access_gate(&log);
     crate::ui_check::start();
     if crate::choice::gate_only_from_env() {
-        // Gate-only (2.4.30): the access gate and Phoenix's own restart through `phoecord
-        // launch` (so the next start is gate-only too); no other hook, no plugins, no transport.
-        return log.log(&format!(
-            "phoecord-loader {} gate-only: the access gate is the only hook",
+        // Gate-only (2.4.30): the access gate, the message alerts it leaves held (#1096) and
+        // Phoenix's own restart through `phoecord launch` (so the next start is gate-only too);
+        // no other hook, no plugins, no transport.
+        log.log(&format!(
+            "phoecord-loader {} gate-only: only the access gate and the message alerts are hooked",
             env!("CARGO_PKG_VERSION")
         ));
+        #[cfg(target_arch = "x86_64")]
+        gate_only_message_alerts(&log);
+        return;
     }
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
@@ -403,7 +407,13 @@ fn analyze(log: &Logger) -> Option<Report> {
         == version::ClientKind::Phoenix
         && !crate::hooks::skip::skipped("patches")
     {
-        install_message_alerts(log);
+        install_message_alerts(
+            log,
+            match structural() {
+                Some(s) => s.targets.alert_hold.clone(),
+                None => Err("the structural locators did not run".into()),
+            },
+        );
     }
     // NoSystemBadge goes in first, before the signatures and the UI hooks (over a second on
     // 2.0.x, longer when the locators run): the client draws its unread badge as soon as it knows
@@ -722,17 +732,17 @@ fn late_access_gate(log: &Logger, v: &version::ClientVersion) {
 }
 
 /// Lets message alerts through on an account the client holds them back for
-/// (`hooks::message_alerts`, #1096). A build where the hold is not found keeps the client's answer.
+/// (`hooks::message_alerts`, #1096). `hold` is where the client's function is; a build where it is
+/// not found keeps the client's answer.
 #[cfg(target_arch = "x86_64")]
-fn install_message_alerts(log: &Logger) {
+fn install_message_alerts(log: &Logger, hold: Result<usize, String>) {
     use crate::hooks::{access_gate, message_alerts};
     if !access_gate::enabled() {
         return log.log("message_alerts: left as they are ([phoenix] access_gate = false)");
     }
-    let rva = match structural().map(|s| &s.targets.alert_hold) {
-        Some(Ok(rva)) => *rva,
-        Some(Err(e)) => return log.log(&format!("message_alerts: off (not found: {e})")),
-        None => return log.log("message_alerts: off (the structural locators did not run)"),
+    let rva = match hold {
+        Ok(rva) => rva,
+        Err(e) => return log.log(&format!("message_alerts: off (not found: {e})")),
     };
     // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
     let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
@@ -749,6 +759,61 @@ fn install_message_alerts(log: &Logger) {
         Ok(()) => format!("message_alerts: hook in at rva {rva:#x}, held alerts are let through"),
         Err(e) => format!("message_alerts: off (rva {rva:#x}: {e})"),
     });
+}
+
+/// [`install_message_alerts`] on a gate-only start: only this one locator runs, once per Discord
+/// build and PhoeCord release (`%LOCALAPPDATA%\PhoeCord\alert-hold.json`), here on the loader's
+/// own thread while the client starts.
+#[cfg(target_arch = "x86_64")]
+fn gate_only_message_alerts(log: &Logger) {
+    if crate::hooks::skip::skipped("patches") || !crate::hooks::access_gate::enabled() {
+        return log.log("message_alerts: left as they are (access_gate = false or PHOECORD_SKIP)");
+    }
+    let started = Instant::now();
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the process;
+    // `SizeOfImage` bytes from it are the mapped image, read through its own section table.
+    let image = unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as *const u8;
+        if base.is_null() {
+            return log.log("message_alerts: off (cannot get the host module)");
+        }
+        match crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000)) {
+            Ok(size) => std::slice::from_raw_parts(base, size),
+            Err(e) => return log.log(&format!("message_alerts: off ({e})")),
+        }
+    };
+    let pe = match crate::pe::Pe::parse_mapped(image) {
+        Ok(pe) => pe,
+        Err(e) => return log.log(&format!("message_alerts: off ({e})")),
+    };
+    // The exe's own size and link time tell two builds of one version apart without hashing it.
+    let build = format!(
+        "{}+{:x}+{:x} {}",
+        pe.file_version().unwrap_or_default(),
+        image.len(),
+        pe.timestamp,
+        env!("CARGO_PKG_VERSION")
+    );
+    let cache = phoecord_core::portable::local_app_data().map(|dir| {
+        std::path::PathBuf::from(dir)
+            .join("PhoeCord")
+            .join("alert-hold.json")
+    });
+    let found = crate::hooks::message_alerts::gate_only_rva(cache.as_deref(), &build, || {
+        crate::structural::alert_hold(&pe, image.as_ptr() as usize)
+    });
+    if let Ok((_, cached)) = &found {
+        log.log(&format!(
+            "message_alerts: {} in {} ms",
+            if *cached {
+                "read from the cache"
+            } else {
+                "located"
+            },
+            started.elapsed().as_millis()
+        ));
+    }
+    install_message_alerts(log, found.map(|(rva, _)| rva));
 }
 
 /// How long the worker waits to report the first emptied `IDENTIFY`.
