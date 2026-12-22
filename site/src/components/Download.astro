@@ -74,7 +74,7 @@ cargo run --release -- setup`}</pre>
 </div>
 
 <script>
-  const ua = navigator.userAgent;
-  const os = /Windows/i.test(ua) ? "windows" : /Mac/i.test(ua) ? "macos" : /Linux|X11/i.test(ua) ? "linux" : null;
+  import { osOf } from "../lib/os";
+  const os = osOf(navigator.userAgent, navigator.maxTouchPoints);
   if (os) document.querySelector(`.os[data-os="${os}"]`)?.classList.add("current");
 </script>

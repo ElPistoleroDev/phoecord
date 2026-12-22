@@ -65,9 +65,9 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
 </div>
 
 <script>
+  import { osOf } from "../lib/os";
   // Obsidian's idea: name the visitor's system on the button. Without JS it stays "Download".
   const a = document.getElementById("hero-download");
-  const ua = navigator.userAgent;
-  const os = /Windows/i.test(ua) ? "windows" : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "macos" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : null;
+  const os = osOf(navigator.userAgent, navigator.maxTouchPoints);
   if (a && os && a.dataset[os]) a.textContent = a.dataset[os]!;
 </script>
