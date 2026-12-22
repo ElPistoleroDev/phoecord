@@ -300,7 +300,15 @@ impl Zones {
     /// The clock of `user`, for their context menu. The first question about someone whose zone is
     /// not known queues them for the service.
     pub fn clock_of_user(&self, user: u64) -> Clock {
-        self.0.lock().clock(user, jiff::Timestamp::now())
+        let mut st = self.0.lock();
+        let clock = st.clock(user, jiff::Timestamp::now());
+        // Their menu is open now: before the authors of rows.
+        if clock.pending {
+            st.queue.retain(|&id| id != user);
+            st.queue.push_front(user);
+            st.queue.truncate(MAX_QUEUE);
+        }
+        clock
     }
 }
 
@@ -802,6 +810,9 @@ mod tests {
         };
         tick(&mut h);
         assert_eq!(h.scheduled.len(), 1, "a tick comes with the clocks off");
+        for author in 100..110 {
+            p.state.lock().want(author);
+        }
         assert!(zones.clock_of_user(77).pending && zones.clock_of_user(78).pending);
         tick(&mut h);
         let known = zones.clock_of_user(77);
