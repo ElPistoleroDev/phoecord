@@ -15,6 +15,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102028; not on 2.0.101321, where the option stays off. Seen live on Stable 2.0.101989.
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
 - Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
+### Added
+
+- Built-in themes **Modern Glass** and **Modern Glass Light** (for Discord's Light appearance), inspired by Alexis Modern by AlexisJonsson and its Revamped version by hxntxihero (written from scratch for Phoenix, nothing of them copied): one flat base under the title bar, server list, channel list and member list, the chat a rounded card on it with a gap and a hairline around it, a pill message box, the user panel, voice panel and Spotify card one floating dock, no name plates, settings in cards, rounded menus and tooltips, a near-white (light: near-black) accent. The server list stays vertical and there is no blur: `docs/themes/modern-glass.md` says why. A first version ran on Stable 2.0.101989; this one is not checked live.
+- The SpotifyControls card and its parts have element IDs a theme can style (`#phoecord-spotify-card`, `-title`, `-artist`, `-buttons`, `-times`, `-track`, `-progress`; `docs/element-rules.md`); its default look is unchanged. Not checked live.
 
 ## [1.4.3] - 2026-12-20
 

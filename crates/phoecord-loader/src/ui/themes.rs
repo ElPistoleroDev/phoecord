@@ -276,6 +276,14 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "cyberpunk",
         include_str!("../../../../themes/cyberpunk.toml"),
     ),
+    (
+        "modern-glass",
+        include_str!("../../../../themes/modern-glass.toml"),
+    ),
+    (
+        "modern-glass-light",
+        include_str!("../../../../themes/modern-glass-light.toml"),
+    ),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -486,6 +494,15 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     (
         "cyberpunk",
         &["7b86c631636a37f337a52e3bba2e7bbd0de78685ba1cb1697fba28956382dbda"],
+    ),
+    // Modern Glass, new in the release after 1.4.3.
+    (
+        "modern-glass",
+        &["804a55cbd0a3312151c0c2c938b8904fa3b96ed923f830b999d1eeaff11db46b"],
+    ),
+    (
+        "modern-glass-light",
+        &["5b3fec5cd9ffb9b2ef799ab0cdae7a5b7a433a6b2e509e2424630777530c3334"],
     ),
 ];
 

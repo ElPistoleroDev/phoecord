@@ -39,6 +39,8 @@ pub mod elements;
 pub mod import;
 #[cfg(test)]
 mod midnight_elements;
+#[cfg(test)]
+mod modern_glass_elements;
 mod parse;
 pub mod remap;
 pub mod serve;

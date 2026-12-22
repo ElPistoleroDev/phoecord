@@ -44,11 +44,16 @@ PhoeCord's overlay containers (what it draws over Discord's window) carry elemen
 | `#phoecord-chat-bar-buttons` | the plugin buttons row beside Discord's chat input buttons (in flow, no position) | none |
 | `#phoecord-account-card` | the quick-switch card over the account panel | its corner |
 | `#phoecord-call-timer` | the call timer row on the voice panel | its row |
+| `#phoecord-spotify-card` | the SpotifyControls card at the top of the user panel's stack (inside `#user-panels-host`); its cover is `#phoecord-spotify-card::image` | none (its place is a holder's) |
+| `#phoecord-spotify-title`, `#phoecord-spotify-artist` | the card's two lines of text | none |
+| `#phoecord-spotify-buttons` | the card's row of buttons, each with its own ID: `#spotify-shuffle`, `#spotify-previous`, `#spotify-toggle`, `#spotify-next`, `#spotify-repeat` (`#spotify-toggle::icon` is its icon) | none |
+| `#phoecord-spotify-times` | the row with the two times and the bar between them | none |
+| `#phoecord-spotify-track`, `#phoecord-spotify-progress` | the bar, and the part of it already played | none |
 | `#phoecord-char-counter` | the character counter row beside the composer buttons | none |
 | `#phoecord-gif-provider` | the GIF provider picker | its corner |
 | `#phoecord-notifications` | the notification cards in the bottom-right corner | `bottom`, `right` |
 
-Example, for a short title bar: `#phoecord-title-buttons { top: 90px; }` or `#phoecord-toolbox { display: none; }`. The IDs also show in `phoecord theme elements dump`.
+Example, for a short title bar: `#phoecord-title-buttons { top: 90px; }` or `#phoecord-toolbox { display: none; }`. The Spotify card's height is fixed and Discord's panel starts right under it, so a rule that makes the card taller covers the panel. The IDs also show in `phoecord theme elements dump`.
 
 ## Selectors
 
