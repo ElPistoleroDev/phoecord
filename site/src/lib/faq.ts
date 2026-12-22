@@ -31,7 +31,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it work with the Discord I use now (Electron)?",
-          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 60+ plugins (150+ plugins work in all, counting the on-screen ones). Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows or Linux (and, since 1.2.0, on macOS with Apple Silicon); on the Electron client PhoeCord stays network-only.",
+          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 70+ plugins, fully or in their data part (150+ plugins work in all, counting the on-screen ones). Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows or Linux (and, since 1.2.0, on macOS with Apple Silicon); on the Electron client PhoeCord stays network-only.",
         },
         {
           q: "Is it free?",
@@ -119,7 +119,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "How do I uninstall it?",
-          a: "Windows: Settings, Installed apps, remove PhoeCord. macOS and Linux: press **Uninstall** in the PhoeCord window (or run `phoecord uninstall`) first, then move the app to the Bin or run `sudo apt remove phoecord` / `sudo dnf remove phoecord`. It removes the certificate, the autostart entry, the shortcuts and the files PhoeCord added. Your `config.toml` and plugin packages stay until you delete them.",
+          a: "Windows: Settings, Installed apps, remove PhoeCord. macOS and Linux: press **Uninstall** in the PhoeCord window (or run `phoecord uninstall`) first, then move the app to the Bin or run `sudo apt remove phoecord` / `sudo dnf remove phoecord`. It removes the certificate, the autostart entry, the shortcuts, PhoeCord's logs and the files it added. Your `config.toml`, themes and plugin packages stay until you delete them.",
         },
       ],
     },
@@ -201,7 +201,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin or a section gone?",
-          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), in 0.10.4 BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab), and in 1.0.3 fifteen plugins the owner chose not to keep: ServerInfo, FavoriteAnything (Discord has favorites itself), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle, with their `/phoecord` commands. NotificationVolume is back since 1.4.4. CustomRPC is archived: not listed and impossible to switch on, its code is kept. Translate's button in the chat bar is gone too; its entry in a message's menu stays. Settings left for them in `config.toml` are ignored.",
+          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), in 0.10.4 BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab), and in 1.0.3 fifteen plugins the owner chose not to keep: ServerInfo, FavoriteAnything (Discord has favorites itself), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle, with their `/phoecord` commands. NotificationVolume is back since 1.4.4. CustomRPC is archived: not listed and impossible to switch on, its code is kept. Translate's button in the chat bar is gone too; its entry in a message's menu stays, and since 1.4.4 it has a button in Discord's own message toolbar on Windows. Settings left for them in `config.toml` are ignored.",
         },
         {
           q: "Where are Experiments and Sessions?",
@@ -209,7 +209,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "How do I hide a plugin's chat bar button?",
-          a: "In Discord's settings open PhoeCord's **Plugins** page and press **Manage plugin UI elements**: each button a plugin puts over the chat box has a switch there.",
+          a: "In Discord's settings open PhoeCord's **Plugins** page and press **Manage plugin UI elements**: each button a plugin puts over the chat box has a switch there. Since 1.4.4 FakeDeafen and GameActivityToggle (its button is in the account panel) also have **Show a button** in their own settings (`showButton`).",
         },
         {
           q: "MessageLogger: how do I get red text, and where is the edit history?",
@@ -290,6 +290,10 @@ export const FAQ: Bi<Category[]> = {
           a: "On Stable 2.0.101989 this was a PhoeCord bug, fixed in 1.4.0: update PhoeCord (it updates itself, or install the new file over the old one) and start Discord with the **Discord Phoenix (PhoeCord)** shortcut. If you still see it, send `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
         },
         {
+          q: "New messages give no notification and no sound.",
+          a: "On Windows, on accounts Discord itself has not let into Phoenix, Discord held these notifications back. PhoeCord 1.4.4 lets them through: update it and restart Discord. If they are still missing, check Discord's notification settings, mutes and Do Not Disturb, then send the line of `%LOCALAPPDATA%\\PhoeCord\\loader.log` that starts with `message_alerts:`.",
+        },
+        {
           q: "Phoenix shows \"This app isn't available for your account\".",
           a: "Phoenix was started without PhoeCord. Close it and start it from the PhoeCord window or the **Discord Phoenix (PhoeCord)** shortcut (Discord's own shortcut starts Phoenix without PhoeCord).",
         },
@@ -361,7 +365,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли он с моим нынешним Discord (Electron)?",
-          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 60+ плагинов (всего работает больше 150 плагинов, с экранными). Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows или Linux (и с 1.2.0 на macOS с Apple Silicon); в Electron-клиенте PhoeCord остаётся только сетевым.",
+          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 70+ плагинов, целиком или в части данных (всего работает больше 150 плагинов, с экранными). Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows или Linux (и с 1.2.0 на macOS с Apple Silicon); в Electron-клиенте PhoeCord остаётся только сетевым.",
         },
         {
           q: "Это бесплатно?",
@@ -449,7 +453,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Как удалить?",
-          a: "Windows: «Параметры», «Установленные приложения», удалить PhoeCord. macOS и Linux: сначала нажмите **Удалить** в окне PhoeCord (или выполните `phoecord uninstall`), затем перенесите приложение в Корзину или выполните `sudo apt remove phoecord` / `sudo dnf remove phoecord`. Удаляются сертификат, автозапуск, ярлыки и файлы, которые добавил PhoeCord. Ваш `config.toml` и пакеты плагинов остаются, пока вы их не удалите.",
+          a: "Windows: «Параметры», «Установленные приложения», удалить PhoeCord. macOS и Linux: сначала нажмите **Удалить** в окне PhoeCord (или выполните `phoecord uninstall`), затем перенесите приложение в Корзину или выполните `sudo apt remove phoecord` / `sudo dnf remove phoecord`. Удаляются сертификат, автозапуск, ярлыки, логи PhoeCord и файлы, которые он добавил. Ваш `config.toml`, темы и пакеты плагинов остаются, пока вы их не удалите.",
         },
       ],
     },
@@ -531,7 +535,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Куда пропал плагин или раздел?",
-          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), в 0.10.4 раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»), а в 1.0.3 пятнадцать плагинов, которые владелец решил не держать: ServerInfo, FavoriteAnything (избранное есть в самом Discord), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying и CustomIdle, вместе с их командами `/phoecord`. NotificationVolume вернулся в 1.4.4. CustomRPC в архиве: его нет в списке и включить нельзя, код сохранён. Кнопки Translate в поле ввода тоже больше нет; пункт в меню сообщения остался. Оставшиеся для них настройки в `config.toml` игнорируются.",
+          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), в 0.10.4 раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»), а в 1.0.3 пятнадцать плагинов, которые владелец решил не держать: ServerInfo, FavoriteAnything (избранное есть в самом Discord), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying и CustomIdle, вместе с их командами `/phoecord`. NotificationVolume вернулся в 1.4.4. CustomRPC в архиве: его нет в списке и включить нельзя, код сохранён. Кнопки Translate в поле ввода тоже больше нет; пункт в меню сообщения остался, а с 1.4.4 в Windows у него есть кнопка на панели сообщения самого Discord. Оставшиеся для них настройки в `config.toml` игнорируются.",
         },
         {
           q: "Где Эксперименты и Сеансы?",
@@ -539,7 +543,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Как скрыть кнопку плагина над полем ввода?",
-          a: "В настройках Discord откройте страницу **Плагины** раздела PhoeCord и нажмите **Элементы интерфейса плагинов**: у каждой кнопки, которую плагины добавляют над полем ввода, там есть переключатель.",
+          a: "В настройках Discord откройте страницу **Плагины** раздела PhoeCord и нажмите **Элементы интерфейса плагинов**: у каждой кнопки, которую плагины добавляют над полем ввода, там есть переключатель. С 1.4.4 у FakeDeafen и GameActivityToggle (его кнопка на панели аккаунта) кнопку можно скрыть и в их собственных настройках (`showButton`).",
         },
         {
           q: "MessageLogger: как получить красный текст и где история правок?",
@@ -618,6 +622,10 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Discord открывается с экраном «No Access».",
           a: "На Stable 2.0.101989 это была ошибка PhoeCord, исправлена в 1.4.0: обновите PhoeCord (он обновляется сам, либо поставьте новый файл поверх старого) и запускайте Discord ярлыком **Discord Phoenix (PhoeCord)**. Если экран остался, пришлите `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
+        },
+        {
+          q: "На новые сообщения нет ни уведомления, ни звука.",
+          a: "В Windows на аккаунтах, которым сам Discord не открыл Phoenix, Discord придерживал эти уведомления. PhoeCord 1.4.4 их пропускает: обновите его и перезапустите Discord. Если их всё ещё нет, проверьте настройки уведомлений Discord, заглушённые каналы и режим «Не беспокоить», затем пришлите строку из `%LOCALAPPDATA%\\PhoeCord\\loader.log`, которая начинается с `message_alerts:`.",
         },
         {
           q: "Phoenix показывает «This app isn't available for your account».",
