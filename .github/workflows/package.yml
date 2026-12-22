@@ -48,6 +48,7 @@ jobs:
           - { part: cli-loader, targets: "--lib --bin phoecord" }
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -98,6 +99,9 @@ jobs:
           - { os: macos-latest, formats: app dmg, name: macos-aarch64 }
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
+      # On Windows the action above points rustup at an empty folder.
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v8
         with:
           pattern: built-${{ matrix.os }}-*

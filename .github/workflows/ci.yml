@@ -59,6 +59,7 @@ jobs:
       # A PR of texts only: the job reports, its steps are skipped.
       - uses: ./.github/actions/needs-build
         id: needs
+      - uses: ./.github/actions/rust-on-fast-disk
       - uses: dtolnay/rust-toolchain@stable
         if: steps.needs.outputs.code == 'true'
         with:
