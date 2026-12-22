@@ -577,7 +577,11 @@ fn call_state(plugin: &str, entry: &str) -> Option<phoecord_loader::ipc::OwnVoic
     use phoecord_plugins::fake_deafen;
     ((plugin, entry) == (fake_deafen::PLUGIN_ID, fake_deafen::BUTTON))
         .then(fake_deafen::own_voice)?
-        .map(Into::into)
+        .map(|own| phoecord_loader::ipc::OwnVoice {
+            user: own.user,
+            mute: own.mute,
+            deaf: own.deaf,
+        })
 }
 
 impl Proxy {

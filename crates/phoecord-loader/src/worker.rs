@@ -1805,7 +1805,12 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
         match crate::pipe::request(&self.0, &crate::ipc::Msg::MenuGet { id: 1 }) {
             Ok(crate::ipc::Msg::MenuItems { items, .. }) => Some({
                 // No entry of the plugin (it is off), or none with a call: no row is marked.
-                let own = items.iter().find_map(|i| i.voice).map(Into::into);
+                let own = items.iter().find_map(|i| i.voice);
+                let own = own.map(|v| phoecord_plugins::fake_deafen::OwnVoice {
+                    user: v.user,
+                    mute: v.mute,
+                    deaf: v.deaf,
+                });
                 phoecord_plugins::fake_deafen::set_own_voice(own);
                 crate::hooks::voice_mark::redraw_if_changed();
                 items

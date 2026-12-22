@@ -925,32 +925,13 @@ pub struct MenuItem {
     pub voice: Option<OwnVoice>,
 }
 
-/// [`phoecord_plugins::fake_deafen::OwnVoice`] on the wire.
+/// `phoecord_plugins::fake_deafen::OwnVoice` on the wire (this module is built without that crate
+/// too).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnVoice {
     pub user: u64,
     pub mute: bool,
     pub deaf: bool,
-}
-
-impl From<phoecord_plugins::fake_deafen::OwnVoice> for OwnVoice {
-    fn from(own: phoecord_plugins::fake_deafen::OwnVoice) -> OwnVoice {
-        OwnVoice {
-            user: own.user,
-            mute: own.mute,
-            deaf: own.deaf,
-        }
-    }
-}
-
-impl From<OwnVoice> for phoecord_plugins::fake_deafen::OwnVoice {
-    fn from(own: OwnVoice) -> Self {
-        Self {
-            user: own.user,
-            mute: own.mute,
-            deaf: own.deaf,
-        }
-    }
 }
 
 fn message_menu() -> String {
