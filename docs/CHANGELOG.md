@@ -17,6 +17,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: PhoeCord's own requests (updates, the Discord version check) work again after "Restart Discord" in PhoeCord's settings; the new start tried to send them through the PhoeCord that was closing. Not seen live yet.
 - Linux and macOS: a Discord Phoenix download that was interrupted no longer blocks the next one for an hour. Not seen live yet.
 - Linux: the `.tar.gz` starts on Debian 12, Ubuntu 22.04 and other systems with glibc 2.35 too; it asked for 2.39. Not seen live yet.
+- Linux: plugins work when PhoeCord's `.tar.gz` is unpacked in a folder with a space or a colon in its name; Discord started without them and nothing said why. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

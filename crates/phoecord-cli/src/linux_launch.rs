@@ -85,6 +85,37 @@ pub fn preload(dll: &Path, also: &[PathBuf], existing: Option<&str>) -> String {
     parts.join(":")
 }
 
+/// `loader` by a path `LD_PRELOAD` can hold. The linker splits the variable at spaces and colons and
+/// has no way to quote one, so a PhoeCord unpacked in "My programs" would start Discord without
+/// its loader: such a loader is preloaded through a link in `data`, made anew each time. The path
+/// itself when the link cannot be made or the data folder has such a name too.
+#[cfg(target_os = "linux")]
+pub fn preloadable(loader: &Path, data: &Path) -> PathBuf {
+    let splits = |p: &Path| p.to_string_lossy().contains([' ', ':']);
+    if !splits(loader) {
+        return loader.to_path_buf();
+    }
+    let link = data.join(phoecord_installer::loader::PRELOAD_LINK);
+    let made = if splits(data) {
+        Err(std::io::Error::other("the data folder has one too"))
+    } else {
+        // Renamed over the old one: another start may be reading it.
+        let new = link.with_extension(format!("{}.new", std::process::id()));
+        std::os::unix::fs::symlink(loader, &new).and_then(|()| std::fs::rename(&new, &link))
+    };
+    match made {
+        Ok(()) => link,
+        Err(e) => {
+            tracing::warn!(
+                "Discord will start without plugins: LD_PRELOAD cannot hold {} (a space or a \
+                 colon in it): {e}",
+                loader.display()
+            );
+            loader.to_path_buf()
+        }
+    }
+}
+
 /// The folder the client starts in: its install folder (`phoenix-x.y.z`), the parent of `bin` for
 /// the ELF itself.
 pub fn work_dir(exe: &Path) -> Option<PathBuf> {
@@ -363,6 +394,26 @@ mod tests {
             ),
             "/a/libphoecord_loader.so:/b/mod.so:/c/x.so:/d/y.so"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_loader_in_a_folder_with_a_space_is_preloaded_through_a_link() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("My programs");
+        std::fs::create_dir(&dir).unwrap();
+        let so = dir.join("libphoecord_loader.so");
+        std::fs::write(&so, b"so").unwrap();
+        for _ in 0..2 {
+            let path = preloadable(&so, t.path());
+            assert!(!path.to_str().unwrap().contains(' '));
+            assert_eq!(std::fs::read(&path).unwrap(), b"so");
+        }
+        assert_eq!(
+            preloadable(Path::new("/a/l.so"), t.path()),
+            Path::new("/a/l.so")
+        );
+        assert_eq!(preloadable(&so, &dir), so, "no path without a space");
     }
 
     #[test]

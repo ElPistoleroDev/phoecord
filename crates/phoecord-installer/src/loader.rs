@@ -65,6 +65,10 @@ pub struct Reconciled {
 /// to `phoecord.exe` would be loaded into PhoeCord's own programs by the DLL search order.
 pub const DLL_DIR: &str = "loader";
 
+/// The link in the data folder a Linux loader is preloaded through when its own path has a space or
+/// a colon, which `LD_PRELOAD` cannot hold.
+pub const PRELOAD_LINK: &str = "loader-link.so";
+
 /// The Linux loader, a shared object `phoecord launch` preloads into Phoenix (`LD_PRELOAD`).
 pub const SO_NAME: &str = "libphoecord_loader.so";
 

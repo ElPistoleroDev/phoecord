@@ -1932,6 +1932,8 @@ fn phoenix_start(
     );
     let cache = paths.data.join(phoecord_installer::phoenix::CACHE_FILE);
     let proxy = (!in_process).then_some(listen);
+    #[cfg(target_os = "linux")]
+    let loader = linux_launch::preloadable(&loader, &paths.data);
     #[allow(unused_mut)]
     let mut start = linux_launch::full(client, mode, &loader, proxy, &cache, also)
         .context("no loader to preload")?;

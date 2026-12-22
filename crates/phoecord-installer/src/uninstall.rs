@@ -305,6 +305,7 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
         phoecord_proxy::trust::BUNDLE_FILE,
         crate::phoenix_release::LOCK_FILE,
+        crate::loader::PRELOAD_LINK,
         "launch.log",
         "proxy.log",
         "proxy.log.old",
