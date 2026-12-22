@@ -40,6 +40,15 @@
 //! nothing is sent to Discord, so the DM stays closed for the account and on other clients. Its
 //! last message is not known, so it sorts as an old DM until one comes; the loader still puts it
 //! with the pinned ones. Through the proxy's gateway path; not run on Phoenix (2.5.1).
+//!
+//! **Several accounts.** Each pin belongs to the accounts that have the DM ([`KV_OWNERS`]): the
+//! ones whose `READY` or `CHANNEL_CREATE` held it, or whose menu pinned it. Only an owner gets a
+//! closed DM back; before 1.4.4 every account did, so one account's DMs appeared in another's
+//! list. A pin of before with no owner yet is given to the first `READY` that holds its DM; a
+//! closed one is asked about once per account (`GET /channels/{id}`, a few seconds after `READY`)
+//! and brought back for the account that may read it. The categories themselves, with their names
+//! and order, are common to all accounts, in the same keys as before; the list shows only the
+//! ones with a DM the shown account lists.
 
 pub mod categories;
 
@@ -47,7 +56,7 @@ use crate::state::dispatch_data;
 use categories::Category;
 use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
-    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+    ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -83,6 +92,14 @@ pub const KV_DMS: &str = "dms";
 /// The store's key of the recipient of each pinned DM, a map of channel id to the user as the
 /// gateway gives it (P.5).
 pub const KV_SAVED: &str = "pinned_recipients";
+/// The store's key of whose each pinned DM is: a map of channel id to a map of account id to
+/// whether the account has that DM.
+pub const KV_OWNERS: &str = "owners";
+/// The timer that asks whose the closed pins of before are, how long after `READY` and between
+/// rounds, and how many are asked about in one (the host allows 5 requests in 5 s).
+const OWNERS_TAG: &str = "pin_dms_owners";
+const OWNERS_MS: u64 = 6_000;
+const OWNERS_AT_ONCE: usize = 4;
 /// What of a recipient is kept: the fields a DM's row draws from.
 const USER_FIELDS: &[&str] = &[
     "id",
@@ -214,16 +231,25 @@ struct State {
 #[derive(Default)]
 pub struct Pins {
     state: Mutex<State>,
-    /// The one-to-one DM of each user, from `READY` and `CHANNEL_CREATE`: Phoenix 0.1.0.2498's
-    /// user menu gives the user but no channel. In the loader the read-only engine fills it, so
-    /// the menu hook can tell which entry to show.
-    dms: Mutex<HashMap<u64, u64>>,
-    /// The pinned channels the DM list holds, as the list hook last saw it (`None`: not seen,
-    /// every pin counts as listed).
+    /// The one-to-one DMs of each user, one per account of yours that has one, the newest seen
+    /// last, from `READY` and `CHANNEL_CREATE`: Phoenix 0.1.0.2498's user menu gives the user but
+    /// no channel. In the loader the read-only engine fills it, so the menu hook can tell which
+    /// entry to show.
+    dms: Mutex<HashMap<u64, Vec<Dm>>>,
+    /// The channels the DM list holds, as the list hook last saw it (`None`: not seen, every pin
+    /// counts as listed).
     listed: Mutex<Option<HashSet<u64>>>,
     /// The categories as a click applied here left them ([`Pins::click_now`]), and until when a
     /// store read that does not show them yet is skipped ([`HOLD`]).
     hold: Mutex<Option<(Vec<Category>, Instant)>>,
+}
+
+/// A one-to-one DM and the account of yours it is on; `None` where that is not known (the store's
+/// [`KV_DMS`] does not say).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dm {
+    account: Option<u64>,
+    channel: u64,
 }
 
 /// How long a click applied in the loader wins over a store that does not show it yet. Through
@@ -260,15 +286,22 @@ impl Pins {
         self.lock().cats.clone()
     }
 
-    fn dms(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
+    fn dms(&self) -> MutexGuard<'_, HashMap<u64, Vec<Dm>>> {
         self.dms.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn see_dm(&self, user: u64, channel: u64) {
+    fn see_dm(&self, account: Option<u64>, user: u64, channel: u64) {
         let mut dms = self.dms();
-        if dms.len() < MAX_DMS || dms.contains_key(&user) {
-            dms.insert(user, channel);
+        if dms.len() >= MAX_DMS && !dms.contains_key(&user) {
+            return;
         }
+        let seen = dms.entry(user).or_default();
+        let known = seen.iter().position(|dm| dm.channel == channel);
+        let before = known.map(|i| seen.remove(i));
+        let account = account.or_else(|| before?.account);
+        // A DM is for good: an account has one with a user.
+        seen.retain(|dm| account.is_none() || dm.account != account);
+        seen.push(Dm { account, channel });
     }
 
     /// Takes the store's DMs ([`KV_DMS`]) too: the loader's own engine may not have seen them.
@@ -276,13 +309,15 @@ impl Pins {
         for item in kv.as_ref().map(Val::as_list).unwrap_or_default() {
             let ids = item.as_str().and_then(|s| s.split_once(':'));
             if let Some((Ok(user), Ok(channel))) = ids.map(|(u, c)| (u.parse(), c.parse())) {
-                self.see_dm(user, channel);
+                self.see_dm(None, user, channel);
             }
         }
     }
 
     fn dms_value(&self) -> Val {
-        let mut dms: Vec<(u64, u64)> = self.dms().iter().map(|(&u, &c)| (u, c)).collect();
+        let mut dms: Vec<(u64, u64)> = (self.dms().iter())
+            .flat_map(|(&user, seen)| seen.iter().map(move |dm| (user, dm.channel)))
+            .collect();
         dms.sort_unstable();
         Val::List(
             dms.iter()
@@ -349,9 +384,26 @@ impl Pins {
         *self.hold() = Some((cats, until));
     }
 
-    /// The one-to-one DM with `user`, if one was seen.
+    /// The one-to-one DM with `user`, if one was seen: of several (each account of yours has its
+    /// own) the one the shown DM list holds, else the newest seen.
     pub fn dm_of(&self, user: u64) -> Option<u64> {
-        self.dms().get(&user).copied()
+        let seen = self.dms().get(&user).cloned()?;
+        let listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        let shown = |dm: &&Dm| listed.as_ref().is_some_and(|l| l.contains(&dm.channel));
+        (seen.iter().rev().find(shown))
+            .or(seen.last())
+            .map(|dm| dm.channel)
+    }
+
+    /// The one-to-one DM of `account` with `user`; one whose account is not known counts.
+    fn dm_on(&self, account: Option<u64>, user: u64) -> Option<u64> {
+        if account.is_none() {
+            return self.dm_of(user);
+        }
+        let dms = self.dms();
+        let seen = dms.get(&user)?;
+        let on = |wanted| seen.iter().find(|dm| dm.account == wanted);
+        on(account).or_else(|| on(None)).map(|dm| dm.channel)
     }
 
     /// What the menu of `user` goes by: the DM, if known, and whether it is pinned.
@@ -464,13 +516,10 @@ impl Pins {
 
     /// The DM list's ids as the list hook was given them: which pinned DMs it holds, so a
     /// category's header goes above the first of them.
+    /// The other ids tell the shown account's DM with a user from another account's
+    /// ([`Pins::dm_of`]).
     pub fn note_listed(&self, ids: &[u64]) {
-        let pinned: HashSet<u64> = self.pinned().into_iter().collect();
-        let listed = ids
-            .iter()
-            .copied()
-            .filter(|id| pinned.contains(id))
-            .collect();
+        let listed = ids.iter().copied().collect();
         *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = Some(listed);
     }
 
@@ -625,7 +674,7 @@ pub fn recipient(channel: &Val, users: &[Val]) -> Option<Val> {
 }
 
 /// A `CHANNEL_CREATE` of the DM `channel` with `user`, shaped as the gateway's, its `s` that of
-/// `frame` (the dispatch it follows).
+/// `frame` (the dispatch it follows; none when it follows none).
 pub fn channel_create(frame: &Val, channel: u64, user: &Val) -> Val {
     let mut d = Val::map();
     d.set("id", Val::Str(channel.to_string()));
@@ -634,7 +683,9 @@ pub fn channel_create(frame: &Val, channel: u64, user: &Val) -> Val {
     d.set("recipients", Val::List(vec![user.clone()]));
     let mut p = Val::map();
     p.set("op", Val::Int(0));
-    p.set("s", frame.get("s").cloned().unwrap_or(Val::Null));
+    if let Some(s) = frame.get("s") {
+        p.set("s", s.clone());
+    }
     p.set("t", Val::Str("CHANNEL_CREATE".into()));
     p.set("d", d);
     p
@@ -653,6 +704,29 @@ fn saved_of(v: &Val) -> HashMap<u64, Val> {
             .collect(),
         _ => HashMap::new(),
     }
+}
+
+/// Whose the pinned DMs are ([`KV_OWNERS`]): channel, account, whether the account has it.
+type Owners = HashMap<u64, HashMap<u64, bool>>;
+
+fn owners(host: &dyn Host) -> Owners {
+    let Some(Val::Map(items)) = host.kv_get(KV_OWNERS) else {
+        return Owners::new();
+    };
+    let accounts = |v: &Val| match v {
+        Val::Map(items) => (items.iter())
+            .filter_map(|(k, v)| Some((k.as_str()?.parse().ok()?, v.as_bool()?)))
+            .collect(),
+        _ => HashMap::new(),
+    };
+    (items.iter())
+        .filter_map(|(k, v)| Some((k.as_str()?.parse().ok()?, accounts(v))))
+        .collect()
+}
+
+/// Whether some account is known to have the DM.
+fn owned(owners: &Owners, channel: u64) -> bool {
+    (owners.get(&channel)).is_some_and(|accounts| accounts.values().any(|has| *has))
 }
 
 /// The category dialog being shown: which category, and what was typed into it.
@@ -770,8 +844,88 @@ impl PinDms {
         *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = Some(new);
     }
 
-    /// Remembers `channel` if it is a one-to-one DM.
-    fn see_channel(&self, channel: &Val) {
+    /// Notes for each of `channels` that is pinned whether `account` has it, and forgets the DMs
+    /// no longer pinned; the store is written when that changed anything.
+    fn note_owner(
+        &self,
+        host: &mut dyn Host,
+        account: Option<u64>,
+        channels: impl IntoIterator<Item = (u64, bool)>,
+    ) {
+        let before = owners(host);
+        let mut now = before.clone();
+        for (channel, has) in channels {
+            if let Some(account) = account {
+                now.entry(channel).or_default().insert(account, has);
+            }
+        }
+        let pinned: HashSet<u64> = self.pins.pinned().into_iter().collect();
+        now.retain(|channel, _| pinned.contains(channel));
+        if now == before {
+            return;
+        }
+        let text = |id: &u64| Val::Str(id.to_string());
+        let mut value: Vec<(Val, Val)> = (now.iter())
+            .map(|(channel, accounts)| {
+                let mut of: Vec<_> = accounts.iter().collect();
+                of.sort_unstable();
+                let of = of.into_iter().map(|(a, has)| (text(a), Val::Bool(*has)));
+                (text(channel), Val::Map(of.collect()))
+            })
+            .collect();
+        value.sort_by(|(a, _), (b, _)| a.as_str().cmp(&b.as_str()));
+        host.kv_set(KV_OWNERS, Val::Map(value));
+    }
+
+    /// The pins of before 1.4.4 that no account is known to have, and `account` was not asked
+    /// about.
+    fn unowned(&self, host: &dyn Host, account: u64) -> Vec<u64> {
+        let owners = owners(host);
+        let asked = |c: &u64| owners.get(c).is_some_and(|a| a.contains_key(&account));
+        let mut pins = self.pins.pinned();
+        pins.retain(|c| !owned(&owners, *c) && !asked(c));
+        pins
+    }
+
+    /// Asks Discord, as the account signed in, about a few closed pins nobody is known to have. One
+    /// it may read is its own and comes back as after `READY`; one it may not is another
+    /// account's and stays pinned for that one.
+    fn ask_owners(&self, host: &mut dyn Host) {
+        let Some(account) = host.self_id() else {
+            return;
+        };
+        let asked = self.unowned(host, account);
+        for &channel in asked.iter().take(OWNERS_AT_ONCE) {
+            match host.rest("GET", &format!("/channels/{channel}"), None) {
+                Ok(r) if r.status == 200 => {
+                    self.note_owner(host, Some(account), [(channel, true)]);
+                    let user = r.body.as_ref().and_then(|c| recipient(c, &[]));
+                    if let Some(user) = user {
+                        host.emit_dispatch(channel_create(&Val::Null, channel, &user));
+                        self.note_recipient(channel, user);
+                    }
+                }
+                Ok(r) if matches!(r.status, 403 | 404) => {
+                    self.note_owner(host, Some(account), [(channel, false)]);
+                }
+                other => {
+                    let why = other.map_or_else(|e| e, |r| format!("status {}", r.status));
+                    host.log(&format!(
+                        "pin_dms: whose a pinned DM is stays open until the next READY ({why})"
+                    ));
+                    self.keep_saved(host);
+                    return;
+                }
+            }
+        }
+        self.keep_saved(host);
+        if asked.len() > OWNERS_AT_ONCE {
+            let _ = host.schedule(OWNERS_MS, OWNERS_TAG);
+        }
+    }
+
+    /// Remembers `channel` of `account` if it is a one-to-one DM.
+    fn see_channel(&self, account: Option<u64>, channel: &Val) {
         if channel.get("type").and_then(Val::as_i64) != Some(1) {
             return;
         }
@@ -780,24 +934,25 @@ impl PinDms {
             .and_then(|ids| ids.as_list().first().and_then(Val::snowflake))
             .or_else(|| channel.get("recipients")?.as_list().first()?.id_at(&["id"]));
         if let (Some(id), Some(user)) = (channel.id_at(&["id"]), other) {
-            self.pins.see_dm(user, id);
+            self.pins.see_dm(account, user, id);
         }
     }
 
     /// The one-to-one DM with `user`: the one seen, else asked of the client's own DM list.
     fn find_dm(&self, host: &mut dyn Host, user: u64) -> Option<u64> {
-        if let Some(channel) = self.pins.dm_of(user) {
+        let account = host.self_id();
+        if let Some(channel) = self.pins.dm_on(account, user) {
             return Some(channel);
         }
         match host.rest("GET", "/users/@me/channels", None) {
             Ok(answer) => {
                 for c in answer.body.as_ref().map(Val::as_list).unwrap_or_default() {
-                    self.see_channel(c);
+                    self.see_channel(account, c);
                 }
             }
             Err(e) => host.log(&format!("pin_dms: the DM list was not read ({e})")),
         }
-        let found = self.pins.dm_of(user);
+        let found = self.pins.dm_on(account, user);
         if found.is_none() {
             host.log("pin_dms: no one-to-one DM with the user of the menu");
         }
@@ -841,6 +996,7 @@ impl PinDms {
             .collect();
         host.kv_set(KV_PINNED, Val::List(flat));
         self.keep_saved(host);
+        self.note_owner(host, None, []);
     }
 
     fn dialog(&self) -> MutexGuard<'_, Option<Dialog>> {
@@ -974,6 +1130,7 @@ impl PinDms {
         guild: Option<u64>,
         channel: Option<u64>,
     ) {
+        let account = host.self_id();
         // A DM's menu: no server, and the channel it was opened in, else the user's DM.
         let channel = match (guild, channel) {
             (None, None) => self.find_dm(host, user),
@@ -998,6 +1155,7 @@ impl PinDms {
                 self.pins
                     .update(|cats| categories::new_category(cats, channel, &name).is_some());
                 self.save(host);
+                self.note_owner(host, account, [(channel, true)]);
                 self.edit(host, channel, true);
             }
             Line::Edit => self.edit(host, channel, false),
@@ -1007,6 +1165,7 @@ impl PinDms {
             _ => {
                 self.pins.apply(line, channel);
                 self.save(host);
+                self.note_owner(host, account, [(channel, true)]);
             }
         }
     }
@@ -1081,7 +1240,9 @@ impl Plugin for PinDms {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             // The first event of a session: the pins are read then.
-            EventKind::Dispatch { name } => matches!(*name, "READY" | "CHANNEL_CREATE"),
+            EventKind::Dispatch { name } => {
+                matches!(*name, "READY" | "CHANNEL_CREATE" | TIMER_EVENT)
+            }
             EventKind::Ui { name } => matches!(
                 *name,
                 "user_menu_action" | "modal_field" | "modal_action" | "modal_closed"
@@ -1104,7 +1265,12 @@ impl Plugin for PinDms {
         } = event
         {
             let data = dispatch_data(payload);
-            if name == "READY" {
+            if name == TIMER_EVENT {
+                if data.str_at(&["tag"]) == Some(OWNERS_TAG) {
+                    self.ask_owners(host);
+                }
+            } else if name == "READY" {
+                let account = data.id_at(&["user", "id"]).or_else(|| host.self_id());
                 let users = data.get("users").map(Val::as_list).unwrap_or_default();
                 let mut open = Vec::new();
                 for c in data
@@ -1112,7 +1278,7 @@ impl Plugin for PinDms {
                     .map(Val::as_list)
                     .unwrap_or_default()
                 {
-                    self.see_channel(c);
+                    self.see_channel(account, c);
                     if let Some(id) = c.id_at(&["id"]) {
                         open.push(id);
                         if let Some(user) = recipient(c, users) {
@@ -1121,11 +1287,19 @@ impl Plugin for PinDms {
                     }
                 }
                 // P.5: the pinned DMs the client was not given come back as their own
-                // `CHANNEL_CREATE`, after this `READY`.
+                // `CHANNEL_CREATE`, after this `READY`: this account's own, not another's.
+                self.note_owner(host, account, open.iter().map(|id| (*id, true)));
+                let owners = owners(host);
+                let mine = |id: u64| match account {
+                    Some(a) => owners.get(&id).and_then(|of| of.get(&a)) == Some(&true),
+                    None => !owned(&owners, id),
+                };
                 let saved = self.saved(host);
                 let mut back = 0;
                 for id in self.pins.pinned() {
-                    if let (false, Some(user)) = (open.contains(&id), saved.get(&id)) {
+                    if let (false, true, Some(user)) =
+                        (open.contains(&id), mine(id), saved.get(&id))
+                    {
                         extra.push(channel_create(payload, id, user));
                         back += 1;
                     }
@@ -1138,8 +1312,16 @@ impl Plugin for PinDms {
                 ));
                 host.kv_set(KV_DMS, self.pins.dms_value());
                 self.keep_saved(host);
+                if account.is_some_and(|a| !self.unowned(host, a).is_empty()) {
+                    // A read-only host has no timers, and nothing to bring back.
+                    let _ = host.schedule(OWNERS_MS, OWNERS_TAG);
+                }
             } else {
-                self.see_channel(data);
+                let account = host.self_id();
+                self.see_channel(account, data);
+                if let Some(id) = data.id_at(&["id"]) {
+                    self.note_owner(host, account, [(id, true)]);
+                }
                 if data.get("type").and_then(Val::as_i64) == Some(1) {
                     if let (Some(id), Some(user)) = (data.id_at(&["id"]), recipient(data, &[])) {
                         self.note_recipient(id, user);
@@ -1305,6 +1487,139 @@ mod tests {
         );
         // Its recipient is still kept for the next run.
         assert!(h.kv_get(KV_SAVED).unwrap().get("20").is_some());
+    }
+
+    /// A `READY` of `account`.
+    fn ready_of(account: u64, open: &[(u64, u64)]) -> Val {
+        let mut r = ready(open);
+        let user = j(&format!(r#"{{"id":"{account}"}}"#));
+        r.get_mut("d").unwrap().set("user", user);
+        r
+    }
+
+    fn brought(frames: &[Val]) -> Vec<u64> {
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.str_at(&["t"]) == Some("CHANNEL_CREATE"))
+        );
+        frames
+            .iter()
+            .filter_map(|f| f.id_at(&["d", "id"]))
+            .collect()
+    }
+
+    #[test]
+    fn a_closed_pinned_dm_comes_back_only_on_the_account_that_has_it() {
+        let mut h = Rec::default();
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        for (account, channel, user) in [(1, 10, 7), (2, 20, 8)] {
+            h.self_id = Some(account);
+            feed_ready(&p, &mut h, &mut ready_of(account, &[(channel, user)]));
+            click(&p, &mut h, NEW, None, Some(channel));
+        }
+        // The next start, both DMs closed.
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        for (account, channel) in [(1, 10), (2, 20)] {
+            h.self_id = Some(account);
+            let extra = feed_ready(&p, &mut h, &mut ready_of(account, &[]));
+            assert_eq!(brought(&extra), [channel], "account {account}");
+        }
+        assert!(h.scheduled.is_empty(), "nothing to ask");
+        assert_eq!(p.pins.pinned(), [10, 20], "both stay pinned");
+        // Unpinned: forgotten.
+        click(&p, &mut h, MENU_UNPIN, None, Some(20));
+        assert!(h.kv_get(KV_OWNERS).unwrap().get("20").is_none());
+        assert!(h.kv_get(KV_OWNERS).unwrap().get("10").is_some());
+    }
+
+    /// The pins of a PhoeCord before 1.4.4, of accounts 1 and 2 in one list.
+    #[test]
+    fn the_pins_of_before_go_to_the_account_that_has_the_dm_and_none_is_lost() {
+        let mut h = Rec::default();
+        let mut cat = Category::new("1", "Work");
+        cat.color = 0x123456;
+        cat.channels = vec![10, 11, 20, 21];
+        let before = categories::categories_value(&[cat]);
+        h.kv_set(KV_CATEGORIES, before.clone());
+        h.kv_set(
+            KV_SAVED,
+            j(r#"{"10":{"id":"7"},"11":{"id":"6"},"20":{"id":"8"},"21":{"id":"9"}}"#),
+        );
+        // 10 and 20 are open; 11 is account 1's and closed, 21 account 2's.
+        let of = |c: u64| format!("/channels/{c}");
+        let body = |c: u64, u: u64| {
+            format!(r#"{{"id":"{c}","type":1,"recipients":[{{"id":"{u}","username":"n"}}]}}"#)
+        };
+        let mut h = h
+            .answer_once("GET", &of(11), 200, &body(11, 6))
+            .answer_once("GET", &of(20), 403, "{}")
+            .answer_once("GET", &of(21), 404, "{}")
+            .answer_once("GET", &of(21), 200, &body(21, 9));
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        for (account, open, back) in [(1, (10, 7), 11), (2, (20, 8), 21)] {
+            h.self_id = Some(account);
+            h.scheduled.clear();
+            h.dispatched.clear();
+            let extra = feed_ready(&p, &mut h, &mut ready_of(account, &[open]));
+            assert!(extra.is_empty(), "whose they are is not known yet");
+            assert_eq!(h.scheduled, [(OWNERS_MS, OWNERS_TAG.to_string())]);
+            let mut tick = Rec::timer_frame(OWNERS_TAG);
+            p.on_event(
+                &mut h,
+                Event::Dispatch {
+                    name: TIMER_EVENT,
+                    payload: &mut tick,
+                    extra: &mut Vec::new(),
+                },
+            );
+            assert_eq!(brought(&h.dispatched), [back], "account {account}");
+        }
+        assert_eq!(h.rest_calls.len(), 4, "{:?}", h.rest_calls);
+        assert_eq!(h.kv_get(KV_CATEGORIES), Some(before), "as it was");
+        // From the next start on nothing is asked.
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        h.scheduled.clear();
+        for (account, open, back) in [(1, (10, 7), 11), (2, (20, 8), 21)] {
+            h.self_id = Some(account);
+            let extra = feed_ready(&p, &mut h, &mut ready_of(account, &[open]));
+            assert_eq!(brought(&extra), [back]);
+        }
+        assert!(h.scheduled.is_empty());
+    }
+
+    #[test]
+    fn a_question_that_fails_loses_no_pin_and_is_asked_again_after_the_next_ready() {
+        let mut h = Rec::default().answer("GET", "/channels/10", 500, "{}");
+        h.self_id = Some(1);
+        h.kv_set(KV_PINNED, j(r#"["10"]"#));
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        feed_ready(&p, &mut h, &mut ready_of(1, &[]));
+        p.ask_owners(&mut h);
+        assert_eq!(p.pins.pinned(), [10]);
+        assert_eq!(h.scheduled.len(), 1, "no loop");
+        feed_ready(&p, &mut h, &mut ready_of(1, &[]));
+        assert_eq!(h.scheduled.len(), 2);
+    }
+
+    /// A friend of both accounts has a DM with each, and the user menu may name only the friend.
+    #[test]
+    fn a_menu_without_a_channel_means_the_dm_of_the_account_it_was_opened_on() {
+        let pins = Arc::new(Pins::default());
+        let p = PinDms::with_model(pins.clone());
+        let mut h = Rec::default();
+        feed_ready(&p, &mut h, &mut ready_of(1, &[(10, 7)]));
+        feed_ready(&p, &mut h, &mut ready_of(2, &[(20, 7)]));
+        h.self_id = Some(1);
+        click(&p, &mut h, NEW, None, None);
+        assert_eq!(pins.pinned(), [10]);
+        // The loader goes by the list on screen.
+        let loader = Pins::default();
+        loader.refresh_dms(h.kv_get(KV_DMS));
+        loader.note_listed(&[5, 10]);
+        assert_eq!(loader.dm_of(7), Some(10));
+        loader.note_listed(&[5, 20]);
+        assert_eq!(loader.dm_of(7), Some(20));
     }
 
     #[test]
@@ -1719,7 +2034,7 @@ mod tests {
     #[test]
     fn the_loader_learns_the_dms_from_the_store_and_applies_a_click() {
         let proxy = Arc::new(Pins::default());
-        proxy.see_dm(7, 30);
+        proxy.see_dm(Some(1), 7, 30);
         let loader = Pins::default();
         loader.update(|c| {
             c.push(Category::new("1", "A"));

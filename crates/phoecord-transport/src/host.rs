@@ -10,7 +10,7 @@ use crate::timers::Timers;
 use phoecord_core::{ChainHost, FilePart, Host, HostResponse, MessageCommand, Modal, Val};
 use phoecord_i18n::PluginStrings;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -615,6 +615,45 @@ impl ProxyHost<'_> {
             .unwrap_or_else(|| self.shared.language(self.config))
     }
 }
+/// [`Host::trim_data`] on the file at `path`.
+fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
+    if max_bytes == 0 {
+        return std::fs::remove_file(path);
+    }
+    if std::fs::metadata(path)?.len() <= max_bytes {
+        return Ok(());
+    }
+    let all = std::fs::read(path)?;
+    let keep = usize::try_from(max_bytes - max_bytes / 4).unwrap_or(usize::MAX);
+    // From the first line that starts inside what is kept: no line is cut in two.
+    let from = all.len().saturating_sub(keep);
+    let start = match from.checked_sub(1) {
+        Some(before) => all[before..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(all.len(), |i| before + i + 1),
+        None => 0,
+    };
+    let mut name = path.as_os_str().to_owned();
+    name.push(".tmp");
+    let tmp = PathBuf::from(name);
+    let done = std::fs::write(&tmp, &all[start..]).and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
+impl ProxyHost<'_> {
+    /// Where the running plugin's data file `file` (a bare name) is.
+    fn data_file(&self, file: &str) -> Result<PathBuf, String> {
+        if self.plugin.is_empty() || file.is_empty() || file.contains(['/', '\\']) || file == ".." {
+            return Err(format!("invalid data file name {file:?}"));
+        }
+        Ok(self.shared.plugins_dir.join(&self.plugin).join(file))
+    }
+}
+
 impl Host for ProxyHost<'_> {
     fn setting(&self, key: &str) -> Option<Val> {
         // Built-in, read-only runtime value. No new public Host or WASM ABI.
@@ -794,13 +833,10 @@ impl Host for ProxyHost<'_> {
 
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
         use std::io::Write;
-        if self.plugin.is_empty() || file.is_empty() || file.contains(['/', '\\']) || file == ".." {
-            return Err(format!("invalid data file name {file:?}"));
-        }
+        let path = self.data_file(file)?;
         if self.shared.read_only {
             return Ok(());
         }
-        let path = self.shared.plugins_dir.join(&self.plugin).join(file);
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(path.parent().unwrap())?;
             let mut f = std::fs::OpenOptions::new()
@@ -810,6 +846,17 @@ impl Host for ProxyHost<'_> {
             writeln!(f, "{line}")
         };
         write().map_err(|e| e.to_string())
+    }
+
+    fn trim_data(&mut self, file: &str, max_bytes: u64) -> Result<(), String> {
+        let path = self.data_file(file)?;
+        if self.shared.read_only {
+            return Ok(());
+        }
+        match trim_file(&path, max_bytes) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
     }
 
     fn rest(
@@ -1104,6 +1151,34 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         );
         assert!(h.append_data("../x", "l").is_err());
         assert!(h.append_data(r"a\b", "l").is_err());
+    }
+
+    #[test]
+    fn trim_data_drops_the_oldest_lines_and_zero_deletes_the_file() {
+        let dir = temp("trim");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        let file = dir.join("p").join("log.jsonl");
+        assert_eq!(h.trim_data("log.jsonl", 100), Ok(()), "no file yet");
+        for i in 10..30 {
+            h.append_data("log.jsonl", &format!("line {i}")).unwrap();
+        }
+        let read = || std::fs::read_to_string(&file).unwrap();
+        // 20 lines of 8 bytes: at the limit nothing goes.
+        h.trim_data("log.jsonl", 160).unwrap();
+        assert_eq!(read().len(), 160);
+        // 75 of 100 bytes hold nine whole lines, the newest.
+        h.trim_data("log.jsonl", 100).unwrap();
+        assert_eq!(read().lines().count(), 9);
+        assert!(read().starts_with("line 21\n") && read().ends_with("line 29\n"));
+        h.append_data("log.jsonl", "line 30").unwrap();
+        assert_eq!(read().lines().count(), 10);
+        assert_eq!(std::fs::read_dir(dir.join("p")).unwrap().count(), 1);
+        h.trim_data("log.jsonl", 0).unwrap();
+        assert!(!file.exists());
+        assert!(h.trim_data("../x", 0).is_err());
     }
 
     #[test]

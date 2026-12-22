@@ -100,11 +100,13 @@ impl NoBlockedMessages {
     /// other's criteria when combined like this — otherwise a short page from one stops the
     /// other's `history::refill` too early, and a user or keyword match the other plugin hides
     /// reappears in the extra pages it fetches (follow-up of PR #295, ruling 2026-12-05).
-    fn combined_hide(&self, message: &Val, me: Option<u64>) -> bool {
+    /// `other` is whether that plugin runs ([`crate::history::runs`]): its keywords stay in memory
+    /// after it is switched off.
+    fn combined_hide(&self, message: &Val, me: Option<u64>, other: bool) -> bool {
         let own = self
             .lock()
             .hides_in_history(message.id_at(&["author", "id"]));
-        own || {
+        own || other && {
             let mut bk = self
                 .block_keywords
                 .lock()
@@ -260,19 +262,20 @@ impl Plugin for NoBlockedMessages {
                     st.with_ignored = with_ignored(host);
                 }
                 let me = host.self_id();
+                let other = crate::history::runs(host, crate::block_keywords::PLUGIN_ID);
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };
                 let kept: Vec<Val> = list
                     .iter()
-                    .filter(|m| !self.combined_hide(m, me))
+                    .filter(|m| !self.combined_hide(m, me, other))
                     .cloned()
                     .collect();
                 if kept.len() == list.len() {
                     return Verdict::Pass;
                 }
                 let query = host.request_query();
-                let mut hide = |m: &Val| self.combined_hide(m, me);
+                let mut hide = |m: &Val| self.combined_hide(m, me, other);
                 *list =
                     crate::history::refill(host, route, query.as_deref(), list, kept, &mut hide);
                 Verdict::Changed
@@ -539,6 +542,42 @@ mod tests {
             "fetched the extra page twice: {:?}",
             h.rest_calls
         );
+    }
+
+    #[test]
+    fn one_switched_off_no_longer_filters_through_the_other() {
+        use crate::block_keywords::{BlockKeywords, PLUGIN_ID as KEYWORDS};
+        use crate::testutil::Rec;
+        const BLOCKED: &str = "no_blocked_messages";
+        let nb_state = Arc::<Mutex<State>>::default();
+        let bk_state = Arc::<Mutex<crate::block_keywords::State>>::default();
+        let chain = Chain::new(vec![
+            Box::new(NoBlockedMessages::with_store(
+                nb_state.clone(),
+                bk_state.clone(),
+            )),
+            Box::new(BlockKeywords::with_store(bk_state, nb_state)),
+        ]);
+        let mut h = Rec::default()
+            .with("filter_history", Val::Bool(true))
+            .with("blockedWords", Val::Str("spam".into()));
+        h.self_id = Some(999);
+        let shown = |h: &mut Rec| {
+            let mut page = j(r#"[{"id":"3","author":{"id":"10"},"content":"a"},
+                {"id":"2","author":{"id":"11"},"content":"spam"},
+                {"id":"1","author":{"id":"11"},"content":"b"}]"#);
+            chain.rest_response(h, "GET", "/channels/9/messages", 200, &mut page);
+            let ids = page.as_list().iter().filter_map(|m| m.id_at(&["id"]));
+            ids.collect::<Vec<_>>()
+        };
+        // Both on: both filters are in memory.
+        dispatch(&chain, &mut h, READY);
+        assert_eq!(shown(&mut h), [1]);
+        for (off, on, left) in [(KEYWORDS, BLOCKED, [2, 1]), (BLOCKED, KEYWORDS, [3, 1])] {
+            chain.set_enabled([on.to_string()]);
+            h.plugins = HashMap::from([(off.to_string(), false), (on.to_string(), true)]);
+            assert_eq!(shown(&mut h), left, "{off} is off");
+        }
     }
 
     #[test]

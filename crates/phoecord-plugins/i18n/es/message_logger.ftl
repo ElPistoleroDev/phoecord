@@ -31,6 +31,7 @@ confirm-body = Olvida todos los mensajes eliminados y el historial de ediciones 
 confirm-clear = Borrar
 confirm-cancel = Cancelar
 cleared = Registros de mensajes borrados.
+log-not-cleared = No se pudo eliminar { $file }. El motivo está en phoecord.log.
 none-to-clear = No hay mensajes eliminados de este usuario que borrar.
 
 # Lines under a message, written into its text where the row cannot draw them
