@@ -41,12 +41,7 @@ pub fn data_dir_for(
         return Some(dir);
     }
     let build = exe.parent()?;
-    let versioned = build
-        .file_name()
-        .and_then(|n| n.to_str())
-        .and_then(|n| n.strip_prefix("phoenix-"))
-        .is_some_and(|v| !v.is_empty() && v.split('.').all(|p| p.parse::<u32>().is_ok()));
-    if versioned
+    if is_versioned(build)
         && let Some(root) = build.parent()
         && root.join("Update.exe").is_file()
     {
@@ -55,9 +50,38 @@ pub fn data_dir_for(
     local.map(|l| l.join("DiscordPhoenix"))
 }
 
+/// Whether `build` is a folder of Discord's updater, `phoenix-<version>`.
+fn is_versioned(build: &Path) -> bool {
+    build
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("phoenix-"))
+        .is_some_and(|v| !v.is_empty() && v.split('.').all(|p| p.parse::<u32>().is_ok()))
+}
+
+/// [`data_dir_for`] on Linux: `LIBDISCORD_DATA_DIR`; else `phoenix` beside the
+/// `phoenix-<version>` that holds `exe` (`bin/discord-phoenix`), where Discord's own Phoenix keeps
+/// it (`~/.config/discord/phoenix`, seen on Stable 2.0.101321); else `discord-phoenix` in
+/// `data` (`$XDG_DATA_HOME`), as for a build installed elsewhere.
+pub fn linux_data_dir_for(
+    exe: &Path,
+    env_dir: Option<PathBuf>,
+    data: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(dir) = env_dir.filter(|d| !d.as_os_str().is_empty()) {
+        return Some(dir);
+    }
+    exe.ancestors()
+        .skip(1)
+        .take(2)
+        .find(|build| is_versioned(build))
+        .and_then(|build| Some(build.parent()?.join("phoenix")))
+        .filter(|dir| dir.is_dir())
+        .or_else(|| data.map(|d| d.join("discord-phoenix")))
+}
+
 /// Phoenix's data folder for the process this runs in (the loader inside Phoenix), as the reference mod's
-/// `home` finds it: Windows by [`data_dir_for`]; Linux `LIBDISCORD_DATA_DIR`, else
-/// `$XDG_DATA_HOME/discord-phoenix` (`~/.local/share`); macOS `LIBDISCORD_DATA_DIR`, else
+/// `home` finds it: Windows by [`data_dir_for`]; Linux by [`linux_data_dir_for`]; macOS `LIBDISCORD_DATA_DIR`, else
 /// `~/Library/Application Support/libdiscord`.
 pub fn data_dir_here() -> Option<PathBuf> {
     let env = |k: &str| {
@@ -75,11 +99,11 @@ pub fn data_dir_here() -> Option<PathBuf> {
         env("LIBDISCORD_DATA_DIR")
             .or_else(|| env("HOME").map(|h| h.join("Library/Application Support/libdiscord")))
     } else {
-        env("LIBDISCORD_DATA_DIR").or_else(|| {
-            env("XDG_DATA_HOME")
-                .or_else(|| env("HOME").map(|h| h.join(".local/share")))
-                .map(|d| d.join("discord-phoenix"))
-        })
+        linux_data_dir_for(
+            &std::env::current_exe().ok()?,
+            env("LIBDISCORD_DATA_DIR"),
+            env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))),
+        )
     }
 }
 
@@ -234,5 +258,26 @@ mod tests {
             Some(PathBuf::from("D"))
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn on_linux_the_data_is_beside_discords_own_builds() {
+        let discord = folder("linux").join("discord");
+        let exe = discord.join("phoenix-2.0.101989/bin/discord-phoenix");
+        let share = Some(PathBuf::from("share"));
+        let elsewhere = Some(PathBuf::from("share").join("discord-phoenix"));
+        assert_eq!(linux_data_dir_for(&exe, None, share.clone()), elsewhere);
+        std::fs::create_dir_all(discord.join("phoenix")).unwrap();
+        assert_eq!(
+            linux_data_dir_for(&exe, None, share.clone()),
+            Some(discord.join("phoenix"))
+        );
+        // PhoeCord's own install is no updater folder.
+        let own = discord.join("app/bin/discord-phoenix");
+        assert_eq!(linux_data_dir_for(&own, None, share.clone()), elsewhere);
+        assert_eq!(
+            linux_data_dir_for(&exe, Some(PathBuf::from("D")), share),
+            Some(PathBuf::from("D"))
+        );
+        let _ = std::fs::remove_dir_all(discord.parent().unwrap());
     }
 }

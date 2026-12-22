@@ -86,7 +86,7 @@ fn remove_dir(path: &Path) -> Result<Outcome> {
 }
 
 /// Undo one `step`; `entries` is the whole log (a loader copy checks the hashes recorded for it).
-fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
+fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
     match step {
         Step::Dir { path } => remove_dir(path),
         Step::File { path } => remove_file(path),
@@ -120,16 +120,18 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
             Ok(Outcome::Removed)
         }
         Step::SystemdUnit { unit } => {
-            // `systemctl disable` fails for a unit whose file is already gone (removed by hand, or
-            // by an uninstall that got this far): nothing is left to disable then.
-            let there = entries.iter().any(
-                |e| matches!(&e.step, Step::File { path } if path.ends_with(unit) && path.exists()),
-            );
-            match sys.systemd_disable(unit) {
-                Err(e) if there => Err(e),
-                Err(_) => Ok(Outcome::Kept(Kept::AlreadyGone)),
-                Ok(()) => Ok(Outcome::Removed),
+            let disabled = sys.systemd_disable(unit);
+            let file = crate::autostart::unit_path(env);
+            if disabled.is_err() && !file.exists() {
+                // systemd refuses a unit whose file is gone, and would every time: what is left of
+                // it is the link `enable` made. The proxy itself is stopped already.
+                let link = file.with_file_name("default.target.wants").join(unit);
+                match std::fs::remove_file(link) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => return Ok(Outcome::Removed),
+                }
             }
+            disabled.map(|()| Outcome::Removed)
         }
         // Only a record of the user's choice: nothing on disk to undo.
         Step::LoaderWanted { .. } => Ok(Outcome::Removed),
@@ -215,7 +217,7 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
             report.kept.push((entry.step.clone(), Kept::HoldsLog));
             None
         } else {
-            Some(undo(&entry.step, &entries, sys))
+            Some(undo(env, &entry.step, &entries, sys))
         };
         match outcome {
             None => {}
@@ -300,6 +302,14 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
     // by pattern: whatever else is in the folder is the user's. `plugins/` goes only when empty.
     for name in [
         "dev-token",
+        // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
+        phoecord_proxy::trust::BUNDLE_FILE,
+        crate::phoenix_release::LOCK_FILE,
+        crate::loader::PRELOAD_LINK,
+        // The loader inside Discord: its log, what it found in a build, what is off there.
+        "loader.log",
+        "locators.json",
+        "parts-off.json",
         "launch.log",
         "proxy.log",
         "proxy.log.old",
@@ -309,7 +319,6 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
-        crate::phoenix_release::LOCK_FILE,
         crate::phoenix_release::DEVELOPMENT_NOTICE,
     ] {
         let path = env.data_dir.join(name);
@@ -332,9 +341,12 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
             report.removed.push(Step::Dir { path });
         }
     }
-    let plugins = env.data_dir.join("plugins");
-    if std::fs::remove_dir(&plugins).is_ok() {
-        report.removed.push(Step::Dir { path: plugins });
+    // The user's own plugins and themes stay: only an empty folder goes.
+    for name in ["plugins", "themes"] {
+        let path = env.data_dir.join(name);
+        if std::fs::remove_dir(&path).is_ok() {
+            report.removed.push(Step::Dir { path });
+        }
     }
 }
 
@@ -466,20 +478,28 @@ mod tests {
     }
 
     #[test]
-    fn a_systemd_unit_removed_by_hand_does_not_keep_the_uninstall_incomplete() {
+    fn a_systemd_unit_whose_file_is_gone_is_undone() {
         let t = tempfile::tempdir().unwrap();
         let e = env(Os::Linux, t.path());
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
-        // `systemctl` fails while the unit is there: that stays to be done.
+        let unit = crate::autostart::unit_path(&e);
+        // What `systemctl enable` leaves (a link; a file does for the test).
+        let link = unit
+            .with_file_name("default.target.wants")
+            .join("phoecord.service");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&link, b"").unwrap();
         *sys.fail_on.borrow_mut() = Some("systemd_disable".into());
+        // With the file there, a failure is one.
         let r = uninstall_all(&e, &sys).unwrap();
-        assert!(matches!(r.failed[..], [(Step::SystemdUnit { .. }, _)]));
-        // Now its file is gone, and it still fails: "Unit file phoecord.service does not exist".
-        assert!(!e.config_home.join("systemd/user/phoecord.service").exists());
+        assert!(!r.is_clean());
+        assert!(link.exists());
+        // The file went in that run, so systemd refuses for good.
+        assert!(!unit.exists());
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.is_clean(), "{:?}", r.failed);
-        assert!(!e.data_dir.exists());
+        assert!(!link.exists());
     }
 
     #[test]
@@ -519,6 +539,10 @@ mod tests {
             "launch.log",
             "onboarded",
             "phoenix-update.lock",
+            "ca-bundle.pem",
+            "loader.log",
+            "locators.json",
+            "parts-off.json",
         ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
@@ -526,6 +550,7 @@ mod tests {
         std::fs::write(e.data_dir.join("updates/state.json"), b"{}").unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins")).unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins/mine")).unwrap();
+        std::fs::create_dir_all(e.data_dir.join("themes")).unwrap();
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
         let r = uninstall_all(&e, &sys).unwrap();
@@ -538,6 +563,10 @@ mod tests {
             "launch.log",
             "onboarded",
             "phoenix-update.lock",
+            "ca-bundle.pem",
+            "loader.log",
+            "locators.json",
+            "parts-off.json",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
@@ -549,6 +578,7 @@ mod tests {
             );
         }
         assert!(!e.data_dir.join("updates").exists());
+        assert!(!e.data_dir.join("themes").exists(), "empty");
         // The user's config and plugin packages stay.
         assert!(e.data_dir.join("config.toml").is_file());
         assert!(e.data_dir.join("plugins/mine").is_dir());

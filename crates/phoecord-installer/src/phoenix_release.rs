@@ -32,6 +32,8 @@ pub(crate) const UPDATE_DIR: &str = "phoenix-update";
 const AUTO_MARK: &str = ".phoecord-auto";
 /// Where check results are remembered, under PhoeCord's data folder.
 pub(crate) const CHECKS_DIR: &str = "phoenix-checks";
+/// The lock of a download; the file stays on Linux and macOS.
+pub(crate) const LOCK_FILE: &str = "phoenix-update.lock";
 /// The folder beside the builds that holds the data folder of each release.
 const DATA_DIR: &str = "data";
 
@@ -337,24 +339,22 @@ pub fn create_shortcuts(
     Ok(made)
 }
 
-/// One download at a time. The system holds the lock, not the file being there
-/// ([`crate::apply_lock`]): it ends with the process, however that ends, so a download that was
-/// killed or crashed leaves no lock behind (it used to block every install for an hour with
-/// "another Phoenix download is running").
+/// One download at a time. The system holds the lock ([`crate::apply_lock`]: an open file without
+/// sharing on Windows, `flock` elsewhere) and lets it go when the process ends however it ends, so
+/// a download that was killed or crashed leaves no lock behind (it used to block every install for
+/// an hour with "another Phoenix download is running").
 struct Lock {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg(windows)]
     path: PathBuf,
     held: Option<fs::File>,
 }
-
-/// The lock's file in the data folder.
-pub const LOCK_FILE: &str = "phoenix-update.lock";
 
 impl Lock {
     fn take(data_dir: &Path) -> io::Result<Option<Lock>> {
         fs::create_dir_all(data_dir)?;
         let path = data_dir.join(LOCK_FILE);
         Ok(crate::apply_lock::open(&path)?.map(|file| Lock {
+            #[cfg(windows)]
             path,
             held: Some(file),
         }))
@@ -363,10 +363,9 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        // Closed first: Windows cannot remove a file that is open without sharing.
+        // Closed first: Windows cannot remove a file that is open without sharing. Elsewhere the
+        // file stays: another download may have it open already, about to lock it.
         drop(self.held.take());
-        // Not on Unix: another process may have opened this file and wait on its lock, while a
-        // third would then make a new one.
         #[cfg(windows)]
         let _ = fs::remove_file(&self.path);
     }

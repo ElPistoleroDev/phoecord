@@ -405,6 +405,7 @@ gui-phase-cert = Certyfikat dla Discorda
 gui-phase-cert-sub = Utworzony na tym komputerze i zaufany. System może poprosić o potwierdzenie.
 gui-phase-autostart = Uruchamianie przy logowaniu
 gui-phase-autostart-sub = Proxy uruchamia się razem z komputerem.
+gui-phase-autostart-none = Pominięto: niedostępne w tym systemie. Proxy uruchomi się, gdy otworzysz Discorda z PhoeCord.
 gui-phase-shortcut = Skrót w menu
 gui-phase-shortcut-sub = Otwiera { $name } przez PhoeCord.
 gui-phase-shortcut-none = Pominięto: nie wybrano Discorda.

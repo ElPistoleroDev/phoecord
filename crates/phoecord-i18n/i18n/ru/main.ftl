@@ -409,6 +409,7 @@ gui-phase-cert = Сертификат для Discord
 gui-phase-cert-sub = Создаётся на этом компьютере и добавляется в доверенные. Система может попросить подтверждение.
 gui-phase-autostart = Запуск при входе в систему
 gui-phase-autostart-sub = Прокси запускается вместе с компьютером.
+gui-phase-autostart-none = Пропущено: в этой системе недоступно. Прокси запустится, когда вы откроете Discord с PhoeCord.
 gui-phase-shortcut = Ярлык в меню
 gui-phase-shortcut-sub = Открывает { $name } через PhoeCord.
 gui-phase-shortcut-none = Пропущено: Discord не выбран.

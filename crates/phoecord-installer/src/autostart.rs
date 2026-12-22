@@ -86,10 +86,12 @@ fn write_logged(log: &InstallLog, path: &Path, text: &str) -> Result<()> {
 }
 
 /// Register autostart for `env.os`. Safe to repeat: files are rewritten, nothing is logged twice, and
-/// the OS registration is only made the first time.
-pub fn install_autostart(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
+/// the OS registration is only made the first time (Linux: also when the unit file changed or was
+/// gone). `false` when there is none here: portable mode, or a Linux without systemd, where
+/// `phoecord launch` starts the proxy.
+pub fn install_autostart(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<bool> {
     if env.skip_host_write("autostart (Run key, launch agent, systemd unit)") {
-        return Ok(());
+        return Ok(false);
     }
     match env.os {
         Os::Windows => {
@@ -123,15 +125,36 @@ pub fn install_autostart(env: &Env, sys: &dyn System, log: &InstallLog) -> Resul
             }
         }
         Os::Linux => {
-            write_logged(log, &unit_path(env), &unit_text(&env.proxy_exe))?;
+            let (path, text) = (unit_path(env), unit_text(&env.proxy_exe));
+            let same = std::fs::read_to_string(&path).is_ok_and(|old| old == text);
+            write_logged(log, &path, &text)?;
             let step = Step::SystemdUnit {
                 unit: SYSTEMD_UNIT.into(),
             };
-            if !log.contains(&step)? {
-                sys.systemd_enable(SYSTEMD_UNIT)?;
+            let known = log.contains(&step)?;
+            if known && same {
+                return Ok(true);
+            }
+            match sys.systemd_enable(SYSTEMD_UNIT) {
+                Err(e) if no_program(&e) => {
+                    tracing::warn!("no autostart: this system has no systemd ({e:#})");
+                    return Ok(false);
+                }
+                other => other?,
+            }
+            if known {
+                // `enable --now` leaves a unit that runs alone, whatever its file says now.
+                sys.systemd_restart(SYSTEMD_UNIT)?;
+            } else {
                 log.record(step)?;
             }
         }
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Whether `e` is that the program to run does not exist.
+fn no_program(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }

@@ -109,6 +109,19 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - FavoriteEmojiFirst with two accounts signed in: saving the emoji you used most puts back the scores of the account that saves, not the other one's, so its real scores are not overwritten. Not seen live yet.
 - ExpressionManager: cloning a message with more than about three emoji clones them all; the later ones failed with "rate limited". Not seen live yet.
 - ExpressionManager: the emoji of a forwarded message can be cloned; the menu entry was there, but its window said there were none. Not seen live yet.
+- Linux: Discord Phoenix trusts PhoeCord's certificate right after the setup. The setup put it only where the Electron client looks, so Phoenix could not connect through PhoeCord until you added the certificate to the system yourself, as root. Not seen live yet.
+- Linux: links and copied texts from the plugins' menu entries work after a restart of the computer too. The PhoeCord that starts at sign-in starts before the desktop does, so it could not reach your browser or the clipboard; it takes the display from the running Discord now. Not seen live yet.
+- Linux: MessageLogger can again show a message that was deleted before PhoeCord saw it, from Discord's own cache; it looked for the cache in the wrong folder. Not seen live yet.
+- Linux: removing PhoeCord finishes when its autostart unit file was deleted before; until now one step failed every time and stayed on the list. Not seen live yet.
+- Linux: the setup finishes on systems without systemd (Void, Artix, Devuan and others). It stopped at the autostart step; now that step is skipped, and starting Discord through PhoeCord starts everything it needs. Not seen live yet.
+- Linux: running the setup again after PhoeCord's folder was moved, or its autostart unit was deleted, makes the autostart work again. Not seen live yet.
+- Linux: the Flatpak Discord trusts PhoeCord's certificate after the setup; it was put in a folder the Flatpak does not read. Certificates you imported in Chrome yourself no longer seem to be gone after the setup on systems that keep them in the newer folder (`~/.local/share/pki`). Run the setup once more to get this. Not seen live yet.
+- Linux: PhoeCord's own requests (updates, the Discord version check) work again after "Restart Discord" in PhoeCord's settings; the new start tried to send them through the PhoeCord that was closing. Not seen live yet.
+- Linux and macOS: a Discord Phoenix download that was interrupted no longer blocks the next one for an hour. Not seen live yet.
+- Linux: the `.tar.gz` starts on Debian 12, Ubuntu 22.04 and other systems with glibc 2.35 too; it asked for 2.39. Not seen live yet.
+- Linux: plugins work when PhoeCord's `.tar.gz` is unpacked in a folder with a space or a colon in its name; Discord started without them and nothing said why. Not seen live yet.
+- Linux: the Plugins page and `phoecord plugins` say when a plugin that is on, or a part of it, does not work there (PlatformIndicators, UserVoiceShow and RoleColorEverywhere in the member list, ImageZoom's viewer), as on Windows. Not seen live yet.
+- Removing PhoeCord also removes the log and the caches its loader wrote in the data folder. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
