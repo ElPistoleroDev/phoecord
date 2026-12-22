@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
+- Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
