@@ -44,6 +44,13 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("notification_volume", "1.4.4"),
     ("secret_ring_tone_enabler", "1.4.4"),
     ("soundboard_to_voice", "1.4.4"),
+    ("ansi_colors", "1.5.0"),
+    ("normalize_message_links", "1.5.0"),
+    ("loading_quotes", "1.5.0"),
+    ("status_presets", "1.5.0"),
+    ("edit_users", "1.5.0"),
+    ("export_messages", "1.5.0"),
+    ("pdf_preview", "1.5.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.
@@ -97,12 +104,26 @@ pub fn path(data: &Path) -> PathBuf {
 }
 
 impl Marks {
-    /// The marks in `path`; none for a file that is not there or does not read.
-    pub fn load(path: &Path) -> Marks {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default()
+    /// The marks in `path`; none for a file that is not there or holds no marks. An error when
+    /// the file is there and could not be read: saving over it would lose what it has.
+    pub fn load(path: &Path) -> std::io::Result<Marks> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|text| toml::from_str(text).ok())
+                .unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Marks::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Makes one change to the marks in `path` as they are now: another Discord may have saved
+    /// its own since these were read. When the file cannot be read only these change.
+    pub fn change(&mut self, path: &Path, change: impl FnOnce(&mut Marks)) -> std::io::Result<()> {
+        let read = Marks::load(path).map(|now| *self = now);
+        change(self);
+        read?;
+        self.save(path)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -110,7 +131,7 @@ impl Marks {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        std::fs::write(path, text)
+        phoecord_core::atomic::write(path, text.as_bytes())
     }
 
     /// A visit to the page that shows the plugins `ids`: those not seen before, which are then
@@ -152,6 +173,35 @@ mod tests {
             "removed, then nothing new"
         );
         assert!(marks.visit(["b"]).is_empty(), "back is not new");
+    }
+
+    #[test]
+    fn two_discords_keep_each_others_favourites() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = path(dir.path());
+        let mut one = Marks::load(&path).unwrap();
+        let mut two = one.clone();
+        one.change(&path, |m| m.toggle("a")).unwrap();
+        two.change(&path, |m| m.toggle("b")).unwrap();
+        one.change(&path, |m| {
+            m.hidden_buttons.insert("c".into());
+        })
+        .unwrap();
+        let saved = Marks::load(&path).unwrap();
+        assert_eq!(saved.favorites.into_iter().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(saved.hidden_buttons.len(), 1);
+    }
+
+    #[test]
+    fn marks_that_cannot_be_read_are_not_saved_over() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder in the file's place: there, and not readable as a file.
+        let path = path(dir.path());
+        std::fs::create_dir(&path).unwrap();
+        assert!(Marks::load(&path).is_err());
+        let mut marks = Marks::default();
+        assert!(marks.change(&path, |m| m.toggle("a")).is_err());
+        assert!(marks.favorites.contains("a"), "for this run");
     }
 
     #[test]
@@ -307,13 +357,13 @@ mod tests {
     fn favourites_toggle_and_survive_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = path(&dir.path().join("data"));
-        assert_eq!(Marks::load(&path), Marks::default());
+        assert_eq!(Marks::load(&path).unwrap(), Marks::default());
         let mut marks = Marks::default();
         marks.toggle("clear_urls");
         marks.toggle("no_track");
         marks.toggle("no_track");
         marks.save(&path).unwrap();
-        let read = Marks::load(&path);
+        let read = Marks::load(&path).unwrap();
         assert_eq!(
             read.favorites.into_iter().collect::<Vec<_>>(),
             ["clear_urls"]

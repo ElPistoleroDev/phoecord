@@ -145,6 +145,11 @@ impl Chain {
             .any(|p| p.manifest().id == id)
     }
 
+    /// Whether `id` is one of the plugins the chain was built with.
+    pub fn is_builtin(&self, id: &str) -> bool {
+        self.plugins.iter().any(|p| p.manifest().id == id)
+    }
+
     /// Put `plugin` in the place of the dynamic plugin with the same id. `false` when there is none.
     /// The new code gets a fresh start: if the old one was disabled by a panic, the id runs again.
     pub fn swap_dynamic(&self, plugin: Arc<dyn Plugin>) -> bool {

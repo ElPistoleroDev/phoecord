@@ -4,9 +4,12 @@
 //! are missing, import a Vencord CSS theme. No online themes.
 
 use super::system::System;
+use super::theme_schedule;
 use super::themes::{self, ThemeError};
 use phoecord_transport::config::Paths;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 /// The largest CSS theme read; Vencord themes are far smaller.
 pub const MAX_CSS: u64 = 4 * 1024 * 1024;
@@ -24,6 +27,16 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-none",
     "phoenix-themes-note",
     "phoenix-themes-conflict",
+    "phoenix-themes-schedule-title",
+    "phoenix-themes-schedule-hint",
+    "phoenix-themes-schedule-off",
+    "phoenix-themes-schedule-time",
+    "phoenix-themes-schedule-system",
+    "phoenix-themes-schedule-day",
+    "phoenix-themes-schedule-night",
+    "phoenix-themes-schedule-day-from",
+    "phoenix-themes-schedule-night-from",
+    "phoenix-themes-schedule-now",
 ];
 
 /// `<data>/themes`.
@@ -69,15 +82,32 @@ pub struct Page {
     pub note: String,
     /// Discord's colour theme paints over the active PhoeCord theme ([`super::theme_hint`]).
     pub conflict: Option<String>,
+    /// The theme by the time of day.
+    pub schedule: theme_schedule::View,
+}
+
+/// [`themes::seed`] the first time this run shows the folder `dir`, and again when it is gone:
+/// the page is laid out on the draw thread every second, and the seeding reads every shipped font.
+fn seed_once(dir: &Path) {
+    static SEEDED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut seeded = SEEDED.lock().unwrap_or_else(PoisonError::into_inner);
+    if seeded.contains(dir) && dir.exists() {
+        return;
+    }
+    if themes::seed(dir).is_ok() {
+        seeded.insert(dir.to_path_buf());
+    }
 }
 
 /// The page. The first time, when there is no themes folder, the shipped themes are written into
 /// it ([`themes::seed`]); a failure there only leaves the list empty.
 pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page {
     let dir = folder(paths);
-    let _ = themes::seed(&dir);
+    seed_once(&dir);
     let active = active_file(paths);
-    let entries = themes::page(&dir, &active).entries;
+    let mut entries = themes::page(&dir, &active).entries;
+    let schedule = theme_schedule::View::read(&paths.config, &dir);
+    schedule.mark(&mut entries);
     Page {
         title: ui("phoenix-themes-title"),
         subtitle: ui("phoenix-themes-sub"),
@@ -87,6 +117,7 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
         note: ui("phoenix-themes-note"),
         conflict: conflict.then(|| ui("phoenix-themes-conflict")),
         entries,
+        schedule,
     }
 }
 
@@ -181,6 +212,22 @@ mod tests {
         };
         std::fs::create_dir_all(t.path().join("cfg")).unwrap();
         (t, paths)
+    }
+
+    /// Every layout of the page read the shipped fonts (megabytes) on the draw thread. A font
+    /// changed after the first one shows whether they are read again.
+    #[test]
+    fn the_folder_is_seeded_once_and_again_when_it_is_gone() {
+        let (_t, paths) = fixture();
+        let dir = folder(&paths);
+        seed_once(&dir);
+        let font = dir.join(themes::SHIPPED_FILES[0].0);
+        std::fs::write(&font, "changed").unwrap();
+        seed_once(&dir);
+        assert_eq!(std::fs::read(&font).unwrap(), b"changed");
+        std::fs::remove_dir_all(&dir).unwrap();
+        seed_once(&dir);
+        assert_eq!(std::fs::read(&font).unwrap(), themes::SHIPPED_FILES[0].1);
     }
 
     #[test]

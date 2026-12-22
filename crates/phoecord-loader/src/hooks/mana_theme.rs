@@ -223,8 +223,9 @@ impl Palette {
         self.slots.len()
     }
 
+    /// Whether it changes nothing: no colour of a file's and no ClientTheme.
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        self.slots.is_empty() && self.tint.is_none()
     }
 
     /// Recolours the client's greys from the ClientTheme colour, then writes every slot into
@@ -449,9 +450,11 @@ pub trait Client {
     unsafe fn global(&self, app: usize) -> usize;
 }
 
-/// A colour table of the client's that the engine paints: where it is and what it held.
+/// A colour table of the client's that the engine paints: where it is, the `ArcInner` that holds
+/// it (one count of it is the engine's) and what it held.
 struct Painted {
     at: usize,
+    arc: Option<usize>,
     original: Buf,
 }
 
@@ -557,7 +560,8 @@ pub struct Engine {
     pending: bool,
 }
 
-/// Most tables the engine keeps; a client that makes more is not painted further.
+/// Most tables the engine keeps ([`Engine::forget_dropped`] makes room); a client that uses more
+/// at once is not painted further.
 const MAX_TABLES: usize = 64;
 
 impl Engine {
@@ -652,6 +656,9 @@ impl Engine {
                 continue;
             }
             if self.tables.len() >= MAX_TABLES {
+                self.forget_dropped(c);
+            }
+            if self.tables.len() >= MAX_TABLES {
                 return Err(format!("{MAX_TABLES} colour tables painted already"));
             }
             if let Some(arc) = arc
@@ -667,10 +674,18 @@ impl Engine {
                 // SAFETY: `strong` read it as a live `ArcInner` just now.
                 unsafe { c.bump(arc) };
             }
-            self.tables.push(Painted { at, original });
+            self.tables.push(Painted { at, arc, original });
         }
         self.seen = true;
         Ok(())
+    }
+
+    /// Forgets the tables only the engine still holds: the client makes a new one for every Nitro
+    /// colour theme and filter it computes, and drops the last. The engine's count is not given
+    /// back (the client's allocator would have to free the table), so each stays as a few KB.
+    fn forget_dropped(&mut self, c: &impl Client) {
+        self.tables
+            .retain(|t| t.arc.is_none_or(|arc| c.strong(arc) != Some(1)));
     }
 
     /// Writes the theme (or, without one, the originals) into every table; how many colours the
@@ -1866,6 +1881,31 @@ background-surface-highest = \"#ff0000\"
         );
     }
 
+    /// ClientTheme alone, with no colour of a theme file's, waits for the first flush too: the
+    /// hook goes in after the client installed its theme.
+    #[test]
+    fn client_theme_without_a_theme_file_is_painted_at_the_start() {
+        let mut client = Client0::new();
+        let mut table = Buf::filled(SHAPE.colors_size, 0);
+        table.set_u32(at("chat-background"), 0x313338ff);
+        for (i, word) in client.colors_arc[2..].iter_mut().enumerate() {
+            *word = table.word(i * 8).unwrap();
+        }
+        let fake = Fake::new();
+        fake.install(client.value());
+        let only = Theme {
+            tint: crate::theme::tint::Tint::parse("1a2b4c"),
+            ..Theme::default()
+        };
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&only));
+        assert!(engine.pending());
+        assert!(matches!(
+            unsafe { engine.flush(&fake, 1) },
+            Flushed::Themed(_)
+        ));
+        assert_eq!(client.colour(at("chat-background"), false), 0x1a2b4cff);
+    }
+
     /// A theme picked when none was set at start is painted by the flush, not only once the
     /// client installs a theme of its own.
     #[test]
@@ -1909,6 +1949,27 @@ background-surface-highest = \"#ff0000\"
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Restored);
         assert_eq!(first.colour(brand, false), original(brand));
         assert_eq!(second.colour(brand, false), original(brand));
+    }
+
+    /// A client that makes a new table for each theme (Nitro colour themes, one after another)
+    /// keeps being painted: the tables it dropped make room.
+    #[test]
+    fn tables_the_client_dropped_make_room_for_new_ones() {
+        let clients: Vec<Client0> = (0..MAX_TABLES).map(|_| Client0::new()).collect();
+        let fake = Fake::new();
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
+        for (n, client) in clients.iter().enumerate() {
+            let value = client.value();
+            assert_eq!(
+                engine.on_set_global(&fake, value.bytes().as_ptr() as usize),
+                Installed::Themed(1),
+                "theme {n}"
+            );
+            // The client's own counts of the value it replaces are given back.
+            fake.install(value);
+            assert_eq!(client.colour(at("background-brand"), false), 0xff0000ff);
+        }
+        assert!(engine.tables() <= MAX_TABLES);
     }
 
     /// A value of a shape the hook does not know is left alone, and nothing is written.

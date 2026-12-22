@@ -235,7 +235,7 @@ fn patch_expiry(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
     {
         return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
     }
-    if let Err(e) = unsafe { crate::macos::detour::write_code(base + found.state, &tail) } {
+    if let Err(e) = unsafe { crate::macos::detour::patch_code(base + found.state, &tail) } {
         return log.log(&format!(
             "no_expiry: off (cannot patch rva {:#x}: {e:?})",
             found.state
@@ -275,7 +275,7 @@ fn patch_const(
     // is a self-contained `mov w0, #k; ret` that reads no argument and returns the value the
     // function's callers already expect, so overwriting the entry with it is a complete
     // replacement of the function.
-    if let Err(e) = unsafe { crate::macos::detour::write_code(at, bytes) } {
+    if let Err(e) = unsafe { crate::macos::detour::patch_code(at, bytes) } {
         return log.log(&format!("{name}: off (cannot patch rva {rva:#x}: {e:?})"));
     }
     let mut buf = [0u8; 8];
@@ -411,7 +411,7 @@ fn apply_tweak(
     // length that reads no argument and returns a value the getter's callers already expect, so it
     // is a complete stand-in for the function. At a call site (the message fades) it is a `mov
     // w0, #1` over the `bl`, the answer its caller branches on, with the call's clobbers skipped.
-    unsafe { crate::macos::detour::write_code(at, want) }
+    unsafe { crate::macos::detour::patch_code(at, want) }
         .map_err(|e| format!("rva {:#x}: {e:?}", patch.site))?;
     let mut back = [0u8; 8];
     if !crate::macos::memory::ProcessMemory.read(at, &mut back[..len]) || back[..len] != *want {
@@ -425,6 +425,7 @@ fn apply_tweak(
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
+    log.begin_session();
     let exe = std::env::current_exe().unwrap_or_default();
     log.log(&format!(
         "phoecord-loader {} started in {} (macOS, DYLD_INSERT_LIBRARIES; constructor {} ms ago)",
@@ -445,6 +446,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     if gate_only {
         log.log("gate-only asked, ignored: macOS Phoenix has no access screen; a full start");
     }
+    crate::voice_flow::start(&log, false);
     let Some(header) = main_header() else {
         return log.log("cannot find the client's image in dyld's list");
     };
@@ -829,23 +831,21 @@ fn prepare_theme(
     crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
         log.log(&format!("{ID}: {m}"))
     });
-    let mut theme = match crate::theme::Theme::at_start(&path) {
-        Ok((theme, problems)) => {
-            for p in problems {
-                log.log(&format!(
-                    "{ID}: {}: {}: {}",
-                    path.display(),
-                    p.key,
-                    p.reason
-                ));
-            }
-            theme
-        }
-        Err(e) => {
-            log.log(&format!("{ID}: off ({}: {e})", path.display()));
-            return None;
-        }
-    };
+    // The theme of the hour, when the schedule is on.
+    let path = crate::ui::theme_schedule::path_at_start(
+        &paths.config,
+        &paths.data.join("themes"),
+        &mut |m| log.log(m),
+    );
+    let (mut theme, problems) = crate::theme::Theme::at_start(&path);
+    for p in problems {
+        log.log(&format!(
+            "{ID}: {}: {}: {}",
+            path.display(),
+            p.key,
+            p.reason
+        ));
+    }
     theme.tint = crate::worker::client_tint(&paths.config, log);
     let line =
         crate::worker::prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;
@@ -858,6 +858,10 @@ fn report_to_proxy(log: &Logger, r: &Report) {
         Ok(n) => n,
         Err(e) => return log.log(&format!("ipc: cannot name the socket: {e}")),
     };
+    // As on Linux: the proxy's MessageLogger reads a message deleted before PhoeCord saw it from
+    // Phoenix's own cache.
+    let store_dir =
+        phoecord_transport::phoenix_store::data_dir_here().map(|d| d.display().to_string());
     let msgs = [
         Msg::Hello {
             loader_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -870,7 +874,13 @@ fn report_to_proxy(log: &Logger, r: &Report) {
             ui: r.ui,
             reason: r.reason.clone(),
         },
+        // Last: an older proxy drops the connection at a type it does not know.
+        Msg::PhoenixStore {
+            dir: store_dir.unwrap_or_default(),
+        },
     ];
+    // For a proxy that comes later than the tries below, or is started anew (`report::Told`).
+    crate::report::keep(&msgs);
     let mut last = None;
     for (i, delay) in ipc::CONNECT_DELAYS_MS.iter().enumerate() {
         std::thread::sleep(Duration::from_millis(*delay));

@@ -1085,14 +1085,16 @@ async fn run(
             }
             // Phoenix on the proxy trusts only the OS store: with PhoeCord's CA not in it, every
             // connection fails and the client never gets past its start. Say so instead.
-            if let ClientStart::Injected(_) = &start {
+            if let ClientStart::Injected(s) = &start {
                 let ca_pem = paths.data.join("ca.pem");
                 // A CA that is missing or half written is made now, so the check sees the new one.
                 if !portable {
                     ca::Authority::load_or_create(&paths.data)?;
                 }
-                // Portable: trusted below, once this launch owns the proxy, and only for it.
+                // Portable: trusted below, once this launch owns the proxy, and only for it. A Linux
+                // Phoenix that got the CA in a file of its own needs no store.
                 if !portable
+                    && !trusts_by_file(s)
                     && phoecord_installer::ca::is_untrusted(
                         &phoecord_installer::system::RealSystem,
                         &ca_pem,
@@ -1383,6 +1385,12 @@ async fn serve_others(
         _ = interrupted() => Ok(false),
         () = client_watch::others_gone(|| proxy.gateways_open(), loaders, own.is_some()) => Ok(true),
     }
+}
+
+/// Whether `start` hands the client PhoeCord's CA in a file ([`linux_trust`]), so no store of the
+/// system has to hold it.
+fn trusts_by_file(start: &phoecord_installer::phoenix::Injected) -> bool {
+    cfg!(target_os = "linux") && start.env.iter().any(|(name, _)| name == "SSL_CERT_FILE")
 }
 
 /// Resolves when no process of the launched client folder is left (see [`client_watch`]); never
@@ -1709,6 +1717,21 @@ fn build_env(build: Option<&str>, data: Option<&Path>) -> Vec<(String, String)> 
     vars
 }
 
+/// The transport asked for; the bypass (`docs/BYPASS.md`) lives in the proxy, so with it on `auto`
+/// is the proxy, and a forced in-process says what is missing.
+fn launch_transport(l: &Launch, cfg: &Config) -> PhoenixTransport {
+    let transport = cfg.launch_transport(l.transport);
+    if cfg.bypass.may_go_light() {
+        match transport {
+            PhoenixTransport::InProcess => tracing::warn!(
+                "[bypass] is on but does nothing on this start: the in-process transport was asked for, and the bypass needs the proxy"
+            ),
+            _ => tracing::info!("[bypass] is on: Discord goes through the proxy"),
+        }
+    }
+    transport
+}
+
 /// The start of the Phoenix in `client`: gate-only, or the transport [`phoenix::choose`] picks.
 #[cfg(not(unix))]
 fn phoenix_start(
@@ -1750,7 +1773,7 @@ fn phoenix_start(
     let cache = paths.data.join(phoenix::CACHE_FILE);
     let inputs = phoenix::Inputs {
         os: env.os,
-        requested: l.transport.unwrap_or(cfg.phoenix.transport),
+        requested: launch_transport(l, cfg),
         exe: &client.exe,
         loader: &loader,
         signatures: signatures.as_deref(),
@@ -1845,7 +1868,7 @@ fn phoenix_start(
     if gate_only {
         println!("{}", l10n.t(unix_key("no-gate")));
     }
-    let requested = l.transport.unwrap_or(cfg.phoenix.transport);
+    let requested = launch_transport(l, cfg);
     let Some(mode) = linux_launch::mode(requested, has_loader) else {
         anyhow::bail!(tf(
             l10n,
@@ -1862,9 +1885,16 @@ fn phoenix_start(
                 &[("path", &loader.display().to_string())]
             )
         );
-        return Ok(ClientStart::Command(
-            phoecord_installer::launch::client_command(client, listen),
-        ));
+        #[allow(unused_mut)]
+        let mut cmd = phoecord_installer::launch::client_command(client, listen);
+        // A Flatpak's sandbox does not see the file.
+        #[cfg(target_os = "linux")]
+        if client.source == phoecord_installer::discover::Source::Native
+            && let Some((name, file)) = linux_trust(paths)
+        {
+            cmd.env(name, file);
+        }
+        return Ok(ClientStart::Command(cmd));
     }
     #[cfg(target_os = "linux")]
     warm_linux_locators(client, paths, l10n);
@@ -1917,13 +1947,47 @@ fn phoenix_start(
     );
     let cache = paths.data.join(phoecord_installer::phoenix::CACHE_FILE);
     let proxy = (!in_process).then_some(listen);
-    let start = linux_launch::full(client, mode, &loader, proxy, &cache, also)
+    #[cfg(target_os = "linux")]
+    let loader = linux_launch::preloadable(&loader, &paths.data);
+    #[allow(unused_mut)]
+    let mut start = linux_launch::full(client, mode, &loader, proxy, &cache, also)
         .context("no loader to preload")?;
+    #[cfg(target_os = "linux")]
+    if !in_process {
+        start.env.extend(linux_trust(paths));
+    }
     Ok(if in_process {
         ClientStart::InProcess(start)
     } else {
         ClientStart::Injected(start)
     })
+}
+
+/// The variable that makes a Linux Phoenix trust PhoeCord's CA
+/// ([`phoecord_proxy::trust::client_bundle`]); `None`, with a line about it, when the file cannot
+/// be made: then the CA has to be in the system's store.
+#[cfg(target_os = "linux")]
+fn linux_trust(paths: &Paths) -> Option<(String, String)> {
+    use phoecord_proxy::trust;
+    let made = ca::Authority::load_or_create(&paths.data).and_then(|ca| {
+        let current = std::env::var_os(linux_launch::CERT_FILE_VAR).map(std::path::PathBuf::from);
+        trust::client_bundle(
+            &ca.ca_pem_path,
+            &paths.data,
+            current.as_deref(),
+            &trust::SYSTEM_BUNDLES.map(Path::new),
+        )
+    });
+    match made {
+        Ok(file) => Some((
+            linux_launch::CERT_FILE_VAR.to_string(),
+            file.display().to_string(),
+        )),
+        Err(e) => {
+            tracing::warn!("Discord Phoenix trusts the system's certificates only: {e:#}");
+            None
+        }
+    }
 }
 
 /// The message id of a Linux or macOS Phoenix start: `cli-phoenix-linux-<what>` or

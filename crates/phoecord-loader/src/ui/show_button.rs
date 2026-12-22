@@ -38,6 +38,10 @@ pub fn off(plugin: &str) -> bool {
         .contains(plugin)
 }
 
+/// Held by the tests that change which buttons are off: they share it.
+#[cfg(test)]
+pub static TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,6 +52,7 @@ mod tests {
 
     #[test]
     fn only_an_explicit_false_switches_a_button_off_and_each_apply_replaces_the_last() {
+        let _alone = TEST.lock().unwrap_or_else(PoisonError::into_inner);
         for plugin in PLUGINS {
             assert!(!off_in(&Config::default(), plugin));
             let on = config(&format!("[plugins.{plugin}]\nshowButton = true"));

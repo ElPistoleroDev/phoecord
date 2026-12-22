@@ -47,33 +47,51 @@ fn is_game(a: &Val) -> bool {
     a.get("type").and_then(Val::as_i64) == Some(0)
 }
 
+/// What the client's presence is made of while quests run. It has a lock of its own, held for a
+/// moment only: the client's presence updates pass through it on the gateway.
+#[derive(Default)]
+pub(super) struct Spoof {
+    /// The client's last presence (`d` of its op 3), restored when the fake games go.
+    presence: Option<Val>,
+    /// `Patcher.games`.
+    pub(super) fake_games: Vec<FakeGame>,
+    /// Whether the faked game stays out of the presence: the setting, or what the window's options
+    /// chose for the run.
+    pub(super) hide_activity: bool,
+}
+
 impl Engine {
     /// `Patcher.add` + `applyExclusive`: the fake game joins the presence.
     pub(super) fn fake_game_add(&mut self, host: &mut dyn Host, game: FakeGame) {
-        if self.fake_games.iter().any(|g| g.quest == game.quest) {
+        let mut s = self.spoof.lock();
+        if s.fake_games.iter().any(|g| g.quest == game.quest) {
             return;
         }
-        self.fake_games.push(game);
-        self.send_presence(host);
+        s.fake_games.push(game);
+        s.send_presence(host);
     }
 
     /// `Patcher.remove`: the game goes; the last one restores the previous presence.
     pub(super) fn fake_game_remove(&mut self, host: &mut dyn Host, quest: &str) {
-        let before = self.fake_games.len();
-        self.fake_games.retain(|g| g.quest != quest);
-        if self.fake_games.len() != before {
-            self.send_presence(host);
+        let mut s = self.spoof.lock();
+        let before = s.fake_games.len();
+        s.fake_games.retain(|g| g.quest != quest);
+        if s.fake_games.len() != before {
+            s.send_presence(host);
         }
     }
 
     /// `Patcher.clean`.
     pub(super) fn fake_games_clear(&mut self, host: &mut dyn Host) {
-        if !self.fake_games.is_empty() {
-            self.fake_games.clear();
-            self.send_presence(host);
+        let mut s = self.spoof.lock();
+        if !s.fake_games.is_empty() {
+            s.fake_games.clear();
+            s.send_presence(host);
         }
     }
+}
 
+impl Spoof {
     /// The presence with the fake games (or, with none left, the real one), sent at once.
     /// `hideActivity` keeps the fake game out of the presence (the script skips `rpc()`).
     fn send_presence(&mut self, host: &mut dyn Host) {
@@ -137,7 +155,9 @@ impl Engine {
         self.apply_fakes(d);
         true
     }
+}
 
+impl Engine {
     /// Your own voice channel, from your op 4 sends and your `VOICE_STATE_UPDATE`s.
     pub(super) fn voice_seen(&mut self, d: &Val) {
         let channel = d.id_at(&["channel_id"]);

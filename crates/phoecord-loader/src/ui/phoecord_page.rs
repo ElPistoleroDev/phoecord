@@ -343,6 +343,8 @@ pub enum Edit {
     Analytics(bool),
     AutoUpdate(bool),
     Transport(PhoenixTransport),
+    /// From the Themes page.
+    ThemeSchedule(super::theme_schedule::Edit),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -395,6 +397,7 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
             .map_err(|e| EditError::Config(format!("{e:#}")))?,
         Edit::AutoUpdate(on) => set_auto_update(config, *on),
         Edit::Transport(t) => config.phoenix.transport = *t,
+        Edit::ThemeSchedule(edit) => super::theme_schedule::Schedule::apply(config, edit),
     }
     Ok(())
 }

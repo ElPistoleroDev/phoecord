@@ -22,7 +22,7 @@
 #![cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Block, Builders, Child, Composed};
+use crate::hooks::element::{Block, Builders, Child, Composed, intern};
 use crate::hooks::frames::Frames;
 use crate::hooks::hover_card::{self, Tip};
 use crate::hooks::kit_draw::{KitDraw, surface_style};
@@ -85,7 +85,7 @@ pub type Texts = Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 /// ReadAllNotificationsButton: a round icon button, as Vencord's sits among the servers.
 const READ_ALL: &str = "read_all_notifications_button";
 
-/// The hover group of Read All's tooltip.
+/// The prefix of a button's tooltip hover group (the button's place follows).
 const TIP_GROUP: &str = "phoecord-rail-tip";
 /// The tooltip's width: within the server list's.
 const TIP_WIDTH: f32 = 72.0;
@@ -328,7 +328,12 @@ pub unsafe fn decorate(
         key_base: RAIL_KEYS,
     };
     let mut drawn = Vec::with_capacity(nodes.len());
-    for (node, name) in &nodes {
+    for (index, (node, name)) in nodes.iter().enumerate() {
+        // A group of its own: buttons sharing one name share the client's hover state, and one
+        // button's tooltip answered for its neighbour's (as on the chat bar).
+        let Some(group) = intern(&format!("{TIP_GROUP}-{index}")) else {
+            continue;
+        };
         // SAFETY: forwarded from the caller's contract.
         let Some(element) = (unsafe { kit.draw(node) }) else {
             continue;
@@ -343,7 +348,7 @@ pub unsafe fn decorate(
                     memory,
                     element,
                     &Tip {
-                        group: TIP_GROUP,
+                        group,
                         text,
                         width: TIP_WIDTH,
                         top: tip_top(text),
@@ -652,6 +657,39 @@ mod tests {
         assert_eq!(buttons.len(), MAX_BUTTONS);
         assert!(buttons.iter().all(|b| b.plugin == "c"));
         assert_eq!(buttons[0].entry, "e0");
+    }
+
+    #[test]
+    fn each_button_has_a_tooltip_group_of_its_own() {
+        use crate::hooks::element::stand_in;
+        use crate::hooks::frames::tests::Direct;
+        struct Two;
+        impl MenuSink for Two {
+            fn items(&self) -> Vec<Item> {
+                vec![item("a", "x", "server_list"), item("b", "y", "server_list")]
+            }
+            fn click(&self, _: &str, _: &str, _: MenuClick) {}
+        }
+        let bar = RailButtons::new(Some(Arc::new(Two)));
+        bar.refresh();
+        stand_in::take_looks();
+        let mut out = [0x11usize, 0x22, 0x33, 0];
+        // SAFETY: the stand-ins, and an element of this test.
+        assert!(unsafe {
+            decorate(
+                &stand_in::BUILDERS,
+                &Direct,
+                &bar,
+                out.as_mut_ptr() as usize,
+            )
+        });
+        let mut groups: Vec<String> = stand_in::take_looks()
+            .into_iter()
+            .filter_map(|l| l.group)
+            .filter(|g| g.starts_with(TIP_GROUP))
+            .collect();
+        groups.sort();
+        assert_eq!(groups, [format!("{TIP_GROUP}-0"), format!("{TIP_GROUP}-1")]);
     }
 
     #[test]

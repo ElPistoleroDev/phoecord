@@ -29,10 +29,12 @@ pub mod bit {
     pub const EMOJI: u16 = 1 << 5;
     /// It has attachments, embeds, stickers or components (or a forwarded message does).
     pub const MEDIA: u16 = 1 << 6;
+    /// It has a PDF attachment.
+    pub const PDFS: u16 = 1 << 7;
 }
 
 /// Every flag, in the order of their bits.
-pub const ALL_BITS: [u16; 7] = [
+pub const ALL_BITS: [u16; 8] = [
     bit::OWN,
     bit::ATTACHMENTS,
     bit::IMAGES,
@@ -40,6 +42,7 @@ pub const ALL_BITS: [u16; 7] = [
     bit::TEXT_FILES,
     bit::EMOJI,
     bit::MEDIA,
+    bit::PDFS,
 ];
 
 /// The flag a condition tests; `None` for [`MenuWhen::Always`] (and a condition a newer version
@@ -53,6 +56,7 @@ pub fn bit_of(when: MenuWhen) -> Option<u16> {
         MenuWhen::HasTextFiles => bit::TEXT_FILES,
         MenuWhen::HasCustomEmoji => bit::EMOJI,
         MenuWhen::HasMedia => bit::MEDIA,
+        MenuWhen::HasPdfs => bit::PDFS,
         _ => return None,
     })
 }
@@ -97,6 +101,17 @@ fn type_of(a: &Val) -> String {
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase()
+}
+
+/// Whether an attachment is a PDF: by its type, else (no type, or a generic one) by its name.
+pub fn is_pdf(attachment: &Val) -> bool {
+    match type_of(attachment).as_str() {
+        "application/pdf" | "application/x-pdf" => true,
+        "" | "application/octet-stream" => {
+            extension(attachment.str_at(&["filename"]).unwrap_or("")) == "pdf"
+        }
+        _ => false,
+    }
 }
 
 /// Whether `text` holds a custom emoji, `<:name:id>` or `<a:name:id>`.
@@ -150,6 +165,9 @@ pub fn facts_of(message: &Val, me: Option<u64>) -> u16 {
             || TEXT_EXTENSIONS.contains(&ext.as_str())
         {
             f |= bit::TEXT_FILES;
+        }
+        if is_pdf(a) {
+            f |= bit::PDFS;
         }
     }
     for e in items(message, "embeds") {
@@ -427,6 +445,31 @@ pub fn wait_changed(seen: u64, limit: Duration) -> u64 {
         .wait_timeout_while(n, limit, |n| *n == seen)
         .unwrap_or_else(PoisonError::into_inner);
     *n
+}
+
+fn known_accounts() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<u64>> {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+    static OWN: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+    OWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Says that `id` is one of this client's accounts (the transport, as it learns them): a user menu
+/// entry may be for your own accounts only.
+pub fn note_account(id: u64) {
+    let new = known_accounts().insert(id);
+    if new {
+        changed_now();
+    }
+}
+
+/// This client's accounts so far.
+pub fn accounts() -> Vec<u64> {
+    known_accounts().iter().copied().collect()
+}
+
+pub fn is_account(id: u64) -> bool {
+    known_accounts().contains(&id)
 }
 
 #[cfg(test)]

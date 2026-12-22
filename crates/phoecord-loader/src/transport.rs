@@ -334,6 +334,17 @@ impl InProcessTransport {
         Ok(())
     }
 
+    /// One modal event for `plugin`, run on this thread: call it off the UI thread.
+    pub fn modal_event(
+        &self,
+        plugin: &str,
+        event: phoecord_core::UiEvent<'_>,
+    ) -> Result<(), String> {
+        let effects = self.hooks.engine().modal_event(plugin, event)?;
+        self.deliver(|d| d.effects(effects));
+        Ok(())
+    }
+
     /// What the user did with plugin modals (2.3.12): runs each plugin's handler for it, off the
     /// calling thread (it is the client's UI thread, and a handler may take its time or open
     /// another modal), and delivers what it queues.

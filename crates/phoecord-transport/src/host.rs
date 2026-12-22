@@ -217,37 +217,51 @@ impl KvStore {
         self.dir.join(id).join("kv.json")
     }
 
-    fn map(&mut self, id: &str) -> &mut serde_json::Map<String, serde_json::Value> {
+    /// The keys of `id`. An error when its file is there but cannot be read now (a backup or a
+    /// virus scanner holds it): it is not taken for an empty one, which the next save would make
+    /// it.
+    fn map(
+        &mut self,
+        id: &str,
+    ) -> std::io::Result<&mut serde_json::Map<String, serde_json::Value>> {
         if !self.cache.contains_key(id) {
-            let loaded = std::fs::read(self.file(id))
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default();
+            let loaded = match std::fs::read(self.file(id)) {
+                Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+                    tracing::warn!("{id}: its stored values are damaged ({e}); it starts anew");
+                    if self.persist {
+                        // The next save would write over what may still be told from it.
+                        let file = self.file(id);
+                        let _ = std::fs::rename(&file, file.with_extension("json.damaged"));
+                    }
+                    Default::default()
+                }),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+                Err(e) => return Err(e),
+            };
             self.cache.insert(id.to_string(), loaded);
         }
-        self.cache.get_mut(id).unwrap()
+        Ok(self.cache.get_mut(id).unwrap())
     }
 
     /// A copy of every key of `id`.
     pub fn dump(&mut self, id: &str) -> serde_json::Map<String, serde_json::Value> {
-        self.map(id).clone()
+        self.map(id).map(|m| m.clone()).unwrap_or_default()
     }
 
     pub fn get(&mut self, id: &str, key: &str) -> Option<Val> {
-        self.map(id).get(key).cloned().map(Val::from_json)
+        let map = self.map(id).ok()?;
+        map.get(key).cloned().map(Val::from_json)
     }
 
     pub fn set(&mut self, id: &str, key: &str, value: &Val) -> std::io::Result<()> {
-        self.map(id).insert(key.to_string(), value.to_json());
+        self.map(id)?.insert(key.to_string(), value.to_json());
         if !self.persist {
             return Ok(());
         }
-        let bytes = serde_json::to_vec_pretty(self.map(id))?;
+        let bytes = serde_json::to_vec_pretty(self.map(id)?)?;
         let path = self.file(id);
         std::fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &path)
+        phoecord_core::atomic::write(&path, &bytes)
     }
 }
 
@@ -404,6 +418,13 @@ impl Shared {
     pub(crate) fn forget_modal(&self, plugin: &str, modal: &str) {
         let key = (plugin.to_string(), modal.to_string());
         self.modal_accounts.lock().unwrap().remove(&key);
+    }
+
+    /// A package was removed: what is kept in memory of its data goes with its folder, so the same
+    /// plugin installed again does not find (and write back) what the user deleted.
+    pub fn forget_plugin(&self, id: &str) {
+        self.kv.lock().unwrap().cache.remove(id);
+        self.timers.forget(id);
     }
 
     /// Everything in `id`'s `kv.json`.
@@ -634,20 +655,33 @@ fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
             .map_or(all.len(), |i| before + i + 1),
         None => 0,
     };
-    let mut name = path.as_os_str().to_owned();
-    name.push(".tmp");
-    let tmp = PathBuf::from(name);
-    let done = std::fs::write(&tmp, &all[start..]).and_then(|()| std::fs::rename(&tmp, path));
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    done
+    phoecord_core::atomic::write(path, &all[start..])
+}
+
+/// Whether a plugin may write a file of this name in its folder: a bare name that means the same
+/// file on every system (Windows reads `C:x` as a path on another drive, `x:y` as a stream of `x`
+/// and drops trailing dots and spaces), and none of the package's own files. A plugin that
+/// appends to its `plugin.toml` would grant itself events and `fetch` hosts nobody agreed to.
+fn is_data_name(file: &str) -> bool {
+    const OWN: &[&str] = &[
+        "plugin.toml",
+        "plugin.wasm",
+        "kv.json",
+        "kv.json.tmp",
+        ".catalog.json",
+        "i18n",
+    ];
+    !file.is_empty()
+        && !file.contains(['/', '\\', ':'])
+        && !file.chars().any(char::is_control)
+        && !file.ends_with(['.', ' '])
+        && !OWN.iter().any(|own| file.eq_ignore_ascii_case(own))
 }
 
 impl ProxyHost<'_> {
     /// Where the running plugin's data file `file` (a bare name) is.
     fn data_file(&self, file: &str) -> Result<PathBuf, String> {
-        if self.plugin.is_empty() || file.is_empty() || file.contains(['/', '\\']) || file == ".." {
+        if self.plugin.is_empty() || !is_data_name(file) {
             return Err(format!("invalid data file name {file:?}"));
         }
         Ok(self.shared.plugins_dir.join(&self.plugin).join(file))
@@ -1105,6 +1139,65 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
     }
 
     #[test]
+    fn a_damaged_store_is_put_aside() {
+        let dir = temp("kv-damaged");
+        let file = dir.join("a/kv.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"pins":[1,2"#).unwrap();
+        let mut seen = KvStore::memory_only(dir.clone());
+        assert_eq!(seen.get("a", "pins"), None);
+        assert!(file.exists(), "a read-only host moves nothing");
+        let mut kv = KvStore::new(dir.clone());
+        kv.set("a", "n", &Val::Int(1)).unwrap();
+        let aside = std::fs::read_to_string(dir.join("a/kv.json.damaged")).unwrap();
+        assert_eq!(aside, r#"{"pins":[1,2"#);
+        assert_eq!(KvStore::new(dir).get("a", "n"), Some(Val::Int(1)));
+    }
+
+    /// A `kv.json` another program holds at the first read keeps what is in it.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_store_is_not_taken_for_an_empty_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp("kv-locked");
+        KvStore::new(dir.clone())
+            .set("a", "pins", &Val::Int(7))
+            .unwrap();
+        let mut kv = KvStore::new(dir.clone());
+        let mut exclusive = std::fs::OpenOptions::new();
+        let held = exclusive
+            .read(true)
+            .share_mode(0)
+            .open(kv.file("a"))
+            .unwrap();
+        assert_eq!(kv.get("a", "pins"), None);
+        assert!(kv.set("a", "other", &Val::Int(1)).is_err());
+        drop(held);
+        kv.set("a", "other", &Val::Int(1)).unwrap();
+        assert_eq!(kv.get("a", "pins"), Some(Val::Int(7)));
+        assert_eq!(KvStore::new(dir.clone()).dump("a").len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another process may be at its own write of the same file: neither uses a temporary file the
+    /// other one knows (here that name cannot be written at all).
+    #[test]
+    fn saving_does_not_share_a_temporary_file() {
+        let dir = temp("own-tmp");
+        for taken in ["config.toml.tmp", "a/kv.json.tmp", "a/log.jsonl.tmp"] {
+            std::fs::create_dir_all(dir.join(taken)).unwrap();
+        }
+        Config::default().save(&dir.join("config.toml")).unwrap();
+        let mut kv = KvStore::new(dir.clone());
+        kv.set("a", "n", &Val::Int(7)).unwrap();
+        let log = dir.join("a").join("log.jsonl");
+        std::fs::write(&log, "old line\nnew\n").unwrap();
+        trim_file(&log, 8).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "new\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_read_only_host_writes_nothing_and_schedules_nothing() {
         let dir = temp("read-only");
         let cfg_path = dir.join("config.toml");
@@ -1151,6 +1244,53 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         );
         assert!(h.append_data("../x", "l").is_err());
         assert!(h.append_data(r"a\b", "l").is_err());
+    }
+
+    #[test]
+    fn a_plugin_cannot_write_its_own_package_or_leave_its_folder() {
+        let dir = temp("append-own");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        for bad in [
+            "plugin.toml",
+            "PLUGIN.TOML",
+            "plugin.toml.",
+            "plugin.toml ",
+            "plugin.toml::$DATA",
+            "plugin.wasm",
+            "kv.json",
+            ".catalog.json",
+            "i18n",
+            "C:phoecord-escaped.txt",
+            "a:b",
+            "a\0",
+            "..",
+            ".",
+            "",
+        ] {
+            assert!(h.append_data(bad, "x").is_err(), "{bad:?}");
+            assert!(h.trim_data(bad, 0).is_err(), "{bad:?}");
+        }
+        assert!(!dir.join("p").exists());
+        h.append_data("quests.v2.jsonl", "x").unwrap();
+    }
+
+    #[test]
+    fn a_removed_packages_values_are_not_kept_in_memory() {
+        let dir = temp("kv-forget");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        h.kv_set("token", Val::Int(7));
+        h.schedule(1000, "tick").unwrap();
+        std::fs::remove_dir_all(dir.join("p")).unwrap();
+        shared.forget_plugin("p");
+        // Installed again: it starts empty, and no timer of the old one is left.
+        assert_eq!(h.kv_get("token"), None);
+        assert_eq!(shared.timers.pending("p"), 0);
     }
 
     #[test]

@@ -72,6 +72,8 @@ pub mod http;
 #[cfg(desktop_locators)]
 pub mod image;
 #[cfg(desktop_locators)]
+pub mod loading_tip;
+#[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
@@ -169,6 +171,8 @@ pub mod video_player;
 #[cfg(desktop_locators)]
 pub mod views;
 pub mod voice_join;
+#[cfg(desktop_locators)]
+pub mod voice_user_row;
 #[cfg(desktop_locators)]
 pub mod wheel;
 

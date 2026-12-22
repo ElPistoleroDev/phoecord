@@ -1,7 +1,8 @@
 //! The one hook on the function that builds a voice user's row under a voice channel
 //! (`voice_user_row`), shared by everything that changes that row: CallTimer's hover card
 //! ([`crate::hooks::voice_user_card`]) and FakeDeafen's marks on your own row
-//! ([`crate::hooks::voice_mark`]). Each is a [`Part`]: [`add`] it, then [`install`] (which
+//! ([`crate::hooks::voice_mark`]), and RoleColorEverywhere's role colours
+//! ([`crate::hooks::voice_user_color`]). Each is a [`Part`]: [`add`] it, then [`install`] (which
 //! detours the builder once, whoever asks first).
 //!
 //! The channel list calls the builder for each row, on the UI thread. Its fifth argument points
@@ -35,6 +36,9 @@ pub struct Row {
     /// The member's record (the fifth argument), the client's own.
     pub record: usize,
     pub arg6: usize,
+    /// The ninth argument: a pointer to the context the builder asks the theme lookup with, on
+    /// a build whose builder takes nine words (Stable 2.0.101652, `voice_user_color`).
+    pub arg9: usize,
 }
 
 /// Something that changes a voice user's row. Every call is on the UI thread, in the middle of a
@@ -44,6 +48,13 @@ pub trait Part: Send + Sync {
     fn record(&self, row: &Row) -> Vec<(usize, u8)> {
         let _ = row;
         Vec::new()
+    }
+
+    /// Right before the builder runs: what this returns is dropped right after it returns, also
+    /// when it unwinds (a palette slot lent for the call and put back on drop).
+    fn during(&self, row: &Row) -> Option<Box<dyn std::any::Any>> {
+        let _ = row;
+        None
     }
 
     /// The row was built: its element is at `out`, still the caller's to take.
@@ -170,20 +181,23 @@ mod hook {
     ) -> usize {
         // On this frame, so it outlives the builder, which only borrows the record.
         let mut copy = Copied([0; RECORD_MAX]);
-        // Before the call: the builder may consume what the arguments point at.
-        let (row, copied) = catch_unwind(AssertUnwindSafe(|| {
+        // Before the call: the builder may consume what the arguments point at. What the parts
+        // hold for the call is a local, dropped after the original, also when it unwinds.
+        let (row, copied, held) = catch_unwind(AssertUnwindSafe(|| {
             let row = Row {
                 user: row_user(&ProcessMemory, record),
                 flag,
                 guild,
                 record,
                 arg6,
+                arg9: a9,
             };
             let edits: Vec<_> = parts().flat_map(|p| p.record(&row)).collect();
             let copied = edited(&ProcessMemory, record, &edits, &mut copy);
-            (Some(row), copied)
+            let held: Vec<_> = parts().filter_map(|p| p.during(&row)).collect();
+            (Some(row), copied, held)
         }))
-        .unwrap_or((None, false));
+        .unwrap_or((None, false, Vec::new()));
         let drawn = if copied {
             (&raw const copy) as usize
         } else {
@@ -195,6 +209,7 @@ mod hook {
             let original: RowFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
             original(out, a2, flag, guild, drawn, arg6, a7, a8, a9, a10, a11, a12)
         };
+        drop(held);
         if let Some(row) = row {
             for part in parts() {
                 // SAFETY: the original has just written the row's element to `out`, on this
@@ -214,8 +229,14 @@ mod hook {
 mod tests {
     use super::*;
     use crate::hooks::ProcessMemory;
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    use std::sync::{Mutex, PoisonError};
 
     const USER: u64 = 1_315_719_335_662_190_733;
+
+    /// The original and the parts are the process's: the tests that call the detour take turns.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    static TURN: Mutex<()> = Mutex::new(());
 
     /// Readable up to `len` bytes past `at`.
     struct Upto {
@@ -293,6 +314,7 @@ mod tests {
     #[test]
     fn the_builder_draws_from_the_copy_and_the_parts_see_its_element() {
         use std::sync::atomic::{AtomicUsize, Ordering};
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         static SEEN: AtomicUsize = AtomicUsize::new(0);
 
         /// Writes the two flags it was given and the sum of the other arguments to `out`.
@@ -356,5 +378,90 @@ mod tests {
             assert_eq!(SEEN.load(Ordering::SeqCst), flags + 0x1000);
             assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
         }
+    }
+    /// What [`Part::during`] returns lives exactly as long as the builder runs: it is given back
+    /// before any [`Part::after`], and also when the builder unwinds.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn what_a_part_holds_is_given_back_right_after_the_builder() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        use std::sync::atomic::Ordering;
+
+        /// The one user this part looks at, so that it leaves the other test's rows alone.
+        const HELD: u64 = USER ^ 2;
+        /// The second argument that makes the stand-in builder panic.
+        const DIE: usize = 0xdead;
+        static EVENTS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+        fn event(name: &'static str) {
+            EVENTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(name);
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        unsafe extern "C-unwind" fn builder(
+            out: usize,
+            a2: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+            _: usize,
+        ) -> usize {
+            event("built");
+            assert_ne!(a2, DIE, "the test's own panic");
+            out
+        }
+
+        struct Lent;
+        impl Drop for Lent {
+            fn drop(&mut self) {
+                event("given back");
+            }
+        }
+        struct Holds;
+        impl Part for Holds {
+            fn during(&self, row: &Row) -> Option<Box<dyn std::any::Any>> {
+                (row.user == Some(HELD)).then(|| {
+                    event("held");
+                    Box::new(Lent) as Box<dyn std::any::Any>
+                })
+            }
+            unsafe fn after(&self, row: &Row, _: usize) {
+                if row.user == Some(HELD) {
+                    event("after");
+                }
+            }
+        }
+
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(add(Box::new(Holds)));
+        hook::ORIGINAL.store(builder as hook::RowFn as usize, Ordering::SeqCst);
+        let mut mine = record();
+        mine.0[USER_AT..USER_AT + 8].copy_from_slice(&HELD.to_le_bytes());
+        let record = (&raw const mine) as usize;
+        let mut out = [0usize; 2];
+        let at = (&raw mut out) as usize;
+        let call = |a2: usize| {
+            EVENTS
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
+            let returned = catch_unwind(AssertUnwindSafe(|| {
+                // SAFETY: the stand-in builder over this test's buffers.
+                unsafe { hook::row(at, a2, 0, 0, record, 0, 0, 0, 0, 0, 0, 0) }
+            }));
+            let events = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+            (returned.ok(), events.clone())
+        };
+        let whole = vec!["held", "built", "given back", "after"];
+        assert_eq!(call(0), (Some(at), whole));
+        assert_eq!(call(DIE), (None, vec!["held", "built", "given back"]));
     }
 }

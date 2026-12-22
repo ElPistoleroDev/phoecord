@@ -353,10 +353,9 @@ async fn forward(
             raw
         };
         let mut plain = plain;
-        if let Ok(j) = serde_json::from_slice(&plain) {
-            let mut v = Val::from_json(j);
+        if let Ok(mut v) = serde_json::from_slice::<Val>(&plain) {
             if app.on_response_as(session, &method, &route, query.as_deref(), status, &mut v) {
-                plain = Bytes::from(serde_json::to_vec(&v.to_json())?);
+                plain = Bytes::from(serde_json::to_vec(&v)?);
             }
             crate::profile_cache::remember(&path, query.as_deref(), &v);
         }

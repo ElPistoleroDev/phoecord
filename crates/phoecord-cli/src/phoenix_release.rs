@@ -363,6 +363,11 @@ pub(crate) fn install_command(
                 &[("path", &app.display().to_string())]
             )
         );
+        // One that stopped after its files were in place was never listed: it is finished here.
+        let (chosen, listed) = list_install(&paths.config, &app, None)?;
+        if listed {
+            install_shortcuts(paths, &chosen)?;
+        }
         if machine {
             print_lines(&[done_line()]);
         }
@@ -388,23 +393,8 @@ pub(crate) fn install_command(
     if machine {
         print_lines(&lines.unpacked());
     }
-    // PhoeCord's install is "installed somewhere else" for discovery: listed in `clients`.
-    let mut chosen = cfg.clone();
-    chosen.phoenix.release = release;
-    let listed = phoecord_installer::early_access::list_phoecord_install(&app, &mut chosen.clients);
-    if listed || release != cfg.phoenix.release {
-        chosen.save(&paths.config)?;
-    }
-    if windows {
-        let env = phoecord_installer::system::Env::system()?;
-        rules::create_shortcuts(
-            &env,
-            &phoecord_installer::system::RealSystem,
-            phoecord_installer::early_access::desktop_dir_if_enabled(&chosen.extra).as_deref(),
-        )?;
-    } else {
-        linux_shortcuts(paths, &chosen);
-    }
+    let (chosen, _) = list_install(&paths.config, &app, Some(release))?;
+    install_shortcuts(paths, &chosen)?;
     println!(
         "{}",
         tf(
@@ -415,6 +405,38 @@ pub(crate) fn install_command(
     );
     if machine {
         print_lines(&[done_line()]);
+    }
+    Ok(())
+}
+
+/// Puts PhoeCord's own install in `app` among the config's `clients` ("installed somewhere else"
+/// for discovery) and follows `release` when given. The config is read here, not before the
+/// download: what was changed in those minutes stays. Returns it, and whether `app` is new in it.
+fn list_install(
+    config: &Path,
+    app: &Path,
+    release: Option<PhoenixRelease>,
+) -> Result<(Config, bool)> {
+    let mut cfg = Config::load_or_init(config)?;
+    let listed = phoecord_installer::early_access::list_phoecord_install(app, &mut cfg.clients);
+    let release = release.unwrap_or(cfg.phoenix.release);
+    if listed || release != cfg.phoenix.release {
+        cfg.phoenix.release = release;
+        cfg.save(config)?;
+    }
+    Ok((cfg, listed))
+}
+
+fn install_shortcuts(paths: &Paths, cfg: &Config) -> Result<()> {
+    if cfg!(windows) {
+        let env = phoecord_installer::system::Env::system()?;
+        rules::create_shortcuts(
+            &env,
+            &phoecord_installer::system::RealSystem,
+            phoecord_installer::early_access::desktop_dir_if_enabled(&cfg.extra).as_deref(),
+        )?;
+    } else {
+        linux_shortcuts(paths, cfg);
     }
     Ok(())
 }
@@ -593,6 +615,26 @@ mod install_tests {
     fn lines(steps: &[Progress]) -> Vec<String> {
         let mut p = ProgressLines::default();
         steps.iter().flat_map(|s| p.feed(*s)).collect()
+    }
+
+    #[test]
+    fn a_finished_install_is_listed_and_keeps_what_changed_during_the_download() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config.toml");
+        let app = t.path().join("app");
+        // Switched on in Discord while Phoenix was downloading.
+        let mut other = Config::default();
+        other.set_enabled("translate", true).unwrap();
+        other.save(&config).unwrap();
+        let (_, listed) = list_install(&config, &app, Some(PhoenixRelease::Canary)).unwrap();
+        assert!(listed);
+        let cfg = Config::load(&config).unwrap();
+        assert_eq!(cfg.clients, std::slice::from_ref(&app));
+        assert_eq!(cfg.phoenix.release, PhoenixRelease::Canary);
+        assert!(cfg.is_enabled("translate"));
+        let (cfg, listed) = list_install(&config, &app, None).unwrap();
+        assert!(!listed);
+        assert_eq!(cfg.phoenix.release, PhoenixRelease::Canary);
     }
 
     #[test]

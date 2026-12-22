@@ -105,6 +105,7 @@ struct Report {
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
+    log.begin_session();
     let exe = std::env::current_exe().unwrap_or_default();
     log.log(&format!(
         "phoecord-loader {} started in {} (Linux, LD_PRELOAD; constructor {} ms ago)",
@@ -125,6 +126,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
              as everything else, not a separate early hook; a full start",
         );
     }
+    crate::voice_flow::start(&log, false);
     if let Some(r) = analyze(&log, launched.as_ref()) {
         report_to_proxy(&log, &r);
     }
@@ -581,6 +583,8 @@ fn report_to_proxy(log: &Logger, r: &Report) {
             dir: store_dir.clone().unwrap_or_default(),
         },
     ];
+    // For a proxy that comes later than the tries below, or is started anew (`report::Told`).
+    crate::report::keep(&msgs);
     let mut last = None;
     for (i, delay) in ipc::CONNECT_DELAYS_MS.iter().enumerate() {
         std::thread::sleep(Duration::from_millis(*delay));

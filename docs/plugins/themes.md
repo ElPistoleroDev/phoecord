@@ -15,8 +15,9 @@ seconds.
 
 ## The file
 
-Put it as `theme.toml` next to `config.toml`. It is read when the client starts, and only when it
-sets at least one real palette token.
+Put it as `theme.toml` next to `config.toml`. It is read when the client starts and
+again whenever it changes. A file that cannot be read as TOML changes nothing and is reported in
+the loader log; once it is mended it applies.
 
 ```toml
 name = "Midnight"
@@ -30,7 +31,7 @@ background-brand = "#8c9eff"
 ```
 
 - `name`: shown in the themes picker. Without it, the file name is used.
-- `[remap]` and `[background]`: see below (task 3.1.4).
+- `[remap]` (Windows only) and `[background]` (Windows and macOS): see below (task 3.1.4).
 - `[elements]`: CSS rules that style the client's elements, see below.
 - `[colors]`: Phoenix palette token → colour. The keys are Phoenix's own 749 design-token names
   (`background-brand`, `text-default`, `border-subtle`, …; the full list is
@@ -80,7 +81,7 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 
 ```toml
 [background]
-image = "midnight.png"   # next to theme.toml, or an absolute path
+image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 # image = "https://example.com/picture.jpg"   # or an https link
 fit = "cover"            # optional: "cover" (default) fills the window, "contain" shows it whole
 ```
@@ -107,8 +108,7 @@ translucent. On 0.1.0.2208 two colours cover the whole window, and both have to 
 (Or with alpha, e.g. `"#1a1a1e" = "#1a1a1e99"`, to tint the picture.) With `#121214` fully
 transparent the title bar area shows the system's own title bar (light on a light Windows
 theme); a little alpha keeps it dark. Translucent `[colors]`
-tokens would do it too, but on 0.1.0.2208 `[colors]` applies only after the client's own theme
-changes once (an open issue of 2.3.1); `[remap]` applies from the start.
+tokens do it too.
 
 - png, jpg, webp or gif, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
@@ -200,4 +200,6 @@ The variables it knows, by token:
 | `status-warning` | `--status-warning`, `--yellow-300` |
 | `status-danger` | `--status-danger`, `--red-400` |
 
-When several of them are in one file, the last one wins, as in CSS.
+When several of them are in one file, the last one wins, as in CSS. Colours set for the light
+appearance only (`.theme-light`, `@media (prefers-color-scheme: light)`) count only where nothing
+else in the file sets them.

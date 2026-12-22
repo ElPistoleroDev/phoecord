@@ -57,6 +57,7 @@ impl Part {
                 if !k.trim().eq_ignore_ascii_case("content-disposition") {
                     return l.to_string();
                 }
+                let filename = format!("filename=\"{}\"", quote(name));
                 let mut kept: Vec<String> = Vec::new();
                 for (i, p) in params(v).into_iter().enumerate() {
                     let p = p.trim();
@@ -69,10 +70,14 @@ impl Part {
                         continue;
                     }
                     if key.eq_ignore_ascii_case("filename") {
-                        kept.push(format!("filename=\"{}\"", quote(name)));
+                        kept.push(filename.clone());
                     } else {
                         kept.push(p.to_string());
                     }
+                }
+                // Only a `filename*` was there: without any name the part would be no file.
+                if !kept.contains(&filename) {
+                    kept.push(filename);
                 }
                 format!("{}: {}", k, kept.join("; "))
             })
@@ -353,6 +358,19 @@ mod tests {
             h.contains("filename=\"new.txt\"") && !h.contains("filename*"),
             "{h}"
         );
+    }
+
+    #[test]
+    fn a_part_with_only_filename_star_keeps_a_name() {
+        let part = Part {
+            headers:
+                b"Content-Disposition: form-data; name=\"files[0]\"; filename*=utf-8''%C3%A9.png"
+                    .to_vec(),
+            data: Vec::new(),
+        };
+        let renamed = part.renamed("é.png");
+        assert_eq!(renamed.filename().as_deref(), Some("é.png"));
+        assert!(!String::from_utf8_lossy(&renamed.headers).contains("filename*"));
     }
 
     #[test]

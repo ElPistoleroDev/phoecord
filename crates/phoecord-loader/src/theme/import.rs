@@ -3,7 +3,8 @@
 //! A Vencord theme is CSS for the web client. What carries over to a native palette are its colour
 //! custom properties: `--background-primary: #313338;` and the like, set on `:root`, `.theme-dark`
 //! or `.visual-refresh`. [`import`] reads every such declaration, resolves `var(--x)` references
-//! inside the file, keeps the ones [`MAP`] knows (the last one wins, as in CSS) and reports the
+//! inside the file, keeps the ones [`MAP`] knows (the last one wins, as in CSS; one set for the light
+//! appearance only gives way to any other) and reports the
 //! rest as unsupported. Everything else in the file (selectors, layouts, fonts, images) has no
 //! counterpart and is not looked at.
 //!
@@ -264,11 +265,44 @@ fn with_param_defaults(css: &str) -> String {
     out
 }
 
-/// Reads a Vencord CSS theme.
+/// `css` without its blocks for the light appearance only (`.theme-light`,
+/// `@media (prefers-color-scheme: light)`), and those blocks.
+fn split_light(css: &str) -> (String, String) {
+    use super::elements::ThemeMode;
+    use super::elements::read;
+    let (clean, _) = read::blank_comments(css);
+    let (mut rest, mut light) = (String::with_capacity(clean.len()), String::new());
+    let mut kept = 0;
+    for statement in read::statements(&clean, 0).0 {
+        let Some((body, start)) = statement.body else {
+            continue;
+        };
+        let scope = if statement.head.starts_with('@') {
+            read::classify_media(statement.head)
+        } else {
+            read::global_scope(statement.head)
+        };
+        if scope.is_some_and(|s| !s.includes(ThemeMode::Dark)) {
+            let end = (start + body.len() + 1).min(clean.len());
+            rest.push_str(&clean[kept..statement.at]);
+            light.push_str(&clean[statement.at..end]);
+            kept = end;
+        }
+    }
+    rest.push_str(&clean[kept..]);
+    (rest, light)
+}
+
+/// Reads a Vencord CSS theme. What it sets for the light appearance only counts where nothing
+/// else in the file sets it, so a theme with both keeps its dark colours.
 pub fn import(css: &str) -> Imported {
     let css = &with_param_defaults(css);
-    let user = declarations(css);
-    let mut decls: Vec<(String, String, bool)> = Vec::new();
+    let (rest, light) = split_light(css);
+    let user = declarations(&rest);
+    let mut decls: Vec<(String, String, bool)> = declarations(&light)
+        .into_iter()
+        .map(|(n, v)| (n, v, false))
+        .collect();
     // Midnight's module first (its colour rules are on unless the theme says `--colors: off`), so
     // the theme file's own variables come last and win.
     if imports_midnight(css)
@@ -386,6 +420,28 @@ mod tests {
         assert!(r.bad.iter().any(|b| b.starts_with("--status-danger")));
     }
 
+    /// Discord's own order, and most themes': the dark block, then the light one.
+    #[test]
+    fn a_theme_with_dark_and_light_colours_keeps_the_dark_ones() {
+        let light = ".theme-light { --bg: #ffffff; --background-primary: var(--bg); \
+                     --text-link: #0000ff; }";
+        let media = "@media (prefers-color-scheme: light) { :root { --text-normal: #000; } }";
+        let r = import(&format!(
+            ".theme-dark {{ --bg: #101010; --background-primary: var(--bg); \
+             --text-normal: #eee; }} /* light */ {light} {media}"
+        ));
+        assert_eq!(r.colors["background-base-low"], "#101010");
+        assert_eq!(r.colors["text-default"], "#eee");
+        // Set for light only: still read, as in a theme that is light only.
+        assert_eq!(r.colors["text-link"], "#0000ff");
+        assert_eq!(import(light).colors["background-base-low"], "#ffffff");
+        // A block for both appearances is not a light one.
+        let both = import(
+            ".theme-dark { --text-link: #111; } .theme-dark, .theme-light { --text-link: #222; }",
+        );
+        assert_eq!(both.colors["text-link"], "#222");
+    }
+
     #[test]
     fn the_toml_loads_back_as_a_theme() {
         let text = import(CSS).to_toml("Mid\"night");
@@ -418,6 +474,17 @@ mod tests {
     const MIDNIGHT_THEME: &str = include_str!("midnight/midnight.theme.css");
     const MIDNIGHT_REFERENCE: &str = include_str!("midnight/reference.txt");
     const MIDNIGHT_TOML: &str = include_str!("../../../../themes/midnight.toml");
+
+    /// The one colour the shipped Midnight and system24 do not take from the original: the
+    /// critical notice is there drawn in the panels' colour under text of nearly the same colour
+    /// (contrast 1.1). An import keeps the original's.
+    fn with_readable_notice(want: &str) -> String {
+        let line = want
+            .lines()
+            .find(|l| l.starts_with("notice-background-critical = "))
+            .unwrap();
+        want.replace(line, "notice-background-critical = \"#ca6e8c\"")
+    }
 
     /// The `[colors]` text `phoecord theme import midnight.theme.css` makes.
     fn midnight_import_toml() -> String {
@@ -519,7 +586,7 @@ mod tests {
 
     #[test]
     fn the_shipped_midnight_theme_is_what_the_import_makes() {
-        let want = midnight_import_toml();
+        let want = with_readable_notice(&midnight_import_toml());
         let (generated, elements) = split_elements(MIDNIGHT_TOML);
         if std::env::var_os("PHOECORD_REGEN_MIDNIGHT").is_some() {
             let header = generated
@@ -589,7 +656,7 @@ mod tests {
 
     #[test]
     fn the_shipped_system24_theme_is_what_the_import_makes() {
-        let want = import(SYSTEM24_THEME).to_toml("system24");
+        let want = with_readable_notice(&import(SYSTEM24_THEME).to_toml("system24"));
         let (generated, elements) = split_elements(SYSTEM24_TOML);
         if std::env::var_os("PHOECORD_REGEN_SYSTEM24").is_some() {
             let header = generated

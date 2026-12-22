@@ -305,10 +305,12 @@ pub enum MenuWhen {
     HasCustomEmoji,
     /// A message with attachments, embeds, stickers or components.
     HasMedia,
+    /// A message with a PDF attachment. Added in v1 (2026-12-22).
+    HasPdfs,
 }
 
 impl MenuWhen {
-    pub const ALL: [MenuWhen; 8] = [
+    pub const ALL: [MenuWhen; 9] = [
         MenuWhen::Always,
         MenuWhen::OwnMessage,
         MenuWhen::HasAttachments,
@@ -317,6 +319,7 @@ impl MenuWhen {
         MenuWhen::HasTextFiles,
         MenuWhen::HasCustomEmoji,
         MenuWhen::HasMedia,
+        MenuWhen::HasPdfs,
     ];
 
     /// The stable name (`when` in `plugin.toml`, and on the loader pipe).
@@ -330,6 +333,7 @@ impl MenuWhen {
             MenuWhen::HasTextFiles => "has_text_files",
             MenuWhen::HasCustomEmoji => "has_custom_emoji",
             MenuWhen::HasMedia => "has_media",
+            MenuWhen::HasPdfs => "has_pdfs",
         }
     }
 

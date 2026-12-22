@@ -19,8 +19,8 @@ use crate::ui::kit::ICON_BUTTON;
 /// What is shown over the element.
 #[derive(Clone, Copy, Debug)]
 pub struct Card<'a> {
-    /// The hover group. Every element of a surface may share one name: the client keeps a stack
-    /// for each.
+    /// The hover group. Each element drawn at the same time needs a name of its own: those that
+    /// share one share the client's hover state.
     pub group: &'static str,
     /// The card's own style. `opacity` is not used: the hover owns it.
     pub style: Style,

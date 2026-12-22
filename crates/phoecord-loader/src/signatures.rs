@@ -69,7 +69,16 @@ fn toml_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// file to the next. Any change the loader could see (a file added, removed, renamed or edited,
 /// even a comment) changes it; a folder that does not exist hashes like an empty one. Part of the
 /// key of the Phoenix check cache (2.2.8): a signature hot-fix (2.2.10) re-runs the check.
+///
+/// The PhoeCord release and its locators' code are part of it: most hooks are found by the
+/// structural locators, not by a table, so what one release did not find (or failed with, the
+/// "failed" mark) says nothing about the next one.
 pub fn folder_hash(dir: &Path) -> io::Result<String> {
+    folder_hash_as(dir, crate::structural::PHOECORD, phoecord_sigs::SOURCE)
+}
+
+/// [`folder_hash`] as release `phoecord` with the locator code `source` (tests).
+fn folder_hash_as(dir: &Path, phoecord: &str, source: &str) -> io::Result<String> {
     use sha2::{Digest, Sha256};
     let files = match toml_files(dir) {
         Ok(f) => f,
@@ -77,6 +86,10 @@ pub fn folder_hash(dir: &Path) -> io::Result<String> {
         Err(e) => return Err(e),
     };
     let mut h = Sha256::new();
+    for part in [phoecord, source] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
     // The compiled-in tables count too: a PhoeCord update with new signatures re-runs the check.
     h.update((BUILTIN.len() as u64).to_le_bytes());
     h.update(BUILTIN.as_bytes());
@@ -543,6 +556,23 @@ mod tests {
         std::fs::write(dir.join("c.toml"), "bc").unwrap();
         assert_ne!(folder_hash(&dir).unwrap(), before);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What an older release did not find, or failed with, is checked again by the next one even
+    /// when no signature table changed.
+    #[test]
+    fn folder_hash_changes_with_the_release_and_its_locators() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = folder_hash_as(dir.path(), "1.4.3", "aa").unwrap();
+        assert_eq!(folder_hash_as(dir.path(), "1.4.3", "aa").unwrap(), old);
+        assert_ne!(folder_hash_as(dir.path(), "1.4.4", "aa").unwrap(), old);
+        assert_ne!(folder_hash_as(dir.path(), "1.4.3", "bb").unwrap(), old);
+        let here = folder_hash_as(
+            dir.path(),
+            crate::structural::PHOECORD,
+            phoecord_sigs::SOURCE,
+        );
+        assert_eq!(folder_hash(dir.path()).unwrap(), here.unwrap());
     }
 
     /// A hot-fix table that replaces a compiled-in one with fewer entries is reported, by file,

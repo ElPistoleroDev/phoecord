@@ -111,6 +111,11 @@ pub trait System {
     /// Stop the PhoeCord proxy processes (`<exe> run` or `<exe> launch ...`) of the binaries in
     /// `exes`, except the calling process. Returns the process ids stopped; none running is `Ok([])`.
     fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>>;
+    /// Windows: take the flow service with its driver off ([`crate::flow`]; asks for administrator
+    /// rights when it is there). The folder that was removed.
+    fn remove_flow(&self) -> Result<Option<PathBuf>> {
+        Ok(None)
+    }
     /// Windows: create (or overwrite) the shortcut `lnk` that runs `target` with `args`.
     fn shortcut_create(
         &self,
@@ -396,6 +401,10 @@ impl System for RealSystem {
         run(phoecord_proxy::process::command("systemctl").args(["--user", "restart", unit]))
     }
 
+    fn remove_flow(&self) -> Result<Option<PathBuf>> {
+        crate::flow::remove()
+    }
+
     fn shortcut_create(
         &self,
         lnk: &Path,
@@ -468,8 +477,12 @@ pub mod fake {
         pub check_fails: RefCell<bool>,
         /// The Run key "in the registry": `run_key_set` and `run_key_delete` change it.
         pub run_values: RefCell<Vec<(String, String)>>,
+        /// `systemctl` is not there.
+        pub no_systemd: RefCell<bool>,
         /// `StartupApproved\Run` "in the registry".
         pub approved: RefCell<Vec<(String, Vec<u8>)>>,
+        /// The flow service's folder, when it is "installed".
+        pub flow: RefCell<Option<PathBuf>>,
     }
 
     impl FakeSystem {
@@ -487,6 +500,12 @@ pub mod fake {
     }
 
     impl System for FakeSystem {
+        fn remove_flow(&self) -> Result<Option<PathBuf>> {
+            if self.flow.borrow().is_some() {
+                self.hit("remove_flow".into())?;
+            }
+            Ok(self.flow.borrow_mut().take())
+        }
         fn trust_ca(&self, ca_pem: &Path) -> Result<()> {
             self.hit(format!("trust_ca {}", ca_pem.display()))?;
             let fp = phoecord_proxy::trust::fingerprint(ca_pem)?;
@@ -547,6 +566,10 @@ pub mod fake {
             self.hit(format!("launchctl_unload {}", plist.display()))
         }
         fn systemd_enable(&self, unit: &str) -> Result<()> {
+            if *self.no_systemd.borrow() {
+                return Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+                    .context("running systemctl");
+            }
             self.hit(format!("systemd_enable {unit}"))
         }
         fn systemd_disable(&self, unit: &str) -> Result<()> {

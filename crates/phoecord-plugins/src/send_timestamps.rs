@@ -109,8 +109,9 @@ fn parse_time(inner: &str, now: OffsetDateTime, zone: &dyn Zone) -> Option<i64> 
     let at = |date: Date| -> Option<OffsetDateTime> {
         let naive = date.with_time(Time::from_hms(h, m, 0).ok()?).assume_utc();
         // The offset can change across the day (DST): ask for it at the wanted moment.
-        let guess = naive.to_offset(zone.offset_at(naive));
-        let offset = zone.offset_at(guess);
+        // `naive` is the wall clock read as UTC, hours from that moment: near it first.
+        let near = naive - Duration::seconds(zone.offset_at(naive).whole_seconds().into());
+        let offset = zone.offset_at(near);
         Some(
             date.with_time(Time::from_hms(h, m, 0).ok()?)
                 .assume_offset(offset),
@@ -382,5 +383,37 @@ mod tests {
         let mut body = j(r#"{"content":"at `18:30`"}"#);
         let out = chain.rest_request(&mut off, "POST", "/channels/9/messages", Some(&mut body));
         assert_eq!(out, Outcome::Untouched);
+    }
+
+    /// New York on 2026-03-08: the clocks go from 02:00 (-5) to 03:00 (-4) at 07:00 UTC.
+    struct NewYork;
+
+    impl Zone for NewYork {
+        fn offset_at(&self, at: OffsetDateTime) -> UtcOffset {
+            if at < datetime!(2026-03-08 07:00 UTC) {
+                offset!(-5)
+            } else {
+                offset!(-4)
+            }
+        }
+    }
+
+    #[test]
+    fn a_time_in_the_hours_after_the_clocks_change_is_right() {
+        let now = datetime!(2026-03-08 05:30 UTC);
+        let unix = |text| parse_time(text, now, &NewYork).unwrap();
+        // 05:00 there is 09:00 UTC, not 10:00.
+        assert_eq!(
+            unix("5:00"),
+            datetime!(2026-03-08 09:00 UTC).unix_timestamp()
+        );
+        assert_eq!(
+            unix("1:30"),
+            datetime!(2026-03-08 06:30 UTC).unix_timestamp()
+        );
+        assert_eq!(
+            unix("12:00"),
+            datetime!(2026-03-08 16:00 UTC).unix_timestamp()
+        );
     }
 }

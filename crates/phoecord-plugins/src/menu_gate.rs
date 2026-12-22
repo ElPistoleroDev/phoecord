@@ -10,6 +10,7 @@
 //!   "Clear Message Logs": messages it kept something of (an edit, a deletion), as the reference mod's
 //!   `action_visible` has them;
 //! * VoiceChatUtilities' "Voice Tools": voice and stage channels;
+//! * StatusPresets' "Status presets…": your own user menu, of any account signed in here;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
 //!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
 //!   image, and so on. Those are decided from the flags PhoeCord keeps of every message it saw
@@ -23,7 +24,7 @@
 //! is asked per target over the pipe with [`code`] and [`answer`]. An entry nothing here knows is
 //! always drawn.
 
-use crate::{message_logger, voice_chat_utilities, voice_download};
+use crate::{message_logger, status_presets, voice_chat_utilities, voice_download};
 use phoecord_core::MenuWhen;
 use phoecord_core::message_facts::{self, bit};
 use std::time::Duration;
@@ -55,13 +56,17 @@ pub enum Kind {
     /// Messages MessageLogger kept after their deletion: "Remove Deleted Message" is drawn on
     /// these. A loader that does not know this kind leaves it out of its copy and asks per target.
     DeletedMessages = 11,
+    /// This client's own accounts ([`message_facts::note_account`]): "Status presets…" is drawn on these users.
+    OwnAccounts = 12,
+    /// Messages with a PDF ([`MenuWhen::HasPdfs`]).
+    WithPdfs = 13,
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 13] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -73,9 +78,11 @@ impl Kind {
         Kind::WithEmoji,
         Kind::WithMedia,
         Kind::DeletedMessages,
+        Kind::OwnAccounts,
+        Kind::WithPdfs,
     ];
 
-    /// The kind of message flag this is, `None` for the three plugin-fed sets.
+    /// The kind of message flag this is, `None` for the sets that are not of messages' flags.
     pub fn flag(self) -> Option<u16> {
         Some(match self {
             Kind::OwnMessages => bit::OWN,
@@ -85,6 +92,7 @@ impl Kind {
             Kind::WithTextFiles => bit::TEXT_FILES,
             Kind::WithEmoji => bit::EMOJI,
             Kind::WithMedia => bit::MEDIA,
+            Kind::WithPdfs => bit::PDFS,
             _ => return None,
         })
     }
@@ -107,6 +115,7 @@ impl Kind {
             2 => Some(Kind::DeletedMessages),
             3 => Some(Kind::LoggedMessages),
             4 => Some(Kind::NonVoiceChannels),
+            5 => Some(Kind::OwnAccounts),
             c if c > WHEN_CODE => Kind::from_u8(c - WHEN_CODE).filter(|k| k.flag().is_some()),
             _ => None,
         }
@@ -120,6 +129,7 @@ impl Kind {
             Kind::VoiceMessages => 8_192,
             Kind::LoggedMessages | Kind::DeletedMessages => 20_000,
             Kind::NonVoiceChannels => 50_000,
+            Kind::OwnAccounts => 64,
             _ => message_facts::KEPT,
         }
     }
@@ -132,6 +142,7 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
         Kind::LoggedMessages => message_logger::shared_marks().ids(),
         Kind::DeletedMessages => message_logger::shared_marks().deleted_ids(),
         Kind::NonVoiceChannels => voice_chat_utilities::non_voice_channels(),
+        Kind::OwnAccounts => message_facts::accounts(),
         other => other
             .flag()
             .map(|f| message_facts::shared().ids(f))
@@ -173,6 +184,7 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
         ("message_logger", message_logger::MENU_REMOVE_DELETED) => Some(2),
         ("message_logger", message_logger::MENU_CLEAR_LOGS) => Some(3),
         (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS) => Some(4),
+        (status_presets::ID, status_presets::MENU) => Some(5),
         _ => None,
     }
 }
@@ -190,6 +202,7 @@ pub fn answer(code: u8, target: u64) -> bool {
         2 => message_logger::shared_marks().is_deleted(target),
         3 => message_logger::shared_marks().get(target).is_some(),
         4 => voice_chat_utilities::is_voice_channel(target),
+        5 => message_facts::is_account(target),
         c => Kind::of_code(c)
             .and_then(Kind::flag)
             .is_none_or(|f| message_facts::shared().has(target, f)),
@@ -223,8 +236,22 @@ mod tests {
             ("message_logger", "remove_deleted_message"),
             ("message_logger", "clear_message_logs"),
             ("voice_chat_utilities", "voice_tools"),
+            ("status_presets", "status_presets"),
         ] {
             assert!(code(p, e).is_some(), "{p}/{e}");
+        }
+    }
+
+    #[test]
+    fn status_presets_are_in_the_menus_of_your_own_accounts_only() {
+        let (mine, second, friend) = (7_100_001, 7_100_002, 7_100_003);
+        message_facts::note_account(mine);
+        message_facts::note_account(second);
+        let code = code("status_presets", "status_presets").unwrap();
+        for (user, shown) in [(mine, true), (second, true), (friend, false)] {
+            assert_eq!(answer(code, user), shown);
+            let pushed = snapshot(Kind::OwnAccounts);
+            assert_eq!(answer_from(code, user, |_, id| pushed.contains(&id)), shown);
         }
     }
 
@@ -305,6 +332,10 @@ mod tests {
         assert_eq!(
             when(&crate::copy_file_contents::CopyFileContents::new()),
             MenuWhen::HasTextFiles
+        );
+        assert_eq!(
+            when(&crate::pdf_preview::PdfPreview::new()),
+            MenuWhen::HasPdfs
         );
         assert_eq!(
             when(&crate::hide_media::HideMedia::new()),

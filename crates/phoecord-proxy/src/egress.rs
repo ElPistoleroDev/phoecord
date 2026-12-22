@@ -1,7 +1,10 @@
 //! Outgoing connections of the proxy. With `upstream` set in `config.toml` (`socks5://host:port` or
 //! `http://host:port`), every connection PhoeCord opens to the internet, intercepted or tunnelled,
 //! goes through that proxy; unset means a direct connection. Meant for VPN and zapret users.
+//! With the bypass on (`docs/BYPASS.md`) and no `upstream`, Discord's hosts are reached the way
+//! [`crate::bypass`] says.
 
+use crate::bypass::Out;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::net::SocketAddr;
@@ -46,17 +49,26 @@ impl Upstream {
 
 /// Connects to the first address that answers, trying every resolved address at once so a dead
 /// route (a broken IPv6 default, for example) does not hold up a working one until the timeout.
-async fn connect_any(addrs: Vec<SocketAddr>, what: &str) -> Result<TcpStream> {
+pub(crate) async fn connect_any(addrs: Vec<SocketAddr>, what: &str) -> Result<TcpStream> {
     if addrs.is_empty() {
         bail!("{what} has no addresses");
     }
     if addrs.len() == 1 {
         return Ok(TcpStream::connect(addrs[0]).await?);
     }
-    let mut tries = FuturesUnordered::new();
-    for addr in addrs {
-        tries.push(async move { TcpStream::connect(addr).await });
-    }
+    first_of(addrs, what, TcpStream::connect).await
+}
+
+/// The first of `addrs` that `open` connects to, all tried at once.
+pub(crate) async fn first_of<F>(
+    addrs: Vec<SocketAddr>,
+    what: &str,
+    open: impl Fn(SocketAddr) -> F,
+) -> Result<TcpStream>
+where
+    F: Future<Output = std::io::Result<TcpStream>>,
+{
+    let mut tries: FuturesUnordered<_> = addrs.into_iter().map(open).collect();
     let mut last = None;
     while let Some(result) = tries.next().await {
         match result {
@@ -70,13 +82,16 @@ async fn connect_any(addrs: Vec<SocketAddr>, what: &str) -> Result<TcpStream> {
 }
 
 /// Open a TCP connection to `host:port`, through `upstream` when there is one.
-pub async fn connect(upstream: Option<&Upstream>, host: &str, port: u16) -> Result<TcpStream> {
+pub async fn connect(upstream: Option<&Upstream>, host: &str, port: u16) -> Result<Out> {
     let Some(up) = upstream else {
+        if let Some(way) = crate::bypass::way(host) {
+            return way.connect(host, port).await;
+        }
         let addrs = tokio::net::lookup_host((host, port))
             .await
             .with_context(|| format!("resolving {host}"))?
             .collect();
-        return connect_any(addrs, &format!("{host}:{port}")).await;
+        return Ok(connect_any(addrs, &format!("{host}:{port}")).await?.into());
     };
     let (Upstream::Socks5 { addr } | Upstream::Http { addr }) = up;
     let addrs = tokio::net::lookup_host(addr.as_str())
@@ -101,7 +116,7 @@ pub async fn connect(upstream: Option<&Upstream>, host: &str, port: u16) -> Resu
             anyhow::anyhow!("upstream proxy {addr} stalled while connecting to {host}:{port}")
         })?
         .with_context(|| format!("upstream proxy {addr}, target {host}:{port}"))?;
-    Ok(s)
+    Ok(s.into())
 }
 
 async fn socks5(s: &mut TcpStream, host: &str, port: u16) -> Result<()> {

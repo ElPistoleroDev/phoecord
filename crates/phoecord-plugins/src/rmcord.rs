@@ -310,7 +310,7 @@ fn days_in_month(y: i64, m: i64) -> i64 {
 }
 
 /// The local UTC offset in seconds at this unix time (0 when the system will not say).
-fn local_offset(unix_secs: i64) -> i64 {
+pub(crate) fn local_offset(unix_secs: i64) -> i64 {
     time::OffsetDateTime::from_unix_timestamp(unix_secs)
         .ok()
         .and_then(|t| time::UtcOffset::local_offset_at(t).ok())
@@ -320,7 +320,7 @@ fn local_offset(unix_secs: i64) -> i64 {
 /// What JavaScript's `new Date(text).getTime()` gives for the shapes the panel's date inputs make:
 /// `YYYY-MM-DD` (UTC), `YYYY-MM-DDTHH:MM[:SS[.fff]]` (local time), and the same with `Z` or
 /// `+HH:MM` (that zone). `None` for anything else.
-fn parse_date(text: &str) -> Option<i64> {
+pub(crate) fn parse_date(text: &str) -> Option<i64> {
     let text = text.trim();
     let (date, rest) = match text.split_once(['T', ' ']) {
         Some((d, r)) => (d, Some(r)),
@@ -377,7 +377,7 @@ fn parse_date(text: &str) -> Option<i64> {
     Some(naive - offset * 1000)
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -431,7 +431,7 @@ fn num(v: &Val) -> Option<f64> {
 }
 
 /// X of "rate limited: ... retry in X.Xs".
-fn retry_in(err: &str) -> Option<f64> {
+pub(crate) fn retry_in(err: &str) -> Option<f64> {
     if !err.contains("rate limited") {
         return None;
     }
@@ -505,6 +505,9 @@ enum Next {
     Threads,
 }
 
+/// Channels a report names as given up.
+const SKIPPED_SHOWN: usize = 5;
+
 struct Delays {
     search: f64,
     delete: f64,
@@ -521,6 +524,8 @@ struct Progress {
     filtered: u64,
     /// Messages left in place, by why.
     kept: std::collections::BTreeMap<Kept, u64>,
+    /// Channels given up before they were searched to the end, a line each.
+    skipped: Vec<String>,
     total: i64,
     current: Option<String>,
     eta: Option<String>,
@@ -769,9 +774,17 @@ fn report(host: &dyn Host, p: &Progress) -> String {
                 ("reasons", &reasons.join(", ")),
             ],
         ));
-    } else {
+    } else if p.skipped.is_empty() {
         out.push(' ');
         out.push_str(&t(host, "rmcord-report-all", &[]));
+    }
+    // A run over many channels names the first few; the log has them all.
+    for line in p.skipped.iter().take(SKIPPED_SHOWN) {
+        out.push(' ');
+        out.push_str(line);
+    }
+    if p.skipped.len() > SKIPPED_SHOWN {
+        out.push_str(&format!(" (+{})", p.skipped.len() - SKIPPED_SHOWN));
     }
     if p.filtered > 0 {
         out.push(' ');
@@ -942,6 +955,7 @@ fn step(host: &mut dyn Host, st: &mut State) {
                 };
                 let Some((guild, label)) = found else {
                     let text = t(host, "rmcord-log-not-found", &[("id", &id.to_string())]);
+                    job.progress.skipped.push(text.clone());
                     note(host, job, text);
                     continue;
                 };
@@ -1001,6 +1015,7 @@ fn step(host: &mut dyn Host, st: &mut State) {
                         "rmcord-log-search-error",
                         &[("status", &status), ("label", &label)],
                     );
+                    job.progress.skipped.push(text.clone());
                     note(host, job, text);
                     end_channel(job);
                     job.next = Next::Channel;
@@ -1689,7 +1704,7 @@ fn text_of(v: &Val) -> Option<String> {
 }
 
 /// `(subcommand, options)` of a `/phoecord <sub>` interaction.
-fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
+pub(crate) fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
     let data = body.get("data")?;
     if data.get("name").and_then(text_of).as_deref() != Some("phoecord") {
         return None;
@@ -1716,11 +1731,11 @@ fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, String)>)> {
     Some((name, options))
 }
 
-fn is_interaction(method: &str, route: &str) -> bool {
+pub(crate) fn is_interaction(method: &str, route: &str) -> bool {
     method == "POST" && route.trim_end_matches('/') == "/interactions"
 }
 
-fn opt<'a>(options: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(crate) fn opt<'a>(options: &'a [(String, String)], name: &str) -> Option<&'a str> {
     options
         .iter()
         .find(|(k, _)| k == name)
@@ -2812,6 +2827,20 @@ mod tests {
 
     fn report_of(h: &Rec) -> String {
         h.notes.last().map(|n| n.1.clone()).unwrap_or_default()
+    }
+
+    /// Discord refused the search, or the channel is not known: nothing was looked at, so the
+    /// report does not say that nothing is left.
+    #[test]
+    fn a_channel_that_could_not_be_searched_is_in_the_report() {
+        let p = plugin();
+        let mut h = host().answer("GET", &format!("{}0", &DM_SEARCH[4..]), 403, "{}");
+        run(&p, &mut h, &[("action", "start"), ("channels", "20,999")]);
+        drain(&p, &mut h, 20);
+        let report = report_of(&h);
+        assert!(!report.contains("Nothing of yours was left"), "{report}");
+        assert!(report.contains("Search error (403)"), "{report}");
+        assert!(report.contains("Channel 999 not found"), "{report}");
     }
 
     #[test]

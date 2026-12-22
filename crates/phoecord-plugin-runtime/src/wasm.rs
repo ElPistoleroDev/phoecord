@@ -14,11 +14,11 @@ use phoecord_core::{
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap, UpdateDeadline};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -285,11 +285,71 @@ struct Job {
     event: wit::Event,
 }
 
+/// Most table elements (function pointers) a guest may have in all its tables.
+const MAX_TABLE_ELEMENTS: usize = 1 << 20;
+
+/// What a guest may take of the host's memory: all its linear memories together, and all its
+/// tables together (a component can declare many of each). Past a limit the guest traps.
+struct Limits {
+    memory: usize,
+    memory_used: usize,
+    elements_used: usize,
+}
+
+impl Limits {
+    fn new(memory: usize) -> Limits {
+        Limits {
+            memory,
+            memory_used: 0,
+            elements_used: 0,
+        }
+    }
+}
+
+impl ResourceLimiter for Limits {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> Result<bool, Error> {
+        let used = self
+            .memory_used
+            .saturating_add(desired.saturating_sub(current));
+        if used > self.memory {
+            return Err(Error::msg(format!(
+                "over the limit of {} bytes of memory",
+                self.memory
+            )));
+        }
+        self.memory_used = used;
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        _: Option<usize>,
+    ) -> Result<bool, Error> {
+        let used = self
+            .elements_used
+            .saturating_add(desired.saturating_sub(current));
+        if used > MAX_TABLE_ELEMENTS {
+            return Err(Error::msg(format!(
+                "over the limit of {MAX_TABLE_ELEMENTS} table elements"
+            )));
+        }
+        self.elements_used = used;
+        Ok(true)
+    }
+}
+
 /// The data of one plugin's `Store`.
 struct State {
     up: Sender<Up>,
     down: Receiver<Down>,
-    limits: StoreLimits,
+    limits: Limits,
     /// When the current job started, and how long it has spent waiting for the host since.
     started: Instant,
     host_wait: Duration,
@@ -298,12 +358,26 @@ struct State {
     rights: Vec<Right>,
     /// Rights a call was refused for, so each is logged once.
     refused: Vec<Right>,
+    /// Whether there is a caller to answer host calls: not while the guest is instantiated and
+    /// asked for its manifest, where waiting for an answer would never end.
+    serving: bool,
+    /// The guest called the host before `serving`; said once at its first event.
+    called_early: bool,
+    /// The last line it logged before `serving`: where it panicked, if it does not start.
+    early_log: Option<String>,
 }
+
+/// What a host call answers while the plugin starts, and the log line about it.
+const TOO_EARLY: &str = "the host answers no calls while the plugin starts (its `new` and `manifest`): call it from `on_event`";
 
 impl State {
     /// Ask the caller to run a host call and wait for its answer.
     fn call(&mut self, call: HostCall) -> Result<HostReply, String> {
         const GONE: &str = "the host went away";
+        if !self.serving {
+            self.called_early = true;
+            return Err(TOO_EARLY.into());
+        }
         let asked = Instant::now();
         self.up.send(Up::Host(call)).map_err(|_| GONE)?;
         let reply = self.down.recv();
@@ -324,7 +398,7 @@ impl State {
             "this plugin has no `{}` right (add it to `rights` in plugin.toml)",
             right.name()
         );
-        if !self.refused.contains(&right) {
+        if self.serving && !self.refused.contains(&right) {
             self.refused.push(right);
             let _ = self.call_unit(HostCall::Log(msg.clone()));
         }
@@ -374,10 +448,10 @@ impl wit_host::Host for State {
     }
     fn kv_get(&mut self, key: String) -> Result<Option<wit::Tree>, String> {
         self.allow(Right::Kv)?;
-        Ok(self
-            .call_val(HostCall::KvGet(key))
-            .as_ref()
-            .map(val_to_tree))
+        match self.call(HostCall::KvGet(key))? {
+            HostReply::Val(v) => Ok(v.as_ref().map(val_to_tree)),
+            _ => Err("unexpected host reply".into()),
+        }
     }
     fn kv_set(&mut self, key: String, value: wit::Tree) -> Result<(), String> {
         self.allow(Right::Kv)?;
@@ -394,6 +468,9 @@ impl wit_host::Host for State {
         self.call_unit(HostCall::Notify(title, body))
     }
     fn log(&mut self, message: String) {
+        if !self.serving {
+            self.early_log = Some(message.clone());
+        }
         let _ = self.call_unit(HostCall::Log(message));
     }
     fn emit_send(&mut self, op: i64, payload: wit::Tree) -> Result<(), String> {
@@ -588,7 +665,7 @@ pub struct WasmLimits {
     pub max_overruns: usize,
     /// How far back overruns count.
     pub overrun_window: Duration,
-    /// Most linear memory a guest may grow to, in bytes.
+    /// Most linear memory a guest may grow to, in bytes, all its memories together.
     pub memory: usize,
 }
 
@@ -604,14 +681,86 @@ impl Default for WasmLimits {
     }
 }
 
-/// How often the engine's epoch advances. The event timeout is checked on every tick.
+/// How often the engine's epoch advances while a guest runs. The event timeout is checked on every
+/// tick.
 const TICK: Duration = Duration::from_millis(1);
+
+/// What the epoch clock follows: it ticks only while a guest runs, so a PhoeCord without WASM
+/// packages (or with ones that have nothing to do) does not wake up a thousand times a second.
+#[derive(Default)]
+struct Clock {
+    state: Mutex<ClockState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ClockState {
+    /// Guests running now.
+    running: usize,
+    stop: bool,
+    ticks: u64,
+}
+
+impl Clock {
+    /// Keeps the clock ticking until the guard is dropped.
+    fn run(self: &Arc<Self>) -> Running {
+        let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        s.running += 1;
+        let first = s.running == 1;
+        drop(s);
+        if first {
+            self.changed.notify_one();
+        }
+        Running(self.clone())
+    }
+
+    fn stop(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop = true;
+        self.changed.notify_one();
+    }
+
+    /// The clock's thread: one `tick` every [`TICK`] while a guest runs.
+    fn drive(&self, tick: impl Fn()) {
+        loop {
+            let mut s = self
+                .changed
+                .wait_while(
+                    self.state.lock().unwrap_or_else(PoisonError::into_inner),
+                    |s| s.running == 0 && !s.stop,
+                )
+                .unwrap_or_else(PoisonError::into_inner);
+            if s.stop {
+                return;
+            }
+            s.ticks += 1;
+            drop(s);
+            std::thread::sleep(TICK);
+            tick();
+        }
+    }
+}
+
+/// A guest is running (see [`Clock::run`]).
+struct Running(Arc<Clock>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running -= 1;
+    }
+}
 
 /// One wasmtime engine shared by all WASM plugins, and the clock that drives epoch interruption.
 pub struct WasmRuntime {
     engine: Engine,
     limits: WasmLimits,
-    stop: Arc<AtomicBool>,
+    clock: Arc<Clock>,
 }
 
 impl WasmRuntime {
@@ -624,22 +773,17 @@ impl WasmRuntime {
         config.wasm_component_model(true);
         config.epoch_interruption(true);
         let engine = Engine::new(&config)?;
-        let stop = Arc::new(AtomicBool::new(false));
+        let clock = Arc::new(Clock::default());
         {
-            let (engine, stop) = (engine.clone(), stop.clone());
+            let (engine, clock) = (engine.clone(), clock.clone());
             std::thread::Builder::new()
                 .name("phoecord-wasm-clock".into())
-                .spawn(move || {
-                    while !stop.load(Ordering::Relaxed) {
-                        std::thread::sleep(TICK);
-                        engine.increment_epoch();
-                    }
-                })?;
+                .spawn(move || clock.drive(|| engine.increment_epoch()))?;
         }
         Ok(Arc::new(WasmRuntime {
             engine,
             limits,
-            stop,
+            clock,
         }))
     }
 
@@ -650,7 +794,7 @@ impl WasmRuntime {
 
 impl Drop for WasmRuntime {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.clock.stop();
     }
 }
 
@@ -780,7 +924,7 @@ impl Setup {
 
 /// A plugin that is a WASM component.
 pub struct WasmPlugin {
-    /// Keeps the epoch clock running for as long as the plugin lives.
+    /// Keeps the epoch clock's thread for as long as the plugin lives.
     _runtime: Arc<WasmRuntime>,
     manifest: Manifest,
     events: EventFilter,
@@ -817,6 +961,7 @@ impl WasmPlugin {
                 )
             })?;
         let engine = runtime.engine.clone();
+        let clock = runtime.clock.clone();
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
@@ -831,15 +976,15 @@ impl WasmPlugin {
                     State {
                         up: up_tx,
                         down: down_rx,
-                        limits: StoreLimitsBuilder::new()
-                            .memory_size(limits.memory)
-                            .trap_on_grow_failure(true)
-                            .build(),
+                        limits: Limits::new(limits.memory),
                         started: Instant::now(),
                         host_wait: Duration::ZERO,
                         hard_timeout: limits.hard_timeout,
                         rights,
                         refused: Vec::new(),
+                        serving: false,
+                        called_early: false,
+                        early_log: None,
                     },
                 );
                 store.limiter(|s| &mut s.limits);
@@ -853,6 +998,7 @@ impl WasmPlugin {
                         Ok(UpdateDeadline::Continue(1))
                     }
                 });
+                let running = clock.run();
                 begin_job(&mut store);
                 let instance = match pre.instantiate(&mut store) {
                     Ok(i) => i,
@@ -867,12 +1013,20 @@ impl WasmPlugin {
                         let _ = ready_tx.send(Ok(m));
                     }
                     Err(e) => {
-                        let _ = ready_tx.send(Err(format!("{e:#}")));
+                        let said = store.data_mut().early_log.take();
+                        let said = said.map(|s| format!("{s}: ")).unwrap_or_default();
+                        let _ = ready_tx.send(Err(format!("{said}{e:#}")));
                         return;
                     }
                 }
+                drop(running);
+                store.data_mut().serving = true;
                 while let Ok(Down::Job(job)) = store.data().down.recv() {
+                    let running = clock.run();
                     begin_job(&mut store);
+                    if std::mem::take(&mut store.data_mut().called_early) {
+                        let _ = store.data_mut().call_unit(HostCall::Log(TOO_EARLY.into()));
+                    }
                     let result = instance
                         .call_wants(&mut store, &job.kind)
                         .and_then(|wanted| {
@@ -887,6 +1041,7 @@ impl WasmPlugin {
                             }
                         })
                         .map_err(|e| format!("{e:#}"));
+                    drop(running);
                     let failed = result.is_err();
                     let s = store.data();
                     let guest_time = s.started.elapsed().saturating_sub(s.host_wait);
@@ -1066,6 +1221,49 @@ mod tests {
             (Val::Bin(vec![1, 2]), Val::Charlist(vec![104, 105])),
         ]);
         assert_eq!(tree_to_val(&val_to_tree(&v)).unwrap(), v);
+    }
+
+    /// Instantiates the module `wat` under a 32 MiB limit.
+    fn instantiate(wat: &str) -> Result<(), String> {
+        let engine = Engine::default();
+        let module = wasmtime::Module::new(&engine, wat).map_err(|e| format!("{e:#}"))?;
+        let mut store = Store::new(&engine, Limits::new(32 << 20));
+        store.limiter(|l| l);
+        wasmtime::Instance::new(&mut store, &module, &[])
+            .map(drop)
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    #[test]
+    fn the_memory_limit_is_for_all_memories_and_tables_together() {
+        // 20 MiB is 320 pages.
+        assert_eq!(instantiate("(module (memory 320))"), Ok(()));
+        let two = instantiate("(module (memory 320) (memory 320))").unwrap_err();
+        assert!(two.contains("bytes of memory"), "{two}");
+        assert_eq!(instantiate("(module (table 1000 funcref))"), Ok(()));
+        let table = instantiate("(module (table 5000000 funcref))").unwrap_err();
+        assert!(table.contains("table elements"), "{table}");
+    }
+
+    /// The clock used to tick a thousand times a second for the life of the process, WASM plugins
+    /// or not: 2.4 s of CPU in the first 12 minutes of a real proxy without one.
+    #[test]
+    fn the_clock_ticks_only_while_a_guest_runs() {
+        let ticks = |rt: &WasmRuntime| rt.clock.state.lock().unwrap().ticks;
+        let rt = WasmRuntime::new().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ticks(&rt), 0, "nothing runs");
+        let running = rt.clock.run();
+        let started = Instant::now();
+        while ticks(&rt) < 5 {
+            assert!(started.elapsed() < Duration::from_secs(10), "no ticks");
+            std::thread::sleep(TICK);
+        }
+        drop(running);
+        std::thread::sleep(Duration::from_millis(100));
+        let after = ticks(&rt);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ticks(&rt), after, "nothing runs any more");
     }
 
     #[test]

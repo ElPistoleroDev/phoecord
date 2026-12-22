@@ -39,12 +39,16 @@ pub fn dispatch(engine: &Engine, name: &str, data: &[u8]) -> Result<GatewayOutco
             sends: Vec::new(),
         });
     }
-    let d: serde_json::Value =
-        serde_json::from_slice(data).map_err(|e| format!("{name}: data is not JSON ({e})"))?;
+    let d = serde_json::from_slice(data).map_err(|e| format!("{name}: data is not JSON ({e})"))?;
+    dispatch_read(engine, name, d)
+}
+
+/// [`dispatch`] with `d` read already.
+pub fn dispatch_read(engine: &Engine, name: &str, d: Val) -> Result<GatewayOutcome, String> {
     let mut payload = Val::map();
     payload.set("op", Val::Int(0));
     payload.set("t", Val::Str(name.to_string()));
-    payload.set("d", Val::from_json(d));
+    payload.set("d", d);
     let r = engine.on_dispatch(payload);
     let action = if r.drop {
         GatewayAction::Drop
@@ -95,15 +99,25 @@ pub fn send(engine: &Engine, frame: &[u8]) -> Result<GatewayOutcome, String> {
 
 /// An incoming frame's parts when it is a dispatch (`op` 0): event name, sequence number and `d`
 /// as JSON text. `None` for every other opcode and for text that is not a frame.
+///
+/// `d` is cut out as it stands, not read: this runs on the client's gateway thread for every
+/// frame, and a `READY` is megabytes.
 pub fn split_dispatch(frame: &[u8]) -> Option<(String, Option<i64>, Vec<u8>)> {
-    let v: serde_json::Value = serde_json::from_slice(frame).ok()?;
-    if v.get("op")?.as_i64()? != 0 {
+    #[derive(serde::Deserialize)]
+    struct Frame<'a> {
+        op: i64,
+        t: Option<String>,
+        s: Option<serde_json::Value>,
+        #[serde(borrow)]
+        d: Option<&'a serde_json::value::RawValue>,
+    }
+    let v: Frame<'_> = serde_json::from_slice(frame).ok()?;
+    if v.op != 0 {
         return None;
     }
-    let name = v.get("t")?.as_str()?.to_string();
-    let s = v.get("s").and_then(serde_json::Value::as_i64);
-    let d = serde_json::to_vec(v.get("d").unwrap_or(&serde_json::Value::Null)).ok()?;
-    Some((name, s, d))
+    let s = v.s.as_ref().and_then(serde_json::Value::as_i64);
+    let d = v.d.map_or("null", serde_json::value::RawValue::get);
+    Some((v.t?, s, d.as_bytes().to_vec()))
 }
 
 /// The frame text of a dispatch with a new `d`.

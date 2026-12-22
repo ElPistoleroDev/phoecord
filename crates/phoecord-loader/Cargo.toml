@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 phoecord-core.workspace = true
+# The bypass's settings, status file and recipe names (`voice_flow`, `docs/BYPASS.md`).
+phoecord-bypass.workspace = true
 phoecord-transport = { workspace = true, optional = true }
 phoecord-plugin-runtime = { workspace = true, optional = true }
 phoecord-plugins = { workspace = true, optional = true }
@@ -55,6 +57,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     # `ScreenToClient`: ImageZoom's wheel hook turns a taken wheel into a mouse move (2.3.18).
     "Win32_Graphics_Gdi",
+    # The types of the socket calls the voice engine makes (`hooks::voice_flow`).
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
     # `CREDENTIALW`: portable mode's credential redirect (M8).
@@ -91,6 +95,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_HiDpi",
     # Opening a picture's link in the browser (ViewIcons, 2.4.9).
     "Win32_UI_Shell",
+    # Showing an exported file in its folder (ExportMessages).
+    "Win32_UI_Shell_Common",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",

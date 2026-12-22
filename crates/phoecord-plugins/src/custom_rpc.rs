@@ -148,11 +148,13 @@ fn timestamp_mode(host: &dyn Host) -> i64 {
     }
 }
 
-/// Milliseconds since local midnight (timestamp mode "time").
-fn since_midnight_ms() -> i64 {
-    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
-    let (h, m, s) = now.time().as_hms();
-    (i64::from(h) * 3600 + i64::from(m) * 60 + i64::from(s)) * 1000
+/// The Unix milliseconds of the midnight before `now` in its zone (timestamp mode "time"). The
+/// zone is read by `jiff`: the `time` crate refuses to in a process with threads on Linux and
+/// macOS.
+fn midnight_ms(now: &jiff::ZonedDateTime) -> i64 {
+    now.start_of_day()
+        .map_or_else(|_| now.timestamp(), |day| day.timestamp())
+        .as_millisecond()
 }
 
 /// Vencord's `createActivity`, or `None` without `appName` or with `enablePresence = false`.
@@ -194,7 +196,7 @@ fn build(host: &mut dyn Host, st: &mut State) -> Option<Val> {
             };
             ts.set("start", Val::Int(start));
         }
-        2 => ts.set("start", Val::Int(now_ms() - since_midnight_ms())),
+        2 => ts.set("start", Val::Int(midnight_ms(&jiff::ZonedDateTime::now()))),
         3 => {
             if let Some(t) = n(host, "startTime").filter(|t| *t > 0) {
                 ts.set("start", Val::Int(t));
@@ -417,10 +419,10 @@ impl CustomRpc {
         }
     }
 
-    fn on_presence(&self, host: &mut dyn Host, p: &mut Val) -> bool {
+    fn on_presence(&self, host: &mut dyn Host, op: i64, p: &mut Val) -> bool {
         let mut st = self.state.lock();
         st.owned.current = build(host, &mut st);
-        st.owned.apply(p)
+        st.owned.apply(&*host, op, p)
     }
 
     fn refresh(&self, host: &mut dyn Host) -> String {
@@ -429,7 +431,7 @@ impl CustomRpc {
         st.assets.clear();
         st.owned.current = build(host, &mut st);
         let shown = st.owned.current.is_some();
-        let Some(presence) = st.owned.resend() else {
+        let Some(presence) = st.owned.resend(&*host) else {
             return host.t("custom_rpc-no-presence", &[]);
         };
         drop(st);
@@ -471,7 +473,7 @@ impl Plugin for CustomRpc {
             }
             Event::Send { op, payload } if presence::carries_presence(op) => {
                 let changed =
-                    presence::presence_mut(payload).is_some_and(|p| self.on_presence(host, p));
+                    presence::presence_mut(payload).is_some_and(|p| self.on_presence(host, op, p));
                 if changed {
                     Verdict::Changed
                 } else {
@@ -590,6 +592,18 @@ mod tests {
             h.rest_calls.len(),
             2,
             "asked once, again by /phoecord rpc, then cached"
+        );
+    }
+
+    #[test]
+    fn the_day_starts_at_local_midnight() {
+        let at: jiff::ZonedDateTime = "2026-12-22T01:30:00+05:00[Asia/Almaty]".parse().unwrap();
+        assert_eq!(
+            midnight_ms(&at),
+            "2026-12-21T19:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .as_millisecond()
         );
     }
 

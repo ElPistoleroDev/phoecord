@@ -481,6 +481,7 @@ pub unsafe fn draw_phoecord_page(
         None => Vec::new(),
     };
     let (children, modal, typed) = {
+        let opening = page.host.opening();
         let mut presses = page.host.presses();
         let mut fields = page.fields.lock().unwrap_or_else(PoisonError::into_inner);
         let mut draw = Draw {
@@ -494,6 +495,7 @@ pub unsafe fn draw_phoecord_page(
                     mem,
                     at,
                     fields: &mut fields,
+                    opening,
                     typed: Vec::new(),
                 }),
         };
@@ -815,6 +817,38 @@ mod tests {
         assert!(dir.path().join("theme.toml").is_file());
         let after = host.section(SectionPage::Themes);
         assert!(!presses(&after).contains(&&light), "it is the active one");
+    }
+
+    /// With the theme schedule on, the page writes the schedule and leaves the user's own
+    /// `theme.toml` alone, a picked card included.
+    #[test]
+    fn a_theme_card_with_the_schedule_on_goes_into_the_schedule() {
+        use crate::ui::theme_schedule::{Edit, Mode, Slot};
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_in(dir.path());
+        let own = "name = \"Mine, by hand\"\n";
+        std::fs::write(dir.path().join("theme.toml"), own).unwrap();
+        let press = |edit| Press::Schedule(edit);
+        host.section(SectionPage::Themes);
+        click(&host, &press(Edit::Mode(Mode::Time)));
+        // Both halves the same, so the hour of the test does not matter.
+        for slot in [Slot::Day, Slot::Night] {
+            host.section(SectionPage::Themes);
+            click(&host, &Press::ScheduleMenu(slot));
+            host.section(SectionPage::Themes);
+            click(&host, &press(Edit::Theme(slot, "midnight".into())));
+        }
+        let page = host.section(SectionPage::Themes);
+        let midnight = Press::Theme("midnight".into());
+        assert!(!presses(&page).contains(&&midnight), "the active one");
+        click(&host, &Press::Theme("system24".into()));
+        let text = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(
+            text.contains("\"system24\"") && text.contains("\"midnight\""),
+            "{text}"
+        );
+        let mine = std::fs::read_to_string(dir.path().join("theme.toml")).unwrap();
+        assert_eq!(mine, own);
     }
 
     #[test]

@@ -3,6 +3,9 @@
 //! ETF keeps details JSON doesn't have (atoms vs binaries, 64-bit integers instead of string snowflakes).
 //! Values remember those details, so a payload decoded from ETF encodes back to the same shape.
 
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
     Null,
@@ -197,9 +200,152 @@ impl Val {
     }
 }
 
+/// The JSON of [`Val::to_json`], without building that tree first (a `READY` is megabytes).
+impl Serialize for Val {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Val::Null => s.serialize_unit(),
+            Val::Bool(b) => s.serialize_bool(*b),
+            Val::Int(n) => s.serialize_i64(*n),
+            Val::Big(n) => match u64::try_from(*n) {
+                Ok(n) => s.serialize_u64(n),
+                Err(_) => s.collect_str(n),
+            },
+            Val::Float(f) if f.is_finite() => s.serialize_f64(*f),
+            Val::Float(_) => s.serialize_unit(),
+            Val::Str(t) | Val::Atom(t) => s.serialize_str(t),
+            Val::Bin(b) | Val::Charlist(b) => s.serialize_str(&String::from_utf8_lossy(b)),
+            Val::List(v) | Val::Tuple(v) => s.collect_seq(v),
+            Val::Map(m) => {
+                let mut map = s.serialize_map(Some(m.len()))?;
+                for (k, v) in m {
+                    match k {
+                        Val::Str(k) | Val::Atom(k) => map.serialize_entry(k, v)?,
+                        other => map.serialize_entry(&other.to_json().to_string(), v)?,
+                    }
+                }
+                map.end()
+            }
+        }
+    }
+}
+
+/// What [`Val::from_json`] makes of the parsed text, without building that tree first.
+impl<'de> Deserialize<'de> for Val {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Val, D::Error> {
+        struct Build;
+
+        impl<'de> Visitor<'de> for Build {
+            type Value = Val;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON value")
+            }
+            fn visit_unit<E>(self) -> Result<Val, E> {
+                Ok(Val::Null)
+            }
+            fn visit_bool<E>(self, b: bool) -> Result<Val, E> {
+                Ok(Val::Bool(b))
+            }
+            fn visit_i64<E>(self, n: i64) -> Result<Val, E> {
+                Ok(Val::Int(n))
+            }
+            fn visit_u64<E>(self, n: u64) -> Result<Val, E> {
+                Ok(i64::try_from(n).map_or(Val::Big(n.into()), Val::Int))
+            }
+            fn visit_f64<E>(self, n: f64) -> Result<Val, E> {
+                Ok(Val::Float(n))
+            }
+            fn visit_str<E>(self, t: &str) -> Result<Val, E> {
+                Ok(Val::Str(t.to_owned()))
+            }
+            fn visit_string<E>(self, t: String) -> Result<Val, E> {
+                Ok(Val::Str(t))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Val, A::Error> {
+                let mut list = Vec::new();
+                while let Some(v) = a.next_element()? {
+                    list.push(v);
+                }
+                Ok(Val::List(list))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Val, A::Error> {
+                let mut map: Vec<(Val, Val)> = Vec::new();
+                while let Some(k) = a.next_key::<String>()? {
+                    map.push((Val::Str(k), a.next_value()?));
+                }
+                last_of_each_key(&mut map);
+                Ok(Val::Map(map))
+            }
+        }
+
+        d.deserialize_any(Build)
+    }
+}
+
+/// A key that came twice keeps its first place and its last value, as in a JSON object.
+fn last_of_each_key(map: &mut Vec<(Val, Val)>) {
+    let twice = if map.len() <= 32 {
+        (1..map.len()).any(|i| map[..i].iter().any(|(k, _)| *k == map[i].0))
+    } else {
+        let mut seen = std::collections::HashSet::with_capacity(map.len());
+        !map.iter().all(|(k, _)| seen.insert(k.as_str()))
+    };
+    if twice {
+        let mut out = Val::map();
+        for (k, v) in std::mem::take(map) {
+            out.set(k.as_str().unwrap_or_default(), v);
+        }
+        if let Val::Map(m) = out {
+            *map = m;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reading and writing without the tree between gives what going through it did.
+    #[test]
+    fn the_direct_codec_is_the_one_through_a_json_tree() {
+        let many: String = (0..50).map(|i| format!("\"k{i}\":{i},")).collect();
+        for text in [
+            r#"{"op":0,"s":null,"t":"X","d":{"id":"1170000000000000000","n":1.5,"b":true}}"#,
+            r#"[0,-1,9223372036854775807,9223372036854775808,18446744073709551615]"#,
+            r#"[-9223372036854775808,-9223372036854775809,1e400,1e3,0.1,-0.0,-0,100000000000000000000]"#,
+            r#"{"a":1,"b":2,"a":3,"":{},"c":[]}"#,
+            &format!("{{{many}\"k7\":\"again\",\"z\":[[],{{}}]}}"),
+            r#""\u0000\ud83d\ude00 \"q\" \\ \n ü""#,
+            r#""\ud800""#,
+            r#"{"a":1}x"#,
+            "",
+            &"[".repeat(200),
+            &format!("{}{}", "[".repeat(120), "]".repeat(120)),
+        ] {
+            let tree = serde_json::from_str::<serde_json::Value>(text).map(Val::from_json);
+            let direct = serde_json::from_str::<Val>(text);
+            assert_eq!(direct.is_ok(), tree.is_ok(), "{text}");
+            let (Ok(tree), Ok(direct)) = (tree, direct) else {
+                continue;
+            };
+            assert_eq!(direct, tree, "{text}");
+            assert_eq!(
+                serde_json::to_string(&direct).unwrap(),
+                tree.to_json().to_string()
+            );
+        }
+        let odd = Val::Map(vec![
+            (Val::Atom("a".into()), Val::Float(f64::NAN)),
+            (Val::Int(7), Val::Big(-(1i128 << 100))),
+            (Val::Bin(vec![0x61, 0xff]), Val::Charlist(vec![0x62])),
+            (Val::Null, Val::Tuple(vec![Val::Big(5), Val::Null])),
+        ]);
+        assert_eq!(
+            serde_json::to_string(&odd).unwrap(),
+            odd.to_json().to_string()
+        );
+    }
 
     #[test]
     fn json_roundtrip_keeps_order_and_ids() {

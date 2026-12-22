@@ -27,7 +27,7 @@ use crate::state::{Bounded, Guilds, Shared, Users, dispatch_data, is_one_of};
 use crate::typing_tweaks::avatar_url;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "typing_indicator";
 /// How long a `TYPING_START` counts, as in the client.
@@ -92,6 +92,12 @@ pub struct Indicator {
     pub dots: bool,
 }
 
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 struct State {
     /// (channel, user) -> when typing started.
     typing: HashMap<(u64, u64), Instant>,
@@ -100,8 +106,9 @@ struct State {
     options: Options,
     /// user -> avatar hash, from the user objects the events carry.
     avatars: Bounded<u64, String>,
-    /// server (0: DMs) -> its muted channels.
-    muted: HashMap<u64, HashSet<u64>>,
+    /// server (0: DMs) -> its muted channels, each with the end of a mute for a time (Unix
+    /// seconds): Discord goes on calling such a channel muted after that.
+    muted: HashMap<u64, HashMap<u64, Option<i64>>>,
     blocked: HashSet<u64>,
     ignored: HashSet<u64>,
 }
@@ -145,7 +152,11 @@ impl State {
             .as_list()
             .iter()
             .filter(|o| o.at(&["muted"]).and_then(Val::as_bool) == Some(true))
-            .filter_map(|o| o.id_at(&["channel_id"]))
+            .filter_map(|o| {
+                let until = o.str_at(&["mute_config", "end_time"]);
+                let until = until.and_then(crate::friend_invites::iso_unix);
+                Some((o.id_at(&["channel_id"])?, until))
+            })
             .collect();
         self.muted.insert(guild, muted);
     }
@@ -169,11 +180,17 @@ impl State {
         self.learn_avatar(r.at(&["user"]));
     }
 
+    fn is_muted(&self, channel: u64) -> bool {
+        self.muted
+            .values()
+            .filter_map(|m| m.get(&channel))
+            .any(|until| until.is_none_or(|end| end > unix_now()))
+    }
+
     /// Who is shown as typing in `channel` while `open` is on screen.
     fn indicator(&self, channel: u64, open: Option<u64>, now: Instant) -> Option<Indicator> {
         let options = self.options;
-        if (!options.current && open == Some(channel))
-            || (!options.muted && self.muted.values().any(|m| m.contains(&channel)))
+        if (!options.current && open == Some(channel)) || (!options.muted && self.is_muted(channel))
         {
             return None;
         }
@@ -629,5 +646,23 @@ mod tests {
             cmd.run(&mut h, &Args { options: vec![] })
                 .contains("is off")
         );
+    }
+
+    #[test]
+    fn a_channel_muted_for_an_hour_shows_again_when_the_hour_is_over() {
+        let t0 = Instant::now();
+        let mut st = state(&[("TYPING_START", T)], t0);
+        for (end, shown) in [
+            (r#""2020-01-01T00:00:00+00:00""#, true),
+            (r#""2999-01-01T00:00:00+00:00""#, false),
+            ("null", false),
+        ] {
+            let settings = j(&format!(
+                r#"{{"guild_id":"10","channel_overrides":[{{"channel_id":"20","muted":true,
+                    "mute_config":{{"end_time":{end},"selected_time_window":3600}}}}]}}"#
+            ));
+            st.observe("USER_GUILD_SETTINGS_UPDATE", &settings, None, t0);
+            assert_eq!(st.indicator(20, None, t0).is_some(), shown, "{end}");
+        }
     }
 }

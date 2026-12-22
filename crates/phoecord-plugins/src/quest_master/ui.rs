@@ -906,7 +906,7 @@ impl Engine {
         self.random_delay = o.delay;
         self.games_at_once = o.games;
         self.videos_at_once = o.videos;
-        self.hide_activity = o.hide;
+        self.spoof.lock().hide_activity = o.hide;
         self.choose(host, Sel::Many(chosen));
     }
 
@@ -957,7 +957,7 @@ impl Engine {
             delay: self.random_delay,
             games: self.games_at_once,
             videos: self.videos_at_once,
-            hide: self.hide_activity,
+            hide: self.spoof.lock().hide_activity,
         };
     }
 

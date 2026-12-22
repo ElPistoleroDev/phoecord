@@ -410,7 +410,7 @@ pub fn install_beside(data_dir: &Path, app: &Path) -> Result<Option<(String, Pat
     if dest.exists() {
         fs::remove_dir_all(&dest)?;
     }
-    fs::rename(&near, &dest)
+    rename_held(&near, &dest)
         .with_context(|| format!("moving {} to {}", near.display(), dest.display()))?;
     forget_staged(data_dir, &version);
     Ok(Some((version, dest)))
@@ -853,6 +853,30 @@ fn under_files(path: &Path) -> Result<Option<PathBuf>, Error> {
     Ok((!rel.as_os_str().is_empty()).then_some(rel))
 }
 
+/// How long [`rename_held`] waits for a virus scanner to let go.
+const HELD_FOR: Duration = Duration::from_secs(5);
+
+/// Renames what was written a moment ago. A virus scanner opens each new file for a moment, and
+/// Windows refuses to rename a file, or a folder with a file in it, that is open: tried again for
+/// [`HELD_FOR`].
+pub(crate) fn rename_held(from: &Path, to: &Path) -> io::Result<()> {
+    /// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`.
+    const HELD: [i32; 3] = [5, 32, 33];
+    let start = std::time::Instant::now();
+    loop {
+        match fs::rename(from, to) {
+            Err(e)
+                if cfg!(windows)
+                    && e.raw_os_error().is_some_and(|c| HELD.contains(&c))
+                    && start.elapsed() < HELD_FOR =>
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
 /// Downloads, checks and unpacks `distro` into `<data>/discord/<version>`, then removes the package
 /// and any other staged build. A cancel keeps the partial download (and the build staged before).
 /// A build of the same package staged before (it could not be installed then) is used as it is.
@@ -881,10 +905,11 @@ pub fn stage(
     let _ = fs::remove_dir_all(&partial);
     let unpacked = unpack(&package, &partial, cancel).and_then(|()| {
         let _ = fs::remove_dir_all(&ready);
-        fs::rename(&partial, &ready).map_err(Error::from)
+        rename_held(&partial, &ready).map_err(Error::from)
     });
-    // With no room to unpack it, the package waits for the next try.
-    if !matches!(unpacked, Err(Error::DiskFull)) {
+    // Only a package that is unpacked or no good goes: with no room to unpack it, a cancel or a
+    // file someone holds, it waits for the next try.
+    if matches!(unpacked, Ok(()) | Err(Error::Unpack(_))) {
         let _ = fs::remove_file(&package);
     }
     if let Err(e) = unpacked {
@@ -1766,6 +1791,54 @@ mod tests {
         assert!(!parent.join(INCOMING).exists());
         // One drive: no copy.
         assert_eq!(near(&staged, &parent.join("app")).unwrap(), staged);
+    }
+
+    #[test]
+    fn a_cancel_while_unpacking_keeps_the_downloaded_package() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = pe_version::fake_pe(Some((0, 1, 0, 2498)));
+        let pkg = package(&[("files/Discord.exe", &exe)]);
+        let cancel = AtomicBool::new(false);
+        let run = |cancel_at_unpack: bool| {
+            cancel.store(false, Ordering::Relaxed);
+            let http = Fake::new(pkg.clone());
+            let r = stage(
+                &http,
+                &distro(&pkg),
+                t.path(),
+                &cancel,
+                Duration::ZERO,
+                &mut |p| {
+                    if cancel_at_unpack && p == Progress::Unpacking {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                },
+            );
+            (r, http.calls.into_inner().unwrap().len())
+        };
+        assert!(matches!(run(true), (Err(Error::Cancelled), 1)));
+        let (r, asked) = run(false);
+        assert!(client(&r.unwrap()).is_some());
+        assert_eq!(asked, 0, "nothing is downloaded again");
+    }
+
+    /// A virus scanner reads a file of the build that was just unpacked.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_does_not_fail_the_rename() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("a"), t.path().join("b"));
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("Discord.exe"), b"x").unwrap();
+        let held = File::open(from.join("Discord.exe")).unwrap();
+        assert!(fs::rename(&from, &to).is_err(), "Windows refuses it");
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(held);
+        });
+        rename_held(&from, &to).unwrap();
+        scanner.join().unwrap();
+        assert!(to.join("Discord.exe").is_file());
     }
 
     #[test]

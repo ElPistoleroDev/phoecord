@@ -36,6 +36,10 @@ There are nine, in this order in `Right::ALL`:
 
 Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`.
 
+**Call the host from `on-event` (or `wants`), not while the plugin starts.** `manifest()` and the SDK's `new()` run before there is anyone to answer: `setting` and `self-id` give nothing there, `t` gives the key, a call that can fail fails, and the log says so once. Read a setting when you handle an event; it is cheap, and the user may change it at any time.
+
+`self-id` is the account the event belongs to when the client has several signed in; `kv`, settings and your plugin's own fields are shared by all of them, so keep what belongs to one account under its id.
+
 In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `host::emit_send`, `host::set_plugin_enabled` …); in TypeScript they are imports from `phoecord:plugin/host@1.0.0` in camelCase (`kvGet`, `emitSend` …).
 
 ### `kv`
@@ -80,7 +84,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 | URL | `https://` only, port 443 only, no `user:pass@`, no spaces or control characters |
 | Redirects | **Not followed.** A 3xx comes back as the answer; the `location` header is available |
 | Credentials | No Discord credentials, no cookies. Refused request headers: `Host`, `Authorization`, `Cookie`, `Proxy-*`, `Connection`, `Content-Length`, `Transfer-Encoding`, `TE`, `Upgrade`, `Keep-Alive`, `Trailer`, and anything with CR or LF |
-| Size | Request body at most 1 MB; the answer is capped at 16 MB |
+| Size | Request body at most 1 MB; the answer is capped at 16 MB. It is copied into your 32 MB of memory, an answer that is not JSON twice (`text` and `bytes`): one that does not fit disables the plugin, so ask for small files |
 | Time | 15 s for the whole call, connect to last byte |
 | Through the user's proxy | When the user set an upstream proxy for PhoeCord (VPN, zapret …), plugin calls take it too |
 
@@ -100,13 +104,13 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 
 ### `plugins`
 
-- `plugin-enabled(id) -> result<option<bool>, string>`: whether a plugin is switched on in the config (`none` for an unknown id).
+- `plugin-enabled(id) -> result<option<bool>, string>`: whether a plugin is switched on in the config. An id no plugin has answers `false` today, though the WIT speaks of `none`: treat both as off.
 - `set-plugin-enabled(id, on) -> result<_, string>`: switch another plugin on or off in `config.toml`; PhoeCord applies it within seconds.
 - The user shown: "See and switch your other plugins".
 
 ### `data`
 
-- `append-data(file, line) -> result<_, string>`: append one line (plus a newline) to `plugins/<id>/<file>`. `file` is a bare file name: no `/` or `\`, not `..`. It is the only way a plugin writes a file; there is no read-back, and the host enforces no size cap, so rotate or limit what you write.
+- `append-data(file, line) -> result<_, string>`: append one line (plus a newline) to `plugins/<id>/<file>`. `file` is a bare file name: no `/`, `\` or `:`, no dot or space at the end, and not one of the package's own files (`plugin.toml`, `plugin.wasm`, `kv.json`, `.catalog.json`, `i18n`); anything else is an error. It is the only way a plugin writes a file; there is no read-back, and the host enforces no size cap, so rotate or limit what you write.
 - The user shown: "Save files in its own folder".
 
 ## Limits on the guest
@@ -118,11 +122,11 @@ Defaults of `WasmLimits` in `wasm.rs`; they apply to every WASM plugin.
 | Soft time limit per event | 50 ms of **guest** time (wall time minus time spent waiting in host calls) | The event still completes and its verdict counts, but it is logged with the measured time and counts as a **strike** |
 | Strikes | 3 within 60 s | The plugin is **disabled** |
 | Hard ceiling per call | 1 s of guest time (enforced by epoch interruption, about a millisecond accurate) | The guest is stopped and the plugin is **disabled at once** |
-| Memory | 32 MB of linear memory per plugin | A failed growth traps, which disables the plugin |
+| Memory | 32 MB of linear memory per plugin, the event's payload included (a `READY` can be several megabytes: list only the dispatches you need) | A failed growth traps, which disables the plugin |
 | Trap, panic, bad answer | – | The plugin is disabled and the event counts as `Pass` |
-| WASI | none | Any WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but do not use what needs the OS |
+| WASI | none | Any WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but what needs the OS disables the plugin: `println!`, `Instant` and `SystemTime`, `std::fs`, and also **`HashMap` and `HashSet`** (they ask for a random seed): use `BTreeMap` and `BTreeSet` |
 
-A disabled plugin stays off until PhoeCord restarts or a new version of its package is loaded (a changed `plugin.wasm` gets a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
+A disabled plugin stays off until PhoeCord restarts or a new version of its package is loaded (any changed file of the package gives it a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
 
 Other limits worth knowing: `schedule` (50 ms minimum, 24 h maximum, 64 pending timers per plugin, [details](events.md#phoecord_timer)); payload trees are checked for bounds, depth (at most 256) and single use of every node when you return them, and a malformed tree counts as a bad answer.
 

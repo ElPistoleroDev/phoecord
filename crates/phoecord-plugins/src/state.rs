@@ -292,6 +292,12 @@ impl Guilds {
     }
 }
 
+/// The ids of the objects in `d[key]`.
+fn listed(d: &Val, key: &str) -> BTreeSet<u64> {
+    let list = d.get(key).map(Val::as_list).unwrap_or(&[]);
+    list.iter().filter_map(|o| o.id_at(&["id"])).collect()
+}
+
 /// User accounts send `properties.name` in `READY`, bots and older payloads `name`.
 fn guild_name(d: &Val) -> Option<&str> {
     d.str_at(&["properties", "name"])
@@ -351,14 +357,22 @@ impl VoiceStates {
     fn apply(&mut self, name: &str, d: &Val) -> Option<VoiceChange> {
         match name {
             "READY" => {
+                // A call in one of this account's DMs is told anew (`CALL_CREATE`): one that ended
+                // while the connection was away is not. The other account's DMs are not listed.
+                let dms = listed(d, "private_channels");
+                self.users
+                    .retain(|_, &mut (guild, channel)| guild != 0 || !dms.contains(&channel));
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.load_guild(g);
                 }
                 None
             }
-            // Every server's calls as of login, so it replaces what a reconnect missed.
+            // The calls of every server of this account as of login, so it replaces what a
+            // reconnect missed there. The client's other account has servers of its own.
             "READY_SUPPLEMENTAL" => {
-                self.users.retain(|_, &mut (guild, _)| guild == 0);
+                let guilds = listed(d, "guilds");
+                self.users
+                    .retain(|_, &mut (guild, _)| !guilds.contains(&guild));
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.load_guild(g);
                 }
@@ -962,6 +976,24 @@ mod tests {
     }
 
     #[test]
+    fn a_second_accounts_login_keeps_the_first_ones_calls() {
+        let mut v = VoiceStates::default();
+        let login = |guild: u64, user: u64| {
+            j(&format!(
+                r#"{{"guilds":[{{"id":"{guild}","voice_states":[{{"user_id":"{user}","channel_id":"{guild}0"}}]}}]}}"#
+            ))
+        };
+        v.observe("READY_SUPPLEMENTAL", &login(1, 5));
+        v.observe("READY_SUPPLEMENTAL", &login(2, 6));
+        assert_eq!(v.channel_of(5), Some(10));
+        assert_eq!(v.channel_of(6), Some(20));
+        // The same account again: who left while it was away is gone.
+        v.observe("READY_SUPPLEMENTAL", &login(1, 7));
+        assert_eq!(v.channel_of(5), None);
+        assert_eq!(v.channel_of(6), Some(20));
+    }
+
+    #[test]
     fn dispatch_data_reads_d_or_the_bare_payload() {
         let frame = j(r#"{"op":0,"t":"X","s":1,"d":{"id":"5"}}"#);
         assert_eq!(dispatch_data(&frame).str_at(&["id"]), Some("5"));
@@ -1282,5 +1314,39 @@ mod tests {
         assert_eq!((v.channel_of(9), v.channel_of(5)), (None, Some(99)));
         v.observe("CALL_DELETE", &val(r#"{"channel_id":"99"}"#));
         assert_eq!(v.channel_of(5), None);
+    }
+
+    #[test]
+    fn a_login_replaces_the_calls_of_its_own_servers_and_dms_only() {
+        let mut v = VoiceStates::default();
+        let mut see = |name: &str, d: &str| {
+            v.observe(name, &crate::testutil::j(d));
+        };
+        see(
+            "READY_SUPPLEMENTAL",
+            r#"{"guilds":[{"id":"1","voice_states":[{"user_id":"7","channel_id":"12"}]}]}"#,
+        );
+        see(
+            "CALL_CREATE",
+            r#"{"channel_id":"30","voice_states":[{"user_id":"8","channel_id":"30"}]}"#,
+        );
+        // The second account logs in: server 2 and DM 31 are its own.
+        see(
+            "READY",
+            r#"{"guilds":[{"id":"2"}],"private_channels":[{"id":"31"}]}"#,
+        );
+        see("READY_SUPPLEMENTAL", r#"{"guilds":[{"id":"2"}]}"#);
+        // The first one again, after both hung up unseen.
+        let before = (v.channel_of(7), v.channel_of(8));
+        assert_eq!(before, (Some(12), Some(30)));
+        let mut see = |name: &str, d: &str| {
+            v.observe(name, &crate::testutil::j(d));
+        };
+        see(
+            "READY",
+            r#"{"guilds":[{"id":"1"}],"private_channels":[{"id":"30"}]}"#,
+        );
+        see("READY_SUPPLEMENTAL", r#"{"guilds":[{"id":"1"}]}"#);
+        assert_eq!((v.channel_of(7), v.channel_of(8)), (None, None));
     }
 }

@@ -34,7 +34,7 @@ use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalItem, Plugin, UiEvent, Val,
     Verdict,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 const PLUGIN_ID: &str = "implicit_relationships";
 /// The page's entry in the settings sidebar.
@@ -49,10 +49,9 @@ const MAX_RELATIONSHIPS: usize = 20_000;
 #[derive(Default)]
 struct State {
     users: Users,
-    /// User ids with any relationship to the signed-in user.
-    related: BTreeSet<u64>,
-    /// Whether a `READY` was seen, so `related` is meaningful.
-    ready: bool,
+    /// User ids with any relationship to each account. None for an account whose `READY` was
+    /// not seen.
+    related: HashMap<Option<u64>, BTreeSet<u64>>,
 }
 
 const OWN_EVENTS: &[&str] = &["READY", "RELATIONSHIP_ADD", "RELATIONSHIP_REMOVE"];
@@ -131,30 +130,34 @@ fn relationship_id(r: &Val) -> Option<u64> {
 }
 
 impl State {
-    fn observe(&mut self, name: &str, d: &Val) {
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
         self.users.observe(name, d);
+        if name == "READY" {
+            self.related.insert(me, BTreeSet::new());
+        }
+        let Some(related) = self.related.get_mut(&me) else {
+            return;
+        };
         match name {
             "READY" => {
-                self.related.clear();
                 for r in d.get("relationships").map(Val::as_list).unwrap_or(&[]) {
-                    if self.related.len() < MAX_RELATIONSHIPS
+                    if related.len() < MAX_RELATIONSHIPS
                         && let Some(id) = relationship_id(r)
                     {
-                        self.related.insert(id);
+                        related.insert(id);
                     }
                 }
-                self.ready = true;
             }
             "RELATIONSHIP_ADD" => {
-                if self.related.len() < MAX_RELATIONSHIPS
+                if related.len() < MAX_RELATIONSHIPS
                     && let Some(id) = relationship_id(d)
                 {
-                    self.related.insert(id);
+                    related.insert(id);
                 }
             }
             "RELATIONSHIP_REMOVE" => {
                 if let Some(id) = relationship_id(d) {
-                    self.related.remove(&id);
+                    related.remove(&id);
                 }
             }
             _ => {}
@@ -180,13 +183,15 @@ fn implicit(host: &mut dyn Host, state: &Shared<State>) -> Result<Vec<(u64, f64)
     let sort = host.setting("sortByAffinity").and_then(|v| v.as_bool()) != Some(false);
     let me = host.self_id();
     let st = state.lock();
+    let related = st.related.get(&me);
+    let is_related = |id: &u64| related.is_some_and(|r| r.contains(id));
     let mut rows: Vec<(u64, f64)> = body
         .get("user_affinities")
         .map(Val::as_list)
         .unwrap_or(&[])
         .iter()
         .filter_map(affinity_of)
-        .filter(|(id, _)| Some(*id) != me && !st.related.contains(id))
+        .filter(|(id, _)| Some(*id) != me && !is_related(id))
         .collect();
     if sort {
         rows.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -222,7 +227,7 @@ fn show(host: &mut dyn Host, state: &Shared<State>) {
                 )
             })
             .collect();
-        (lines, st.ready)
+        (lines, st.related.contains_key(&host.self_id()))
     };
     let mut text = if rows.is_empty() {
         host.t("implicit-none", &[])
@@ -270,7 +275,7 @@ fn run(host: &mut dyn Host, state: &Shared<State>) -> String {
     if rows.len() > SHOW {
         out.push_str(&format!("\n...and {} more", rows.len() - SHOW));
     }
-    if !st.ready {
+    if !st.related.contains_key(&host.self_id()) {
         out.push_str(
             "\nNote: your friends list has not been seen yet (reload the client so READY passes \
              through PhoeCord), so friends may be listed here too.",
@@ -305,7 +310,7 @@ impl Plugin for ImplicitRelationships {
             && interesting(name)
             && let Some(d) = payload.get("d")
         {
-            self.state.lock().observe(name, d);
+            self.state.lock().observe(name, d, host.self_id());
         }
         Verdict::Pass
     }
@@ -480,5 +485,19 @@ mod tests {
         h.plugins.insert(PLUGIN_ID.into(), false);
         assert!(run_cmd(&p, &mut h).contains("is off"));
         assert!(h.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn each_account_has_its_own_relationships() {
+        let mut st = State::default();
+        let ready = |id: u64| {
+            j(&format!(
+                r#"{{"relationships":[{{"id":"{id}","type":1}}]}}"#
+            ))
+        };
+        st.observe("READY", &ready(10), Some(1));
+        st.observe("READY", &ready(20), Some(2));
+        assert_eq!(st.related[&Some(1)], BTreeSet::from([10]));
+        assert_eq!(st.related[&Some(2)], BTreeSet::from([20]));
     }
 }

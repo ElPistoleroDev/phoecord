@@ -56,6 +56,13 @@
 //! hovered, so its banner stayed still. AlwaysAnimate's fourth tweak (`hooks::tweaks`,
 //! `locate::animate::hover_patch`) makes the policy's hover gate ignore that flag.
 //!
+//! **EditUsers.** With the `edit_users` plugin on at start the avatar builder is detoured too, and
+//! the avatar and banner set for a user go before every other picture of theirs. The avatar
+//! builder also makes Discord's default avatar (a null hash), so a user without one is covered.
+//! A server's own avatar has another builder: the plugin takes that hash out of what the client is
+//! given instead. The pictures are read from the plugin's settings in this process
+//! ([`PictureOverrides::set_edited`]), so nothing comes over the pipe for them.
+//!
 //! The USRBG and Decor plugins (task 3.2.7) fill the overrides from their databases while the
 //! client runs, so the hook is installed when either is on at start, even with nothing to show
 //! yet; the loader then marks the overrides hooked (`PictureOverrides::mark_hooked`), which lets
@@ -85,7 +92,7 @@ const MAX_ASSET: usize = 256;
 pub enum Builder {
     UserBanner,
     Decoration,
-    /// For AlwaysAnimate only (P.46).
+    /// For AlwaysAnimate (P.46) and EditUsers.
     Avatar,
     /// For AlwaysAnimate only (P.46).
     ChannelIcon,
@@ -164,13 +171,14 @@ pub fn banner_animated(client: u8, animate: bool) -> u8 {
     if animate { 1 } else { client }
 }
 
-/// The builders to detour for `cfg`: the swapping ones when a picture may be swapped, the
-/// AlwaysAnimate ones when it is on; each once.
-pub fn builders(swap: bool, animate: bool) -> Vec<Builder> {
+/// The builders to detour for `cfg`: the swapping ones when a picture may be swapped, the avatar's
+/// when users' avatars may be (`avatars`), the AlwaysAnimate ones when it is on; each once.
+pub fn builders(swap: bool, avatars: bool, animate: bool) -> Vec<Builder> {
     let mut out: Vec<Builder> = Vec::new();
     let wanted = swap
         .then_some(Builder::ALL.as_slice())
         .into_iter()
+        .chain(avatars.then_some([Builder::Avatar].as_slice()))
         .chain(animate.then_some(Builder::ANIMATE.as_slice()))
         .flatten();
     for b in wanted {
@@ -181,8 +189,10 @@ pub fn builders(swap: bool, animate: bool) -> Vec<Builder> {
     out
 }
 
-/// The built-in plugins that fill the overrides (task 3.2.7).
-pub const PLUGINS: [&str; 2] = ["usrbg", "decor"];
+/// The built-in plugins that fill the overrides (task 3.2.7, EditUsers).
+pub const PLUGINS: [&str; 3] = ["usrbg", "decor", EDIT_USERS];
+/// The plugin that also changes avatars.
+pub const EDIT_USERS: &str = phoecord_plugins::edit_users::PLUGIN_ID;
 
 /// Whether one of [`PLUGINS`] is on.
 pub fn plugins_on(cfg: &Config) -> bool {
@@ -289,6 +299,8 @@ mod install {
     /// line each for a live check, #978).
     static BANNER_BUILT: AtomicBool = AtomicBool::new(false);
     static BANNER_SERVED: AtomicBool = AtomicBool::new(false);
+    /// The first avatar of EditUsers was logged.
+    static AVATAR_SERVED: AtomicBool = AtomicBool::new(false);
     /// Whether AlwaysAnimate is on (set once, before the hooks are installed).
     static ANIMATE: AtomicBool = AtomicBool::new(false);
     /// Whether the banner detour swaps pictures (USRBG, Decor, the table).
@@ -465,7 +477,7 @@ mod install {
         let mut copy = [0u8; OPTIONS];
         let options = options_for(options, &mut copy);
         // SAFETY: as in `user_banner`.
-        unsafe {
+        let returned = unsafe {
             let original: AvatarFn = std::mem::transmute(AVATAR.load(Ordering::Acquire));
             original(
                 out,
@@ -477,7 +489,13 @@ mod install {
                 discriminator_len,
                 options,
             )
+        };
+        if replace(out as usize, |model| model.avatar(user))
+            && !AVATAR_SERVED.swap(true, Ordering::Relaxed)
+        {
+            say(&format!("{}: an edited user's avatar served", super::ID));
         }
+        returned
     }
 
     unsafe extern "C-unwind" fn channel_icon(
@@ -645,6 +663,32 @@ mod install {
             build(out, black_box(&text))
         }
 
+        #[allow(clippy::too_many_arguments)]
+        #[inline(never)]
+        unsafe extern "C-unwind" fn avatar_stand_in(
+            out: *mut usize,
+            _config: *const u8,
+            user: u64,
+            _hash: *const u8,
+            hash_len: usize,
+            _discriminator: *const u8,
+            discriminator_len: usize,
+            options: *const u8,
+        ) -> *mut usize {
+            let text = format!(
+                "cdn/avatar/{user}/{hash_len}/{discriminator_len}/{}",
+                options as usize
+            );
+            build(out, black_box(&text))
+        }
+
+        fn avatar_of(user: u64) -> String {
+            let f = black_box(avatar_stand_in as AvatarFn);
+            let null = std::ptr::null();
+            // SAFETY: the stand-in only writes the record.
+            taken(|out| unsafe { f(out, null, user, null, 0, null, 4, 5 as *const u8) })
+        }
+
         #[inline(never)]
         unsafe extern "C-unwind" fn decoration_stand_in(
             out: *mut usize,
@@ -770,6 +814,7 @@ mod install {
             let model = Arc::new(PictureOverrides::default());
             assert!(model.set_banner(7, "https://example.org/a-much-longer-banner-url.png"));
             assert!(model.set_decoration("a_asset", "https://e.org/d.png"));
+            model.set_edited([(9, (Some("https://e.org/avatar.png".into()), None))].into());
             let lines = Arc::new(Mutex::new(Vec::<String>::new()));
             let sink = lines.clone();
             let log: LogFn = Arc::new(move |l| sink.lock().unwrap().push(l.to_string()));
@@ -792,6 +837,12 @@ mod install {
                     &mut set,
                     Builder::Decoration,
                     decoration_stand_in as DecorationFn as usize,
+                )
+                .unwrap();
+                prepare(
+                    &mut set,
+                    Builder::Avatar,
+                    avatar_stand_in as AvatarFn as usize,
                 )
                 .unwrap();
                 assert!(prepare(&mut set, Builder::UserBanner, 1).is_err());
@@ -823,6 +874,15 @@ mod install {
                 assert_eq!(said.len(), 2, "{said:?}");
                 assert!(said[0].contains("built a user banner URL (first: user 7"));
                 assert!(said[1].contains("picture URL served: user 7's banner override"));
+                said.clear();
+            }
+            // An edited user's avatar, a user without one of their own (a null hash) too.
+            assert_eq!(avatar_of(9), "https://e.org/avatar.png");
+            assert_eq!(avatar_of(8), "cdn/avatar/8/0/4/5");
+            {
+                let mut said = lines.lock().unwrap();
+                assert_eq!(said.len(), 1, "{said:?}");
+                assert!(!said[0].contains('9'), "no user id: {said:?}");
                 said.clear();
             }
 
@@ -924,9 +984,9 @@ mod tests {
         assert_eq!(copy[ANIMATE_AT], 1);
         assert_eq!(copy[..ANIMATE_AT], record[..ANIMATE_AT]);
         assert_eq!(copy[ANIMATE_AT + 1..], record[ANIMATE_AT + 1..]);
-        assert_eq!(builders(true, false), Builder::ALL);
+        assert_eq!(builders(true, false, false), Builder::ALL);
         assert_eq!(
-            builders(false, true),
+            builders(false, false, true),
             [
                 Builder::Avatar,
                 Builder::UserBanner,
@@ -936,7 +996,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            builders(true, true),
+            builders(true, false, true),
             [
                 Builder::UserBanner,
                 Builder::Decoration,
@@ -950,7 +1010,11 @@ mod tests {
         assert_eq!(banner_animated(0, false), 0);
         assert_eq!(banner_animated(1, false), 1);
         assert!(Builder::GuildIcon.picture().is_none() && Builder::GuildBanner.picture().is_none());
-        assert!(builders(false, false).is_empty());
+        assert_eq!(
+            builders(true, true, false),
+            [Builder::UserBanner, Builder::Decoration, Builder::Avatar]
+        );
+        assert!(builders(false, false, false).is_empty());
         assert!(wanted(&config(
             "[plugins.always_animate]\nenabled = true\n"
         )));

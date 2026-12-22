@@ -123,3 +123,29 @@ jobs:
           os: ${{ matrix.os }}
           formats: ${{ matrix.formats }}
           name: ${{ matrix.name }}
+
+  # PhoeCord Flow, a download of its own (docs/BYPASS.md). No cache: a small program that runs
+  # elevated, built while the others build.
+  flow:
+    name: flow (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the flow service
+        # The C runtime is linked in: it is started elevated from the user's folder.
+        run: cargo build --release --locked -p phoecord-flow --target-dir target/flow
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+      - name: Pack phoecord-flow-<version>.zip (third-party files fetched by pinned hash)
+        run: python -I scripts/package/flow-zip.py target/flow/release/phoecord-flow.exe out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phoecord-flow
+          path: out/phoecord-flow-*.zip
+          if-no-files-found: error
+          retention-days: 14

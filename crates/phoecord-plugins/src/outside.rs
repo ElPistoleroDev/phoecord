@@ -41,6 +41,42 @@ pub type Picker = fn(&str, u64, Picked) -> bool;
 /// window was opened.
 pub type Player = fn(&Video) -> bool;
 
+/// A file ExportMessages writes, page by page, the newest page first. Dropped, what was not saved
+/// is gone.
+pub trait ExportFile: Send {
+    /// Keeps one page on disk; after an error the same page may be written again.
+    fn write(&mut self, page: &str) -> std::io::Result<()>;
+    /// Writes `head`, the pages in reverse (the last one written first) with `between` between
+    /// them, and `tail` into a new file called `name` (never over another) in the Downloads
+    /// folder; its path. After an error nothing is lost and it can be called again.
+    fn save(
+        &mut self,
+        name: &str,
+        head: &str,
+        between: &str,
+        tail: &str,
+    ) -> std::io::Result<String>;
+}
+
+/// Starts an [`ExportFile`].
+pub type Exporter = fn() -> std::io::Result<Box<dyn ExportFile>>;
+/// Shows a file in the system's file manager; `false` when it was not shown.
+pub type Revealer = fn(&str) -> bool;
+
+/// Shows a PDF in a window of PhoeCord's own (PdfPreview); `false` when no window was opened.
+pub type PdfViewer = fn(Pdf) -> bool;
+
+/// A PDF for [`PdfViewer`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pdf {
+    /// The file's name, the window's title.
+    pub name: String,
+    /// Its link, opened in the browser when the window cannot show it after all.
+    pub url: String,
+    /// The file itself.
+    pub data: Vec<u8>,
+}
+
 /// A video for [`Player`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video {
@@ -59,6 +95,9 @@ static COPIER: OnceLock<Copier> = OnceLock::new();
 static PASTER: OnceLock<Paster> = OnceLock::new();
 static DOWNLOADER: OnceLock<Downloader> = OnceLock::new();
 static PLAYER: OnceLock<Player> = OnceLock::new();
+static PDF_VIEWER: OnceLock<PdfViewer> = OnceLock::new();
+static EXPORTER: OnceLock<Exporter> = OnceLock::new();
+static REVEALER: OnceLock<Revealer> = OnceLock::new();
 static PICKER: OnceLock<Picker> = OnceLock::new();
 
 /// How links are opened. The first one set stays.
@@ -89,6 +128,44 @@ pub fn set_picker(pick: Picker) {
 /// How videos are played in a window. The first one set stays.
 pub fn set_player(play: Player) {
     let _ = PLAYER.set(play);
+}
+
+/// How exported files are written. The first one set stays.
+pub fn set_exporter(start: Exporter) {
+    let _ = EXPORTER.set(start);
+}
+
+/// How files are shown in the file manager. The first one set stays.
+pub fn set_revealer(reveal: Revealer) {
+    let _ = REVEALER.set(reveal);
+}
+
+/// Starts a file of ExportMessages; an error when there is no exporter or the disk refuses.
+pub fn export() -> std::io::Result<Box<dyn ExportFile>> {
+    match EXPORTER.get() {
+        Some(start) => start(),
+        None => Err(std::io::ErrorKind::Unsupported.into()),
+    }
+}
+
+/// Shows the file at `path` in the file manager; `false` when it was not shown.
+pub fn reveal(path: &str) -> bool {
+    REVEALER.get().is_some_and(|reveal| reveal(path))
+}
+
+/// How PDFs are shown. The first one set stays; none is set where there is no viewer.
+pub fn set_pdf_viewer(show: PdfViewer) {
+    let _ = PDF_VIEWER.set(show);
+}
+
+/// Whether PDFs can be shown here at all (Windows).
+pub fn has_pdf_viewer() -> bool {
+    PDF_VIEWER.get().is_some()
+}
+
+/// Shows `pdf` in a window; `false` when there is no viewer or it refused.
+pub fn show_pdf(pdf: Pdf) -> bool {
+    PDF_VIEWER.get().is_some_and(|show| show(pdf))
 }
 
 /// Asks the user for a file of at most `max` bytes in a dialog titled `title`; `done` gets what

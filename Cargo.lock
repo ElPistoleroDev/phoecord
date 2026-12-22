@@ -2600,6 +2600,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3694,11 +3695,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "phoecord-bypass"
+version = "1.4.4"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "phoecord-catalog"
 version = "1.4.4"
 dependencies = [
  "anyhow",
+ "phoecord-core",
  "phoecord-plugin-runtime",
+ "phoecord-plugins",
  "phoecord-transport",
  "semver",
  "serde",
@@ -3750,7 +3762,26 @@ version = "1.4.4"
 dependencies = [
  "anyhow",
  "flate2",
+ "serde",
  "serde_json",
+]
+
+[[package]]
+name = "phoecord-flow"
+version = "1.4.4"
+dependencies = [
+ "base64 0.23.1",
+ "blake2",
+ "ed25519-dalek",
+ "minisign-verify",
+ "phoecord-bypass",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.101.0",
+ "winresource",
+ "zip",
 ]
 
 [[package]]
@@ -3775,7 +3806,9 @@ dependencies = [
  "dirs",
  "ed25519-dalek",
  "minisign-verify",
+ "phoecord-bypass",
  "phoecord-core",
+ "phoecord-flow",
  "phoecord-loader",
  "phoecord-proxy",
  "regex",
@@ -3803,6 +3836,7 @@ dependencies = [
  "egui-phosphor",
  "fastrand",
  "image",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",
@@ -3816,6 +3850,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml_edit",
  "winit",
  "winresource",
 ]
@@ -3828,6 +3863,7 @@ dependencies = [
  "image",
  "libc",
  "memchr",
+ "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",
  "phoecord-i18n",
@@ -3901,6 +3937,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "notify-rust",
+ "phoecord-bypass",
  "phoecord-core",
  "phoecord-i18n",
  "phoecord-loader",
@@ -3912,6 +3949,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "socket2",
  "time",
  "tokio",
  "tokio-rustls",
@@ -3940,6 +3978,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "notify-rust",
+ "phoecord-bypass",
  "phoecord-core",
  "phoecord-i18n",
  "phoecord-plugin-runtime",
@@ -5287,6 +5326,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

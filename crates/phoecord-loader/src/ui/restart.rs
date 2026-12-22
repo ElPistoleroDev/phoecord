@@ -52,6 +52,8 @@ pub const AT_START: &[&str] = &[
     // SecretRingToneEnabler; their other settings are live.
     crate::hooks::sounds::ID,
     crate::hooks::sounds::RING_ID,
+    // LoadingQuotes' detour on the loading tips (`hooks::loading_tip`); its settings are live.
+    crate::hooks::loading_tip::ID,
     // SoundboardToVoice's detour in the voice engine (`hooks::mic_block`); its settings are live.
     phoecord_plugins::soundboard_to_voice::PLUGIN_ID,
     crate::oneko_window::ID,
@@ -74,6 +76,8 @@ pub const AT_START: &[&str] = &[
     "force_owner_crown",
     "role_color_everywhere",
     "irc_colors",
+    // The colour (`hooks::header_nodes`) and the pictures (`hooks::cdn`); names are live.
+    "edit_users",
     "user_voice_show",
     "pin_dms",
     "typing_tweaks",
@@ -122,6 +126,8 @@ pub const AT_START: &[&str] = &[
     // Registered on the composer when the loader starts, and not at all while the plugin is off
     // (`hooks::character_counter`, #1154).
     "character_counter",
+    // Its draft is read the same way (`hooks::draft`); its window needs no restart.
+    "preview_message",
     // Frame scripts, read when the loader starts (`hooks::frame_scripts`).
     "fix_spotify_embeds",
     // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).

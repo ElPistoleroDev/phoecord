@@ -156,7 +156,7 @@ enabled = true
 
 A plugin the config does not list is off. (`phoecord enable` and `phoecord disable` know only the built-in plugins; for a package use the config, `toggle my_plugin` in `phoecord dev console`, or the installer window's Plugins tab.)
 
-A running PhoeCord loads the package within a moment of the files appearing (file-system notifications with a 50 ms debounce; a 2 s scan takes over if notifications fail), no restart. **Press Ctrl+R in Discord** afterwards: the gateway connection that was open before the plugin existed may be a plain passthrough, and reconnecting makes PhoeCord read it for your plugin.
+**When Discord runs through PhoeCord's proxy**, the package loads within a moment of the files appearing (file-system notifications with a 50 ms debounce; a 2 s scan takes over if notifications fail), no restart. **When PhoeCord runs inside Discord** (the usual way on Phoenix on Windows; `phoecord launch` prints which one it took), nothing watches the folder or `config.toml`: restart Discord, or install the package from PhoeCord's own page in Discord's settings, which loads it at once. `phoecord dev console` and the edit loop below need the proxy as well, so while you develop start Discord with `phoecord launch --transport proxy`. **Press Ctrl+R in Discord** afterwards: the gateway connection that was open before the plugin existed may be a plain passthrough, and reconnecting makes PhoeCord read it for your plugin.
 
 ### 6. See it work
 
@@ -164,7 +164,7 @@ A running PhoeCord loads the package within a moment of the files appearing (fil
 phoecord dev console --plugin my_plugin
 ```
 
-attaches to the running proxy and prints the plugin's `log` lines and every event it ran, with its verdict and time. Send yourself a message; you should see `MESSAGE_CREATE #1: message … in channel …`.
+attaches to the running proxy (see step 5) and prints the plugin's `log` lines and every event it ran, with its verdict and time. Send yourself a message; you should see `MESSAGE_CREATE #1: message … in channel …`.
 
 ### The edit loop
 
@@ -289,6 +289,10 @@ The repository checks the template with `cargo test --release -p phoecord-plugin
 | `plugin.toml: id … must equal the folder name` | `plugins/<folder>/` is named differently from `id` |
 | `the plugin was not built against Plugin API v1 (wit/phoecord.wit); rebuild it with the current phoecord-plugin-sdk` | the component was built for PhoeCord 0.5 or earlier, or against a different WIT: rebuild it |
 | `unknown right "…" (known: …)` | a typo in `rights` |
+| `the id … belongs to a built-in plugin of PhoeCord` | pick another `id` |
+| the log says `the host answers no calls while the plugin starts` | the plugin calls the host in `new()` or `manifest()`: do it in `on_event` ([Rights](rights.md#the-rights)) |
 | it loads, but nothing arrives | `events` does not list what you expect (see the filter syntax in [Events](events.md)), the plugin is not enabled, or the gateway connection predates it: Ctrl+R in Discord |
 | the log says `this plugin has no `x` right` | add `x` to `rights` |
+| the log says `unknown import: wasi:…` | the plugin used something PhoeCord gives no plugin: `println!`, the clock, files, a `HashMap` ([Rights](rights.md#limits-on-the-guest)) |
+| the log says `panicked at src/lib.rs:…` | your code panicked there (an SDK plugin logs the place, not the panic's text: it can quote a message) |
 | the plugin stopped | it was disabled after a trap, a memory limit or repeated time overruns ([Rights](rights.md), "Limits"); fix it and reload the package, or restart |

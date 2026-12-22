@@ -1553,7 +1553,8 @@ impl Translate {
                 .translations
                 .channel_of(id)
                 .is_some_and(|known| known != channel)
-            || !self.translations.offers(MENU_TRANSLATE, id)
+            // Without rows the earlier answer was a notice in the chat, which may be gone.
+            || (self.translations.in_rows() && !self.translations.offers(MENU_TRANSLATE, id))
         {
             return;
         }
@@ -2494,10 +2495,13 @@ mod tests {
             answer.str_at(&["d", "content"]),
             Some("Hello\n-# Translated from French")
         );
+        // Asked again, it answers again: no row keeps the first answer.
+        click(&p, &mut h, 5);
+        assert_eq!(h.dispatched.len(), 2);
         // With rows showing translations, nothing is added to the chat.
         model.show_in_rows();
         click(&p, &mut h, 5);
-        assert_eq!(h.dispatched.len(), 1);
+        assert_eq!(h.dispatched.len(), 2);
     }
 
     #[test]

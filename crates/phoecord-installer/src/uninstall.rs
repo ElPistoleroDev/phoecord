@@ -86,7 +86,7 @@ fn remove_dir(path: &Path) -> Result<Outcome> {
 }
 
 /// Undo one `step`; `entries` is the whole log (a loader copy checks the hashes recorded for it).
-fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
+fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
     match step {
         Step::Dir { path } => remove_dir(path),
         Step::File { path } => remove_file(path),
@@ -119,7 +119,20 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
             }
             Ok(Outcome::Removed)
         }
-        Step::SystemdUnit { unit } => sys.systemd_disable(unit).map(|()| Outcome::Removed),
+        Step::SystemdUnit { unit } => {
+            let disabled = sys.systemd_disable(unit);
+            let file = crate::autostart::unit_path(env);
+            if disabled.is_err() && !file.exists() {
+                // systemd refuses a unit whose file is gone, and would every time: what is left of
+                // it is the link `enable` made. The proxy itself is stopped already.
+                let link = file.with_file_name("default.target.wants").join(unit);
+                match std::fs::remove_file(link) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => return Ok(Outcome::Removed),
+                }
+            }
+            disabled.map(|()| Outcome::Removed)
+        }
         // Only a record of the user's choice: nothing on disk to undo.
         Step::LoaderWanted { .. } => Ok(Outcome::Removed),
         // Ours only while it still holds bytes PhoeCord wrote there (this copy or a later update of
@@ -164,6 +177,16 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
         Ok(pids) => report.stopped = pids,
         Err(e) => report.stop_failed = Some(format!("{e:#}")),
     }
+    // The flow service (docs/BYPASS.md) is outside the user's folders and never logged: its own
+    // folder says whether it is there. A refused administrator question leaves it, and is told.
+    match sys.remove_flow() {
+        Ok(Some(path)) => report.removed.push(Step::Dir { path }),
+        Ok(None) => {}
+        Err(e) => {
+            let path = PathBuf::from("PhoeCord Flow");
+            report.failed.push((Step::Dir { path }, format!("{e:#}")));
+        }
+    }
     let mut failed: Vec<Entry> = Vec::new(); // newest first
     remove_own_ca_files(env, &entries, &mut report);
     // The Phoenix check cache (2.2.8) is written by `launch`, never logged: PhoeCord's by definition.
@@ -204,7 +227,7 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
             report.kept.push((entry.step.clone(), Kept::HoldsLog));
             None
         } else {
-            Some(undo(&entry.step, &entries, sys))
+            Some(undo(env, &entry.step, &entries, sys))
         };
         match outcome {
             None => {}
@@ -289,6 +312,15 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
     // by pattern: whatever else is in the folder is the user's. `plugins/` goes only when empty.
     for name in [
         "dev-token",
+        // The certificates a Phoenix started on Linux trusts, PhoeCord's among them.
+        phoecord_proxy::trust::BUNDLE_FILE,
+        crate::phoenix_release::LOCK_FILE,
+        crate::loader::PRELOAD_LINK,
+        // The loader inside Discord: its log, what it found in a build, what is off there.
+        "loader.log",
+        "loader.log.old",
+        "locators.json",
+        "parts-off.json",
         "launch.log",
         "proxy.log",
         "proxy.log.old",
@@ -298,6 +330,9 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         // `phoecord-cli`: what a start without a window and `phoenix-update` print.
         "phoecord.log",
         "phoenix-update.log",
+        // The bypass (`phoecord-bypass`): its last state and what worked on which network.
+        "bypass-status.json",
+        "bypass-networks.json",
         crate::phoenix_release::DEVELOPMENT_NOTICE,
     ] {
         let path = env.data_dir.join(name);
@@ -320,9 +355,12 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
             report.removed.push(Step::Dir { path });
         }
     }
-    let plugins = env.data_dir.join("plugins");
-    if std::fs::remove_dir(&plugins).is_ok() {
-        report.removed.push(Step::Dir { path: plugins });
+    // The user's own plugins and themes stay: only an empty folder goes.
+    for name in ["plugins", "themes"] {
+        let path = env.data_dir.join(name);
+        if std::fs::remove_dir(&path).is_ok() {
+            report.removed.push(Step::Dir { path });
+        }
     }
 }
 
@@ -376,6 +414,26 @@ mod tests {
         walk(root, root, &mut v);
         v.sort();
         v
+    }
+
+    #[test]
+    fn the_flow_service_goes_too_and_a_refusal_is_told() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        let folder = PathBuf::from("Program Files/PhoeCord Flow");
+        *sys.flow.borrow_mut() = Some(folder.clone());
+        *sys.fail_on.borrow_mut() = Some("remove_flow".into());
+        let r = uninstall_all(&e, &sys).unwrap();
+        // Only Flow is left: everything else was undone.
+        assert_eq!(r.failed.len(), 1);
+        assert!(r.failed[0].1.contains("remove_flow"));
+        assert_eq!(tree(t.path()), Vec::<String>::new());
+        *sys.fail_on.borrow_mut() = None;
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean());
+        assert!(r.removed.contains(&Step::Dir { path: folder }));
     }
 
     #[test]
@@ -454,6 +512,31 @@ mod tests {
     }
 
     #[test]
+    fn a_systemd_unit_whose_file_is_gone_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        let unit = crate::autostart::unit_path(&e);
+        // What `systemctl enable` leaves (a link; a file does for the test).
+        let link = unit
+            .with_file_name("default.target.wants")
+            .join("phoecord.service");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&link, b"").unwrap();
+        *sys.fail_on.borrow_mut() = Some("systemd_disable".into());
+        // With the file there, a failure is one.
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(!r.is_clean());
+        assert!(link.exists());
+        // The file went in that run, so systemd refuses for good.
+        assert!(!unit.exists());
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        assert!(!link.exists());
+    }
+
+    #[test]
     fn after_an_update_the_systemd_unit_runs_again() {
         for (os, restarted) in [(Os::Linux, true), (Os::MacOs, false)] {
             let t = tempfile::tempdir().unwrap();
@@ -485,13 +568,24 @@ mod tests {
         phoecord_proxy::ca::Authority::load_or_create(&e.data_dir).unwrap();
         std::fs::write(e.data_dir.join("config.toml"), b"x").unwrap();
         // What a running PhoeCord leaves: none of it is in the log.
-        for f in ["dev-token", "launch.log", "onboarded"] {
+        for f in [
+            "dev-token",
+            "launch.log",
+            "onboarded",
+            "phoenix-update.lock",
+            "ca-bundle.pem",
+            "loader.log",
+            "loader.log.old",
+            "locators.json",
+            "parts-off.json",
+        ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
         std::fs::create_dir_all(e.data_dir.join("updates")).unwrap();
         std::fs::write(e.data_dir.join("updates/state.json"), b"{}").unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins")).unwrap();
         std::fs::create_dir_all(e.data_dir.join("plugins/mine")).unwrap();
+        std::fs::create_dir_all(e.data_dir.join("themes")).unwrap();
         let sys = FakeSystem::default();
         install(&e, &sys).unwrap();
         let r = uninstall_all(&e, &sys).unwrap();
@@ -503,6 +597,12 @@ mod tests {
             "dev-token",
             "launch.log",
             "onboarded",
+            "phoenix-update.lock",
+            "ca-bundle.pem",
+            "loader.log",
+            "loader.log.old",
+            "locators.json",
+            "parts-off.json",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
@@ -514,6 +614,7 @@ mod tests {
             );
         }
         assert!(!e.data_dir.join("updates").exists());
+        assert!(!e.data_dir.join("themes").exists(), "empty");
         // The user's config and plugin packages stay.
         assert!(e.data_dir.join("config.toml").is_file());
         assert!(e.data_dir.join("plugins/mine").is_dir());
@@ -529,6 +630,8 @@ mod tests {
         let own = [
             "phoecord.log",
             "phoenix-update.log",
+            "bypass-status.json",
+            "bypass-networks.json",
             "phoenix-development-notice",
             "discord/2.0.1.distro",
             "phoenix-update/discord/2.0.1/Discord.exe",

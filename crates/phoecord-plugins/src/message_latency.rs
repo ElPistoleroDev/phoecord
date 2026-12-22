@@ -384,7 +384,7 @@ impl Plugin for MessageLatency {
             return Verdict::Pass;
         }
         let opts = Opts::read(host);
-        if opts.ignore_self && host.self_id() == Some(author) {
+        if opts.ignore_self && host.self_ids().contains(&author) {
             return Verdict::Pass;
         }
         let Some(v) = assess(id, nonce, opts) else {
@@ -650,6 +650,20 @@ mod tests {
                 .run(&mut Rec::default(), &Args { options: vec![] })
                 .starts_with("No slow")
         );
+    }
+
+    /// The other of your two accounts gets the message (author 5) too.
+    #[test]
+    fn ignore_self_covers_your_other_account() {
+        let p = MessageLatency::new();
+        let mut h = Rec::default().with("ignoreSelf", Val::Bool(true));
+        h.self_id = Some(6);
+        h.other_accounts = vec![5];
+        create(&p, &mut h, flake(T + 9000), flake(T), "");
+        assert!(p.state.lock().log.is_empty());
+        h.other_accounts.clear();
+        create(&p, &mut h, flake(T + 9000), flake(T), "");
+        assert_eq!(p.state.lock().log.len(), 1, "someone else's");
     }
 
     #[test]

@@ -26,6 +26,7 @@
 use crate::state::dispatch_data_mut;
 use crate::volume_booster::{base64, proto};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 const PLUGIN_ID: &str = "favorite_emoji_first";
@@ -295,7 +296,8 @@ pub fn lower(settings: &[u8], raised: &[Raised]) -> Option<Vec<u8>> {
 
 pub struct FavoriteEmojiFirst {
     manifest: Manifest,
-    seen: Mutex<Seen>,
+    /// By account (0: not known): each saves its own frecency.
+    seen: Mutex<HashMap<u64, Seen>>,
 }
 
 impl FavoriteEmojiFirst {
@@ -310,11 +312,11 @@ impl FavoriteEmojiFirst {
         m.vencord = Some("FavoriteEmojiFirst".into());
         FavoriteEmojiFirst {
             manifest: m,
-            seen: Mutex::new(Seen::default()),
+            seen: Mutex::default(),
         }
     }
 
-    fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
+    fn seen(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Seen>> {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -326,7 +328,8 @@ impl FavoriteEmojiFirst {
         let Some(listed) = favorites(&settings) else {
             return false;
         };
-        let mut seen = self.seen();
+        let mut all = self.seen();
+        let seen = all.entry(host.self_id().unwrap_or(0)).or_default();
         let favs = match listed {
             Some(f) => f,
             // A partial update without the favourites: the last ones still hold.
@@ -353,7 +356,7 @@ impl FavoriteEmojiFirst {
         }
         seen.favorites = favs;
         seen.top = top;
-        drop(seen);
+        drop(all);
         if new == settings {
             return false;
         }
@@ -362,8 +365,11 @@ impl FavoriteEmojiFirst {
     }
 
     /// The base64 settings in `value` the client sends: the account's own values put back.
-    fn going_out(&self, value: &mut Val) -> bool {
-        let raised = self.seen().raised.clone();
+    fn going_out(&self, host: &dyn Host, value: &mut Val) -> bool {
+        let account = host.self_id().unwrap_or(0);
+        let Some(raised) = self.seen().get(&account).map(|seen| seen.raised.clone()) else {
+            return false;
+        };
         if raised.is_empty() {
             return false;
         }
@@ -421,7 +427,10 @@ impl Plugin for FavoriteEmojiFirst {
                 method: "PATCH",
                 route: ROUTE,
                 body: Some(body),
-            } => verdict(body.get_mut("settings").is_some_and(|s| self.going_out(s))),
+            } => verdict(
+                body.get_mut("settings")
+                    .is_some_and(|s| self.going_out(&*host, s)),
+            ),
             Event::RestResponse {
                 method: "GET" | "PATCH",
                 route: ROUTE,
@@ -625,6 +634,32 @@ mod tests {
             Some(base64::encode(&shown).as_str())
         );
         // The client saves what it was shown: the account's values go back.
+        body.set("settings", Val::Str(base64::encode(&shown)));
+        assert_eq!(patch(&p, &mut h, &mut body), Verdict::Changed);
+        assert_eq!(
+            body.str_at(&["settings"]),
+            Some(base64::encode(&account).as_str())
+        );
+        // The other account's favourites do not touch what this one saves.
+        h.self_id = Some(2);
+        let other = settings(
+            Some(&["fire"]),
+            Some(&[
+                ("joy", item(1, [Some(50), Some(50)])),
+                ("fire", item(1, [Some(2), Some(2)])),
+            ]),
+        );
+        answer.set("settings", Val::Str(base64::encode(&other)));
+        p.on_event(
+            &mut h,
+            Event::RestResponse {
+                method: "GET",
+                route: ROUTE,
+                status: 200,
+                body: &mut answer,
+            },
+        );
+        h.self_id = None;
         body.set("settings", Val::Str(base64::encode(&shown)));
         assert_eq!(patch(&p, &mut h, &mut body), Verdict::Changed);
         assert_eq!(

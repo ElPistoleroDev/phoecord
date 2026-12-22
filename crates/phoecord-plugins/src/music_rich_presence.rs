@@ -38,7 +38,10 @@ use std::time::{Duration, Instant};
 
 const PLUGIN_ID: &str = "music_rich_presence";
 const TAG: &str = "poll";
+const READY: &str = "READY";
 const POLL_MS: u64 = 16_000;
+/// A poll this late does not come any more.
+const LOST: Duration = Duration::from_secs(30);
 const DISCORD_APP_ID: &str = "1108588077900898414";
 /// Vencord's shared Last.fm key ("essentially public information").
 const LASTFM_API_KEY: &str = "790c37d90400163a5a5fe00d6ca32ef0";
@@ -62,18 +65,62 @@ pub struct Track {
     pub service_name: Option<String>,
 }
 
+/// One account's presence and its poll: each account signed in has a gateway connection, a status
+/// and activities of its own.
 #[derive(Default)]
-struct State {
+struct Account {
     owned: Owned,
-    polling: bool,
+    /// A poll waits for the network now.
+    asking: bool,
+    /// When the next poll is due; `None` while none is set.
+    due: Option<Instant>,
+}
+
+impl Account {
+    /// Whether a poll is on its way. One [`LOST`] late does not come: the plugin was off when it
+    /// was due.
+    fn polls(&self) -> bool {
+        self.asking || self.due.is_some_and(|d| d.elapsed() < LOST)
+    }
+}
+
+/// What was looked up. Held over the network, so never by an event of the gateway.
+#[derive(Default)]
+struct Kept {
     assets: HashMap<String, String>,
     /// MusicBrainz answers by query.
     lookups: HashMap<String, (Instant, Track)>,
 }
 
+type Accounts = HashMap<Option<u64>, Account>;
+
+/// The accounts, and the presence of the last sign-in: its `READY` says whose it is.
+#[derive(Default)]
+struct State {
+    accounts: Accounts,
+    signing_in: Option<Owned>,
+}
+
+/// The state of `account`. What came before any account was known is the first one's.
+fn of(all: &mut Accounts, account: Option<u64>) -> &mut Account {
+    if account.is_some()
+        && !all.contains_key(&account)
+        && let Some(unnamed) = all.remove(&None)
+    {
+        all.insert(account, unnamed);
+    }
+    all.entry(account).or_default()
+}
+
+/// The poll timer's tag, one per account.
+fn tag_of(account: Option<u64>) -> String {
+    account.map_or_else(|| TAG.to_string(), |a| format!("{TAG}:{a}"))
+}
+
 pub struct MusicRichPresence {
     manifest: Manifest,
     state: Shared<State>,
+    kept: Shared<Kept>,
 }
 
 impl MusicRichPresence {
@@ -96,6 +143,7 @@ impl MusicRichPresence {
                 m
             },
             state: Shared::default(),
+            kept: Shared::default(),
         }
     }
 }
@@ -272,7 +320,7 @@ fn listenbrainz_host(host: &dyn Host) -> String {
 }
 
 /// Vencord's `ListenBrainzScrobbler.fetchTrackData` and `getUrls`.
-fn listenbrainz(host: &mut dyn Host, st: &mut State, user: &str) -> Option<Track> {
+fn listenbrainz(host: &mut dyn Host, st: &mut Kept, user: &str) -> Option<Track> {
     let url = format!(
         "https://{}/1/user/{}/playing-now",
         listenbrainz_host(host),
@@ -401,7 +449,7 @@ fn merge(mut track: Track, found: &Track, release_name: Option<&str>) -> Track {
 }
 
 /// Vencord's `getActivity` for a track, given the client's other activities.
-fn activity(host: &mut dyn Host, st: &mut State, track: &Track, backend: &str) -> Val {
+fn activity(host: &mut dyn Host, st: &mut Kept, track: &Track, backend: &str) -> Val {
     let (service, id) = if backend == "listenbrainz" {
         ("ListenBrainz", "listenbrainz")
     } else {
@@ -535,39 +583,68 @@ fn hidden_by_others(host: &dyn Host, base: Option<&Val>) -> bool {
 }
 
 impl MusicRichPresence {
-    /// One poll: ask the scrobbler, update the activity, schedule the next poll.
-    fn poll(&self, host: &mut dyn Host) {
-        let mut st = self.state.lock();
-        let user = setting_str(host, "username", "");
-        if user.is_empty() {
-            st.polling = false;
-            // Nobody to ask about any more: the last song goes too.
-            if st.owned.current.take().is_some()
-                && let Some(presence) = st.owned.resend()
-            {
-                drop(st);
-                host.emit_send(presence::PRESENCE, presence);
-            }
-            return;
+    /// Sets the next poll of `account`; when it is due.
+    fn poll_in(host: &mut dyn Host, account: Option<u64>, ms: u64) -> Option<Instant> {
+        let set = host.schedule_as_event(ms, &tag_of(account));
+        set.is_ok()
+            .then(|| Instant::now() + Duration::from_millis(ms))
+    }
+
+    /// The first presence of an account starts its loop (Vencord: on start, then every 16 s).
+    fn start(host: &mut dyn Host, mine: &mut Account, account: Option<u64>) {
+        if !mine.polls() {
+            host.cancel_schedule(&tag_of(account));
+            mine.due = Self::poll_in(host, account, 0);
         }
+    }
+
+    /// One poll: ask the scrobbler, update the activity, schedule the next poll. The accounts are
+    /// not held meanwhile: the client's own presence (its sign-in too) would wait for the answer.
+    fn poll(&self, host: &mut dyn Host) {
+        let account = host.self_id();
+        let user = setting_str(host, "username", "");
+        let base = {
+            let mut st = self.state.lock();
+            let mine = of(&mut st.accounts, account);
+            if mine.asking {
+                return;
+            }
+            mine.due = None;
+            if user.is_empty() {
+                // Nobody to ask about any more: the last song goes too.
+                if mine.owned.current.take().is_some()
+                    && let Some(presence) = mine.owned.resend(&*host)
+                {
+                    drop(st);
+                    host.emit_send(presence::PRESENCE, presence);
+                }
+                return;
+            }
+            mine.asking = true;
+            mine.owned.base(&*host).cloned()
+        };
         let backend = setting_str(host, "scrobblerBackend", "lastfm");
-        let next = if hidden_by_others(host, st.owned.base.as_ref()) {
+        let next = if hidden_by_others(host, base.as_ref()) {
             None
         } else {
+            let mut kept = self.kept.lock();
             let track = match backend.as_str() {
-                "listenbrainz" => listenbrainz(host, &mut st, &user),
+                "listenbrainz" => listenbrainz(host, &mut kept, &user),
                 "lastfm" => lastfm(host, &user),
                 other => {
                     host.log(&format!("scrobblerBackend `{other}` is not supported"));
                     None
                 }
             };
-            track.map(|t| activity(host, &mut st, &t, &backend))
+            track.map(|t| activity(host, &mut kept, &t, &backend))
         };
-        st.polling = host.schedule(POLL_MS, TAG).is_ok();
-        if next != st.owned.current {
-            st.owned.current = next;
-            if let Some(presence) = st.owned.resend() {
+        let mut st = self.state.lock();
+        let mine = of(&mut st.accounts, account);
+        mine.asking = false;
+        mine.due = Self::poll_in(host, account, POLL_MS);
+        if next != mine.owned.current {
+            mine.owned.current = next;
+            if let Some(presence) = mine.owned.resend(&*host) {
                 drop(st);
                 host.emit_send(presence::PRESENCE, presence);
             }
@@ -583,7 +660,7 @@ impl Plugin for MusicRichPresence {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Send { op } => presence::carries_presence(*op),
-            EventKind::Dispatch { name } => *name == TIMER_EVENT,
+            EventKind::Dispatch { name } => matches!(*name, READY | TIMER_EVENT),
             _ => false,
         }
     }
@@ -594,15 +671,43 @@ impl Plugin for MusicRichPresence {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
-            Event::Send { op, payload } if presence::carries_presence(op) => {
+            // Whose sign-in it is comes with its READY: the host still speaks for the account
+            // seen last. The song is the same on all of them.
+            Event::Send {
+                op: presence::IDENTIFY,
+                payload,
+            } => {
                 let mut st = self.state.lock();
-                let changed = presence::presence_mut(payload).is_some_and(|p| st.owned.apply(p));
-                let start = !st.polling;
-                drop(st);
-                if start {
-                    // The first presence starts the loop (Vencord: on start, then every 16 s).
-                    self.state.lock().polling = host.schedule(0, TAG).is_ok();
+                let song = st.accounts.values().find_map(|a| a.owned.current.clone());
+                let mut owned = Owned::default();
+                owned.current = song;
+                let changed = presence::presence_mut(payload)
+                    .is_some_and(|p| owned.apply(&*host, presence::IDENTIFY, p));
+                st.signing_in = Some(owned);
+                if changed {
+                    Verdict::Changed
+                } else {
+                    Verdict::Pass
                 }
+            }
+            Event::Dispatch { name: READY, .. } => {
+                let mut st = self.state.lock();
+                if let Some(owned) = st.signing_in.take() {
+                    let account = host.self_id();
+                    let mine = of(&mut st.accounts, account);
+                    mine.owned = owned;
+                    Self::start(host, mine, account);
+                }
+                Verdict::Pass
+            }
+            Event::Send { op, payload } if presence::carries_presence(op) => {
+                let account = host.self_id();
+                let mut st = self.state.lock();
+                let mine = of(&mut st.accounts, account);
+                let changed = presence::presence_mut(payload)
+                    .is_some_and(|p| mine.owned.apply(&*host, op, p));
+                Self::start(host, mine, account);
+                drop(st);
                 if changed {
                     Verdict::Changed
                 } else {
@@ -610,7 +715,8 @@ impl Plugin for MusicRichPresence {
                 }
             }
             Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
-                if dispatch_data(payload).str_at(&["tag"]) == Some(TAG) {
+                let tag = dispatch_data(payload).str_at(&["tag"]);
+                if tag.is_some_and(|t| t.split(':').next() == Some(TAG)) {
                     self.poll(host);
                 }
                 Verdict::Pass
@@ -728,6 +834,110 @@ mod tests {
         assert!(h.sent.is_empty());
     }
 
+    /// Two accounts are connected: the song's presence of each keeps its own status.
+    #[test]
+    fn each_account_keeps_its_own_presence() {
+        let p = MusicRichPresence::new();
+        let mut h = host();
+        for (me, status) in [(1, "invisible"), (2, "online")] {
+            h.self_id = Some(me);
+            let frame = format!(r#"{{"op":3,"d":{{"status":"{status}","activities":[]}}}}"#);
+            presence(&p, &mut h, &frame);
+        }
+        for (me, status) in [(1, "invisible"), (2, "online")] {
+            h.self_id = Some(me);
+            tick(&p, &mut h);
+            let (_, sent) = h.sent.pop().expect("the song goes to this account too");
+            assert_eq!(sent.str_at(&["status"]), Some(status));
+        }
+    }
+
+    /// The second account signs in while the host still speaks for the first: the first one's
+    /// presence stays its own, and the new one shows the song at once.
+    #[test]
+    fn a_sign_in_belongs_to_the_account_of_its_ready() {
+        let p = MusicRichPresence::new();
+        let mut h = host();
+        h.self_id = Some(1);
+        let away = r#"{"op":3,"d":{"status":"idle","activities":[]}}"#;
+        presence(&p, &mut h, away);
+        tick(&p, &mut h);
+        h.sent.clear();
+        let sign_in = presence(
+            &p,
+            &mut h,
+            r#"{"op":2,"d":{"presence":{"status":"dnd","activities":[]}}}"#,
+        );
+        let shown = sign_in.at(&["d", "presence", "activities"]).unwrap();
+        assert_eq!(shown.as_list().len(), 1);
+        h.self_id = Some(2);
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: READY,
+                payload: &mut j(r#"{"d":{"user":{"id":"2"}}}"#),
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(h.scheduled.last(), Some(&(0, "poll:2".to_string())));
+        // The song stops: each account gets its own status without it.
+        h.settings.insert("username".into(), str(""));
+        for (me, status) in [(1, "idle"), (2, "dnd")] {
+            h.self_id = Some(me);
+            tick(&p, &mut h);
+            let (_, sent) = h.sent.pop().expect("sent again without the song");
+            assert_eq!(sent.str_at(&["status"]), Some(status));
+        }
+    }
+
+    /// The scrobbler answers slowly: the client's presence (its sign-in after sleep) goes on.
+    #[test]
+    fn a_presence_does_not_wait_for_the_scrobbler() {
+        let p = std::sync::Arc::new(MusicRichPresence::new());
+        let mut h = host();
+        let online = r#"{"op":3,"d":{"status":"online","activities":[]}}"#;
+        presence(&p, &mut h, online);
+        let client = p.clone();
+        let mut slow = crate::testutil::DuringFetch {
+            rec: &mut h,
+            during: Box::new(move |_| {
+                let (done, waits) = std::sync::mpsc::channel();
+                let p = client.clone();
+                std::thread::spawn(move || {
+                    presence(&p, &mut host(), online);
+                    let _ = done.send(());
+                });
+                let went_on = waits.recv_timeout(Duration::from_secs(5));
+                assert!(went_on.is_ok(), "the presence waits for the scrobbler");
+            }),
+        };
+        let mut frame = Rec::timer_frame(TAG);
+        p.on_event(
+            &mut slow,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload: &mut frame,
+                extra: &mut Vec::new(),
+            },
+        );
+        drop(slow);
+        assert_eq!(h.sent.len(), 1, "the song came after it");
+    }
+
+    /// A poll that came due while the plugin was off is dropped: the next presence starts over.
+    #[test]
+    fn a_poll_lost_while_the_plugin_was_off_is_set_again() {
+        let p = MusicRichPresence::new();
+        let mut h = host();
+        let online = r#"{"op":3,"d":{"status":"online","activities":[]}}"#;
+        presence(&p, &mut h, online);
+        presence(&p, &mut h, online);
+        assert_eq!(h.scheduled.len(), 1);
+        of(&mut p.state.lock().accounts, None).due = Instant::now().checked_sub(LOST);
+        presence(&p, &mut h, online);
+        assert_eq!(h.scheduled.len(), 2);
+    }
+
     #[test]
     fn spotify_hides_it_and_a_stopped_track_removes_it() {
         let p = MusicRichPresence::new();
@@ -793,7 +1003,7 @@ mod tests {
                 200,
                 r#"{"payload":{"listens":[]}}"#,
             );
-        let mut st = State::default();
+        let mut st = Kept::default();
         assert!(listenbrainz(&mut h, &mut st, "ann").is_none());
         assert_eq!(
             h.fetch_calls[0].0,
@@ -845,7 +1055,7 @@ mod tests {
         );
 
         // Without ids: one MusicBrainz search with a User-Agent, then cached.
-        let mut st = State::default();
+        let mut st = Kept::default();
         let q = escape_check();
         let mut h = Rec::default()
             .answer_fetch(

@@ -4,6 +4,173 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- "Turn all plugins off" on PhoeCord's Plugins page in Discord: after a confirm every plugin goes off at once, NoTrack included, and their settings stay. "Turn them back on" brings the same ones back, also after a restart. A plugin you switch by hand in between stays the way you set it, and an update turns nothing on while all are off. Plugins that only stop or start with Discord ask for a restart as usual. English, Russian, Polish and Spanish. Not seen live yet. Asked by MacroLogic.
+- Community plugins: a plugin that calls PhoeCord while it starts (reads a setting in `new()`, say) hung the install, and PhoeCord's own plugin loading with it. It now loads, and the log says what is wrong. Not seen live yet.
+- Community plugins: after an update or an edit of `plugin.toml`, the new sites it may connect to, menu entries, settings and version count at once, not after a restart; and an update no longer holds up Discord while the old version waits for a slow site. Not seen live yet.
+- Community plugins: a package with the id of a built-in plugin replaced that plugin's texts with bare keys, and removing it deleted the built-in plugin's settings. Such a package is refused now. Not seen live yet.
+- Community plugins: the stored data of a removed plugin came back when it was installed again before a restart. Not seen live yet.
+- Community plugins: one with the right to save files could write its own `plugin.toml`, and so let itself see more or connect to more sites than you agreed to, or on Windows write outside its folder. Not seen live yet.
+- With no community plugin installed, PhoeCord no longer wakes the processor a thousand times a second for them. Not seen live yet.
+- For plugin authors: a panic in a plugin built with the SDK is logged with its file and line; `fromJs` of the TypeScript template keeps numbers past 64 bits; the plugin docs were corrected (`[[setting]]`, `HashMap`, when hot reload works). Not seen live yet.
+- With a theme that has element rules, PhoeCord's own pages, buttons and windows no longer draw slower the longer Discord runs. Not seen live yet.
+- Restoring a backup applies NotificationVolume's volumes, SecretRingToneEnabler's tone and the plugins' `showButton` switches at once, as changing them on the page does. Not seen live yet.
+- Exporting a backup while `config.toml` cannot be read says so, instead of saving a backup of the default settings. Not seen live yet.
+- With two Discords open, a plugin marked as favourite or a chat bar button hidden in one is no longer lost when the other saves its own. Not seen live yet.
+- BetterSessions: a name typed for one session is no longer saved to the next one you open on the page. Not seen live yet.
+- An API key typed on a plugin's card no longer stays readable in its field after the card is closed and opened again, or after its reset. Not seen live yet.
+- A built-in theme you use gets its new version after an update also when its file was held by another program at the first start. Not seen live yet.
+- The Themes page no longer reads all built-in fonts from the disk every second while it is open. Not seen live yet.
+- Discord's settings and the GIF picker no longer read PhoeCord's `config.toml` at every frame while they are open. Not seen live yet.
+- `loader.log` no longer gets a link you opened when its address holds a name such as `discord.exe`: a started shell is logged by its file name only. Not seen live yet.
+- Windows Stable: PhoeCord's sections on a profile with Nitro theme colours have readable text on them, as where plugins run inside Discord. Not seen live yet.
+- A PhoeCord theme no longer turns off until a restart after Discord's own theme was switched some 30 times. Not seen live yet.
+- Hovering one of PhoeCord's buttons in the server list no longer answers for the button next to it. Not seen live yet.
+
+### Fixed
+
+- MessageLogger's "History" and "Reveal" under a message open at once on Discord 2.0.x; before, some opened only when the mouse moved. Not seen live yet.
+- With two accounts signed in, the second one's login no longer mixes up the first one's blocked people in ReviewDB, its list in ImplicitRelationships, or the online count in the server list. Not seen live yet.
+- MemberCount asks for the member counts of every signed-in account's servers, not only the newest one's. Not seen live yet.
+- RelationshipNotifier says each thing once when the same account is open in two clients. Not seen live yet.
+- A plugin's damaged `kv.json` is kept beside the new one as `kv.json.damaged`. Not seen live yet.
+- MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
+- Translate: where translations are not drawn under the messages (Translate switched on without a client restart, or a client version where the message rows are not found), "Translate" on a message you translated before answers in the chat again instead of doing nothing. Not seen live yet.
+- `/phoecord reactions` lists a message's reactions again: it asked in a way Discord closed to user accounts, so the answer was always an error. Not seen live yet.
+- WhoReacted switched off and on again shows the faces under new messages without a client restart. Not seen live yet.
+- WhoReacted: a reaction whose people could not be loaded once (no network, Discord busy) gets its faces a minute later instead of never. Not seen live yet.
+- UserVoiceShow, VoiceChatUtilities and other plugins that know who is in voice: a second account connecting no longer empties the first one's voice channels, and someone who left a DM call while the PC slept no longer stays in it. Not seen live yet.
+- SoundboardToVoice plays a sound at the volume its server set even when no other plugin that reads Discord's events is on. Not seen live yet.
+- With two accounts signed in, the SpotifyControls card and the Spotify share commands no longer lose the track when the account without Spotify updates its status. Not seen live yet.
+- SilentTyping: a click on its chat bar button holds from the first letter; before, typing right after it could switch it back. Not seen live yet.
+- StickerPaste: a forward or a voice message sent while a sticker waits goes out, and the sticker waits for your next message; before, Discord refused the send and the sticker was lost. Not seen live yet.
+- TypingIndicator shows typing again in a channel whose mute for a time has run out. Not seen live yet.
+- ShowHiddenThings: the moderator view no longer stays empty for new people after a long session in big servers. Not seen live yet.
+- ShikiCodeblocks: the first line of a code block keeps its indentation, a first line of one non-English word stays in the code, and three backticks that are never closed are plain text. Not seen live yet.
+- SendTimestamps: times on the day the clocks change are no longer an hour off. Not seen live yet.
+- VoiceMessages: "Send" clicked right after "Record again" no longer leaves the microphone recording with nothing to stop it. Not seen live yet.
+- VoiceMessages: switching the plugin off or signing out of the account while it records stops the recording and frees the microphone, and no recording can run on past the 10 minute limit. Not seen live yet.
+- VoiceChatUtilities: someone who left the voice channel before their turn is no longer disconnected, muted or moved in the channel they went to. Not seen live yet.
+- UserMessagesPronouns with `showSelf` off hides your pronouns for both accounts signed in, not only for one at a time. Not seen live yet.
+- USRBG switched off and on again refreshes its list of banners without a client restart. Not seen live yet.
+- With `upstream` set, the servers Discord's first answer left out were asked for without that proxy. They go through it too. Not seen live yet.
+- With two accounts signed in, what a plugin did for one no longer shows in the other: ReadAllNotificationsButton took the unread marks of shared channels off both, PinDMs put one account's DM into the other's list, and command answers showed in both. Not seen live yet.
+- An edit, or a link preview Discord added, could be undone at once by a plugin's slower change to the same message (Dearrow, MessageLinkEmbeds, ValidReply, ValidUser). Not seen live yet.
+- A power cut or two PhoeCord windows saving at once could empty `config.toml` or a plugin's saved data (pins, tags, history). These files are replaced whole now. Not seen live yet.
+- A plugin's saved data (pins, tags, history) was lost if a backup or a virus scanner held the file when PhoeCord first read it. Not seen live yet.
+- macOS and Linux: a plugin's first lookup after the computer slept could hang for 15 seconds. Not seen live yet.
+- A file whose name has letters outside English could be lost from a message that a plugin changed. Not seen live yet.
+- With two accounts signed in, a rate limit on one no longer stops the plugins of the other. Not seen live yet.
+- Setup no longer fails at the shortcut when the path has a typographic apostrophe in it (a Windows user folder like `O’Brien`). Not seen live yet.
+- Updates are looked for again after the PC's clock was wrong: a check made with the clock ahead stopped every later one until that date. Not seen live yet.
+- Linux: `phoecord phoenix install` that was stopped (Ctrl+C) can be started again at once; it said "another Phoenix download is running" for an hour. Not seen live yet.
+- macOS: an automatic update no longer replaces PhoeCord while Discord Canary or PTB is open. Not seen live yet.
+- Linux: `phoecord uninstall` finishes when its systemd unit was already removed; it said "incomplete" every time. Not seen live yet.
+- "Collect logs": the name of your Windows user folder is hidden in the install log as well. Not seen live yet.
+- Installing Discord Phoenix from PhoeCord: when it stopped after the download (a typo in `config.toml`, a refused shortcut), trying again finishes it instead of saying "already installed", and settings changed during `phoecord phoenix install` are kept. Not seen live yet.
+- Downloading Discord Phoenix or a PhoeCord update no longer fails when an antivirus holds a new file for a moment, and a cancel while unpacking keeps the downloaded package. Not seen live yet.
+- Windows: `phoecord.log` is no longer broken (zero bytes, lines written over each other) when the proxy and the start of Discord both write to it. Not seen live yet.
+- macOS: a start of Discord Phoenix that was stopped or ran out of disk while making PhoeCord's copy no longer leaves half a copy (hundreds of MB) behind each time. Not seen live yet.
+- Windows: a Discord build an older PhoeCord could not run plugins inside of (or that failed there once) is checked again after a PhoeCord update. It stayed on the local proxy until the next Discord update, even when the new PhoeCord supports it. Not seen live yet.
+- When the local proxy was started again while Discord was open (an update of PhoeCord on macOS and Linux, a restart of its service), or came up long after Discord, MessageLogger no longer kept a deleted message, or the earlier text of an edited one, that PhoeCord had not seen itself, until Discord was restarted. Not seen live yet.
+- ImageZoom: the lens also shows for people who swapped their mouse buttons in Windows. It waited for the other button. Not seen live yet.
+- macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
+- macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
+- With two accounts signed in, a PhoeCord window that is drawn again after a click (PermissionFreeWill, ImageZoom, ExpressionManager and others) stays the account's that opened it; the next click could act as the other account. Not seen live yet.
+- MessageLogger: with two accounts signed in, the marks of deleted and edited messages are no longer built anew with every event, and "ignore self" covers the messages of both accounts. Not seen live yet.
+- MessageLogger: when Discord refuses or rate limits the loading of a channel's history, the client gets that answer as it is and waits as asked; before, a channel with kept deleted messages looked loaded. Not seen live yet.
+- PermissionFreeWill: the window did nothing after the first click in it (the second permission could not be set, nor anything saved). Not seen live yet.
+- MusicRichPresence: a slow answer of Last.fm or ListenBrainz held up the client's own presence and sign-in; switched off and on again it could stop following the music; and with two accounts signed in one's status and activities were sent as the other's. Not seen live yet.
+- `/phoecord readall`: with more than 100 unread channels (or when Discord asked to wait) only the first part was marked and the rest never followed; the button in the server list was not affected. Not seen live yet.
+- MemberCount: switched off for a few minutes and on again, the member and online counts were not updated any more until a restart. Not seen live yet.
+- KeywordNotify and MessageLatency: with two accounts signed in, a message of your other account counts as your own too (no notification about your own words, "ignore self" covers both). Not seen live yet.
+- RelationshipNotifier: with two accounts signed in, being removed from a group DM was told for one of them only. Not seen live yet.
+- QuickReply: with two accounts in the same channel, each new message counted twice, so Ctrl+Up had to be pressed twice for one step. Not seen live yet.
+- NewGuildSettings: a server you create yourself is not muted any more. Not seen live yet.
+- NoBlockedMessages: with two accounts signed in, the messages of people one of them blocked were shown again once the other one connected; each account hides its own blocked people now. Not seen live yet.
+- PlatformIndicators and RadialStatus: with two accounts signed in, signing in or reconnecting one of them took the icons and rings off everyone the other one sees, and your own icons were the last account's for both. Not seen live yet.
+- MutualGroupDMs: with two accounts signed in, signing in one of them forgot the other one's group DMs. Not seen live yet.
+- rmcord: a channel whose search Discord refused (or that is not known) ended with "Nothing of yours was left."; the report names it as skipped now. Not seen live yet.
+- PauseInvitesForever, ReplaceGoogleSearch and ReverseImageSearch: when the menu entry was clicked twice while Discord was slow to answer, the window's buttons did nothing. Not seen live yet.
+- ImageZoom's window and FullSearchContext's search results work past the first click: "+", "−" and every line of the menu did nothing after the window was drawn again, so a second zoom step or confirming a delete was not possible. Not seen live yet.
+- BetterSearch works: its filters (`slop:`, `sort_by:` and the others) reached Discord as plain search text, because the plugin looked for the query where it never is. Not seen live yet.
+- ClearURLs no longer breaks a message with Markdown links: `[https://a.com/?utm_source=x](https://b.com)`, or two such links side by side, lost everything after the removed parameter. Not seen live yet.
+- AnonymiseFileNames: a picture you marked as a spoiler is sent as a spoiler. The new name dropped the mark, so everyone saw the picture at once. Not seen live yet.
+- With two accounts signed in, plugins that read who is in voice (IgnoreCalls, VoiceChatUtilities and others) no longer forget the first account's servers when the second one connects or reconnects. Not seen live yet.
+- BiggerStreamPreview with two accounts signed in: a stream on the first account's servers opens after the second one connected, instead of "not streaming". Not seen live yet.
+- CallTimer with two accounts signed in: the timer of the call you are in no longer stops when the other account connects, reconnects or leaves a call. Not seen live yet.
+- FakeDeafen: after someone moved or disconnected you, switching it on or off no longer pulls you back into the voice channel you were in before. Not seen live yet.
+- BetterActivities with two accounts signed in: each account's own row shows what it is doing, not what the other one does, and the friends of the first account keep their icons after the second one connected. Not seen live yet.
+- BetterActivities: games without a picture of their own get their icon even when many friends play at once. After five lookups the rest was dropped and kept the plain icon. Not seen live yet.
+- BetterActivities, Decor, GlobalBadges and AddAttachments keep working after you switch them off and on again: turned off at the wrong moment, they fetched nothing more (or said they were busy) until Discord was restarted. Not seen live yet.
+- BetterSessions: messages no longer wait at sign-in and at each background check while Discord answers about your sessions, and with two accounts signed in the background check covers both. Not seen live yet.
+- CustomRPC and MusicRichPresence: an image that could not be looked up right at the start (before sign-in, or after too many requests) appears later instead of staying away until a restart. Not seen live yet.
+- CustomRPC and MusicRichPresence with two accounts signed in: refreshing the activity no longer gives one account the other one's status and custom status text. Not seen live yet.
+- CustomRPC on Linux and macOS: the timestamp "since the start of the day" counts from midnight where you are, not from midnight UTC. Not seen live yet.
+- FakeNitro with two accounts signed in, one of them with Nitro: the Nitro account sends its emoji as real emoji and the other one as pictures, whichever connected last. Not seen live yet.
+- FakeNitro with `hyperlinks` off: an emoji right next to a word or to another emoji shows as a picture; the links ran together into one broken address. Not seen live yet.
+- FakeNitro: an emoji's text inside code (`<:name:id>` between backticks) is sent as you typed it instead of turning into a link. Not seen live yet.
+- FavoriteEmojiFirst with two accounts signed in: saving the emoji you used most puts back the scores of the account that saves, not the other one's, so its real scores are not overwritten. Not seen live yet.
+- ExpressionManager: cloning a message with more than about three emoji clones them all; the later ones failed with "rate limited". Not seen live yet.
+- ExpressionManager: the emoji of a forwarded message can be cloned; the menu entry was there, but its window said there were none. Not seen live yet.
+- Linux: Discord Phoenix trusts PhoeCord's certificate right after the setup. The setup put it only where the Electron client looks, so Phoenix could not connect through PhoeCord until you added the certificate to the system yourself, as root. Not seen live yet.
+- Linux: links and copied texts from the plugins' menu entries work after a restart of the computer too. The PhoeCord that starts at sign-in starts before the desktop does, so it could not reach your browser or the clipboard; it takes the display from the running Discord now. Not seen live yet.
+- Linux: MessageLogger can again show a message that was deleted before PhoeCord saw it, from Discord's own cache; it looked for the cache in the wrong folder. Not seen live yet.
+- Linux: removing PhoeCord finishes when its autostart unit file was deleted before; until now one step failed every time and stayed on the list. Not seen live yet.
+- Linux: the setup finishes on systems without systemd (Void, Artix, Devuan and others). It stopped at the autostart step; now that step is skipped, and starting Discord through PhoeCord starts everything it needs. Not seen live yet.
+- Linux: running the setup again after PhoeCord's folder was moved, or its autostart unit was deleted, makes the autostart work again. Not seen live yet.
+- Linux: the Flatpak Discord trusts PhoeCord's certificate after the setup; it was put in a folder the Flatpak does not read. Certificates you imported in Chrome yourself no longer seem to be gone after the setup on systems that keep them in the newer folder (`~/.local/share/pki`). Run the setup once more to get this. Not seen live yet.
+- Linux: PhoeCord's own requests (updates, the Discord version check) work again after "Restart Discord" in PhoeCord's settings; the new start tried to send them through the PhoeCord that was closing. Not seen live yet.
+- Linux and macOS: a Discord Phoenix download that was interrupted no longer blocks the next one for an hour. Not seen live yet.
+- Linux: the `.tar.gz` starts on Debian 12, Ubuntu 22.04 and other systems with glibc 2.35 too; it asked for 2.39. Not seen live yet.
+- Linux: plugins work when PhoeCord's `.tar.gz` is unpacked in a folder with a space or a colon in its name; Discord started without them and nothing said why. Not seen live yet.
+- Linux: the Plugins page and `phoecord plugins` say when a plugin that is on, or a part of it, does not work there (PlatformIndicators, UserVoiceShow and RoleColorEverywhere in the member list, ImageZoom's viewer), as on Windows. Not seen live yet.
+- Removing PhoeCord also removes the log and the caches its loader wrote in the data folder. Not seen live yet.
+- NormalizeMessageLinks (`[plugins.normalize_message_links]`, off by default; from Equicord): `canary.` and `ptb.` are removed from the message links in messages you send and edit. English, Russian, Polish and Spanish. Not seen live yet.
+- AnsiColors (`[plugins.ansi_colors]`, off by default): coloured text in `ansi` code blocks works in messages you send and edit; Discord's new message box dropped the character the colour codes need. English, Russian, Polish and Spanish. Not seen live yet.
+
+### Changed
+
+- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
+### Fixed
+
+- ClientTheme without a PhoeCord theme colours Discord from the start again, not only after Discord's own appearance is switched. Not seen live yet.
+- A `theme.toml` with a mistake in it no longer turns themes, backgrounds and ClientTheme off until the next restart: mending it, or picking another theme, applies at once. Not seen live yet.
+- A theme no longer stops working after many changes of Discord's own colour theme in one run. Not seen live yet.
+- The background picture of a theme saved with "Save to PhoeCord" shows when the theme is picked. Not seen live yet.
+- "Save to PhoeCord" says so when the theme's picture could not be saved, instead of saving the theme without it. Not seen live yet.
+- Importing a Vencord CSS theme that has both dark and light colours takes the dark ones. Not seen live yet.
+- Themes: Discord's red notices can be read in Midnight and system24; so can blue and green buttons and the unread badges in Catppuccin Mocha, Macchiato and Frappé. High Contrast and Discord Light now also colour names, headings, channels, icons, text fields and code, and High Contrast's buttons have black text on the accent colour. A theme file you edited is left as it is. Not seen live yet.
+### Fixed
+
+- PictureInPicture on Discord 2.0.x: videos in the chat no longer stay black under the ⧉ button while the plugin is on. Not seen live yet.
+### Fixed
+
+- A community plugin that calls PhoeCord while it is still starting no longer hangs PhoeCord; the call gets an error. Not seen live yet.
+- A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
+- "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
+- DirectFileDownload marks saved files as downloaded from the internet, as browsers do, so Windows checks a program before it runs. Not seen live yet.
+### Fixed
+
+- MoreQuickReactions on Canary (Windows, 2.0.102020 and later): the number of quick reactions in the hover bar changes again. The plugin rewrote the level of one of Discord's log lines instead of the count. Not seen live yet.
+### Fixed
+
+- A plugin that waits for Discord or downloads a list no longer holds up the other plugins: what they do a moment later (an answer to a click, a clock, a cleaned-up message) could come up to 2.5 seconds late while ValidUser looked people up. Not seen live yet.
+- QuestMaster: while it asks Discord about a quest, messages no longer wait behind your status change, and Discord's own quest list no longer comes half a second late at start. Not seen live yet.
+- BetterActivities: with more than five games to look up at once, the rest get their icons too. Not seen live yet.
+- PhoeCord uses less CPU while nothing happens: a clock for downloaded plugins ran a thousand times a second even without any. Not seen live yet.
+- Discord gets its servers and messages from PhoeCord sooner after a start, and the theme and the other changes to its window go in sooner. Not seen live yet.
+- ExportMessages (`[plugins.export_messages]`, off by default), after Equicord's plugin: "Export Messages" in a channel's or a DM's menu, or `/phoecord export`, saves the chat to your Downloads folder as HTML, text or JSON: the last N messages, from a date on, or all of it. It shows how far it is, can be stopped, cancelled and resumed after an error, and keeps to Discord's rate limits. "Export Message" in the message menu saves one message. Not seen live yet.
+- PdfPreview (`[plugins.pdf_preview]`, off by default, Windows): "Preview PDF" in the menu of a message with a PDF opens it in a window, without downloading it (up to 16 MB). Scripts and links in the file are blocked and nothing is left on disk. Package authors get the menu condition `has_pdfs`. Not seen live yet.
+- LoadingQuotes (built-in plugin `loading_quotes`, off by default, Windows x64, needs a client restart, P.78), from Vencord: your own quotes in place of Discord's tips on the connecting screen (`additionalQuotes`, `additionalQuotesDelimiter`), with Discord's tips among them if you like (`enableDiscordPresetQuotes`). Not seen live yet.
+- RoleColorEverywhere `voiceUsers` (P.97, Windows x64, restart needed): the members of a voice channel in the channel list are drawn in their top role's colour in that server, as Vencord's `voiceUsers`. Only in Discord's classic channel list for now: in the new one the names keep their colour. The row builder and the name's palette slot are found structurally (`voice_user_row`, read on Stable 2.0.101652); not seen live yet.
+- With Stable and Canary open at once, MessageLogger keeps a deleted message, or the earlier text of an edited one, that either Discord drew from its own cache. Only the one started last was looked at. Not seen live yet.
+- `loader.log` no longer grows for ever: past 4 MB it is set aside as `loader.log.old` when Discord starts, and the new one begins with the last sessions. "Collect logs" takes both. Not seen live yet.
+- StatusPresets (`[plugins.status_presets]`, off by default), after Equicord's plugin: keep your custom statuses (text, emoji, "Clear after", online state) and set one again from your own right-click menu ("Status presets…") or with `/phoecord status`. Nothing else in Discord's settings is touched. Not seen live yet.
+- Themes page: "Theme by time of day" switches between two PhoeCord themes at two times you choose, or with Windows' light and dark mode (Windows only). Your own `theme.toml` is not touched and comes back when you turn it off. Off by default. Not seen live yet.
+- EditUsers (`[plugins.edit_users]`, off by default, from Vencord): "Edit User" in a user's right-click menu gives them your own name, name colour, avatar and banner, seen only by you, with a reset. The name shows on servers (in direct messages Discord has its own friend nickname); the colour in chat and the pictures need Windows x64 and a client restart. Nothing of it is sent to Discord: nickname changes, messages, threads and commands get the real name back. English, Russian, Polish and Spanish. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.

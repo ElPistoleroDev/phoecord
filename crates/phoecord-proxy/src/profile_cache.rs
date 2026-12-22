@@ -39,6 +39,14 @@ pub fn remember(path: &str, query: Option<&str>, answer: &Val) {
             kept.set(key, value.clone());
         }
     }
+    // The Nitro theme's colours, which the sections' text is made readable on.
+    for key in ["user_profile", "guild_member_profile"] {
+        if let Some(colors) = answer.at(&[key, "theme_colors"]) {
+            let mut only_colors = Val::map();
+            only_colors.set("theme_colors", colors.clone());
+            kept.set(key, only_colors);
+        }
+    }
     // The `user` object only has to say whose it is.
     let mut only_id = Val::map();
     if let Some(id) = answer.str_at(&["user", "id"]) {
@@ -88,6 +96,17 @@ mod tests {
         assert_eq!(
             val(&kept),
             val(r#"{"user":{"id":"918273"},"connected_accounts":[1]}"#)
+        );
+        // The profile's own colours stay, without the bio beside them.
+        let themed = val(
+            r#"{"user":{"id":"918275"},"user_profile":{"bio":"b","theme_colors":[1,2]},"guild_member_profile":{"theme_colors":null}}"#,
+        );
+        remember("/api/v9/users/918275/profile", None, &themed);
+        assert_eq!(
+            val(&get(918275).unwrap().1),
+            val(
+                r#"{"user":{"id":"918275"},"user_profile":{"theme_colors":[1,2]},"guild_member_profile":{"theme_colors":null}}"#
+            )
         );
         remember("/api/v9/users/918274/notes", None, &body);
         assert_eq!(get(918274), None);

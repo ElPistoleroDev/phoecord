@@ -71,6 +71,7 @@ pub const KNOWN: &[&str] = &[
     "image_zoom",
     "account_panel_server_profile",
     "picture_in_picture",
+    "export_messages",
     "voice_download",
     "call_timer",
     "message_click_actions",
@@ -108,6 +109,8 @@ pub const KNOWN: &[&str] = &[
     "notification_volume",
     "soundboard_to_voice",
     "secret_ring_tone_enabler",
+    "loading_quotes",
+    "status_presets",
     "call_timer",
     "pin_dms",
 ];
@@ -1054,6 +1057,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-zoom-speed",
             ),
         ],
+        "export_messages" => vec![SettingSpec::new(
+            crate::export_messages::SETTING_OPEN,
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-open-file-after-export",
+        )],
         "picture_in_picture" => vec![SettingSpec::new(
             "loop",
             SettingKind::Bool,
@@ -2040,6 +2049,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-other-volume",
             ),
         ],
+        "loading_quotes" => vec![
+            SettingSpec::new(
+                "additionalQuotes",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-additional-quotes",
+            ),
+            SettingSpec::new(
+                "additionalQuotesDelimiter",
+                SettingKind::Text,
+                Val::Str(crate::loading_quotes::DEFAULT_DELIMITER.into()),
+                "setting-additional-quotes-delimiter",
+            ),
+            SettingSpec::new(
+                "enableDiscordPresetQuotes",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-discord-preset-quotes",
+            ),
+        ],
         "secret_ring_tone_enabler" => vec![SettingSpec::new(
             "onlySnow",
             SettingKind::Bool,
@@ -2061,6 +2090,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-soundboard-to-voice-hear",
             ),
         ],
+        "status_presets" => vec![SettingSpec::new(
+            "keepState",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-status-presets-keep-state",
+        )],
         "no_mosaic" => vec![SettingSpec::new(
             "inlineVideo",
             SettingKind::Bool,

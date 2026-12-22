@@ -69,18 +69,20 @@ impl Track {
 /// The track you are playing now.
 #[derive(Default)]
 pub struct Player {
-    track: Mutex<Option<Track>>,
+    /// With the account whose presence or sessions named it.
+    track: Mutex<Option<(Option<u64>, Track)>>,
 }
 
 impl Player {
-    fn lock(&self) -> MutexGuard<'_, Option<Track>> {
+    fn lock(&self) -> MutexGuard<'_, Option<(Option<u64>, Track)>> {
         self.track.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The track, unless it ended more than a few seconds before `now_ms`.
     pub fn now_playing(&self, now_ms: u64) -> Option<Track> {
         self.lock()
-            .clone()
+            .as_ref()
+            .map(|(_, t)| t.clone())
             .filter(|t| now_ms <= t.end_ms.saturating_add(GRACE_MS))
     }
 
@@ -94,8 +96,53 @@ impl Player {
         *self.lock() = None;
     }
 
-    fn set(&self, track: Option<Track>) {
-        *self.lock() = track;
+    /// What `account` plays now. That it plays nothing says nothing of the client's other
+    /// account, whose Spotify the track may be from.
+    fn set(&self, account: Option<u64>, track: Option<Track>) {
+        update(&mut self.lock(), account, track);
+    }
+}
+
+/// Puts what `account` plays into `slot`, where one account's silence does not end another's track.
+pub(crate) fn update<T>(
+    slot: &mut Option<(Option<u64>, T)>,
+    account: Option<u64>,
+    track: Option<T>,
+) {
+    match track {
+        Some(track) => *slot = Some((account, track)),
+        None => {
+            slot.take_if(|(of, _)| *of == account || of.is_none() || account.is_none());
+        }
+    }
+}
+
+/// The gateway session of each account, from its `READY`. A `SESSIONS_REPLACE` does not say whose
+/// it is, and the loader's observer does not know the connection it came on; the list has the
+/// account's own session in it.
+#[derive(Default)]
+pub(crate) struct Sessions(Mutex<HashMap<u64, String>>);
+
+impl Sessions {
+    fn lock(&self) -> MutexGuard<'_, HashMap<u64, String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Notes the session of a `READY`.
+    pub(crate) fn ready(&self, d: &Val) {
+        if let (Some(id), Some(session)) = (d.id_at(&["user", "id"]), d.str_at(&["session_id"])) {
+            self.lock().insert(id, session.to_string());
+        }
+    }
+
+    /// Whose sessions `list` holds; the event's account where no `READY` tells.
+    pub(crate) fn account(&self, host: &dyn Host, list: &Val) -> Option<u64> {
+        let known = self.lock();
+        let ours = |session: &Val| {
+            let id = session.str_at(&["session_id"])?;
+            known.iter().find(|(_, s)| *s == id).map(|(id, _)| *id)
+        };
+        list.as_list().iter().find_map(ours).or(host.self_id())
     }
 }
 
@@ -168,6 +215,7 @@ fn track_in(activities: Option<&Val>) -> Option<Track> {
 pub struct SpotifyControls {
     manifest: Manifest,
     player: Arc<Player>,
+    sessions: Sessions,
     /// The Spotify token of each account of the client.
     tokens: Mutex<HashMap<Option<u64>, (String, Instant)>>,
 }
@@ -192,6 +240,7 @@ impl SpotifyControls {
         SpotifyControls {
             manifest,
             player,
+            sessions: Sessions::default(),
             tokens: Mutex::default(),
         }
     }
@@ -329,7 +378,7 @@ impl Plugin for SpotifyControls {
         matches!(
             event,
             EventKind::Dispatch {
-                name: "PRESENCE_UPDATE" | "SESSIONS_REPLACE"
+                name: "READY" | "PRESENCE_UPDATE" | "SESSIONS_REPLACE"
             } | EventKind::Ui {
                 name: "player_action"
             } | EventKind::Send { op: PRESENCE }
@@ -354,7 +403,7 @@ impl Plugin for SpotifyControls {
         } = event
         {
             if let Some(activities) = payload.at(&["d", "activities"]) {
-                self.player.set(track_in(Some(activities)));
+                self.player.set(host.self_id(), track_in(Some(activities)));
             }
             return Verdict::Pass;
         }
@@ -362,9 +411,11 @@ impl Plugin for SpotifyControls {
             && let Some(d) = payload.get("d")
         {
             match name {
+                "READY" => self.sessions.ready(d),
                 "PRESENCE_UPDATE" => {
                     if host.self_id().is_some() && d.id_at(&["user", "id"]) == host.self_id() {
-                        self.player.set(track_in(d.at(&["activities"])));
+                        self.player
+                            .set(host.self_id(), track_in(d.at(&["activities"])));
                     }
                 }
                 // Your own sessions: the Spotify one is where the activity is.
@@ -373,7 +424,7 @@ impl Plugin for SpotifyControls {
                         .as_list()
                         .iter()
                         .find_map(|session| track_in(session.at(&["activities"])));
-                    self.player.set(track);
+                    self.player.set(self.sessions.account(host, d), track);
                 }
                 _ => {}
             }
@@ -675,5 +726,27 @@ mod tests {
         let sent: Vec<&str> = h.fetch_calls.iter().map(|c| c.1[0].1.as_str()).collect();
         assert_eq!(sent, ["Bearer tok-1", "Bearer tok-2", "Bearer tok-1"]);
         assert_eq!(h.rest_calls.len(), 4, "asked once for each account");
+    }
+
+    #[test]
+    fn an_account_without_spotify_does_not_end_the_other_ones_track() {
+        let (p, player, mut h) = plugin();
+        let ready = |id: u64, session: &str| {
+            format!(r#"{{"user":{{"id":"{id}"}},"session_id":"{session}"}}"#)
+        };
+        dispatch(&p, &mut h, "READY", &ready(7, "s7"));
+        let playing = format!(r#"[{{"session_id":"s7","activities":[{SPOTIFY}]}}]"#);
+        dispatch(&p, &mut h, "SESSIONS_REPLACE", &playing);
+        // The second account connects: no Spotify there.
+        h.self_id = Some(8);
+        dispatch(&p, &mut h, "READY", &ready(8, "s8"));
+        let idle = r#"[{"session_id":"s8","activities":[]}]"#;
+        dispatch(&p, &mut h, "SESSIONS_REPLACE", idle);
+        send(&p, &mut h, r#"{"status":"idle","activities":[]}"#);
+        assert!(player.now_playing(1_050_000).is_some());
+        // The first one stops, on a host that takes every event for the newest account's.
+        let stopped = r#"[{"session_id":"s7","activities":[]}]"#;
+        dispatch(&p, &mut h, "SESSIONS_REPLACE", stopped);
+        assert!(player.now_playing(1_050_000).is_none());
     }
 }

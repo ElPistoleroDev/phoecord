@@ -82,6 +82,9 @@ pub fn j(s: &str) -> Val {
     Val::from_json(serde_json::from_str(s).unwrap())
 }
 
+/// Runs inside a scripted network call, told what is asked.
+pub type OnCall = Box<dyn Fn(&str) + Send + Sync>;
+
 /// One recorded `fetch_with` call: `("METHOD url", headers, body)`.
 pub type FetchCall = (String, Vec<(String, String)>, Option<Val>);
 
@@ -111,6 +114,11 @@ pub struct Rec {
     /// `"METHOD route"`): a route that answers differently on each call.
     pub rest_queue:
         HashMap<String, std::collections::VecDeque<phoecord_core::plugin::HostResponse>>,
+    /// Called with `"METHOD route"` on each `rest`: what happens while the answer is awaited.
+    pub on_rest: Option<OnCall>,
+    /// Why `rest` refuses, when it does (the host's own limits); such a call is not in
+    /// [`Rec::rest_calls`].
+    pub rest_refused: Option<String>,
     /// Language `Host::t` answers in (`""` = English).
     pub lang: &'static str,
     /// Every `schedule` call as `(after_ms, tag)`, in order (cancelled ones stay listed).
@@ -264,8 +272,14 @@ impl Host for Rec {
         route: &str,
         body: Option<&Val>,
     ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        if let Some(why) = &self.rest_refused {
+            return Err(why.clone());
+        }
         let key = format!("{method} {route}");
         self.rest_calls.push((key.clone(), body.cloned()));
+        if let Some(f) = &self.on_rest {
+            f(&key);
+        }
         if let Some(r) = self.rest_queue.get_mut(&key).and_then(|q| q.pop_front()) {
             return Ok(r);
         }
@@ -374,6 +388,21 @@ impl Host for DuringFetch<'_> {
         (self.during)(self.rec);
         self.rec.fetch_with(method, url, headers, body)
     }
+}
+
+/// Hands `p` the dispatch `name` with the data `d` as one of the account `me`; the host it saw.
+pub(crate) fn as_account(p: &dyn phoecord_core::Plugin, me: u64, name: &str, d: &str) -> Rec {
+    let mut h = Rec {
+        self_id: Some(me),
+        ..Rec::default()
+    };
+    let event = phoecord_core::Event::Dispatch {
+        name,
+        payload: &mut j(&format!(r#"{{"op":0,"d":{d}}}"#)),
+        extra: &mut Vec::new(),
+    };
+    p.on_event(&mut h, event);
+    h
 }
 
 #[cfg(test)]
