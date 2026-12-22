@@ -499,6 +499,35 @@ mod tests {
         assert_eq!(engine.chain.enabled_ids(), on);
     }
 
+    /// On a proxy launch the loader's copy of these plugins is all the message row can read: the
+    /// clock and the rickroll line of a live message come from it, and the answer stays "pass".
+    #[test]
+    fn the_observer_gives_the_rows_a_slow_messages_clock_and_a_rickroll() {
+        use crate::observer::ObserverSink;
+        let p = paths("observer-marks");
+        std::fs::write(
+            &p.config,
+            "[plugins.message_latency]\nenabled = true\nmarkSlow = true\n[plugins.anti_rickroll]\nenabled = true\n",
+        )
+        .unwrap();
+        let (_, log) = lines();
+        let sink = ObserverSink::new(observer_engine_from(&p, &log));
+        let id: u64 = 400_000_003_000 << 22;
+        let d = format!(
+            r#"{{"id":"{id}","nonce":"{}","channel_id":"77","content":"https://youtu.be/dQw4w9WgXcQ","author":{{"id":"5","username":"ann"}}}}"#,
+            400_000_000_000u64 << 22
+        );
+        let (action, before, after) = sink.dispatch("MESSAGE_CREATE", d.as_bytes());
+        assert_eq!(action, crate::hooks::gateway::GatewayAction::Pass);
+        assert!(before.is_empty() && after.is_empty());
+        let clock = phoecord_plugins::message_latency::shared_clocks()
+            .of_message(id)
+            .expect("the clock");
+        assert_eq!(clock.mark.text, "\u{25F7} 3.0s");
+        let hit = phoecord_plugins::anti_rickroll::rickroll_of(id).expect("the line");
+        assert_eq!((hit.channel, hit.custom), (77, false));
+    }
+
     #[test]
     fn the_observer_follows_a_switch_off_in_the_config() {
         let p = paths("observer-off");
