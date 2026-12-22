@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- MessageLinkEmbeds, Dearrow, ValidUser: when several new messages were looked up at once, a message edited meanwhile, or one that got its embed from Discord meanwhile, no longer loses that again. Not seen live yet.
+
 ## [1.4.4] - 2026-12-22
 
 New themes Modern Glass and Modern Glass Light; NotificationVolume, SecretRingToneEnabler, InstantScreenshare and SoundboardToVoice; missing notifications (#1096) and a long list of fixes.
