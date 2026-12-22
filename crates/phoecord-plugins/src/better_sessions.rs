@@ -543,7 +543,9 @@ impl Plugin for BetterSessions {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::Dispatch { name } => matches!(*name, "READY" | "MESSAGE_CREATE" | TIMER_EVENT),
+            EventKind::Dispatch { name } => {
+                matches!(*name, "READY" | "MESSAGE_CREATE" | TIMER_EVENT)
+            }
             EventKind::Ui { name } => matches!(
                 *name,
                 "settings_page_action" | "modal_field" | "modal_action" | "modal_closed"
@@ -629,7 +631,7 @@ mod tests {
          "client_info":{"os":"Android","platform":"Discord Android","location":"Astana"}}]}"#;
 
     fn dispatch(p: &BetterSessions, h: &mut Rec, name: &str) -> Verdict {
-        let mut send = |h: &mut Rec, name: &str, mut payload: Val| {
+        let send = |h: &mut Rec, name: &str, mut payload: Val| {
             p.on_event(
                 h,
                 Event::Dispatch {

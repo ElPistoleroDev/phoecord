@@ -426,7 +426,7 @@ mod tests {
         let other = r#"{"op":0,"t":"READY","d":{"relationships":[{"id":"20","type":2}]}}"#;
         dispatch(&chain, &mut second, other);
         let (ten, twenty) = (msg("MESSAGE_CREATE", "10"), msg("MESSAGE_CREATE", "20"));
-        let mut dropped = |h: &mut crate::testutil::Rec, m: &str| {
+        let dropped = |h: &mut crate::testutil::Rec, m: &str| {
             matches!(dispatch(&chain, h, m), Outcome::Dropped { .. })
         };
         assert!(dropped(&mut first, &ten), "gone with the second login");
