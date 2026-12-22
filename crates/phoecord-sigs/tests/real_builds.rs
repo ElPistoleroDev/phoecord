@@ -271,8 +271,9 @@ fn the_voice_join_is_found_on_the_given_builds() {
     }
 }
 
-/// ColorSighted (P.59): the status mark's geometry function is found exactly once on each given
-/// build, and its two patches rewrite `mov ebx, r8d` and `test r8b, r8b`.
+/// ColorSighted (P.59): the function that cuts a status mark at rest and the geometry function of
+/// its animation are found exactly once on each given build; the patches rewrite the first one's
+/// `movzx eax, dl` and the second one's `mov ebx, r8d` and `test r8b, r8b`.
 #[test]
 fn the_status_shape_patches_are_found_on_the_given_builds() {
     let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
@@ -286,21 +287,26 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
         let image = parsed.image();
         let ix = Index::new(image, Isa::X86_64 { win64: true });
         let (_, targets) = check::desktop(image, &ix);
-        let [kept, tested] = targets
+        let found = targets
             .tweaks
             .status_shape
             .unwrap_or_else(|e| panic!("{name}: status_shape: {e}"));
+        let [hole, kept, tested] = found[..] else {
+            panic!("{name}: {} patches, not 3", found.len());
+        };
         eprintln!(
-            "{name}: status_shape at {:#x} and {:#x}",
-            kept.site, tested.site
+            "{name}: status_shape at {:#x}, {:#x} and {:#x}",
+            hole.site, kept.site, tested.site
         );
+        assert_eq!(hole.shipped(), [0x0F, 0xB6, 0xC2, 0x48], "{name}");
+        assert_eq!(hole.patched(), [0x31, 0xC0, 0x90, 0x48], "{name}");
         assert_eq!(kept.shipped(), [0x44, 0x89, 0xC3, 0x48], "{name}");
         assert_eq!(kept.patched(), [0x31, 0xDB, 0x90, 0x48], "{name}");
         assert_eq!(tested.shipped(), [0x45, 0x84, 0xC0, 0x40], "{name}");
         assert_eq!(tested.patched(), [0x45, 0x31, 0xC0, 0x40], "{name}");
         assert_eq!(tested.site, kept.site + 6, "{name}");
         // One store has to write each of them (the loader's `one_line`).
-        for patch in [kept, tested] {
+        for patch in [hole, kept, tested] {
             assert!(
                 patch.site % 64 + patch.len <= 64,
                 "{name}: {:#x}",

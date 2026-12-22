@@ -519,9 +519,10 @@ pub struct Tweaks {
     /// NoOnboardingDelay: the two 3-second waits of a server's onboarding page, made zero
     /// (`locate::onboarding`), in address order.
     pub onboarding_delay: Found<[Patch; 2]>,
-    /// ColorSighted: the status mark's geometry function made to see every status as online
-    /// (`locate::color_sighted`), in address order.
-    pub status_shape: Found<[Patch; 2]>,
+    /// ColorSighted: what shapes a status mark made to see every status as online
+    /// (`locate::color_sighted`): on x86-64 the hole of a mark at rest, then the two patches of
+    /// its animation; on arm64 the animation's two only.
+    pub status_shape: Found<Vec<Patch>>,
     /// DontRoundMyTimestamps: relative timestamps rounded down (`locate::relative_time`), the
     /// six rounds of `relativeTime` and the next-change one made `floor`, then its `0.5` read at
     /// a `1.0`, in that order.
@@ -690,7 +691,8 @@ impl Tweaks {
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             no_message_fade: message_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            status_shape: color_sighted::shape_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            status_shape: color_sighted::shape_patches(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             round_down: relative_time::floor_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
@@ -785,7 +787,25 @@ impl Tweaks {
             ),
             ("no_message_fade", pair(&self.no_message_fade)),
             ("onboarding_delay", pair(&self.onboarding_delay)),
-            ("status_shape", pair(&self.status_shape)),
+            (
+                "status_shape",
+                self.status_shape
+                    .as_ref()
+                    .map(|all| {
+                        all.iter()
+                            .map(|p| {
+                                format!(
+                                    "{:#010x} {:02x?} -> {:02x?}",
+                                    p.site,
+                                    p.shipped(),
+                                    p.patched()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                    .map_err(Clone::clone),
+            ),
             (
                 "round_down",
                 self.round_down
