@@ -9,7 +9,7 @@ use crate::streamer_mode::{NoStreamerMode, StreamerModeSink};
 use crate::timers::Timers;
 use phoecord_core::{ChainHost, FilePart, Host, HostResponse, MessageCommand, Modal, Val};
 use phoecord_i18n::PluginStrings;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
@@ -194,6 +194,9 @@ pub struct KvStore {
     cache: HashMap<String, serde_json::Map<String, serde_json::Value>>,
     /// `false` for a read-only host: [`KvStore::set`] then changes the memory copy only.
     persist: bool,
+    /// Plugins whose file is there but could not be read (another program holds it): what is in
+    /// it is not known, so it is not written over.
+    unread: HashSet<String>,
 }
 
 impl KvStore {
@@ -202,6 +205,7 @@ impl KvStore {
             dir: plugins_dir,
             cache: HashMap::new(),
             persist: true,
+            unread: HashSet::new(),
         }
     }
 
@@ -218,14 +222,38 @@ impl KvStore {
     }
 
     fn map(&mut self, id: &str) -> &mut serde_json::Map<String, serde_json::Value> {
-        if !self.cache.contains_key(id) {
-            let loaded = std::fs::read(self.file(id))
-                .ok()
-                .and_then(|b| serde_json::from_slice(&b).ok())
-                .unwrap_or_default();
-            self.cache.insert(id.to_string(), loaded);
+        if !self.cache.contains_key(id) || self.unread.contains(id) {
+            let mut kept = match self.load(id) {
+                Ok(kept) => {
+                    self.unread.remove(id);
+                    kept
+                }
+                Err(_) => {
+                    self.unread.insert(id.to_string());
+                    serde_json::Map::new()
+                }
+            };
+            // What was set while the file could not be read is newer than what is in it.
+            kept.extend(self.cache.remove(id).unwrap_or_default());
+            self.cache.insert(id.to_string(), kept);
         }
         self.cache.get_mut(id).unwrap()
+    }
+
+    /// The file of `id`; a damaged one is put aside as `kv.json.damaged` and counts as empty.
+    fn load(&self, id: &str) -> std::io::Result<serde_json::Map<String, serde_json::Value>> {
+        let file = self.file(id);
+        let bytes = match std::fs::read(&file) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
+            read => read?,
+        };
+        Ok(serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            tracing::warn!(plugin = %id, "kv.json is damaged, starting a new one: {e}");
+            if self.persist {
+                let _ = std::fs::rename(&file, file.with_extension("json.damaged"));
+            }
+            Default::default()
+        }))
     }
 
     /// A copy of every key of `id`.
@@ -241,6 +269,9 @@ impl KvStore {
         self.map(id).insert(key.to_string(), value.to_json());
         if !self.persist {
             return Ok(());
+        }
+        if self.unread.contains(id) {
+            return Err(std::io::Error::other("the file there cannot be read"));
         }
         let bytes = serde_json::to_vec_pretty(self.map(id))?;
         let path = self.file(id);
@@ -1102,6 +1133,42 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert_eq!(h2.kv_get("n"), Some(Val::Int(7)));
         assert!(dir.join("a").join("kv.json").exists());
         assert!(!dir.join("a").join("kv.json.tmp").exists());
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_read_is_not_written_over() {
+        let dir = temp("kv-unread");
+        let file = dir.join("a/kv.json");
+        // A folder in its place: there, and not readable, as a file another program holds.
+        std::fs::create_dir_all(&file).unwrap();
+        let mut kv = KvStore::new(dir.clone());
+        assert_eq!(kv.get("a", "pins"), None);
+        assert!(kv.set("a", "new", &Val::Int(1)).is_err());
+        assert_eq!(kv.get("a", "new"), Some(Val::Int(1)), "kept meanwhile");
+        // Readable again: what was in it is still there, with what was set meanwhile.
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, r#"{"pins":7,"new":0}"#).unwrap();
+        assert_eq!(kv.get("a", "pins"), Some(Val::Int(7)));
+        kv.set("a", "more", &Val::Int(2)).unwrap();
+        let kept: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(kept, serde_json::json!({"pins": 7, "new": 1, "more": 2}));
+    }
+
+    #[test]
+    fn a_damaged_store_is_put_aside() {
+        let dir = temp("kv-damaged");
+        let file = dir.join("a/kv.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"pins":[1,2"#).unwrap();
+        let mut seen = KvStore::memory_only(dir.clone());
+        assert_eq!(seen.get("a", "pins"), None);
+        assert!(file.exists(), "a read-only host moves nothing");
+        let mut kv = KvStore::new(dir.clone());
+        kv.set("a", "n", &Val::Int(1)).unwrap();
+        let aside = std::fs::read_to_string(dir.join("a/kv.json.damaged")).unwrap();
+        assert_eq!(aside, r#"{"pins":[1,2"#);
+        assert_eq!(KvStore::new(dir).get("a", "n"), Some(Val::Int(1)));
     }
 
     #[test]
