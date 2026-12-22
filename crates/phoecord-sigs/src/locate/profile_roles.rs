@@ -45,6 +45,109 @@ pub fn roles_section(ix: &Index<'_>) -> Found<usize> {
     }
 }
 
+/// Where the `ProfileView` the roles section's builder is given keeps the member it draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RolesMember {
+    /// The server, an `Option<u64>`: its tag (a `u32`, 1 for a server) here, the id in the next
+    /// word. A profile opened outside a server has none.
+    pub guild: usize,
+    /// The viewed user's id.
+    pub user: usize,
+}
+
+/// The member of the profile's roles section, read from its builder ([`roles_section`]).
+///
+/// With a server (`cmp dword [view + guild], 1`) the builder asks whether the member's roles may
+/// be changed: `(store, guild, user, roles, ..)`, the server and the user read straight from the
+/// view and the roles collected from the profile. It reads both once more for the clicks on the
+/// pills. Stable 2.0.101989: the server at `+0x0`, the user at `+0x2660`, the word the view's
+/// constructor fills with the same argument as the copy at `+0x800`, which read as the viewed
+/// user in every profile probed live. Read on 2.0.x only, where the toggle is split off: on
+/// 0.1.0.x the member comes from the offsets read live there.
+pub fn roles_member(ix: &Index<'_>) -> Found<RolesMember> {
+    let toggle = ix.literal(b"Collapse Roles").one("profile roles")?;
+    if toggle.size() >= SPLIT_TOGGLE {
+        return Err("the roles builder still holds its toggle (0.1.0.x), not read there".into());
+    }
+    member_read(ix.isa, &ix.func(roles_section(ix)?)?.steps())
+}
+
+/// [`roles_member`] in the `steps` of the builder.
+fn member_read(isa: Isa, steps: &[Step]) -> Found<RolesMember> {
+    let args = [1, 2].map(|arg| isa.arg(arg));
+    let [Some(view), Some(third)] = args else {
+        return Err("no argument registers".into());
+    };
+    // The view's field each register was loaded from, the last server tag compared with 1, and
+    // how often each field is read.
+    let mut fields = [None::<isize>; 32];
+    let mut tag = None::<isize>;
+    let mut reads = HashMap::<isize, usize>::new();
+    let mut found = Vec::new();
+    flow::follow(isa, steps, view, |step, holds| {
+        let field = match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset,
+                size: 8,
+            } if holds(base) => {
+                *reads.entry(offset).or_default() += 1;
+                Some((reg, offset))
+            }
+            Op::Move { dst, src } => fields[usize::from(src)].map(|offset| (dst, offset)),
+            _ => None,
+        };
+        match step.op {
+            Op::CmpMem {
+                base,
+                offset,
+                size: 4,
+                value: 1,
+            } if holds(base) => tag = Some(offset),
+            Op::Jump(_) | Op::Ret => tag = None,
+            _ => {}
+        }
+        let call = flow::calls(step);
+        if let (true, Some(tag), Some(guild), Some(user)) = (
+            call,
+            tag,
+            fields[usize::from(view)],
+            fields[usize::from(third)],
+        ) && guild == tag + 8
+            && user != guild
+        {
+            found.push((tag, user));
+        }
+        for (reg, field) in fields.iter_mut().enumerate() {
+            if step.writes & 1 << reg != 0 || call && isa.caller_saved() & 1 << reg != 0 {
+                *field = None;
+            }
+        }
+        if let Some((reg, offset)) = field {
+            fields[usize::from(reg)] = Some(offset);
+        }
+    });
+    found.sort_unstable();
+    found.dedup();
+    let [(guild, user)] = found[..] else {
+        return Err(format!(
+            "the roles builder passes {} pairs of a server and a user of its view",
+            found.len()
+        ));
+    };
+    if reads.get(&user).is_none_or(|&times| times < 2) {
+        return Err(format!(
+            "the roles builder reads its view's user at {user:#x} once"
+        ));
+    }
+    let at = |offset: isize| usize::try_from(offset).map_err(|_| "a field before the view");
+    Ok(RolesMember {
+        guild: at(guild)?,
+        user: at(user)?,
+    })
+}
+
 /// How many integer arguments the loader's view-render detour (`hooks::view_wrap::Render`)
 /// takes and passes on; a wrapped function must read no more. The loader asserts it at compile
 /// time (`hooks::view_wrap::WORDS`).
@@ -627,6 +730,63 @@ fn always_skip(ix: &Index<'_>, guard: &Step) -> Found<CodePatch> {
         _ => Err(format!(
             "the roles button branch at {site:#x} is no patchable je"
         )),
+    }
+}
+
+#[cfg(test)]
+mod member_tests {
+    use super::{RolesMember, member_read};
+    use crate::{
+        Found,
+        image::Format,
+        index::{Isa, op, test_image},
+    };
+
+    /// `mov rdi, rdx`: the view, kept across calls.
+    const VIEW: &[u8] = &[0x48, 0x89, 0xD7];
+    /// `cmp dword ptr [rdi], 1; jne +4; mov rsi, [rdi + 8]`: the server, when there is one.
+    const SERVER: &[u8] = &[0x83, 0x3F, 0x01, 0x75, 0x04, 0x48, 0x8B, 0x77, 0x08];
+    const CALL: &[u8] = &[0xE8, 0, 1, 0, 0];
+    /// `mov r8, [rdi + 0x2660]`, the user.
+    const USER: &[u8] = &[0x4C, 0x8B, 0x87, 0x60, 0x26, 0, 0];
+    /// `mov r8, [rdi + 0x800]`, another word.
+    const OTHER: &[u8] = &[0x4C, 0x8B, 0x87, 0x00, 0x08, 0, 0];
+    /// `mov rdx, rsi`: the server as the second argument.
+    const PASS: &[u8] = &[0x48, 0x89, 0xF2];
+
+    fn read(code: &[&[u8]]) -> Found<RolesMember> {
+        let isa = Isa::X86_64 { win64: true };
+        let bytes = code.concat();
+        let end = test_image::BASE + bytes.len();
+        let image = test_image::image(Format::Pe, bytes);
+        member_read(isa, &op::decode(&image, isa, test_image::BASE, end))
+    }
+
+    #[test]
+    fn the_member_is_the_server_and_user_the_builder_passes_together() {
+        // As on Stable 2.0.101989: a call between, then the pair, then the clicks' own read.
+        assert_eq!(
+            read(&[VIEW, SERVER, CALL, USER, PASS, CALL, USER]),
+            Ok(RolesMember {
+                guild: 0,
+                user: 0x2660
+            })
+        );
+    }
+
+    #[test]
+    fn a_builder_that_does_not_name_one_member_gives_none() {
+        // The user is not read again for the clicks.
+        assert!(read(&[VIEW, SERVER, CALL, USER, PASS, CALL]).is_err());
+        // No server tested, or one lost over a call the register does not live through.
+        assert!(read(&[VIEW, USER, PASS, CALL, USER]).is_err());
+        assert!(read(&[VIEW, SERVER, PASS, USER, CALL, CALL, USER]).is_ok());
+        assert!(read(&[VIEW, SERVER, USER, CALL, PASS, CALL, USER]).is_err());
+        // Two words passed as the user.
+        let both = [
+            VIEW, SERVER, USER, PASS, CALL, OTHER, PASS, CALL, USER, OTHER,
+        ];
+        assert!(read(&both).is_err());
     }
 }
 

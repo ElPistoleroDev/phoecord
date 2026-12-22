@@ -39,6 +39,9 @@ pub struct ViewLayoutFound {
     pub member_user: Found<usize>,
     pub member_element: Found<usize>,
     pub typing_shift: Found<usize>,
+    /// The member the profile's roles section draws, in `ProfileView`
+    /// ([`locate::profile_roles::roles_member`]).
+    pub roles_member: Found<locate::profile_roles::RolesMember>,
 }
 
 /// What `hooks::image_zoom::ViewerLayout` holds that code tells (whether a written zoom is taken
@@ -80,6 +83,7 @@ pub fn view_layout(ix: &Index<'_>) -> Found<ViewLayoutFound> {
         member_user: Err(member.to_owned()),
         member_element: Err(member.to_owned()),
         typing_shift: typing_shift(ix),
+        roles_member: locate::profile_roles::roles_member(ix),
     })
 }
 
