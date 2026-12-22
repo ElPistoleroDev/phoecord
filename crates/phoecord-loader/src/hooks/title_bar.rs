@@ -478,8 +478,12 @@ mod tests {
         assert_eq!(texts, ["rmcord panel"]);
         let looks = stand_in::take_looks();
         let holder = looks.iter().find(|l| l.layout.position == 1).unwrap();
-        assert_eq!(holder.layout.top, (0, PLACE.top));
-        assert_eq!(holder.layout.left, (0, PLACE.right), "from the left edge");
+        assert_eq!(holder.layout.top, (1, PLACE.top / 16.0));
+        assert_eq!(
+            holder.layout.left,
+            (1, PLACE.right / 16.0),
+            "from the left edge"
+        );
         assert!(lines.lock().unwrap().is_empty());
     }
 

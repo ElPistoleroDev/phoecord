@@ -150,6 +150,8 @@ unsafe fn style_avatar(out: usize, slot: usize, chat: bool) {
     let refine = Style {
         radius: Some(diameter / 2.),
         margin: Some(margin),
+        // From the side the client has already multiplied by the zoom.
+        as_drawn: true,
         ..Style::default()
     };
     // SAFETY: the newly built Img owns the checked style box; write only unset

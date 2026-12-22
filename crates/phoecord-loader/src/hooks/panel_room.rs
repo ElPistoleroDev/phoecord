@@ -23,13 +23,8 @@ use phoecord_sigs::locate::panel_height::{BORROW, HEIGHT, PanelHeight};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The client's `LocalKey<Cell<f32>>::get`: Discord's zoom, given the key.
-pub type Scale = unsafe extern "C-unwind" fn(usize) -> f32;
-
 /// The heights the client can have here; anything else is not the field looked for.
 const HEIGHTS: std::ops::RangeInclusive<f32> = 0.0..=10_000.0;
-/// The zooms Discord has, with some to spare.
-const SCALES: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 /// A change of the room smaller than this is none.
 const SAME: f32 = 0.01;
 
@@ -47,7 +42,6 @@ struct Applied {
 pub struct PanelRoom<M> {
     memory: M,
     at: PanelHeight,
-    scale: Scale,
     /// Asks for the lists to be drawn again.
     redraw: fn(),
     log: LogFn,
@@ -58,19 +52,11 @@ pub struct PanelRoom<M> {
 
 impl<M: Memory> PanelRoom<M> {
     /// # Safety
-    /// `at` is what `panel_height` read from the panel render this is used on, and `scale` the
-    /// function at `at.scale`, with `at.scale_key` an address in this process.
-    pub unsafe fn new(
-        memory: M,
-        at: PanelHeight,
-        scale: Scale,
-        redraw: fn(),
-        log: LogFn,
-    ) -> PanelRoom<M> {
+    /// `at` is what `panel_height` read from the panel render this is used on.
+    pub unsafe fn new(memory: M, at: PanelHeight, redraw: fn(), log: LogFn) -> PanelRoom<M> {
         PanelRoom {
             memory,
             at,
-            scale,
             redraw,
             log,
             applied: Mutex::new(Applied::default()),
@@ -91,7 +77,7 @@ impl<M: Memory> PanelRoom<M> {
     }
 
     /// After the render: gives the lists `room` pixels more (0 when nothing of PhoeCord's is in
-    /// the stack). `shared` is what [`PanelRoom::before`] returned for the same run.
+    /// the stack). The client keeps these heights at 100 % zoom, as `room` is. `shared` is what [`PanelRoom::before`] returned for the same run.
     ///
     /// # Safety
     /// On the client's UI thread, right after the render `args` were given to returned, with its
@@ -147,17 +133,7 @@ impl<M: Memory> PanelRoom<M> {
         let height_at = shared + HEIGHT;
         let read = float(extra_at, "the extra")?;
         let height = float(height_at, "the height")?;
-        let room = if room > 0.0 {
-            // SAFETY: `new`'s contract: the client's own getter with its own key, on the UI
-            // thread, where the render has just called it the same way.
-            let scale = unsafe { (self.scale)(self.at.scale_key) };
-            if !SCALES.contains(&scale) {
-                return Err(format!("the zoom is {scale}"));
-            }
-            room / scale
-        } else {
-            0.0
-        };
+        let room = room.max(0.0);
 
         let mut applied = self
             .applied
@@ -237,10 +213,6 @@ mod tests {
         scale_key: 0,
     };
 
-    unsafe extern "C-unwind" fn zoom(_key: usize) -> f32 {
-        0.8
-    }
-
     /// A stand-in of the client: the shared height, the state and the render's arguments.
     struct Client {
         height: usize,
@@ -295,7 +267,7 @@ mod tests {
         /// The handler of the card's bounds.
         fn measured(&self, pixels: f32) {
             // SAFETY: as above.
-            unsafe { ((self.height + HEIGHT) as *mut f32).write(pixels / 0.8 + self.extra()) };
+            unsafe { ((self.height + HEIGHT) as *mut f32).write(pixels + self.extra()) };
         }
     }
 
@@ -303,11 +275,8 @@ mod tests {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let sink = lines.clone();
         let log: LogFn = Arc::new(move |line: &str| sink.lock().unwrap().push(line.into()));
-        // SAFETY: the offsets are the stand-in's, and `zoom` takes any key.
-        (
-            unsafe { PanelRoom::new(Live, AT, zoom, redraw, log) },
-            lines,
-        )
+        // SAFETY: the offsets are the stand-in's.
+        (unsafe { PanelRoom::new(Live, AT, redraw, log) }, lines)
     }
 
     fn near(a: f32, b: f32) -> bool {
@@ -324,9 +293,8 @@ mod tests {
         client.render(&room, 0.0, 0.0);
         assert_eq!((client.height(), client.extra()), (58.0, 0.0));
         assert_eq!(REDRAWS.load(Ordering::Acquire), 0);
-        // 80 pixels at 80 % zoom are 100 of the client's.
         for _ in 0..3 {
-            client.render(&room, 0.0, 80.0);
+            client.render(&room, 0.0, 100.0);
             assert!(near(client.height(), 158.0), "{}", client.height());
             assert!(near(client.extra(), 100.0));
         }
@@ -342,11 +310,11 @@ mod tests {
     fn a_panel_that_grows_under_the_card_keeps_the_room() {
         let (room, _) = room(|| {});
         let client = Client::new(58.0);
-        client.render(&room, 0.0, 80.0);
+        client.render(&room, 0.0, 100.0);
         // The voice panel opens: the client measures its card again.
-        client.measured(120.0);
+        client.measured(150.0);
         assert!(near(client.height(), 250.0));
-        client.render(&room, 0.0, 80.0);
+        client.render(&room, 0.0, 100.0);
         assert!(near(client.height(), 250.0));
         client.render(&room, 0.0, 0.0);
         assert!(near(client.height(), 150.0));
@@ -356,7 +324,7 @@ mod tests {
     fn the_clients_own_extra_is_kept() {
         let (room, _) = room(|| {});
         let client = Client::new(88.0);
-        client.render(&room, 30.0, 80.0);
+        client.render(&room, 30.0, 100.0);
         assert!(near(client.extra(), 130.0));
         assert!(near(client.height(), 188.0));
     }
@@ -365,9 +333,9 @@ mod tests {
     fn a_state_the_render_did_not_refill_is_not_added_to_twice() {
         let (room, _) = room(|| {});
         let client = Client::new(58.0);
-        client.render(&room, 0.0, 80.0);
+        client.render(&room, 0.0, 100.0);
         // SAFETY: the stand-in's own arguments.
-        unsafe { room.after(&client.args, client.height, 80.0) };
+        unsafe { room.after(&client.args, client.height, 100.0) };
         assert!(near(client.extra(), 100.0));
         assert!(near(client.height(), 158.0));
     }
@@ -376,10 +344,10 @@ mod tests {
     fn a_new_panel_view_gets_the_room_once() {
         let (room, _) = room(|| {});
         let first = Client::new(58.0);
-        first.render(&room, 0.0, 80.0);
+        first.render(&room, 0.0, 100.0);
         let second = Client::new(58.0);
-        second.render(&room, 0.0, 80.0);
-        second.render(&room, 0.0, 80.0);
+        second.render(&room, 0.0, 100.0);
+        second.render(&room, 0.0, 100.0);
         assert!(near(second.height(), 158.0));
     }
 
@@ -390,7 +358,7 @@ mod tests {
         let shared = room.before(&client.args).unwrap();
         // Not refilled at all: the state does not hold the height.
         // SAFETY: the stand-in's own arguments.
-        unsafe { room.after(&client.args, shared, 80.0) };
+        unsafe { room.after(&client.args, shared, 100.0) };
         assert_eq!((client.height(), client.extra()), (58.0, 0.0));
         assert_eq!(room.before(&client.args), None, "off for the run");
         assert_eq!(lines.lock().unwrap().len(), 1);
@@ -402,7 +370,7 @@ mod tests {
         let client = Client::new(58.0);
         // SAFETY: a field of a leaked box.
         unsafe { ((client.state + BORROW) as *mut usize).write(usize::MAX) };
-        client.render(&room, 0.0, 80.0);
+        client.render(&room, 0.0, 100.0);
         assert_eq!((client.height(), client.extra()), (58.0, 0.0));
     }
 }

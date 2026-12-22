@@ -359,18 +359,19 @@ impl Styling {
         true
     }
 
-    /// Places the `Div` absolutely at `at`; `false`, leaving it as it was, when its position or
-    /// those insets are not unset.
+    /// Places the `Div` absolutely at `at`, whose pixels are Discord's at 100 % zoom: they are
+    /// written as rems and follow the zoom as its own lengths do. `false`, leaving it as it was,
+    /// when its position or those insets are not unset.
     ///
     /// # Safety
     /// `div` is a `Div` `div()` has just made.
     unsafe fn pin(&self, div: usize, at: Placement) -> bool {
         // SAFETY: forwarded.
-        unsafe { self.pin_as(div, at, false) }
+        unsafe { self.pin_as(div, at, true) }
     }
 
-    /// As [`Styling::pin`]; with `rems`, the insets are written as rems (`px / 16`), which
-    /// follow Discord's zoom as its own lengths do: at 100 % they are the same pixels.
+    /// As [`Styling::pin`]; without `rems`, the insets are pixels as drawn (a place measured in
+    /// the window).
     ///
     /// # Safety
     /// As [`Styling::pin`].
@@ -966,7 +967,7 @@ impl Builders {
         }
     }
 
-    /// The picture at `url`, `width` by `height` pixels, as a child ([`crate::hooks::image`]);
+    /// The picture at `url`, `width` by `height` pixels at 100 % zoom, as a child ([`crate::hooks::image`]);
     /// `None` without the image functions, for a URL that is not `https` or a size that is none.
     ///
     /// # Safety
@@ -1205,7 +1206,8 @@ impl Builders {
 
     /// Pushes onto the children of the `Div` at `div`, which is not yet an element, a new `div`
     /// pinned at `at` (counted from that `div`'s own edges) that holds `children`: they lie over
-    /// what `div` holds and take no room in it. `Ok(false)`, with `div` left as it was, when there
+    /// what `div` holds and take no room in it. `at` is in pixels at Discord's 100 % zoom and
+    /// follows the zoom. `Ok(false)`, with `div` left as it was, when there
     /// is nothing to add, no styling, or a fresh `Div` does not look as expected. On an error
     /// nothing has been pushed.
     ///
@@ -1218,22 +1220,22 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pin_children(div, children, at, false, false) }
+        unsafe { self.pin_children(div, children, at, false, true) }
     }
 
-    /// As [`Builders::pin_into`], the place given in pixels at Discord's 100 % zoom and written
-    /// as rems, so it follows the zoom as the client's own lengths do.
+    /// As [`Builders::pin_into`], the place in pixels as drawn: it was measured in the window,
+    /// so the zoom is already in it.
     ///
     /// # Safety
     /// As [`Builders::push_into`].
-    pub unsafe fn pin_into_zoomed(
+    pub unsafe fn pin_into_drawn(
         &self,
         div: usize,
         children: &[Child],
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pin_children(div, children, at, false, true) }
+        unsafe { self.pin_children(div, children, at, false, false) }
     }
 
     /// As [`Builders::pin_into`], with the pinned `div` as wide as `div` (a card that fills the
@@ -1248,7 +1250,7 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pin_children(div, children, at, true, false) }
+        unsafe { self.pin_children(div, children, at, true, true) }
     }
 
     /// # Safety
@@ -3117,8 +3119,8 @@ mod tests {
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned")
             .layout;
-        assert_eq!(holder.bottom, (PIXELS, 2.0));
-        assert_eq!(holder.right, (PIXELS, 16.0));
+        assert_eq!(holder.bottom, (REMS, 2.0 / 16.0));
+        assert_eq!(holder.right, (REMS, 16.0 / 16.0));
         assert_eq!(holder.top.0, NO_LENGTH, "the top stays unset");
     }
 
@@ -3156,7 +3158,7 @@ mod tests {
         let raw = stand_in::take_raw();
         let layer = looks
             .iter()
-            .position(|l| l.layout.position == ABSOLUTE && l.layout.top == (PIXELS, 0.0))
+            .position(|l| l.layout.position == ABSOLUTE && l.layout.top == (REMS, 0.0))
             .expect("a div placed at every edge");
         let alpha = style::stand_in::background_alpha(&raw[layer].0).expect("a background");
         assert!((alpha - 0.25).abs() < 1e-6, "{alpha}");
@@ -3214,7 +3216,7 @@ mod tests {
             .expect("one div is placed over the root");
         let edges = &looks[layer].layout;
         for edge in [edges.top, edges.right, edges.bottom, edges.left] {
-            assert_eq!(edge, (PIXELS, 0.0), "at every edge: {edges:?}");
+            assert_eq!(edge, (REMS, 0.0), "at every edge: {edges:?}");
         }
         let alpha = style::stand_in::background_alpha(&raw[layer].0).expect("a background");
         assert!((alpha - 0.15).abs() < 1e-6, "{alpha}");
@@ -3349,7 +3351,7 @@ mod tests {
         assert!(
             looks
                 .iter()
-                .any(|l| l.layout.position == ABSOLUTE && l.layout.right.0 == PIXELS),
+                .any(|l| l.layout.position == ABSOLUTE && l.layout.right.0 == REMS),
             "the button is still pinned from the right edge"
         );
     }
@@ -3431,7 +3433,7 @@ mod tests {
             "the root and the pinned div are as large as the parent"
         );
         assert_eq!((holder.width.0, holder.height.0), (RELATIVE, RELATIVE));
-        assert_eq!((holder.top.0, holder.right.0), (PIXELS, PIXELS));
+        assert_eq!((holder.top.0, holder.right.0), (REMS, REMS));
         let root = &looks
             .iter()
             .find(|l| l.layout.position != ABSOLUTE && l.layout.width.0 == RELATIVE)
@@ -3568,8 +3570,8 @@ mod tests {
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned")
             .layout;
-        assert_eq!(pinned.bottom, (PIXELS, 88.0));
-        assert_eq!(pinned.right, (PIXELS, 24.0));
+        assert_eq!(pinned.bottom, (REMS, 88.0 / 16.0));
+        assert_eq!(pinned.right, (REMS, 24.0 / 16.0));
         assert_ne!(out, ORIGINAL, "`out` holds the new root");
     }
 
@@ -3593,8 +3595,8 @@ mod tests {
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned")
             .layout;
-        assert_eq!(pinned.top, (PIXELS, 8.0));
-        assert_eq!(pinned.left, (PIXELS, 156.0));
+        assert_eq!(pinned.top, (REMS, 8.0 / 16.0));
+        assert_eq!(pinned.left, (REMS, 156.0 / 16.0));
         let calls = stand_in::take();
         let Some(stand_in::Call::Push { children, .. }) = calls.last() else {
             panic!("the pinned element is pushed last: {calls:?}");
@@ -4148,7 +4150,7 @@ mod tests {
             push_runs(&calls),
             [vec![stand_in::text_element("Open"), A_DIV]]
         );
-        assert_eq!(style[0x1e8..0x1f0], [0, 0, 0, 0, 0, 0, 0xc0, 0x41], "24 px");
+        assert_eq!(style[0x1e8..0x1f0], [1, 0, 0, 0, 0, 0, 0xc0, 0x3f], "24 px");
         assert_eq!(style[0x27d], 5, "the pointer");
         assert_eq!(interactivity[crate::hooks::click::ELEMENT_ID], 2);
         assert_eq!(listeners(&interactivity), 1);

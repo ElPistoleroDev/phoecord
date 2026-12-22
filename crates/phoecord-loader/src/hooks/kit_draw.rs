@@ -16,6 +16,10 @@ use crate::ui::kit::{
 /// How opaque each surface's tint is.
 /// The dark theme's popout colour: the client's theme is not known here.
 const FLOATING_FILL: u32 = 0x232428;
+/// A tooltip: the client's own is near black in every dark theme.
+const TIP_FILL: u32 = 0x0011_1214;
+const TIP_WIDTH: f32 = 260.0;
+const TIP_GAP: f32 = 6.0;
 const CARD_FILL: f32 = 0.06;
 const CARD_EDGE: f32 = 0.22;
 const QUOTE_FILL: f32 = 0.05;
@@ -109,6 +113,18 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             padding: Some(Edges::xy(6.0, 4.0)),
             background: Some(Hsla::rgb(FLOATING_FILL, 1.0)),
             radius: Some(5.0),
+            ..base
+        },
+        Surface::Over => Style {
+            inset: Some([Some(0.0), None, None, Some(0.0)]),
+            ..base
+        },
+        Surface::Tip { above } => Style {
+            inset: Some([None, None, Some(above + TIP_GAP), Some(0.0)]),
+            width: Some(Length::Px(TIP_WIDTH)),
+            padding: Some(Edges::xy(10.0, 6.0)),
+            background: Some(Hsla::rgb(TIP_FILL, 1.0)),
+            radius: Some(6.0),
             ..base
         },
         Surface::IconButton => Style {
@@ -312,6 +328,13 @@ impl KitDraw<'_> {
                         })
                     }
                 })
+            }
+            // What only the pointer may show is left out where it cannot be hidden.
+            Node::Box(b)
+                if matches!(b.surface, Surface::Over | Surface::Tip { .. })
+                    && (self.builders.styling.is_none() || !self.builders.layout) =>
+            {
+                None
             }
             Node::Box(b) => {
                 let mut children = Vec::with_capacity(b.children.len() + 1);
@@ -572,7 +595,7 @@ mod tests {
         // SAFETY: the stand-in builders.
         assert!(matches!(unsafe { draw.draw(&node) }, Some(Child::Ready(_))));
         let seen = crate::hooks::image::stand_in::take();
-        assert_eq!(seen.built[0].3, [32.0, 32.0]);
+        assert_eq!(seen.built[0].3, [2.0, 2.0]);
         let without = KitDraw {
             builders: &BUILDERS,
             key_base: 0,

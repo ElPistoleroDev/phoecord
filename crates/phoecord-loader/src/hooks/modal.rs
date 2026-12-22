@@ -309,6 +309,8 @@ const GREEN: u32 = 0x23A55A;
 /// The most of the window's height a panel takes; a longer body scrolls (2.4.10).
 const PANEL_MAX_HEIGHT: f32 = 0.9;
 const _: () = assert!(PANEL_MAX_HEIGHT > 0.0 && PANEL_MAX_HEIGHT < 1.0);
+/// The most of the window's width a panel takes.
+const PANEL_MOST: f32 = 0.95;
 /// The element id the scrolling body keeps its offset under.
 const BODY_ID: &str = "phoecord-modal-body";
 /// The widest a panel gets for a picture (2.4.10).
@@ -504,6 +506,8 @@ pub unsafe fn scrim(
         radius: Some(8.0),
         text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
         blocks_hits: true,
+        // A zoomed panel can be wider than a small window.
+        max_width: Some(Length::Fraction(PANEL_MOST)),
         max_height: Some(Length::Fraction(PANEL_MAX_HEIGHT)),
         // Two panes need room to scroll in: a tall panel, not one as high as its content.
         height: (!view.side.is_empty()).then_some(Length::Fraction(PANEL_MAX_HEIGHT)),
@@ -1306,7 +1310,7 @@ mod tests {
             .count();
         assert!(pushes >= 5, "{pushes} children moved");
         assert!(
-            take_looks().iter().any(|l| l.layout.width.0 != 0),
+            take_looks().iter().any(|l| l.layout.width.0 > 1),
             "the scrim and the panel are sized"
         );
     }
@@ -1337,7 +1341,7 @@ mod tests {
         assert!(matches!(cover, Some(Child::Ready(_))));
         let seen = crate::hooks::image::stand_in::take();
         assert_eq!(seen.urls, ["https://cdn.discordapp.com/a.png"]);
-        assert_eq!(seen.built[0].3, [300.0, 300.0]);
+        assert_eq!(seen.built[0].3, [300.0 / 16.0; 2]);
         let pushed_picture = take()
             .iter()
             .any(|c| matches!(c, Call::Push { child, .. } if child[0] == 0xa7e4a));
@@ -1391,7 +1395,7 @@ mod tests {
         unsafe { scrim(&builders, &mem, &image_modal(2048), None) };
         let built = crate::hooks::image::stand_in::take().built;
         let room = PANEL_MAX_WIDTH - 2.0 * PANEL_PADDING;
-        assert_eq!(built[0].3, [room, 300.0 * room / 2048.0]);
+        assert_eq!(built[0].3, [room / 16.0, 300.0 * room / 2048.0 / 16.0]);
     }
 
     fn two_pane_view() -> ModalView {

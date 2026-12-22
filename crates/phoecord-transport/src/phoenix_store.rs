@@ -29,11 +29,10 @@ pub fn set_data_dir(dir: PathBuf) {
     dirs.truncate(MAX_DATA_DIRS);
 }
 
-/// The data folder when only one was said: with Stable and Canary both seen, nothing tells whose
-/// file speaks for the client asked about.
+/// The one folder said so far; `None` with several, where it is not known which client's it is.
 pub fn only_data_dir() -> Option<PathBuf> {
     match &DATA_DIRS.lock().unwrap_or_else(PoisonError::into_inner)[..] {
-        [dir] => Some(dir.clone()),
+        [one] => Some(one.clone()),
         _ => None,
     }
 }

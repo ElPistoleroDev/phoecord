@@ -62,7 +62,7 @@ impl ClientLinkSink for Here {
         if !cfg!(windows) {
             return Err("opening a link in the client works on Windows only".into());
         }
-        let files = phoecord_transport::phoenix_store::data_dir();
+        let files = phoecord_transport::phoenix_store::data_dir_here();
         let args = std::env::args_os().map(|a| a.to_string_lossy().into_owned());
         let alone = std::env::var_os(ALONE_VAR).is_some();
         if let Some(why) = blocked(args.skip(1), alone, files.as_deref()) {
