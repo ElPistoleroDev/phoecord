@@ -175,7 +175,9 @@ fn to_client(drop: bool, reencode: bool, payload: Val, extra: Vec<Val>) -> Optio
 
 /// The next payload a plugin made for the client. A connection so far behind that some were
 /// dropped says how many and goes on with the rest.
-async fn next_local(locals: &mut broadcast::Receiver<Val>) -> Option<Val> {
+async fn next_local(
+    locals: &mut broadcast::Receiver<(Option<u64>, Val)>,
+) -> Option<(Option<u64>, Val)> {
     loop {
         match locals.recv().await {
             Ok(v) => return Some(v),
@@ -350,7 +352,11 @@ where
                 // A plugin send from outside a frame, already through the Send chain.
                 u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
             }
-            Some(mut v) = next_local(&mut locals) => {
+            Some((account, mut v)) = next_local(&mut locals) => {
+                // Another account's: its own connection hands it out.
+                if account.is_some() && session.is_some() && account != session {
+                    continue;
+                }
                 // A payload a plugin made for this client alone (e.g. a slash command answer).
                 if !app.engine.local_goes_out(&mut v) {
                     continue;
@@ -422,17 +428,17 @@ mod tests {
         use super::next_local;
         let (tx, mut rx) = tokio::sync::broadcast::channel(crate::LOCALS);
         for n in 0..100 {
-            tx.send(Val::Int(n)).unwrap();
+            tx.send((None, Val::Int(n))).unwrap();
         }
         for n in 0..100 {
-            assert_eq!(next_local(&mut rx).await, Some(Val::Int(n)));
+            assert_eq!(next_local(&mut rx).await, Some((None, Val::Int(n))));
         }
         let (tx, mut rx) = tokio::sync::broadcast::channel(2);
         for n in 0..5 {
-            tx.send(Val::Int(n)).unwrap();
+            tx.send((None, Val::Int(n))).unwrap();
         }
-        assert_eq!(next_local(&mut rx).await, Some(Val::Int(3)));
-        assert_eq!(next_local(&mut rx).await, Some(Val::Int(4)));
+        assert_eq!(next_local(&mut rx).await, Some((None, Val::Int(3))));
+        assert_eq!(next_local(&mut rx).await, Some((None, Val::Int(4))));
     }
 
     #[test]
@@ -505,13 +511,15 @@ mod tests {
         };
         let created = message("MESSAGE_CREATE", "Hello");
         assert_eq!(next(Some(created.clone())).await, created);
-        app.locals.send(restore()).unwrap();
+        app.locals.send((None, restore())).unwrap();
         assert_eq!(next(None).await, message("MESSAGE_UPDATE", "Hello"));
         let edit = message("MESSAGE_UPDATE", "Goodbye");
         assert_eq!(next(Some(edit.clone())).await, edit);
-        app.locals.send(restore()).unwrap();
+        app.locals.send((None, restore())).unwrap();
         let after = message("MESSAGE_CREATE", "after");
-        app.locals.send(Val::from_json(after.clone())).unwrap();
+        app.locals
+            .send((None, Val::from_json(after.clone())))
+            .unwrap();
         assert_eq!(next(None).await, after, "the way back came too late");
         running.abort();
     }

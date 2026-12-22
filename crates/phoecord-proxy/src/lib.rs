@@ -82,9 +82,10 @@ pub struct Proxy {
     pub pool: pool::Pool,
     /// Bumped on every config reload.
     pub reloads: watch::Sender<u64>,
-    /// Server → client payloads made locally (`Host::emit_dispatch` from a REST event); every
-    /// gateway connection sends what it receives to its client.
-    pub locals: broadcast::Sender<Val>,
+    /// Server → client payloads made locally (`Host::emit_dispatch` from a REST event) and the
+    /// account they are for (`None`: unknown); every gateway connection sends its client what it
+    /// receives, but for what is another account's.
+    pub locals: broadcast::Sender<(Option<u64>, Val)>,
     /// Bridged gateway connections, for payloads plugins queue outside a gateway frame.
     pub live: LiveGateways,
     /// Client gateway connections open now, decoded or passed through ([`Proxy::gateways_open`]).
@@ -316,7 +317,7 @@ impl Proxy {
     /// [`Proxy::chain_queued`] for the gateway connection of one account.
     pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Vec<Val> {
         let effects = self.engine.chain_queued_as(account, sends);
-        self.publish(effects.locals);
+        self.publish(account, effects.locals);
         effects.frames
     }
 
@@ -337,7 +338,7 @@ impl Proxy {
     /// client, frames to the live gateway connection of the event's account (none: dropped with a
     /// log line).
     fn deliver(&self, effects: Effects) {
-        self.publish(effects.locals);
+        self.publish(effects.account, effects.locals);
         self.live.push(effects.account, effects.frames);
     }
 
@@ -437,10 +438,11 @@ impl Proxy {
         changed
     }
 
-    /// Hand local server → client payloads to the gateway connections (none open: dropped).
-    fn publish(&self, locals: Vec<Val>) {
+    /// Hand local server → client payloads of `account` to the gateway connections (none open:
+    /// dropped).
+    fn publish(&self, account: Option<u64>, locals: Vec<Val>) {
         for v in locals {
-            let _ = self.locals.send(v);
+            let _ = self.locals.send((account, v));
         }
     }
 
@@ -462,7 +464,7 @@ impl Proxy {
     /// [`Proxy::on_send`] for the gateway connection of one account.
     pub fn on_send_as(&self, session: Option<u64>, payload: &mut Val) -> SendResult {
         let mut result = self.engine.on_send_as(session, payload);
-        self.publish(std::mem::take(&mut result.locals));
+        self.publish(session, std::mem::take(&mut result.locals));
         result
     }
 }
@@ -1054,7 +1056,7 @@ mod tests {
             None,
             "a send queued while chaining is not chained again"
         );
-        let local = tokio::time::timeout(Duration::from_secs(5), client.recv())
+        let (_, local) = tokio::time::timeout(Duration::from_secs(5), client.recv())
             .await
             .unwrap()
             .unwrap();
