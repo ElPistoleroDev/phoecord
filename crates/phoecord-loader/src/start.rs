@@ -282,8 +282,9 @@ mod windows {
                 allocator,
                 layout,
             };
+            let before = set.len();
             // SAFETY: every address is the unique match of its locator inside this image.
-            unsafe {
+            let placed = unsafe {
                 crate::hooks::detour::prepare(
                     &mut set,
                     targets,
@@ -346,8 +347,14 @@ mod windows {
                 },
                 _ => Ok(()),
             })
-            .and_then(|()| set.install_all())
-            .and_then(|()| crate::hooks::detour::install_poll())
+            .and_then(|()| set.install_since(before))
+            .and_then(|()| crate::hooks::detour::install_poll());
+            if placed.is_err() {
+                // Half of the hooks is worse than none: also what was added before the failure,
+                // and all of them when the poll slot could not be written.
+                let _ = set.roll_back(before);
+            }
+            placed
         };
         match installed {
             Ok(()) => log(if crate::hooks::gateway_send_text::installed() {

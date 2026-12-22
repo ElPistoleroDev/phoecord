@@ -129,11 +129,12 @@ mod imp {
             let mut set = crate::hook::global()
                 .lock()
                 .map_err(|_| "the hook set is poisoned")?;
+            let before = set.len();
             // SAFETY: the unique match of the `gateway_send_text` locator in this image: the
             // entry of `send_text`, whose first bytes are pushes, `sub rsp` and `lea rbp` (no
             // RIP-relative operand); `entry` passes the argument registers on unchanged.
             unsafe { place(&mut set, base + found.rva as usize) }.map_err(|e| e.to_string())?;
-            set.install_all().map_err(|e| e.to_string())?;
+            set.install_since(before).map_err(|e| e.to_string())?;
             Ok(found.rva)
         })
     }

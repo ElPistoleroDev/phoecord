@@ -45,15 +45,15 @@ pub fn install_gateway_observer_at(log: &Logger, inflate: Result<u32, String>, b
         );
         // SAFETY: `base + inflate` is the unique match of the `gateway_inflate` locator inside
         // this image.
-        let prepared = unsafe {
+        let installed = set.install_new(|set| unsafe {
             crate::hooks::gateway_recv::prepare_read_only(
-                &mut set,
+                set,
                 base + inflate as usize,
                 Box::new(sink),
                 out,
             )
-        };
-        match prepared.and_then(|()| set.install_all()) {
+        });
+        match installed {
             Ok(()) => {
                 learn_account(engine.clone());
                 crate::start::set_observer(engine);
@@ -687,13 +687,12 @@ pub fn install_mana_theme(
     let Some(line) = prepare_mana_theme(log, &mut set, base, found, overlay, theme) else {
         return false;
     };
-    match set.install_all() {
+    match set.install_since(before) {
         Ok(()) => {
             log.log(&line);
             true
         }
         Err(e) => {
-            let _ = set.roll_back(before);
             log.log(&format!(
                 "{}: structural hook not installed ({e})",
                 crate::hooks::mana_theme::ID
@@ -736,6 +735,7 @@ pub fn prepare_mana_theme(
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let before = set.len();
     // SAFETY: every address is what the structural locators found in this image, the shape read
     // from the same build; `prepare` checks the shape and tests `get_mut` first.
     match unsafe { prepare(set, targets, Shape::of(found), theme, hook_log) } {
@@ -755,6 +755,7 @@ pub fn prepare_mana_theme(
             ))
         }
         Err(e) => {
+            let _ = set.roll_back(before);
             log.log(&format!("{ID}: structural hook not prepared ({e})"));
             None
         }
@@ -1443,10 +1444,9 @@ fn radial_status_dots(base: usize, log: &Logger, out: crate::hooks::guard::LogFn
         let added = match crate::hook::global().lock() {
             // SAFETY: the metrics are the unique match of their structural locator in this image,
             // a Win64 function writing five `f32`s to its first argument.
-            Ok(mut set) => {
-                unsafe { crate::hooks::radial_status::dot::prepare(&mut set, base + metrics, out) }
-                    .and_then(|()| set.install_all())
-            }
+            Ok(mut set) => set.install_new(|set| unsafe {
+                crate::hooks::radial_status::dot::prepare(set, base + metrics, out)
+            }),
             Err(_) => {
                 return log.log("radial status: dots beside avatars stay (hook set poisoned)");
             }
@@ -1732,7 +1732,7 @@ pub fn role_dots_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
-    let shared = role_dots::DotClicks::new(options, Box::new(crate::ui::clipboard::copy_text));
+    let shared = role_dots::DotClicks::new(options, Box::new(crate::ui::clipboard::copy_later));
     if !shared.route() {
         return log.log("role dots: off, clicks not routed");
     }
@@ -3261,8 +3261,12 @@ pub fn message_row_surface(
         )
         .with_text(base + text.rva as usize)
     };
-    // Strike-through and history on hover, apart: without them every line is shown unstyled.
-    let builders = match scan.element_styling() {
+    // Strike-through and history on hover, apart: without them every line is shown unstyled. Only
+    // with the style's layout: they write at its offsets.
+    let styling = scan
+        .element_styling()
+        .and_then(|styling| scan.element_layout().map(|_| styling));
+    let builders = match styling {
         Ok(found) => {
             // SAFETY: each address is the unique match of that function's locator in this image.
             let styling = unsafe {
@@ -3283,9 +3287,7 @@ pub fn message_row_surface(
     let lang = crate::ui::settings::language(&config);
     // The 2.4.9 row, drawn with the UI kit: it needs the style functions and their layout, else
     // the older marks and lines below are drawn.
-    if builders.styling.is_some()
-        && let Ok(_) = scan.element_layout()
-    {
+    if builders.styling.is_some() {
         row_ui_surface(hooks, scan, base, log, builders, &config, &lang);
         return;
     }
@@ -4945,14 +4947,13 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
             return false;
         };
         // SAFETY: both addresses are the unique matches of their locators in this image.
-        let placed = unsafe {
+        let placed = set.install_new(|set| unsafe {
             user_stack::prepare(
-                &mut set,
+                set,
                 base + render as usize,
                 wrap.map(|wrap| base + wrap as usize),
             )
-        }
-        .and_then(|()| set.install_all());
+        });
         match placed {
             Ok(()) => {
                 log.log("panel stack: hooked");
@@ -5593,6 +5594,7 @@ fn prepare_linux_pending_delete(log: &Logger, set: &mut crate::hook::HookSet, ba
         }
     };
     let remove = (found.remove != 0).then_some(base + found.remove);
+    let before = set.len();
     // SAFETY: both targets are the unique matches of their structural locator in this image
     // (the removal only when it was found apart).
     match unsafe { pending_delete::prepare(set, base + found.record, remove) } {
@@ -5610,9 +5612,12 @@ fn prepare_linux_pending_delete(log: &Logger, set: &mut crate::hook::HookSet, ba
                 }
             ));
         }
-        Err(e) => log.log(&format!(
-            "message logger: own deletions: not kept in place ({e})"
-        )),
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!(
+                "message logger: own deletions: not kept in place ({e})"
+            ));
+        }
     }
 }
 
@@ -5660,10 +5665,9 @@ fn pending_delete_hook(
         return false;
     };
     // SAFETY: both targets are the unique matches of their structural locator in this image.
-    let placed = unsafe {
-        pending_delete::prepare(&mut set, base + found.record, Some(base + found.remove))
-    }
-    .and_then(|()| set.install_all());
+    let placed = set.install_new(|set| unsafe {
+        pending_delete::prepare(set, base + found.record, Some(base + found.remove))
+    });
     match placed {
         Ok(()) => {
             // Told to the plugin with the marks' subscription (`hooks::logger_marks`), or in
@@ -5780,8 +5784,9 @@ fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config
         log.log("message rows: body colour: off (hook set poisoned)");
         return false;
     };
+    let before = set.len();
     body_tint_place(&mut set, base, log, found, body_red_wanted(config), |set| {
-        set.install_all()
+        set.install_since(before)
     })
 }
 
@@ -5875,8 +5880,8 @@ fn header_nodes_hook(
     };
     // SAFETY: every address is from `phoecord-sigs`' header locators on this image: the
     // `call rel32`s of `child_node`, the client's node functions and the name producers.
-    let placed = unsafe { header_nodes::prepare(&mut set, &found, decorate, hook_log) }
-        .and_then(|done| set.install_all().map(|()| done));
+    let placed =
+        set.install_new(|set| unsafe { header_nodes::prepare(set, &found, decorate, hook_log) });
     match placed {
         Ok((calls, producers)) => {
             header_nodes::set_on();
@@ -6018,9 +6023,9 @@ pub fn owner_crown_hook(scan: &crate::hooks::found::Scan<'_>, base: usize, log: 
         return false;
     };
     // SAFETY: the target is the unique match of its locator in this image.
-    let placed =
-        unsafe { owner_crown::prepare(&mut set, base + row.rva as usize, Box::new(owner)) }
-            .and_then(|()| set.install_all());
+    let placed = set.install_new(|set| unsafe {
+        owner_crown::prepare(set, base + row.rva as usize, Box::new(owner))
+    });
     match placed {
         Ok(()) => {
             log.log("owner crown: on the client's own crown");
@@ -6147,7 +6152,8 @@ pub fn message_click_to_proxy(
 /// or an edit at once, so a longer wait is a stuck proxy, and the UI thread must not hang on it.
 const ROW_CLICK_WAIT: Duration = Duration::from_millis(400);
 
-/// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`].
+/// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`]; after
+/// a wait that ran out, the double clicks of the next seconds do nothing at once.
 pub(crate) fn message_click_waiting(
     press: crate::hooks::message_click::Press,
 ) -> Result<Vec<(phoecord_core::MessageCommand, u64)>, String> {
@@ -6158,19 +6164,13 @@ pub(crate) fn message_click_waiting(
     {
         return answer;
     }
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("phoecord-row-click".into())
-        .spawn(move || {
-            let _ = tx.send(message_click_to_proxy(&press));
-        })
-        .map_err(|e| format!("no thread ({e})"))?;
-    rx.recv_timeout(ROW_CLICK_WAIT).map_err(|_| {
-        format!(
-            "the proxy did not answer within {} ms",
-            ROW_CLICK_WAIT.as_millis()
-        )
-    })?
+    static WAIT: crate::hooks::ask::Wait = crate::hooks::ask::Wait::new();
+    WAIT.ask(
+        "phoecord-row-click",
+        std::time::Instant::now(),
+        ROW_CLICK_WAIT,
+        move || message_click_to_proxy(&press),
+    )?
 }
 
 /// Queues the commands the proxy's plugin asked for, for the listener that is running.
@@ -6575,6 +6575,11 @@ pub fn toolbox_surface(
     let found = scan
         .element_builders()
         .and_then(|b| Ok((b, scan.element_styling()?)))
+        .and_then(|both| {
+            // Pinning writes into the style: never without its layout on this build.
+            scan.element_layout()?;
+            Ok(both)
+        })
         .map_err(|e| e.to_string())
         .and_then(|both| {
             Ok((
@@ -6590,9 +6595,6 @@ pub fn toolbox_surface(
             return;
         }
     };
-    // The row of switches is laid out when the style's layout is found; else one under the
-    // other (the title bar cuts off all but the first).
-    let laid_out = scan.element_layout().is_ok();
     let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
         log.log("toolbox surface: off (no switch row layout for this build)");
         return;
@@ -6611,7 +6613,8 @@ pub fn toolbox_surface(
                 abs(styling.target.interactivity_rva),
                 abs(styling.target.default_style_rva),
                 abs(styling.target.alloc_rva),
-            )),
+            ))
+            .with_layout(),
             switch::Switches::at(
                 abs(rows.switch_row_rva),
                 abs(rows.switch_label_rva),
@@ -6620,16 +6623,10 @@ pub fn toolbox_surface(
             ),
         )
     };
-    let builders = if laid_out {
-        // SAFETY: the style's layout was located in this image.
-        unsafe { builders.with_layout() }
-    } else {
-        builders
-    };
     // The button with a menu (2.3.23) needs the text element, the click functions and a route for
     // the click; without any of them the first switch stays.
-    let builders = match (laid_out, scan.element_text(), scan.element_clicks()) {
-        (true, Ok(text), Ok(clicks)) => {
+    let builders = match (scan.element_text(), scan.element_clicks()) {
+        (Ok(text), Ok(clicks)) => {
             // SAFETY: each address is the unique match of that function's locator in this image.
             let with_button = unsafe {
                 builders

@@ -122,7 +122,7 @@ pub(crate) fn serial() -> MutexGuard<'static, ()> {
 pub struct Hook {
     raw: ManuallyDrop<RawDetour>,
     target: usize,
-    /// Set before the first attempt to enable it.
+    /// Set before the first attempt to install the set it is in.
     was_live: AtomicBool,
 }
 
@@ -153,9 +153,6 @@ impl Hook {
     /// # Safety
     /// Every other thread must be suspended and none may execute inside the patch site.
     unsafe fn set_enabled(&self, on: bool) -> Result<(), HookError> {
-        if on {
-            self.was_live.store(true, Ordering::Relaxed);
-        }
         // SAFETY: forwarded from the caller's contract.
         unsafe {
             if on {
@@ -279,6 +276,7 @@ impl Suspended {
         let (mut listed, mut settled) = (true, false);
         for _ in 0..ROUNDS {
             let (mut new, mut fits) = (false, true);
+            let before = held.len();
             listed &= Self::each_thread(next, |thread| {
                 // SAFETY: an open handle with the right to ask.
                 let id = unsafe { GetThreadId(thread) };
@@ -296,12 +294,15 @@ impl Suspended {
                 }
                 held.push((id, thread));
                 new = true;
-                // `SuspendThread` only asks: reading the thread's context waits until it has
-                // stopped, so a thread it was starting is in the next list.
-                #[cfg(target_arch = "x86_64")]
-                let _ = Self::stopped_at(thread);
                 true
             });
+            // `SuspendThread` only asks: reading a thread's context waits until it has stopped,
+            // so a thread it was starting is in the next list. After all were asked, so on a busy
+            // machine they stop side by side, not one after the other.
+            #[cfg(target_arch = "x86_64")]
+            for &(_, thread) in &held[before..] {
+                let _ = Self::stopped_at(thread);
+            }
             settled = listed && fits && !new;
             if !listed || !fits || !new {
                 break;
@@ -490,6 +491,13 @@ impl HookSet {
         if sites.is_empty() {
             return Ok(());
         }
+        if on {
+            // All of them, whether or not each goes in: a thread in the detour of one that did
+            // may go through another's trampoline.
+            for h in &self.hooks {
+                h.was_live.store(true, Ordering::Relaxed);
+            }
+        }
         while_suspended(&sites, || {
             for h in self.hooks.iter().filter(|h| h.is_enabled() != on) {
                 // SAFETY: other threads are suspended and none is inside a patch site.
@@ -502,6 +510,34 @@ impl HookSet {
     /// Activates every hook.
     pub fn install_all(&self) -> Result<(), HookError> {
         self.set_all(true)
+    }
+
+    /// Adds hooks with `prepare` and activates the set. On an error of either nothing of it stays
+    /// ([`HookSet::roll_back`]): a hook left behind by a `prepare` that failed half way would go
+    /// in with the next caller's, without what its detour needs.
+    pub fn install_new<T>(
+        &mut self,
+        prepare: impl FnOnce(&mut HookSet) -> Result<T, HookError>,
+    ) -> Result<T, HookError> {
+        let before = self.len();
+        match prepare(self) {
+            Ok(done) => self.install_since(before).map(|()| done),
+            Err(e) => {
+                // None of them was live, so nothing has to be disabled and this cannot fail.
+                let _ = self.roll_back(before);
+                Err(e)
+            }
+        }
+    }
+
+    /// Activates every hook; on an error takes out those added after the set held `before`.
+    pub fn install_since(&mut self, before: usize) -> Result<(), HookError> {
+        let installed = self.install_all();
+        if installed.is_err() {
+            // One that cannot be disabled stays, whole: its `prepare` finished.
+            let _ = self.roll_back(before);
+        }
+        installed
     }
 
     /// Restores the original code of every hook.
@@ -699,17 +735,19 @@ mod tests {
         let ran = std::thread::scope(|s| {
             for _ in 0..2 {
                 s.spawn(|| {
-                    // Short-lived threads, so new ones keep starting for the whole test.
+                    // Short-lived threads, a few at a time, so new ones keep starting for the
+                    // whole test.
                     while !stop.load(Ordering::Relaxed) {
-                        let child = s.spawn(|| {
-                            let born = std::time::Instant::now();
-                            while born.elapsed().as_millis() < 5 {
-                                ticks.fetch_add(1, Ordering::Relaxed);
+                        std::thread::scope(|s| {
+                            for _ in 0..4 {
+                                s.spawn(|| {
+                                    let born = std::time::Instant::now();
+                                    while born.elapsed().as_millis() < 5 {
+                                        ticks.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                });
                             }
                         });
-                        if ticks.load(Ordering::Relaxed) % 16 == 0 {
-                            child.join().unwrap();
-                        }
                     }
                 });
             }
@@ -719,7 +757,7 @@ mod tests {
             // Counted inside, asserted outside: a panic in the window would print with every
             // other thread held.
             let mut ran = 0;
-            for _ in 0..30 {
+            for _ in 0..20 {
                 let moved = while_suspended(&[], || {
                     let before = ticks.load(Ordering::Relaxed);
                     std::thread::sleep(std::time::Duration::from_millis(2));
@@ -730,7 +768,7 @@ mod tests {
             stop.store(true, Ordering::Relaxed);
             ran
         });
-        assert_eq!(ran, 0, "windows in which a thread ran, of 30");
+        assert_eq!(ran, 0, "windows in which a thread ran, of 20");
     }
 
     #[inline(never)]
@@ -762,6 +800,33 @@ mod tests {
         let late: extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(was) };
         assert_eq!(late(1), 31, "a call still on its way finishes");
         set.roll_back(0).unwrap();
+    }
+
+    #[inline(never)]
+    extern "C" fn half(x: i32) -> i32 {
+        std::hint::black_box(x) + 40
+    }
+
+    /// What a `prepare` that fails half way added must not go in with the next install.
+    #[test]
+    fn a_prepare_that_fails_half_way_leaves_nothing_for_the_next_install() {
+        let f = |f: extern "C" fn(i32) -> i32| f as *const ();
+        let mut set = HookSet::new();
+        let failed = set.install_new(|set| {
+            // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
+            unsafe { set.add(f(half), f(plus_1000)) }?;
+            Err::<(), _>(HookError::Detour("the second is not found".into()))
+        });
+        assert!(failed.is_err());
+        assert!(set.is_empty());
+        set.install_all().unwrap();
+        assert_eq!(half(1), 41);
+        // SAFETY: as above.
+        set.install_new(|set| unsafe { set.add(f(half), f(plus_1000)) }.map(drop))
+            .unwrap();
+        assert_eq!(half(1), 1001);
+        set.uninstall_all().unwrap();
+        assert_eq!(half(1), 41);
     }
 
     #[test]

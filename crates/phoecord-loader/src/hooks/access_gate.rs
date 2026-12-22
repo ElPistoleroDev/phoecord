@@ -181,6 +181,7 @@ mod imp {
         let mut set = crate::hook::global()
             .lock()
             .map_err(|_| "the hook set is poisoned")?;
+        let before = set.len();
         // SAFETY: `target` is the entry of the `ClientAccessGate` reader a locator found (the
         // live one here, the structural one for `late_install`, or the cached rva either found
         // on an earlier launch of this version). `entry` reads no argument and, enabled, writes
@@ -190,7 +191,7 @@ mod imp {
         let hook = unsafe { set.add(target as *const (), entry as *const ()) }
             .map_err(|e| e.to_string())?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        set.install_all().map_err(|e| e.to_string())
+        set.install_since(before).map_err(|e| e.to_string())
     }
 
     /// The worker's second chance (#1135), for when [`early_install`] stayed off: hooks the reader

@@ -1445,7 +1445,7 @@ impl RowClicks {
                 (self.remove_deleted)(channel, message)
             }
             RowAction::CopyTranslation { text, .. } => {
-                crate::ui::clipboard::copy_text(&text);
+                crate::ui::clipboard::copy_later(&text);
             }
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }

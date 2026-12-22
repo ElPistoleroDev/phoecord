@@ -767,6 +767,7 @@ fn prepare_voice_join(
         )
     });
     let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+    let before = set.len();
     // SAFETY: the targets are the joins the locator found in this image, with the channel id at
     // `channel_arg`; they return nothing, so no return slot moves on arm64.
     let prepared = unsafe {
@@ -781,6 +782,7 @@ fn prepare_voice_join(
     match prepared {
         Ok(()) => Some(targets.len()),
         Err(e) => {
+            let _ = set.roll_back(before);
             log.log(&format!("{id}: not installed ({e})"));
             None
         }

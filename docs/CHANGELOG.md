@@ -26,6 +26,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A set of hooks that failed to install half way freed the ones already in, though a client thread could still be inside one of them. They are now taken out but kept in memory.
 - A panic while PhoeCord waits for a plugin's window after a click no longer reaches the client; the wait just ends.
 - A click on a message row, a DM category header or a PhoeCord window asks the clicked Discord window for the next frame, not the one drawn last, which could already be closed.
+- A group of hooks that could not be prepared to the end left its first ones behind, and the next install switched them on without what they need (PlainFolderIcon could then crash on a folder). Nothing of it stays now.
+- A right click on a message in the very moment PhoeCord hooked the message menu at start could crash the client.
+- On a future Discord build whose element style changed, message rows and the toolbox no longer write into it at the old places: the rows are drawn unstyled, the toolbox stays off.
+- Looking for the message box's draft no longer takes long stretches of the window's thread: the search goes on in rounds of 2 ms.
+- Clicks that copy something no longer hold the window up while another program has the clipboard open.
+- A double click on a message that PhoeCord's other half did not answer in time held the window for 0.4 seconds each time; after the first, the next 5 seconds of double clicks do not wait.
+- Windows: installing or removing hooks on a busy PC stops the client's threads side by side instead of one after the other, so the pause is shorter.
+- Linux: a thread the client started just as PhoeCord installed or removed a hook was not paused with the others and could run half-written code.
 
 ### Fixed
 
