@@ -858,6 +858,10 @@ fn report_to_proxy(log: &Logger, r: &Report) {
         Ok(n) => n,
         Err(e) => return log.log(&format!("ipc: cannot name the socket: {e}")),
     };
+    // As on Linux: the proxy's MessageLogger reads a message deleted before PhoeCord saw it from
+    // Phoenix's own cache.
+    let store_dir =
+        phoecord_transport::phoenix_store::data_dir_here().map(|d| d.display().to_string());
     let msgs = [
         Msg::Hello {
             loader_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -869,6 +873,10 @@ fn report_to_proxy(log: &Logger, r: &Report) {
         Msg::Status {
             ui: r.ui,
             reason: r.reason.clone(),
+        },
+        // Last: an older proxy drops the connection at a type it does not know.
+        Msg::PhoenixStore {
+            dir: store_dir.unwrap_or_default(),
         },
     ];
     // For a proxy that comes later than the tries below, or is started anew (`report::Told`).
