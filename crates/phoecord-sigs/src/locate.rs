@@ -82,6 +82,8 @@ pub mod menu;
 pub mod message;
 #[cfg(desktop_locators)]
 pub mod message_author;
+#[cfg(desktop_locators)]
+pub mod message_buttons;
 pub mod message_fade;
 #[cfg(desktop_locators)]
 pub mod middle_paste;
