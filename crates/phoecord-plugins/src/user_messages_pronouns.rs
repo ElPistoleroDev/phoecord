@@ -45,7 +45,8 @@ struct Notes {
     nicks: Bounded<(u64, u64), String>,
     capitalized: bool,
     show_self: bool,
-    me: Option<u64>,
+    /// Every account of the client.
+    me: Vec<u64>,
 }
 
 pub struct Pronouns {
@@ -63,7 +64,7 @@ impl Default for Pronouns {
                 nicks: Bounded::new(MAX_USERS),
                 capitalized: false,
                 show_self: true,
-                me: None,
+                me: Vec::new(),
             }),
         }
     }
@@ -107,7 +108,7 @@ impl Pronouns {
     pub fn of_message(&self, message: u64) -> Option<String> {
         let notes = self.lock();
         let (guild, author) = *notes.authors.get(&message)?;
-        if !notes.show_self && notes.me == Some(author) {
+        if !notes.show_self && notes.me.contains(&author) {
             return None;
         }
         let from_guild = (guild != 0)
@@ -168,7 +169,7 @@ impl Pronouns {
         }
     }
 
-    fn configure(&self, capitalized: bool, show_self: bool, me: Option<u64>) {
+    fn configure(&self, capitalized: bool, show_self: bool, me: Vec<u64>) {
         let mut notes = self.lock();
         notes.capitalized = capitalized;
         notes.show_self = show_self;
@@ -323,7 +324,7 @@ impl Plugin for UserMessagesPronouns {
         self.pronouns.configure(
             format.as_ref().and_then(Val::as_str) == Some(FORMAT_CAPITALIZED),
             show_self,
-            host.self_id(),
+            host.self_ids(),
         );
         match event {
             Event::RestResponse {
@@ -543,5 +544,21 @@ mod tests {
         assert_eq!(profile_of("POST", "/users/7/profile"), None);
         assert_eq!(profile_of("GET", "/users/7"), None);
         assert!(!is_history("GET", "/channels/1/messages/2"));
+    }
+
+    #[test]
+    fn your_other_account_is_you_too() {
+        let (p, store) = plugin();
+        let mut h = crate::testutil::Rec::default().with("showSelf", Val::Bool(false));
+        h.self_id = Some(7);
+        h.other_accounts = vec![8];
+        let message = |id: u64| format!(r#"{{"id":"{id}","guild_id":"1","author":{{"id":"7"}}}}"#);
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &message(10));
+        store.profile(7, None, Some("they/them"), None);
+        assert_eq!(store.of_message(10), None);
+        // An event of the other account.
+        (h.self_id, h.other_accounts) = (Some(8), vec![7]);
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &message(11));
+        assert_eq!(store.of_message(10), None);
     }
 }
