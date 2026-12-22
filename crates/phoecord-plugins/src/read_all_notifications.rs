@@ -776,7 +776,9 @@ impl Plugin for ReadAllNotificationsButton {
                 {
                     self.reads.of(host.self_id()).lock().bulk_read(b);
                 } else if is_interaction(method, route)
-                    && body.and_then(|b| invocation(b)).is_some_and(|i| i.sub == SUB)
+                    && body
+                        .and_then(|b| invocation(b))
+                        .is_some_and(|i| i.sub == SUB)
                 {
                     let reads = self.reads.of(host.self_id());
                     let said = mark_all(host, &reads);

@@ -175,7 +175,6 @@ impl Lists {
             self.ignored.remove(&id);
         }
     }
-
 }
 
 impl State {

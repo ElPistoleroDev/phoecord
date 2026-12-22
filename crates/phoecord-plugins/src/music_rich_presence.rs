@@ -659,8 +659,7 @@ impl Plugin for MusicRichPresence {
                 let account = host.self_id();
                 let mut all = self.accounts.lock();
                 let mine = of(&mut all, account);
-                let changed =
-                    presence::presence_mut(payload).is_some_and(|p| mine.owned.apply(p));
+                let changed = presence::presence_mut(payload).is_some_and(|p| mine.owned.apply(p));
                 if !mine.polls() {
                     // The first presence starts the loop (Vencord: on start, then every 16 s).
                     host.cancel_schedule(&tag_of(account));
