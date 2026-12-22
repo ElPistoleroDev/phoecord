@@ -19,7 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: the `.tar.gz` starts on Debian 12, Ubuntu 22.04 and other systems with glibc 2.35 too; it asked for 2.39. Not seen live yet.
 - Linux: plugins work when PhoeCord's `.tar.gz` is unpacked in a folder with a space or a colon in its name; Discord started without them and nothing said why. Not seen live yet.
 - Linux: the Plugins page and `phoecord plugins` say when a plugin that is on, or a part of it, does not work there (PlatformIndicators, UserVoiceShow and RoleColorEverywhere in the member list, ImageZoom's viewer), as on Windows. Not seen live yet.
-- Removing PhoeCord no longer leaves its data folder behind with an empty `themes` folder in it. Not seen live yet.
+- Removing PhoeCord also removes the log and the caches its loader wrote in the data folder. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

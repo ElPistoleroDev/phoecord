@@ -306,6 +306,10 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         phoecord_proxy::trust::BUNDLE_FILE,
         crate::phoenix_release::LOCK_FILE,
         crate::loader::PRELOAD_LINK,
+        // The loader inside Discord: its log, what it found in a build, what is off there.
+        "loader.log",
+        "locators.json",
+        "parts-off.json",
         "launch.log",
         "proxy.log",
         "proxy.log.old",
@@ -536,6 +540,9 @@ mod tests {
             "onboarded",
             "ca-bundle.pem",
             "phoenix-update.lock",
+            "loader.log",
+            "locators.json",
+            "parts-off.json",
         ] {
             std::fs::write(e.data_dir.join(f), b"x").unwrap();
         }
@@ -557,6 +564,9 @@ mod tests {
             "onboarded",
             "ca-bundle.pem",
             "phoenix-update.lock",
+            "loader.log",
+            "locators.json",
+            "parts-off.json",
         ] {
             assert!(!e.data_dir.join(gone).exists(), "{gone} left");
             assert!(
