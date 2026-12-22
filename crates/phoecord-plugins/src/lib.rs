@@ -3369,7 +3369,8 @@ mod tests {
             }
             let id = text
                 .lines()
-                .find_map(|l| l.trim().strip_prefix("const PLUGIN_ID: &str = \""))
+                .map(|l| l.trim().trim_start_matches("pub "))
+                .find_map(|l| l.strip_prefix("const PLUGIN_ID: &str = \""))
                 .and_then(|r| r.strip_suffix("\";"))
                 .unwrap_or_else(|| panic!("{} has no PLUGIN_ID", path.display()));
             if phoecord_core::archived::ARCHIVED
