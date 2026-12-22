@@ -5,8 +5,8 @@
 //! `--proxy-server` can only be passed at process start (rulings, 2026-11-26). It runs the hook
 //! locators on `Discord.exe` on disk ([`crate::check::transport_plan`]) and keeps the verdict in
 //! [`CheckCache`] (`phoenix-check.json` in PhoeCord's data folder), keyed by the client's `.text`
-//! hash and the signature folder's hash ([`crate::signatures::folder_hash`]): a Phoenix update or
-//! a signature hot-fix both miss the cache and re-run the check.
+//! hash and the signature folder's hash ([`crate::signatures::folder_hash`]): a Phoenix update, a
+//! signature hot-fix or a PhoeCord update each miss the cache and re-run the check.
 //!
 //! The launcher passes the decision to the injected loader in its environment:
 //!
@@ -26,7 +26,7 @@
 //!   the loader runs the `Engine` itself and reads `config.toml` (2.2.7).
 //! - [`mark_failed`]: a hook that fails to install or panics during an in-process session marks
 //!   the build failed, so the next launch goes straight to the proxy until the signature folder
-//!   changes (ruling, 2026-11-26). Written from inside the loader once the detours exist (2.2.2,
+//!   or the PhoeCord release changes (ruling, 2026-11-26). Written from inside the loader once the detours exist (2.2.2,
 //!   2.2.3, 2.2.7).
 //!
 //! Plain file and environment access, no OS code: built with and without the `dll` feature.
