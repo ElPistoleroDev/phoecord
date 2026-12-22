@@ -19,7 +19,7 @@
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
-//! | ColorSighted | (enabled) | the status mark's geometry function sees every status as online (two patches, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
+//! | ColorSighted | (enabled) | the function that cuts a status mark at rest and the one that shapes its animation see every status as online (three patches on Windows, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
 //! | AlwaysAnimate | (enabled) | the profile banner's hover gate asks the media policy for the DM's user profile panel too (its `or` of the panel's "hover only" flag becomes a `test`, two bytes), so the panel's animated banner plays without the pointer on it, as in popouts and the full profile (#1010); logged as `enabled (DM profile panel banner)` |
 //!
@@ -240,6 +240,12 @@ impl Switch {
                 .clone()
                 .map_err(|e| format!("locator missed: {e}"));
         }
+        if self == Switch::StatusShape {
+            return tweaks
+                .status_shape
+                .clone()
+                .map_err(|e| format!("locator missed: {e}"));
+        }
         if self == Switch::NoFriendCount {
             return tweaks
                 .no_friend_count
@@ -251,7 +257,6 @@ impl Switch {
             Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
             Switch::NoMessageFade => Some(&tweaks.no_message_fade),
             Switch::NoOnboardingDelay => Some(&tweaks.onboarding_delay),
-            Switch::StatusShape => Some(&tweaks.status_shape),
             _ => None,
         };
         if let Some(pair) = pair {
@@ -269,8 +274,7 @@ impl Switch {
             Switch::ExpandRoles
             | Switch::CallIdleAfk
             | Switch::NoMessageFade
-            | Switch::NoOnboardingDelay
-            | Switch::StatusShape => {
+            | Switch::NoOnboardingDelay => {
                 return Err("a switch of two patches".into());
             }
             Switch::RoundDown => {
@@ -279,7 +283,7 @@ impl Switch {
             Switch::SettingsFade => {
                 return Err("a switch of three patches".into());
             }
-            Switch::StreamQuality | Switch::NoFriendCount => {
+            Switch::StreamQuality | Switch::NoFriendCount | Switch::StatusShape => {
                 return Err("a switch of many patches".into());
             }
             Switch::StreamHd => &tweaks.stream_hd,
@@ -788,13 +792,18 @@ enabled = true"
     }
 
     #[test]
-    fn color_sighted_is_two_patches_all_or_none() {
+    fn color_sighted_is_three_patches_all_or_none() {
         let mut t = Tweaks::missed("not found");
         assert!(Switch::StatusShape.patches(&t).is_err());
         let kept = patch(&[0x44, 0x89, 0xc3, 0x48], &[0x31, 0xdb, 0x90, 0x48]);
-        let tested = patch(&[0x45, 0x84, 0xc0], &[0x45, 0x31, 0xc0]);
-        t.status_shape = Ok([kept, tested]);
-        assert_eq!(Switch::StatusShape.patches(&t), Ok(vec![kept, tested]));
+        let tested = patch(&[0x45, 0x84, 0xc0, 0x40], &[0x45, 0x31, 0xc0, 0x40]);
+        let hole = patch(&[0x0f, 0xb6, 0xc2, 0x48], &[0x31, 0xc0, 0x90, 0x48]);
+        t.status_shape = Ok(vec![hole, kept, tested]);
+        assert_eq!(
+            Switch::StatusShape.patches(&t),
+            Ok(vec![hole, kept, tested])
+        );
+        assert!(Switch::StatusShape.patch(&t).is_err());
         assert_eq!(
             wanted(&config(
                 "[plugins.color_sighted]
