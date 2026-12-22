@@ -145,12 +145,23 @@ pub fn asset_id(
     if let Some(id) = cache.get(&cache_key) {
         return (!id.is_empty()).then(|| id.clone());
     }
+    // Not asked at all, or told to wait: no answer about the asset, the next presence asks again.
+    let mut unasked = false;
     let ok = |r: Result<phoecord_core::plugin::HostResponse, String>| match r {
         Ok(r) if (200..300).contains(&r.status) => r.body,
-        _ => None,
+        Ok(r) => {
+            unasked = r.status == 429;
+            None
+        }
+        Err(e) => {
+            unasked = e.starts_with("rate limited") || e.starts_with("client not signed in");
+            None
+        }
     };
     let id = lookup(host, app, key, ok).unwrap_or_default();
-    cache.insert(cache_key, id.clone());
+    if !unasked {
+        cache.insert(cache_key, id.clone());
+    }
     (!id.is_empty()).then_some(id)
 }
 
@@ -158,7 +169,7 @@ fn lookup(
     host: &mut dyn phoecord_core::Host,
     app: &str,
     key: &str,
-    ok: impl Fn(Result<phoecord_core::plugin::HostResponse, String>) -> Option<Val>,
+    ok: impl FnOnce(Result<phoecord_core::plugin::HostResponse, String>) -> Option<Val>,
 ) -> Option<String> {
     let id = if key.starts_with("https://") || key.starts_with("http://") {
         let mut body = Val::map();
@@ -231,6 +242,15 @@ mod tests {
         assert_eq!(asset_id(&mut h, &mut cache, "5", "missing"), None);
         assert_eq!(asset_id(&mut h, &mut cache, "5", "missing"), None);
         assert_eq!(h.rest_calls.len(), 3, "answers and refusals are cached");
+        // At the identify nobody is signed in yet: that says nothing about the asset.
+        let mut fresh = std::collections::HashMap::new();
+        h.rest_refused = Some("client not signed in yet".into());
+        assert_eq!(asset_id(&mut h, &mut fresh, "5", "logo"), None);
+        h.rest_refused = None;
+        assert_eq!(
+            asset_id(&mut h, &mut fresh, "5", "logo").as_deref(),
+            Some("77")
+        );
         let mut a = j(r#"{"type":0,"name":"x","state":"","buttons":[],"assets":{},"party":null}"#);
         drop_empty(&mut a);
         assert_eq!(a, j(r#"{"type":0,"name":"x"}"#));

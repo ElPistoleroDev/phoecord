@@ -18,6 +18,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterActivities: games without a picture of their own get their icon even when many friends play at once. After five lookups the rest was dropped and kept the plain icon. Not seen live yet.
 - BetterActivities, Decor, GlobalBadges and AddAttachments keep working after you switch them off and on again: turned off at the wrong moment, they fetched nothing more (or said they were busy) until Discord was restarted. Not seen live yet.
 - BetterSessions: messages no longer wait at sign-in and at each background check while Discord answers about your sessions, and with two accounts signed in the background check covers both. Not seen live yet.
+- CustomRPC and MusicRichPresence: an image that could not be looked up right at the start (before sign-in, or after too many requests) appears later instead of staying away until a restart. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
