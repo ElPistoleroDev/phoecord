@@ -2,13 +2,14 @@
 //! a real package (the runtime's test guest) is staged, committed and loaded into a running
 //! engine, switched on, then removed and unloaded, with no restart.
 
+use phoecord_core::{ChainHost, Host, Val};
 use phoecord_loader::ui::packages;
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::wasm::WasmRuntime;
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
-use phoecord_transport::host::Shared;
+use phoecord_transport::host::{ProxyHost, Shared};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,7 +85,20 @@ fn a_package_installed_from_the_tab_runs_at_once_and_goes_on_remove() {
         "the engine has the new config"
     );
 
+    let value = |engine: &Engine| {
+        let cfg = engine.cfg();
+        let mut host = ProxyHost::new(&engine.shared, &cfg);
+        host.begin_plugin("tab_guest");
+        host.kv_get("k")
+    };
+    let cfg = engine.cfg();
+    let mut host = ProxyHost::new(&engine.shared, &cfg);
+    host.begin_plugin("tab_guest");
+    host.kv_set("k", Val::Int(1));
+    assert_eq!(value(&engine), Some(Val::Int(1)));
+
     packages::engine_remove(&engine, &store, "tab_guest").unwrap();
+    assert_eq!(value(&engine), None, "its data went with it");
     assert!(
         !engine.chain.ids().contains(&"tab_guest".to_string()),
         "unloaded"

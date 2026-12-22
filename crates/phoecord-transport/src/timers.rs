@@ -110,6 +110,16 @@ impl Timers {
         }
     }
 
+    /// Drop every pending timer of `plugin` (its package was removed).
+    pub fn forget(&self, plugin: &str) {
+        self.pending
+            .lock()
+            .unwrap()
+            .timers
+            .retain(|t| t.plugin != plugin);
+        self.wake.notify_one();
+    }
+
     /// How many timers `plugin` has pending.
     pub fn pending(&self, plugin: &str) -> usize {
         let p = self.pending.lock().unwrap();

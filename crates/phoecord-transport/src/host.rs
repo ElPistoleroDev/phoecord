@@ -406,6 +406,13 @@ impl Shared {
         self.modal_accounts.lock().unwrap().remove(&key);
     }
 
+    /// A package was removed: what is kept in memory of its data goes with its folder, so the same
+    /// plugin installed again does not find (and write back) what the user deleted.
+    pub fn forget_plugin(&self, id: &str) {
+        self.kv.lock().unwrap().cache.remove(id);
+        self.timers.forget(id);
+    }
+
     /// Everything in `id`'s `kv.json`.
     pub fn kv_dump(&self, id: &str) -> serde_json::Value {
         serde_json::Value::Object(self.kv.lock().unwrap().dump(id))
@@ -644,13 +651,6 @@ fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
     done
 }
 
-impl ProxyHost<'_> {
-    /// Where the running plugin's data file `file` (a bare name) is.
-    fn data_file(&self, file: &str) -> Result<PathBuf, String> {
-        if self.plugin.is_empty() || !is_data_name(file) {
-            return Err(format!("invalid data file name {file:?}"));
-        }
-        Ok(self.shared.plugins_dir.join(&self.plugin).join(file))
 /// Whether a plugin may write a file of this name in its folder: a bare name that means the same
 /// file on every system (Windows reads `C:x` as a path on another drive, `x:y` as a stream of `x`
 /// and drops trailing dots and spaces), and none of the package's own files. A plugin that
@@ -671,6 +671,13 @@ fn is_data_name(file: &str) -> bool {
         && !OWN.iter().any(|own| file.eq_ignore_ascii_case(own))
 }
 
+impl ProxyHost<'_> {
+    /// Where the running plugin's data file `file` (a bare name) is.
+    fn data_file(&self, file: &str) -> Result<PathBuf, String> {
+        if self.plugin.is_empty() || !is_data_name(file) {
+            return Err(format!("invalid data file name {file:?}"));
+        }
+        Ok(self.shared.plugins_dir.join(&self.plugin).join(file))
     }
 }
 
@@ -1174,13 +1181,6 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
     }
 
     #[test]
-    fn trim_data_drops_the_oldest_lines_and_zero_deletes_the_file() {
-        let dir = temp("trim");
-        let shared = Shared::new(dir.clone());
-        let cfg = Config::default();
-        let mut h = ProxyHost::new(&shared, &cfg);
-        h.begin_plugin("p");
-    #[test]
     fn a_plugin_cannot_write_its_own_package_or_leave_its_folder() {
         let dir = temp("append-own");
         let shared = Shared::new(dir.clone());
@@ -1227,6 +1227,13 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert_eq!(shared.timers.pending("p"), 0);
     }
 
+    #[test]
+    fn trim_data_drops_the_oldest_lines_and_zero_deletes_the_file() {
+        let dir = temp("trim");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
         let file = dir.join("p").join("log.jsonl");
         assert_eq!(h.trim_data("log.jsonl", 100), Ok(()), "no file yet");
         for i in 10..30 {
