@@ -685,7 +685,9 @@ impl<'a> Updater<'a> {
         };
         if let Some(p) = &s.pending
             && p.version == version
-            && self.file_ok(p)
+            // One that failed to install is not downloaded again on its own, whatever became of
+            // its file: only a newer release replaces it.
+            && (p.attempts >= MAX_ATTEMPTS || self.file_ok(p))
         {
             return Ok(Checked::Ready(p.clone()));
         }
@@ -1127,11 +1129,15 @@ pub fn now() -> u64 {
 pub const RECHECK_EVERY: u64 = CHECK_EVERY;
 
 /// Whether `phoecord launch` looks for a release before it starts the client (owner,
-/// 2026-12-12): automatic updates on, nothing downloaded yet (a download is installed by
-/// [`apply_at_launch`] without a lookup), and the last check at least [`CHECK_EVERY`] ago or
+/// 2026-12-12): automatic updates on, no download waiting to be installed (that is done by
+/// [`apply_at_launch`] without a lookup; one that failed [`MAX_ATTEMPTS`] times is not waiting,
+/// and a newer release may be out), and the last check at least [`CHECK_EVERY`] ago or
 /// never. `now` and `State::last_check` are Unix seconds.
 pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
-    auto && state.pending.is_none()
+    auto && state
+        .pending
+        .as_ref()
+        .is_none_or(|p| p.attempts >= MAX_ATTEMPTS)
         && state
             .last_check
             .is_none_or(|t| now.saturating_sub(t) >= CHECK_EVERY)
@@ -2006,6 +2012,56 @@ mod tests {
             now
         ));
         assert!(!launch_check_due(true, &state_at(None, true), now));
+    }
+
+    #[test]
+    fn a_launch_looks_again_after_an_update_that_kept_failing() {
+        let now = 1_000_000;
+        let failed = |last_check, attempts| {
+            let mut s = state_at(Some(last_check), true);
+            s.pending.as_mut().unwrap().attempts = attempts;
+            s
+        };
+        let old = now - CHECK_EVERY;
+        assert!(launch_check_due(true, &failed(old, MAX_ATTEMPTS), now));
+        assert!(!launch_check_due(true, &failed(old, MAX_ATTEMPTS - 1), now));
+        assert!(!launch_check_due(true, &failed(old + 1, MAX_ATTEMPTS), now));
+        assert!(!launch_check_due(false, &failed(old, MAX_ATTEMPTS), now));
+    }
+
+    #[test]
+    fn a_version_that_kept_failing_is_not_downloaded_again_but_a_newer_one_is() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        for _ in 0..MAX_ATTEMPTS {
+            u.begin_apply().unwrap();
+        }
+        // Even with its file gone (an antivirus took it): only the list is asked for.
+        let file = t.path().join(DIR).join("PhoeCord_0.6.0_x64-setup.exe");
+        std::fs::remove_file(&file).unwrap();
+        let before = f.asked.borrow().len();
+        u.check(1 + CHECK_EVERY, false).unwrap();
+        assert_eq!(f.asked.borrow().len(), before + 1);
+        assert!(!file.exists());
+        assert!(u.ready().unwrap().is_none(), "not offered again");
+        assert!(u.state().error.unwrap().contains("phoecord upgrade"));
+        // The failed one is an older version now: 0.6.0 is the newer one, with fresh tries.
+        let mut s = u.state();
+        s.pending.as_mut().unwrap().version = "0.5.1".into();
+        u.save(&s).unwrap();
+        u.check(1 + 2 * CHECK_EVERY, false).unwrap();
+        let (p, _) = u.ready().unwrap().expect("the newer release installs");
+        assert_eq!((p.version.as_str(), p.attempts), ("0.6.0", 0));
+        assert_eq!(u.state().error, None);
+        // `phoecord upgrade` downloads a failed one again when its file is gone.
+        for _ in 0..MAX_ATTEMPTS {
+            u.begin_apply().unwrap();
+        }
+        std::fs::remove_file(&file).unwrap();
+        u.check(2 + 2 * CHECK_EVERY, true).unwrap();
+        assert!(u.ready().unwrap().is_some());
     }
 
     #[test]
