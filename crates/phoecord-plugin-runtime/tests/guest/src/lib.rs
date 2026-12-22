@@ -195,6 +195,19 @@ impl Guest for TestGuest {
                 extra: vec![],
             }
             .with_route(&r.route),
+            // An IDENTIFY: says every text it sees, and answers with the payload as it came.
+            Event::Send(s) if s.op == 2 => {
+                for node in &s.payload.nodes {
+                    if let Node::String(text) = node {
+                        host::log(text);
+                    }
+                }
+                Outcome {
+                    verdict: Verdict::Changed,
+                    payload: Some(s.payload),
+                    extra: vec![],
+                }
+            }
             Event::RestResponse(_) | Event::Send(_) => outcome(Verdict::Pass),
             // Logs the UI event's name and its `entry` field.
             Event::Ui(u) => {

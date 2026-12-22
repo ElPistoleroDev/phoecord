@@ -26,7 +26,8 @@ mod bindings {
         world: "plugin",
     });
 }
-use bindings::phoecord::plugin::{host as wit_host, types as wit};
+use bindings::phoecord::plugin::host as wit_host;
+pub(crate) use bindings::phoecord::plugin::types as wit;
 
 type Error = wasmtime::Error;
 
@@ -200,6 +201,18 @@ fn event_to_wit(event: &Event<'_>) -> Option<wit::Event> {
         }),
         _ => return None,
     })
+}
+
+/// Takes the user's session secrets out of `event` ([`crate::secrets`]).
+fn hide_secrets(event: &mut wit::Event) -> Vec<wit::Node> {
+    let tree = match event {
+        wit::Event::RestRequest(r) => r.body.as_mut(),
+        wit::Event::RestResponse(r) => Some(&mut r.body),
+        wit::Event::Dispatch(d) => Some(&mut d.payload),
+        wit::Event::Send(s) => Some(&mut s.payload),
+        wit::Event::Ui(_) => None,
+    };
+    tree.map(crate::secrets::hide).unwrap_or_default()
 }
 
 /// What a guest's [`wit::Outcome`] means, with its trees already decoded.
@@ -1230,15 +1243,21 @@ impl Plugin for WasmPlugin {
         if !self.events.matches(&kind) {
             return Verdict::Pass;
         }
-        let (Some(kind), Some(wit_event)) = (kind_to_wit(&kind), event_to_wit(&event)) else {
+        let (Some(kind), Some(mut wit_event)) = (kind_to_wit(&kind), event_to_wit(&event)) else {
             return Verdict::Pass;
         };
+        let hidden = hide_secrets(&mut wit_event);
         let job = Job {
             kind,
             event: wit_event,
         };
-        let decoded = match self
-            .run_job(host, job)
+        let answer = self.run_job(host, job).map(|mut outcome| {
+            if let Some(payload) = &mut outcome.payload {
+                crate::secrets::restore(payload, &hidden);
+            }
+            outcome
+        });
+        let decoded = match answer
             .and_then(|o| decode_outcome(o).map_err(|why| Fault::new(StopKind::BadAnswer, why)))
         {
             Ok(d) => d,

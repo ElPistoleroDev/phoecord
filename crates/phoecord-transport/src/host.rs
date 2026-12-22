@@ -671,9 +671,20 @@ fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
     phoecord_core::atomic::write(path, &all[start..])
 }
 
+/// Whether Windows reads `file` as a device (`NUL`, `com1.txt`), whatever its extension.
+fn is_device_name(file: &str) -> bool {
+    let lower = file.to_lowercase();
+    let stem = lower.split('.').next().unwrap_or("").trim_end();
+    matches!(stem, "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"].iter().any(|d| {
+            stem.strip_prefix(d)
+                .is_some_and(|n| n.chars().count() == 1 && !n.starts_with(char::is_alphabetic))
+        })
+}
+
 /// Whether a plugin may write a file of this name in its folder: a bare name that means the same
 /// file on every system (Windows reads `C:x` as a path on another drive, `x:y` as a stream of `x`
-/// and drops trailing dots and spaces), and none of the package's own files. A plugin that
+/// and drops trailing dots and spaces, and `PLUGIN~1.TOM` is a short name of another file), and none of the package's own files. A plugin that
 /// appends to its `plugin.toml` would grant itself events and `fetch` hosts nobody agreed to.
 fn is_data_name(file: &str) -> bool {
     const OWN: &[&str] = &[
@@ -685,7 +696,8 @@ fn is_data_name(file: &str) -> bool {
         "i18n",
     ];
     !file.is_empty()
-        && !file.contains(['/', '\\', ':'])
+        && !file.contains(['/', '\\', ':', '~'])
+        && !is_device_name(file)
         && !file.chars().any(char::is_control)
         && !file.ends_with(['.', ' '])
         && !OWN.iter().any(|own| file.eq_ignore_ascii_case(own))

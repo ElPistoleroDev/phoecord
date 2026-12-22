@@ -68,6 +68,30 @@ fn well_behaved_guest_works_in_the_chain_like_a_native_plugin() {
 }
 
 #[test]
+fn a_guest_never_sees_the_session_token_and_does_not_lose_it() {
+    let chain = chain_of(guest());
+    let mut host = NullHost::default();
+    let mut d = Val::map();
+    d.set("token", Val::Str("the-session-token".into()));
+    d.set("properties", Val::Str("os".into()));
+    let mut payload = Val::map();
+    payload.set("op", Val::Int(2));
+    payload.set("d", d);
+    let sent = payload.clone();
+    assert_eq!(chain.send(&mut host, 2, &mut payload), Outcome::Changed);
+    assert!(host.logs.iter().any(|l| l == "properties"));
+    assert!(
+        !host.logs.iter().any(|l| l.contains("the-session-token")),
+        "{:?}",
+        host.logs
+    );
+    assert_eq!(
+        payload, sent,
+        "Discord gets the token as the client sent it"
+    );
+}
+
+#[test]
 fn ui_events_reach_a_guest_as_a_name_and_a_payload() {
     let chain = chain_of(guest());
     let mut host = NullHost::default();

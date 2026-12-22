@@ -4,6 +4,7 @@
 //! mirrors `phoecord_core::plugin`) plugs in behind the same [`Chain`] (docs/ROADMAP.md, milestone 1.3).
 
 pub mod package;
+mod secrets;
 pub mod wasm;
 pub mod watch;
 
