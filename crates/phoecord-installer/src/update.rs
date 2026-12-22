@@ -2,7 +2,7 @@
 //!
 //! Three moments, never in the middle of a session:
 //!
-//! 1. **Check** ([`Updater::check`], at most once a day, in the background of the installer window
+//! 1. **Check** ([`Updater::check`], at most once an hour, in the background of the installer window
 //!    and of `phoecord run`): read the release list, take the newest release that is not a draft,
 //!    not marked prerelease and has no `-` in its tag; if it is newer than this build, download the
 //!    installer that matches how PhoeCord was installed ([`Kind`]), the release's `SHA256SUMS` and
@@ -1924,7 +1924,7 @@ mod tests {
         assert_eq!(e.downcast_ref::<Refused>(), Some(&Refused::NoIntelMac));
         let text = format!("{e:#}");
         assert!(text.contains("Intel") && text.contains("from source"));
-        // Kept for the Settings line, and not asked again before the next daily check.
+        // Kept for the Settings line, and not asked again before the next hourly check.
         assert_eq!(u.state().error.as_deref(), Some(text.as_str()));
         assert!(matches!(u.check(2, false), Ok(Checked::NotDue)));
     }
