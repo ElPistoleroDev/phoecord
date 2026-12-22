@@ -631,7 +631,7 @@ pub fn download(
     let part = dir.join(format!("{}.distro.part", distro.version));
     let done_path = dir.join(format!("{}.distro", distro.version));
     // A whole package an earlier run had no room to unpack: checked again below, not fetched again.
-    if !part.exists() && done_path.is_file() {
+    if done_path.is_file() {
         fs::rename(&done_path, &part)?;
     }
     let mut hash = Sha256::new();
@@ -1299,6 +1299,8 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
+        // The finished package would be used again.
+        fs::remove_file(t.path().join("0.1.0.2498.distro")).unwrap();
         let http = Fake::new(b.clone());
         *http.fail.lock().unwrap() = RETRIES;
         let e = download(
@@ -1709,15 +1711,20 @@ mod tests {
         let no = AtomicBool::new(false);
         let get = |http: &Fake, d: &Distro| stage(http, d, &data, &no, Duration::ZERO, &mut |_| {});
         let ready = get(&Fake::new(pkg.clone()), &d).unwrap();
-        // An empty server: a download would fail.
-        assert_eq!(get(&Fake::new(Vec::new()), &d).unwrap(), ready);
+        // No server: a download would fail.
+        let offline = || {
+            let http = Fake::new(Vec::new());
+            *http.fail.lock().unwrap() = RETRIES;
+            http
+        };
+        assert_eq!(get(&offline(), &d).unwrap(), ready);
         // Not without the mark (unpacked by an older PhoeCord), nor for another package.
         let mut other = d.clone();
         other.sha256 = "0".repeat(64);
-        assert!(get(&Fake::new(Vec::new()), &other).is_err());
+        assert!(get(&offline(), &other).is_err());
         assert!(get(&Fake::new(pkg.clone()), &d).is_ok());
         fs::remove_file(verified_marker(&data, &d.version)).unwrap();
-        assert!(get(&Fake::new(Vec::new()), &d).is_err());
+        assert!(get(&offline(), &d).is_err());
         // A whole package that could not be unpacked for lack of room is used too.
         forget_staged(&data, &d.version);
         fs::write(
@@ -1725,7 +1732,7 @@ mod tests {
             &pkg,
         )
         .unwrap();
-        assert!(get(&Fake::new(Vec::new()), &d).is_ok());
+        assert!(get(&offline(), &d).is_ok());
         // Installed: nothing of it is left behind.
         get(&Fake::new(pkg), &d).unwrap();
         install_beside(&data, &t.path().join("DiscordPhoenix/app"))
