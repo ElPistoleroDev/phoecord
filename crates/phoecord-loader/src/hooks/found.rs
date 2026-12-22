@@ -1363,6 +1363,7 @@ impl Scan<'_> {
     /// The style functions with the allocator, or none: a boxed style from the wrong allocator,
     /// or without its default, would corrupt the client's element.
     pub fn element_styling(&self) -> Result<Found<ElementStyling>, LocatorError> {
+        self.style_confirmed()?;
         Ok(Found {
             rva: self.rva(ELEMENT_STYLE)?,
             target: ElementStyling {
@@ -1374,16 +1375,29 @@ impl Scan<'_> {
     }
 
     /// The style layout `crate::hooks::style` writes. It must be the very function
-    /// [`Scan::element_styling`] takes for the default, or the build is not the one read.
+    /// [`Scan::element_styling`] takes for the default, or the build is not the one read, and the
+    /// style decoded from a new build's code must be laid out as PhoeCord writes it.
     pub fn element_layout(&self) -> Result<Found<ElementLayout>, LocatorError> {
         let rva = self.rva(ELEMENT_LAYOUT)?;
         if rva != self.rva(ELEMENT_STYLE_DEFAULT)? {
             return Err(LocatorError::Disagrees(ELEMENT_LAYOUT, rva));
         }
+        self.style_confirmed()?;
         Ok(Found {
             rva,
             target: ElementLayout,
         })
+    }
+
+    /// The structural locator finds the style's default wherever its fields sit: whether this
+    /// build has them where PhoeCord writes them.
+    fn style_confirmed(&self) -> Result<(), LocatorError> {
+        #[cfg(feature = "dll")]
+        crate::div_layout::confirm(self.structural, self.build, |at| {
+            crate::hooks::style::moved(&at.style)
+        })
+        .map_err(|e| LocatorError::Layout(ELEMENT_LAYOUT, e))?;
+        Ok(())
     }
 
     /// Both offsets with the two functions, or none: a listener without an id is never called,
