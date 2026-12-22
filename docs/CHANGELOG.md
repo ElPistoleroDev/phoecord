@@ -12,7 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SpotifyControls on Windows: the player card no longer covers the last channels. The channel list, the DM list and the server list end above it, and go back when the card goes. Found in the code of Stable 2.0.101989; on a build where the client's height is not found the card is drawn as before. Not checked live yet.
 ### Added
 
-- BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102028; not on 2.0.101321, where the option stays off. Not checked live yet.
+- BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102028; not on 2.0.101321, where the option stays off. Seen live on Stable 2.0.101989.
 
 ## [1.4.3] - 2026-12-20
 

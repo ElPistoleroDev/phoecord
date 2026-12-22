@@ -7,7 +7,7 @@
 //!
 //! The builder appends every entry to one `Menu` and hands it to a finishing function. That one
 //! `call` is pointed at [`install`]'s `finish`, which regroups the finished `Menu` first
-//! ([`plan`]): the entries under a heading, and the first section, which the client draws without
+//! ([`plan`]): the entries under a heading, and all before the first one, which the client draws without
 //! one ("User Settings", Vencord's name for it), each become a row with a submenu. The rows are
 //! the client's own records moved as they are, and the submenus are made with the client's own
 //! `Menu::new`, `Row::new` and `Menu::submenu`; the click handlers and the pages' own quick
@@ -54,18 +54,33 @@ pub enum Kind {
 pub enum Group {
     /// Kept as they are.
     Flat(Range<usize>),
-    /// Rows that go into a submenu named by the heading at `title`, or "User Settings".
+    /// Entries that go into a submenu named by the heading at `title`, or "User Settings". They
+    /// start and end with a row; the first section's may have the client's separators between.
     Section {
         title: Option<usize>,
         rows: Range<usize>,
     },
 }
 
-/// The menu's entries regrouped, without the separators between them; `None` for a menu with no
-/// section to make a submenu of (one page's row alone), which is left as it is.
+/// The menu's entries regrouped, without the separators between the groups; `None` for a menu with
+/// no section to make a submenu of (one page's row alone), which is left as it is.
+///
+/// Every row before the first heading is of the first section, which the client draws with no
+/// heading and with a separator inside it. Rows with no heading after that stay as they are.
 pub fn plan(kinds: &[Kind]) -> Option<Vec<Group>> {
+    let first_heading = kinds.iter().position(|k| *k == Kind::Heading)?;
     let mut groups = Vec::new();
-    let mut at = 0;
+    let user = &kinds[..first_heading];
+    if let Some(from) = user.iter().position(|k| *k == Kind::Row)
+        && let Some(last) = user.iter().rposition(|k| *k == Kind::Row)
+    {
+        groups.push(Group::Section {
+            title: None,
+            rows: from..last + 1,
+        });
+    }
+    let mut titled = false;
+    let mut at = first_heading;
     while at < kinds.len() {
         if kinds[at] == Kind::Separator {
             at += 1;
@@ -78,29 +93,19 @@ pub fn plan(kinds: &[Kind]) -> Option<Vec<Group>> {
             .position(|k| *k != Kind::Row)
             .map_or(kinds.len(), |n| from + n);
         groups.push(match title {
-            Some(_) if from < rows => Group::Section {
-                title,
-                rows: from..rows,
-            },
+            Some(_) if from < rows => {
+                titled = true;
+                Group::Section {
+                    title,
+                    rows: from..rows,
+                }
+            }
             // A heading with no row under it stays a heading.
             _ => Group::Flat(at..rows),
         });
         at = rows;
     }
-    if !groups.iter().any(|g| matches!(g, Group::Section { .. })) {
-        return None;
-    }
-    // The first section has no heading in the client.
-    if let Some(first) = groups.first_mut()
-        && let Group::Flat(rows) = first
-        && kinds[rows.start] == Kind::Row
-    {
-        *first = Group::Section {
-            title: None,
-            rows: rows.clone(),
-        };
-    }
-    Some(groups)
+    titled.then_some(groups)
 }
 
 /// The element id of the `n`th section's row, the same on every build of the menu.
@@ -208,7 +213,8 @@ mod regroup {
                     // SAFETY: `sub` is as large as a `Menu`, which `Menu::new` fills.
                     unsafe { (client.menu_new)(sub.as_mut_ptr()) };
                     for n in rows {
-                        // SAFETY: as above, into the submenu's entries.
+                        // SAFETY: as above, into the submenu's entries. A separator goes in as it
+                        // is, a record like the others: the client's own submenus have them.
                         unsafe { push(sub.as_mut_ptr(), entry(n), client) };
                     }
                     let mut label = match title {
@@ -394,7 +400,7 @@ mod tests {
 
     #[test]
     fn sections_become_submenus_and_the_last_one_stays() {
-        // Stable 2.0.101989: User (no heading), Billing, Experience, Other (no heading).
+        // The first section (no heading), two with a heading, the last one (no heading).
         let kinds = [S, R, R, S, H, R, R, S, H, R, S, R, R];
         assert_eq!(
             plan(&kinds),
@@ -417,6 +423,33 @@ mod tests {
     }
 
     #[test]
+    fn the_first_section_is_one_submenu_across_its_separator() {
+        // Seen live on Stable 2.0.101989: Profiles, a separator, Account, Data & Privacy,
+        // Messaging Permissions, Notifications; then Billing and the other headings; Developer
+        // and Log Out at the end, here with a separator between them too.
+        let kinds = [S, R, S, R, R, R, R, S, H, R, R, S, H, R, S, R, S, R];
+        assert_eq!(
+            plan(&kinds),
+            Some(vec![
+                Group::Section {
+                    title: None,
+                    rows: 1..7
+                },
+                Group::Section {
+                    title: Some(8),
+                    rows: 9..11
+                },
+                Group::Section {
+                    title: Some(12),
+                    rows: 13..14
+                },
+                Group::Flat(15..16),
+                Group::Flat(17..18),
+            ])
+        );
+    }
+
+    #[test]
     fn a_menu_without_sections_is_left_alone() {
         // One page's row, as the client builds it for a click.
         assert_eq!(plan(&[R]), None);
@@ -427,19 +460,26 @@ mod tests {
 
     #[test]
     fn every_entry_but_the_separators_is_placed_once() {
-        let kinds = [H, R, H, S, R, H, R, R, S, S, H, S, R];
-        let mut placed = Vec::new();
-        for group in plan(&kinds).unwrap() {
-            match group {
-                Group::Flat(r) => placed.extend(r),
-                Group::Section { title, rows } => {
-                    placed.extend(title);
-                    placed.extend(rows);
+        for kinds in [
+            &[H, R, H, S, R, H, R, R, S, S, H, S, R][..],
+            &[S, R, S, R, R, R, R, S, H, R, R, S, H, R, S, R, S, R],
+            &[R, S, S, R, S, H, S, R, S, H, R, S, R],
+        ] {
+            let mut placed = Vec::new();
+            for group in plan(kinds).unwrap() {
+                match group {
+                    Group::Flat(r) => placed.extend(r),
+                    Group::Section { title, rows } => {
+                        placed.extend(title);
+                        placed.extend(rows);
+                    }
                 }
             }
+            // A separator inside the first section goes with its rows.
+            placed.retain(|&n| kinds[n] != S);
+            let all: Vec<usize> = (0..kinds.len()).filter(|&n| kinds[n] != S).collect();
+            assert_eq!(placed, all);
         }
-        let all: Vec<usize> = (0..kinds.len()).filter(|&n| kinds[n] != S).collect();
-        assert_eq!(placed, all);
     }
 
     #[test]
@@ -570,6 +610,7 @@ mod tests {
             let mut m = menu(&[
                 (4, 0),
                 (ROW, 10),
+                (4, 0),
                 (ROW, 11),
                 (4, 0),
                 (5, 0x700),
@@ -599,7 +640,8 @@ mod tests {
             assert_eq!(top[2][2..5], [0x800, 0x801, 0x802]);
             let rows =
                 |e: &[u64; ENTRY]| entries(e[5], e[6]).iter().map(|r| r[1]).collect::<Vec<_>>();
-            assert_eq!(rows(&top[0]), [10, 11]);
+            assert_eq!(rows(&top[0]), [10, 0, 11]);
+            assert_eq!(entries(top[0][5], top[0][6])[1][0], 4, "its separator");
             assert_eq!(rows(&top[1]), [20]);
             assert_eq!(rows(&top[2]), [30, 31]);
             assert_eq!(top[4][1], 40);
