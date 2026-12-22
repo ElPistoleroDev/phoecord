@@ -43,7 +43,7 @@ use phoecord_plugin_runtime::watch::{DebouncedWatcher, is_package_file};
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{broadcast, watch};
 
@@ -86,6 +86,8 @@ pub struct Proxy {
     pub locals: broadcast::Sender<Val>,
     /// Bridged gateway connections, for payloads plugins queue outside a gateway frame.
     pub live: LiveGateways,
+    /// Client gateway connections open now, decoded or passed through ([`Proxy::gateways_open`]).
+    gateways: Arc<AtomicUsize>,
     /// Whether the timer driver runs (it is started once, by [`Proxy::spawn_timers`]).
     timers_started: AtomicBool,
     /// Woken by file-system notifications when `data/plugins/` changes (see [`Proxy::watch_packages`]).
@@ -164,6 +166,7 @@ impl Proxy {
             reloads: watch::channel(0).0,
             locals: broadcast::channel(LOCALS).0,
             live: LiveGateways::default(),
+            gateways: Arc::default(),
             timers_started: AtomicBool::new(false),
             package_wake: Arc::new(tokio::sync::Notify::new()),
             package_watcher: std::sync::Mutex::new(None),
@@ -334,6 +337,12 @@ impl Proxy {
     fn deliver(&self, effects: Effects) {
         self.publish(effects.locals);
         self.live.push(effects.account, effects.frames);
+    }
+
+    /// How many gateway connections clients hold through this proxy now: every signed-in Discord
+    /// has one, and it closes the moment its process ends.
+    pub fn gateways_open(&self) -> usize {
+        self.gateways.load(Ordering::SeqCst)
     }
 
     pub fn gateway_active(&self) -> bool {

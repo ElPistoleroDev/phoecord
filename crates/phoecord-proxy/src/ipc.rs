@@ -14,10 +14,10 @@ use crate::config::Config;
 use phoecord_loader::ipc::{self, Msg, Read1};
 use phoecord_plugins::menu_gate::{self, Kind};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Where loader settings live in `config.toml`: `[loader]`.
@@ -94,13 +94,47 @@ pub trait UiHost: Send + Sync {
 
 static UI: std::sync::OnceLock<Arc<dyn UiHost>> = std::sync::OnceLock::new();
 
-/// Loader connections served now, by every pipe server of this process.
-static LOADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Loader connections served now, by every pipe server of this process: how many each client's
+/// process holds (`None`: a process the system did not tell).
+static LOADERS: Mutex<BTreeMap<Option<u32>, usize>> = Mutex::new(BTreeMap::new());
+
+fn loaders() -> std::sync::MutexGuard<'static, BTreeMap<Option<u32>, usize>> {
+    LOADERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One connection of `client` in [`LOADERS`], until it is dropped.
+struct Connected(Option<u32>);
+
+impl Connected {
+    fn new(client: Option<u32>) -> Connected {
+        *loaders().entry(client).or_default() += 1;
+        Connected(client)
+    }
+}
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        let mut all = loaders();
+        if let Some(n) = all.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.0);
+            }
+        }
+    }
+}
 
 /// How many loaders (one per Discord Phoenix running through this proxy) are connected now. A
 /// running `phoecord run` installs a downloaded update only at zero (task 2.4.5, 2026-12-11).
 pub fn loader_connections() -> usize {
-    LOADERS.load(std::sync::atomic::Ordering::SeqCst)
+    loaders().values().sum()
+}
+
+/// [`loader_connections`] of other clients than the process `own`.
+pub fn loader_connections_beside(own: u32) -> usize {
+    let all = loaders();
+    let others = all.iter().filter(|(pid, _)| pid.is_some_and(|p| p != own));
+    others.map(|(_, n)| n).sum()
 }
 
 /// The chain behind `menu.get` and `menu_action` for every loader connection (set once).
@@ -1219,11 +1253,10 @@ pub fn spawn_on(pipe_name: &str, config: PathBuf, sink: Sink) {
                 let spawned = std::thread::Builder::new()
                     .name("phoecord-ipc-conn".into())
                     .spawn(move || {
-                        LOADERS.fetch_add(1, Ordering::SeqCst);
+                        let _connected = Connected::new(phoecord_loader::pipe::peer_pid(&conn));
                         let reader = std::io::BufReader::new(&conn);
                         let end = serve_connection(reader, &conn, &settings, &sink);
                         tracing::debug!("loader connection {end}");
-                        LOADERS.fetch_sub(1, Ordering::SeqCst);
                         mine.fetch_sub(1, Ordering::SeqCst);
                     });
                 if spawned.is_err() {

@@ -14,7 +14,7 @@ use hyper_util::rt::TokioIo;
 use phoecord_core::Val;
 use rustls::pki_types::ServerName;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use tokio_tungstenite::WebSocketStream;
@@ -27,6 +27,22 @@ pub fn is_upgrade(req: &Request<Incoming>) -> bool {
     req.headers()
         .get(header::UPGRADE)
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"websocket"))
+}
+
+/// One gateway connection in [`Proxy::gateways`], until it is dropped.
+struct Counted(Arc<AtomicUsize>);
+
+impl Counted {
+    fn new(count: &Arc<AtomicUsize>) -> Counted {
+        count.fetch_add(1, Ordering::SeqCst);
+        Counted(count.clone())
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Headers worth passing on to Discord when opening the real gateway connection.
@@ -53,6 +69,8 @@ pub async fn upgrade(
         .map(|p| p.as_str().to_string())
         .unwrap_or_else(|| "/".into());
     let codec = Codec::from_query(req.uri().query().unwrap_or(""));
+    // Ends with the connection, however it ends: a client that is gone closes its end at once.
+    let counted = Counted::new(&app.gateways);
 
     let mut up_req = format!("wss://{host}{pq}").into_client_request()?;
     for h in FORWARD {
@@ -75,6 +93,7 @@ pub async fn upgrade(
     .await?;
 
     tokio::spawn(async move {
+        let _counted = counted;
         let upgraded = match hyper::upgrade::on(req).await {
             Ok(u) => u,
             Err(e) => return tracing::warn!("client websocket upgrade failed: {e}"),

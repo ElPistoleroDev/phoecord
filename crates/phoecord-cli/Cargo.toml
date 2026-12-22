@@ -48,6 +48,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 
 [lints]
 workspace = true

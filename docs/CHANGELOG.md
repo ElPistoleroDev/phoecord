@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Closing the Discord that was started first took the connection away from a second one (Stable and Canary open together, without PhoeCord's autostart proxy): the second stayed offline until it was restarted. The proxy now stops when the last of them is closed. Not seen live yet.
 - Text of messages no longer gets into PhoeCord's log, which users are asked to post for support: notifications (KeywordNotify quoted the message) and rmcord's list of deleted messages. MusicRichPresence wrote its Last.fm API key there when a request failed. Not seen live yet.
 - MemberCount: after one failed request (no network for a moment, or too many plugins asking at once) the online and total counts stood still until the next start. They are asked for again at the next 5-minute turn. Not seen live yet.
 - A proxy that ran for 90 days without a restart could not serve Discord any more: its certificates for Discord's addresses had ended. They are renewed a month before. Not seen live yet.

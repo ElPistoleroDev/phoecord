@@ -93,9 +93,9 @@ fn private_dir(dir: &Path, uid: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// The user id of the process at the other end of `s` (`SO_PEERCRED`).
+/// The credentials of the process at the other end of `s` (`SO_PEERCRED`).
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn peer_uid(s: &UnixStream) -> io::Result<u32> {
+fn peer_cred(s: &UnixStream) -> io::Result<libc::ucred> {
     use std::os::fd::AsRawFd;
     // SAFETY: `ucred` is plain data, zeroed; `getsockopt` writes at most `len` bytes into it, and
     // `s` is an open socket for the whole call.
@@ -112,8 +112,47 @@ fn peer_uid(s: &UnixStream) -> io::Result<u32> {
         if r != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(cred.uid)
+        Ok(cred)
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn peer_uid(s: &UnixStream) -> io::Result<u32> {
+    peer_cred(s).map(|c| c.uid)
+}
+
+/// The process at the other end of `s`, a connection [`PipeServer::accept`] gave. The system
+/// tells it, so it holds for a loader of any version; `None` when it is not visible from here
+/// (another pid namespace).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn peer_pid(s: &UnixStream) -> Option<u32> {
+    let pid = peer_cred(s).ok()?.pid;
+    u32::try_from(pid).ok().filter(|p| *p != 0)
+}
+
+/// The process at the other end of `s` (`LOCAL_PEERPID`).
+#[cfg(target_os = "macos")]
+pub fn peer_pid(s: &UnixStream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `s` is an open socket for the whole call; it writes at most `len` bytes into `pid`.
+    let r = unsafe {
+        libc::getsockopt(
+            s.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            std::ptr::from_mut(&mut pid).cast(),
+            &mut len,
+        )
+    };
+    u32::try_from(pid).ok().filter(|p| r == 0 && *p != 0)
+}
+
+/// Not known elsewhere.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+pub fn peer_pid(_: &UnixStream) -> Option<u32> {
+    None
 }
 
 /// The user id of the process at the other end of `s` (`getpeereid`, macOS and the BSDs).
