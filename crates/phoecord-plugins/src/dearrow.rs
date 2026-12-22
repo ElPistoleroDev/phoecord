@@ -8,8 +8,8 @@
 //! asked; the first title (if its votes are not negative) replaces `title`, and the first
 //! thumbnail (votes not negative, not the original) replaces `thumbnail.proxy_url`.
 //!
-//! Settings, with Vencord's names: `replaceElements` (`0` titles and thumbnails; `1` titles only,
-//! the default here; `2` thumbnails only) and `dearrowByDefault` (default `true`). Vencord's toggle
+//! Settings, with Vencord's names: `replaceElements` (`0` titles and thumbnails, `3` on the settings
+//! page; `1` titles only, the default here; `2` thumbnails only) and `dearrowByDefault` (default `true`). Vencord's toggle
 //! button is Phase 2, so with `dearrowByDefault = false` there is nothing to switch with and
 //! embeds are left alone. `hideButton` has nothing to hide.
 //!
@@ -467,7 +467,12 @@ mod tests {
 
     #[test]
     fn settings_choose_what_changes() {
-        for (choice, title, thumb) in [(0, true, true), (1, true, false), (2, false, true)] {
+        for (choice, title, thumb) in [
+            (0, true, true),
+            (1, true, false),
+            (2, false, true),
+            (3, true, true),
+        ] {
             let p = Dearrow::new();
             let mut h = Net::new(Ok((200, BRANDING)));
             h.cfg = Cfg::default().with("replaceElements", Val::Int(choice));
@@ -484,6 +489,24 @@ mod tests {
         let v = dispatch(&Dearrow::new(), &mut h, &mut frame("dQw4w9WgXcQ"));
         assert_eq!(v, Verdict::Pass);
         assert!(h.urls.is_empty());
+    }
+
+    #[test]
+    fn the_settings_pages_choices_are_named_for_what_they_do() {
+        for (lang, titles) in [
+            ("en", "titles"),
+            ("ru", "названия"),
+            ("pl", "tytuły"),
+            ("es", "títulos"),
+        ] {
+            let name = |n: i64| {
+                let key = format!("setting-replace-elements-option-{n}");
+                crate::testutil::tr(lang, &key, &[]).to_lowercase()
+            };
+            assert!(name(1).contains(titles) && name(1).len() < name(3).len());
+            assert!(name(3).contains(titles), "{lang}");
+            assert!(!name(2).contains(titles), "{lang}");
+        }
     }
 
     #[test]
