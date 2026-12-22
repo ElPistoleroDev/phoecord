@@ -457,6 +457,7 @@ impl Store {
         if let Ok(mut cfg) = Config::load(&self.config)
             && cfg.plugins.remove(id).is_some()
         {
+            cfg.plugins_off.retain(|off| off != id);
             cfg.save(&self.config)
                 .map_err(|e| Error::Io(format!("{e:#}")))?;
         }
