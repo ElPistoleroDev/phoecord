@@ -299,7 +299,6 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         "phoecord.log",
         "phoenix-update.log",
         crate::phoenix_release::DEVELOPMENT_NOTICE,
-        crate::early_access::BOOT_STATE,
     ] {
         let path = env.data_dir.join(name);
         if std::fs::remove_file(&path).is_ok() {
@@ -531,7 +530,6 @@ mod tests {
             "phoecord.log",
             "phoenix-update.log",
             "phoenix-development-notice",
-            "boot-state",
             "discord/2.0.1.distro",
             "phoenix-update/discord/2.0.1/Discord.exe",
             "phoenix-checks/2.0.1",
