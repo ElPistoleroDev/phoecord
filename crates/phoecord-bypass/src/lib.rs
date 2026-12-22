@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 /// The status the proxy writes and the setup window reads, in PhoeCord's data folder.
 pub const STATUS_FILE: &str = "bypass-status.json";
+/// A status older than this reads as "not running": the proxy writes it again, with a new
+/// [`Status::at`], well within this time even when nothing changed.
+pub const STATUS_STALE_SECS: u64 = 120;
 /// The step that worked, per network, in PhoeCord's data folder.
 pub const MEMORY_FILE: &str = "bypass-networks.json";
 /// The Windows service that runs Flowseal's `winws2.exe`.
