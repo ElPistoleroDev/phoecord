@@ -13,6 +13,9 @@
 # paint the chat and the member list (base), `background-base-lowest` the server rail, channel
 # list, title bar and chat header (mantle), `app-frame-background` is crust. Not checked live.
 #
+# Not upstream's: the text and icons on the blue, green and badge backgrounds are crust, as
+# upstream has them on its notices (Discord's own white is at 1.5 to 2.7:1 there).
+#
 # Needs Discord's Dark theme (Settings > Appearance): a Nitro colour theme paints its own
 # backgrounds over any PhoeCord palette.
 
@@ -40,6 +43,7 @@ background-surface-high = "#24273a"
 background-surface-higher = "#303346"
 background-surface-highest = "#363a4f"
 badge-notification-background = "#ed8796"
+badge-notification-text = "#181926"
 bg-surface-raised = "#1e2030"
 border-muted = "#363a4f"
 border-normal = "#181926"
@@ -69,6 +73,12 @@ control-connected-background-hover = "#96d382"
 control-connected-border-active = "#9ed78c"
 control-connected-border-default = "#a6da95"
 control-connected-border-hover = "#9ed78c"
+control-connected-icon-active = "#181926"
+control-connected-icon-default = "#181926"
+control-connected-icon-hover = "#181926"
+control-connected-text-active = "#181926"
+control-connected-text-default = "#181926"
+control-connected-text-hover = "#181926"
 control-critical-primary-background-active = "#e65b6f"
 control-critical-primary-background-default = "#ed8796"
 control-critical-primary-background-hover = "#ea7183"
@@ -86,6 +96,12 @@ control-critical-secondary-text-hover = "#24273a"
 control-primary-background-active = "#5084ef"
 control-primary-background-default = "#8aadf4"
 control-primary-background-hover = "#6794f1"
+control-primary-icon-active = "#181926"
+control-primary-icon-default = "#181926"
+control-primary-icon-hover = "#181926"
+control-primary-text-active = "#181926"
+control-primary-text-default = "#181926"
+control-primary-text-hover = "#181926"
 control-secondary-background-active = "#393c4e"
 control-secondary-background-default = "#494d64"
 control-secondary-background-hover = "#3e4255"

@@ -427,6 +427,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "73876bbefa0d3dc23c5fa256553a4361e7320f84a49fed9bdc23a273c30c6bd0",
             "4f37ea0f746751780061fadac7edc0a95ae2b2b07e912362de6d2a04cbefdda3",
             "32cce3fce4341d7e8670ed45714f364782d8d74093bbe32b173f649faa3c51e9",
+            "d310c045063010b9d19c5bc60ac92ae8c4f41590862d19245274d65df0aabfba",
         ],
     ),
     (
@@ -435,6 +436,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "5690faba9cdf13dbb35315967bdcc1037438cb46e621c3070c65d304c3ba0cd6",
             "2fe0fc09f56e5f377cec10127e0235da0690fe5e093364a2b26d7edc6d19c35b",
             "b1c831e0cfa015b672d766e59689f5cd9ea40ecb7855faa2fbed9c412b6395f5",
+            "d40cd660ffec0d5086de924c8c90b1286be81e72294a05bf3965d1a6b26593c2",
         ],
     ),
     // New in the release after 1.1.1.
@@ -466,6 +468,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "89ff44993928d2990c401972a3aefb6b7ad000ff7a518a0cf5dd0fba1e38be58",
             "4b0dbe0a5d16f1961e0bb3413c6bae294e8bfa1c559a9ea791f43d9ecbc44051",
             "a8e06ae9166dadf47f06953a267385386b64104f4ce57ce2249bd35fe9a6194a",
+            "b1b115694848060e29476297be7e2270d11d3b6ebad1556a2fbb5dd63a2ef926",
         ],
     ),
     // Catppuccin, new in the release after 1.3.8.
@@ -475,15 +478,24 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     ),
     (
         "catppuccin-frappe",
-        &["e26c8c5725f8a4764e337dc41acbf43cd258ca34dcfc366aa9db00ed02a9748a"],
+        &[
+            "e26c8c5725f8a4764e337dc41acbf43cd258ca34dcfc366aa9db00ed02a9748a",
+            "fbc5c39182727f067b0680f3238fb27cccd80f07364e20f67327dcaa7ab02128",
+        ],
     ),
     (
         "catppuccin-macchiato",
-        &["7e9527e11f4f57afa1264936f4f7c927e4dfb9bf784fd2a6363651fd7774da21"],
+        &[
+            "7e9527e11f4f57afa1264936f4f7c927e4dfb9bf784fd2a6363651fd7774da21",
+            "362c8cfdc00411a78f9b0741aa35661b1e560ca11cba96b4df02f1c5f1603045",
+        ],
     ),
     (
         "catppuccin-mocha",
-        &["54eff37b432a0af65da918fd8fe6ed44f44c55af70e6cf2ac4ab4e99ade872bb"],
+        &[
+            "54eff37b432a0af65da918fd8fe6ed44f44c55af70e6cf2ac4ab4e99ade872bb",
+            "887a4dd3c553aedcf73adb591df39e9a4ffca84747b8deac4e3a230e58509132",
+        ],
     ),
     // ClearVision, new in the release after 1.3.8.
     (
@@ -502,6 +514,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
             "4660107d7fa73ef840dbb3eb8bcccba2562f362b6165491d5ce3b9eb2058dc91",
             "3b2869cf4b23ed15ac715eb6169fa328a863f57eee3f2f6b778e807336129af1",
+            "22a4a3c496bed2eb0b51502e342b5474f64e2753818a1539fc503821b93db2be",
         ],
     ),
     // Cyberpunk, new in the release after 1.4.0.

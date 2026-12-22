@@ -496,10 +496,11 @@ impl App {
                 if let Some(Ok(img)) = baked {
                     // The toml above has no id to name the picture after yet; `save_new` just
                     // claimed one, so the picture is saved now and the file rewritten with it.
-                    let name = format!("{id}.bg.png");
-                    if img.save(dir.join(&name)).is_ok() {
-                        let with_bg = phoecord_theme::to_toml(&s, Some(&name));
-                        let _ = std::fs::write(dir.join(format!("{id}.toml")), with_bg);
+                    if let Err(e) = phoecord_theme::save_picture(&dir, &id, &s, &img) {
+                        self.sounds.play(Sfx::Error);
+                        let t = self.tr.f("gui-theme-save-failed", &[("error", &e)]);
+                        self.toast(ctx, t, Tone::Danger);
+                        return;
                     }
                 }
 

@@ -829,23 +829,15 @@ fn prepare_theme(
     crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
         log.log(&format!("{ID}: {m}"))
     });
-    let mut theme = match crate::theme::Theme::at_start(&path) {
-        Ok((theme, problems)) => {
-            for p in problems {
-                log.log(&format!(
-                    "{ID}: {}: {}: {}",
-                    path.display(),
-                    p.key,
-                    p.reason
-                ));
-            }
-            theme
-        }
-        Err(e) => {
-            log.log(&format!("{ID}: off ({}: {e})", path.display()));
-            return None;
-        }
-    };
+    let (mut theme, problems) = crate::theme::Theme::at_start(&path);
+    for p in problems {
+        log.log(&format!(
+            "{ID}: {}: {}: {}",
+            path.display(),
+            p.key,
+            p.reason
+        ));
+    }
     theme.tint = crate::worker::client_tint(&paths.config, log);
     let line =
         crate::worker::prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;

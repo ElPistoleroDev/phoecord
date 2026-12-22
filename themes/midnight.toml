@@ -11,6 +11,8 @@
 # resolved to hex). Generated: `phoecord theme import midnight.theme.css` makes the same
 # `[colors]` (a test checks it; PHOECORD_REGEN_MIDNIGHT=1 cargo test rewrites it and keeps the
 # header and [elements]).
+# One colour is not the original's: `notice-background-critical`, there the panels' own colour under
+# text of nearly the same colour (contrast 1.1).
 # [elements]: Midnight's panels, borders, corners, top bar, window controls, moon and font, as
 # element rules, written by hand (below, with a table of every Midnight option).
 #
@@ -210,7 +212,7 @@ mention-foreground = "#58bed5"
 message-background-hover = "hsla(220, 0%, 0%, 0.1)"
 modal-background = "hsla(220, 15%, 10%, 1)"
 modal-footer-background = "hsla(220, 15%, 10%, 1)"
-notice-background-critical = "hsla(220, 15%, 13%, 1)"
+notice-background-critical = "#ca6e8c"
 notice-background-info = "#339eb5"
 notice-background-positive = "#37a585"
 notice-background-warning = "#b99b46"

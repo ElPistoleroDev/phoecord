@@ -261,7 +261,7 @@ fn css_first_line(text: &str) -> usize {
 ///
 /// ```toml
 /// [background]
-/// image = "midnight.png"   # next to theme.toml, or an absolute path
+/// image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 /// image = "https://example.com/picture.jpg"   # or an https link
 /// fit = "cover"   # or "contain": bars where its shape is not the window's
 /// ```
@@ -535,23 +535,61 @@ impl Theme {
 
     /// Read a theme file.
     pub fn load(path: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
+        #[cfg(feature = "dll")]
+        let themes = Some(
+            phoecord_transport::config::Paths::resolve()
+                .data
+                .join("themes"),
+        );
+        // Only the client's loader draws the picture.
+        #[cfg(not(feature = "dll"))]
+        let themes: Option<PathBuf> = None;
+        Theme::load_with(path, themes.as_deref())
+    }
+
+    /// [`Theme::load`], a picture that is not next to the file looked for in `themes`: the picker
+    /// copies only the theme file out of PhoeCord's themes folder, and what the setup saves
+    /// ("Save to PhoeCord") keeps its picture there.
+    fn load_with(path: &Path, themes: Option<&Path>) -> Result<(Theme, Vec<Problem>), ThemeError> {
         let text = std::fs::read_to_string(path).map_err(ThemeError::Io)?;
         let fallback = path
             .file_stem()
             .map_or_else(|| "theme".into(), |s| s.to_string_lossy().into_owned());
-        Theme::from_toml_at(&text, &fallback, path.parent())
+        let (mut theme, problems) = Theme::from_toml_at(&text, &fallback, path.parent())?;
+        if let Some(Background {
+            image: Picture::File(file),
+            ..
+        }) = &mut theme.background
+            && let Some(themes) = themes
+            && !file.is_file()
+            && let Some(name) = path.parent().and_then(|dir| file.strip_prefix(dir).ok())
+        {
+            let there = themes.join(name);
+            if there.is_file() {
+                *file = there;
+            }
+        }
+        Ok((theme, problems))
     }
 
     /// The theme the hook starts with: the file at `path`, or an empty theme (the client's own
     /// colours) when there is no file yet. The hook goes on either way and the watcher picks up
     /// the file when the themes picker writes it, so the first pick applies without a restart
-    /// (2.3.22). A file that is there but cannot be read or parsed is still an error.
-    pub fn at_start(path: &Path) -> Result<(Theme, Vec<Problem>), ThemeError> {
+    /// (2.3.22). A file that is there but cannot be read or parsed is an empty theme too, with the
+    /// reason as its problem: the hook goes on, so mending the file or picking a theme applies.
+    pub fn at_start(path: &Path) -> (Theme, Vec<Problem>) {
         match Theme::load(path) {
+            Ok(read) => read,
             Err(ThemeError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-                Ok((Theme::default(), Vec::new()))
+                (Theme::default(), Vec::new())
             }
-            other => other,
+            Err(e) => {
+                let problem = Problem {
+                    key: "not applied".into(),
+                    reason: e.to_string(),
+                };
+                (Theme::default(), vec![problem])
+            }
         }
     }
 }
@@ -725,6 +763,113 @@ mod tests {
         }
     }
 
+    /// WCAG contrast of two opaque tokens of `theme`.
+    fn contrast(theme: &Theme, text: &str, back: &str) -> f64 {
+        let light = |key: &str| {
+            let [r, g, b, _] = parse::hsla_to_rgb8(theme.colors[key]).map(|v| {
+                let v = f64::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let (a, b) = (light(text), light(back));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn text_on_coloured_backgrounds_and_the_plain_themes_is_readable() {
+        macro_rules! built_in {
+            ($id:literal) => {
+                Theme::from_toml(
+                    include_str!(concat!("../../../../themes/", $id, ".toml")),
+                    $id,
+                )
+                .unwrap()
+                .0
+            };
+        }
+        let check = |theme: &Theme, text: &str, back: &str, least: f64| {
+            let got = contrast(theme, text, back);
+            assert!(got >= least, "{}: {text} on {back}: {got:.2}", theme.name);
+        };
+        for theme in [built_in!("midnight"), built_in!("system24")] {
+            check(
+                &theme,
+                "notice-text-critical",
+                "notice-background-critical",
+                4.5,
+            );
+        }
+        for theme in [
+            built_in!("catppuccin-mocha"),
+            built_in!("catppuccin-macchiato"),
+            built_in!("catppuccin-frappe"),
+        ] {
+            check(
+                &theme,
+                "badge-notification-text",
+                "badge-notification-background",
+                4.5,
+            );
+            for state in ["default", "hover", "active"] {
+                // Frappé's pressed blue is the darkest: 4.05.
+                let least = if state == "active" { 4.0 } else { 4.5 };
+                for control in ["control-primary", "control-connected"] {
+                    for on in ["text", "icon"] {
+                        check(
+                            &theme,
+                            &format!("{control}-{on}-{state}"),
+                            &format!("{control}-background-{state}"),
+                            least,
+                        );
+                    }
+                }
+            }
+        }
+        let contrasty = built_in!("high-contrast");
+        for state in ["default", "hover", "active"] {
+            let back = format!("control-primary-background-{state}");
+            check(
+                &contrasty,
+                &format!("control-primary-text-{state}"),
+                &back,
+                7.0,
+            );
+        }
+        for (theme, least) in [(contrasty, 7.0), (built_in!("light"), 4.5)] {
+            for text in [
+                "text-strong",
+                "text-subtle",
+                "chat-text-muted",
+                "channels-default",
+                "redesign-channel-name-text",
+                "interactive-text-default",
+                "interactive-text-hover",
+                "interactive-text-active",
+                "icon-default",
+                "input-text-default",
+                "input-placeholder-text-default",
+                "channel-text-area-placeholder",
+                "text-code",
+            ] {
+                for back in [
+                    "background-base-lower",
+                    "background-base-lowest",
+                    "background-surface-highest",
+                    "input-background-default",
+                    "interactive-background-selected",
+                    "background-code",
+                ] {
+                    check(&theme, text, back, least);
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_user_theme_sits_next_to_the_config() {
         assert_eq!(
@@ -734,24 +879,49 @@ mod tests {
     }
 
     #[test]
-    fn at_start_a_missing_file_is_an_empty_theme_and_a_broken_one_an_error() {
+    fn at_start_a_missing_or_broken_file_is_an_empty_theme() {
         let dir = std::env::temp_dir().join(format!("phoecord-theme-start-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("theme.toml");
 
-        let (theme, problems) = Theme::at_start(&path).unwrap();
+        let (theme, problems) = Theme::at_start(&path);
         assert_eq!(theme, Theme::default());
         assert!(problems.is_empty());
 
         std::fs::write(&path, "name = \"Mine\"\n[colors]\nwhite = \"#000\"\n").unwrap();
-        let (theme, _) = Theme::at_start(&path).unwrap();
+        let (theme, _) = Theme::at_start(&path);
         assert_eq!(theme.name, "Mine");
         assert_eq!(theme.colors.len(), 1);
 
         std::fs::write(&path, "not toml [").unwrap();
-        assert!(Theme::at_start(&path).is_err());
+        let (theme, problems) = Theme::at_start(&path);
+        assert_eq!(theme, Theme::default());
+        assert_eq!(problems.len(), 1, "{problems:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Save to PhoeCord" puts `<id>.bg.png` beside `<id>.toml` in the themes folder; the picked
+    /// theme is a copy next to `config.toml`, without the picture.
+    #[test]
+    fn a_picked_themes_picture_is_found_in_the_themes_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cfg, themes) = (dir.path().join("cfg"), dir.path().join("themes"));
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::create_dir_all(&themes).unwrap();
+        let path = cfg.join("theme.toml");
+        std::fs::write(&path, "[background]\nimage = \"mine.bg.png\"\n").unwrap();
+        let picture = || {
+            let (theme, _) = Theme::load_with(&path, Some(&themes)).unwrap();
+            theme.background.unwrap().image
+        };
+        // Nowhere: the place the documentation names is the one the log then gives.
+        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
+        std::fs::write(themes.join("mine.bg.png"), b"x").unwrap();
+        assert_eq!(picture(), Picture::File(themes.join("mine.bg.png")));
+        // One next to the theme file wins.
+        std::fs::write(cfg.join("mine.bg.png"), b"x").unwrap();
+        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
     }
 
     #[test]
