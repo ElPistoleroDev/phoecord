@@ -119,7 +119,18 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
             }
             Ok(Outcome::Removed)
         }
-        Step::SystemdUnit { unit } => sys.systemd_disable(unit).map(|()| Outcome::Removed),
+        Step::SystemdUnit { unit } => {
+            // `systemctl disable` fails for a unit whose file is already gone (removed by hand, or
+            // by an uninstall that got this far): nothing is left to disable then.
+            let there = entries.iter().any(
+                |e| matches!(&e.step, Step::File { path } if path.ends_with(unit) && path.exists()),
+            );
+            match sys.systemd_disable(unit) {
+                Err(e) if there => Err(e),
+                Err(_) => Ok(Outcome::Kept(Kept::AlreadyGone)),
+                Ok(()) => Ok(Outcome::Removed),
+            }
+        }
         // Only a record of the user's choice: nothing on disk to undo.
         Step::LoaderWanted { .. } => Ok(Outcome::Removed),
         // Ours only while it still holds bytes PhoeCord wrote there (this copy or a later update of
@@ -449,6 +460,23 @@ mod tests {
 
         // Fixed: a second run finishes the job.
         *sys.fail_on.borrow_mut() = None;
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        assert!(!e.data_dir.exists());
+    }
+
+    #[test]
+    fn a_systemd_unit_removed_by_hand_does_not_keep_the_uninstall_incomplete() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        // `systemctl` fails while the unit is there: that stays to be done.
+        *sys.fail_on.borrow_mut() = Some("systemd_disable".into());
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(matches!(r.failed[..], [(Step::SystemdUnit { .. }, _)]));
+        // Now its file is gone, and it still fails: "Unit file phoecord.service does not exist".
+        assert!(!e.config_home.join("systemd/user/phoecord.service").exists());
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.is_clean(), "{:?}", r.failed);
         assert!(!e.data_dir.exists());
