@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- SpotifyControls on Windows: the player card no longer covers the last channels. The channel list, the DM list and the server list end above it, and go back when the card goes. Found in the code of Stable 2.0.101989; on a build where the client's height is not found the card is drawn as before. Not checked live yet.
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.
