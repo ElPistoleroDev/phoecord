@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Uninstall also removes PhoeCord's own start and download logs, its Discord downloads waiting to be installed and, on macOS, its copy of Discord. Your config, themes and plugins stay. Not seen live yet.
 - Linux: the PhoeCord that starts at sign-in runs again right after an update from the window, instead of staying off until the next sign-in. Not seen live yet.
 - Uninstall on Windows no longer stays "incomplete" for good when a start-up entry it wants to remove is already gone. Not seen live yet.
 - Windows with non-Latin letters in the user name: `phoecord stop` and uninstall did not find the running PhoeCord and left it running. Not seen live yet.

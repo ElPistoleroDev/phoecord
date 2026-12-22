@@ -285,8 +285,8 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         }
     }
     // Made while PhoeCord runs, never logged, and PhoeCord's own: the dev console token, the launch
-    // log, the window's onboarding marker (a reinstall shows the onboarding again) and the update
-    // state with any downloaded installer. `plugins/` goes only when empty.
+    // log, the window's onboarding marker (a reinstall shows the onboarding again). By name, never
+    // by pattern: whatever else is in the folder is the user's. `plugins/` goes only when empty.
     for name in [
         "dev-token",
         "launch.log",
@@ -295,15 +295,31 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         phoecord_core::verbose::MARKER,
         "onboarded",
         crate::discord_autostart::OPT_OUT_FILE,
+        // `phoecord-cli`: what a start without a window and `phoenix-update` print.
+        "phoecord.log",
+        "phoenix-update.log",
+        crate::phoenix_release::DEVELOPMENT_NOTICE,
+        crate::early_access::BOOT_STATE,
     ] {
         let path = env.data_dir.join(name);
         if std::fs::remove_file(&path).is_ok() {
             report.removed.push(Step::File { path });
         }
     }
-    let updates = env.data_dir.join(crate::update::DIR);
-    if std::fs::remove_dir_all(&updates).is_ok() {
-        report.removed.push(Step::Dir { path: updates });
+    // Whole folders only PhoeCord writes to: downloads and unpacked builds of Discord waiting to be
+    // installed, check results, and the re-signed copy of Discord on macOS (its account data is in
+    // Discord's own folder).
+    for name in [
+        crate::update::DIR,
+        crate::discord_build::DIR,
+        crate::phoenix_release::UPDATE_DIR,
+        crate::phoenix_release::CHECKS_DIR,
+        crate::mac_copy::COPY_DIR,
+    ] {
+        let path = env.data_dir.join(name);
+        if std::fs::remove_dir_all(&path).is_ok() {
+            report.removed.push(Step::Dir { path });
+        }
     }
     let plugins = env.data_dir.join("plugins");
     if std::fs::remove_dir(&plugins).is_ok() {
@@ -503,6 +519,46 @@ mod tests {
         assert!(e.data_dir.join("config.toml").is_file());
         assert!(e.data_dir.join("plugins/mine").is_dir());
         assert!(e.data_dir.exists());
+    }
+
+    #[test]
+    fn removes_logs_and_builds_phoecord_made_and_keeps_what_is_the_users() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        let own = [
+            "phoecord.log",
+            "phoenix-update.log",
+            "phoenix-development-notice",
+            "boot-state",
+            "discord/2.0.1.distro",
+            "phoenix-update/discord/2.0.1/Discord.exe",
+            "phoenix-checks/2.0.1",
+            "phoenix-macos/source.txt",
+        ];
+        let users = [
+            "config.toml",
+            "theme.toml",
+            "themes/mine.toml",
+            "plugins/mine/plugin.toml",
+            "my-notes.log",
+            "discord-backup/x",
+        ];
+        for f in own.iter().chain(&users) {
+            let path = e.data_dir.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        for f in own {
+            let top = f.split('/').next().unwrap();
+            assert!(!e.data_dir.join(top).exists(), "{top} left");
+        }
+        for f in users {
+            assert!(e.data_dir.join(f).is_file(), "{f} gone");
+        }
     }
 
     #[test]

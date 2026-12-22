@@ -28,12 +28,12 @@ use std::time::SystemTime;
 
 /// The folder under PhoeCord's data folder an update is downloaded into: its own, so it never
 /// removes what the app staged to install in place.
-const UPDATE_DIR: &str = "phoenix-update";
+pub(crate) const UPDATE_DIR: &str = "phoenix-update";
 /// Marks a build kept beside the installed one that PhoeCord downloaded by itself: only those
 /// are ever removed without being asked.
 const AUTO_MARK: &str = ".phoecord-auto";
 /// Where check results are remembered, under PhoeCord's data folder.
-const CHECKS_DIR: &str = "phoenix-checks";
+pub(crate) const CHECKS_DIR: &str = "phoenix-checks";
 /// The folder beside the builds that holds the data folder of each release.
 const DATA_DIR: &str = "data";
 /// A download lock older than this is left over from a process that died.
@@ -492,10 +492,13 @@ pub fn development_pinned(
     }
 }
 
+/// Its mark in PhoeCord's data folder.
+pub(crate) const DEVELOPMENT_NOTICE: &str = "phoenix-development-notice";
+
 /// `true` the first time it is asked on this PC: the notice that Development is not supported
 /// is shown once.
 pub fn first_development_notice(data_dir: &Path) -> bool {
-    let mark = data_dir.join("phoenix-development-notice");
+    let mark = data_dir.join(DEVELOPMENT_NOTICE);
     if mark.is_file() {
         return false;
     }
