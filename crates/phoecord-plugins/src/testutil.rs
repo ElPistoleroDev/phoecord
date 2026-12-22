@@ -376,6 +376,21 @@ impl Host for DuringFetch<'_> {
     }
 }
 
+/// Hands `p` the dispatch `name` with the data `d` as one of the account `me`; the host it saw.
+pub(crate) fn as_account(p: &dyn phoecord_core::Plugin, me: u64, name: &str, d: &str) -> Rec {
+    let mut h = Rec {
+        self_id: Some(me),
+        ..Rec::default()
+    };
+    let event = phoecord_core::Event::Dispatch {
+        name,
+        payload: &mut j(&format!(r#"{{"op":0,"d":{d}}}"#)),
+        extra: &mut Vec::new(),
+    };
+    p.on_event(&mut h, event);
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,19 +425,4 @@ mod tests {
         assert_eq!(h.rest_calls.len(), 2);
         assert_eq!(h.rest_calls[1].0, "POST /users/2");
     }
-}
-
-/// Hands `p` the dispatch `name` with the data `d` as one of the account `me`; the host it saw.
-pub(crate) fn as_account(p: &dyn phoecord_core::Plugin, me: u64, name: &str, d: &str) -> Rec {
-    let mut h = Rec {
-        self_id: Some(me),
-        ..Rec::default()
-    };
-    let event = phoecord_core::Event::Dispatch {
-        name,
-        payload: &mut j(&format!(r#"{{"op":0,"d":{d}}}"#)),
-        extra: &mut Vec::new(),
-    };
-    p.on_event(&mut h, event);
-    h
 }
