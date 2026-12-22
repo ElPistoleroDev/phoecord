@@ -956,3 +956,22 @@ fn go_live_on_the_given_builds() {
         );
     }
 }
+
+/// Message alerts (#1096): the access module's hold is found on each given build. Prints it; a
+/// build without it keeps the client's own answer.
+#[test]
+fn the_alert_hold_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let hold = phoecord_sigs::locate::alert_hold::alert_hold(&ix);
+        eprintln!("{name}: {hold:x?}");
+        assert!(hold.is_ok(), "{name}: {hold:?}");
+    }
+}
