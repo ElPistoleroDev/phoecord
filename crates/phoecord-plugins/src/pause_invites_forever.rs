@@ -30,8 +30,8 @@
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, dispatch_data, is_one_of};
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
-    ModalItem, Plugin, UiEvent, Val, Verdict,
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::Mutex;
 
@@ -369,7 +369,12 @@ impl Plugin for PauseInvitesForever {
                 modal: WINDOW,
                 action,
             }) => self.press(host, action),
-            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => *self.window() = None,
+            // Two clicks on the entry while Discord answers open it twice: the second replaces the
+            // first, and stays open.
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason,
+            }) if reason != CloseReason::Replaced => *self.window() = None,
             _ => {}
         }
         Verdict::Pass
@@ -588,6 +593,21 @@ mod tests {
         let body = h.rest_calls.last().unwrap().1.clone().unwrap();
         assert_eq!(body.get("features").unwrap().as_list().len(), 1);
         assert_eq!(h.notes[0].1, "Invites are open again.");
+    }
+
+    #[test]
+    fn a_window_opened_twice_still_answers() {
+        let p = PauseInvitesForever::new();
+        let mut h = drawing(false);
+        open(&p, &mut h);
+        open(&p, &mut h);
+        let replaced = UiEvent::ModalClosed {
+            modal: WINDOW,
+            reason: CloseReason::Replaced,
+        };
+        ui(&p, &mut h, replaced);
+        press(&p, &mut h, PAUSE);
+        assert_eq!(h.rest_calls.last().unwrap().0, "PATCH /guilds/7");
     }
 
     #[test]

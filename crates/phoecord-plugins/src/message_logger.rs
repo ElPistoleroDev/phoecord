@@ -737,16 +737,18 @@ impl Settings {
 
 /// Why a message is not kept or not shown (the setting's name), or `None`. The reference mod's
 /// `excluded_entry`: under `ignoreSelf` a message whose author or account is not known is
-/// skipped, since it may be yours.
+/// skipped, since it may be yours. `accounts` are all of yours: with two signed in, each sees what
+/// the other writes.
 fn skip_reason(
     s: &Settings,
-    account: Option<u64>,
+    accounts: &[u64],
     msg: &Val,
     guild: Option<u64>,
 ) -> Option<&'static str> {
     let author = msg.id_at(&["author", "id"]);
     let listed = |ids: &[u64], id: Option<u64>| id.is_some_and(|i| ids.contains(&i));
-    if s.ignore_self && !matches!((author, account), (Some(a), Some(me)) if a != me) {
+    let others = !accounts.is_empty() && author.is_some_and(|a| !accounts.contains(&a));
+    if s.ignore_self && !others {
         Some("ignoreSelf")
     } else if s.ignore_bots && msg.at(&["author", "bot"]).and_then(Val::as_bool) == Some(true) {
         Some("ignoreBots")
@@ -1090,7 +1092,7 @@ struct State {
     /// Saved history was erased in this run because `keepAcrossRestarts` is off.
     erased: bool,
     /// The settings the marks were last made with, and the account.
-    shown_with: Option<(Settings, Option<u64>)>,
+    shown_with: Option<(Settings, Vec<u64>)>,
     /// Since when a save waits for [`SAVE_TAG`].
     save_pending: Option<Instant>,
     /// Bare updates waiting for [`REDRAW_TAG`].
@@ -1192,7 +1194,7 @@ impl MessageLogger {
 
     /// Why `msg` is skipped, with the account of `host`.
     fn skip(host: &dyn Host, s: &Settings, msg: &Val) -> Option<&'static str> {
-        skip_reason(s, host.self_id(), msg, Self::guild_of(host, msg))
+        skip_reason(s, &host.self_ids(), msg, Self::guild_of(host, msg))
     }
 
     /// The mark of a logged message as the settings show it; `None` when they skip it.
@@ -1249,8 +1251,8 @@ impl MessageLogger {
     /// Every mark made again, when the settings or the account changed: an ignore setting
     /// turned on hides what is kept, turned off shows it again (the reference mod re-checks each render).
     fn refresh(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
-        let account = host.self_id();
-        let now = (s.clone(), account);
+        // Every account, not the event's own: with two connected that one changes with each event.
+        let now = (s.clone(), host.self_ids());
         if st.shown_with.as_ref() == Some(&now) {
             return;
         }
@@ -2346,8 +2348,9 @@ impl Plugin for MessageLogger {
             Event::RestResponse {
                 method,
                 route,
+                // A refusal or a rate limit is not a page: the client reads it as it is.
+                status: 200..=299,
                 body,
-                ..
             } if wants_history(method, route) => {
                 for m in body.as_list() {
                     self.remember(&s, st, m);

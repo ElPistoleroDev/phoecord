@@ -72,6 +72,22 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - ImageZoom: the lens also shows for people who swapped their mouse buttons in Windows. It waited for the other button. Not seen live yet.
 - macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
 - macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
+- With two accounts signed in, a PhoeCord window that is drawn again after a click (PermissionFreeWill, ImageZoom, ExpressionManager and others) stays the account's that opened it; the next click could act as the other account. Not seen live yet.
+- MessageLogger: with two accounts signed in, the marks of deleted and edited messages are no longer built anew with every event, and "ignore self" covers the messages of both accounts. Not seen live yet.
+- MessageLogger: when Discord refuses or rate limits the loading of a channel's history, the client gets that answer as it is and waits as asked; before, a channel with kept deleted messages looked loaded. Not seen live yet.
+- PermissionFreeWill: the window did nothing after the first click in it (the second permission could not be set, nor anything saved). Not seen live yet.
+- MusicRichPresence: a slow answer of Last.fm or ListenBrainz held up the client's own presence and sign-in; switched off and on again it could stop following the music; and with two accounts signed in one's status and activities were sent as the other's. Not seen live yet.
+- `/phoecord readall`: with more than 100 unread channels (or when Discord asked to wait) only the first part was marked and the rest never followed; the button in the server list was not affected. Not seen live yet.
+- MemberCount: switched off for a few minutes and on again, the member and online counts were not updated any more until a restart. Not seen live yet.
+- KeywordNotify and MessageLatency: with two accounts signed in, a message of your other account counts as your own too (no notification about your own words, "ignore self" covers both). Not seen live yet.
+- RelationshipNotifier: with two accounts signed in, being removed from a group DM was told for one of them only. Not seen live yet.
+- QuickReply: with two accounts in the same channel, each new message counted twice, so Ctrl+Up had to be pressed twice for one step. Not seen live yet.
+- NewGuildSettings: a server you create yourself is not muted any more. Not seen live yet.
+- NoBlockedMessages: with two accounts signed in, the messages of people one of them blocked were shown again once the other one connected; each account hides its own blocked people now. Not seen live yet.
+- PlatformIndicators and RadialStatus: with two accounts signed in, signing in or reconnecting one of them took the icons and rings off everyone the other one sees, and your own icons were the last account's for both. Not seen live yet.
+- MutualGroupDMs: with two accounts signed in, signing in one of them forgot the other one's group DMs. Not seen live yet.
+- rmcord: a channel whose search Discord refused (or that is not known) ended with "Nothing of yours was left."; the report names it as skipped now. Not seen live yet.
+- PauseInvitesForever, ReplaceGoogleSearch and ReverseImageSearch: when the menu entry was clicked twice while Discord was slow to answer, the window's buttons did nothing. Not seen live yet.
 - ImageZoom's window and FullSearchContext's search results work past the first click: "+", "−" and every line of the menu did nothing after the window was drawn again, so a second zoom step or confirming a delete was not possible. Not seen live yet.
 - BetterSearch works: its filters (`slop:`, `sort_by:` and the others) reached Discord as plain search text, because the plugin looked for the query where it never is. Not seen live yet.
 - ClearURLs no longer breaks a message with Markdown links: `[https://a.com/?utm_source=x](https://b.com)`, or two such links side by side, lost everything after the removed parameter. Not seen live yet.
