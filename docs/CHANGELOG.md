@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - With two accounts signed in, plugins that read who is in voice (IgnoreCalls, VoiceChatUtilities and others) no longer forget the first account's servers when the second one connects or reconnects. Not seen live yet.
 - BiggerStreamPreview with two accounts signed in: a stream on the first account's servers opens after the second one connected, instead of "not streaming". Not seen live yet.
 - CallTimer with two accounts signed in: the timer of the call you are in no longer stops when the other account connects, reconnects or leaves a call. Not seen live yet.
+- FakeDeafen: after someone moved or disconnected you, switching it on or off no longer pulls you back into the voice channel you were in before. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
