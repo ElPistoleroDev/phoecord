@@ -29,7 +29,7 @@
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -244,8 +244,12 @@ struct AppIcons {
 
 struct State {
     users: Bounded<u64, Vec<Activity>>,
+    /// The account that last told of each user: its next login forgets them.
+    told_by: Bounded<u64, Option<u64>>,
+    /// The account of the event at hand.
     me: Option<u64>,
-    mine: Option<Vec<Activity>>,
+    /// What each of your accounts does itself, by its sessions.
+    mine: HashMap<u64, Vec<Activity>>,
     apps: AppIcons,
 }
 
@@ -253,8 +257,9 @@ impl Default for State {
     fn default() -> Self {
         State {
             users: Bounded::new(CAP),
+            told_by: Bounded::new(CAP),
             me: None,
-            mine: None,
+            mine: HashMap::new(),
             apps: AppIcons::default(),
         }
     }
@@ -289,6 +294,7 @@ impl State {
         if activities.is_empty() {
             self.users.remove(&user);
         } else {
+            self.told_by.insert(user, self.me);
             self.users.insert(user, activities);
         }
     }
@@ -321,7 +327,9 @@ impl State {
             .find(|a| !a.is_empty())
             .unwrap_or_default();
         self.want_icons(&mine);
-        self.mine = Some(mine);
+        if let Some(me) = self.me {
+            self.mine.insert(me, mine);
+        }
     }
 
     fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
@@ -343,8 +351,12 @@ impl State {
             }
             "READY" | "READY_SUPPLEMENTAL" => {
                 if name == "READY" {
-                    self.users.clear();
                     self.me = d.id_at(&["user", "id"]).or(self.me);
+                    let (told_by, me) = (&self.told_by, self.me);
+                    self.users.retain(|user| {
+                        let by = told_by.get(user).copied().flatten();
+                        crate::state::anothers(by, me)
+                    });
                     if let Some(s) = d.get("sessions") {
                         self.sessions(s);
                     }
@@ -362,8 +374,8 @@ impl State {
     }
 
     fn of(&self, user: u64) -> Vec<Activity> {
-        match &self.mine {
-            Some(mine) if self.me == Some(user) => mine.clone(),
+        match self.mine.get(&user) {
+            Some(mine) => mine.clone(),
             _ => self.users.get(&user).cloned().unwrap_or_default(),
         }
     }
@@ -711,5 +723,21 @@ mod tests {
         );
         assert!(model.lock().apps.queue.is_empty());
         assert_eq!(model.icons(5, IconOptions::default())[0].url, None);
+    }
+
+    #[test]
+    fn a_second_login_keeps_what_the_first_accounts_people_do() {
+        let mut st = State::default();
+        let ready = |me: u64, friend: u64| {
+            j(&format!(
+                r#"{{"user":{{"id":"{me}"}},"merged_presences":{{"friends":[{{"user_id":"{friend}",
+                "status":"online","activities":[{{"type":0,"name":"Game"}}]}}]}}}}"#
+            ))
+        };
+        st.observe("READY", &ready(1, 10), Some(1));
+        st.observe("READY", &ready(2, 20), Some(2));
+        assert_eq!((st.of(10).len(), st.of(20).len()), (1, 1));
+        st.observe("READY", &j(r#"{"user":{"id":"1"}}"#), Some(1));
+        assert_eq!((st.of(10).len(), st.of(20).len()), (0, 1));
     }
 }
