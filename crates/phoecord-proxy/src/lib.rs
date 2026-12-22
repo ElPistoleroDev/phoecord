@@ -606,7 +606,13 @@ impl ipc::UiHost for Proxy {
         plugin: &str,
         event: phoecord_core::UiEvent<'_>,
     ) -> std::result::Result<(), String> {
-        let effects = self.engine.modal_event(plugin, event)?;
+        let effects = match event {
+            phoecord_core::UiEvent::MessageClick { message_id, .. } => {
+                let channel = phoecord_plugins::message_click_actions::channel_of(message_id);
+                self.engine.message_click(plugin, channel, event)?
+            }
+            _ => self.engine.modal_event(plugin, event)?,
+        };
         self.deliver(effects);
         Ok(())
     }
