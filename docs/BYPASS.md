@@ -34,9 +34,9 @@ In the proxy (`crates/phoecord-proxy/src/bypass`), for Discord's hosts only and 
 | `letters` | GoodbyeDPI-Turkey's set for ByeDPI: cuts after the name's first and third letter, the piece between them late | one retransmission |
 | `oob`, `record-oob` | an urgent byte that the server's system drops and a simple filter reads as part of the name | about 10 to 20 ms |
 
-- **DNS.** Turkish networks answer Discord's names with a block page's address (195.175.254.2, [OONI](https://explorer.ooni.org/findings/267640924000)) and cut the TLS connection as well. When the system's DNS lies, the proxy resolves Discord's names over DNS-over-HTTPS (1.1.1.1, 8.8.8.8, 1.0.0.1, 8.8.4.4, 94.140.14.14, reached by address), and every step after that uses it, Flow included. The status shows `dns` or `dns+record`. Certificates are checked as always.
+- **DNS.** Turkish networks answer Discord's names with a block page's address (195.175.254.2, [OONI](https://explorer.ooni.org/findings/267640924000)) and cut the TLS connection as well. When the system's DNS lies and a true address could be had, the proxy resolves Discord's names over DNS-over-HTTPS (1.1.1.1, 8.8.8.8, 1.0.0.1, 8.8.4.4, 94.140.14.14, reached by address), and every step after that uses it, Flow included. The status shows `dns` or `dns+record`. Certificates are checked as always.
 - **Sources for Turkey.** [GoodbyeDPI-Turkey](https://github.com/cagritaskn/GoodbyeDPI-Turkey) (Apache-2.0) and [SplitWire-Turkey](https://github.com/cagritaskn/SplitWire-Turkey) (MIT), read on 2026-12-22; ideas only, no code. SplitWire-Turkey reports that records work on Türk Telekom where packets alone do not.
-- **A check** reads more than 32 KB for each part: Russian filters let a connection begin and freeze it after some 16 KB. When all parts fail, Microsoft's and Google's connectivity addresses are asked, then Discord's status page.
+- **A check** reads more than 32 KB for each part: Russian filters let a connection begin and freeze it after some 16 KB. When all parts fail, Microsoft's and Google's connectivity addresses are asked, then Discord's status page. What fails at the start of a climb is looked at once more, with more patience, before it counts: the network may be slow or just back.
 - **Voice and DNS.** By Discord's voice protocol the server's address comes over the voice websocket (`*.discord.media`), which was seen going through the proxy, so its name is resolved there. What Discord connects to without the proxy (its updater before the client starts, error reports) still uses Windows' DNS.
 
 ## The light step for voice (Windows)
@@ -46,7 +46,7 @@ Read from 2.0.101989, on disk: the voice engine is `discord_media_core.dll`, loa
 - The loader swaps those three slots in the engine's import table. Nobody else's sockets are touched, and every call of the engine's goes on as it was.
 - Before each discovery packet, the fakes of the recipe in `voice_step` leave from the same socket to the same address. The recipes (`phoecord_bypass::VOICE_RECIPES`) are what Flowseal's strategies send for voice, with an ordinary TTL as there.
 - With `voice_step` empty, `direct` or `flow` only the outcome is watched.
-- **Works:** the server's answer. **Blocked:** five requests over three seconds with none, four seconds after the first. A connection that was already running when the step changed can only say "works". Told to the proxy (`voice.outcome`) when it changes, and anew for each step.
+- **Works:** the server's answer. **Blocked:** five requests over three seconds with none, four seconds after the first. A connection that was already running when the step changed can only say "works". Told to the proxy (`voice.outcome`) once for each connection, also when it is the same again: after a new network or "Pick again" the ladder has forgotten the last one.
 - `mode = "off"` at start: no hook and no thread. Turned on later: from Discord's next start. Turned off later: no more fakes within a second.
 
 ## The flow service (Windows)

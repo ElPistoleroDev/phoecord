@@ -189,6 +189,14 @@ fn fakes_leave_before_discovery_only_and_the_answer_is_seen() {
     assert_eq!(received(&client), [(discovery(2, 5145), to.port())]);
     follow.step(&log);
     assert_eq!(follow.outcome(), Some(true));
+    // An answer that came before the next step was known is not that step's.
+    server
+        .send_to(&discovery(2, 5146), client.local_addr().unwrap())
+        .unwrap();
+    assert_eq!(received(&client).len(), 1);
+    status("steam");
+    follow.step(&log);
+    assert_eq!(follow.outcome(), None);
     // Switched off while running: no fakes from the next look on.
     std::fs::write(&paths.config, "[bypass]\nmode = \"off\"\n").unwrap();
     follow.step(&log);

@@ -302,6 +302,11 @@ impl Ladder {
         }
     }
 
+    /// Whether the check wanted has to be sure of what fails: a climb begins with its answer.
+    pub fn needs_to_be_sure(&self) -> bool {
+        self.tried.len() <= 1
+    }
+
     /// Whether the driver has to watch for games and other tools closely.
     pub fn may_run_flow(&self) -> bool {
         self.state != State::Off && self.set.may_use_flow()
@@ -345,7 +350,9 @@ impl Ladder {
         Status {
             phase,
             step: Some(self.shown(&self.live())),
-            voice_step: Some(self.voice_step()),
+            // While Flow is paused nothing carries voice; after it the loader judges it afresh.
+            voice_step: Some(self.voice_step())
+                .filter(|s| !(self.paused() && matches!(s, Step::Flow(_)))),
             health,
             tried: if climbing { self.tried.len() as u32 } else { 0 },
             of: if climbing { of as u32 } else { 0 },
@@ -377,6 +384,7 @@ impl Ladder {
 
     /// The live settings (off also while an `upstream` proxy is set).
     pub fn settings(&mut self, set: Settings, now: Now) {
+        let paused = self.paused();
         let old = std::mem::replace(&mut self.set, set);
         if !self.set.may_go_light() {
             self.stop();
@@ -393,6 +401,7 @@ impl Ladder {
             return;
         }
         if old.may_use_flow() == self.set.may_use_flow() {
+            self.follow_pause(paused, now);
             return;
         }
         self.flow = Flow::Unknown;
@@ -453,6 +462,11 @@ impl Ladder {
     pub fn game(&mut self, runs: bool, now: Now) {
         let before = self.paused();
         self.game = runs;
+        self.follow_pause(before, now);
+    }
+
+    /// A game or the setting for games changed; `before`: whether Flow was paused until now.
+    fn follow_pause(&mut self, before: bool, now: Now) {
         if before == self.paused() || self.state == State::Off {
             return;
         }
@@ -468,7 +482,14 @@ impl Ladder {
             {
                 self.voice.step = back;
             }
-        } else if self.parked {
+            return;
+        }
+        if matches!(self.voice_step(), Step::Flow(_)) {
+            // What was seen of voice until now was without Flow.
+            self.voice.since = now;
+            self.voice.health = Health::Unknown;
+        }
+        if self.parked {
             self.parked = false;
             self.attempt(self.step.clone());
         } else if matches!(self.step, Step::Flow(_)) {
@@ -494,7 +515,10 @@ impl Ladder {
                 }
                 self.begin(first, now);
             }
-            State::Settled { again: Some(at) } if now >= at => self.begin(None, now),
+            // The step in use first: Discord keeps it while the others are tried.
+            State::Settled { again: Some(at) } if now >= at => {
+                self.begin(Some(self.step.clone()), now);
+            }
             _ => {}
         }
         self.judge_voice(now);
@@ -542,11 +566,19 @@ impl Ladder {
     pub fn checked(&mut self, id: u64, found: Found, now: Now) {
         let Some(why) = self.finish(id) else { return };
         match (why, found) {
-            (Why::Climb | Why::VoiceFailed, Found::Offline) => {
+            (why @ (Why::Climb | Why::VoiceFailed), Found::Offline) => {
                 // A step that worked is not blamed for a dead network. One that never did stays
                 // suspect: the loader does not say it twice.
                 if self.voice.worked {
                     self.voice.failed = false;
+                }
+                if why == Why::Climb && self.tried.len() > 1 {
+                    // The steps before this one may have failed for the same reason: this one is
+                    // no better than they are.
+                    let known = self.memory.networks.get(&self.network);
+                    let known = known.filter(|k| self.allowed(&k.step));
+                    self.doh = known.is_some_and(|k| k.doh);
+                    self.step = known.map_or(Step::Direct, |k| k.step.clone());
                 }
                 let until = self.offline.next(AFTER_OFFLINE, now);
                 self.health.clear();
@@ -654,6 +686,15 @@ impl Ladder {
         if self.state == State::Off || at < self.voice.since + grace {
             return false;
         }
+        if self.paused() && matches!(self.voice_step(), Step::Flow(_)) {
+            // Says nothing about the strategy, which does not run.
+            self.voice.health = if works {
+                Health::Works
+            } else {
+                Health::Blocked
+            };
+            return false;
+        }
         if works {
             let step = self.voice_step();
             let news = !self.voice.worked || self.voice.health != Health::Works;
@@ -685,7 +726,7 @@ impl Ladder {
             || !matches!(self.state, State::Settled { .. })
             || self.job.is_some()
             || self.flow_not_before > Now::ZERO
-            || (self.paused() && matches!(self.voice_step(), Step::Flow(_)))
+            || (self.paused() && self.voice_needs_flow())
         {
             return;
         }
@@ -901,15 +942,32 @@ impl Ladder {
 
     // Voice climbs by itself, one step for each connection that failed.
 
-    fn climb_voice(&mut self, now: Now) {
-        let with_flow = matches!(self.step, Step::Flow(_));
+    /// The steps voice may try, in order.
+    fn voice_steps(&self) -> Vec<Step> {
         let mut steps = Vec::new();
-        if !with_flow {
+        if !matches!(self.step, Step::Flow(_)) {
             steps.push(Step::Direct);
             steps.extend(VOICE_RECIPES.map(|name| Step::Light(name.into())));
         }
         steps.extend(self.flows());
-        let next = steps.into_iter().find(|s| !self.voice.tried.contains(s));
+        steps
+    }
+
+    /// Whether voice is on Flow, or comes to it next.
+    fn voice_needs_flow(&self) -> bool {
+        let here = self.voice_step();
+        let mut steps = self.voice_steps().into_iter();
+        matches!(here, Step::Flow(_))
+            || match steps.find(|s| *s != here && !self.voice.tried.contains(s)) {
+                Some(next) => matches!(next, Step::Flow(_)),
+                None => self.may_flow() && self.flow == Flow::Unknown,
+            }
+    }
+
+    fn climb_voice(&mut self, now: Now) {
+        let with_flow = matches!(self.step, Step::Flow(_));
+        let mut steps = self.voice_steps().into_iter();
+        let next = steps.find(|s| !self.voice.tried.contains(s));
         match next {
             Some(Step::Flow(_)) if self.paused() => {}
             Some(step @ Step::Flow(_)) => {
@@ -1492,6 +1550,116 @@ mod tests {
     }
 
     #[test]
+    fn voice_waits_for_the_end_of_a_game_without_checking() {
+        let mut l = begun(auto());
+        answer(&mut l, None, None, all(), 1);
+        l.game(true, s(2));
+        // The light steps do not mind the game; after the last of them comes Flow.
+        for now in [20, 26, 30, 34] {
+            no_voice(&mut l, None, None, now);
+        }
+        l.voice(false, s(38), s(38));
+        for now in 38..4000 {
+            l.tick(s(now), 0);
+            assert_eq!(l.want().job, None, "at {now}");
+        }
+        l.game(false, s(4000));
+        l.tick(s(4002), 0);
+        answer(&mut l, None, None, all(), 4003);
+        list(&mut l, Some(&["X"]), 4004);
+        answer(&mut l, None, Some("X"), all(), 4005);
+    }
+
+    #[test]
+    fn the_pause_for_games_switched_while_a_game_runs() {
+        let no_pause = Settings {
+            pause_for_games: false,
+            ..auto()
+        };
+        let mut l = on_flow();
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(9));
+        }
+        l.game(true, s(10));
+        assert_eq!((l.want().flow, l.want().job), (None, None));
+        l.settings(no_pause, s(11));
+        answer(&mut l, None, Some("X"), all(), 12);
+        // And on again in the middle of a check: it would be one without Flow.
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(100));
+        }
+        assert!(l.want().job.is_some());
+        l.settings(auto(), s(101));
+        assert_eq!((l.want().flow, l.want().job), (None, None));
+        l.game(false, s(102));
+        answer(&mut l, None, Some("X"), all(), 103);
+    }
+
+    #[test]
+    fn voice_failing_while_flow_is_paused_is_not_the_strategys_fault() {
+        // Flow for everything, and Flow for voice alone.
+        let mut alone = begun(auto());
+        alone.voice.step = flow("X");
+        alone.voice.worked = true;
+        answer(&mut alone, None, Some("X"), all(), 5);
+        for (mut l, checks) in [(on_flow(), true), (alone, false)] {
+            l.voice(true, s(6), s(6));
+            l.game(true, s(10));
+            // The loader judges what comes after the game afresh.
+            assert_eq!(l.status().voice_step, None);
+            l.voice(false, s(20), s(20));
+            assert_eq!(l.status().health[&Part::Voice], Health::Blocked);
+            l.game(false, s(30));
+            if checks {
+                answer(&mut l, None, Some("X"), all(), 31);
+            }
+            l.tick(s(40), 0);
+            assert_eq!(l.want().job, None);
+            assert_eq!(l.status().voice_step, Some(flow("X")));
+            no_voice(&mut l, None, Some("X"), 50);
+        }
+    }
+
+    #[test]
+    fn looking_for_a_better_step_keeps_the_one_in_use() {
+        let mut l = begun(light());
+        answer(&mut l, None, None, none(), 1);
+        answer(&mut l, Some("a"), None, parts(true, true, false), 2);
+        answer(&mut l, Some("b"), None, none(), 3);
+        assert_eq!(l.phase(), Phase::Working);
+        l.tick(s(3 + 1800), 0);
+        assert_eq!(l.want().light.as_deref(), Some("a"));
+        answer(&mut l, Some("a"), None, parts(true, true, false), 1804);
+        for step in [None, Some("b")] {
+            assert_eq!(l.want().light.as_deref(), Some("a"));
+            answer(&mut l, step, None, none(), 1805);
+        }
+        assert_eq!(l.want().light.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_climb_cut_short_by_a_dead_network_begins_anew() {
+        let mut l = begun(light());
+        // The network dies under the first check and is back before `a` would be judged.
+        answer(&mut l, None, None, parts(true, false, false), 1);
+        answer(&mut l, Some("a"), None, Found::Offline, 2);
+        l.tick(l.wake().unwrap(), 0);
+        answer(&mut l, None, None, all(), 8);
+        assert_eq!(l.memory().networks["home"].step, Step::Direct);
+        // A step that is known to work here is what it begins with.
+        l.network(Some("work".into()), s(9));
+        answer(&mut l, None, None, none(), 10);
+        answer(&mut l, Some("a"), None, all(), 11);
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(12));
+        }
+        answer(&mut l, Some("a"), None, parts(true, false, false), 13);
+        answer(&mut l, None, None, Found::Offline, 14);
+        l.tick(l.wake().unwrap(), 0);
+        answer(&mut l, Some("a"), None, all(), 20);
+    }
+
+    #[test]
     fn an_old_answer_is_not_listened_to() {
         let mut l = begun(light());
         let old = l.want().job.unwrap().id;
@@ -1523,7 +1691,17 @@ mod tests {
             l.tick(s(now), now);
             let want = l.want();
             match dice(40) {
-                0 => l.settings(if dice(4) == 0 { light() } else { auto() }, s(now)),
+                0 => {
+                    let set = match dice(6) {
+                        0 | 1 => light(),
+                        2 => Settings {
+                            pause_for_games: false,
+                            ..auto()
+                        },
+                        _ => auto(),
+                    };
+                    l.settings(set, s(now));
+                }
                 1 => l.settings(Settings::default(), s(now)),
                 2 => {
                     let names = [None, Some("home".into()), Some("work".into())];

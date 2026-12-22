@@ -26,8 +26,10 @@ const LOOK: Duration = Duration::from_secs(10);
 const FLOW_ALIVE: Duration = Duration::from_secs(10);
 /// The status is written again this often when nothing changes.
 const REFRESH: Duration = Duration::from_secs(STATUS_STALE_SECS / 4);
-/// The flow service refused because of another tool: it is not asked again for this long.
+/// The flow service refused because of another tool: it is not asked again for this long, twice as
+/// long each time up to the second. Asking again means a climb from the bottom.
 const OTHER_TOOL: Duration = Duration::from_secs(5 * 60);
+const OTHER_TOOL_MOST: Duration = Duration::from_secs(60 * 60);
 /// The service says a strategy runs; its driver needs a moment to take the first packets.
 const FLOW_BEGINS: Duration = Duration::from_secs(1);
 
@@ -194,8 +196,9 @@ struct Driver {
     /// The strategy that runs.
     running: Option<String>,
     alive_at: Instant,
-    /// When the service saw another tool, which may go by a name not known here.
-    other_tool: Option<Instant>,
+    /// When the service saw another tool, which may go by a name not known here, and for how long
+    /// that is believed.
+    other_tool: Option<(Instant, Duration)>,
 
     looked_network: Option<Instant>,
     looked_neighbours: Option<Instant>,
@@ -362,7 +365,9 @@ impl Driver {
                 }
             }
             Done::Neighbours(seen) => {
-                let told = self.other_tool.is_some_and(|t| t.elapsed() < OTHER_TOOL);
+                let told = self
+                    .other_tool
+                    .is_some_and(|(at, believed)| at.elapsed() < believed);
                 self.ladder.other_tool(seen.other_tool || told, now);
                 self.ladder.game(seen.game, now);
             }
@@ -387,7 +392,8 @@ impl Driver {
                         self.alive_at = Instant::now();
                     }
                     (Act::Start(_), Err(Failure::OtherTool)) => {
-                        self.other_tool = Some(Instant::now());
+                        let last = self.other_tool.map(|(at, b)| (at.elapsed(), b));
+                        self.other_tool = Some((Instant::now(), believed(last)));
                         self.ladder.other_tool(true, now);
                     }
                     (Act::Start(name), Err(e)) => {
@@ -513,9 +519,10 @@ impl Driver {
                 if name.is_empty() {
                     name = "direct".into();
                 }
+                let sure = self.ladder.needs_to_be_sure();
                 let task = tokio::spawn(async move {
                     let began = Instant::now();
-                    let (found, said) = net.look(how).await;
+                    let (found, said) = net.look(how, sure).await;
                     let took = began.elapsed().as_secs_f32();
                     let said = format!("tried {name} ({took:.1} s): {said}");
                     let _ = done.send(Done::Checked(id, found, said));
@@ -563,10 +570,42 @@ impl Driver {
     }
 }
 
+/// How long the service's word on another tool is believed; `last`: how long ago it said so before,
+/// and how long that was believed.
+fn believed(last: Option<(Duration, Duration)>) -> Duration {
+    match last {
+        // Said again soon after it was asked again.
+        Some((ago, believed)) if ago < believed + OTHER_TOOL_MOST => {
+            (believed * 2).min(OTHER_TOOL_MOST)
+        }
+        _ => OTHER_TOOL,
+    }
+}
+
 fn how(light: Option<&str>, doh: bool, stamps: bool) -> How {
     How {
         recipe: light.and_then(shape::recipe),
         doh,
         stamps,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_tools_word_is_believed_longer_each_time() {
+        let mut pauses = vec![believed(None)];
+        for _ in 0..5 {
+            let last = *pauses.last().unwrap();
+            pauses.push(believed(Some((last + Duration::from_secs(90), last))));
+        }
+        assert_eq!(
+            pauses.iter().map(|p| p.as_secs() / 60).collect::<Vec<_>>(),
+            [5, 10, 20, 40, 60, 60]
+        );
+        let long_ago = Duration::from_secs(5 * 3600);
+        assert_eq!(believed(Some((long_ago, OTHER_TOOL_MOST))), OTHER_TOOL);
     }
 }

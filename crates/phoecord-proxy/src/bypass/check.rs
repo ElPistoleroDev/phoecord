@@ -11,6 +11,7 @@ use super::shape::Recipe;
 use crate::egress::{connect_any, first_of};
 use anyhow::{Context, Result, bail};
 use futures_util::future::join_all;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use phoecord_bypass::Part;
 use rustls::pki_types::ServerName;
 use std::net::{IpAddr, SocketAddr};
@@ -43,6 +44,17 @@ pub struct Limits {
     pub silence: Duration,
     /// For one connection's check as a whole.
     pub whole: Duration,
+}
+
+impl Limits {
+    /// For a second look: a slow network is not a blocked one.
+    fn patient(self) -> Limits {
+        Limits {
+            open: self.open * 2,
+            silence: self.silence * 2,
+            whole: self.whole * 3,
+        }
+    }
 }
 
 impl Default for Limits {
@@ -265,6 +277,7 @@ impl Net {
         &self,
         host: &str,
         how: How,
+        limits: Limits,
     ) -> Result<tokio_rustls::client::TlsStream<Out>, Fail> {
         let at = Mutex::new(Stage::Name);
         let opening = async {
@@ -276,7 +289,7 @@ impl Net {
                 .await
                 .map_err(|e| why(&e))
         };
-        let opened = tokio::time::timeout(self.limits.open, opening).await;
+        let opened = tokio::time::timeout(limits.open, opening).await;
         opened.unwrap_or_else(|_| {
             let at = *at.lock().unwrap_or_else(|e| e.into_inner());
             Err(Fail::cut(at, End::Silence))
@@ -289,6 +302,7 @@ impl Net {
         &self,
         io: &mut (impl AsyncRead + AsyncWrite + Unpin),
         requests: &str,
+        limits: Limits,
         done: impl Fn(&[u8]) -> bool,
     ) -> Result<(u16, Vec<u8>), End> {
         let mut got = Vec::with_capacity(ENOUGH);
@@ -298,7 +312,7 @@ impl Net {
             io.flush().await.map_err(end)?;
             let mut buf = vec![0; 16 * 1024];
             while !done(&got) {
-                let read = tokio::time::timeout(self.limits.silence, io.read(&mut buf));
+                let read = tokio::time::timeout(limits.silence, io.read(&mut buf));
                 match read.await.map_err(|_| End::Silence)?.map_err(end)? {
                     // Without TLS's own end this is an error already.
                     0 => break,
@@ -307,7 +321,7 @@ impl Net {
             }
             Ok(())
         };
-        let talked = tokio::time::timeout(self.limits.whole, talk).await;
+        let talked = tokio::time::timeout(limits.whole, talk).await;
         talked.unwrap_or(Err(End::Silence))?;
         let status = got
             .strip_prefix(b"HTTP/1.1 ")
@@ -319,22 +333,22 @@ impl Net {
     }
 
     /// Reads [`ENOUGH`] from `host` by asking for `path` `times` times on one connection.
-    async fn bulk(&self, host: &str, path: &str, times: usize, how: How) -> One {
-        let mut tls = match self.open_tls(host, how).await {
+    async fn bulk(&self, host: &str, path: &str, times: usize, how: How, limits: Limits) -> One {
+        let mut tls = match self.open_tls(host, how, limits).await {
             Ok(tls) => tls,
             Err(why) => return One::Fails(why),
         };
         let mut requests = get(host, path, "").repeat(times - 1);
         requests.push_str(&get(host, path, "Connection: close\r\n"));
         let answer = self
-            .exchange(&mut tls, &requests, |got| got.len() >= ENOUGH)
+            .exchange(&mut tls, &requests, limits, |got| got.len() >= ENOUGH)
             .await;
         verdict(answer, tls.get_ref().0)
     }
 
     /// Opens the gateway's websocket and waits for its first event.
-    async fn hello(&self, host: &str, how: How) -> One {
-        let mut tls = match self.open_tls(host, how).await {
+    async fn hello(&self, host: &str, how: How, limits: Limits) -> One {
+        let mut tls = match self.open_tls(host, how, limits).await {
             Ok(tls) => tls,
             Err(why) => return One::Fails(why),
         };
@@ -350,19 +364,19 @@ impl Net {
             (got.len() > 12 && !got.starts_with(b"HTTP/1.1 101"))
                 || got.windows(heartbeat.len()).any(|w| w == heartbeat)
         };
-        let answer = self.exchange(&mut tls, &upgrade, greeted).await;
+        let answer = self.exchange(&mut tls, &upgrade, limits, greeted).await;
         verdict(answer, tls.get_ref().0)
     }
 
-    async fn part(&self, part: Part, how: How) -> One {
+    async fn part(&self, part: Part, how: How, limits: Limits) -> One {
         match part {
             // The page is some 67 KB.
-            Part::Login => self.bulk(host(part), "/login", 1, how).await,
+            Part::Login => self.bulk(host(part), "/login", 1, how, limits).await,
             Part::Chat => {
                 // The first event is small, so the same host's bigger traffic is tried beside it.
                 let (bulk, hello) = tokio::join!(
-                    self.bulk(host(part), "/cdn-cgi/trace", 48, how),
-                    self.hello(host(part), how)
+                    self.bulk(host(part), "/cdn-cgi/trace", 48, how, limits),
+                    self.hello(host(part), how, limits)
                 );
                 match (bulk, hello) {
                     (One::Fails(why), _) | (_, One::Fails(why)) => One::Fails(why),
@@ -371,24 +385,48 @@ impl Net {
                 }
             }
             // 3 KB each.
-            _ => self.bulk(host(part), "/embed/avatars/0.png", 14, how).await,
+            _ => {
+                self.bulk(host(part), "/embed/avatars/0.png", 14, how, limits)
+                    .await
+            }
         }
     }
 
     #[cfg(test)]
-    pub async fn check(&self, how: How) -> Found {
-        self.look(how).await.0
+    pub async fn check(&self, how: How, sure: bool) -> Found {
+        self.look(how, sure).await.0
     }
 
-    /// Checks every part of Discord. Also says in words what each did, for the report.
-    pub async fn look(&self, how: How) -> (Found, String) {
-        let seen = join_all(PARTS.map(|part| self.part(part, how))).await;
-        let mut said = PARTS
-            .iter()
-            .zip(&seen)
-            .map(|(part, one)| format!("{} {one}", part_name(*part)))
-            .collect::<Vec<_>>()
-            .join(", ");
+    /// Checks every part of Discord, and says in words what each did, for the report. `sure`: what
+    /// failed is looked at once more, with more patience, before it counts: the network may be
+    /// slow, or have come up under the check.
+    pub async fn look(&self, how: How, sure: bool) -> (Found, String) {
+        let mut seen = join_all(PARTS.map(|part| self.part(part, how, self.limits))).await;
+        let nothing = seen.iter().all(|one| matches!(one, One::Fails(_)));
+        if nothing {
+            if !self.internet().await {
+                return (Found::Offline, words(&seen) + NO_INTERNET);
+            }
+            if self.discord_is_down().await {
+                let said = words(&seen) + "; Discord's status page says it is down";
+                return (Found::Offline, said);
+            }
+        }
+        if sure && seen.iter().any(|one| matches!(one, One::Fails(_))) {
+            let limits = self.limits.patient();
+            seen = join_all(PARTS.into_iter().zip(seen).map(|(part, one)| async move {
+                match one {
+                    One::Fails(_) => self.part(part, how, limits).await,
+                    fine => fine,
+                }
+            }))
+            .await;
+            // Or it went down under the check.
+            if seen.iter().any(|one| matches!(one, One::Fails(_))) && !self.internet().await {
+                return (Found::Offline, words(&seen) + NO_INTERNET);
+            }
+        }
+        let mut said = words(&seen);
         if seen.iter().all(|one| *one == One::Works) {
             let found = Found::Parts {
                 works: PARTS.into_iter().map(|p| (p, true)).collect(),
@@ -408,15 +446,7 @@ impl Net {
                 _ => None,
             })
             .collect();
-        if failed.len() == PARTS.len() {
-            if !self.internet().await {
-                said += "; nothing else answers either: no internet";
-                return (Found::Offline, said);
-            }
-            if self.discord_is_down().await {
-                said += "; Discord's status page says it is down";
-                return (Found::Offline, said);
-            }
+        if nothing && failed.len() == PARTS.len() {
             said += "; the internet works";
         }
         let mut lies = false;
@@ -428,11 +458,11 @@ impl Net {
             lies = asked.iter().any(|(lies, _)| *lies);
             said += match lies {
                 true => "; the system's DNS lies",
-                false => "; the system's DNS is right",
+                false if asked.iter().all(|(_, answered)| *answered) => {
+                    "; the system's DNS is right"
+                }
+                false => "; DNS-over-HTTPS does not answer",
             };
-            if asked.iter().any(|(_, answered)| !answered) {
-                said += ", DNS-over-HTTPS does not answer";
-            }
         }
         let found = Found::Parts {
             works: PARTS
@@ -470,29 +500,44 @@ impl Net {
                 let request = get(host, path, "Connection: close\r\n");
                 let has = |got: &[u8]| String::from_utf8_lossy(got).contains(wanted);
                 let got = if port == 443 {
-                    let mut io = self.open_tls(host, How::default()).await.ok()?;
-                    self.exchange(&mut io, &request, has).await
+                    let mut io = self
+                        .open_tls(host, How::default(), self.limits)
+                        .await
+                        .ok()?;
+                    self.exchange(&mut io, &request, self.limits, has).await
                 } else {
                     let mut io = self
                         .open(host, port, How::default(), &Mutex::new(Stage::Name))
                         .await
                         .ok()?;
-                    self.exchange(&mut io, &request, has).await
+                    self.exchange(&mut io, &request, self.limits, has).await
                 };
                 got.ok().map(|(_, got)| has(&got))
             };
             tokio::time::timeout(self.limits.whole, asked).await == Ok(Some(true))
         };
-        join_all(NEUTRAL.map(one)).await.contains(&true)
+        let mut asked: FuturesUnordered<_> = NEUTRAL.into_iter().map(one).collect();
+        while let Some(answers) = asked.next().await {
+            if answers {
+                return true;
+            }
+        }
+        false
     }
 
     /// What Discord's status page (another company's servers) says; `false` when it is silent.
     async fn discord_is_down(&self) -> bool {
-        let Ok(mut io) = self.open_tls(STATUS_PAGE, How::default()).await else {
+        let Ok(mut io) = self
+            .open_tls(STATUS_PAGE, How::default(), self.limits)
+            .await
+        else {
             return false;
         };
         let request = get(STATUS_PAGE, "/api/v2/status.json", "Connection: close\r\n");
-        match self.exchange(&mut io, &request, |_| false).await {
+        match self
+            .exchange(&mut io, &request, self.limits, |_| false)
+            .await
+        {
             Ok((200, got)) => String::from_utf8_lossy(&got).contains(r#""indicator":"critical""#),
             _ => false,
         }
@@ -508,6 +553,15 @@ pub(super) fn part_name(part: Part) -> &'static str {
         Part::Voice => "voice",
     }
 }
+
+/// What each part did, for the report.
+fn words(seen: &[One]) -> String {
+    let each = PARTS.iter().zip(seen);
+    let each = each.map(|(part, one)| format!("{} {one}", part_name(*part)));
+    each.collect::<Vec<_>>().join(", ")
+}
+
+const NO_INTERNET: &str = "; nothing else answers either: no internet";
 
 fn host(part: Part) -> &'static str {
     match part {

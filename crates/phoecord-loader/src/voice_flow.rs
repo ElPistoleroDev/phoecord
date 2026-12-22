@@ -167,6 +167,8 @@ struct Series {
     /// The step changed while it ran: the filter has judged this flow already, so silence says
     /// nothing about the new step.
     stale: bool,
+    /// Its silence was reported.
+    told: bool,
 }
 
 /// Tells from the events whether voice works under the step in use.
@@ -174,7 +176,7 @@ struct Series {
 pub struct Judge {
     step: Option<Step>,
     running: Vec<Series>,
-    /// The last outcome under `step`, and whether the proxy has it.
+    /// The last connection's outcome under `step`, and whether the proxy has it.
     outcome: Option<(bool, bool)>,
 }
 
@@ -199,8 +201,11 @@ impl Judge {
         if e.answer {
             if let Some(i) = known {
                 self.running.swap_remove(i);
+                self.outcome = Some((true, false));
+            } else if self.outcome.is_none_or(|(works, _)| !works) {
+                // The answer to a repeat, or to the second socket: news only after silence.
+                self.outcome = Some((true, false));
             }
-            self.decide(true);
         } else if let Some(i) = known {
             let s = &mut self.running[i];
             s.last = s.last.max(e.at);
@@ -212,32 +217,31 @@ impl Judge {
                 last: e.at,
                 requests: 1,
                 stale: false,
+                told: false,
             });
         }
     }
 
     /// Looks for connections that stay unanswered.
     pub fn tick(&mut self, now: u64) {
-        let blocked = self.running.iter().any(|s| {
-            !s.stale
+        for s in &mut self.running {
+            if !s.stale
+                && !s.told
                 && s.requests >= BLOCKED_REQUESTS
                 && now.saturating_sub(s.first) >= BLOCKED_MS
                 && s.last - s.first >= BLOCKED_SPAN_MS
-        });
-        if blocked {
-            self.decide(false);
+            {
+                s.told = true;
+                self.outcome = Some((false, false));
+            }
         }
         self.running
             .retain(|s| now.saturating_sub(s.last) <= QUIET_MS);
     }
 
-    fn decide(&mut self, works: bool) {
-        if self.outcome.is_none_or(|(was, _)| was != works) {
-            self.outcome = Some((works, false));
-        }
-    }
-
-    /// The outcome the proxy does not have yet: one per change, and per step.
+    /// The outcome the proxy does not have yet: one per connection. The same one again is news to
+    /// it: a new network, "Pick again" or a proxy started anew forgets the last, and the step may
+    /// stay the same.
     pub fn to_report(&self) -> Option<bool> {
         self.outcome
             .and_then(|(works, sent)| (!sent).then_some(works))
@@ -286,12 +290,14 @@ impl Files {
         if now.is_none() {
             // No config: the defaults, which are off.
             self.wanted.on = false;
+            self.config.1 = None;
         } else if now != self.config.1
+            // Held by another program for a moment: the next look reads it.
             && let Ok(c) = Config::load(&self.config.0)
         {
             self.wanted.on = c.bypass.mode != Mode::Off;
+            self.config.1 = now;
         }
-        self.config.1 = now;
         let now = stamp(&self.status.0);
         if now.is_none() {
             self.wanted.step = None;
@@ -442,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_works_and_is_said_once() {
+    fn an_answer_works_and_is_said_once_for_each_connection() {
         let mut j = Judge::default();
         requests(&mut j, 7, 1000, 200);
         assert_eq!(j.to_report(), None);
@@ -452,8 +458,11 @@ mod tests {
         assert_eq!(j.to_report(), Some(true));
         j.reported();
         answer(&mut j, 7, 1301);
+        assert_eq!(j.to_report(), None);
         requests(&mut j, 8, 60_000, 0);
         answer(&mut j, 8, 60_050);
+        assert_eq!(j.to_report(), Some(true));
+        j.reported();
         j.tick(90_000);
         assert_eq!(j.to_report(), None);
     }
@@ -467,6 +476,9 @@ mod tests {
         j.tick(1000 + 4000);
         assert_eq!(j.to_report(), Some(false));
         j.reported();
+        requests(&mut j, 7, 1000 + 4400, 0);
+        j.tick(1000 + 4400);
+        assert_eq!(j.to_report(), None, "once for a connection");
         answer(&mut j, 7, 1000 + 4500);
         assert_eq!(j.to_report(), Some(true));
     }
@@ -503,8 +515,9 @@ mod tests {
         assert_eq!(j.to_report(), Some(false));
         j.reported();
         j.set_step(light("steam"));
+        // The next call under the same step: said again.
         requests(&mut j, 9, 40_000, 4400);
-        assert_eq!(j.to_report(), None);
+        assert_eq!(j.to_report(), Some(false));
     }
 
     #[test]
@@ -523,6 +536,30 @@ mod tests {
         j.reported();
         j.tick(4000);
         assert_eq!(j.to_report(), None);
+    }
+
+    /// Switched off while another program held the file: off a look later, not never.
+    #[cfg(windows)]
+    #[test]
+    fn a_config_that_could_not_be_read_is_read_at_the_next_look() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: dir.path().join("config.toml"),
+            data: dir.path().to_owned(),
+        };
+        std::fs::write(&paths.config, "[bypass]\nmode = \"light\"\n").unwrap();
+        let mut files = Files::new(&paths);
+        assert!(files.read().on);
+        std::fs::write(&paths.config, "[bypass]\nmode = \"off\"\n").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&paths.config)
+            .unwrap();
+        assert!(files.read().on, "not readable: what was known stays");
+        drop(held);
+        assert!(!files.read().on);
     }
 
     #[test]

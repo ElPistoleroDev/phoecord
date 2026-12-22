@@ -17,7 +17,7 @@ One file, `bypass-status.json`, and the `voice flow:` lines of `loader.log`. The
 | `; the internet works` | All parts failed while other sites answer: a block |
 | `; nothing else answers either: no internet` / `; Discord's status page says it is down` | Not a block, the ladder waits |
 | `; the system's DNS lies` / `… is right` | Whether DNS-over-HTTPS was switched on because of it (`dns+…` from there on) |
-| `, DNS-over-HTTPS does not answer` | The resolvers are blocked too: `dns` cannot help on this network |
+| `; DNS-over-HTTPS does not answer` | The resolvers are blocked too, so nobody knows whether the DNS lies, and `dns` cannot help on this network |
 | `voice with <step>: the server answers` / `… does not answer` | A call's outcome with that step |
 | `flow has <n> strategies` | The driver's service answers |
 | `flow: Start("…"): …` | That strategy did not start: `Gone` the service cannot be used, `Refused("files…")` often an antivirus, `OtherTool` another bypass tool |
