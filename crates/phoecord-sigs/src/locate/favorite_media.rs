@@ -648,7 +648,8 @@ fn in_vtable_slot(ix: &Index<'_>, func: usize, slot: i64) -> bool {
 /// Windows' control-flow-guard dispatch pointer (a `jmp rax`), its `rax` loaded from
 /// `[vtable + slot]` directly or through one register move. System V needs no guard: the slot
 /// is called in place, or, where the arguments are set up after its load (Linux 2.0.101989),
-/// through the register it was loaded into.
+/// through the register it was loaded into. The vtable itself may sit in `rbp` there (Linux
+/// Canary 2.0.102113), which only a function with a frame pointer keeps for its frame.
 fn dyn_calls(ix: &Index<'_>, func: &Func<'_>) -> Vec<(usize, i64)> {
     let Some(code) = decode(ix, *func) else {
         return Vec::new();
@@ -667,16 +668,16 @@ fn dyn_calls(ix: &Index<'_>, func: &Func<'_>) -> Vec<(usize, i64)> {
     let mut info = iced_x86::InstructionInfoFactory::new();
     // System V calls a method straight through its slot: `call [rax + slot]`.
     let sysv = ix.isa == (Isa::X86_64 { win64: false });
+    let framed = !sysv || flow::frames_rbp(&code);
+    let on_frame = |base: Register| base == Register::RSP || (framed && base == Register::RBP);
     for insn in &code {
         if sysv
             && insn.flow_control() == iced_x86::FlowControl::IndirectCall
             && insn.op0_kind() == OpKind::Memory
             && !insn.is_ip_rel_memory_operand()
             && insn.memory_index() == Register::None
-            && !matches!(
-                insn.memory_base(),
-                Register::RSP | Register::RBP | Register::None
-            )
+            && insn.memory_base() != Register::None
+            && !on_frame(insn.memory_base())
         {
             found.push((
                 insn.ip() as usize,
@@ -711,7 +712,7 @@ fn dyn_calls(ix: &Index<'_>, func: &Func<'_>) -> Vec<(usize, i64)> {
         let value = if is_mov && insn.op1_kind() == OpKind::Memory {
             (!insn.is_ip_rel_memory_operand()
                 && insn.memory_index() == Register::None
-                && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
+                && !on_frame(insn.memory_base())
                 && insn.memory_size().size() == 8)
                 .then(|| insn.memory_displacement64().cast_signed())
         } else if is_mov && insn.op1_kind() == OpKind::Register {
@@ -1854,6 +1855,18 @@ mod dyn_call_tests {
             0xD2, 0xC3,
         ];
         assert_eq!(slots(&code), [0x38, 0x70]);
+    }
+
+    #[test]
+    fn a_linux_vtable_may_sit_in_rbp_unless_it_is_the_frame_pointer() {
+        // mov r10, [rbp+0x70]; call r10; call [rbp+0x38]; ret
+        let body = [
+            0x4C, 0x8B, 0x55, 0x70, 0x41, 0xFF, 0xD2, 0xFF, 0x55, 0x38, 0xC3,
+        ];
+        assert_eq!(slots(&body), [0x70, 0x38]);
+        // push rbp; mov rbp, rsp; the same
+        let framed = [&[0x55, 0x48, 0x89, 0xE5][..], &body].concat();
+        assert!(slots(&framed).is_empty());
     }
 
     #[test]
