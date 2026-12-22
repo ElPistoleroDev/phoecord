@@ -12,6 +12,7 @@ pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
 pub mod anonymise_file_names;
+pub mod ansi_colors;
 pub mod anti_rickroll;
 pub mod better_activities;
 pub mod better_gif_alt_text;
@@ -110,6 +111,7 @@ pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
+pub mod normalize_message_links;
 pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
@@ -1257,6 +1259,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_activities",
         "es",
         include_str!("../i18n/es/better_activities.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "en",
+        include_str!("../i18n/en/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "ru",
+        include_str!("../i18n/ru/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "pl",
+        include_str!("../i18n/pl/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "es",
+        include_str!("../i18n/es/ansi_colors.ftl"),
     ),
     (
         "clear_urls",
@@ -2786,6 +2808,9 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(quick_reply::QuickReply::new()),
         Box::new(no_reply_mention::NoReplyMention::new()),
         Box::new(text_replace::TextReplace::new()),
+        // After TextReplace, whose rules may write a link or a code of their own.
+        Box::new(normalize_message_links::NormalizeMessageLinks::new()),
+        Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.

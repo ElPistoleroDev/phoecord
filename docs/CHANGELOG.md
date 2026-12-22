@@ -122,6 +122,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: plugins work when PhoeCord's `.tar.gz` is unpacked in a folder with a space or a colon in its name; Discord started without them and nothing said why. Not seen live yet.
 - Linux: the Plugins page and `phoecord plugins` say when a plugin that is on, or a part of it, does not work there (PlatformIndicators, UserVoiceShow and RoleColorEverywhere in the member list, ImageZoom's viewer), as on Windows. Not seen live yet.
 - Removing PhoeCord also removes the log and the caches its loader wrote in the data folder. Not seen live yet.
+- NormalizeMessageLinks (`[plugins.normalize_message_links]`, off by default; from Equicord): `canary.` and `ptb.` are removed from the message links in messages you send and edit. English, Russian, Polish and Spanish. Not seen live yet.
+- AnsiColors (`[plugins.ansi_colors]`, off by default): coloured text in `ansi` code blocks works in messages you send and edit; Discord's new message box dropped the character the colour codes need. English, Russian, Polish and Spanish. Not seen live yet.
+
+### Changed
+
+- PreviewMessage shows what is in the message box straight away, without a window to paste it in (Windows, after a restart); with an empty box the window opens as before. With several accounts the preview uses the one on screen. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

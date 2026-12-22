@@ -85,7 +85,7 @@ const PER_SITE: &[(&str, &[&str])] = &[
 ];
 
 /// `POST /channels/{id}/messages` (send) and `PATCH /channels/{id}/messages/{id}` (edit).
-fn is_message_send(method: &str, route: &str) -> bool {
+pub(crate) fn is_message_send(method: &str, route: &str) -> bool {
     let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
     matches!(
         (method, seg.as_slice()),

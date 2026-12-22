@@ -494,6 +494,7 @@ pub fn prepare_linux_views(
     dm_pin_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
     character_counter_surface(&mut hooks, scan, base, log);
+    draft_surface(&mut hooks, log);
     typing_surface(&mut hooks, scan, base, log);
     typing_row_surface(&mut hooks, scan, base, log);
     streamer_mode_surface(&mut hooks, scan, base, log);
@@ -2004,6 +2005,9 @@ impl crate::hooks::menu_sink::MenuSink for LazyMenu {
     }
 
     fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
+        if preview_draft(plugin, entry) {
+            return;
+        }
         match LazyMenu::sink() {
             Some(s) => s.click(plugin, entry, click),
             None => Logger::from_env().log("chat bar: a click with no engine and no proxy"),
@@ -4287,6 +4291,75 @@ pub fn character_counter_surface(
     ));
     character_counter::spawn_fetch(hook.fetcher(), crate::hooks::ProcessMemory, out);
     hooks.add(crate::found::View::Composer, hook);
+}
+
+/// PreviewMessage's draft (P.41): registered only when `[plugins.preview_message]` is on at start
+/// and `PHOECORD_DRAFT_READER` is not `off`. Memory reads only (`hooks::draft`). Without it the
+/// plugin's button opens its window, as before.
+pub fn draft_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger) {
+    use crate::hooks::{draft, input_handler::DraftReader};
+    use phoecord_transport::config::{Config, Paths};
+    const ID: &str = phoecord_plugins::preview_message::PLUGIN_ID;
+    if !Config::load(&Paths::resolve().config)
+        .unwrap_or_default()
+        .is_enabled(ID)
+    {
+        return;
+    }
+    let Some(reader) = DraftReader::from_env() else {
+        return log.log(
+            "preview message: the draft is not read here (no image to read it with, or PHOECORD_DRAFT_READER=off); the button opens its window",
+        );
+    };
+    let enabled = std::sync::Arc::new(|| {
+        crate::start::engine()
+            .map(|e| e.cfg().is_enabled(ID))
+            .unwrap_or(true)
+    });
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let hook = draft::watch(crate::hooks::ProcessMemory, reader, enabled, out);
+    hooks.add(crate::found::View::Composer, hook);
+    log.log("preview message: on, the draft is read from memory only");
+}
+
+/// A click on PreviewMessage's button with something in the message box: the plugin is handed the
+/// draft, wherever it runs, instead of being asked to open its window. `false`: no draft, or it
+/// could not be handed over, so the click goes on as any other.
+fn preview_draft(plugin: &str, entry: &str) -> bool {
+    use phoecord_plugins::preview_message as preview;
+    if (plugin, entry) != (preview::PLUGIN_ID, preview::BUTTON) {
+        return false;
+    }
+    let Some(text) = crate::hooks::draft::current() else {
+        return false;
+    };
+    let channel = crate::hooks::typing::shown_channel();
+    let field = channel.map_or_else(String::new, |c| c.to_string());
+    let event = phoecord_core::UiEvent::ModalField {
+        modal: preview::DRAFT,
+        field: &field,
+        value: &text,
+    };
+    let handed = match in_process() {
+        Some(t) => t.modal_event(plugin, event),
+        None => crate::ipc::modal_event(plugin, &event)
+            .ok_or_else(|| "no message for it".to_string())
+            .and_then(|msg| {
+                crate::pipe::current_pipe_name()
+                    .and_then(|name| crate::pipe::send_all(&name, &[msg]))
+                    .map_err(|e| format!("the proxy was not told ({e})"))
+            }),
+    };
+    // Its size only: the text is the user's.
+    match &handed {
+        Ok(()) => Logger::from_env().log(&format!(
+            "preview message: draft handed over, {} bytes",
+            text.len()
+        )),
+        Err(e) => Logger::from_env().log(&format!("preview message: draft not handed over ({e})")),
+    }
+    handed.is_ok()
 }
 
 /// TypingTweaks' typing line (2.3.15), and NoTypingAnimation's still one (P.40): registered only
