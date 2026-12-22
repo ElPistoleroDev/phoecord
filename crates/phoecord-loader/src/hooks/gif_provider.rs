@@ -146,7 +146,8 @@ impl<M: Memory + Send + Sync + 'static, S: ProviderSource> GifProviderHook<M, S>
         for node in buttons(current) {
             // SAFETY: forwarded from the caller's contract.
             let Some(button) = (unsafe { kit.draw(&node) }) else {
-                return Ok(false);
+                // No room for a new text: nothing in this draw, not off for good.
+                return Ok(crate::hooks::element::strings_full());
             };
             children.push(button);
         }

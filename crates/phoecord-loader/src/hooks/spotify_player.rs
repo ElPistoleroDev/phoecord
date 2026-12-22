@@ -173,6 +173,9 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
     }
 }
 
+/// Why no card is built when the string store has no room for a title.
+const STRINGS_FULL: &str = "the interned strings are full";
+
 const GAP: f32 = 8.0;
 const COVER: f32 = 36.0;
 const BAR_HEIGHT: f32 = 4.0;
@@ -313,6 +316,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
                 self.taken.store(true, Ordering::Release);
                 self.drawn.store(playing.subsec_ms + 1, Ordering::Release);
             }
+            // No room for a new title: no card for this track, the next may have been kept.
+            Err(why) if why == STRINGS_FULL => {}
             Err(why) => self.turn_off(&why),
         }
     }
@@ -444,7 +449,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             (ARTIST_ID, &playing.artists, ARTIST_SIZE, colours.quiet),
         ] {
             let t = text(&ellipsize(line, names_width, size))
-                .ok_or_else(|| "the interned strings are full".to_string())?;
+                .ok_or_else(|| STRINGS_FULL.to_string())?;
             lines.push(named(Some(id), line_style(size, color), &[t])?);
         }
         let names = block(

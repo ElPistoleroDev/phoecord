@@ -83,6 +83,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
+    # The time zone's offset on the day a shown time is of (`ui::clock`).
+    "Win32_System_Time",
     # Types and constants only: the two dialog libraries are loaded at run time (2.3.3).
     "Win32_UI_Controls_Dialogs",
     # The window's height in logical pixels, for the settings modal.

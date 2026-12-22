@@ -426,6 +426,7 @@ extern "C" fn on_send(_transport: usize, request: usize) {
 /// here, unpolled), or `0` to return the future.
 extern "C" fn on_sent(future: usize, vtable: usize) -> usize {
     let Some(state) = STATE.get() else { return 0 };
+    forget(&state.futures, future);
     let reply = REPLY.with(|r| r.replace(0));
     if reply != 0 {
         PENDING.with(|p| p.borrow_mut().take());
@@ -452,6 +453,14 @@ extern "C" fn on_sent(future: usize, vtable: usize) -> usize {
     }
     map.insert(future, pending);
     0
+}
+
+/// A new future at `future`: whatever was remembered there was dropped before its answer came, and
+/// its request must not be taken for this one's.
+fn forget(futures: &Mutex<HashMap<usize, Asked>>, future: usize) {
+    if let Ok(mut map) = futures.lock() {
+        map.remove(&future);
+    }
 }
 
 /// Drops the boxed future `send` returned for a request answered locally, as the client's
@@ -813,4 +822,22 @@ fn abi_error(state: &State, e: &AbiError) {
     once(state, LOG_ABI, || {
         format!("http_send: {e}; requests pass untouched (layout of this build differs?)")
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_future_at_a_dropped_ones_address_is_not_taken_for_it() {
+        let asked = Asked {
+            account: None,
+            method: "GET".into(),
+            url: "https://discord.com/api/v9/users/1/profile".into(),
+        };
+        let futures = Mutex::new(HashMap::from([(0x10, asked.clone()), (0x20, asked)]));
+        forget(&futures, 0x10);
+        let left: Vec<usize> = futures.lock().unwrap().keys().copied().collect();
+        assert_eq!(left, [0x20]);
+    }
 }

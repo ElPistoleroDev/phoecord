@@ -48,6 +48,7 @@ use crate::hooks::click::Clicks;
 use crate::hooks::input::{Draw, Fields, Inputs};
 use crate::hooks::style::{self, Style};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Where a `Div` keeps its children: the first argument of the push.
@@ -779,10 +780,10 @@ pub enum Child {
     Ready([usize; ANY_ELEMENT_WORDS]),
 }
 
-/// The most strings [`intern`] keeps.
-pub const INTERNED_STRINGS: usize = 8192;
+/// The most strings [`intern`] keeps: weeks of translations, edits and code in one session.
+pub const INTERNED_STRINGS: usize = 1 << 17;
 /// The most bytes [`intern`] keeps, all strings together.
-pub const INTERNED_BYTES: usize = 512 * 1024;
+pub const INTERNED_BYTES: usize = 16 * 1024 * 1024;
 /// The longest string [`intern`] keeps; a longer one is cut and ends in `…`.
 pub const INTERNED_LEN: usize = 1024;
 
@@ -826,10 +827,27 @@ impl Interner {
 /// [`INTERNED_STRINGS`] strings or [`INTERNED_BYTES`] bytes are kept a new string gets `None`
 /// (leave that text out). Do not give it text that changes every frame, such as a running timer.
 pub fn intern(text: &str) -> Option<&'static str> {
-    KEPT.get_or_init(Mutex::default)
+    let kept = KEPT
+        .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .intern(text)
+        .intern(text);
+    if kept.is_none() && !FULL.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(
+            "texts: the string store is full; texts not shown before are left out until a restart",
+        );
+    }
+    kept
+}
+
+/// Whether [`intern`] had no room for a string.
+static FULL: AtomicBool = AtomicBool::new(false);
+
+/// Whether an element may be missing only because [`intern`] had no room for its text. A surface
+/// then leaves this draw out and tries again at the next, instead of turning itself off: a text
+/// that was kept before can still be drawn.
+pub fn strings_full() -> bool {
+    FULL.load(Ordering::Relaxed)
 }
 
 /// The strings [`intern`] keeps.
