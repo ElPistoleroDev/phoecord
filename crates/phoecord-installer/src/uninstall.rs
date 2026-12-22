@@ -86,7 +86,7 @@ fn remove_dir(path: &Path) -> Result<Outcome> {
 }
 
 /// Undo one `step`; `entries` is the whole log (a loader copy checks the hashes recorded for it).
-fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
+fn undo(env: &Env, step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
     match step {
         Step::Dir { path } => remove_dir(path),
         Step::File { path } => remove_file(path),
@@ -119,7 +119,20 @@ fn undo(step: &Step, entries: &[Entry], sys: &dyn System) -> Result<Outcome> {
             }
             Ok(Outcome::Removed)
         }
-        Step::SystemdUnit { unit } => sys.systemd_disable(unit).map(|()| Outcome::Removed),
+        Step::SystemdUnit { unit } => {
+            let disabled = sys.systemd_disable(unit);
+            let file = crate::autostart::unit_path(env);
+            if disabled.is_err() && !file.exists() {
+                // systemd refuses a unit whose file is gone, and would every time: what is left of
+                // it is the link `enable` made. The proxy itself is stopped already.
+                let link = file.with_file_name("default.target.wants").join(unit);
+                match std::fs::remove_file(link) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => return Ok(Outcome::Removed),
+                }
+            }
+            disabled.map(|()| Outcome::Removed)
+        }
         // Only a record of the user's choice: nothing on disk to undo.
         Step::LoaderWanted { .. } => Ok(Outcome::Removed),
         // Ours only while it still holds bytes PhoeCord wrote there (this copy or a later update of
@@ -204,7 +217,7 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
             report.kept.push((entry.step.clone(), Kept::HoldsLog));
             None
         } else {
-            Some(undo(&entry.step, &entries, sys))
+            Some(undo(env, &entry.step, &entries, sys))
         };
         match outcome {
             None => {}
@@ -453,6 +466,31 @@ mod tests {
         let r = uninstall_all(&e, &sys).unwrap();
         assert!(r.is_clean(), "{:?}", r.failed);
         assert!(!e.data_dir.exists());
+    }
+
+    #[test]
+    fn a_systemd_unit_whose_file_is_gone_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Linux, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        let unit = crate::autostart::unit_path(&e);
+        // What `systemctl enable` leaves (a link; a file does for the test).
+        let link = unit
+            .with_file_name("default.target.wants")
+            .join("phoecord.service");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&link, b"").unwrap();
+        *sys.fail_on.borrow_mut() = Some("systemd_disable".into());
+        // With the file there, a failure is one.
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(!r.is_clean());
+        assert!(link.exists());
+        // The file went in that run, so systemd refuses for good.
+        assert!(!unit.exists());
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        assert!(!link.exists());
     }
 
     #[test]
