@@ -23,8 +23,14 @@
 //!
 //! The switch is also a button in the chat bar next to the client's own: its headphones, struck
 //! with a red line while on, labelled by what a click does as its tooltip (`showButton = false`
-//! hides it, at once from the settings page); it is in no context menu. Vencord has it on the
-//! account panel, whose layout cannot be read on 0.1.0.2498.
+//! hides it, at once from the settings page). Vencord has it on the account panel, whose layout
+//! cannot be read on 0.1.0.2498.
+//!
+//! In a call it shows in the channel list too (task P.98, asked by bolty_): your own row under the
+//! voice channel has the client's own muted and deafened marks while the fake is on
+//! ([`own_voice`], read by the loader's `hooks::voice_mark`), and that row's right-click menu has
+//! the switch ([`MENU_OWN`]). Both are for the account that is in the call, which is the one whose
+//! voice state update joined it: with two accounts signed in, the other's row is left alone.
 //!
 //! Not ported: the keybind and `enableKeybind`.
 
@@ -34,11 +40,13 @@ use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-const PLUGIN_ID: &str = "fake_deafen";
+pub const PLUGIN_ID: &str = "fake_deafen";
 /// The chat bar button's entry id.
 pub const BUTTON: &str = "toggle";
+/// The entry of your own voice row's menu; the loader offers it in no other user menu.
+pub const MENU_OWN: &str = "toggle_own";
 /// Gateway op 4: voice state update.
 const VOICE_STATE_UPDATE: i64 = 4;
 
@@ -57,11 +65,40 @@ pub fn shared_on() -> Arc<AtomicBool> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
+/// Your account in the call, and what of its last voice state sent to Discord was faked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnVoice {
+    pub user: u64,
+    /// `self_mute` was forced on.
+    pub mute: bool,
+    /// `self_deaf` was forced on.
+    pub deaf: bool,
+}
+
+static OWN_VOICE: Mutex<Option<OwnVoice>> = Mutex::new(None);
+
+/// Your account in the call with its fake flags; `None` while in no call, or when the call was
+/// joined before the plugin was on and nothing about it was sent since.
+pub fn own_voice() -> Option<OwnVoice> {
+    *OWN_VOICE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Replaces [`own_voice`] (the loader, with what the proxy tells it); whether that changed it.
+pub fn set_own_voice(now: Option<OwnVoice>) -> bool {
+    let mut own = OWN_VOICE.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut *own, now) != now
+}
+
 #[derive(Default)]
 struct State {
     /// The script's `enabled`.
     enabled: bool,
     last: Option<Real>,
+    /// What [`own_voice`] says.
+    own: Option<OwnVoice>,
+    /// The next voice state is the refresh [`switch`] queued: it is about the call as it is, and
+    /// is not sent for a known account, so the account in `own` stays.
+    refreshing: bool,
 }
 
 pub struct FakeDeafen {
@@ -81,7 +118,12 @@ impl FakeDeafen {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeDeafen".into());
-                m.menu = vec![MenuEntry::new(BUTTON, "menu-on").in_menu(MenuKind::ChatBar)];
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "menu-on").in_menu(MenuKind::ChatBar),
+                    MenuEntry::new(MENU_OWN, "menu-on")
+                        .with_icon("HeadphonesSlash")
+                        .in_menu(MenuKind::User),
+                ];
                 m
             },
             state: Shared::default(),
@@ -132,7 +174,9 @@ fn switch(state: &Shared<State>, host: &mut dyn Host, want: bool) {
         let mut st = state.lock();
         st.enabled = want;
         // The script's `refresh_voice_state`; the Send handler adds the fake when on.
-        st.refresh_payload(&*host)
+        let refresh = st.refresh_payload(&*host);
+        st.refreshing = refresh.is_some();
+        refresh
     };
     shared_on().store(want, Ordering::Relaxed);
     host.log(if want { "switched on" } else { "switched off" });
@@ -183,6 +227,27 @@ impl State {
         });
     }
 
+    /// Keeps which account the voice state `d` (as the client sent it) puts in a call and tells
+    /// the loader, with what of it is `faked` (mute, deafen).
+    fn publish(&mut self, host: &dyn Host, d: &Val, faked: (bool, bool)) {
+        let refreshing = std::mem::take(&mut self.refreshing);
+        let (known, sender) = (self.own.map(|own| own.user), host.self_id());
+        let user = if matches!(d.get("channel_id"), None | Some(Val::Null)) {
+            // The other account leaving its own call says nothing about this one's.
+            known.filter(|_| sender.is_some() && sender != known)
+        } else if refreshing && known.is_some() {
+            known
+        } else {
+            sender
+        };
+        self.own = user.map(|user| OwnVoice {
+            user,
+            mute: faked.0,
+            deaf: faked.1,
+        });
+        set_own_voice(self.own);
+    }
+
     /// The script's `refresh_voice_state`: nothing when not in a voice channel.
     fn refresh_payload(&self, host: &dyn Host) -> Option<Val> {
         let last = self.last.as_ref()?;
@@ -214,7 +279,7 @@ impl Plugin for FakeDeafen {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
-            EventKind::Ui { name } => *name == "chat_bar_action",
+            EventKind::Ui { name } => matches!(*name, "chat_bar_action" | "user_menu_action"),
             _ => false,
         }
     }
@@ -224,7 +289,7 @@ impl Plugin for FakeDeafen {
     }
 
     fn menu_label(&self, entry: &str) -> Option<&'static str> {
-        (entry == BUTTON && self.state.lock().enabled).then_some("menu-off")
+        (matches!(entry, BUTTON | MENU_OWN) && self.state.lock().enabled).then_some("menu-off")
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
@@ -241,6 +306,9 @@ impl Plugin for FakeDeafen {
                 }
                 let mut st = self.state.lock();
                 st.remember(d);
+                let faked = |key| st.enabled && flag(&*host, key);
+                let faked = (faked("fakeMute"), faked("fakeDeafen"));
+                st.publish(&*host, d, faked);
                 let changed = st.enabled && fake(&*host, d);
                 if changed {
                     Verdict::Changed
@@ -248,7 +316,12 @@ impl Plugin for FakeDeafen {
                     Verdict::Pass
                 }
             }
-            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => {
+            Event::Ui(
+                UiEvent::ChatBarAction { entry: BUTTON }
+                | UiEvent::UserMenuAction {
+                    entry: MENU_OWN, ..
+                },
+            ) => {
                 let want = !self.state.lock().enabled;
                 switch(&self.state, host, want);
                 Verdict::Pass
@@ -368,27 +441,76 @@ mod tests {
     }
 
     #[test]
-    fn it_is_in_the_chat_bar_only_and_the_button_flips_it() {
+    fn the_chat_bar_button_and_your_voice_rows_entry_flip_it() {
         let p = FakeDeafen::new();
-        assert!(
-            p.manifest()
-                .menu
-                .iter()
-                .all(|e| e.menu == MenuKind::ChatBar),
-            "no context menu entry"
+        let menus: Vec<_> = p
+            .manifest()
+            .menu
+            .iter()
+            .map(|e| (e.id.as_str(), e.menu))
+            .collect();
+        assert_eq!(
+            menus,
+            [(BUTTON, MenuKind::ChatBar), (MENU_OWN, MenuKind::User)]
         );
         let (chain, _cmd) = setup();
         let mut h = Rec::default();
         op4(&chain, &mut h, REAL);
-        let flip = |h: &mut Rec| {
-            let event = UiEvent::ChatBarAction { entry: BUTTON };
-            assert!(chain.ui_to(h, PLUGIN_ID, event).is_some());
-        };
-        flip(&mut h);
-        assert_eq!(chain.menu_label(PLUGIN_ID, BUTTON), Some("menu-off"));
-        assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Changed);
-        flip(&mut h);
-        assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
+        for event in [
+            UiEvent::ChatBarAction { entry: BUTTON },
+            UiEvent::UserMenuAction {
+                entry: MENU_OWN,
+                user_id: 1,
+                guild_id: Some(9),
+                channel_id: None,
+            },
+        ] {
+            assert!(chain.ui_to(&mut h, PLUGIN_ID, event).is_some());
+            for entry in [BUTTON, MENU_OWN] {
+                assert_eq!(chain.menu_label(PLUGIN_ID, entry), Some("menu-off"));
+            }
+            assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Changed);
+            assert!(chain.ui_to(&mut h, PLUGIN_ID, event).is_some());
+            assert_eq!(chain.menu_label(PLUGIN_ID, MENU_OWN), None);
+            assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
+        }
+    }
+
+    #[test]
+    fn the_account_in_the_call_is_the_one_that_joined_it() {
+        const LEFT: &str = r#"{"op":4,"d":{"guild_id":null,"channel_id":null}}"#;
+        let p = FakeDeafen::new();
+        let (state, cmd) = (p.state.clone(), p.command());
+        let chain = Chain::new(vec![Box::new(p)]);
+        let own = || state.lock().own;
+        let is = |user, mute, deaf| Some(OwnVoice { user, mute, deaf });
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        }
+        .with("fakeMute", Val::Bool(false));
+        assert_eq!(own(), None);
+        op4(&chain, &mut h, REAL);
+        assert_eq!(own(), is(1, false, false));
+        // The switch's refresh is sent for no known account: the newest READY's is named (2).
+        h.self_id = Some(2);
+        cmd.run(&mut h, &args(Some("on")));
+        let (_, d) = h.sent.pop().expect("a refresh");
+        let mut frame = j(r#"{"op":4}"#);
+        frame.set("d", d);
+        chain.send(&mut h, 4, &mut frame);
+        assert_eq!(own(), is(1, false, true), "only what is faked");
+        // Account 2 leaves a call of its own, then joins; account 1's leaving comes late.
+        op4(&chain, &mut h, LEFT);
+        assert_eq!(own().map(|o| o.user), Some(1));
+        op4(&chain, &mut h, REAL);
+        assert_eq!(own().map(|o| o.user), Some(2));
+        h.self_id = Some(1);
+        op4(&chain, &mut h, LEFT);
+        assert_eq!(own().map(|o| o.user), Some(2));
+        h.self_id = Some(2);
+        op4(&chain, &mut h, LEFT);
+        assert_eq!(own(), None);
     }
 
     #[test]
@@ -397,6 +519,8 @@ mod tests {
         for ftl in [
             include_str!("../i18n/en/fake_deafen.ftl"),
             include_str!("../i18n/ru/fake_deafen.ftl"),
+            include_str!("../i18n/pl/fake_deafen.ftl"),
+            include_str!("../i18n/es/fake_deafen.ftl"),
         ] {
             for key in ["menu-on", "menu-off"] {
                 assert!(
