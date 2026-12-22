@@ -699,6 +699,7 @@ pub(crate) mod tests {
             tray_icon: miss(),
             mention_avatars: miss(),
             member_header: miss(),
+            voice_user_row: miss(),
             hover_bar: Err("not in this test".into()),
             avatar_viewer: miss(),
             settings_menu: miss(),

@@ -142,6 +142,15 @@ pub fn user_color(
         .flatten()
 }
 
+/// The colour (`0xRRGGBB`) of `user`'s name under a voice channel in the channel list
+/// (`voiceUsers`, P.97): the row's builder knows the user, and the server is the one of the voice
+/// channel they are in ([`Names::voice_guild`]). `None` with `voiceUsers` off, for a user not in a
+/// server's voice channel, or one with no coloured role there.
+pub fn voice_user_color(names: &Names, options: Options, user: u64) -> Option<u32> {
+    let guild = names.voice_guild(user)?;
+    user_color(names, options, Surface::VoiceUser, Some(guild), user)
+}
+
 /// The colour of the member list's header of role `role` on server `guild`.
 pub fn header_color(names: &Names, options: Options, guild: u64, role: u64) -> Option<u32> {
     options
@@ -309,6 +318,40 @@ mod tests {
             )),
         );
         names
+    }
+
+    #[test]
+    fn a_voice_user_takes_the_colour_of_their_voice_channels_server() {
+        let names = model();
+        let o = Options::default();
+        // Not in voice yet.
+        assert_eq!(voice_user_color(&names, o, ANN), None);
+        let join = |user: u64, channel: &str| {
+            j(&format!(
+                r#"{{"guild_id":"{G}","user_id":"{user}","channel_id":{channel}}}"#
+            ))
+        };
+        names.observe("VOICE_STATE_UPDATE", &join(ANN, r#""50""#));
+        names.observe("VOICE_STATE_UPDATE", &join(BOB, r#""50""#));
+        assert_eq!(voice_user_color(&names, o, ANN), Some(0xFF0000));
+        assert_eq!(voice_user_color(&names, o, BOB), None);
+        let off = Options {
+            voice_users: false,
+            ..o
+        };
+        assert_eq!(voice_user_color(&names, off, ANN), None);
+        // Left voice.
+        names.observe("VOICE_STATE_UPDATE", &join(ANN, "null"));
+        assert_eq!(voice_user_color(&names, o, ANN), None);
+        // A server's own list of voice states.
+        names.observe(
+            "GUILD_CREATE",
+            &j(&format!(
+                r#"{{"id":"{G}","roles":[{{"id":"301","color":16711680,"position":1}}],
+                  "voice_states":[{{"user_id":"{ANN}","channel_id":"50"}}]}}"#
+            )),
+        );
+        assert_eq!(voice_user_color(&names, o, ANN), Some(0xFF0000));
     }
 
     #[test]

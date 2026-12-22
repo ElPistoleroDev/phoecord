@@ -38,11 +38,18 @@ pub struct Config {
     pub plugins_off: Vec<String>,
     /// `[phoenix]`: how `phoecord launch --channel phoenix` runs Desktop Phoenix (2.2.8).
     pub phoenix: Phoenix,
+    /// `[bypass]`: reaching Discord on networks that block it (`docs/BYPASS.md`). Off by default.
+    #[serde(skip_serializing_if = "is_default")]
+    pub bypass: phoecord_bypass::Settings,
     /// One table per plugin id; `enabled` is a key inside it, the rest are the plugin's own settings.
     pub plugins: BTreeMap<String, toml::Table>,
     /// Anything else in the file is kept as it is when the config is saved.
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+fn is_default(s: &phoecord_bypass::Settings) -> bool {
+    *s == Default::default()
 }
 
 impl Default for Config {
@@ -68,6 +75,7 @@ impl Default for Config {
             clients: Vec::new(),
             plugins_off: Vec::new(),
             phoenix: Phoenix::default(),
+            bypass: Default::default(),
             plugins,
             extra: toml::Table::new(),
         }
@@ -208,6 +216,17 @@ impl PhoenixTransport {
             PhoenixTransport::Auto => "auto",
             PhoenixTransport::Proxy => "proxy",
             PhoenixTransport::InProcess => "in-process",
+        }
+    }
+}
+
+impl Config {
+    /// The transport of a Phoenix launch: `asked` (the command line), else the config's. With the
+    /// bypass on, `auto` means the proxy: an in-process launch has none, and the bypass is there.
+    pub fn launch_transport(&self, asked: Option<PhoenixTransport>) -> PhoenixTransport {
+        match asked.unwrap_or(self.phoenix.transport) {
+            PhoenixTransport::Auto if self.bypass.may_go_light() => PhoenixTransport::Proxy,
+            transport => transport,
         }
     }
 }
@@ -498,6 +517,19 @@ pub fn host_matches(pattern: &str, host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bypass_needs_the_proxy() {
+        use PhoenixTransport::{Auto, InProcess, Proxy};
+        let mut cfg = Config::default();
+        assert_eq!(cfg.launch_transport(None), Auto);
+        cfg.bypass.mode = phoecord_bypass::Mode::Light;
+        assert_eq!(cfg.launch_transport(None), Proxy);
+        assert_eq!(cfg.launch_transport(Some(Auto)), Proxy);
+        assert_eq!(cfg.launch_transport(Some(InProcess)), InProcess);
+        cfg.phoenix.transport = InProcess;
+        assert_eq!(cfg.launch_transport(None), InProcess);
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("phoecord-test-{name}-{}", std::process::id()));

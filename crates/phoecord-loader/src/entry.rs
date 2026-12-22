@@ -96,6 +96,8 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
         DLL_PROCESS_DETACH if reserved.is_null() => {
             #[cfg(target_arch = "x86_64")]
             crate::hooks::detour::uninstall_poll();
+            #[cfg(target_arch = "x86_64")]
+            crate::hooks::voice_flow::uninstall();
             if let Ok(set) = crate::hook::global().try_lock() {
                 let _ = set.uninstall_all();
             }
@@ -239,6 +241,7 @@ fn run() {
     }
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
+    crate::voice_flow::start(&log, launched_in_process());
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
     }
@@ -529,6 +532,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_plain_folder_icon(log);
             patched |= install_mention_avatars(log, sigs, text, &v);
             patched |= install_member_header(log);
+            patched |= install_voice_user_color(log);
             patched |= install_avatar_viewer(log);
             patched |= install_settings_menu(log);
         }
@@ -683,14 +687,18 @@ fn start_oneko(log: &Logger) {
     }
 }
 
+/// Whether `phoecord launch` chose the in-process transport: no proxy runs then.
+fn launched_in_process() -> bool {
+    crate::choice::Launched::from_env().is_some_and(|l| l.mode == crate::choice::Mode::InProcess)
+}
+
 /// SoundboardToVoice (P.72) on a proxy launch, when it is on at start: the plugin runs in the
 /// proxy, the microphone is here. In an in-process launch `start::engine_from` does it.
 #[cfg(target_arch = "x86_64")]
 fn start_soundboard_to_voice(log: &Logger) {
     use crate::hooks::mic_block::{Plugins, watch};
     use phoecord_transport::config::{Config, Paths};
-    let in_process = crate::choice::Launched::from_env()
-        .is_some_and(|l| l.mode == crate::choice::Mode::InProcess);
+    let in_process = launched_in_process();
     let on = Config::load(&Paths::resolve().config)
         .is_ok_and(|c| c.is_enabled(phoecord_plugins::soundboard_to_voice::PLUGIN_ID));
     if on && !in_process {
@@ -3425,6 +3433,81 @@ fn install_emoji_command_patch(
     #[cfg(not(target_arch = "x86_64"))]
     {
         let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// RoleColorEverywhere's voice users (P.97), if the user switched the plugin on with `voiceUsers`,
+/// from the structural `voice_user_row` target. Returns whether it is in place.
+fn install_voice_user_color(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::voice_user_color;
+        use phoecord_transport::config::{Config, Paths};
+        let id = voice_user_color::ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        let on = Config::load(&paths.config).is_ok_and(|cfg| {
+            cfg.is_enabled("role_color_everywhere")
+                && crate::worker::plugin_flag(&cfg, "role_color_everywhere", "voiceUsers", true)
+        });
+        if !on {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.voice_user_row) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let v = match found {
+            Ok(v) => *v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the row builder and its theme lookup are the matches of the structural
+            // locator in this image, with the arguments and the palette offset it read.
+            Ok(mut set) => unsafe {
+                voice_user_color::prepare(
+                    &mut set,
+                    base + v.builder,
+                    base + v.theme,
+                    v.args,
+                    v.name_at,
+                    hook_log,
+                )
+            }
+            .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (voice user row builder {:#x}, {} arguments, name colour at palette +{:#x})",
+                    v.builder, v.args, v.name_at
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
         false
     }
 }

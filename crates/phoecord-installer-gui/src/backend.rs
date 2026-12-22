@@ -93,6 +93,19 @@ impl Mode {
         Ok(env)
     }
 
+    /// Stands for the Flow driver in a dry run, where nothing real is installed.
+    fn flow_sandbox(&self) -> Option<PathBuf> {
+        self.sandbox.as_ref().map(|s| s.join("flow-driver.txt"))
+    }
+
+    /// The installed Flow service's version.
+    pub fn flow_driver(&self) -> Option<String> {
+        match self.flow_sandbox() {
+            Some(f) => std::fs::read_to_string(f).ok(),
+            None => phoecord_installer::flow::installed(),
+        }
+    }
+
     pub fn system(&self) -> Box<dyn System> {
         match &self.sandbox {
             Some(s) => Box::new(DrySystem {
@@ -291,6 +304,8 @@ pub struct Status {
     pub portable: bool,
     /// macOS hides Discord's data folder from this program, so a Phoenix in it is not listed.
     pub phoenix_blocked: bool,
+    /// The version of the installed Flow service (Windows, `phoecord_installer::flow`).
+    pub flow_driver: Option<String>,
 }
 
 impl Status {
@@ -395,6 +410,7 @@ pub fn read_status(mode: &Mode) -> Status {
             }),
         portable,
         phoenix_blocked,
+        flow_driver: mode.flow_driver(),
     }
 }
 
@@ -431,6 +447,20 @@ pub enum Msg {
     DiscordBuild(crate::discord_build::Event),
     /// "Collect logs" finished: the zip, or why there is none.
     LogsCollected(Result<std::path::PathBuf, String>),
+    /// The Flow driver is being installed or removed (`tabs/bypass.rs`).
+    FlowDriver(FlowEvent),
+}
+
+/// How the job on the Flow driver goes.
+#[derive(Debug)]
+pub enum FlowEvent {
+    /// 0 to 100.
+    Progress(u8),
+    /// The size of the download in bytes, when it is known.
+    Size(Option<u64>),
+    /// How it went, and the version installed now.
+    Installed(Result<(), crate::bypass::Failure>, Option<String>),
+    Removed(Result<(), String>, Option<String>),
 }
 
 /// The window's handle on background work. Every job is a thread that ends by sending a message
@@ -560,6 +590,54 @@ impl Backend {
                 }
             })();
             b.send(Msg::DiscordAutostart(r.map_err(|e| format!("{e:#}"))));
+        });
+    }
+
+    /// Ask how big the Flow download is ([`FlowEvent::Size`]).
+    pub fn flow_size(&self) {
+        let dry = self.mode.is_dry();
+        self.spawn_job("flow-size", move || {
+            let size = if dry {
+                Some(2_100_000)
+            } else {
+                phoecord_installer::flow::package_size()
+            };
+            Some(Msg::FlowDriver(FlowEvent::Size(size)))
+        });
+    }
+
+    /// Download and install Flow: one administrator question, then [`FlowEvent`]s.
+    pub fn flow_install(&self) {
+        self.spawn("flow-install", move |b| {
+            let progress = |p: u8| b.send(Msg::FlowDriver(FlowEvent::Progress(p)));
+            let r = match b.mode.flow_sandbox() {
+                Some(f) => {
+                    for p in (0..=100).step_by(5) {
+                        progress(p);
+                        std::thread::sleep(Duration::from_millis(150));
+                    }
+                    std::fs::write(f, "0.0.0").map_err(Into::into)
+                }
+                None => phoecord_installer::flow::install(&progress),
+            };
+            b.send(Msg::FlowDriver(FlowEvent::Installed(
+                r.map_err(|e| crate::bypass::install_failure(&e)),
+                b.mode.flow_driver(),
+            )));
+        });
+    }
+
+    /// Take the Flow service, its driver and its folder off this PC.
+    pub fn flow_remove(&self) {
+        self.spawn("flow-remove", move |b| {
+            let r = match b.mode.flow_sandbox() {
+                Some(f) => std::fs::remove_file(f).map_err(Into::into),
+                None => phoecord_installer::flow::uninstall(),
+            };
+            b.send(Msg::FlowDriver(FlowEvent::Removed(
+                r.map_err(|e| format!("{e:#}")),
+                b.mode.flow_driver(),
+            )));
         });
     }
 

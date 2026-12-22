@@ -27,6 +27,9 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
+- The light step of the experimental bypass (crates/phoecord-proxy/src/bypass/) uses the
+  methods of ByeDPI by hufrea (https://github.com/hufrea/byedpi), MIT-licensed; its notice is
+  kept in LICENSES/MIT-byedpi.txt.
 - The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
   Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
   MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
@@ -58,6 +61,13 @@ Exceptions and third-party notices:
   dedicated to the public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt),
   drawn in white by scripts/make_connection_icons.py. The marks are trademarks
   of their owners.
+- PhoeCord Flow (packaging/flow/, a separate download): its strategies are from
+  zapret-discord-youtube by Flowseal (https://github.com/Flowseal/zapret-discord-youtube, commit
+  25e5ea9d), SplitWire-Turkey by Cagri Taskin (https://github.com/cagritaskn/SplitWire-Turkey) and
+  zapret-turkey-configs by Erdem Metin (https://github.com/erdometo/zapret-turkey-configs), all
+  MIT-licensed. The package itself carries zapret2 by bol-van (MIT), WinDivert by basil00
+  (LGPL-3.0 or GPL-2.0) and the Cygwin DLL (LGPL-3.0-or-later); see
+  packaging/flow/THIRD-PARTY.txt and packaging/flow/licenses/.
 - Code adapted from Vencord (GPL-3.0-or-later, Copyright (c) Vendicated and
   contributors) carries a header naming the original file.
 

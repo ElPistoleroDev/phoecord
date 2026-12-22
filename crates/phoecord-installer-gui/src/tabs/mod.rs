@@ -1,5 +1,6 @@
-//! The five tabs, as `impl App` blocks over the window's state.
+//! The six tabs, as `impl App` blocks over the window's state.
 
+pub mod bypass;
 pub mod catalog;
 mod discord_build;
 mod install;

@@ -561,7 +561,10 @@ async fn open(
                 .with_context(|| format!("connecting to {}", url.host))?,
             Some(tls_live),
         ),
-        Target::Test { addr, tls } => (tokio::net::TcpStream::connect(addr).await?, tls.clone()),
+        Target::Test { addr, tls } => (
+            tokio::net::TcpStream::connect(addr).await?.into(),
+            tls.clone(),
+        ),
     };
     tcp.set_nodelay(true).ok();
     let name = ServerName::try_from(url.host.clone()).map_err(|e| anyhow!("{e}"))?;

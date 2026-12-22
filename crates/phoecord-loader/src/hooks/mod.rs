@@ -181,8 +181,14 @@ pub mod spotify_player;
 pub mod status_bubble_probe;
 #[cfg(all(native_hooks, feature = "dll"))]
 pub mod toolbar;
+/// The bypass's light step for voice: the socket calls of the voice engine (`docs/BYPASS.md`).
+#[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
+pub mod voice_flow;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
+/// RoleColorEverywhere's `voiceUsers`: a voice user's row in the channel list takes their role
+/// colour (P.97).
+pub mod voice_user_color;
 pub use crate::found;
 /// MessageLogger's red text where the client takes the body's colour: the body builder.
 #[cfg(feature = "dll")]

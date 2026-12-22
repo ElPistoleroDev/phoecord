@@ -479,7 +479,7 @@ impl App {
 }
 
 /// A thin determinate bar, labelled for screen readers.
-fn bar(ui: &mut egui::Ui, frac: f32, label: &str) {
+pub(super) fn bar(ui: &mut egui::Ui, frac: f32, label: &str) {
     let (r, resp) =
         ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 4.0), Sense::hover());
     resp.widget_info(|| {
