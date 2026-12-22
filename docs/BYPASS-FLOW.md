@@ -10,7 +10,7 @@ A part of [`BYPASS.md`](BYPASS.md) (experimental, off by default, Windows x64 on
 4. `Start` answers once winws2 captures, usually within a second, at most in about 15. A `Start` while another strategy runs replaces it. `Status` says whether winws2 is still there.
 5. `Stop` ends winws2 and unloads the driver; the connection may stay open (a game is running). Closing the connection does the same. Without a client the service ends after 30 seconds.
 
-`error` starts with `other-tool` when somebody else's zapret, GoodbyeDPI or WinDivert program runs, `files` when a file is missing or was changed (often an antivirus), `unknown-strategy`, `bad-request`, or says what winws2 said last.
+`error` starts with `other-tool` when somebody else's zapret, GoodbyeDPI or WinDivert program runs, `files` when a file is missing, blocked by an antivirus or changed (it names the file), `unknown-strategy`, `bad-request`, or says what winws2 said last.
 
 **TCP timestamps.** `ALT`, `ALT3`, `ALT10` to `ALT13`, `SIMPLE FAKE`, `SIMPLE FAKE ALT2` and `FAKE TLS AUTO ALT3` mark their fake packets by an old TCP timestamp, and Windows sends none by default: then Discord's server takes the fake for real and the connection fails. Flowseal's `service.bat` switches them on for the whole PC with `netsh`. PhoeCord does not touch that setting: whoever opens a connection to Discord while Flow runs sets `TCP_TIMESTAMPS` (option 10 at `IPPROTO_TCP`, value 1) on its own socket *before* it connects. It needs no rights. Seen on a runner: with these nine a connection without the option fails, with it all 26 strategies work. **Not solved:** connections that `Discord.exe` or `Update.exe` open past the proxy have no such option, so these nine break them unless timestamps are on for the whole PC; a check made through the proxy does not see that.
 
@@ -52,12 +52,18 @@ Left out: `ALT5` (changes the first packet of a connection, before the host is k
 
 `phoecord-flow-<version>.zip` is built by `release.yml` (`scripts/package/flow-zip.py`). No third-party binary is in this repository: winws2, its Lua, Cygwin's DLL and the fakes come from the pinned commit, WinDivert from its author's own 2.2.2 release (the driver is the same file Flowseal has; its DLL is another build of that version, whose exact source nobody names). Each is checked by SHA-256; one that is gone or differs stops the release. Licences and source links are in the zip (`THIRD-PARTY.txt`).
 
+**A download of its own.** Nothing of Flow is in PhoeCord's setup, archives or portable package: `scripts/package/flow-outside.py` unpacks every one of them in the release build and looks for its files, pieces of them, their hashes and winws2's options; a find stops the release. PhoeCord's own programs know a revision number, not the table. `flow::package_size()` says how big the download is before it starts.
+
 1. The setup window fetches `SHA256SUMS`, its signature and the zip from the release of the *running* version, and checks the signature, the version in it and the hash.
 2. It writes them to a new temporary folder, locks `phoecord-flow.exe` against changes, reads it once more, and starts it as administrator (the one question).
 3. That program makes `%ProgramFiles%\PhoeCord Flow` with rights of its own (administrators write, users read), copies the three files **into it**, and checks everything again there: signature, version, hash, every third-party file against the hashes compiled in, no file that does not belong.
 4. It stops an older service, puts the new `bin` in place, makes the service and writes `version.txt` last. If a step fails before the old one is touched, the old one stays; after that, everything is removed.
 
 **Updates.** A PhoeCord update leaves an installed Flow alone, and it goes on working: the pipe's messages only get new optional fields, and strategies are the ones the service names. `flow::outdated()` says that this version carries a newer Flow (`revision` in `flow.json`, raised only when Flow changes, so not every release asks); `flow::install()` then replaces it, with one more administrator question.
+
+**Antiviruses.** WinDivert is a tool that antiviruses watch, and nothing here hides it: the driver is its author's signed file, winws2 and the rest are upstream's files unchanged under their own names, the zip is plain deflate, our program is not packed and has full version information, and PhoeCord never adds an exclusion or asks for one. The "Flow" workflow and every release build have Windows Defender scan the files with that day's signatures (`scripts/package/av-scan.ps1`), and the workflow runs Flow with Defender watching. Other antiviruses are not checked.
+
+When one takes a file, it is said by the file's name: `install` fails with it and leaves nothing (an older Flow that was not touched yet stays), `Start` answers `files: <name> was blocked ...`, and `flow::missing()` names a file that is gone when the service itself does not start. "By an antivirus" is certain only when Windows says so (errors 225 and 226); for a file that vanished or cannot be opened it says "most likely". PhoeCord goes on with its light steps.
 
 **Removing.** `flow::uninstall()` stops and deletes the service, unloads the driver and deletes the folder; it also works when any of them is missing, or the service's own program (Windows' `net`, `sc` and `rd` do it then). The program that does it cannot delete itself: it is moved to `C:\Windows\Temp`, writable by administrators only, and Windows deletes it at the next restart. Uninstalling PhoeCord does the same (`uninstall_all`, called by the NSIS uninstaller).
 
@@ -83,5 +89,5 @@ Flow is a program of SYSTEM that a normal user's programs can reach, plus a kern
 - A program of the *same user* can start Flow, choose its strategy, hold the pipe (then PhoeCord cannot use Flow) or stop it by that. It can also wait for the administrator question and show one of its own: Windows does not count that as a boundary either.
 - winws2, Cygwin's DLL and WinDivert are other people's programs, pinned and hashed but not reviewed by us. winws2 has no publisher's signature.
 - Any program *with* administrator rights can use a loaded WinDivert driver, as it could load its own.
-- Antiviruses report WinDivert as a risk tool; some delete it. Then `Start` says `files`.
+- An antivirus may block or delete WinDivert or winws2. Then `Start` says `files` and which one.
 - Whether an anti-cheat accepts the driver is not promised. Nothing here hides it.
