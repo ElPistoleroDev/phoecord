@@ -6,7 +6,7 @@
 
 use crate::{
     Found,
-    index::{Func, Index, Native, Op, Value},
+    index::{Func, Index, Isa, Native, Op, Value, flow},
     one,
 };
 
@@ -175,6 +175,10 @@ fn checks_client_message_first(ix: &Index<'_>, func: &Func<'_>) -> bool {
 /// in the other direction: [`last_editable_pick_either`], tried only when the old, more specific
 /// shape matches nothing, since 2.0.101321 also has one unrelated predicate that the broader shape
 /// alone would equally match (so the two are never merged into one query).
+///
+/// The Linux build (2.0.101989) compiles the newer shape, but reads the predicate's address out of
+/// the GOT once and calls it through the register ([`scans`]), and the predicate's own call is to
+/// an imported `memcmp` ([`calls_once`]).
 fn last_editable_pick(ix: &Index<'_>) -> Found<usize> {
     one(
         "last editable message predicate",
@@ -231,7 +235,7 @@ fn last_editable_pick_either(ix: &Index<'_>) -> Vec<usize> {
             })
         })
         .filter(|func| {
-            let callers = func.callers();
+            let callers = scans(ix, func);
             callers.len() == 1
                 && callers.iter().all(|scan| {
                     scan.steps().iter().any(|step| {
@@ -260,7 +264,136 @@ fn last_editable_heads<'ix>(ix: &'ix Index<'ix>, small: usize) -> Vec<Func<'ix>>
         })
     })
     .iter()
-    .filter(|func| func.size() <= small && func.calls().len() == 1)
+    .filter(|func| func.size() <= small && calls_once(ix, func))
     .copied()
     .collect()
+}
+
+/// Whether `ix` is a Linux x86-64 build, which calls other crates and libraries through the GOT.
+fn through_got(ix: &Index<'_>) -> bool {
+    matches!(ix.isa, Isa::X86_64 { win64: false })
+}
+
+/// Whether `func` makes exactly one call. An imported function has no address in the image, so
+/// [`Func::calls`] leaves out a Linux build's call to one.
+fn calls_once(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    match func.calls().len() {
+        0 if through_got(ix) => func.steps().iter().filter(|step| flow::calls(step)).count() == 1,
+        calls => calls == 1,
+    }
+}
+
+/// The functions that call `func`: by name, else (Linux) through a register they load its address
+/// into from the GOT.
+fn scans<'ix>(ix: &'ix Index<'ix>, func: &Func<'ix>) -> Vec<Func<'ix>> {
+    let callers = func.callers();
+    if !callers.is_empty() || !through_got(ix) {
+        return callers.iter().copied().collect();
+    }
+    let mut found = ix
+        .image
+        .pointers_to(func.start)
+        .into_iter()
+        .flat_map(|slot| {
+            ix.loaders(slot..slot + 1)
+                .iter()
+                .copied()
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable_by_key(|scan| scan.start);
+    found.dedup_by_key(|scan| scan.start);
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+    use crate::{
+        image::{Format, Segment, test_eh_frame},
+        index::test_image::{BASE, image},
+    };
+
+    /// Where the made-up Linux image keeps its GOT and its one literal.
+    const GOT: usize = BASE + 0x200;
+    const TEXT: usize = BASE + 0x300;
+
+    /// `read` over a made-up Linux image of `funcs` (offset from [`BASE`], code) with `got` at
+    /// [`GOT`].
+    fn linux<T>(funcs: &[(usize, &[u8])], got: &[usize], read: impl Fn(&Index<'_>) -> T) -> T {
+        const EH: usize = BASE + 0x1000;
+        let segment = |addr, bytes, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let mut code = vec![0xcc; 0x200];
+        for &(at, bytes) in funcs {
+            code[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let ranges = funcs
+            .iter()
+            .map(|&(at, bytes)| (BASE + at, BASE + at + bytes.len(), None))
+            .collect::<Vec<_>>();
+        let mut img = image(Format::Elf, Vec::new());
+        img.segments = vec![
+            segment(BASE, code, true),
+            segment(
+                GOT,
+                got.iter().flat_map(|at| at.to_le_bytes()).collect(),
+                false,
+            ),
+            segment(
+                TEXT,
+                b"a Display implementation returned an error".to_vec(),
+                false,
+            ),
+            segment(EH, test_eh_frame(EH, &ranges), false),
+        ];
+        img.eh_frame_hdr = Some(EH);
+        read(&Index::new(&img, Isa::X86_64 { win64: false }))
+    }
+
+    /// A predicate whose only call is to an import.
+    const PICK: [u8; 24] = [
+        0x80, 0x7e, 0x08, 0x00, // cmp byte [rsi+8], 0
+        0x75, 0x11, // jne to the ret
+        0x53, // push rbx
+        0x48, 0x8b, 0x1e, // mov rbx, [rsi]
+        0xff, 0x15, 0xf8, 0x01, 0x00, 0x00, // call [GOT + 8]
+        0x85, 0xc0, // test eax, eax
+        0x48, 0x0f, 0x44, 0xc3, // cmove rax, rbx
+        0x5b, // pop rbx
+        0xc3, // ret
+    ];
+
+    /// A scan at `at` that calls the predicate through a register.
+    fn scan(at: usize) -> Vec<u8> {
+        let slot = i32::try_from(GOT - BASE - at - 7).unwrap().to_le_bytes();
+        let mut code = vec![0x4c, 0x8b, 0x25]; // mov r12, [GOT]
+        code.extend(slot);
+        code.extend([
+            0x48, 0x8d, 0x5b, 0x10, // lea rbx, [rbx+10h]
+            0x41, 0xff, 0xd4, // call r12
+            0xc3, // ret
+        ]);
+        code
+    }
+
+    #[test]
+    fn a_predicate_called_through_a_register_is_the_last_editable_pick() {
+        let got = [BASE, 0];
+        let (one, two) = (scan(0x40), scan(0x80));
+        assert_eq!(
+            linux(&[(0, &PICK), (0x40, &one)], &got, last_editable_pick),
+            Ok(BASE)
+        );
+        // Not the predicate when nothing scans with it, or when two functions do.
+        assert!(linux(&[(0, &PICK)], &got, last_editable_pick).is_err());
+        let both: [(usize, &[u8]); 3] = [(0, &PICK), (0x40, &one), (0x80, &two)];
+        assert!(linux(&both, &got, last_editable_pick).is_err());
+    }
 }
