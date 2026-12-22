@@ -1745,6 +1745,9 @@ impl RowClicks {
                         );
                     }
                 }
+            } else {
+                // A row without a view (2.0.x) has nothing to notify: the next frame draws it.
+                crate::hooks::element_rules::refresh::want_frame();
             }
         })
     }
