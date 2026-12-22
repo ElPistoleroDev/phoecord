@@ -1122,7 +1122,9 @@ mod tests {
         assert!(
             looks
                 .iter()
-                .all(|l| l.layout.position != crate::hooks::element::ABSOLUTE),
+                .filter(|l| l.layout.position == crate::hooks::element::ABSOLUTE)
+                // Only an icon's bright copy, right over the icon.
+                .all(|l| (l.layout.top, l.layout.left) == ((1, 0.0), (1, 0.0))),
             "the bar is in the row's flow, taking width (the text field wraps before it)"
         );
         assert!(
