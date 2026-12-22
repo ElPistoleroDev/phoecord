@@ -188,6 +188,9 @@ fn read_elements(
     let mut sources: Vec<(Option<String>, usize)> = Vec::new();
     match table.get("file") {
         None => {}
+        Some(toml::Value::String(name)) if is_network_path(name) => {
+            problem(format!("file: {} is on another computer", name.trim()));
+        }
         Some(toml::Value::String(name)) if !name.trim().is_empty() => {
             let path = PathBuf::from(name.trim());
             let path = match base {
@@ -255,6 +258,15 @@ fn css_first_line(text: &str) -> usize {
         }
     }
     1
+}
+
+/// Whether `path`, as a theme writes it, names another computer (`\\server\share\x.png`) or a
+/// device. Windows signs the user in to that computer to read it, so whoever made the theme
+/// would be sent the user's sign-in proof; a theme's files are the user's own.
+pub fn is_network_path(path: &str) -> bool {
+    let slash = |b: &u8| matches!(b, b'/' | b'\\');
+    let b = path.trim().as_bytes();
+    b.first().is_some_and(slash) && b.get(1).is_some_and(|c| slash(c) || *c == b'?')
 }
 
 /// `[background]` of `theme.toml`:
@@ -359,6 +371,13 @@ impl Background {
                     image: Picture::Url(url.to_string()),
                     fit,
                 });
+            }
+            Some(toml::Value::String(s)) if is_network_path(s) => {
+                problem(
+                    "image",
+                    "a picture on another computer: copy it next to the theme",
+                );
+                return None;
             }
             Some(toml::Value::String(s)) if !s.trim().is_empty() => PathBuf::from(s.trim()),
             Some(_) => {
@@ -657,6 +676,33 @@ mod tests {
 
     fn hsla(h: f32, s: f32, l: f32, a: f32) -> Hsla {
         Hsla { h, s, l, a }
+    }
+
+    #[test]
+    fn a_theme_reads_no_file_of_another_computer() {
+        for path in [
+            r"\\server\share\x.png",
+            "//server/share/x.png",
+            r"\/server\share\x.png",
+            r" \\server@80\x.png",
+            r"\\?\UNC\server\share\x.png",
+            r"\??\UNC\server\share\x.png",
+        ] {
+            assert!(is_network_path(path), "{path}");
+            let text = format!("[background]\nimage = '{path}'\n[elements]\nfile = '{path}'\n");
+            let (theme, problems) = Theme::from_toml(&text, "t").unwrap();
+            assert!(theme.background.is_none() && theme.elements.is_none());
+            assert_eq!(problems.len(), 2, "{problems:?}");
+        }
+        for path in [
+            "x.png",
+            r"C:\pictures\x.png",
+            "/home/a/x.png",
+            r"\x.png",
+            "a//b.png",
+        ] {
+            assert!(!is_network_path(path), "{path}");
+        }
     }
 
     #[test]

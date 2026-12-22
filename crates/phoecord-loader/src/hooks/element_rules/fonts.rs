@@ -224,6 +224,10 @@ fn hook(wanted: bool) -> Result<(), String> {
 
 /// Reads the font file `url`, inside one of `roots`, once per path: the families it holds.
 fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
+    // Before anything looks for the file: looking is what reaches the other computer.
+    if crate::theme::is_network_path(url) {
+        return Err(format!("{url} is on another computer"));
+    }
     let path = roots
         .iter()
         .flatten()

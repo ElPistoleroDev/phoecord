@@ -98,6 +98,15 @@ pub struct State {
     greeted: bool,
 }
 
+/// An opened project without a background picture on another computer: reading it would sign the
+/// user in there, and the file may be anybody's. A picture the user picks is not touched.
+fn without_network_picture(mut project: Project) -> Project {
+    if phoecord_loader::theme::is_network_path(&project.settings.bg_image) {
+        project.settings.set("bgImage", &Value::from(""));
+    }
+    project
+}
+
 impl State {
     /// The project kept from the last start, or PDSTheme's defaults.
     pub fn load(stored: Option<String>) -> State {
@@ -538,6 +547,7 @@ impl App {
                     .map_err(|e| e.to_string())
                     .and_then(|t| {
                         Project::from_json_over(&t, self.themes.s().clone())
+                            .map(without_network_picture)
                             .map_err(|e| e.to_string())
                     });
                 match loaded {
@@ -1456,6 +1466,19 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/pds")
             .join(name)
+    }
+
+    #[test]
+    fn an_opened_project_keeps_no_picture_of_another_computer() {
+        let picture = |path: &str| {
+            let text = serde_json::json!({ "settings": { "bgImage": path } }).to_string();
+            without_network_picture(Project::from_json(&text).unwrap())
+                .settings
+                .bg_image
+                .clone()
+        };
+        assert_eq!(picture(r"\\server\share\x.png"), "");
+        assert_eq!(picture(r"C:\x.png"), r"C:\x.png");
     }
 
     #[test]
