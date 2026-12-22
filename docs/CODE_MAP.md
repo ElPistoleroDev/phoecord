@@ -14,8 +14,8 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 
 ## 1. Repository root
 
-| Path | What it is |
-|:---|:---|
+| Path | What it is | Watch out |
+|:---|:---|:---|
 | `Cargo.toml` | Workspace: members `crates/*`, default member `phoecord-cli`, shared `[workspace.package]` (edition 2024, MSRV 1.88, GPL-3.0-or-later), shared dependency versions, lints, release profile |
 | `Cargo.lock` | Locked versions; committed because the workspace ships binaries |
 | `catalog/` | The plugin catalog (1.3.11): `plugins.json` (the index, empty until a community plugin has a hashed download), `plugins.schema.json`, `README.md` (how to add an entry) |
@@ -605,8 +605,8 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 
 ### `phoecord-installer`
 
-| File | What |
-|:---|:---|
+| File | What | Watch out |
+|:---|:---|:---|
 | `src/lib.rs` | `Channel` (Stable, PTB, Canary, Phoenix), module list |
 | `src/discover.rs` | `discover()`: Stable/PTB/Canary on Windows, macOS, Linux (PATH, Flatpak, Snap); Desktop Phoenix on Windows and Linux: on Linux `linux_phoenix` finds `~/.config/discord{,ptb,canary,development}/phoenix-<version>/bin/discord-phoenix` (`Roots::config_dirs`, and `flatpak_config_dirs` for `~/.var/app/com.discordapp.Discord/config`; the version is the folder's name), `linux_phoenix_app_dir` (`~/.local/share/phoecord-phoenix/app`, PhoeCord's own install, a `clients` folder like the Windows one), `own_phoenix_dir` (per OS), `linux_icon`; on Windows the default one is ordinary Stable Discord's early access, the newest `%LOCALAPPDATA%\Discord\phoenix-<version>\` with a client (`early_access_in`, data `early_access_data` = `Discord\phoenix`), listed before any other Phoenix; PhoeCord's own install (`phoenix_app_dir`, `DiscordPhoenix\app`) is found only through `clients`; `is_early_access`, `is_phoecord_install` tell them apart (for the window's labels); `distribution` reads `launcher_settings.toml`, `switched_to_phoenix` gives the early-access Phoenix a Stable install stands for when it says `phoenix`; `discover_with(extra)` adds the folders from `clients`, one entry per real folder (canonical paths); `is_listed` for Choose folder; `clients_at(dir)` checks a folder the user picked (for Phoenix: `DiscordPhoenix`, its `app` folder, the folder above, or a `phoenix-x.y.z`); `discover_in(&Roots)` for tests; `Roots::system()` in portable mode looks only in `<root>\phoenix` (never the PC's Discord or Phoenix) | Never auto-discover `DiscordPhoenix\app` again: `early_access::adopt_phoecord_install` moved it into `clients` once, and a user who took it out wants it out |
 | `src/early_access.rs` | Early-access Phoenix inside ordinary Discord (2026-12-11): `linux_shortcuts` (3.4.5: the "Discord Phoenix (PhoeCord)" `.desktop` entries in `applications_dir`, `Exec` = `phoecord launch --channel phoenix`, `--client <folder>` for PhoeCord's own install, the Phoenix package's icon or `discord`; logged as files, rewritten only when the text changes), `ensure_shortcuts` (Windows) (the "Discord Phoenix (PhoeCord)" shortcuts, Start menu and desktop, made again when gone; a second one `install_shortcut_name` only when PhoeCord's own install exists), `repair_shortcut_icons` / `phoenix_shortcut_files` (an old Phoenix `.lnk` without the ID and icon gets them; nothing is touched when it has both), `adopt_phoecord_install` / `list_phoecord_install` (PhoeCord's install into `clients`), `wanted` / `remove_all` / `remove_markers` (uninstall's sweep of the `version.dll` and `phoecord-loader.txt` the 0.10.x build placed in `phoenix-*`, and its markers) | Nothing is placed in Discord's folder any more; `loader::ensure_loader` must skip the `phoenix-early-access` channel (an old log's; it would copy into Discord's `app-*`) |
@@ -795,8 +795,8 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 
 ## 4. Scripts
 
-| Script | What |
-|:---|:---|
+| Script | What | Watch out |
+|:---|:---|:---|
 | `scripts/check.sh`, `scripts/check.ps1` | All checks in order, stop at first failure (see `AGENTS.md`) |
 | `scripts/new-update-key.ps1` | Owner only, once: makes the minisign release key; the public key goes to `crates/phoecord-installer/update-key.pub` (committed, compiled into the updater), the secret key stays offline (`%USERPROFILE%\.minisign\phoecord-update.key` by default) | Refuses to replace an existing key: a new key cuts installed copies off automatic updates |
 | `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key.pub`, uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
