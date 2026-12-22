@@ -11,7 +11,7 @@ fn main() -> anyhow::Result<()> {
             None => println!("nothing to remove"),
         },
         Some("size") => {
-            println!("{}", flow::package_size()?);
+            println!("{}", flow::package_size().unwrap_or(0));
             return Ok(());
         }
         Some("status") => {}

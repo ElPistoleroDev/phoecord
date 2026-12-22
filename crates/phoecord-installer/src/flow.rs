@@ -37,12 +37,31 @@ pub fn outdated() -> bool {
         .is_some_and(|(_, revision)| revision < phoecord_flow::REVISION)
 }
 
-/// How many bytes [`install`] will download, from the release of the running version. One request,
-/// so not for the UI thread; for showing before the user decides.
-pub fn package_size() -> Result<u64> {
+/// The error of [`install`] when an antivirus took or locked one of Flow's files: its name, without
+/// a path (`anyhow::Error::downcast_ref` finds it). Windows does not always say who did it.
+#[derive(Debug)]
+pub struct BlockedFile(pub String);
+
+impl std::fmt::Display for BlockedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} was blocked or removed, most likely by an antivirus",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for BlockedFile {}
+
+/// How many bytes [`install`] will download, from the release of the running version; `None` when it
+/// cannot be looked up. One request, so not for the UI thread; for showing before the user decides.
+pub fn package_size() -> Option<u64> {
     let version = phoecord_flow::VERSION;
     let url = format!("{}/{}", base_url(version), package::asset_name(version));
-    update::http_size(&url, SMALL_LIMIT).context("the size of Flow could not be looked up")
+    update::http_size(&url, SMALL_LIMIT)
+        .inspect_err(|e| tracing::debug!("flow: no size: {e:#}"))
+        .ok()
 }
 
 /// A file of the installed Flow that is gone, for when the service does not start: most likely an
@@ -194,24 +213,28 @@ mod on_windows {
     fn elevated(exe: &Path, args: &OsStr, parts: &[String]) -> Result<()> {
         match elevate::run(exe, args) {
             Ok(0) => Ok(()),
-            Ok(code) => bail!(match Exit::from_code(code) {
-                Some(Exit::Blocked(n)) if parts.get(usize::from(n)).is_some() => format!(
-                    "{} was blocked or removed, most likely by an antivirus",
-                    parts[usize::from(n)]
-                ),
-                Some(e) => e.text().to_string(),
-                None => format!("the administrator step failed (code {code})"),
-            }),
+            Ok(code) => Err(answer(code, parts)),
             Err(Failed::Refused) => bail!("the administrator question was declined"),
             Err(Failed::TimedOut) => bail!("the administrator step took too long"),
             Err(Failed::Other(e)) => {
                 let name = exe.file_name().unwrap_or_default().to_string_lossy();
-                bail!(
-                    files::blocked(&name, &e).unwrap_or_else(|| format!(
-                        "the administrator step could not be started: {e}"
-                    ))
-                )
+                match files::blocked(&name, &e) {
+                    Some(_) => Err(BlockedFile(name.into_owned()).into()),
+                    None => bail!("the administrator step could not be started: {e}"),
+                }
             }
+        }
+    }
+
+    /// The elevated step's exit code as an error.
+    fn answer(code: u32, parts: &[String]) -> anyhow::Error {
+        match Exit::from_code(code) {
+            Some(Exit::Taken) => BlockedFile(package::asset_name(phoecord_flow::VERSION)).into(),
+            Some(Exit::Blocked(n)) if parts.get(usize::from(n)).is_some() => {
+                BlockedFile(parts[usize::from(n)].clone()).into()
+            }
+            Some(e) => anyhow::anyhow!(e.text()),
+            None => anyhow::anyhow!("the administrator step failed (code {code})"),
         }
     }
 
@@ -238,7 +261,7 @@ mod on_windows {
     /// A file error in words, an antivirus's work by its name.
     fn told(name: &str, e: std::io::Error) -> anyhow::Error {
         match files::blocked(name, &e) {
-            Some(why) => anyhow::anyhow!(why),
+            Some(_) => BlockedFile(name.to_string()).into(),
             None => anyhow::Error::new(e).context(format!("writing {name}")),
         }
     }
@@ -317,6 +340,27 @@ mod on_windows {
             assert_eq!(
                 a.to_str().unwrap(),
                 r#"/d /s /c ""C:\Windows\System32\net.exe" stop PhoeCordFlow /y & "C:\Windows\System32\sc.exe" delete PhoeCordFlow & rd /s /q "C:\Program Files\PhoeCord Flow"""#
+            );
+        }
+
+        #[test]
+        fn a_blocked_file_is_an_error_of_its_own() {
+            let parts = ["phoecord-flow.exe".to_string(), "winws2.exe".to_string()];
+            let name = |e: anyhow::Error| e.downcast_ref::<BlockedFile>().map(|b| b.0.clone());
+            let blocked = Exit::Blocked(1).code();
+            assert_eq!(name(answer(blocked, &parts)).unwrap(), "winws2.exe");
+            assert!(
+                name(answer(Exit::Taken.code(), &parts))
+                    .unwrap()
+                    .ends_with(".zip")
+            );
+            assert_eq!(name(answer(Exit::Service.code(), &parts)), None);
+            assert_eq!(name(answer(Exit::Blocked(9).code(), &parts)), None);
+            let virus = std::io::Error::from_raw_os_error(225);
+            assert_eq!(name(told("winws2.exe", virus)).unwrap(), "winws2.exe");
+            assert_eq!(
+                name(told("x", std::io::Error::from_raw_os_error(112))),
+                None
             );
         }
 

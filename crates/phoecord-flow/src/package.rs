@@ -120,7 +120,7 @@ pub fn service(zip: &[u8]) -> Result<Vec<u8>, Bad> {
 pub fn parts<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut v: Vec<String> = names
         .into_iter()
-        .filter(|n| !is_notice(n))
+        .filter(|n| !is_notice(n) && !n.ends_with('/'))
         .map(str::to_string)
         .collect();
     v.sort();
@@ -273,6 +273,17 @@ pub(crate) mod tests {
         assert_eq!(parts_of(&good_zip()), [EXE, "winws2.exe"]);
         assert_eq!(parts(all.keys().map(String::as_str)), parts_of(&good_zip()));
         assert_eq!(service(&good_zip()).unwrap(), b"service");
+        // A folder's own entry does not move the places.
+        let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        z.add_directory("licenses", o).unwrap();
+        for (n, b) in [("winws2.exe", &b"winws"[..]), (EXE, b"service")] {
+            z.start_file(n, o).unwrap();
+            z.write_all(b).unwrap();
+        }
+        let zip = z.finish().unwrap().into_inner();
+        let all = unpack(&zip, &t).unwrap();
+        assert_eq!(parts(all.keys().map(String::as_str)), parts_of(&zip));
         assert!(service(&zip_of(&[("winws2.exe", b"winws")])).is_err());
         let base: [(&str, &[u8]); 2] = [("winws2.exe", b"winws"), (EXE, b"service")];
         for bad in [
