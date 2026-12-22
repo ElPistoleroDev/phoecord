@@ -27,6 +27,9 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
+- The light step of the experimental bypass (crates/phoecord-proxy/src/bypass/) uses the
+  methods of ByeDPI by hufrea (https://github.com/hufrea/byedpi), MIT-licensed; its notice is
+  kept in LICENSES/MIT-byedpi.txt.
 - The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
   Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
   MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
