@@ -376,6 +376,7 @@ impl Ladder {
 
     /// The live settings (off also while an `upstream` proxy is set).
     pub fn settings(&mut self, set: Settings, now: Now) {
+        let paused = self.paused();
         let old = std::mem::replace(&mut self.set, set);
         if !self.set.may_go_light() {
             self.stop();
@@ -392,6 +393,7 @@ impl Ladder {
             return;
         }
         if old.may_use_flow() == self.set.may_use_flow() {
+            self.follow_pause(paused, now);
             return;
         }
         self.flow = Flow::Unknown;
@@ -448,6 +450,11 @@ impl Ladder {
     pub fn game(&mut self, runs: bool, now: Now) {
         let before = self.paused();
         self.game = runs;
+        self.follow_pause(before, now);
+    }
+
+    /// A game or the setting for games changed; `before`: whether Flow was paused until now.
+    fn follow_pause(&mut self, before: bool, now: Now) {
         if before == self.paused() || self.state == State::Off {
             return;
         }
@@ -1521,6 +1528,31 @@ mod tests {
     }
 
     #[test]
+    fn the_pause_for_games_switched_while_a_game_runs() {
+        let no_pause = Settings {
+            pause_for_games: false,
+            ..auto()
+        };
+        let mut l = on_flow();
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(9));
+        }
+        l.game(true, s(10));
+        assert_eq!((l.want().flow, l.want().job), (None, None));
+        l.settings(no_pause, s(11));
+        answer(&mut l, None, Some("X"), all(), 12);
+        // And on again in the middle of a check: it would be one without Flow.
+        for _ in 0..3 {
+            l.strike(Part::Chat, s(100));
+        }
+        assert!(l.want().job.is_some());
+        l.settings(auto(), s(101));
+        assert_eq!((l.want().flow, l.want().job), (None, None));
+        l.game(false, s(102));
+        answer(&mut l, None, Some("X"), all(), 103);
+    }
+
+    #[test]
     fn an_old_answer_is_not_listened_to() {
         let mut l = begun(light());
         let old = l.want().job.unwrap().id;
@@ -1552,7 +1584,17 @@ mod tests {
             l.tick(s(now), now);
             let want = l.want();
             match dice(40) {
-                0 => l.settings(if dice(4) == 0 { light() } else { auto() }, s(now)),
+                0 => {
+                    let set = match dice(6) {
+                        0 | 1 => light(),
+                        2 => Settings {
+                            pause_for_games: false,
+                            ..auto()
+                        },
+                        _ => auto(),
+                    };
+                    l.settings(set, s(now));
+                }
                 1 => l.settings(Settings::default(), s(now)),
                 2 => l.network(
                     [None, Some("home".into()), Some("work".into())][dice(3) as usize].clone(),
