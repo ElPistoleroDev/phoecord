@@ -168,7 +168,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Check before you run.** Releases have no publisher certificate. Compare the file with `SHA256SUMS` from the same release:" },
             { code: "# Windows\nGet-FileHash .\\<file> -Algorithm SHA256\n# macOS\nshasum -a 256 <file>\n# Linux\nsha256sum -c SHA256SUMS --ignore-missing" },
             { p: "`SHA256SUMS` itself is signed with PhoeCord's minisign release key: `minisign -Vm SHA256SUMS -p update-key-2.pub` must print \"Signature and comment signature verified\". The key is in [`crates/phoecord-installer/`](" + REPO + "/tree/main/crates/phoecord-installer) (`update-key.pub` for 0.10.4 and older)." },
-            { p: "**Automatic updates.** At most once an hour an installed PhoeCord checks GitHub for a newer published release (no drafts, no prereleases), in the background of the window and of the proxy and a few seconds after Discord has started through the shortcut. It downloads the installer, `SHA256SUMS` and `SHA256SUMS.minisig` and verifies them. It installs the update when you start Discord with the **Discord Phoenix (PhoeCord)** shortcut while no Discord is open (on Windows a small \"Updating PhoeCord\" window shows while the setup runs, then Discord opens on the new version), or when the PhoeCord window or the background proxy starts, or in the background once Discord is closed. Never mid-session. In Discord a toast says \"PhoeCord <version> is ready\" within seconds of the download and how to get it (restart Discord with Ctrl+R: it installs before the client starts), and after an update another one links to \"What's new\". On Linux the window asks for your password." },
+            { p: "**Automatic updates.** At most once an hour an installed PhoeCord checks GitHub for a newer published release (no drafts, no prereleases), in the background of the window and of the proxy and a few seconds after Discord has started through the shortcut. It downloads the installer, `SHA256SUMS` and `SHA256SUMS.minisig` and verifies them. It installs the update when you start Discord with the **Discord Phoenix (PhoeCord)** shortcut while no Discord is open (on Windows a small \"Updating PhoeCord\" window shows while the setup runs, then Discord opens on the new version), or when the PhoeCord window or the background proxy starts, or in the background once Discord is closed. Never mid-session. In Discord a toast says \"PhoeCord <version> is ready\" within seconds of the download and how to get it (restart Discord, Ctrl+R on Windows: it installs before the client starts), and after an update another one links to \"What's new\". On Linux the window asks for your password." },
             { ul: [
               "Turn it off: Settings in the window, or `[update] auto = false` in `config.toml`.",
               "Check now: `phoecord upgrade`. State is in `updates/state.json` in the data folder.",
@@ -206,7 +206,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { code: "phoecord plugins                # list with on/off\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle fake_nitro" },
             { ul: [
               "A **Gateway plugin** takes effect when Discord reconnects: restart Discord (Ctrl+R on Windows).",
-              "Plugin settings live in `config.toml` (section `[plugins.<id>]`) and in the window's Settings; the file is reloaded on change, and a mistake is reported as `config not reloaded` in the log.",
+              "Plugin settings live in `config.toml` (section `[plugins.<id>]`) and, on Phoenix, on PhoeCord's **Plugins** page in Discord's settings; the file is reloaded on change, and a mistake is reported as `config not reloaded` in the log.",
               "Many plugins answer in chat to a `/phoecord ...` command with a local message only you see.",
               "A plugin's entry in a message's right-click menu is drawn only where it fits (Silent Delete on your own messages, image entries on messages with an image, and so on). Plugin buttons in the chat bar and under Home in the server list are icons; hover one for its name.",
               "Browse everything, with status and layer, on the [Plugins](/plugins) page.",
@@ -461,7 +461,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { ul: [
               "**REST** request and response events: filter with `\"METHOD route\"` (with a space), for example `\"POST /channels/*/messages\"`.",
               "**Gateway** dispatches (incoming) and outgoing frames, plus `PHOECORD_LOCAL_DELETE` (your own message deletes, before Discord confirms) and `PHOECORD_TIMER`.",
-              "**UI events**: `ui:menu_action`, `ui:user_menu_action`, `ui:channel_menu_action`, `ui:server_menu_action` when a plugin's `[[menu]]` entry is clicked in Phoenix's context menus; `ui:modal_field`, `ui:modal_action`, `ui:modal_closed` for a modal the plugin opened with `Host::open_modal` (Phoenix, in-process).",
+              "**UI events**: `ui:menu_action`, `ui:user_menu_action`, `ui:channel_menu_action`, `ui:server_menu_action` when a plugin's `[[menu]]` entry is clicked in Phoenix's context menus; `ui:chat_bar_action`, `ui:server_list_action`, `ui:title_bar_action`, `ui:settings_page_action` and `ui:shortcut_action` for its buttons, settings page and keys; `ui:modal_field`, `ui:modal_action`, `ui:modal_closed` for a window a built-in plugin opened with `Host::open_modal` (WASM packages cannot open one yet). All of them need Discord Phoenix.",
               "Messages sent or edited with files (`multipart/form-data`) reach plugins with `payload_json` as the body.",
             ] },
             {
@@ -497,7 +497,7 @@ export const WIKI: Record<Lang, Group[]> = {
           blocks: [
             { ul: [
               "Lay the package out as above, fill in `plugin.toml`, and version it with SemVer. v1 freeze means additive changes only.",
-              "Describe settings with `[[setting]]` (kinds: bool, number, text, choice, list) so the settings tab can draw them; label menu entries and settings in `i18n/<lang>.ftl`.",
+              "Describe settings with `[[setting]]` (kinds: bool, number, text, choice, list) so PhoeCord's Plugins page can draw them; label menu entries and settings in `i18n/<lang>.ftl`.",
               "Users install with `phoecord install <id>` (catalog) or `phoecord install <https://...zip>`; `phoecord catalog` lists what is available, `phoecord update` updates.",
               "Community catalog: `catalog/plugins.json` in the repository. The review checks the rights you ask for.",
               "Licence: your plugin may be any licence; the SDK, `wit/` and templates are MIT.",
@@ -669,7 +669,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Проверьте перед запуском.** У релизов нет сертификата издателя. Сверьте файл с `SHA256SUMS` из того же релиза:" },
             { code: "# Windows\nGet-FileHash .\\<файл> -Algorithm SHA256\n# macOS\nshasum -a 256 <файл>\n# Linux\nsha256sum -c SHA256SUMS --ignore-missing" },
             { p: "Сам `SHA256SUMS` подписан ключом релизов PhoeCord (minisign): `minisign -Vm SHA256SUMS -p update-key-2.pub` должен вывести «Signature and comment signature verified». Ключ лежит в [`crates/phoecord-installer/`](" + REPO + "/tree/main/crates/phoecord-installer) (`update-key.pub` для 0.10.4 и старше)." },
-            { p: "**Автообновление.** Не чаще раза в час установленный PhoeCord проверяет на GitHub более новый опубликованный релиз (не черновик и не пре-релиз): в фоне окна и прокси и через несколько секунд после запуска Discord ярлыком. Он скачивает установщик, `SHA256SUMS` и `SHA256SUMS.minisig` и проверяет их. Ставит обновление, когда вы запускаете Discord ярлыком **Discord Phoenix (PhoeCord)** и другой Discord не открыт (в Windows на время установки виден маленький экран «Обновляем PhoeCord», потом Discord откроется уже на новой версии), или при запуске окна PhoeCord или фонового прокси, или в фоне, когда Discord закрыт. Посреди сессии никогда. В Discord уведомление «PhoeCord <версия> готов» появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord через Ctrl+R: оно ставится до старта клиента), а после обновления второе уведомление даёт ссылку «Что нового». В Linux окно спросит пароль." },
+            { p: "**Автообновление.** Не чаще раза в час установленный PhoeCord проверяет на GitHub более новый опубликованный релиз (не черновик и не пре-релиз): в фоне окна и прокси и через несколько секунд после запуска Discord ярлыком. Он скачивает установщик, `SHA256SUMS` и `SHA256SUMS.minisig` и проверяет их. Ставит обновление, когда вы запускаете Discord ярлыком **Discord Phoenix (PhoeCord)** и другой Discord не открыт (в Windows на время установки виден маленький экран «Обновляем PhoeCord», потом Discord откроется уже на новой версии), или при запуске окна PhoeCord или фонового прокси, или в фоне, когда Discord закрыт. Посреди сессии никогда. В Discord уведомление «PhoeCord <версия> готов» появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord, в Windows Ctrl+R: оно ставится до старта клиента), а после обновления второе уведомление даёт ссылку «Что нового». В Linux окно спросит пароль." },
             { ul: [
               "Отключить: настройки окна или `[update] auto = false` в `config.toml`.",
               "Проверить сейчас: `phoecord upgrade`. Состояние лежит в `updates/state.json` в папке данных.",
@@ -707,7 +707,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { code: "phoecord plugins                # список с состоянием\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle fake_nitro" },
             { ul: [
               "**Плагин Gateway** вступает в силу при переподключении Discord: перезапустите Discord (Ctrl+R в Windows).",
-              "Настройки плагинов лежат в `config.toml` (раздел `[plugins.<id>]`) и в настройках окна; файл перечитывается при изменении, а ошибка отмечается в логе как `config not reloaded`.",
+              "Настройки плагинов лежат в `config.toml` (раздел `[plugins.<id>]`), а в Phoenix ещё и на странице **Плагины** PhoeCord в настройках Discord; файл перечитывается при изменении, а ошибка отмечается в логе как `config not reloaded`.",
               "Многие плагины отвечают в чате на команду `/phoecord ...` локальным сообщением, видимым только вам.",
               "Пункт плагина в меню сообщения рисуется только там, где он подходит (Silent Delete у ваших сообщений, пункты про картинки у сообщений с картинкой и так далее). Кнопки плагинов в поле ввода и под Home в списке серверов это иконки; наведите на неё, чтобы увидеть название.",
               "Все плагины со статусом и слоем есть на странице [Плагины](/ru/plugins).",
@@ -962,7 +962,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { ul: [
               "События **REST** (запрос и ответ): фильтр `\"METHOD route\"` (с пробелом), например `\"POST /channels/*/messages\"`.",
               "События **Gateway** (входящие) и исходящие кадры, а также `PHOECORD_LOCAL_DELETE` (ваши собственные удаления сообщений, до подтверждения Discord) и `PHOECORD_TIMER`.",
-              "**События UI**: `ui:menu_action`, `ui:user_menu_action`, `ui:channel_menu_action`, `ui:server_menu_action` приходят, когда в контекстном меню Phoenix нажат пункт `[[menu]]` плагина; `ui:modal_field`, `ui:modal_action`, `ui:modal_closed` приходят для модального окна, которое плагин открыл через `Host::open_modal` (Phoenix, внутри процесса).",
+              "**События UI**: `ui:menu_action`, `ui:user_menu_action`, `ui:channel_menu_action`, `ui:server_menu_action` приходят, когда в контекстном меню Phoenix нажат пункт `[[menu]]` плагина; `ui:chat_bar_action`, `ui:server_list_action`, `ui:title_bar_action`, `ui:settings_page_action` и `ui:shortcut_action` приходят от его кнопок, страницы настроек и клавиш; `ui:modal_field`, `ui:modal_action`, `ui:modal_closed` приходят от окна, которое встроенный плагин открыл через `Host::open_modal` (WASM-пакеты пока не могут открывать окна). Все они требуют Discord Phoenix.",
               "Сообщения, отправленные или изменённые с файлами (`multipart/form-data`), доходят до плагинов с `payload_json` в качестве тела.",
             ] },
             {
@@ -998,7 +998,7 @@ export const WIKI: Record<Lang, Group[]> = {
           blocks: [
             { ul: [
               "Разложите пакет как показано выше, заполните `plugin.toml` и версионируйте по SemVer. Заморозка v1 означает только добавляющие изменения.",
-              "Описывайте настройки через `[[setting]]` (виды: bool, number, text, choice, list), чтобы вкладка настроек могла их нарисовать; подписи пунктов меню и настроек кладите в `i18n/<lang>.ftl`.",
+              "Описывайте настройки через `[[setting]]` (виды: bool, number, text, choice, list), чтобы страница «Плагины» PhoeCord могла их нарисовать; подписи пунктов меню и настроек кладите в `i18n/<lang>.ftl`.",
               "Пользователи ставят командой `phoecord install <id>` (каталог) или `phoecord install <https://...zip>`; `phoecord catalog` показывает доступное, `phoecord update` обновляет.",
               "Каталог сообщества: `catalog/plugins.json` в репозитории. При проверке смотрят на запрошенные права.",
               "Лицензия: ваш плагин может быть под любой лицензией; SDK, `wit/` и шаблоны под MIT.",

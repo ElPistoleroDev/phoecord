@@ -27,7 +27,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "How is PhoeCord different from Vencord?",
-          a: "Vencord patches JavaScript inside Electron. Phoenix has no JavaScript to patch, so PhoeCord works in two layers: a local **network** layer that rewrites Discord's REST and Gateway traffic, and a small in-process **UI** layer (the loader) for themes, a settings tab and on-screen extras. Plugin names match Vencord's, so your settings import one to one.",
+          a: "Vencord patches JavaScript inside Electron. Phoenix has no JavaScript to patch, so PhoeCord works in two layers: a local **network** layer that rewrites Discord's REST and Gateway traffic, and a small in-process **UI** layer (the loader) for themes, settings pages and on-screen plugins. Plugin names match Vencord's, so your settings import one to one.",
         },
         {
           q: "Does it work with the Discord I use now (Electron)?",
@@ -107,7 +107,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it update itself?",
-          a: "Yes. At most once an hour an installed PhoeCord checks GitHub for a new published release (in the background of the PhoeCord window and of its proxy, and a few seconds after Discord has started through the shortcut), downloads the installer and checks it against `SHA256SUMS` and its signature. It installs it the next time you start Discord through PhoeCord's shortcut while no Discord is open (Windows shows a small \"Updating PhoeCord\" window while the setup runs, then Discord opens on the new version), or when the PhoeCord window or its background proxy starts, or in the background once Discord is closed. It never updates in the middle of a session. Inside Discord a note says **PhoeCord <version> is ready** within seconds of the download and how to get it (restart Discord with Ctrl+R: the update installs before the client starts), and after an update another one links to what's new. To check right away, press **Check for updates** in the PhoeCord window's Settings (1.0.4 and newer). Command-line archives and source builds are never updated automatically.",
+          a: "Yes. At most once an hour an installed PhoeCord checks GitHub for a new published release (in the background of the PhoeCord window and of its proxy, and a few seconds after Discord has started through the shortcut), downloads the installer and checks it against `SHA256SUMS` and its signature. It installs it the next time you start Discord through PhoeCord's shortcut while no Discord is open (Windows shows a small \"Updating PhoeCord\" window while the setup runs, then Discord opens on the new version), or when the PhoeCord window or its background proxy starts, or in the background once Discord is closed. It never updates in the middle of a session. Inside Discord a note says **PhoeCord <version> is ready** within seconds of the download and how to get it (restart Discord, Ctrl+R on Windows: the update installs before the client starts), and after an update another one links to what's new. To check right away, press **Check for updates** in the PhoeCord window's Settings (1.0.4 and newer). Command-line archives and source builds are never updated automatically.",
         },
         {
           q: "How do I stop automatic updates?",
@@ -233,7 +233,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "My Nitro colour theme turned grey.",
-          a: "That is ClientTheme. With its default colour it repaints Discord's own Nitro colour theme grey. Turn ClientTheme off on the **Plugins** page (restart Discord with Ctrl+R if the grey stays) and your theme comes back.",
+          a: "That is ClientTheme. With its default colour it repaints Discord's own Nitro colour theme grey. Turn ClientTheme off on the **Plugins** page (restart Discord if the grey stays) and your theme comes back.",
         },
         {
           q: "I picked a PhoeCord theme and nothing changed.",
@@ -357,7 +357,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Чем PhoeCord отличается от Vencord?",
-          a: "Vencord патчит JavaScript внутри Electron. В Phoenix JavaScript нет, поэтому PhoeCord работает в два слоя: локальный **сетевой** слой, который переписывает REST- и Gateway-трафик Discord, и небольшой **UI-слой** внутри процесса (загрузчик) для тем, вкладки настроек и элементов на экране. Названия плагинов совпадают с Vencord, поэтому настройки переносятся один в один.",
+          a: "Vencord патчит JavaScript внутри Electron. В Phoenix JavaScript нет, поэтому PhoeCord работает в два слоя: локальный **сетевой** слой, который переписывает REST- и Gateway-трафик Discord, и небольшой **UI-слой** внутри процесса (загрузчик) для тем, страниц настроек и экранных плагинов. Названия плагинов совпадают с Vencord, поэтому настройки переносятся один в один.",
         },
         {
           q: "Работает ли он с моим нынешним Discord (Electron)?",
@@ -437,7 +437,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Он обновляется сам?",
-          a: "Да. Не чаще раза в час установленный PhoeCord проверяет на GitHub новый опубликованный релиз (в фоне окна PhoeCord и его прокси, и через несколько секунд после запуска Discord ярлыком), скачивает установщик и сверяет его с `SHA256SUMS` и подписью. Ставит его при следующем запуске Discord через ярлык PhoeCord, если другой Discord не открыт (в Windows на время установки виден маленький экран «Обновляем PhoeCord», потом Discord открывается уже на новой версии), или при запуске окна PhoeCord или его фонового прокси, или в фоне, когда Discord закрыт. В середине сессии он никогда не обновляется. Внутри Discord уведомление **PhoeCord <версия> готов** появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord через Ctrl+R: обновление ставится до старта клиента), а после обновления второе уведомление даёт ссылку на список изменений. Проверить сразу можно кнопкой **Проверить обновления** в настройках окна PhoeCord (1.0.4 и новее). Консольные архивы и сборки из исходников автоматически не обновляются.",
+          a: "Да. Не чаще раза в час установленный PhoeCord проверяет на GitHub новый опубликованный релиз (в фоне окна PhoeCord и его прокси, и через несколько секунд после запуска Discord ярлыком), скачивает установщик и сверяет его с `SHA256SUMS` и подписью. Ставит его при следующем запуске Discord через ярлык PhoeCord, если другой Discord не открыт (в Windows на время установки виден маленький экран «Обновляем PhoeCord», потом Discord открывается уже на новой версии), или при запуске окна PhoeCord или его фонового прокси, или в фоне, когда Discord закрыт. В середине сессии он никогда не обновляется. Внутри Discord уведомление **PhoeCord <версия> готов** появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord, в Windows Ctrl+R: обновление ставится до старта клиента), а после обновления второе уведомление даёт ссылку на список изменений. Проверить сразу можно кнопкой **Проверить обновления** в настройках окна PhoeCord (1.0.4 и новее). Консольные архивы и сборки из исходников автоматически не обновляются.",
         },
         {
           q: "Как отключить автообновление?",
@@ -563,7 +563,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Моя Nitro-тема цветов стала серой.",
-          a: "Это ClientTheme. С цветом по умолчанию он перекрашивает Nitro-тему Discord в серый. Выключите ClientTheme на странице **Плагины** (если серый остался, перезапустите Discord через Ctrl+R), и тема вернётся.",
+          a: "Это ClientTheme. С цветом по умолчанию он перекрашивает Nitro-тему Discord в серый. Выключите ClientTheme на странице **Плагины** (если серый остался, перезапустите Discord), и тема вернётся.",
         },
         {
           q: "Я выбрал тему PhoeCord, и ничего не изменилось.",
