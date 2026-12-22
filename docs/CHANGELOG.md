@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Portable mode (Windows): of two portable folders starting at once on a PC with no PhoeCord certificate yet, one could fail with "Access is denied" on `ca.lock`. The file is now held open by one of them at a time and stays in `%LOCALAPPDATA%\PhoeCord-Portable`.
+- Windows: the client could freeze for good while a hook was being installed or removed, when a thread was paused in the middle of a memory allocation.
 
 ## [1.4.3] - 2026-12-20
 

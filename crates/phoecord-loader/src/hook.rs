@@ -9,7 +9,11 @@
 //!
 //! Creating a detour (trampoline allocation, instruction decoding) happens first, with the
 //! process running. Only the final patch (`enable` / `disable`) runs inside the suspended window,
-//! and nothing in that window allocates or logs: a suspended thread may hold the heap lock.
+//! and nothing there logs. A suspended thread may hold a lock, the heap's above all, and whoever
+//! waits for it in the window waits for ever. Linux and macOS therefore allocate nothing there.
+//! Windows cannot: `retour` collects the patched pages' old protection into a `Vec`. So the
+//! process heap is locked before the first thread is suspended and unlocked after the last one is
+//! resumed, which leaves the patching thread as its only possible owner.
 //! If a suspended thread's instruction pointer sits inside a function about to be patched, the
 //! threads are resumed and the attempt is retried a few times instead of patching under it.
 
@@ -31,6 +35,7 @@ use windows_sys::Win32::{
         Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
         },
+        Memory::{GetProcessHeap, HeapLock, HeapUnlock},
         Threading::{
             GetCurrentProcessId, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread,
             THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME,
@@ -148,10 +153,37 @@ impl Hook {
     }
 }
 
+/// The lock of the process heap (the one Rust allocates from), held by this thread until drop.
+/// The lock is recursive: this thread goes on allocating, the others wait.
+#[cfg(windows)]
+struct HeapHeld(HANDLE);
+
+#[cfg(windows)]
+impl HeapHeld {
+    fn take() -> Option<HeapHeld> {
+        // SAFETY: the process heap's handle lives as long as the process; a successful lock is
+        // released once, by `drop`, on this thread (the handle keeps the type off other threads).
+        unsafe {
+            let heap = GetProcessHeap();
+            (HeapLock(heap) != 0).then(|| HeapHeld(heap))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for HeapHeld {
+    fn drop(&mut self) {
+        // SAFETY: this thread locked the heap in `take`.
+        unsafe { HeapUnlock(self.0) };
+    }
+}
+
 /// All suspended threads of this process except the caller, resumed on drop.
 #[cfg(windows)]
 struct Suspended {
     handles: Vec<HANDLE>,
+    /// Dropped after `Suspended::drop` has resumed the threads.
+    _heap: HeapHeld,
 }
 
 #[cfg(windows)]
@@ -180,7 +212,7 @@ impl Suspended {
         }
     }
 
-    /// Suspends every other thread. All allocation happens before the first `SuspendThread`.
+    /// Suspends every other thread, with the process heap locked first ([`HeapHeld`]).
     fn all_other_threads() -> Result<Suspended, HookError> {
         let ids = Self::thread_ids().ok_or(HookError::Suspend)?;
         let mut open: Vec<HANDLE> = Vec::with_capacity(ids.len());
@@ -193,6 +225,7 @@ impl Suspended {
         }
         let mut guard = Suspended {
             handles: Vec::with_capacity(open.len()),
+            _heap: HeapHeld::take().ok_or(HookError::Suspend)?,
         };
         for h in open {
             // SAFETY: `h` is a thread handle we own. A thread that exited between the snapshot
@@ -545,6 +578,31 @@ mod tests {
         for c in callers {
             assert!(c.join().unwrap() > 0);
         }
+    }
+
+    /// `retour` allocates inside the window (module docs), so the heap must be usable there while
+    /// other threads allocate. Blocks of this size take the heap's lock; without
+    /// [`HeapHeld`] this test never ends.
+    #[cfg(windows)]
+    #[test]
+    fn the_suspended_window_may_use_the_heap() {
+        use std::hint::black_box;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        const BLOCK: usize = 64 * 1024;
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        drop(black_box(Vec::<u8>::with_capacity(BLOCK)));
+                    }
+                });
+            }
+            for _ in 0..100 {
+                while_suspended(&[], || drop(black_box(Vec::<u8>::with_capacity(BLOCK)))).unwrap();
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
     }
 
     #[test]
