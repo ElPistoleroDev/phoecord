@@ -4,7 +4,7 @@
 //!
 //! - the builder is the one function loading both `voice-user-name-leaf` (the name's text
 //!   element) and `voice-user-name-box`. On Stable 2.0.101989 and Canary 2.0.102113 a second
-//!   function loads the leaf without the box; it is not the builder;
+//!   function loads the leaf without the box: the new channel list's [`super::voice_name_view`];
 //! - its first call is the client's theme lookup, with the context its last argument points to
 //!   (the one `member_header`'s builder calls first too, thousands of callers);
 //! - the name's text style is made by a closure it calls right before it loads
@@ -26,9 +26,9 @@ use crate::{
 };
 
 /// The name's text element id, loaded by the builder and, from 2.0.101989 on, by a second function.
-const NAME_LEAF: &[u8] = b"voice-user-name-leaf";
+pub(crate) const NAME_LEAF: &[u8] = b"voice-user-name-leaf";
 /// The name's box element id, loaded by the builder only.
-const NAME_BOX: &[u8] = b"voice-user-name-box";
+pub(crate) const NAME_BOX: &[u8] = b"voice-user-name-box";
 
 /// How many call sites the theme lookup has at least (5380 on 2.0.101652).
 const THEME_CALLERS: usize = 500;

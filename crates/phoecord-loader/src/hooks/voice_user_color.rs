@@ -25,6 +25,9 @@
 //!   off).
 //! * **Also coloured:** whatever else the row reads from the same slot while it builds.
 //!
+//! Discord's new channel list draws its voice names elsewhere: [`super::voice_name_view`], which
+//! lends the slot with this module's `Lender` too.
+//!
 //! Not run on Phoenix yet: the live check needs a server with coloured roles and someone in one
 //! of its voice channels.
 
@@ -69,7 +72,7 @@ pub fn begin<'a, M: MemoryWrite>(
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::prepare;
+pub use install::{Lender, prepare};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
@@ -77,7 +80,7 @@ mod install {
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
     use crate::hooks::guard::{Breaker, LogFn};
-    use crate::hooks::member_header::palette as palette_of;
+    use crate::hooks::member_header::{Scoped, palette as palette_of};
     use crate::hooks::voice_user_row::{self, Part, Row};
     use phoecord_plugins::names::shared_names;
     use phoecord_plugins::role_color_everywhere::{
@@ -93,10 +96,12 @@ mod install {
     /// `theme(cx) -> &Theme`.
     type ThemeFn = unsafe extern "C-unwind" fn(usize) -> usize;
 
-    /// How many rows get a line in the log.
+    /// How many names of each list get a line in the log.
     const LOGGED: usize = 12;
 
-    struct State {
+    /// Lends the name's palette slot a user's role colour, for one of the two channel lists.
+    pub struct Lender {
+        id: &'static str,
         theme: usize,
         name_at: usize,
         log: LogFn,
@@ -104,7 +109,85 @@ mod install {
         logged: AtomicUsize,
     }
 
-    static STATE: OnceLock<State> = OnceLock::new();
+    impl Lender {
+        /// # Safety
+        /// `theme` must be the client's theme lookup, `theme(cx) -> &Theme`.
+        pub unsafe fn new(id: &'static str, theme: usize, name_at: usize, log: LogFn) -> Lender {
+            Lender {
+                id,
+                theme,
+                name_at,
+                log,
+                breaker: Breaker::new(id),
+                logged: AtomicUsize::new(0),
+            }
+        }
+
+        /// The slot holding the colour of `user`'s role in `guild` (else in the server whose voice
+        /// channel the names model saw them join) until the result drops; `None` when there is
+        /// nothing to colour. `cx` gives the context to ask for the theme with.
+        ///
+        /// # Safety
+        /// Call it on the thread that draws the name, right before the client's own code asks for
+        /// the theme with the context `cx` gives.
+        pub unsafe fn lend(
+            &self,
+            user: Option<u64>,
+            guild: Option<u64>,
+            cx: impl FnOnce() -> Option<usize>,
+        ) -> Option<Scoped<'static, ProcessMemory>> {
+            self.breaker.guard(
+                &self.log,
+                || None,
+                || {
+                    let names = shared_names();
+                    let options = shared_options().options();
+                    let on = options.on(Surface::VoiceUser);
+                    // The name's own server first; the voice states the names model saw else.
+                    let colour = |user: u64| match guild {
+                        Some(g) => user_color(&names, options, Surface::VoiceUser, Some(g), user),
+                        None => voice_user_color(&names, options, user),
+                    };
+                    let palette = (on && user.is_some()).then(cx).flatten().and_then(|cx| {
+                        // SAFETY: the client's theme lookup (`new`), called as the client does
+                        // next (this function's contract).
+                        let theme = unsafe {
+                            let lookup: ThemeFn = std::mem::transmute(self.theme);
+                            lookup(cx)
+                        };
+                        palette_of(&ProcessMemory, theme)
+                    });
+                    let scope = begin(&ProcessMemory, palette, self.name_at, user, colour);
+                    let seen = self.logged.fetch_add(1, Ordering::Relaxed);
+                    if seen < LOGGED {
+                        let verdict = if scope.is_some() {
+                            "a role colour"
+                        } else if !on {
+                            "off"
+                        } else if user.is_none() {
+                            "no user"
+                        } else if palette.is_none() {
+                            "no palette"
+                        } else {
+                            "no role colour"
+                        };
+                        // No ids: these logs are posted in public.
+                        let server = if guild.is_some() {
+                            "known from the row"
+                        } else if user.is_some_and(|u| names.voice_guild(u).is_some()) {
+                            "known from voice states"
+                        } else {
+                            "unknown"
+                        };
+                        (self.log)(&format!("{}: row, server {server}: {verdict}", self.id));
+                    }
+                    scope
+                },
+            )
+        }
+    }
+
+    static LENDER: OnceLock<Lender> = OnceLock::new();
 
     /// Adds the role colour to the shared hook on the row builder at `target`
     /// ([`voice_user_row`]) and prepares that hook if nothing did yet; the caller installs the set.
@@ -127,14 +210,9 @@ mod install {
                 "the voice user row builder takes {args} words, not the {WORDS} whose last is the context"
             )));
         }
-        let state = State {
-            theme,
-            name_at,
-            log,
-            breaker: Breaker::new(ID),
-            logged: AtomicUsize::new(0),
-        };
-        if STATE.set(state).is_err() {
+        // SAFETY: forwarded from the caller's contract.
+        let lender = unsafe { Lender::new(ID, theme, name_at, log) };
+        if LENDER.set(lender).is_err() {
             return Err(HookError::Detour("already prepared".into()));
         }
         if !voice_user_row::add(Box::new(Colour)) {
@@ -152,61 +230,16 @@ mod install {
 
     impl Part for Colour {
         fn during(&self, row: &Row) -> Option<Box<dyn Any>> {
-            let state = STATE.get()?;
-            state.breaker.guard(
-                &state.log,
-                || None,
-                || {
-                    let names = shared_names();
-                    let options = shared_options().options();
-                    let on = options.on(Surface::VoiceUser);
-                    let user = row.user;
-                    let guild = guild_of(row.flag, row.guild);
-                    // The row's own server first; the voice states the names model saw else.
-                    let colour = |user: u64| match guild {
-                        Some(g) => user_color(&names, options, Surface::VoiceUser, Some(g), user),
-                        None => voice_user_color(&names, options, user),
-                    };
-                    let palette = (on && user.is_some())
-                        .then(|| context_of(&ProcessMemory, row.arg9))
-                        .flatten()
-                        .and_then(|cx| {
-                            // SAFETY: the theme lookup the locator found as the builder's first
-                            // call, called with the same context the builder passes it, on the
-                            // builder's thread right before it runs, as the builder does next.
-                            let theme = unsafe {
-                                let lookup: ThemeFn = std::mem::transmute(state.theme);
-                                lookup(cx)
-                            };
-                            palette_of(&ProcessMemory, theme)
-                        });
-                    let scope = begin(&ProcessMemory, palette, state.name_at, user, colour);
-                    let seen = state.logged.fetch_add(1, Ordering::Relaxed);
-                    if seen < LOGGED {
-                        let verdict = if scope.is_some() {
-                            "a role colour"
-                        } else if !on {
-                            "off"
-                        } else if user.is_none() {
-                            "no user"
-                        } else if palette.is_none() {
-                            "no palette"
-                        } else {
-                            "no role colour"
-                        };
-                        // No ids: these logs are posted in public.
-                        let server = if guild.is_some() {
-                            "known from the row"
-                        } else if user.is_some_and(|u| names.voice_guild(u).is_some()) {
-                            "known from voice states"
-                        } else {
-                            "unknown"
-                        };
-                        (state.log)(&format!("{ID}: row, server {server}: {verdict}"));
-                    }
-                    scope.map(|s| Box::new(s) as Box<dyn Any>)
-                },
-            )
+            // SAFETY: the shared hook calls this on the builder's thread right before the builder,
+            // whose first call asks for the theme with the context behind the ninth argument.
+            let scope = unsafe {
+                LENDER
+                    .get()?
+                    .lend(row.user, guild_of(row.flag, row.guild), || {
+                        context_of(&ProcessMemory, row.arg9)
+                    })
+            };
+            scope.map(|s| Box::new(s) as Box<dyn Any>)
         }
     }
 }

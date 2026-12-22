@@ -700,6 +700,7 @@ pub(crate) mod tests {
             mention_avatars: miss(),
             member_header: miss(),
             voice_user_row: miss(),
+            voice_name_view: miss(),
             hover_bar: Err("not in this test".into()),
             avatar_viewer: miss(),
             settings_menu: miss(),

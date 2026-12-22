@@ -289,9 +289,14 @@ pub const OPTIONAL_TABLE: &[&str] = &[
 /// layout) instead of `MemberRowView`.
 pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 
-/// Plugin targets of one platform only: the taskbar, tray and held message alerts (Windows), the access screen's
-/// patches (macOS); elsewhere their misses are listed apart.
-const WINDOWS_ONLY: &[&str] = &["taskbar_overlay", "tray_icon", "alert_hold"];
+/// Plugin targets of one platform only: the taskbar, tray, held message alerts and the new channel
+/// list's voice names (Windows), the access screen's patches (macOS); elsewhere their misses are listed apart.
+const WINDOWS_ONLY: &[&str] = &[
+    "taskbar_overlay",
+    "tray_icon",
+    "alert_hold",
+    "voice_name_view",
+];
 const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.
@@ -319,8 +324,10 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
         .chain(targets.calls_report())
     {
         let elsewhere = elsewhere(name, abi, image.format == crate::image::Format::Elf);
+        // A build from before the new channel list has no voice name view.
+        let older = matches!(&found, Err(e) if e == crate::locate::voice_name_view::NO_VIEW);
         let line = (format!("plugin {name}"), found);
-        if elsewhere {
+        if elsewhere || older {
             optional.push(line);
         } else {
             required.push(line);

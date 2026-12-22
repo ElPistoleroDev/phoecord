@@ -189,6 +189,8 @@ pub mod toolbar;
 pub mod voice_flow;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
+/// The same in Discord's new channel list, whose voice names have a render of their own (P.97).
+pub mod voice_name_view;
 /// RoleColorEverywhere's `voiceUsers`: a voice user's row in the channel list takes their role
 /// colour (P.97).
 pub mod voice_user_color;

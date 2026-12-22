@@ -37,6 +37,7 @@ use crate::{
         text_selection::TextSelection,
         transport,
         voice_join::VoiceJoin,
+        voice_name_view::VoiceNameView,
         voice_user_row::VoiceUserRow,
     },
 };
@@ -216,6 +217,12 @@ pub struct Targets {
     /// detours `builder`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "voice_user_row_not_run")]
     pub voice_user_row: Found<VoiceUserRow>,
+    /// The render of a voice user's name in the new channel list (`locate::voice_name_view`), its
+    /// theme lookup and the name colour's palette offset, as RVAs; `voiceUsers` (P.97) detours
+    /// `render`. A build without the new list has none. Kept apart from [`Targets::report`] like
+    /// `tweaks`.
+    #[serde(default = "voice_name_view_not_run")]
+    pub voice_name_view: Found<VoiceNameView>,
     /// The message hover bar's builder, wrapper, native button builder and append
     /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
     /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
@@ -422,6 +429,10 @@ fn member_header_not_run() -> Found<MemberHeader> {
 }
 
 fn voice_user_row_not_run() -> Found<VoiceUserRow> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn voice_name_view_not_run() -> Found<VoiceNameView> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1055,6 +1066,7 @@ impl Targets {
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
             voice_user_row: Err(not_x86()),
+            voice_name_view: Err(not_x86()),
             hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
@@ -1121,6 +1133,7 @@ impl Targets {
                 closure_vtable: rva(f.closure_vtable),
                 notify: rva(f.notify),
             });
+        let voice_user_row = crate::locate::voice_user_row::voice_user_row(ix);
         Targets {
             http: http.map(|h| Http {
                 send: rva(h.send_fn),
@@ -1278,12 +1291,16 @@ impl Targets {
                 theme: rva(h.theme),
                 ..h
             }),
-            voice_user_row: crate::locate::voice_user_row::voice_user_row(ix).map(|v| {
-                VoiceUserRow {
-                    builder: rva(v.builder),
+            voice_name_view: crate::locate::voice_name_view::voice_name_view(ix, &voice_user_row)
+                .map(|v| VoiceNameView {
+                    render: rva(v.render),
                     theme: rva(v.theme),
                     ..v
-                }
+                }),
+            voice_user_row: voice_user_row.map(|v| VoiceUserRow {
+                builder: rva(v.builder),
+                theme: rva(v.theme),
+                ..v
             }),
             hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
                 crate::locate::hover_bar::HoverBar {
@@ -1607,6 +1624,18 @@ impl Targets {
                         format!(
                             "voice user row builder {:#010x} ({} args, theme lookup {:#010x}), name colour at palette +{:#x}",
                             v.builder, v.args, v.theme, v.name_at
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_name_view",
+                self.voice_name_view
+                    .as_ref()
+                    .map(|v| {
+                        format!(
+                            "voice name view {:#010x} (theme lookup {:#010x}), name colour at palette +{:#x}",
+                            v.render, v.theme, v.name_at
                         )
                     })
                     .map_err(Clone::clone),
