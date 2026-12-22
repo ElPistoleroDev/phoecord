@@ -73,6 +73,10 @@ pub trait UiHost: Send + Sync {
     fn zone(&self, _message: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
         None
     }
+    /// The enabled TimezoneDB's clock of a user, for their context menu. It can queue a lookup.
+    fn user_zone(&self, _user: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
+        None
+    }
     /// Every plugin the settings tab lists (2.3.3), labels in the user's language.
     fn plugins(&self) -> Vec<ipc::PluginInfo> {
         Vec::new()
@@ -358,14 +362,14 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 }
             }
             Msg::ZoneGet { id, message } => {
-                let clock = UI.get().and_then(|ui| ui.zone(message)).unwrap_or_default();
-                let reply = Msg::ZoneValue {
-                    id,
-                    offset_min: clock.offset_min,
-                    h24: clock.h24,
-                    pending: clock.pending,
-                };
-                if let Err(e) = reply_to(&mut writer, &reply) {
+                let clock = UI.get().and_then(|ui| ui.zone(message));
+                if let Err(e) = reply_to(&mut writer, &zone_reply(id, clock)) {
+                    break format!("write failed: {e}");
+                }
+            }
+            Msg::ZoneUserGet { id, user } => {
+                let clock = UI.get().and_then(|ui| ui.user_zone(user));
+                if let Err(e) = reply_to(&mut writer, &zone_reply(id, clock)) {
                     break format!("write failed: {e}");
                 }
             }
@@ -930,6 +934,16 @@ fn reactions_reply(
         message,
         shown,
         pending,
+    }
+}
+
+fn zone_reply(id: u64, clock: Option<phoecord_plugins::timezone_db::Clock>) -> Msg {
+    let clock = clock.unwrap_or_default();
+    Msg::ZoneValue {
+        id,
+        offset_min: clock.offset_min,
+        h24: clock.h24,
+        pending: clock.pending,
     }
 }
 

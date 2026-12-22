@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{permissions_viewer, pin_dms};
+use phoecord_plugins::{permissions_viewer, pin_dms, timezone_db};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -2387,6 +2387,19 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     }
 }
 
+/// What `slot`'s entry says in the menu of `click`: its own label, except TimezoneDB's, which has
+/// the user's local time in it. `None` leaves the entry out.
+fn label_for(slot: &Slot, click: &MenuClick) -> Option<&'static str> {
+    match *click {
+        MenuClick::User { user_id, .. }
+            if slot.plugin == timezone_db::PLUGIN_ID && slot.entry == timezone_db::MENU_TIME =>
+        {
+            super::user_time::label(slot.label, user_id)
+        }
+        _ => Some(slot.label),
+    }
+}
+
 /// Says what PinDMs' entry in the user menu went by, once for each change (a menu is built on
 /// every frame).
 fn log_pin_menu(state: &State, click: &MenuClick) {
@@ -2567,12 +2580,12 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
             )
         });
     }
-    let entries: Vec<&Arc<Slot>> = shown
+    let (entries, labels): (Vec<&Arc<Slot>>, Vec<&'static str>) = shown
         .iter()
         .filter(|s| !menu.dispatched && s.menu == menu.kind && offered(s, &click, sub.is_some()))
-        .collect();
+        .filter_map(|s| Some((s, label_for(s, &click)?)))
+        .unzip();
     let rows = if sub.is_some() {
-        let labels: Vec<&'static str> = entries.iter().map(|s| s.label).collect();
         layout::rows(&labels)
     } else {
         (0..entries.len()).map(layout::Row::Entry).collect()
@@ -2586,13 +2599,7 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
     }
     for row in rows {
         let records = match row {
-            layout::Row::Entry(i) => vec![entry_record(
-                state,
-                menu,
-                look,
-                entries[i],
-                entries[i].label,
-            )],
+            layout::Row::Entry(i) => vec![entry_record(state, menu, look, entries[i], labels[i])],
             layout::Row::Submenu {
                 group,
                 entries: items,
@@ -2603,7 +2610,7 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
                     // No row (too many groups): the group's entries flat, as before.
                     None => items
                         .iter()
-                        .map(|&i| entry_record(state, menu, look, entries[i], entries[i].label))
+                        .map(|&i| entry_record(state, menu, look, entries[i], labels[i]))
                         .collect(),
                 }
             }

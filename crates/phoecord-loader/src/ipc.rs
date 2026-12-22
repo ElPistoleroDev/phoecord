@@ -30,6 +30,7 @@
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
 //! | `rickroll.value` | proxy → loader | `id`, `found`, `custom`, `channel` (never the link) |
 //! | `zone.get` | loader → proxy | `id`, `message` |
+//! | `zone.user.get` | loader → proxy | `id`, `user` (whose context menu is open); answered with `zone.value` |
 //! | `zone.value` | proxy → loader | `id`, `offset_min?`, `h24`, `pending` (TimezoneDB's clock of the message's author) |
 //! | `reactions.get` | loader → proxy | `message` (one message row being drawn) |
 //! | `reactions.value` | proxy → loader | `message`, `shown` ([`WireReaction`]), `pending` |
@@ -150,7 +151,10 @@ pub enum Msg {
     /// runs in the proxy only).
     #[serde(rename = "zone.get")]
     ZoneGet { id: u64, message: u64 },
-    /// The proxy's answer to `zone.get`: the author's offset from UTC in minutes (absent: no
+    /// Ask for the clock of the user whose context menu is open (TimezoneDB's entry there).
+    #[serde(rename = "zone.user.get")]
+    ZoneUserGet { id: u64, user: u64 },
+    /// The proxy's answer to `zone.get` and `zone.user.get`: the author's offset from UTC in minutes (absent: no
     /// zone known), the clock's form, and whether the zone is still being looked up.
     #[serde(rename = "zone.value")]
     ZoneValue {
@@ -1461,6 +1465,7 @@ mod tests {
                 channel: 5,
             },
             Msg::ZoneGet { id: 1, message: 9 },
+            Msg::ZoneUserGet { id: 1, user: 9 },
             Msg::ZoneValue {
                 id: 1,
                 offset_min: Some(-210),
