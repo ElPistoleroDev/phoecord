@@ -19,7 +19,8 @@
 //!   connection of this client and the key of your stream in its channel. Where they keep their
 //!   answer is checked against how the stop function reads it.
 //!
-//! Windows x64 only. On a build whose code has another shape every part is a miss.
+//! Windows x64 only: Stable 2.0.101989, Canary 2.0.102037 and 2.0.102113; on Stable 2.0.101652
+//! the start takes other arguments, a miss. On a build whose code has another shape every part is a miss.
 
 use crate::{
     Found,

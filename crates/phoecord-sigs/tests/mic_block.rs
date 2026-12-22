@@ -62,7 +62,7 @@ fn the_microphones_block_is_found_in_the_given_libraries() {
         let found = read(&data);
         eprintln!("{name}: {found:x?} in {} ms", started.elapsed().as_millis());
         let found = found.unwrap_or_else(|e| panic!("{name}: {e}"));
-        // As decoded by hand on Stable 2.0.101989.
+        // As decoded by hand on Stable 2.0.101989 and Canary 2.0.102113.
         assert_eq!(
             (found.failed, found.open, found.muted),
             (0, 0x30, 8),
