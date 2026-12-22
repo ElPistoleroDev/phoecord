@@ -122,19 +122,39 @@ impl Timers {
         self.wake.notified()
     }
 
+    /// Has the driver look again, as a change of the timers does.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
     /// When the earliest timer is due.
     pub fn next_due(&self) -> Option<Instant> {
+        self.next_due_of(|_, _| true)
+    }
+
+    /// [`Timers::next_due`] among the timers (plugin, tag) `of` says yes to.
+    pub fn next_due_of(&self, of: impl Fn(&str, &str) -> bool) -> Option<Instant> {
         let p = self.pending.lock().unwrap();
-        p.timers.iter().map(|t| t.due).min()
+        let timers = p.timers.iter().filter(|t| of(&t.plugin, &t.tag));
+        timers.map(|t| t.due).min()
     }
 
     /// Remove and return the timers due at `now`, earliest first: the account it was set as, the
     /// plugin and the tag, what [`Engine::fire_timer_as`](crate::Engine::fire_timer_as) takes.
     pub fn take_due(&self, now: Instant) -> Vec<(Option<u64>, String, String)> {
+        self.take_due_of(now, |_, _| true)
+    }
+
+    /// [`Timers::take_due`] for the timers (plugin, tag) `of` says yes to; the others stay pending.
+    pub fn take_due_of(
+        &self,
+        now: Instant,
+        of: impl Fn(&str, &str) -> bool,
+    ) -> Vec<(Option<u64>, String, String)> {
         let mut p = self.pending.lock().unwrap();
         let (mut due, rest): (Vec<Timer>, Vec<Timer>) = std::mem::take(&mut p.timers)
             .into_iter()
-            .partition(|t| t.due <= now);
+            .partition(|t| t.due <= now && of(&t.plugin, &t.tag));
         p.timers = rest;
         due.sort_by_key(|t| (t.due, t.seq));
         due.into_iter()

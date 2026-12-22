@@ -1070,6 +1070,82 @@ mod tests {
         assert_eq!(p.shared.timers.pending("ticker"), 0);
     }
 
+    /// A timer that waits for an answer, as a lookup does: `slow` takes `HOLD`, and cancels `next`.
+    struct Waits(Manifest, std::sync::Mutex<Vec<String>>);
+
+    const HOLD: Duration = Duration::from_millis(1500);
+
+    impl Plugin for Waits {
+        fn manifest(&self) -> &Manifest {
+            &self.0
+        }
+        fn wants(&self, e: &EventKind) -> bool {
+            matches!(e, EventKind::Dispatch { name } if *name == TIMER_EVENT)
+        }
+        fn on_event(&self, host: &mut dyn Host, e: Event<'_>) -> Verdict {
+            if let Event::Dispatch { payload, .. } = e {
+                let tag = payload.str_at(&["d", "tag"]).unwrap_or("").to_string();
+                let slow = tag == "slow" || tag == "late:1";
+                self.1.lock().unwrap().push(tag);
+                if slow {
+                    tokio::task::block_in_place(|| std::thread::sleep(HOLD));
+                    host.cancel_schedule("next");
+                }
+            }
+            Verdict::Pass
+        }
+    }
+
+    /// ValidUser's timer took 2.5 s for its lookups, and every other plugin's timers (a click's
+    /// answer, a clock) waited for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_timer_that_waits_holds_up_only_its_own_plugin() {
+        let (p, _, _) = timer_proxy(&["ticker", "stamp"]);
+        let waits = Arc::new(Waits(manifest("other"), std::sync::Mutex::default()));
+        assert!(p.chain.swap_dynamic(waits.clone()));
+        let mut cfg = (*p.cfg()).clone();
+        cfg.set_enabled("other", true).unwrap();
+        p.apply(cfg);
+        let (_guard, mut rx) = p.live.register();
+        p.spawn_timers();
+        let started = std::time::Instant::now();
+        schedule_for(&p, "other", 0, "slow");
+        schedule_for(&p, "other", 200, "next");
+        schedule_for(&p, "other", 201, "last");
+        schedule_for(&p, "ticker", 100, "click");
+        assert_eq!(next(&mut rx).await.str_at(&["d", "tag"]), Some("click"));
+        let took = started.elapsed();
+        println!("another plugin's timer, due after 100 ms, fired after {took:?}");
+        assert!(took < HOLD, "it waited for the slow one: {took:?}");
+        // The plugin's own ones wait, and the slow one could still cancel what was due meanwhile.
+        assert_eq!(*waits.1.lock().unwrap(), ["slow"]);
+        while waits.1.lock().unwrap().len() < 2 {
+            assert!(started.elapsed() < HOLD * 10);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(started.elapsed() >= HOLD);
+        assert_eq!(*waits.1.lock().unwrap(), ["slow", "last"]);
+    }
+
+    /// Two plugins' late updates of one message build on each other: the second one's timer waits
+    /// for the first one's, whose update goes out when it ends.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn late_updates_go_out_one_after_the_other() {
+        let (p, _, _) = timer_proxy(&["ticker", "stamp"]);
+        let waits = Arc::new(Waits(manifest("other"), std::sync::Mutex::default()));
+        assert!(p.chain.swap_dynamic(waits.clone()));
+        let mut cfg = (*p.cfg()).clone();
+        cfg.set_enabled("other", true).unwrap();
+        p.apply(cfg);
+        let (_guard, mut rx) = p.live.register();
+        p.spawn_timers();
+        let started = std::time::Instant::now();
+        schedule_for(&p, "other", 0, "late:1");
+        schedule_for(&p, "ticker", 150, "late:1");
+        assert_eq!(next(&mut rx).await.str_at(&["d", "tag"]), Some("late:1"));
+        assert!(started.elapsed() >= HOLD, "{:?}", started.elapsed());
+    }
+
     #[tokio::test]
     async fn a_timer_of_a_disabled_plugin_is_skipped() {
         let (p, ticker, _) = timer_proxy(&["stamp"]);
