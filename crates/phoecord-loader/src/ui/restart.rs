@@ -129,7 +129,13 @@ pub const AT_START: &[&str] = &[
 ];
 
 /// The plugins the message rows ask at every draw: switched live while the rows are hooked.
-pub const IN_ROWS: &[&str] = &["anti_rickroll", "show_timeout_duration", "who_reacted"];
+pub const IN_ROWS: &[&str] = &[
+    "anti_rickroll",
+    "show_timeout_duration",
+    "who_reacted",
+    "reply_timestamp",
+    "shiki_codeblocks",
+];
 
 /// Whether the message rows' hook went in at this start.
 static ROWS_ARE_IN: AtomicBool = AtomicBool::new(false);

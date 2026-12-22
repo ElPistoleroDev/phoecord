@@ -677,12 +677,15 @@ mod tests {
                 let stop = stop.clone();
                 std::thread::spawn(move || {
                     let mut calls = 0u64;
-                    while !stop.load(Ordering::Relaxed) {
+                    // At least one call, also when a loaded PC starts this thread late.
+                    loop {
                         let r = busy(7);
                         assert!(r == 21 || r == 22, "a call returned {r}");
                         calls += 1;
+                        if stop.load(Ordering::Relaxed) {
+                            break calls;
+                        }
                     }
-                    calls
                 })
             })
             .collect();

@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- UserMessagesPronouns, ReplyTimestamp and ShikiCodeblocks drew nothing in the messages unless another plugin that draws there (MessageLogger, Translate, ...) was on when Discord started. Not seen live yet.
 - Windows: new messages show a notification and play their sound also on an account Discord has not given Phoenix access to. PhoeCord let such an account in, but the client went on holding its message alerts back without a word in its log. `loader.log` says at the first message what the client had answered (`message_alerts: …`). Works on a gate-only start too. Follows `[phoenix] access_gate`. Not seen live yet. (#1096)
 - A plugin's window opened from a message's line (AntiRickroll), from a profile picture (ViewIcons), or that the plugin needed more than two seconds to send, shows as soon as it arrives, not at the next mouse move. Not seen live yet.
 - MemberCount: the counts appear in the server's tooltip when the proxy answers, without moving the mouse. Not seen live yet.

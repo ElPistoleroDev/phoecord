@@ -3271,6 +3271,9 @@ fn message_rows_wanted(config: &phoecord_transport::config::Config) -> bool {
         "irc_colors",
         "anti_rickroll",
         "fake_nitro",
+        "user_messages_pronouns",
+        "reply_timestamp",
+        "shiki_codeblocks",
     ]
     .iter()
     .any(|id| config.is_enabled(id))
