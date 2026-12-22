@@ -833,3 +833,23 @@ fn the_icon_paint_and_its_color_are_found_on_the_given_builds() {
         assert!(matches!(paints.subject[2], 6 | 7), "{name}: {paints:x?}");
     }
 }
+
+/// InstantScreenshare (P.94): the client's Go Live start and stop. Prints what each given build
+/// has; a build without it keeps the feature off, so a miss is no failure.
+#[test]
+fn go_live_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        eprintln!(
+            "{name}: {:x?}",
+            phoecord_sigs::locate::go_live::go_live(&ix)
+        );
+    }
+}
