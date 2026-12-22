@@ -374,7 +374,7 @@ pub struct Layouts {
     #[serde(default = "not_decoded")]
     pub settings_render_captures: Found<Option<locate::settings::RenderCaptures>>,
     /// The client page a mod's settings page is shown on
-    /// ([`locate::settings::settings_carrier`]). Not in the report.
+    /// ([`locate::settings::settings_carrier`]). An optional line of the report.
     #[serde(default = "not_decoded")]
     pub settings_carrier: Found<u8>,
     /// `TextInput`'s size, which the settings search bar is built with.

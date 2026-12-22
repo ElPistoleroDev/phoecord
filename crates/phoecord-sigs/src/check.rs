@@ -367,6 +367,15 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
     required.push(("check server menu".into(), server_menu(image, abi, &table)));
     required.push(("check text field".into(), text_field(&table, targets)));
     required.push(("check member list".into(), member_list(targets, &table)));
+    // PhoeCord's settings pages stay off without it on the builds that need one of its own.
+    optional.push((
+        "check settings carrier".into(),
+        layouts
+            .settings_carrier
+            .as_ref()
+            .map(|page| format!("page {page}"))
+            .map_err(Clone::clone),
+    ));
     Runtime { required, optional }
 }
 

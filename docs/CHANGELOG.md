@@ -160,6 +160,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
 - DirectFileDownload marks saved files as downloaded from the internet, as browsers do, so Windows checks a program before it runs. Not seen live yet.
 - MoreQuickReactions on Canary (Windows, 2.0.102020 and later): the number of quick reactions in the hover bar changes again. The plugin rewrote the level of one of Discord's log lines instead of the count. Not seen live yet.
+- MoreQuickReactions on Linux Canary 2.0.102037: the same fix. Not seen live yet.
+- PhoeCord's settings pages on Canary (Windows, 2.0.102020 and later): they can be hooked again, but stay off until a page of Discord's to show them on is confirmed; `loader.log` says so, `phoecord sigs` lists it, and `settings_carrier` under `[phoenix]` names one to try. Not seen live yet.
 - A plugin that waits for Discord or downloads a list no longer holds up the other plugins: what they do a moment later (an answer to a click, a clock, a cleaned-up message) could come up to 2.5 seconds late while ValidUser looked people up. Not seen live yet.
 - QuestMaster: while it asks Discord about a quest, messages no longer wait behind your status change, and Discord's own quest list no longer comes half a second late at start. Not seen live yet.
 - BetterActivities: with more than five games to look up at once, the rest get their icons too. Not seen live yet.

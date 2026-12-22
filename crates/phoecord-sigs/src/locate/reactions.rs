@@ -226,17 +226,17 @@ fn take_store(isa: Isa, steps: &[Step], at: usize) -> Option<usize> {
         }
         laid_out |= offset == start;
     }
-    (laid_out && (isa != WIN64 || fresh_iterator(&steps[..at], base, start))).then_some(code)
+    (laid_out && (!matches!(isa, Isa::X86_64 { .. }) || fresh_iterator(&steps[..at], base, start)))
+        .then_some(code)
 }
-
-const WIN64: Isa = Isa::X86_64 { win64: true };
 
 /// Whether the stores that end `steps` lay out a `vec::IntoIter` nothing was taken from yet at
 /// `base + start`: its buffer and its next item, the first two words, are one pointer.
 ///
 /// A log record also stores a 3 (the level `Info`) behind a few words and hands them to a call.
-/// Windows Canary since 2.0.102020 has one two calls down from the chat state, in a function that
-/// compares something with 3 as well, and its level was taken for the count.
+/// Windows Canary since 2.0.102020 and Linux Canary 2.0.102037 have one two calls down from the
+/// chat state, in a function that compares something with 3 as well, and its level was taken for
+/// the count.
 fn fresh_iterator(steps: &[Step], base: Reg, start: isize) -> bool {
     let word = |at: isize| {
         steps
@@ -987,29 +987,40 @@ mod take_tests {
         index::{op, test_image},
     };
 
-    fn count_at(stores: &[&[u8]]) -> Option<usize> {
+    const WIN64: Isa = Isa::X86_64 { win64: true };
+    const SYSV: Isa = Isa::X86_64 { win64: false };
+
+    fn count_at(isa: Isa, stores: &[&[u8]]) -> Option<usize> {
         let mut code = stores.concat();
         // `call rel32`, which ends both shapes, to the image's own start.
         let back = i32::try_from(code.len() + 5).unwrap();
         code.push(0xE8);
         code.extend((-back).to_le_bytes());
         let end = test_image::BASE + code.len();
-        let image = test_image::image(Format::Pe, code);
-        let steps = op::decode(&image, WIN64, test_image::BASE, end);
-        (0..steps.len()).find_map(|at| take_store(WIN64, &steps, at))
+        let format = if isa == WIN64 {
+            Format::Pe
+        } else {
+            Format::Elf
+        };
+        let image = test_image::image(format, code);
+        let steps = op::decode(&image, isa, test_image::BASE, end);
+        (0..steps.len()).find_map(|at| take_store(isa, &steps, at))
     }
 
     #[test]
     fn the_count_behind_a_fresh_iterator_is_the_take() {
         // `mov [rdx], rcx; mov [rdx+8], rcx; mov [rdx+16], rax; mov [rdx+24], r8;
         // mov qword [rdx+32], 3`, as in Canary 2.0.102113.
-        let found = count_at(&[
-            &[0x48, 0x89, 0x0A],
-            &[0x48, 0x89, 0x4A, 0x08],
-            &[0x48, 0x89, 0x42, 0x10],
-            &[0x4C, 0x89, 0x42, 0x18],
-            &[0x48, 0xC7, 0x42, 0x20, 3, 0, 0, 0],
-        ]);
+        let found = count_at(
+            WIN64,
+            &[
+                &[0x48, 0x89, 0x0A],
+                &[0x48, 0x89, 0x4A, 0x08],
+                &[0x48, 0x89, 0x42, 0x10],
+                &[0x4C, 0x89, 0x42, 0x18],
+                &[0x48, 0xC7, 0x42, 0x20, 3, 0, 0, 0],
+            ],
+        );
         assert_eq!(found, Some(test_image::BASE + 3 + 4 * 3 + 4));
     }
 
@@ -1017,12 +1028,30 @@ mod take_tests {
     fn the_level_of_a_log_record_is_not_the_take() {
         // `mov qword [rdx], 1; mov [rdx+8], r9; mov qword [rdx+16], 3; mov [rdx+24], rax`, as in
         // Canary 2.0.102113's "call for an ended sign-in" line.
-        let found = count_at(&[
-            &[0x48, 0xC7, 0x02, 1, 0, 0, 0],
-            &[0x4C, 0x89, 0x4A, 0x08],
-            &[0x48, 0xC7, 0x42, 0x10, 3, 0, 0, 0],
-            &[0x48, 0x89, 0x42, 0x18],
-        ]);
+        let found = count_at(
+            WIN64,
+            &[
+                &[0x48, 0xC7, 0x02, 1, 0, 0, 0],
+                &[0x4C, 0x89, 0x4A, 0x08],
+                &[0x48, 0xC7, 0x42, 0x10, 3, 0, 0, 0],
+                &[0x48, 0x89, 0x42, 0x18],
+            ],
+        );
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_linux_log_record_is_not_the_take_either() {
+        // The same two shapes with `self` in `rsi`: `mov [rsi], rcx; mov [rsi+8], rcx` before the
+        // count, and a record's `mov qword [rsi], 1; mov [rsi+8], r9`.
+        let count: &[u8] = &[0x48, 0xC7, 0x46, 0x10, 3, 0, 0, 0];
+        let fresh: [&[u8]; 3] = [&[0x48, 0x89, 0x0E], &[0x48, 0x89, 0x4E, 0x08], count];
+        let record: [&[u8]; 3] = [
+            &[0x48, 0xC7, 0x06, 1, 0, 0, 0],
+            &[0x4C, 0x89, 0x4E, 0x08],
+            count,
+        ];
+        assert_eq!(count_at(SYSV, &fresh), Some(test_image::BASE + 3 + 4 + 4));
+        assert_eq!(count_at(SYSV, &record), None);
     }
 }

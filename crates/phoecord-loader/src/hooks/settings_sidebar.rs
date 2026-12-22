@@ -62,18 +62,47 @@ pub fn carrier() -> u8 {
     })
 }
 
-/// [`carrier`] from the variable's value, else `configured`, else `located`, else [`CARRIER`].
+/// Whether [`carrier`] is a page somebody chose, the user or the locator, and not [`CARRIER`] for
+/// want of a better one; the locator's reason where it is not.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn carrier_known() -> Result<(), String> {
+    let chosen = chosen_carrier(
+        std::env::var(CARRIER_VAR).ok().as_deref(),
+        configured_carrier,
+        located_carrier,
+    );
+    if chosen.is_some() {
+        return Ok(());
+    }
+    Err(match crate::structural::layouts() {
+        Some(layouts) => match &layouts.settings_carrier {
+            Ok(page) => format!("page {page} is out of range"),
+            Err(why) => why.clone(),
+        },
+        None => "the build's layouts were not located".to_owned(),
+    })
+}
+
+/// [`chosen_carrier`], else [`CARRIER`].
 fn carrier_from(
     var: Option<&str>,
     configured: impl FnOnce() -> Option<i64>,
     located: impl FnOnce() -> Option<u8>,
 ) -> u8 {
+    chosen_carrier(var, configured, located).unwrap_or(CARRIER)
+}
+
+/// The carrier from the variable's value, else `configured`, else `located`.
+fn chosen_carrier(
+    var: Option<&str>,
+    configured: impl FnOnce() -> Option<i64>,
+    located: impl FnOnce() -> Option<u8>,
+) -> Option<u8> {
     let valid = |page: i64| u8::try_from(page).ok().filter(|&page| page <= CARRIER_MAX);
     var.and_then(|var| var.trim().parse::<i64>().ok())
         .and_then(valid)
         .or_else(|| configured().and_then(valid))
         .or_else(|| located().filter(|&page| page <= CARRIER_MAX))
-        .unwrap_or(CARRIER)
 }
 
 /// The carrier the structural locator read from the section render's page table.
