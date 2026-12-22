@@ -355,6 +355,8 @@ pub struct Marks {
     /// The newest messages seen in each channel and not deleted since, for a client patch that
     /// must pick another message than a deleted one (`+:emoji:`, task 2.4.11).
     live: Mutex<HashMap<u64, BTreeSet<u64>>>,
+    /// Messages taken off outside the plugin ([`Marks::take_off`]), which it has yet to forget.
+    taken_off: Mutex<Vec<u64>>,
 }
 
 /// Live messages kept per channel, and channels kept.
@@ -489,6 +491,20 @@ impl Marks {
     /// Takes away a mark the proxy no longer has.
     pub fn forget(&self, id: u64) {
         self.remove(id);
+    }
+
+    /// Another plugin took the kept message `id` off the screen (MessageClickActions): its mark
+    /// goes, and MessageLogger forgets it at its next event, before a page of history could
+    /// bring it back.
+    pub fn take_off(&self, id: u64) {
+        if self.remove(id).is_some() {
+            let mut taken = self.taken_off.lock().unwrap_or_else(|e| e.into_inner());
+            taken.push(id);
+        }
+    }
+
+    fn taken_off(&self) -> Vec<u64> {
+        std::mem::take(&mut *self.taken_off.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn get(&self, id: u64) -> Option<Mark> {
@@ -2216,6 +2232,13 @@ impl Plugin for MessageLogger {
         let mut st = self.lock();
         let st = &mut *st;
         self.load(host, &s, st);
+        let mut changed = false;
+        for id in self.marks.taken_off() {
+            changed |= st.logged.remove(&id).is_some();
+        }
+        if changed {
+            self.save_soon(host, st);
+        }
         self.refresh(host, &s, st);
         self.unline(host, st);
         match event {

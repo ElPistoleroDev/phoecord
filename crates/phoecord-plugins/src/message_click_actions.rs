@@ -423,7 +423,10 @@ impl MessageClickActions {
                     host.log(&format!("message {message}: delete refused ({e})"));
                 }
             }
-            Action::RemoveLogged => host.emit_dispatch(delete_logged(channel, message)),
+            Action::RemoveLogged => {
+                marks.take_off(message);
+                host.emit_dispatch(delete_logged(channel, message));
+            }
             // The client's own commands, as its message menu runs them. Whether the reply pings
             // is the client's own default: its pending reply has no setting to hand over.
             Action::Edit => self.command(host, MessageCommand::Edit, message),
@@ -799,6 +802,36 @@ mod tests {
         let mut h = host();
         click(&p, &mut h, 1, false);
         assert!(h.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn backspace_and_a_click_takes_a_logged_message_out_of_the_log_too() {
+        // An id of its own: the marks are the process's.
+        const GONE: u64 = 990_017;
+        let (p, _) = plugin();
+        let marks = crate::message_logger::shared_marks();
+        let mut mark = crate::message_logger::Mark::default();
+        (mark.channel_id, mark.deleted) = (20, true);
+        marks.put(GONE, mark);
+        let mut h = host();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            &format!(r#"{{"id":"{GONE}","channel_id":"20","author":{{"id":"1"}}}}"#),
+        );
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::MessageClick {
+                message_id: GONE,
+                count: 1,
+                ctrl: false,
+                shift: false,
+                backspace: true,
+            }),
+        );
+        assert!(h.rest_calls.is_empty(), "Discord deleted it already");
+        assert_eq!(h.dispatched, [delete_logged(20, GONE)]);
+        assert!(!marks.is_deleted(GONE));
     }
 
     #[test]

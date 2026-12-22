@@ -1102,6 +1102,42 @@ fn clear_message_logs_asks_first_and_forgets_everything() {
     assert_eq!(h.notes.len(), 1);
 }
 
+/// A Backspace click (MessageClickActions) sends the client the deletion itself: the message must
+/// not come back with the next page of history, nor after a restart.
+#[test]
+fn a_message_taken_off_by_a_click_stays_gone() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.settings
+        .insert("keepAcrossRestarts".into(), Val::Bool(true));
+    for id in [225, 226] {
+        create(&p, &mut h, id, 9, 2, "x");
+        delete(&p, &mut h, id, 9);
+    }
+    timer(&p, &mut h);
+    marks.take_off(225);
+    marks.take_off(999);
+    assert_eq!(marks.deleted_ids(), [226]);
+    let mut page = j(r#"[{"id":"300","channel_id":"9","content":"n","author":{"id":"2"}}]"#);
+    p.on_event(
+        &mut h,
+        Event::RestResponse {
+            method: "GET",
+            route: "/channels/9/messages",
+            status: 200,
+            body: &mut page,
+        },
+    );
+    let ids: Vec<u64> = page
+        .as_list()
+        .iter()
+        .filter_map(|m| m.id_at(&["id"]))
+        .collect();
+    assert_eq!(ids, [300, 226]);
+    timer(&p, &mut h);
+    assert_eq!(h.kv_get("history:1").unwrap().as_list().len(), 1);
+}
+
 #[test]
 fn the_menu_gate_tells_deleted_from_logged() {
     let (p, marks) = in_rows();
