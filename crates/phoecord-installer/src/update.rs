@@ -1282,9 +1282,10 @@ pub fn discord_in(listing: &str) -> bool {
         };
         let name = first.rsplit(['/', '\\']).next().unwrap_or_default();
         let name = name.to_ascii_lowercase();
-        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        // macOS names the others with a space: `Discord Canary`.
+        let name = name.strip_suffix(".exe").unwrap_or(&name).replace(' ', "");
         matches!(
-            name,
+            name.as_str(),
             "discord" | "discordptb" | "discordcanary" | "discorddevelopment"
         )
     })
@@ -2445,6 +2446,12 @@ mod tests {
         let ps = "/sbin/launchd\n/Applications/Discord.app/Contents/MacOS/Discord\n";
         assert!(discord_in(ps));
         assert!(discord_in("DiscordPTB\n"));
+        assert!(discord_in(
+            "/Applications/Discord Canary.app/Contents/MacOS/Discord Canary\n"
+        ));
+        assert!(!discord_in(
+            "/Applications/Discord Canary.app/Contents/Frameworks/Discord Canary Helper\n"
+        ));
         assert!(!discord_in("bash\n/usr/bin/phoecord\n"));
         assert!(!discord_in(""));
     }

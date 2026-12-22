@@ -9,6 +9,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Setup no longer fails at the shortcut when the path has a typographic apostrophe in it (a Windows user folder like `O’Brien`). Not seen live yet.
 - Updates are looked for again after the PC's clock was wrong: a check made with the clock ahead stopped every later one until that date. Not seen live yet.
 - Linux: `phoecord phoenix install` that was stopped (Ctrl+C) can be started again at once; it said "another Phoenix download is running" for an hour. Not seen live yet.
+- macOS: an automatic update no longer replaces PhoeCord while Discord Canary or PTB is open. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
