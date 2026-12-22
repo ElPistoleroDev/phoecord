@@ -341,6 +341,26 @@ async fn no_internet_and_a_sick_discord_are_not_a_block() {
     assert_eq!(found, Found::Offline);
 }
 
+/// Each step of a climb asks this: a neutral host that is slow or blocked must not add to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_neutral_host_is_enough() {
+    let (root, tls) = certificate(&NAMES);
+    let well = discord(tls, Mood::Well, "").await;
+    // It takes connections and never says a word.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_at = silent.local_addr().unwrap();
+    let mut net = net(root, None, Some(well));
+    net.limits.silence = Duration::from_secs(8);
+    net.fake.as_mut().unwrap().system = Box::new(move |host| match host {
+        "www.msftconnecttest.com" => vec![silent_at],
+        _ if NAMES[..3].contains(&host) => Vec::new(),
+        _ => vec![well],
+    });
+    let began = std::time::Instant::now();
+    assert_eq!(net.check(How::default()).await, all(false));
+    assert!(began.elapsed() < Duration::from_secs(5));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_block_page_behind_lying_dns() {
     let (root, tls) = certificate(&NAMES);

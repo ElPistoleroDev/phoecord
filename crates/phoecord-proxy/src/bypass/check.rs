@@ -11,6 +11,7 @@ use super::shape::Recipe;
 use crate::egress::{connect_any, first_of};
 use anyhow::{Context, Result, bail};
 use futures_util::future::join_all;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use phoecord_bypass::Part;
 use rustls::pki_types::ServerName;
 use std::net::{IpAddr, SocketAddr};
@@ -351,7 +352,13 @@ impl Net {
             };
             tokio::time::timeout(self.limits.whole, asked).await == Ok(Some(true))
         };
-        join_all(NEUTRAL.map(one)).await.contains(&true)
+        let mut asked: FuturesUnordered<_> = NEUTRAL.into_iter().map(one).collect();
+        while let Some(answers) = asked.next().await {
+            if answers {
+                return true;
+            }
+        }
+        false
     }
 
     /// What Discord's status page (another company's servers) says; `false` when it is silent.
