@@ -756,10 +756,17 @@ Section Uninstall
   ClearErrors
   ${GetOptions} $CMDLINE "/UPDATE" $R0
   ${If} ${Errors}
-  ${AndIf} ${FileExists} "$INSTDIR\phoecord.exe"
+  ${If} ${FileExists} "$INSTDIR\phoecord.exe"
+    ; It also takes off the flow service with its driver, if the user switched that on (one
+    ; administrator question).
     nsExec::ExecToLog '"$INSTDIR\phoecord.exe" uninstall'
     Pop $R0
+  ${ElseIf} ${FileExists} "$PROGRAMFILES64\PhoeCord Flow\bin\phoecord-flow.exe"
+    ; phoecord.exe is gone: the flow service must not stay behind.
+    ExecShellWait "runas" "$PROGRAMFILES64\PhoeCord Flow\bin\phoecord-flow.exe" "uninstall" SW_HIDE
   ${EndIf}
+  ${EndIf}
+  ClearErrors
 
   ; PhoeCord: `uninstall` stops the proxies it finds. One that still runs keeps its file, and the
   ; folder with it. Ended by name only then: another copy (PhoeCord Portable) has the same name.

@@ -11,6 +11,9 @@ publish = false
 
 [dependencies]
 phoecord-core.workspace = true
+# The flow service (docs/BYPASS.md): its package check and its elevated step.
+phoecord-bypass.workspace = true
+phoecord-flow.workspace = true
 # Signature files only (2.2.10); without the DLL itself.
 phoecord-loader = { path = "../phoecord-loader", default-features = false }
 phoecord-proxy.workspace = true
@@ -38,6 +41,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # The lock around an update being installed (`apply_lock`): `flock`.
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+# The "Flow" workflow installs a package it signed itself; never in a release.
+[features]
+flow-test-key = ["phoecord-flow/test-key"]
 
 [lints]
 workspace = true

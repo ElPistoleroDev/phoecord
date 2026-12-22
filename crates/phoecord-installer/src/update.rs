@@ -331,7 +331,7 @@ impl Fetch for LaunchFetch {
     }
 }
 
-fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
+pub(crate) fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
     let local = is_loopback_http(url);
     if !local && !url.starts_with("https://") {
         bail!("not an https:// link: {url}");
