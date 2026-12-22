@@ -474,6 +474,10 @@ impl Plugin for MutualGroupDms {
         };
         let mut st = self.state.lock();
         let account = host.self_id();
+        // Servers' channels come through the same events and change nothing here.
+        let id = d.id_at(&["channel_id"]).or_else(|| d.id_at(&["id"]));
+        let group = d.get("type").and_then(Val::as_i64) == Some(GROUP_DM)
+            || id.is_some_and(|id| st.groups.contains_key(&id));
         st.observe(name, d, account);
         if name == "READY" {
             st.fetch_tries.remove(&account);
@@ -486,7 +490,7 @@ impl Plugin for MutualGroupDms {
                 // A host without timers (the loader's observer) reads the proxy's list instead.
                 let _ = host.schedule_as_event(FETCH_AFTER_MS, FETCH_TAG);
             }
-        } else if name.starts_with("CHANNEL_") && st.ready {
+        } else if name.starts_with("CHANNEL_") && group && st.ready {
             let saved = st.saved();
             drop(st);
             host.kv_set(KV_GROUPS, saved);
@@ -851,6 +855,20 @@ mod tests {
         let into = Arc::new(Groups::default());
         assert!(into.load_saved(h.kv.get(KV_GROUPS).cloned()));
         assert_eq!(into.mutual(8).len(), 1);
+    }
+
+    /// A bot that renames server channels all day does not have the store written each time.
+    #[test]
+    fn a_servers_channel_does_not_write_the_store() {
+        let p = MutualGroupDms::new();
+        let mut h = Rec::default();
+        feed_on(&mut h, &p, "READY", READY);
+        assert!(h.kv.remove(KV_GROUPS).is_some());
+        let server = r#"{"d":{"id":"900","type":2,"guild_id":"1","name":"Members: 5"}}"#;
+        feed_on(&mut h, &p, "CHANNEL_UPDATE", server);
+        assert!(!h.kv.contains_key(KV_GROUPS));
+        feed_on(&mut h, &p, "CHANNEL_DELETE", r#"{"d":{"id":"100"}}"#);
+        assert!(h.kv.contains_key(KV_GROUPS));
     }
 
     #[test]
