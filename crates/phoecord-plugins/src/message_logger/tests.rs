@@ -236,6 +236,50 @@ fn a_deletion_is_dropped_where_the_row_draws_it() {
     );
 }
 
+/// The plugin was switched off when its timers came due: they never fire, and what waits for them
+/// must neither pile up nor stop later deletions from being drawn and saved.
+#[test]
+fn timers_lost_while_the_plugin_was_off_are_set_again() {
+    let Some(long_ago) = Instant::now().checked_sub(TIMER_LOST * 2) else {
+        return; // The machine just started.
+    };
+    let (p, _) = in_rows();
+    let mut h = host();
+    for id in 50..60 {
+        create(&p, &mut h, id, 9, 2, "hej");
+    }
+    delete(&p, &mut h, 50, 9);
+    delete(&p, &mut h, 51, 9);
+    let set = |h: &TestHost, tag: &str| h.timers.iter().filter(|t| *t == tag).count();
+    assert_eq!((set(&h, REDRAW_TAG), set(&h, SAVE_TAG)), (1, 1));
+    {
+        let mut st = p.lock();
+        st.redraw_set = Some(long_ago);
+        st.save_pending = Some(long_ago);
+    }
+    delete(&p, &mut h, 52, 9);
+    delete(&p, &mut h, 53, 9);
+    assert_eq!((set(&h, REDRAW_TAG), set(&h, SAVE_TAG)), (2, 2));
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{TIMER_EVENT}","d":{{"tag":"{REDRAW_TAG}"}}}}"#),
+    );
+    assert_eq!(h.local.len(), 4, "the ones that waited go too");
+    assert!(p.lock().redraw.is_empty());
+}
+
+#[test]
+fn ids_of_messages_sent_with_their_lines_do_not_add_up() {
+    let p = MessageLogger::new();
+    let mut h = host();
+    for id in 1..=LOGGED_LIMIT as u64 + 50 {
+        create(&p, &mut h, id, 9, 2, "hej");
+        delete(&p, &mut h, id, 9);
+    }
+    assert_eq!(p.lined.lock().unwrap().len(), LOGGED_LIMIT);
+}
+
 /// On the proxy nothing draws the row: the deletion becomes an update whose text carries
 /// The reference mod "Deleted · time" line, as Discord markup.
 #[test]

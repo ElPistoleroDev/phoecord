@@ -44,8 +44,10 @@ pub const EVENTS: &[&str] = &[
     "GUILD_MEMBER_LIST_UPDATE",
     "CHANNEL_CREATE",
     "CHANNEL_UPDATE",
+    "CHANNEL_DELETE",
     "THREAD_CREATE",
     "THREAD_UPDATE",
+    "THREAD_DELETE",
     "MESSAGE_CREATE",
     "MESSAGE_UPDATE",
     "TYPING_START",
@@ -291,6 +293,7 @@ impl State {
     fn forget_server(&mut self, id: u64) {
         self.servers.remove(&id);
         self.members.retain(|&(guild, _)| guild != id);
+        self.channels.retain(|_, guild| *guild != id);
     }
 
     /// A new `READY` of `account`: what was known of it goes. With no other account seen that is
@@ -303,10 +306,9 @@ impl State {
         };
         let mut gone = self.accounts.remove(&account).unwrap_or_default();
         gone.retain(|id| !self.accounts.values().any(|held| held.contains(id)));
-        for &id in &gone {
+        for id in gone {
             self.forget_server(id);
         }
-        self.channels.retain(|_, guild| !gone.contains(guild));
     }
 
     fn learn(&mut self, fact: &Fact) {
@@ -411,6 +413,11 @@ impl State {
             "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
                 if let (Some(channel), Some(guild)) = (d.id_at(&["id"]), d.id_at(&["guild_id"])) {
                     self.channels.insert(channel, guild);
+                }
+            }
+            "CHANNEL_DELETE" | "THREAD_DELETE" => {
+                if let Some(channel) = d.id_at(&["id"]) {
+                    self.channels.remove(&channel);
                 }
             }
             "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
@@ -832,6 +839,30 @@ mod tests {
             r#"{{"user":{{"id":"{user}","username":"u"}},"guilds":[{}]}}"#,
             servers.join(",")
         ))
+    }
+
+    #[test]
+    fn channels_that_are_gone_are_forgotten() {
+        let names = Names::default();
+        names.observe("READY", &ready());
+        let known = || names.lock().channels.len();
+        let before = known();
+        for id in 1000..1100 {
+            let d = j(&format!(r#"{{"id":"{id}","guild_id":"{G}","type":11}}"#));
+            names.observe("THREAD_CREATE", &d);
+            assert_eq!(known(), before + 1);
+            names.observe("THREAD_DELETE", &d);
+        }
+        for id in 2000..2100 {
+            names.observe(
+                "GUILD_CREATE",
+                &j(&format!(
+                    r#"{{"id":"{id}","owner_id":"1","roles":[],"channels":[{{"id":"1{id}"}}]}}"#
+                )),
+            );
+            names.observe("GUILD_DELETE", &j(&format!(r#"{{"id":"{id}"}}"#)));
+        }
+        assert_eq!(known(), before);
     }
 
     #[test]

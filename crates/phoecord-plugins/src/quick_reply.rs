@@ -81,7 +81,7 @@ struct State {
     channels: HashMap<u64, Vec<Message>>,
     /// The channels in `channels`, the most recently used last.
     order: Vec<u64>,
-    /// channel -> its server, as messages told.
+    /// channel -> its server, for the channels in `channels`.
     guilds: HashMap<u64, u64>,
     pick: Option<Pick>,
 }
@@ -93,6 +93,7 @@ impl State {
         if self.order.len() > CHANNELS {
             let old = self.order.remove(0);
             self.channels.remove(&old);
+            self.guilds.remove(&old);
         }
         self.channels.insert(channel, messages);
     }
@@ -101,7 +102,9 @@ impl State {
         let Some(channel) = m.id_at(&["channel_id"]) else {
             return;
         };
-        if let Some(g) = m.id_at(&["guild_id"]) {
+        if let Some(g) = m.id_at(&["guild_id"])
+            && self.channels.contains_key(&channel)
+        {
             self.guilds.insert(channel, g);
         }
         let Some(message) = Message::from_val(m) else {
@@ -239,8 +242,11 @@ impl QuickReply {
             host.log(&format!("quick reply: no messages for channel {channel}"));
             return;
         };
+        // The messages of a history page name no server.
+        let told = list.iter().find_map(|m| m.id_at(&["guild_id"]));
+        let guild = told.or_else(|| host.channel_guild(channel));
         let mut state = self.shared.lock();
-        if let Some(g) = list.iter().find_map(|m| m.id_at(&["guild_id"])) {
+        if let Some(g) = guild {
             state.guilds.insert(channel, g);
         }
         let messages = list.iter().filter_map(Message::from_val).collect();
@@ -433,6 +439,37 @@ mod tests {
             Some(&mut b),
         );
         b
+    }
+
+    #[test]
+    fn only_channels_with_kept_messages_have_a_server_kept() {
+        let mut st = State::default();
+        for channel in 1..=CHANNELS as u64 + 500 {
+            st.created(&j(&format!(
+                r#"{{"id":"9","channel_id":"{channel}","guild_id":"5"}}"#
+            )));
+        }
+        assert!(st.guilds.is_empty());
+        for channel in 1..=CHANNELS as u64 + 5 {
+            st.keep(channel, Vec::new());
+            st.guilds.insert(channel, 5);
+        }
+        assert_eq!(st.guilds.len(), CHANNELS);
+    }
+
+    #[test]
+    fn a_history_page_without_a_server_takes_the_channels() {
+        let mut h = Rec::default();
+        h.channel_guilds.insert(C, G);
+        let mut answer = HostResponse::new(200);
+        answer.body = Some(j(
+            r#"[{"id":"103","type":0,"author":{"id":"1","username":"ann"}}]"#,
+        ));
+        h.rest_answers
+            .insert(format!("GET /channels/{C}/messages?limit={KEPT}"), answer);
+        let p = QuickReply::with(Arc::default());
+        p.load(&mut h, C);
+        assert_eq!(p.shared.lock().guilds.get(&C), Some(&G));
     }
 
     #[test]

@@ -282,6 +282,16 @@ impl VoiceStates {
 
     /// Updates the table; returns the change for `VOICE_STATE_UPDATE`.
     pub fn observe(&mut self, name: &str, d: &Val) -> Option<VoiceChange> {
+        let change = self.apply(name, d);
+        // Muting is kept of people in voice only: everyone who leaves takes theirs along.
+        if self.quiet.len() > self.users.len() {
+            let users = &self.users;
+            self.quiet.retain(|user, _| users.contains_key(user));
+        }
+        change
+    }
+
+    fn apply(&mut self, name: &str, d: &Val) -> Option<VoiceChange> {
         match name {
             "READY" => {
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
@@ -371,6 +381,7 @@ impl VoiceStates {
                     }
                     None => {
                         self.users.remove(&user);
+                        self.quiet.remove(&user);
                         before.map(|channel| VoiceChange::Left { user, channel })
                     }
                 }
@@ -391,6 +402,7 @@ impl VoiceStates {
             }
             None => {
                 self.users.remove(&user);
+                self.quiet.remove(&user);
             }
         }
     }
@@ -1133,6 +1145,35 @@ mod tests {
             d.get("mentions").unwrap().as_list()[0].str_at(&["member", "nick"]),
             Some("written")
         );
+    }
+
+    #[test]
+    fn who_left_voice_muted_is_not_kept() {
+        let mut v = VoiceStates::default();
+        let state = |user: u64, channel: &str| {
+            j(&format!(
+                r#"{{"guild_id":"1","user_id":"{user}","channel_id":{channel},"self_mute":true}}"#
+            ))
+        };
+        v.observe("VOICE_STATE_UPDATE", &state(7, "\"12\""));
+        for user in 100..200 {
+            v.observe("VOICE_STATE_UPDATE", &state(user, "\"12\""));
+            v.observe("VOICE_STATE_UPDATE", &state(user, "null"));
+        }
+        assert_eq!(v.quiet.len(), 1);
+        for user in 200..300 {
+            v.observe("VOICE_STATE_UPDATE", &state(user, "\"12\""));
+        }
+        let gone: Vec<String> = (200..300).map(|u| format!(r#""{u}""#)).collect();
+        let gone = format!(
+            r#"{{"guild_id":"1","removed_voice_states":[{}]}}"#,
+            gone.join(",")
+        );
+        v.observe("PASSIVE_UPDATE_V2", &j(&gone));
+        assert_eq!(v.quiet.len(), 1);
+        assert_eq!(v.quiet_of(7), Some(Quiet::Muted));
+        v.observe("GUILD_DELETE", &j(r#"{"id":"1"}"#));
+        assert!(v.quiet.is_empty());
     }
 
     #[test]

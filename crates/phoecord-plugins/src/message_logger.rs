@@ -59,6 +59,7 @@ use phoecord_core::{
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// File name inside the plugin's data folder.
 pub const LOG_FILE: &str = "messages.jsonl";
@@ -87,6 +88,14 @@ const REDRAW_TAG: &str = "redraw";
 /// with the deletion, the update could reach the client first, and the row was drawn again
 /// without the mark and then never again (live on Linux 2.0.101321, 2026-12-15).
 const REDRAW_DELAY_MS: u64 = 500;
+/// A timer that has not fired this long after it was set never will: it came due while the plugin
+/// was switched off. It is then set again; else what waits for it would wait, and pile up, for good.
+const TIMER_LOST: Duration = Duration::from_secs(30);
+
+fn timer_waits(set: Option<Instant>) -> bool {
+    set.is_some_and(|at| at.elapsed() < TIMER_LOST)
+}
+
 /// The flag of a message only you see.
 const EPHEMERAL: i64 = 1 << 6;
 /// The flag of an interaction's "App is thinking..." placeholder: the answer replaces it.
@@ -1065,9 +1074,12 @@ struct State {
     erased: bool,
     /// The settings the marks were last made with, and the account.
     shown_with: Option<(Settings, Option<u64>)>,
-    save_pending: bool,
+    /// Since when a save waits for [`SAVE_TAG`].
+    save_pending: Option<Instant>,
     /// Bare updates waiting for [`REDRAW_TAG`].
     redraw: Vec<Val>,
+    /// When the timer for them was last set.
+    redraw_set: Option<Instant>,
 }
 
 impl State {
@@ -1367,18 +1379,21 @@ impl MessageLogger {
         let Some(update) = redraw_update(msg) else {
             return;
         };
-        if st.redraw.is_empty() && host.schedule(REDRAW_DELAY_MS, REDRAW_TAG).is_err() {
-            host.emit_dispatch(update);
-            return;
+        if st.redraw.is_empty() || !timer_waits(st.redraw_set) {
+            if host.schedule(REDRAW_DELAY_MS, REDRAW_TAG).is_err() {
+                host.emit_dispatch(update);
+                return;
+            }
+            st.redraw_set = Some(Instant::now());
         }
         st.redraw.push(update);
     }
 
     fn save_soon(&self, host: &mut dyn Host, st: &mut State) {
-        if st.save_pending {
+        if timer_waits(st.save_pending) {
             return;
         }
-        st.save_pending = true;
+        st.save_pending = Some(Instant::now());
         if host.schedule(SAVE_DELAY_MS, SAVE_TAG).is_err() {
             let s = Settings::read(host);
             self.save_now(host, &s, st);
@@ -1388,7 +1403,7 @@ impl MessageLogger {
     /// What is kept, under the account signed in: every account's messages,
     /// since memory holds them all; the newest [`SAVED_LIMIT`] within `daysToKeep`.
     fn save_now(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
-        st.save_pending = false;
+        st.save_pending = None;
         if !s.keep_across_restarts {
             return;
         }
@@ -1506,10 +1521,12 @@ impl MessageLogger {
             return shown;
         };
         if let Some(id) = e.msg.id_at(&["id"]) {
-            self.lined
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id);
+            let mut lined = self.lined.lock().unwrap_or_else(|e| e.into_inner());
+            lined.insert(id);
+            // No more are kept than messages with something to show.
+            while lined.len() > LOGGED_LIMIT {
+                lined.pop_first();
+            }
         }
         let text = content_of(&e.msg).unwrap_or_default();
         let body = [text, added]

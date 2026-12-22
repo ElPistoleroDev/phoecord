@@ -492,6 +492,7 @@ impl Engine {
                 if let Some(id) = session {
                     account.saw(id, &name, d);
                 }
+                account.forget_left(&name, d);
                 let me = session.or(account.user_id);
                 account.brought(me, &name, d);
             }

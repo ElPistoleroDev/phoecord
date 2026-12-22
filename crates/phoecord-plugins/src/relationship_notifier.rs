@@ -8,6 +8,7 @@
 //! Settings (`[plugins.relationship_notifier]`, all default `true`): `friends`, `friend_requests`,
 //! `servers`, `groups`.
 
+use crate::state::Bounded;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -19,11 +20,23 @@ const OWN_ACTION_TTL: Duration = Duration::from_secs(60);
 #[derive(Default)]
 struct State {
     user_id: Option<u64>,
-    user_names: HashMap<u64, String>,
+    user_names: Names,
     guild_names: HashMap<u64, String>,
-    group_names: HashMap<u64, String>,
+    group_names: Names,
     /// `friend:ID`, `guild:ID`, `group:ID` -> when you did it.
     own_actions: HashMap<String, Instant>,
+}
+
+/// The most users, and the most groups, whose names are kept: friend requests and group invites
+/// come from strangers without end.
+const NAMES: usize = 20_000;
+
+struct Names(Bounded<u64, String>);
+
+impl Default for Names {
+    fn default() -> Names {
+        Names(Bounded::new(NAMES))
+    }
 }
 
 pub struct RelationshipNotifier {
@@ -124,6 +137,7 @@ impl State {
 
     fn name_of(&self, host: &dyn Host, user: u64) -> String {
         self.user_names
+            .0
             .get(&user)
             .cloned()
             .unwrap_or_else(|| host.t("unknown-user", &[("id", &user.to_string())]))
@@ -131,7 +145,7 @@ impl State {
 
     fn remember_user(&mut self, u: &Val) {
         if let (Some(id), Some(name)) = (u.id_at(&["id"]), display_name(u)) {
-            self.user_names.insert(id, name);
+            self.user_names.0.insert(id, name);
         }
     }
 
@@ -164,9 +178,9 @@ impl State {
         };
         // A group with no name and no known members has no name here; the notice says "a group DM".
         if name.is_empty() {
-            self.group_names.remove(&id);
+            self.group_names.0.remove(&id);
         } else {
-            self.group_names.insert(id, name);
+            self.group_names.0.insert(id, name);
         }
     }
 
@@ -266,6 +280,7 @@ impl State {
                 }
                 let name = self
                     .group_names
+                    .0
                     .get(&ch)
                     .cloned()
                     .unwrap_or_else(|| host.t("unknown-group", &[]));
@@ -428,6 +443,21 @@ mod tests {
             Some("group:20".into())
         );
         assert_eq!(own_action_key("POST", "/channels/20/messages"), None);
+    }
+
+    #[test]
+    fn strangers_requests_do_not_add_up() {
+        let mut st = State::default();
+        for id in 0..NAMES as u64 + 500 {
+            let who = format!(r#"{{"user":{{"id":"{id}","username":"u"}}}}"#);
+            st.track("RELATIONSHIP_ADD", &json(&who));
+            let group = format!(r#"{{"id":"{id}","type":3,"name":"g"}}"#);
+            st.track("CHANNEL_CREATE", &json(&group));
+        }
+        assert_eq!(
+            (st.user_names.0.len(), st.group_names.0.len()),
+            (NAMES, NAMES)
+        );
     }
 
     #[test]
