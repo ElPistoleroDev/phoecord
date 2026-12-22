@@ -40,6 +40,8 @@
 //! | `menu.gate.push` | proxy → loader | `kind`, `reset?`, `add`, `remove` (ids of one set of `phoecord_plugins::menu_gate::Kind`; `reset` replaces the set) |
 //! | `account.get` | loader → proxy | `id` |
 //! | `account.value` | proxy → loader | `id`, `user_id?` |
+//! | `names.get` | loader → proxy | `id` |
+//! | `names.value` | proxy → loader | `id`, `facts` (`phoecord_plugins::names::Fact`: accounts, servers with roles and owner, members, users), `more` (another `names.value` with this `id` follows) |
 //! | `members.get` | loader → proxy | `id`, `guild` |
 //! | `members.value` | proxy → loader | `id`, `guild`, `members?`, `online?` (MemberCount's counts of a server) |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
@@ -223,6 +225,22 @@ pub enum Msg {
         /// The account of the proxy's first `READY`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         first: Option<u64>,
+    },
+    /// Ask for what the proxy's names model knows (servers, roles, nicknames, names): on the first
+    /// start of a build the observer goes in after the `READY`s.
+    #[serde(rename = "names.get")]
+    NamesGet { id: u64 },
+    /// The proxy's answer to `names.get`, in as many lines as [`MAX_LINE`] needs ([`names_lines`]).
+    #[serde(rename = "names.value")]
+    NamesValue {
+        id: u64,
+        /// `phoecord_plugins::names::Fact`s as JSON, each read on its own: a kind this side does
+        /// not know is skipped.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        facts: Vec<Value>,
+        /// Another `names.value` of this `id` follows.
+        #[serde(default)]
+        more: bool,
     },
     /// Ask who owns a server: the loader's names model reads the gateway only, and a server it
     /// never read an owner for has no crown. The proxy reads the REST answers too.
@@ -912,6 +930,37 @@ pub fn option_text(t: &dyn Fn(&str) -> String, label: &str, value: &str) -> Stri
     } else {
         text
     }
+}
+
+/// The bytes of facts one `names.value` line carries at most, well under [`MAX_LINE`].
+const NAMES_BUDGET: usize = 48 * 1024;
+
+/// `facts` as `names.value` answers request `id`, in order, each line at most [`MAX_LINE`] bytes;
+/// always at least one line, the last without `more`. A fact that alone does not fit is left out.
+pub fn names_lines(id: u64, facts: Vec<Value>) -> Vec<Msg> {
+    let mut out: Vec<Vec<Value>> = vec![Vec::new()];
+    let mut used = 0;
+    for fact in facts {
+        let size = fact.to_string().len() + 1;
+        if size > NAMES_BUDGET {
+            continue;
+        }
+        if used + size > NAMES_BUDGET {
+            out.push(Vec::new());
+            used = 0;
+        }
+        used += size;
+        out.last_mut().expect("never empty").push(fact);
+    }
+    let n = out.len();
+    out.into_iter()
+        .enumerate()
+        .map(|(i, facts)| Msg::NamesValue {
+            id,
+            facts,
+            more: i + 1 < n,
+        })
+        .collect()
 }
 
 /// `plugins` as `plugins.list` replies to request `id`, each line at most [`MAX_LINE`] bytes. A
@@ -1816,6 +1865,34 @@ mod tests {
                 max: None,
             }],
         }
+    }
+
+    #[test]
+    fn names_go_in_order_in_lines_that_fit() {
+        let fact = |i: usize, len: usize| serde_json::json!({ "n": i, "t": "é\n".repeat(len) });
+        let mut facts: Vec<Value> = (0..3_000).map(|i| fact(i, 20)).collect();
+        facts.insert(5, fact(9_999, MAX_LINE));
+        let lines = names_lines(7, facts);
+        assert!(lines.len() > 2);
+        let mut seen = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let wire = encode_line(line).unwrap();
+            let Msg::NamesValue { id, facts, more } = decode_line(&wire).unwrap() else {
+                panic!("not a names.value");
+            };
+            assert_eq!((id, more), (7, i + 1 < lines.len()));
+            seen.extend(facts.iter().filter_map(|f| f["n"].as_u64()));
+        }
+        // All but the one that fits no line.
+        assert_eq!(seen, (0..3_000).collect::<Vec<u64>>());
+        assert_eq!(
+            names_lines(7, Vec::new()),
+            [Msg::NamesValue {
+                id: 7,
+                facts: Vec::new(),
+                more: false
+            }]
+        );
     }
 
     #[test]
