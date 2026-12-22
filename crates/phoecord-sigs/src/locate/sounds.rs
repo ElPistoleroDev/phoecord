@@ -36,7 +36,13 @@ pub struct SoundCommands {
     pub send: usize,
     pub play: Play,
     pub ring: Ring,
+    /// Whether the client bundles both [`SECRET_TONES`]: a tone that is not there would ring
+    /// silently.
+    pub secret_tones: bool,
 }
+
+/// The ring tones the client plays once in a thousand calls instead of `call_ringing`.
+pub const SECRET_TONES: [&str; 2] = ["call_ringing_beat", "call_ringing_snow_halation"];
 
 /// A one-shot sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -111,7 +117,13 @@ pub fn sound_commands(ix: &Index<'_>) -> Found<SoundCommands> {
         return Err("both sound commands have one tag".to_owned());
     }
     crate::locate::entry_hookable(ix, send)?;
-    Ok(SoundCommands { send, play, ring })
+    let bundled = |tone: &&str| !ix.text(format!("sounds/{tone}.mp3").as_bytes()).is_empty();
+    Ok(SoundCommands {
+        send,
+        play,
+        ring,
+        secret_tones: SECRET_TONES.iter().all(bundled),
+    })
 }
 
 /// What an SSE register or a stack slot is known to hold.

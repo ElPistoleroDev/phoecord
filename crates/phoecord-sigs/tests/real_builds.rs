@@ -899,5 +899,6 @@ fn the_sound_commands_are_found_on_the_given_builds() {
         assert!(found.play.name + 24 <= 0x80 && found.play.volume + 4 <= 0x80);
         assert!(found.ring.name + 16 <= 0x80 && found.ring.volume + 4 <= 0x80);
         assert_ne!(found.play.tag, found.ring.tag);
+        assert!(found.secret_tones, "{name}");
     }
 }

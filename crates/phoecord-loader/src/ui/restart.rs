@@ -31,8 +31,10 @@ pub const AT_START: &[&str] = &[
     tweaks::FAKE_NITRO_ID,
     // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).
     crate::hooks::codecs::ID,
-    // NotificationVolume's detour on the sound commands (`hooks::sounds`); its volumes are live.
+    // The detour on the sound commands (`hooks::sounds`) of NotificationVolume and
+    // SecretRingToneEnabler; their other settings are live.
     crate::hooks::sounds::ID,
+    crate::hooks::sounds::RING_ID,
     crate::oneko_window::ID,
     calls::ID,
     voice_join::ID,

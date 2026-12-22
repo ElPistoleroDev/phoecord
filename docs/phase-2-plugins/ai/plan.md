@@ -316,9 +316,11 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 **Was left:** the live run (2.5.1); `removeGameActivityStatus` (hook on the client's own activity line), tooltips on the icons, the carousel style.
 
-### P.71. SecretRingToneEnabler (owner: buslan (ruling 2026-12-15); 1.x)
+### P.71. SecretRingToneEnabler (owner: Nanda, taken over from buslan 2026-12-22; 1.x)
 
-**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+**Done:** `secret_ring_tone_enabler`, Vencord's port (`onlySnow`): the detour on the sender of the client's sound commands (P.103, `hooks::sounds`) puts a secret tone's name in the call tone's command; only on a build that bundles both tones.
+
+**Left:** the live check. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
 ### P.72. SoundboardToVoice (owner: buslan (ruling 2026-12-15); 1.x)
 
