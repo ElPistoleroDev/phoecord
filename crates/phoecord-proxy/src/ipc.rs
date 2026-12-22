@@ -1722,6 +1722,38 @@ mod tests {
         assert!(!w.lines.is_empty());
     }
 
+    /// Reads a script and, at its end, looks at who is on screen.
+    struct AtTheEnd(Cursor<Vec<u8>>, Arc<Mutex<Vec<u64>>>);
+
+    impl std::io::Read for AtTheEnd {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.read(buf)?;
+            if n == 0 {
+                *self.1.lock().unwrap() = on_screen();
+            }
+            Ok(n)
+        }
+    }
+
+    const PANEL: [u64; 2] = [9_000_001, 9_000_002];
+
+    fn on_screen() -> Vec<u64> {
+        phoecord_transport::on_screen::shown(&PANEL.into_iter().collect(), None)
+    }
+
+    #[test]
+    fn an_account_is_on_screen_as_long_as_its_clients_connection_is_open() {
+        let input = script(&PANEL.map(|user| Msg::AccountShown { user }));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let reader = std::io::BufReader::new(AtTheEnd(Cursor::new(input), seen.clone()));
+        let settings = ConfigSettings::new(temp("account-shown"));
+        let sink: Sink = Arc::new(|_| {});
+        let end = serve_connection(reader, &mut Vec::new(), &settings, &sink);
+        assert_eq!(end, "closed");
+        assert_eq!(*seen.lock().unwrap(), [PANEL[1]], "the last one said");
+        assert!(on_screen().is_empty());
+    }
+
     fn hello() -> Msg {
         Msg::Hello {
             loader_version: "0.5.0".into(),

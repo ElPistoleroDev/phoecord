@@ -90,6 +90,7 @@ impl ActiveAccountNotifications {
             env!("CARGO_PKG_VERSION"),
             "With several accounts signed in, only the one on screen shows and plays message notifications",
         );
+        m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         ActiveAccountNotifications {
             manifest: m,
