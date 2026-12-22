@@ -28,7 +28,10 @@ use retour::RawDetour;
 use std::{
     fmt,
     mem::ManuallyDrop,
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 #[cfg(windows)]
 use windows_sys::Win32::{
@@ -119,10 +122,18 @@ pub(crate) fn serial() -> MutexGuard<'static, ()> {
 pub struct Hook {
     raw: ManuallyDrop<RawDetour>,
     target: usize,
+    /// Set before the first attempt to enable it.
+    was_live: AtomicBool,
 }
 
 impl Drop for Hook {
+    /// Frees a detour that was never live. One that was is kept for the life of the process: a
+    /// thread may still be in it or on its way through its trampoline, and nothing tells when the
+    /// last one has left.
     fn drop(&mut self) {
+        if *self.was_live.get_mut() {
+            return;
+        }
         let _serial = serial();
         // SAFETY: `raw` is dropped here only, and not used afterwards.
         unsafe { ManuallyDrop::drop(&mut self.raw) };
@@ -142,6 +153,9 @@ impl Hook {
     /// # Safety
     /// Every other thread must be suspended and none may execute inside the patch site.
     unsafe fn set_enabled(&self, on: bool) -> Result<(), HookError> {
+        if on {
+            self.was_live.store(true, Ordering::Relaxed);
+        }
         // SAFETY: forwarded from the caller's contract.
         unsafe {
             if on {
@@ -452,6 +466,7 @@ impl HookSet {
         let hook = Arc::new(Hook {
             raw: ManuallyDrop::new(raw),
             target: target as usize,
+            was_live: AtomicBool::new(false),
         });
         self.hooks.push(hook.clone());
         Ok(hook)
@@ -496,7 +511,8 @@ impl HookSet {
 
     /// Takes out the hooks added after the set held `len`, so a caller whose install failed half
     /// way leaves the set as it found it: the ones already enabled are disabled first, then all
-    /// of them are dropped. On an error they stay in the set (a detour that may still be
+    /// of them are dropped (the memory of one that was live stays, see [`Hook`]'s `drop`). On an
+    /// error they stay in the set (a detour that may still be
     /// active is never dropped).
     pub fn roll_back(&mut self, len: usize) -> Result<(), HookError> {
         if len >= self.hooks.len() {
@@ -618,7 +634,6 @@ mod tests {
     /// original or the whole detour, never a half-written jump.
     #[test]
     fn hooking_under_busy_threads() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         let f = |f: extern "C" fn(i32) -> i32| f as *const ();
         let stop = Arc::new(AtomicBool::new(false));
         let callers: Vec<_> = (0..3)
@@ -657,7 +672,6 @@ mod tests {
     #[test]
     fn the_suspended_window_may_use_the_heap() {
         use std::hint::black_box;
-        use std::sync::atomic::{AtomicBool, Ordering};
         const BLOCK: usize = 64 * 1024;
         let stop = AtomicBool::new(false);
         std::thread::scope(|s| {
@@ -680,7 +694,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn threads_started_while_the_window_opens_are_held_too() {
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        use std::sync::atomic::AtomicU64;
         let (ticks, stop) = (AtomicU64::new(0), AtomicBool::new(false));
         let ran = std::thread::scope(|s| {
             for _ in 0..2 {
@@ -717,6 +731,37 @@ mod tests {
             ran
         });
         assert_eq!(ran, 0, "windows in which a thread ran, of 30");
+    }
+
+    #[inline(never)]
+    extern "C" fn once_live(x: i32) -> i32 {
+        std::hint::black_box(x) + 30
+    }
+
+    /// A thread may still be in the trampoline of a hook that was live, so rolling it back must
+    /// not give the trampoline's memory to the next hook; one never live is freed.
+    #[test]
+    fn a_rolled_back_hook_that_was_live_keeps_its_trampoline() {
+        let f = |f: extern "C" fn(i32) -> i32| f as *const ();
+        let mut set = HookSet::new();
+        // SAFETY: both functions share the signature `extern "C" fn(i32) -> i32`.
+        let was = unsafe { set.add(f(once_live), f(plus_1000)) }
+            .unwrap()
+            .original();
+        set.install_all().unwrap();
+        assert_eq!(once_live(1), 1001);
+        set.roll_back(0).unwrap();
+        assert!(set.is_empty());
+        assert_eq!(once_live(1), 31);
+        // SAFETY: as above.
+        let next = unsafe { set.add(f(once_live), f(plus_1000)) }
+            .unwrap()
+            .original();
+        assert_ne!(next, was, "the trampoline's memory was given away");
+        // SAFETY: the trampoline is the relocated original with the same signature.
+        let late: extern "C" fn(i32) -> i32 = unsafe { std::mem::transmute(was) };
+        assert_eq!(late(1), 31, "a call still on its way finishes");
+        set.roll_back(0).unwrap();
     }
 
     #[test]
