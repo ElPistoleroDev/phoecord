@@ -474,3 +474,75 @@ fn expression_managers_window_changes_emoji_as_the_account_that_opened_it() {
         assert!(calls.iter().all(|c| c.0 == Some(FIRST)), "{calls:?}");
     }
 }
+
+/// Looks something up for every message, late ([`phoecord_plugins::late`]); notes the account and
+/// the text it finds then.
+struct Waits(Manifest, Arc<Mutex<Vec<Found>>>);
+
+type Found = (Option<u64>, Vec<String>);
+
+impl Plugin for Waits {
+    fn manifest(&self) -> &Manifest {
+        &self.0
+    }
+    fn wants(&self, e: &EventKind) -> bool {
+        matches!(e, EventKind::Dispatch { name } if matches!(*name, "MESSAGE_CREATE" | TIMER_EVENT))
+    }
+    fn on_event(&self, host: &mut dyn Host, e: Event<'_>) -> Verdict {
+        let late = phoecord_plugins::late::shared();
+        let Event::Dispatch { name, payload, .. } = e else {
+            return Verdict::Pass;
+        };
+        if late.is_due(host, "waits", name, payload) {
+            let texts = late.of(host, "waits");
+            let text = |m: &Val| m.str_at(&["content"]).unwrap_or_default().to_string();
+            let texts = texts.iter().map(|(_, m)| text(m)).collect();
+            self.1.lock().unwrap().push((host.self_id(), texts));
+        } else {
+            late.wait(host, "waits", payload.get("d").unwrap(), 50);
+        }
+        Verdict::Pass
+    }
+}
+
+#[test]
+fn a_late_lookup_is_the_accounts_the_message_came_to_and_follows_the_message() {
+    let seen = Arc::default();
+    let dir = std::env::temp_dir().join(format!("phoecord-late-{}", std::process::id()));
+    let plugin = Waits(Manifest::new("waits", "Waits", "0", ""), Arc::clone(&seen));
+    let mut shared = Shared::new(dir);
+    shared.messages = phoecord_plugins::late::saw_frame;
+    let engine = Engine::new(
+        Chain::new(vec![Box::new(plugin)]),
+        shared,
+        Config::default(),
+    );
+    engine.chain.set_enabled(["waits".to_string()]);
+    engine.on_dispatch_as(Some(FIRST), ready(FIRST, &[10]));
+    engine.on_dispatch_as(Some(SECOND), ready(SECOND, &[20]));
+    let event = |name: &str, d: serde_json::Value| {
+        let frame = json!({"op": 0, "t": name, "d": d});
+        engine.on_dispatch_as(Some(FIRST), j(frame));
+    };
+    let tick = || {
+        let later = Instant::now() + Duration::from_secs(1);
+        let due = engine.shared.timers.take_due(later);
+        assert_eq!(due.len(), 1);
+        for (account, plugin, tag) in due {
+            engine.fire_timer_as(account, &plugin, &tag);
+        }
+        seen.lock().unwrap().pop().unwrap()
+    };
+    let ids = json!({"id": "770001", "channel_id": "101"});
+    let with = |text: &str| {
+        let mut d = ids.clone();
+        d["content"] = text.into();
+        d
+    };
+    event("MESSAGE_CREATE", with("old"));
+    event("MESSAGE_UPDATE", with("new"));
+    assert_eq!(tick(), (Some(FIRST), vec!["new".to_string()]));
+    event("MESSAGE_CREATE", with("again"));
+    event("MESSAGE_DELETE", ids.clone());
+    assert_eq!(tick(), (Some(FIRST), vec![]));
+}

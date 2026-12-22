@@ -36,7 +36,9 @@
 //! cache (Vencord's "Clear the linked message cache" button).
 
 use crate::commands::{FnCmd, Subcommand};
+use crate::late::{self, Late};
 use crate::state::{Bounded, Guilds, Shared, dispatch_data, dispatch_data_mut, is_one_of};
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +51,8 @@ const DEFAULT_PER_MINUTE: i64 = 20;
 const CACHE_CAP: usize = 200;
 const MAX_TEXT: usize = 600;
 const EMBED_COLOR: i64 = 0x2b2d31;
+/// When the lookups go on after a limit stopped them.
+const RETRY_MS: u64 = 5200;
 /// The most messages whose previews are kept for the rows.
 const MAX_MESSAGES: usize = 2000;
 /// Vencord's largest picture in a preview.
@@ -102,6 +106,7 @@ pub struct Preview {
 pub struct Previews {
     in_rows: AtomicBool,
     messages: Mutex<Bounded<u64, Vec<Preview>>>,
+    redraw: OnceLock<fn(u64)>,
 }
 
 impl Default for Previews {
@@ -109,6 +114,7 @@ impl Default for Previews {
         Previews {
             in_rows: AtomicBool::new(false),
             messages: Mutex::new(Bounded::new(MAX_MESSAGES)),
+            redraw: OnceLock::new(),
         }
     }
 }
@@ -117,6 +123,11 @@ impl Previews {
     /// The message rows draw the previews: no embed is added to the messages from now on.
     pub fn show_in_rows(&self) {
         self.in_rows.store(true, Ordering::Release);
+    }
+
+    /// `redraw` has a message's row drawn again: its previews came after it.
+    pub fn redraw_with(&self, redraw: fn(u64)) {
+        let _ = self.redraw.set(redraw);
     }
 
     fn in_rows(&self) -> bool {
@@ -198,6 +209,7 @@ pub struct MessageLinkEmbeds {
     manifest: Manifest,
     state: Shared<State>,
     previews: Arc<Previews>,
+    late: Arc<Late>,
 }
 
 impl MessageLinkEmbeds {
@@ -221,6 +233,7 @@ impl MessageLinkEmbeds {
             },
             state: Shared::default(),
             previews,
+            late: late::shared(),
         }
     }
 
@@ -574,107 +587,152 @@ fn build_preview(host: &dyn Host, guilds: &Guilds, link: &Link, linked: &Val) ->
     }
 }
 
-/// Fetch (or recall) the linked message. `Err(())`: stop looking up for this message.
-fn linked_for(
-    host: &mut dyn Host,
-    st: &mut State,
-    link: &Link,
-    per_minute: i64,
-) -> Result<Option<Val>, ()> {
-    let key = (link.channel, link.message);
-    if let Some(hit) = st.cache.get(&key) {
-        return Ok(hit.clone());
-    }
-    if !st.budget.take(per_minute) {
-        return Err(());
-    }
-    let route = format!(
-        "/channels/{}/messages?limit=1&around={}",
-        link.channel, link.message
-    );
-    match host.rest("GET", &route, None) {
-        Ok(r) if r.status == 200 => {
-            let first = r.body.as_ref().and_then(|b| b.as_list().first().cloned());
-            let linked = first.filter(|m| m.id_at(&["id"]) == Some(link.message));
-            st.remember(key, linked.clone());
-            Ok(linked)
-        }
-        Ok(r) if r.status == 403 || r.status == 404 => {
-            st.remember(key, None);
-            Ok(None)
-        }
-        Ok(_) => Err(()),
-        Err(e) => {
-            host.log(&format!("linked message lookup skipped: {e}"));
-            Err(())
-        }
-    }
+/// How the lookups of a message's links ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// What can be known is known.
+    Done,
+    /// `max_per_minute` or the host's limit: the rest can be asked for later.
+    Limited,
 }
 
-/// Adds the embeds of `msg`'s links, or, when the rows draw them, keeps their previews.
-/// Whether `msg` changed.
-fn fix_message(host: &mut dyn Host, st: &mut State, previews: &Previews, msg: &mut Val) -> bool {
-    let rows = previews.in_rows();
-    let id = msg.id_at(&["id"]);
-    let Some(content) = msg.str_at(&["content"]) else {
-        return false;
-    };
-    if !content.contains("/channels/") {
-        if rows && let Some(id) = id {
-            // An edit that took the links out.
-            previews.set(id, Vec::new());
+/// Loads the linked messages that are not known yet. Asks without holding `state`: the gateway
+/// must not wait for it.
+fn ask(host: &mut dyn Host, state: &Shared<State>, links: &[Link]) -> Asked {
+    let per_minute = host
+        .setting("max_per_minute")
+        .and_then(|v| v.as_i64())
+        .filter(|n| *n >= 0)
+        .unwrap_or(DEFAULT_PER_MINUTE);
+    for link in links {
+        let key = (link.channel, link.message);
+        {
+            let mut st = state.lock();
+            if st.cache.contains_key(&key) {
+                continue;
+            }
+            if !st.budget.take(per_minute) {
+                return Asked::Limited;
+            }
         }
-        return false;
+        let route = format!(
+            "/channels/{}/messages?limit=1&around={}",
+            link.channel, link.message
+        );
+        match host.rest("GET", &route, None) {
+            Ok(r) if r.status == 200 => {
+                let first = r.body.as_ref().and_then(|b| b.as_list().first().cloned());
+                let linked = first.filter(|m| m.id_at(&["id"]) == Some(link.message));
+                state.lock().remember(key, linked);
+            }
+            Ok(r) if r.status == 403 || r.status == 404 => state.lock().remember(key, None),
+            Ok(r) if r.status == 429 => return Asked::Limited,
+            Ok(_) => return Asked::Done,
+            Err(e) => {
+                host.log(&format!("linked message lookup skipped: {e}"));
+                return if e.starts_with("rate limited") {
+                    Asked::Limited
+                } else {
+                    Asked::Done
+                };
+            }
+        }
+    }
+    Asked::Done
+}
+
+/// The links of `msg` that get a preview and have none yet; `None` without a text.
+fn links_of(host: &dyn Host, rows: bool, msg: &Val) -> Option<Vec<Link>> {
+    let content = msg.str_at(&["content"])?;
+    if !content.contains("/channels/") {
+        return Some(Vec::new());
     }
     let max = host
         .setting("max_links")
         .and_then(|v| v.as_i64())
         .filter(|n| *n >= 0)
         .unwrap_or(DEFAULT_MAX_LINKS) as usize;
-    let per_minute = host
-        .setting("max_per_minute")
-        .and_then(|v| v.as_i64())
-        .filter(|n| *n >= 0)
-        .unwrap_or(DEFAULT_PER_MINUTE);
     let max = if rows { max.min(MAX_PREVIEWS) } else { max };
-    let links = find_links(content, max);
     let author = msg.id_at(&["author", "id"]);
-    let have: Vec<String> = msg
-        .get("embeds")
-        .map(Val::as_list)
-        .unwrap_or(&[])
-        .iter()
-        .filter(|e| e.str_at(&["type"]) == Some("rich"))
-        .filter_map(|e| e.str_at(&["url"]).map(str::to_string))
-        .collect();
+    let embeds = msg.get("embeds").map(Val::as_list).unwrap_or_default();
+    let have = |url: &str| {
+        embeds
+            .iter()
+            .any(|e| e.str_at(&["type"]) == Some("rich") && e.str_at(&["url"]) == Some(url))
+    };
+    let mut links = find_links(content, max);
+    links.retain(|link| (rows || !have(&link.url)) && allowed(host, link, author));
+    Some(links)
+}
+
+/// Adds the embeds of `msg`'s links that are known, or, when the rows draw them, keeps their
+/// previews. Whether `msg` changed, and the links still to be asked for.
+fn fix_message(
+    host: &dyn Host,
+    st: &State,
+    previews: &Previews,
+    msg: &mut Val,
+) -> (bool, Vec<Link>) {
+    let rows = previews.in_rows();
+    let Some(links) = links_of(host, rows, msg) else {
+        return (false, Vec::new());
+    };
     let mut add = Vec::new();
     let mut shown = Vec::new();
+    let mut unknown = Vec::new();
     for link in links {
-        if (!rows && have.contains(&link.url)) || !allowed(host, &link, author) {
-            continue;
-        }
-        match linked_for(host, st, &link, per_minute) {
-            Ok(Some(m)) if rows => shown.push(build_preview(&*host, &st.guilds, &link, &m)),
-            Ok(Some(m)) => add.push(build_embed(&link, &m)),
-            Ok(None) => {}
-            Err(()) => break,
+        match st.cache.get(&(link.channel, link.message)) {
+            Some(Some(m)) if rows => shown.push(build_preview(host, &st.guilds, &link, m)),
+            Some(Some(m)) => add.push(build_embed(&link, m)),
+            Some(None) => {}
+            None => unknown.push(link),
         }
     }
     if rows {
-        if let Some(id) = id {
+        if let Some(id) = msg.id_at(&["id"]) {
+            // None: also an edit that took the links out.
             previews.set(id, shown);
         }
-        return false;
+        return (false, unknown);
     }
     if add.is_empty() {
-        return false;
+        return (false, unknown);
     }
     if let Some(list) = msg.get_mut("embeds").and_then(Val::as_list_mut) {
         list.extend(add);
     } else {
         msg.set("embeds", Val::List(add));
     }
-    true
+    (true, unknown)
+}
+
+impl MessageLinkEmbeds {
+    /// The timer: loads the messages linked in those that wait, and gives the client the
+    /// previews.
+    fn look_up_late(&self, host: &mut dyn Host) {
+        let rows = self.previews.in_rows();
+        let mut again = false;
+        for (id, msg) in self.late.of(host, PLUGIN_ID) {
+            let links = links_of(host, rows, &msg).unwrap_or_default();
+            let asked = ask(host, &self.state, &links);
+            self.late.settle(PLUGIN_ID, id, |msg| {
+                let (changed, unknown) = fix_message(host, &self.state.lock(), &self.previews, msg);
+                if changed || rows {
+                    // With the rows on the embeds are the same: the row is drawn again.
+                    host.emit_dispatch(late::update(msg, &["embeds"]));
+                }
+                if rows && let Some(redraw) = self.previews.redraw.get() {
+                    redraw(id);
+                }
+                let wait = asked == Asked::Limited && !unknown.is_empty();
+                again |= wait;
+                wait
+            });
+        }
+        if again {
+            self.late.come_back(host, PLUGIN_ID, RETRY_MS);
+        }
+    }
 }
 
 impl Plugin for MessageLinkEmbeds {
@@ -685,7 +743,7 @@ impl Plugin for MessageLinkEmbeds {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => {
-                is_message_event(name) || is_one_of(name, Guilds::EVENTS)
+                is_message_event(name) || is_one_of(name, Guilds::EVENTS) || *name == TIMER_EVENT
             }
             EventKind::RestResponse { method, route } => is_history(method, route),
             _ => false,
@@ -705,9 +763,20 @@ impl Plugin for MessageLinkEmbeds {
                     .observe(name, dispatch_data(payload));
                 Verdict::Pass
             }
+            Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
+                if self.late.is_due(host, PLUGIN_ID, name, payload) {
+                    self.look_up_late(host);
+                }
+                Verdict::Pass
+            }
             Event::Dispatch { name, payload, .. } if is_message_event(name) => {
-                let mut st = self.state.lock();
-                if fix_message(host, &mut st, &self.previews, dispatch_data_mut(payload)) {
+                let msg = dispatch_data_mut(payload);
+                let (changed, unknown) = fix_message(host, &self.state.lock(), &self.previews, msg);
+                if !unknown.is_empty() {
+                    // The message does not wait for the lookup.
+                    self.late.wait(host, PLUGIN_ID, msg, late::SOON_MS);
+                }
+                if changed {
                     Verdict::Changed
                 } else {
                     Verdict::Pass
@@ -722,10 +791,12 @@ impl Plugin for MessageLinkEmbeds {
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };
-                let mut st = self.state.lock();
+                let rows = self.previews.in_rows();
                 let mut changed = false;
                 for msg in list.iter_mut() {
-                    changed |= fix_message(host, &mut st, &self.previews, msg);
+                    let links = links_of(host, rows, msg).unwrap_or_default();
+                    ask(host, &self.state, &links);
+                    changed |= fix_message(host, &self.state.lock(), &self.previews, msg).0;
                 }
                 if changed {
                     Verdict::Changed
@@ -755,20 +826,74 @@ mod tests {
         "author":{"id":"5","username":"zed","global_name":"Zed","avatar":"abc"},
         "attachments":[{"url":"https://cdn/x.png","proxy_url":"https://media/x.png","content_type":"image/png","width":800,"height":400}]}]"#;
 
-    fn create(p: &MessageLinkEmbeds, h: &mut Rec, payload: &mut Val) -> Verdict {
+    fn event(p: &MessageLinkEmbeds, h: &mut Rec, name: &str, payload: &mut Val) -> Verdict {
         let mut extra = Vec::new();
         p.on_event(
             h,
             Event::Dispatch {
-                name: "MESSAGE_CREATE",
+                name,
                 payload,
                 extra: &mut extra,
             },
         )
     }
 
+    fn tick(p: &MessageLinkEmbeds, h: &mut Rec) {
+        event(p, h, TIMER_EVENT, &mut j(r#"{"d":{"tag":"late:0"}}"#));
+    }
+
+    /// The message as the client has it in the end: the event, then its late update.
+    fn create(p: &MessageLinkEmbeds, h: &mut Rec, payload: &mut Val) -> Verdict {
+        let asked = h.rest_calls.len();
+        let verdict = event(p, h, "MESSAGE_CREATE", payload);
+        assert_eq!(h.rest_calls.len(), asked, "the gateway does not wait");
+        tick(p, h);
+        let Some(update) = h.dispatched.pop() else {
+            return verdict;
+        };
+        let d = update.get("d").unwrap();
+        assert!(d.get("content").is_none(), "only the embeds");
+        payload.set("embeds", d.get("embeds").unwrap().clone());
+        Verdict::Changed
+    }
+
+    #[test]
+    fn a_link_edited_out_meanwhile_gets_no_preview_and_a_limit_is_waited_out() {
+        let p = MessageLinkEmbeds::new();
+        let mut h = Rec::default().answer("GET", ROUTE, 429, "{}");
+        event(&p, &mut h, "MESSAGE_CREATE", &mut msg(LINK));
+        tick(&p, &mut h);
+        assert_eq!(h.scheduled.last().unwrap().0, RETRY_MS);
+        let mut h = h.answer("GET", ROUTE, 200, LINKED);
+        p.late.saw(
+            "MESSAGE_UPDATE",
+            &j(r#"{"id":"1","content":"gone","embeds":[]}"#),
+        );
+        tick(&p, &mut h);
+        assert!(h.dispatched.is_empty() && p.late.is_empty());
+        assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    #[test]
+    fn a_preview_and_a_calmer_title_that_come_late_both_stay() {
+        let p = MessageLinkEmbeds::new();
+        let mut h = Rec::default().answer("GET", ROUTE, 200, LINKED);
+        let mut m = msg(LINK);
+        event(&p, &mut h, "MESSAGE_CREATE", &mut m);
+        // What Dearrow's late update did to the shared copy.
+        p.late.wait(&mut h, "dearrow", &m, late::SOON_MS);
+        p.late.settle("dearrow", 1, |m| {
+            m.set("embeds", j(r#"[{"title":"calm"}]"#));
+            false
+        });
+        tick(&p, &mut h);
+        let sent = h.dispatched[0].at(&["d", "embeds"]).unwrap().as_list();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].str_at(&["title"]), Some("calm"));
+    }
+
     fn msg(content: &str) -> Val {
-        let mut m = j(r#"{"id":"1","author":{"id":"9"},"embeds":[]}"#);
+        let mut m = j(r#"{"id":"1","channel_id":"7","author":{"id":"9"},"embeds":[]}"#);
         m.set("content", Val::Str(content.into()));
         m
     }
@@ -813,15 +938,19 @@ mod tests {
         let chain = Chain::new(vec![Box::new(MessageLinkEmbeds::new())]);
         let mut h = Rec::default().answer("GET", ROUTE, 200, LINKED);
         let mut frame = j(
-            r#"{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{"id":"1","author":{"id":"9"},"embeds":[]}}"#,
+            r#"{"op":0,"t":"MESSAGE_CREATE","s":1,"d":{"id":"1","channel_id":"7","author":{"id":"9"},"embeds":[]}}"#,
         );
         frame
             .get_mut("d")
             .unwrap()
             .set("content", Val::Str(format!("look {LINK}")));
         let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut frame, &mut Vec::new());
-        assert_eq!(out, Outcome::Changed);
-        let e = &frame.at(&["d", "embeds"]).unwrap().as_list()[0];
+        assert_eq!(out, Outcome::Untouched, "it goes on at once");
+        let mut tick = j(r#"{"op":0,"d":{"tag":"late:0"}}"#);
+        chain.dispatch(&mut h, TIMER_EVENT, &mut tick, &mut Vec::new());
+        let update = &h.dispatched[0];
+        assert_eq!(update.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+        let e = &update.at(&["d", "embeds"]).unwrap().as_list()[0];
         assert_eq!(e.str_at(&["description"]), Some("hello world"));
     }
 
@@ -889,6 +1018,11 @@ mod tests {
         dispatch(&p, &mut h, "GUILD_CREATE", guild);
         let (verdict, frame) = dispatch(&p, &mut h, "MESSAGE_CREATE", msg(&format!("look {LINK}")));
         assert_eq!(verdict, Verdict::Pass, "the message is left as it is");
+        static REDRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        previews.redraw_with(|id| REDRAWN.store(id, Ordering::Relaxed));
+        assert!(previews.of_message(1).is_empty());
+        tick(&p, &mut h);
+        assert_eq!(REDRAWN.load(Ordering::Relaxed), 1, "its row is drawn again");
         assert!(frame.at(&["d", "embeds"]).unwrap().as_list().is_empty());
         let shown = previews.of_message(1);
         assert_eq!(shown.len(), 1);

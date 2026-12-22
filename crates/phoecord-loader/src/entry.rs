@@ -5183,6 +5183,9 @@ fn install_view_wraps(
                     }
                     phoecord_plugins::translate::shared_translations().show_in_rows();
                     phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
+                    phoecord_plugins::message_link_embeds::shared_previews().redraw_with(|id| {
+                        crate::hooks::row_ui::redraw_at(id, std::time::Instant::now());
+                    });
                     crate::hooks::fake_pictures::start();
                 }
                 true

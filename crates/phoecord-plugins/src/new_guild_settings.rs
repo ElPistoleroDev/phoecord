@@ -26,12 +26,15 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, dispatch_data, is_one_of};
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::HashSet;
 
 const PLUGIN_ID: &str = "new_guild_settings";
 const KV_APPLIED: &str = "applied";
 const KV_CAP: usize = 200;
+/// The timer that handles a joined server; its id follows.
+const JOIN_TAG: &str = "join:";
 const EVENTS: &[&str] = &["READY", "GUILD_CREATE", "GUILD_JOIN_REQUEST_UPDATE"];
 
 #[derive(Default)]
@@ -147,6 +150,13 @@ fn remember(host: &mut dyn Host, mut ids: Vec<u64>, id: u64) {
     host.kv_set(KV_APPLIED, Val::List(list));
 }
 
+/// [`handle_join`] by a timer: the gateway does not wait for Discord's answer.
+fn join_soon(host: &mut dyn Host, guild: u64) {
+    if let Err(e) = host.schedule_as_event(50, &format!("{JOIN_TAG}{guild}")) {
+        host.log(&format!("new-server settings for {guild} failed: {e}"));
+    }
+}
+
 /// Applies the settings once to a joined guild.
 fn handle_join(host: &mut dyn Host, guild: u64) {
     let done = applied(host);
@@ -168,7 +178,7 @@ impl Plugin for NewGuildSettings {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if is_one_of(name, EVENTS))
+        matches!(event, EventKind::Dispatch { name } if is_one_of(name, EVENTS) || *name == TIMER_EVENT)
     }
 
     fn wants_gateway(&self) -> bool {
@@ -181,6 +191,12 @@ impl Plugin for NewGuildSettings {
         };
         let payload = dispatch_data(payload);
         match name {
+            TIMER_EVENT => {
+                let tag = payload.str_at(&["tag"]).unwrap_or_default();
+                if let Some(id) = tag.strip_prefix(JOIN_TAG).and_then(|id| id.parse().ok()) {
+                    handle_join(host, id);
+                }
+            }
             "READY" => {
                 let mut st = self.state.lock();
                 for g in payload.get("guilds").map(Val::as_list).unwrap_or(&[]) {
@@ -205,7 +221,7 @@ impl Plugin for NewGuildSettings {
                             .is_none_or(|o| Some(o) != host.self_id())
                 };
                 if fresh {
-                    handle_join(host, id);
+                    join_soon(host, id);
                 }
             }
             "GUILD_JOIN_REQUEST_UPDATE" => {
@@ -214,7 +230,7 @@ impl Plugin for NewGuildSettings {
                     .id_at(&["request", "user_id"])
                     .is_some_and(|u| Some(u) == host.self_id());
                 if let (true, true, Some(id)) = (approved, mine, payload.id_at(&["guild_id"])) {
-                    handle_join(host, id);
+                    join_soon(host, id);
                 }
             }
             _ => {}
@@ -240,6 +256,18 @@ mod tests {
                 extra: &mut extra,
             },
         );
+        // The timers it set, as they come due.
+        for (_, tag) in std::mem::take(&mut h.scheduled) {
+            let mut tick = j(&format!(r#"{{"d":{{"tag":"{tag}"}}}}"#));
+            p.on_event(
+                h,
+                Event::Dispatch {
+                    name: TIMER_EVENT,
+                    payload: &mut tick,
+                    extra: &mut Vec::new(),
+                },
+            );
+        }
     }
 
     fn rec() -> Rec {
@@ -280,6 +308,8 @@ mod tests {
         send("READY", r#"{"guilds":[{"id":"5"}]}"#);
         send("GUILD_CREATE", r#"{"id":"5","name":"old"}"#);
         send("GUILD_CREATE", r#"{"id":"9","owner_id":"2"}"#);
+        send(TIMER_EVENT, r#"{"tag":"join:9"}"#);
+        assert_eq!(h.scheduled, [(50, "join:9".to_string())]);
         assert_eq!(h.rest_calls.len(), 1);
         assert_eq!(h.rest_calls[0].0, "PATCH /users/@me/guilds/9/settings");
     }

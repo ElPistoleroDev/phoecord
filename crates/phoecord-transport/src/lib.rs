@@ -550,6 +550,8 @@ impl Engine {
         });
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         if matches!(name.as_str(), "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK") {
+            // Before the chain: MessageLogger rewrites the frame.
+            (self.shared.messages)(&name, payload.get("d").unwrap_or(&payload), false);
             // MessageLogger can retain the row and consume the original deletion.
             self.chain.dispatch_to(
                 &mut host,
@@ -567,6 +569,9 @@ impl Engine {
             Outcome::Changed => (true, false),
             Outcome::Dropped { .. } | Outcome::Replied { .. } => (false, true),
         };
+        if matches!(name.as_str(), "MESSAGE_CREATE" | "MESSAGE_UPDATE") {
+            (self.shared.messages)(&name, payload.get("d").unwrap_or(&payload), drop);
+        }
         extra.append(&mut host.locals);
         DispatchResult {
             payload,

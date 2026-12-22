@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- With several plugins on, a new message could show seconds late, with every message after it: Dearrow, MessageLinkEmbeds, ValidUser, ValidReply, TimezoneDB and NewGuildSettings made Discord's connection wait for their own lookups. Messages show at once now, and the title, preview, name or answered message follows a moment later. An edit or a deletion in between is kept. Not seen live yet.
 - With two Discords (Stable and Canary) open on one proxy, a PhoeCord window could open in the other one than you clicked in, and QuickMention pasted only into the one started last. Both go to the Discord with the click now; a window nobody clicked for goes to the one its account was used in, else to the one started last. Not seen live yet.
 - Closing the Discord that was started first took the connection away from a second one (Stable and Canary open together, without PhoeCord's autostart proxy): the second stayed offline until it was restarted. The proxy now stops when the last of them is closed. Not seen live yet.
 - Text of messages no longer gets into PhoeCord's log, which users are asked to post for support: notifications (KeywordNotify quoted the message) and rmcord's list of deleted messages. MusicRichPresence wrote its Last.fm API key there when a request failed. Not seen live yet.

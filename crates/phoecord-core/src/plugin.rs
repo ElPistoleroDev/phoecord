@@ -1135,6 +1135,13 @@ pub trait Host {
         let _ = (after_ms, tag);
         Err("Host::schedule is not supported by this host".into())
     }
+    /// [`Host::schedule`] for work that belongs to the event being handled: with several accounts
+    /// the timer, and the REST calls it makes, are those of the account whose connection brought
+    /// the event ([`Host::self_id`] is the same there). Added to v1 as an additive method; the
+    /// default is `schedule`.
+    fn schedule_as_event(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
+        self.schedule(after_ms, tag)
+    }
     /// Cancel every pending timer of this plugin with this `tag` (nothing pending: no-op).
     fn cancel_schedule(&mut self, tag: &str) {
         let _ = tag;

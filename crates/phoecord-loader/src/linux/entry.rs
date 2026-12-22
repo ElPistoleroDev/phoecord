@@ -501,6 +501,9 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 phoecord_plugins::message_logger::shared_marks().show_in_rows();
                 phoecord_plugins::translate::shared_translations().show_in_rows();
                 phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
+                phoecord_plugins::message_link_embeds::shared_previews().redraw_with(|id| {
+                    crate::hooks::row_ui::redraw_at(id, std::time::Instant::now());
+                });
                 crate::hooks::fake_pictures::start();
             }
             if views.contains(&crate::found::View::ComposerButtons.signature()) {

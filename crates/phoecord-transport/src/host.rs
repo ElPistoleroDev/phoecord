@@ -306,6 +306,10 @@ pub struct Shared {
     /// Where `Host::open_modal` shows a modal (task 2.3.12): [`NoModals`] until a host that
     /// draws the client's UI puts its own here.
     pub modals: Arc<dyn ModalSink>,
+    /// Told of each `MESSAGE_CREATE` / `MESSAGE_UPDATE` as the plugins left it for the client, of
+    /// each deletion as it came, and whether the frame was dropped. A host that runs the built-in
+    /// plugins puts `phoecord_plugins::late::saw_frame` here.
+    pub messages: fn(&str, &Val, bool),
     /// The account whose event opened each window, by plugin and window id.
     modal_accounts: Mutex<HashMap<(String, String), u64>>,
     /// Where `Host::message_command` sends the client's own reply and edit commands (task
@@ -468,6 +472,7 @@ impl Shared {
             lang_flag: RwLock::new(None),
             os_lang: OnceLock::new(),
             modals: Arc::new(NoModals),
+            messages: |_, _, _| {},
             modal_accounts: Mutex::default(),
             message_commands: Arc::new(NoMessageCommands),
             streamer_mode: Arc::new(NoStreamerMode),
@@ -725,6 +730,15 @@ impl Host for ProxyHost<'_> {
         self.shared
             .timers
             .schedule_as(self.actor(), &self.plugin, after_ms, tag, Instant::now())
+    }
+
+    fn schedule_as_event(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
+        if self.shared.read_only {
+            return Err("this host is read-only: nothing can be scheduled".into());
+        }
+        self.shared
+            .timers
+            .schedule_as(self.session, &self.plugin, after_ms, tag, Instant::now())
     }
 
     fn cancel_schedule(&mut self, tag: &str) {

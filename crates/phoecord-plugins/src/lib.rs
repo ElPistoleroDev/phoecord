@@ -81,6 +81,7 @@ pub mod instant_screenshare;
 pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
+pub mod late;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
