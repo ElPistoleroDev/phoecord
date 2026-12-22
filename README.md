@@ -70,7 +70,7 @@ Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins
 - **Voice and music:** CallTimer, VolumeBooster, VoiceChatDoubleClick, IgnoreCalls, StreamCodecSelector, SpotifyControls, SpotifyTweaks, SpotifyShareCommands, MusicRichPresence, DisableCallIdle
 - **Privacy and cleanup:** NoTrack (on by default), GameActivityToggle, AnonymiseFileNames, NoBlockedMessages, NoPendingCount, NoF1, NoSystemBadge, AlwaysTrust, StreamerModeOnStream, NoMiddleClickPaste (Linux)
 - **Client:** BetterSettings, BetterSessions, Experiments, ClientTheme, USRBG, Decor, QuestMaster, CharacterCounter (Windows)
-- **Themes:** Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours) and Cyberpunk, which update themselves with PhoeCord (a theme you edited is kept)
+- **Themes:** Default, High Contrast, Light, Midnight, ClearVision, system24, Catppuccin (four flavours), Cyberpunk, Modern Glass and Modern Glass Light, which update themselves with PhoeCord (a theme you edited is kept)
 
 Everything except NoTrack is off until you turn it on.
 
