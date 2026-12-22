@@ -235,8 +235,8 @@ where
                             live.belongs_to(session);
                         }
                         let d = app.on_dispatch_as(session, v);
-                        if name.as_deref() == Some("READY") && !app.engine.missing_guilds().is_empty() {
-                            app.complete_missing_guilds();
+                        if name.as_deref() == Some("READY") && !app.engine.missing_guilds(session).is_empty() {
+                            app.complete_missing_guilds(session);
                         }
                         t.chain = lap(&mut at);
                         sends = d.sends;

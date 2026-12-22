@@ -287,3 +287,26 @@ fn a_resume_names_its_account_as_an_identify_does() {
     assert_eq!(crate::identify_account(&frame(6)), Some(FIRST));
     assert_eq!(crate::identify_account(&frame(3)), None);
 }
+
+#[test]
+fn each_account_misses_the_servers_of_its_own_cache() {
+    let rig = Rig::empty("missing");
+    let identify = |account: u64, cached: serde_json::Value| {
+        let mut frame = j(json!({"op": 2, "d": {"client_state": {"guild_versions": cached}}}));
+        rig.engine.on_send_as(Some(account), &mut frame);
+    };
+    // Both connect at once: the second's IDENTIFY and READY come around the first's READY.
+    identify(FIRST, json!({"10": 1, "50": 1}));
+    identify(SECOND, json!({"20": 1, "60": 1}));
+    rig.engine.on_dispatch_as(Some(FIRST), ready(FIRST, &[10]));
+    rig.engine
+        .on_dispatch_as(Some(SECOND), ready(SECOND, &[20]));
+    let e = &rig.engine;
+    assert_eq!(e.missing_guilds(Some(FIRST)), [50]);
+    assert_eq!(e.missing_guilds(Some(SECOND)), [60]);
+    assert_eq!(e.account_of_guild(50), Some(FIRST));
+    assert_eq!(e.account_of_guild(60), Some(SECOND));
+    e.learn(Some(FIRST), "GUILD_CREATE", j(json!({"id": "50"})));
+    assert!(e.missing_guilds(Some(FIRST)).is_empty());
+    assert_eq!(e.account_of_guild(50), Some(FIRST), "it has it now");
+}

@@ -479,6 +479,8 @@ impl Engine {
                 if let Some(id) = session {
                     account.saw(id, &name, d);
                 }
+                let me = session.or(account.user_id);
+                account.brought(me, &name, d);
             }
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
                 let channel = d.id_at(&["channel_id"]);
@@ -492,7 +494,7 @@ impl Engine {
                 } else {
                     tracing::debug!("READY: {total} guilds, all full");
                 }
-                self.log_ready_servers(d);
+                self.log_ready_servers(session, d);
             }
         }
         let session = ready_user_of(&name, &payload).or(session);
@@ -517,11 +519,14 @@ impl Engine {
 
     /// Says in the log which servers the client's cache held and which `READY` carried, so a
     /// server the gateway left out shows by id (the plugins' models never see it).
-    fn log_ready_servers(&self, d: &Val) {
+    fn log_ready_servers(&self, session: Option<u64>, d: &Val) {
         let (ready, unavailable) = full_ready::ready_guilds(d);
-        let missing = self.missing_guilds();
+        let missing = self.missing_guilds(session);
         let ids = |v: &[u64]| v.iter().map(u64::to_string).collect::<Vec<_>>().join(", ");
-        let cached = self.shared.account.lock().unwrap().cached_guilds.len();
+        let cached = {
+            let account = self.shared.account.lock().unwrap();
+            account.cached_guilds(session).len()
+        };
         tracing::info!(
             "READY: {} server(s) [{}], {} unavailable [{}]; the client's IDENTIFY held {cached}; \
              held but not in READY: [{}]",
@@ -533,26 +538,26 @@ impl Engine {
         );
     }
 
-    /// The servers the client's cache held that neither `READY` nor a `GUILD_CREATE` carried (yet).
-    pub fn missing_guilds(&self) -> Vec<u64> {
-        let account = self.shared.account.lock().unwrap();
-        account
-            .cached_guilds
-            .iter()
-            .copied()
-            .filter(|g| !account.seen_guilds.contains(g))
-            .collect()
+    /// The servers the client's cache held for `account` that neither its `READY` nor a
+    /// `GUILD_CREATE` carried (yet).
+    pub fn missing_guilds(&self, account: Option<u64>) -> Vec<u64> {
+        self.shared.account.lock().unwrap().missing_guilds(account)
     }
 
-    /// Lets the plugins learn from a server payload that did not come over the gateway (a server
+    /// The account to ask Discord about `guild` as.
+    pub fn account_of_guild(&self, guild: u64) -> Option<u64> {
+        self.shared.account.lock().unwrap().account_of_guild(guild)
+    }
+
+    /// Lets the plugins learn, as `account`, from a server payload that did not come over the gateway (a server
     /// fetched over REST): it runs through the chain like a dispatch from Discord, and whatever
     /// the chain answers is dropped, since the client already has the server (or never will).
-    pub fn learn(&self, name: &str, d: Val) {
+    pub fn learn(&self, account: Option<u64>, name: &str, d: Val) {
         let mut payload = Val::map();
         payload.set("op", Val::Int(0));
         payload.set("t", Val::Str(name.to_string()));
         payload.set("d", d);
-        let _ = self.on_dispatch(payload);
+        let _ = self.on_dispatch_as(account, payload);
     }
 
     /// A client → server payload.
@@ -584,7 +589,8 @@ impl Engine {
         // expected to carry each of them.
         let cached = full_ready::cached_guilds(payload);
         if !cached.is_empty() {
-            self.shared.account.lock().unwrap().cached_guilds = cached;
+            let mut account = self.shared.account.lock().unwrap();
+            account.identified(session, cached);
         }
         // Before the plugins, so they see the IDENTIFY that is actually sent.
         let full = cfg.phoenix.full_ready && {
@@ -790,9 +796,13 @@ mod tests {
         e.on_dispatch(j(
             r#"{"op":0,"t":"READY","d":{"user":{"id":"9"},"guilds":[{"id":"1"}]}}"#,
         ));
-        assert_eq!(e.missing_guilds(), vec![2]);
-        e.learn("GUILD_CREATE", j(r#"{"id":"2","owner_id":"9","roles":[]}"#));
-        assert!(e.missing_guilds().is_empty());
+        assert_eq!(e.missing_guilds(Some(9)), vec![2]);
+        e.learn(
+            Some(9),
+            "GUILD_CREATE",
+            j(r#"{"id":"2","owner_id":"9","roles":[]}"#),
+        );
+        assert!(e.missing_guilds(Some(9)).is_empty());
     }
 
     #[test]
