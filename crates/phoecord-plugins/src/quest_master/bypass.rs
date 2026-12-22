@@ -5,12 +5,8 @@
 
 use super::*;
 
-/// Scopes the script authorizes (shown in the consent prompt too).
-pub(super) const SCOPES: [&str; 3] = [
-    "identify",
-    "applications.commands",
-    "applications.entitlements",
-];
+/// Scopes the app gets (shown in the consent prompt too): the two Questify asks for.
+pub(super) const SCOPES: [&str; 2] = ["identify", "applications.entitlements"];
 /// `Consent.TIMEOUT`.
 const CONSENT_TIMEOUT_MS: u64 = 60_000;
 
@@ -149,7 +145,7 @@ impl Engine {
         if !self.running {
             return self.task_end(host, &id, lane);
         }
-        let app = q_app_id(&r.quest).unwrap_or_default();
+        let app = q_activity_app(&r.quest).unwrap_or_default();
         if app.is_empty() {
             return self.bypass_failed(host, r);
         }
@@ -292,22 +288,10 @@ impl Engine {
             }
             Step::Authorize => {
                 let route = format!(
-                    "/oauth2/authorize?response_type=code&client_id={app}&scope={}",
+                    "/oauth2/authorize?client_id={app}&response_type=code&scope={}&state=",
                     SCOPES.join("%20")
                 );
-                let body = obj(&[
-                    ("permissions", Val::Str("0".into())),
-                    ("authorize", Val::Bool(true)),
-                    ("integration_type", Val::Int(1)),
-                    (
-                        "location_context",
-                        obj(&[
-                            ("guild_id", Val::Str("10000".into())),
-                            ("channel_id", Val::Str("10000".into())),
-                            ("channel_type", Val::Int(10000)),
-                        ]),
-                    ),
-                ]);
+                let body = obj(&[("authorize", Val::Bool(true))]);
                 let res = limited!(call(host, "POST", &route, Some(&body)));
                 let code = match res {
                     Ok(v) => match get(&v, "location").and_then(text) {
@@ -330,23 +314,19 @@ impl Engine {
             Step::Ticket => {
                 let route = format!("/applications/{app}/proxy-tickets");
                 let res = limited!(call(host, "POST", &route, Some(&Val::map())));
-                let ticket = match res {
-                    Ok(v) => get(&v, "ticket")
-                        .and_then(text)
-                        .ok_or_else(|| Failure::plain("no proxy ticket")),
-                    Err(e) => Err(Failure::api(&e)),
-                };
-                if let Ok(t) = &ticket {
-                    let t = t.clone();
-                    if let Some(b) = r.bypass.as_mut() {
-                        b.referrer = format!(
+                // Without a ticket the app is asked all the same, only with no `Referer`.
+                b.referrer = res
+                    .ok()
+                    .and_then(|v| get(&v, "ticket").and_then(text))
+                    .map(|t| {
+                        format!(
                             "https://{app}.discordsays.com/?instance_id=example-cl-instance&platform=desktop&discord_proxy_ticket={}",
                             encode_uri_component(&t)
-                        );
-                        b.step = Step::DsAuthorize;
-                    }
-                }
-                self.bypass_outcome(host, r, ticket.map(|_| ()))
+                        )
+                    })
+                    .unwrap_or_default();
+                b.step = Step::DsAuthorize;
+                (Next::Go, None)
             }
             Step::DsAuthorize => {
                 let url = format!("https://{app}.discordsays.com/.proxy/acf/authorize");
@@ -385,14 +365,30 @@ impl Engine {
             }
             Step::DsProgress => {
                 let url = format!("https://{app}.discordsays.com/.proxy/acf/quest/progress");
-                let body = obj(&[("progress", ts_val(r.info.target))]);
+                let body = obj(&[
+                    ("progress", ts_val(r.info.target)),
+                    ("quest_id", Val::Str(r.info.id.clone())),
+                ]);
                 let headers = [
                     ("Content-Type", "application/json"),
                     ("X-Auth-Token", b.token.as_str()),
                     ("X-Discord-Quest-ID", r.info.id.as_str()),
                     ("Referer", b.referrer.as_str()),
                 ];
-                let res = discordsays(host, &url, &headers, &body).map(|_| ());
+                let res = discordsays(host, &url, &headers, &body).and_then(|resp| {
+                    let status = resp
+                        .body
+                        .as_ref()
+                        .and_then(|b| get(b, "status"))
+                        .and_then(text);
+                    match status.as_deref() {
+                        Some("ok") => Ok(()),
+                        other => Err(Failure::plain(format!(
+                            "the progress was not taken (status {})",
+                            other.unwrap_or("missing")
+                        ))),
+                    }
+                });
                 let ok = res.is_ok();
                 let out = self.bypass_outcome(host, r, res.map(|()| {}));
                 if ok {
@@ -582,7 +578,12 @@ fn discordsays(
     headers: &[(&str, &str)],
     body: &Val,
 ) -> Result<phoecord_core::plugin::HostResponse, Failure> {
-    match host.fetch_with("POST", url, headers, Some(body)) {
+    let headers: Vec<(&str, &str)> = headers
+        .iter()
+        .copied()
+        .filter(|(name, value)| *name != "Referer" || !value.is_empty())
+        .collect();
+    match host.fetch_with("POST", url, &headers, Some(body)) {
         Ok(r) if (200..300).contains(&r.status) => Ok(r),
         Ok(r) => {
             // native.ts hands back the body as text, so the script's catch shows
