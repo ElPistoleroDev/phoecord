@@ -272,7 +272,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("x"),
             calls: Err("x".into()),
             collapse_channels: Err("x".into()),
-            sound_play: Err("x".into()),
+            sounds: Err("x".into()),
             gif_send: Err("x".into()),
             burst_toggle: Err("x".into()),
             autocomplete: Err("x".into()),

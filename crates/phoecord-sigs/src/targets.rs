@@ -31,6 +31,7 @@ use crate::{
         reactions::{BurstPicker, BurstToggle},
         settings_menu::SettingsMenu,
         settings_page::SettingsPageFns,
+        sounds::SoundCommands,
         system_badge::TrayIcon,
         text_selection::TextSelection,
         transport,
@@ -119,9 +120,11 @@ pub struct Targets {
     /// `ChannelSidebar::column`'s RVA (`locate::channel::channel_sidebar`); CollapseChannels
     /// (2.4.23) replaces the whole function. Kept apart from [`Targets::report`] like `tweaks`.
     pub collapse_channels: Found<usize>,
-    /// The in-app sound player's RVA (`locate::sounds::play`); no plugin uses it now (NotificationVolume
-    /// was removed, 2026-12-13). Kept apart from [`Targets::report`] like `tweaks`.
-    pub sound_play: Found<usize>,
+    /// The sender of the app sounds' commands and their layout (`locate::sounds`), `send` as an
+    /// RVA; NotificationVolume (P.103) turns the volume down in them. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    #[serde(default = "sounds_not_run")]
+    pub sounds: Found<SoundCommands>,
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
@@ -329,6 +332,10 @@ fn text_selection_not_run() -> Found<TextSelection> {
 }
 
 fn burst_toggle_not_run() -> Found<BurstToggle> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn sounds_not_run() -> Found<SoundCommands> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -927,7 +934,7 @@ impl Targets {
             tweaks: Tweaks::missed(&not_x86()),
             calls: Err(not_x86()),
             collapse_channels: Err(not_x86()),
-            sound_play: Err(not_x86()),
+            sounds: Err(not_x86()),
             gif_send: Err(not_x86()),
             burst_toggle: Err(not_x86()),
             autocomplete: Err(not_x86()),
@@ -1055,7 +1062,10 @@ impl Targets {
                 video: c.video,
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
-            sound_play: crate::locate::sounds::play(ix).map(rva),
+            sounds: crate::locate::sounds::sound_commands(ix).map(|s| SoundCommands {
+                send: rva(s.send),
+                ..s
+            }),
             gif_send: crate::locate::gif_send::send(ix).map(rva),
             burst_toggle: crate::locate::reactions::burst_toggle(ix).map(|t| BurstToggle {
                 model: rva(t.model),
@@ -1264,10 +1274,21 @@ impl Targets {
                     .map_err(Clone::clone),
             ),
             (
-                "sound_play",
-                self.sound_play
+                "sounds",
+                self.sounds
                     .as_ref()
-                    .map(|&v| format!("{v:#010x}"))
+                    .map(|s| {
+                        format!(
+                            "send {:#010x}, play {:#x} (name +{:#x}, volume +{:#x}), ring {:#x} (name +{:#x}, volume +{:#x})",
+                            s.send,
+                            s.play.tag,
+                            s.play.name,
+                            s.play.volume,
+                            s.ring.tag,
+                            s.ring.name,
+                            s.ring.volume
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (

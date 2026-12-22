@@ -1073,9 +1073,9 @@ enabled = true
                 targets.resolve_font
             );
             assert!(
-                targets.sound_play.is_ok(),
-                "{name}: sound_play: {:?}",
-                targets.sound_play
+                targets.sounds.is_ok(),
+                "{name}: sounds: {:?}",
+                targets.sounds
             );
             let tweaks = &targets.tweaks;
             for (tweak, found) in tweaks.report() {

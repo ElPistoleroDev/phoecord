@@ -660,7 +660,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("not in this test"),
             calls: miss(),
             collapse_channels: miss(),
-            sound_play: miss(),
+            sounds: miss(),
             gif_send: miss(),
             burst_toggle: miss(),
             autocomplete: miss(),

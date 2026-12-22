@@ -296,8 +296,6 @@ const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a
 /// System V image that is not an ELF, their misses are listed apart.
 const LINUX_ONLY: &[&str] = &["read_from_primary", "middle_press"];
-/// Plugin targets no plugin uses now (the sound player: NotificationVolume was removed).
-const UNUSED: &[&str] = &["sound_play"];
 
 /// What the loader needs at runtime beyond the locators [`desktop`] reports: every plugin
 /// target ([`Targets::tweaks`] and the others apart from [`Targets::report`]), the
@@ -367,11 +365,10 @@ pub fn runtime(image: &Image<'_>, targets: &Targets) -> Runtime {
     Runtime { required, optional }
 }
 
-/// Whether the plugin target `name` belongs to another platform than this image's (or to no
-/// plugin), so its miss is only listed.
+/// Whether the plugin target `name` belongs to another platform than this image's, so its miss is
+/// only listed.
 fn elsewhere(name: &str, abi: x86::Abi, elf: bool) -> bool {
-    UNUSED.contains(&name)
-        || (LINUX_ONLY.contains(&name) && !(elf && abi == x86::Abi::SysV))
+    (LINUX_ONLY.contains(&name) && !(elf && abi == x86::Abi::SysV))
         || match abi {
             x86::Abi::Win64 => MACOS_ONLY.contains(&name),
             x86::Abi::SysV => MACOS_ONLY.contains(&name) || WINDOWS_ONLY.contains(&name),
