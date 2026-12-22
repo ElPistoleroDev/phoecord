@@ -676,7 +676,7 @@ impl Ladder {
             || !matches!(self.state, State::Settled { .. })
             || self.job.is_some()
             || self.flow_not_before > Now::ZERO
-            || (self.paused() && matches!(self.voice_step(), Step::Flow(_)))
+            || (self.paused() && self.voice_needs_flow())
         {
             return;
         }
@@ -892,15 +892,32 @@ impl Ladder {
 
     // Voice climbs by itself, one step for each connection that failed.
 
-    fn climb_voice(&mut self, now: Now) {
-        let with_flow = matches!(self.step, Step::Flow(_));
+    /// The steps voice may try, in order.
+    fn voice_steps(&self) -> Vec<Step> {
         let mut steps = Vec::new();
-        if !with_flow {
+        if !matches!(self.step, Step::Flow(_)) {
             steps.push(Step::Direct);
             steps.extend(VOICE_RECIPES.map(|name| Step::Light(name.into())));
         }
         steps.extend(self.flows());
-        let next = steps.into_iter().find(|s| !self.voice.tried.contains(s));
+        steps
+    }
+
+    /// Whether voice is on Flow, or comes to it next.
+    fn voice_needs_flow(&self) -> bool {
+        let here = self.voice_step();
+        let mut steps = self.voice_steps().into_iter();
+        matches!(here, Step::Flow(_))
+            || match steps.find(|s| *s != here && !self.voice.tried.contains(s)) {
+                Some(next) => matches!(next, Step::Flow(_)),
+                None => self.may_flow() && self.flow == Flow::Unknown,
+            }
+    }
+
+    fn climb_voice(&mut self, now: Now) {
+        let with_flow = matches!(self.step, Step::Flow(_));
+        let mut steps = self.voice_steps().into_iter();
+        let next = steps.find(|s| !self.voice.tried.contains(s));
         match next {
             Some(Step::Flow(_)) if self.paused() => {}
             Some(step @ Step::Flow(_)) => {
@@ -1480,6 +1497,27 @@ mod tests {
         l.tick(s(60), 0);
         assert_eq!(l.want().job, None, "direct worked here");
         assert_eq!(l.status().voice_step, Some(Step::Direct));
+    }
+
+    #[test]
+    fn voice_waits_for_the_end_of_a_game_without_checking() {
+        let mut l = begun(auto());
+        answer(&mut l, None, None, all(), 1);
+        l.game(true, s(2));
+        // The light steps do not mind the game; after the last of them comes Flow.
+        for now in [20, 26, 30, 34] {
+            no_voice(&mut l, None, None, now);
+        }
+        l.voice(false, s(38), s(38));
+        for now in 38..4000 {
+            l.tick(s(now), 0);
+            assert_eq!(l.want().job, None, "at {now}");
+        }
+        l.game(false, s(4000));
+        l.tick(s(4002), 0);
+        answer(&mut l, None, None, all(), 4003);
+        list(&mut l, Some(&["X"]), 4004);
+        answer(&mut l, None, Some("X"), all(), 4005);
     }
 
     #[test]
