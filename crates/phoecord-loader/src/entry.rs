@@ -200,6 +200,7 @@ struct Report {
 
 fn run() {
     let log = Logger::from_env();
+    log.begin_session();
     // Portable mode (`phoecord_core::portable`): `phoecord launch` gave this client its folders.
     if let Some(root) = std::env::var_os(phoecord_core::portable::ENV_ROOT) {
         log.log(&format!(

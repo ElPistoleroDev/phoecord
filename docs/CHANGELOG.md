@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - macOS: MessageLogger keeps a deleted message, or the earlier text of an edited one, that Discord drew from its own cache, as on Windows and Linux. Not seen live yet.
 - macOS: Discord could crash while it was starting: PhoeCord rewrote a few places of its code (the access screen, build expiry, AlwaysAnimate, NoAnimations, ShowAllRoles) without holding Discord still. Not seen live yet.
 - With Stable and Canary open at once, MessageLogger keeps a deleted message, or the earlier text of an edited one, that either Discord drew from its own cache. Only the one started last was looked at. Not seen live yet.
+- `loader.log` no longer grows for ever: past 4 MB it is set aside as `loader.log.old` when Discord starts, and the new one begins with the last sessions. "Collect logs" takes both. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

@@ -425,6 +425,7 @@ fn apply_tweak(
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
+    log.begin_session();
     let exe = std::env::current_exe().unwrap_or_default();
     log.log(&format!(
         "phoecord-loader {} started in {} (macOS, DYLD_INSERT_LIBRARIES; constructor {} ms ago)",
