@@ -49,7 +49,8 @@
 //! **Adding a button.** One more [`PanelButton`] in [`BUTTONS`]: its plugin's id, the client
 //! icon it is drawn with and the glyph drawn where the icon cannot be built. At most
 //! [`MAX_BUTTONS`] are drawn; they grow leftwards from the mute button in the order listed.
-//! A plugin's `showButton = false` (`[plugins.<id>]`) leaves its button out.
+//! A plugin's `showButton = false` (`[plugins.<id>]`) leaves its button out, and the settings
+//! page's switch applies at once ([`crate::ui::show_button`]): the row is set up either way.
 
 use crate::element_ids::Bounds;
 use crate::hooks::element::{Builders, Child, Placement};
@@ -215,12 +216,7 @@ fn moved(before: Option<(Placed, Placement)>, now: (Placed, Placement)) -> bool 
 
 /// Whether `[plugins.<id>] showButton = false` leaves the button of `b` out.
 pub fn hidden(config: &phoecord_transport::config::Config, b: &PanelButton) -> bool {
-    config
-        .plugins
-        .get(b.plugin)
-        .and_then(|t| t.get("showButton"))
-        .and_then(toml::Value::as_bool)
-        == Some(false)
+    crate::ui::show_button::off_in(config, b.plugin)
 }
 
 /// The buttons shown with `config`, in order, at most [`MAX_BUTTONS`].
@@ -241,6 +237,10 @@ pub trait Toggles: Send + Sync + 'static {
     /// Switches `plugin` on or off, as the settings page's switch does: on the UI thread in the
     /// click's dispatch, or on a thread of PhoeCord's for clicks coalesced after it.
     fn set_enabled(&self, plugin: &str, on: bool);
+    /// Whether the button of `plugin` is shown now (`showButton`). Called for every draw.
+    fn shown(&self, _plugin: &str) -> bool {
+        true
+    }
 }
 
 /// The `index`th button in the state `on` (`None`: not known, drawn unstruck).
@@ -267,11 +267,20 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
 /// The row of `buttons`, each with its state; the first is drawn rightmost (nearest the mute
 /// button). `None` for none.
 pub fn row(buttons: &[(PanelButton, Option<bool>)]) -> Option<Node> {
-    let mut children: Vec<Node> = buttons
+    let indexed: Vec<(usize, PanelButton, Option<bool>)> = buttons
         .iter()
         .enumerate()
+        .map(|(i, (b, on))| (i, *b, *on))
+        .collect();
+    row_of(&indexed)
+}
+
+/// [`row`] with each button's own index (its click key).
+fn row_of(buttons: &[(usize, PanelButton, Option<bool>)]) -> Option<Node> {
+    let mut children: Vec<Node> = buttons
+        .iter()
         .take(MAX_BUTTONS)
-        .map(|(i, (b, on))| button_node(i, b, *on))
+        .map(|(i, b, on)| button_node(*i, b, *on))
         .collect();
     match children.len() {
         0 => None,
@@ -510,10 +519,14 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         if self.failed.load(Ordering::Acquire) {
             return;
         }
-        let states: Vec<(PanelButton, Option<bool>)> = (0..self.buttons.len())
-            .map(|i| (self.buttons[i], self.state(i)))
+        // A button switched off leaves its place in the row; the others keep their click keys.
+        let states: Vec<(usize, PanelButton, Option<bool>)> = (0..self.buttons.len())
+            .filter(|&i| self.toggles.shown(self.buttons[i].plugin))
+            .map(|i| (i, self.buttons[i], self.state(i)))
             .collect();
-        let Some(node) = row(&states) else {
+        // No room beside the mute button while nothing stands there.
+        set_room(if states.is_empty() { 0.0 } else { ROOM });
+        let Some(node) = row_of(&states) else {
             return;
         };
         let kit = KitDraw {
@@ -614,6 +627,14 @@ unsafe fn mark_pin_box(stack: usize) {
 
 #[cfg(not(native_hooks))]
 unsafe fn mark_pin_box(_stack: usize) {}
+
+#[cfg(native_hooks)]
+fn set_room(room: f32) {
+    crate::hooks::element_ids::set_room(room);
+}
+
+#[cfg(not(native_hooks))]
+fn set_room(_room: f32) {}
 
 #[cfg(native_hooks)]
 fn anchors_off() -> Option<String> {
@@ -910,6 +931,30 @@ mod tests {
     }
 
     #[test]
+    fn a_button_switched_off_is_not_pinned_and_comes_back_without_a_restart() {
+        use crate::hooks::element::ABSOLUTE;
+        stand_in::take();
+        stand_in::take_looks();
+        let (buttons, switch) = buttons(Some(false));
+        let stack = Box::leak(Box::new([0u64; 0x90 / 8]));
+        let location = [0u64; 4];
+        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
+        unsafe {
+            (stand_in::BUILDERS.div)(stack.as_mut_ptr() as usize, location.as_ptr() as usize)
+        };
+        for hidden in [true, false] {
+            switch.hidden.store(hidden, Ordering::Relaxed);
+            stand_in::take_looks();
+            // SAFETY: the stand-in builders over a stand-in stack.
+            unsafe { buttons.pin(stack.as_ptr() as usize) };
+            let pinned = stand_in::take_looks()
+                .iter()
+                .any(|l| l.layout.position == ABSOLUTE);
+            assert_eq!(pinned, !hidden);
+        }
+    }
+
+    #[test]
     fn the_icon_is_struck_only_while_the_plugin_is_on() {
         let slashed = |on| format!("{:?}", button_node(0, &GAME_ACTIVITY, on)).contains("Slash");
         assert!(slashed(Some(true)));
@@ -934,9 +979,14 @@ mod tests {
     struct Switch {
         on: Mutex<Option<bool>>,
         set: Mutex<Vec<(String, bool)>>,
+        hidden: AtomicBool,
     }
 
     impl Toggles for Arc<Switch> {
+        fn shown(&self, _plugin: &str) -> bool {
+            !self.hidden.load(Ordering::Relaxed)
+        }
+
         fn enabled(&self, _plugin: &str) -> Option<bool> {
             *self.on.lock().unwrap()
         }

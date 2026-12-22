@@ -3965,13 +3965,9 @@ pub fn chat_bar_surface(
     let silent = phoecord_plugins::silent_message_toggle::shared_armed();
     let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
     let deafen = phoecord_plugins::fake_deafen::shared_on();
-    // `showButton = false` hides FakeDeafen's button, as in the userplugin.
-    let deafen_hidden = config
-        .plugins
-        .get("fake_deafen")
-        .and_then(|t| t.get("showButton"))
-        .and_then(toml::Value::as_bool)
-        == Some(false);
+    // `showButton = false` hides FakeDeafen's button, as in the userplugin; the settings page
+    // switches it at once.
+    crate::ui::show_button::apply(&config);
     let typing = phoecord_plugins::silent_typing::shared_on();
     let typing_setting = |key: &str| {
         config
@@ -4002,7 +3998,7 @@ pub fn chat_bar_surface(
     // QuickReply's button shows the message picked ("↩ name") and is hidden while none is.
     let reply = phoecord_plugins::quick_reply::shared_reply();
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
-        if (deafen_hidden && plugin == "fake_deafen")
+        if (plugin == "fake_deafen" && crate::ui::show_button::off(plugin))
             || (typing_hidden && plugin == "silent_typing")
         {
             return Some(None);
@@ -4839,8 +4835,8 @@ pub fn call_timer_surface(
 static PANEL_STACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Linux: the panel stack hooks go into the set [`prepare_linux_views`] fills, which its caller
-/// holds locked (so [`user_stack_hooks`] cannot lock the global set there) and installs. Only when
-/// what draws there (the call time, the Spotify card) is switched on.
+/// holds locked (so [`user_stack_hooks`] cannot lock the global set there) and installs. Always:
+/// the panel buttons draw there, and their `showButton` switch applies without a restart.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn prepare_linux_panel_stack(
     set: &mut crate::hook::HookSet,
@@ -4848,15 +4844,7 @@ fn prepare_linux_panel_stack(
     base: usize,
     log: &Logger,
 ) {
-    use phoecord_transport::config::{Config, Paths};
     use std::sync::atomic::Ordering;
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !crate::ui::spotify_player::wanted(&config)
-        && crate::ui::call_timer::wanted(&config).is_none()
-        && crate::hooks::panel_buttons::wanted(&config).is_empty()
-    {
-        return;
-    }
     if crate::hooks::skip::skipped("call_timer_stack") {
         PANEL_STACK.store(2, Ordering::Release);
         return;
@@ -5166,11 +5154,15 @@ pub fn panel_buttons_surface(
     if crate::hooks::skip::skipped("panel_buttons") {
         return log.log("panel buttons: off (PHOECORD_SKIP)");
     }
+    // Set up even with every button switched off (`showButton`), so the settings page's switch
+    // brings one back at once.
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let wanted = panel_buttons::wanted(&config);
-    if wanted.is_empty() {
-        return;
-    }
+    crate::ui::show_button::apply(&config);
+    let buttons: Vec<panel_buttons::PanelButton> = panel_buttons::BUTTONS
+        .iter()
+        .take(panel_buttons::MAX_BUTTONS)
+        .copied()
+        .collect();
     let text = |e: crate::hooks::found::LocatorError| e.to_string();
     let found = (|| {
         let builders = scan.element_builders().map_err(text)?;
@@ -5220,9 +5212,10 @@ pub fn panel_buttons_surface(
     }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    let names: Vec<&str> = wanted.iter().map(|b| b.plugin).collect();
+    let shown = panel_buttons::wanted(&config);
+    let names: Vec<&str> = shown.iter().map(|b| b.plugin).collect();
     // SAFETY: the builders are the client's own, with their styling, layout, icons and clicks.
-    let buttons = unsafe { panel_buttons::PanelButtons::new(builders, host, wanted, out) };
+    let buttons = unsafe { panel_buttons::PanelButtons::new(builders, host, buttons, out) };
     if !buttons.route() {
         return log.log("panel buttons: off (the clicks are not routed)");
     }
@@ -5230,7 +5223,11 @@ pub fn panel_buttons_surface(
     // The mute button's place is read live, and the name beside it makes room; without them the
     // buttons keep the fixed place of the default layout.
     #[cfg(native_hooks)]
-    crate::hooks::element_ids::want_anchors(panel_buttons::ROOM);
+    crate::hooks::element_ids::want_anchors(if names.is_empty() {
+        0.0
+    } else {
+        panel_buttons::ROOM
+    });
     hooks.add(
         crate::found::View::AccountPanel,
         panel_buttons::Entity(buttons),

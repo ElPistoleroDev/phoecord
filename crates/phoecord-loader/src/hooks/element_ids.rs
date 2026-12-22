@@ -150,8 +150,13 @@ static ROOM_SAID: AtomicBool = AtomicBool::new(false);
 /// poll (it runs when this build's container layout was located; otherwise nothing is read and
 /// the buttons keep their fixed place).
 pub fn want_anchors(room: f32) {
-    ROOM.store(room.max(0.0).to_bits(), Ordering::Release);
+    set_room(room);
     ANCHORS_WANT.store(true, Ordering::Release);
+}
+
+/// The room alone: the buttons change it as they are switched off and on.
+pub fn set_room(room: f32) {
+    ROOM.store(room.max(0.0).to_bits(), Ordering::Release);
 }
 
 /// The pinned stack's and the mute button's laid-out bounds, from the same layout (so in the same
