@@ -603,7 +603,16 @@ impl Engine {
         if tag == CMD_TAG {
             self.run_cmds(host);
             // autoStart: open the dashboard (the picker) when the plugin starts.
-            if std::mem::take(&mut self.start_due) && !self.autostarted && !self.active() {
+            // Another signed-in account's `READY` leaves it to the one on screen.
+            let shown = host.shown_accounts();
+            let elsewhere = host
+                .self_id()
+                .is_some_and(|me| !shown.is_empty() && !shown.contains(&me));
+            if !elsewhere
+                && std::mem::take(&mut self.start_due)
+                && !self.autostarted
+                && !self.active()
+            {
                 self.autostarted = true;
                 if flag(host, "autoStart", true) {
                     self.ui_show(host);
@@ -821,7 +830,11 @@ impl Engine {
                     return self.after(host, ms, "load", "");
                 }
                 // Not signed in yet: Discord's modules are not ready (`loadModules`); wait.
-                if e.status.is_none() && e.message.starts_with("client not signed in") {
+                if e.status.is_none()
+                    && (e.message.starts_with("client not signed in")
+                        || e.message
+                            .starts_with("the client made no request as this account"))
+                {
                     return self.after(host, 1000, "load", "");
                 }
                 let msg = e.msg();

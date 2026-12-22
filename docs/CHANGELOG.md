@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- With several accounts signed in, PhoeCord's windows, buttons and settings pages act for the account on screen. They took the one that connected last, so QuestMaster could show and do another account's quests.
 - PhoeCord Portable: after "Restart now", plugins no longer stop answering (QuestMaster's page said "No answer from the plugin", the Plugins page had no list). The new PhoeCord process asked for its connection to Discord once, while the old one still had it, and every later start used that process. It now asks until it gets it. Found by Kimmy.
 - PhoeCord Portable: `PhoeCord Settings.exe` opens again on PCs where Windows took the settings window for a setup and asked for administrator rights (error 740). Found by Kimmy.
 

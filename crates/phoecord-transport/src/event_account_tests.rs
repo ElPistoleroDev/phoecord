@@ -185,6 +185,30 @@ fn an_event_without_a_place_is_the_accounts_that_last_opened_a_channel() {
     assert_eq!(all(), [Some(SECOND); 5]);
 }
 
+/// A window's button acts for the account the user looks at, not the one that connected last or
+/// opened a channel last.
+#[test]
+fn an_event_without_a_place_is_the_account_on_screen() {
+    // Accounts and a client of its own: what is on screen is the process's.
+    let (main, other, client) = (8_400_001, 8_400_002, 8_400_000);
+    let rig = Rig::empty("screen");
+    for account in [main, other] {
+        rig.engine
+            .on_dispatch_as(Some(account), ready(account, &[20, 30]));
+    }
+    rig.open(other, 201);
+    rig.accounts();
+    crate::on_screen::put(client, main);
+    rig.menu(MenuClick::SettingsPage, "just");
+    rig.menu(MenuClick::ServerList, "open");
+    rig.window(PRESS);
+    assert_eq!(rig.accounts(), [Some(main); 3]);
+    crate::on_screen::put(client, other);
+    rig.menu(MenuClick::SettingsPage, "just");
+    assert_eq!(rig.accounts(), [Some(other)]);
+    crate::on_screen::gone(client);
+}
+
 #[test]
 fn an_account_that_signed_out_is_nobodys_choice() {
     let rig = Rig::new("logout");

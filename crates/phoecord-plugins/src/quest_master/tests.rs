@@ -879,6 +879,23 @@ fn autostart_opens_the_picker_and_logs_to_the_file() {
     assert_eq!(st.lock().phase, Phase::Running);
 }
 
+/// Two accounts signed in: the quests listed at the start are those of the one on screen.
+#[test]
+fn autostart_is_the_account_on_screens() {
+    let (p, st) = plugin();
+    let q = quest("30", r#"{"WATCH_VIDEO":{"target":30}}"#, true, "");
+    let mut h = Rec::default().answer("GET", "/quests/@me", 200, &quests_body(&[q]));
+    h.shown = vec![2];
+    let ready = || j(r#"{"op":0,"t":"READY","d":{"guilds":[]}}"#);
+    h.self_id = Some(1);
+    ready_and_tick(&p, &mut h, &mut ready());
+    assert_eq!(st.lock().phase, Phase::Idle);
+    assert!(calls(&h, "GET /quests/@me").is_empty());
+    h.self_id = Some(2);
+    ready_and_tick(&p, &mut h, &mut ready());
+    assert_eq!(st.lock().phase, Phase::Picker);
+}
+
 #[test]
 fn nothing_to_do_and_malformed_payloads_do_not_panic() {
     let (p, st) = plugin();

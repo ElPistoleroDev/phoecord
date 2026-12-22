@@ -257,8 +257,7 @@ impl Engine {
 
     /// The account something the user did in the client belongs to, by the channel or server it was
     /// done in. An event of a plugin's window belongs to the account whose event opened it, any
-    /// other that names no place to the account that last opened a channel, and one that still
-    /// tells no account to the newest `READY`'s.
+    /// other that names no place to the account on screen ([`Engine::place_account`]).
     fn ui_session(&self, plugin: &str, event: &UiEvent<'_>) -> Option<u64> {
         if let Some(modal) = modal::modal_of(event)
             && let Some(account) = self.shared.modal_account(plugin, modal)
@@ -285,10 +284,27 @@ impl Engine {
         self.place_account(channel, guild)
     }
 
+    /// The account that has the place; without a place, or with several accounts there, the one
+    /// on screen ([`on_screen::shown`]); with that unknown too,
     /// [`Account::account_or_shown`](account::Account::account_or_shown).
     fn place_account(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
-        let account = self.shared.account.lock().unwrap();
-        account.account_or_shown(channel, guild)
+        let (known, placed, asked, fallback) = {
+            let account = self.shared.account.lock().unwrap();
+            let place = channel.is_some() || guild.is_some();
+            (
+                account.known_ids.clone(),
+                account.account_at(channel, guild).filter(|_| place),
+                account.account_at(None, None),
+                account.account_or_shown(channel, guild),
+            )
+        };
+        if placed.is_some() || known.len() < 2 {
+            return placed.or(fallback);
+        }
+        match on_screen::shown(&known, asked)[..] {
+            [one] => Some(one),
+            _ => fallback,
+        }
     }
 
     /// The host for a REST call of `session`'s account, or, with that unknown, of the account its
