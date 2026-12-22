@@ -143,8 +143,13 @@ fn a_soundboard_sound_goes_to_the_loader_and_its_answer_comes_back() {
     let (tx, sounds) = mpsc::channel();
     std::thread::spawn(move || {
         let mut f = pipe::connect_waiting(&name).unwrap();
-        f.write_all(&ipc::encode_line(&Msg::MicSub).unwrap())
-            .unwrap();
+        f.write_all(
+            &ipc::encode_line(&Msg::MicSub {
+                pid: Some(std::process::id()),
+            })
+            .unwrap(),
+        )
+        .unwrap();
         let mut r = BufReader::new(f);
         let (mut frames, mut played) = (0, 0);
         while let Ok(Ok(ipc::Read1::Line(line))) = ipc::read_line(&mut r) {
@@ -153,6 +158,7 @@ fn a_soundboard_sound_goes_to_the_loader_and_its_answer_comes_back() {
                 gain,
                 samples,
                 more,
+                ..
             }) = ipc::decode_line(&line)
             else {
                 panic!("not a mic.push");
