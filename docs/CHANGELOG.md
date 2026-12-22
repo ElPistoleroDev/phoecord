@@ -15,6 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A built-in theme you use gets its new version after an update also when its file was held by another program at the first start. Not seen live yet.
 - The Themes page no longer reads all built-in fonts from the disk every second while it is open. Not seen live yet.
 - Discord's settings and the GIF picker no longer read PhoeCord's `config.toml` at every frame while they are open. Not seen live yet.
+- `loader.log` no longer gets a link you opened when its address holds a name such as `discord.exe`: a started shell is logged by its file name only. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

@@ -139,6 +139,31 @@ pub fn plan(vars: &[(OsString, OsString)], launcher: &Path, pid: u32, proxy: boo
 /// process to end and starts Phoenix with those arguments (seen live, 2026-12-08); no PowerShell.
 pub const RELAUNCH_FLAG: &str = "--phoenix-relaunch";
 
+/// How a spawn that was not taken for the restart is named in the log: a shell or the client
+/// itself, by its file's name, and whether it carried [`RELAUNCH_FLAG`]; `None` for any other
+/// program. The rest of the line is not logged: it can hold a link or a message.
+pub fn shell_started(app: &str, line: &str) -> Option<String> {
+    let line_program = match line.trim_start().strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => line.split_whitespace().next(),
+    };
+    let program = if app.is_empty() {
+        line_program.unwrap_or_default()
+    } else {
+        app
+    };
+    let name = program.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+    let shell = ["powershell", "pwsh", "cmd", "discord"]
+        .iter()
+        .any(|s| name.strip_suffix(".exe").unwrap_or(&name) == *s);
+    let flag = if line.contains(RELAUNCH_FLAG) {
+        "with"
+    } else {
+        "without"
+    };
+    shell.then(|| format!("{name}, {flag} {RELAUNCH_FLAG}"))
+}
+
 /// The relaunch for a spawn whose command line is Phoenix's relauncher of this process (`pid`),
 /// or `None` for any other command line. The arguments after the pid are Phoenix's own, dropped.
 pub fn plan_relauncher(
@@ -189,7 +214,7 @@ pub use imp::*;
 
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 mod imp {
-    use super::{Plan, encode_block, parse_block, plan, plan_relauncher};
+    use super::{Plan, encode_block, parse_block, plan, plan_relauncher, shell_started};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::portable_env::Outside;
     use std::ffi::{OsStr, c_void};
@@ -363,25 +388,7 @@ mod imp {
         }
     }
 
-    /// The text of a NUL-terminated wide string, the first 200 characters; empty for null.
-    ///
-    /// # Safety
-    /// `p` is null or a NUL-terminated wide string.
-    unsafe fn head(p: *const u16) -> String {
-        if p.is_null() {
-            return String::new();
-        }
-        let mut n = 0usize;
-        // SAFETY: reading stops at the terminator, as the caller promises one.
-        unsafe {
-            while n < 200 && *p.add(n) != 0 {
-                n += 1;
-            }
-            String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
-        }
-    }
-
-    /// The whole command line (`head` keeps the first 200 characters, for the log).
+    /// The whole command line.
     ///
     /// # Safety
     /// `p` is null or a NUL-terminated wide string.
@@ -434,17 +441,12 @@ mod imp {
             // still comes back without PhoeCord says how it was started.
             let _ = std::panic::catch_unwind(|| {
                 // SAFETY: the caller's own strings, NUL-terminated or null.
-                let (a, c) = unsafe { (head(app), head(cmd)) };
-                let shell = |s: &str| {
-                    let s = s.to_ascii_lowercase();
-                    s.contains("powershell")
-                        || s.contains("pwsh")
-                        || s.contains("cmd.exe")
-                        || s.contains("discord.exe")
-                };
-                if (shell(&a) || shell(&c)) && SHELLS_LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
+                let (a, c) = unsafe { (line_of(app), line_of(cmd)) };
+                if let Some(what) = shell_started(&a, &c)
+                    && SHELLS_LOGGED.fetch_add(1, Ordering::Relaxed) < 8
+                {
                     log(&format!(
-                        "restart: a shell or the client itself was started and passed through: app {a:?}, line {c:?}, environment {}",
+                        "restart: a shell or the client itself was started and passed through: {what}, environment {}",
                         if env.is_null() {
                             "inherited"
                         } else {
@@ -612,6 +614,25 @@ mod tests {
             plan_relauncher("x --phoenix-relaunch", &vars, l, 16964, true),
             None
         );
+    }
+
+    #[test]
+    fn a_shell_in_the_log_is_its_name_and_never_its_line() {
+        let link = "https://example.org/get/discord.exe?key=1";
+        let browser = format!("\"C:\\B\\browser.exe\" {link}");
+        assert_eq!(shell_started("", &browser), None, "a link is no shell");
+        let shell = format!("\"C:\\W\\System32\\cmd.exe\" /c start {link}");
+        let said = shell_started("", &shell).unwrap();
+        assert_eq!(said, "cmd.exe, without --phoenix-relaunch");
+        assert_eq!(
+            shell_started("C:\\D\\Discord.exe", "x --phoenix-relaunch 5").as_deref(),
+            Some("discord.exe, with --phoenix-relaunch")
+        );
+        assert_eq!(
+            shell_started("", "powershell -Command x").as_deref(),
+            Some("powershell, without --phoenix-relaunch")
+        );
+        assert_eq!(shell_started("", ""), None);
     }
 
     #[test]
