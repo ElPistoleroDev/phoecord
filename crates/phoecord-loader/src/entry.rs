@@ -5038,6 +5038,7 @@ fn install_view_wraps(
             crate::worker::typing_surface(&mut hooks, &scan, base, log);
             crate::worker::typing_row_surface(&mut hooks, &scan, base, log);
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);
+            crate::worker::go_live_surface(&scan, base, log);
         }
         let member_nodes_on = member_nodes_surface(base, log);
         dm_name_surface(&scan, base, log);

@@ -206,6 +206,8 @@ pub mod gif_paste;
 /// BetterGifPicker: the GIF picker's constructor opens it on favourites.
 pub mod gif_picker_start;
 pub mod gif_provider;
+/// InstantScreenshare: the client's own Go Live on the main screen, by a hotkey or on a join (P.94).
+pub mod go_live;
 pub mod guard;
 /// The author's name in a message's header on Discord 2.0.x, whose headers are UI nodes:
 /// IrcColors' colour, the pronouns and the header marks (P.35, P.10).

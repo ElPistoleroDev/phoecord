@@ -1,0 +1,341 @@
+//! The client's own Go Live, which InstantScreenshare drives: opening its window, starting the
+//! stream with a source the way a click on a source does, and stopping your own stream.
+//!
+//! Everything is one of the client's own actions, called with the arguments its listeners give:
+//!
+//! - **open**: `open(window, cx)`, the one caller of the window's opener (which loads "browser
+//!   picker" and "MediaEngineStore.supportsInApp") that asks for the screens tab, a word of 1 at
+//!   [`TAB`] of the options it builds. It fills the window's state with your last quality and
+//!   sound settings before it returns.
+//! - **start**: `start_as(source: *mut Option<String>, pid_tag, pid, window, cx)`, what a click
+//!   on a source calls: it takes the settings from that state, closes the "go-live" window and
+//!   starts. It loads "go-live" and "LIBDISCORD_FAKE_SCREEN" as its sibling with settings of its
+//!   own does; that one takes three arguments on the stack, this one only `cx`.
+//! - **stop**: `stop_own_stream(voice, cx) -> bool`: ends your own stream and answers `true`, or
+//!   does nothing when you do not stream. It is read from the voice panel's button, the function
+//!   that calls it and, when it answered `false`, the opener named "voice::OpenGoLive". The two
+//!   calls before it get the voice state it wants out of `cx`.
+//! - **connected** and **own stream**: the first two calls of the stop function: the voice
+//!   connection of this client and the key of your stream in its channel. Where they keep their
+//!   answer is checked against how the stop function reads it.
+//!
+//! Windows x64 only. On a build whose code has another shape every part is a miss.
+
+use crate::{
+    Found,
+    index::{Func, Index, Isa, Op, Reg, Step, Value},
+};
+use std::collections::BTreeSet;
+
+/// Where the window's options keep the tab to open on.
+const TAB: isize = 0x60;
+/// In what the connection getter writes: whether there is a channel, a `u32`.
+pub const CONNECTED: usize = 0x10;
+/// The channel's id.
+pub const CHANNEL: usize = 0x18;
+/// An `Option<String>` the reader must free.
+pub const CONNECTION_TEXT: usize = 0x20;
+
+/// The parts of the client's Go Live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GoLive {
+    /// `open(window, cx)`.
+    pub open: usize,
+    /// `start_as(source, pid_tag, pid, window, cx)`.
+    pub start_as: usize,
+    /// `voice_global(cx) -> &VoiceGlobal`.
+    pub voice_global: usize,
+    /// `voice_state(&VoiceGlobal) -> &Arc<VoiceState>`.
+    pub voice_state: usize,
+    /// `stop_own_stream(&Arc<VoiceState>, cx) -> bool`.
+    pub stop_own: usize,
+    /// `connection(out, &Arc<VoiceState>)`.
+    pub connection: usize,
+    /// `own_stream_key(out: *mut Option<String>, &Arc<VoiceState>, channel)`.
+    pub own_stream: usize,
+}
+
+impl GoLive {
+    /// Every address through `rva`.
+    #[must_use]
+    pub fn map(self, rva: impl Fn(usize) -> usize) -> GoLive {
+        GoLive {
+            open: rva(self.open),
+            start_as: rva(self.start_as),
+            voice_global: rva(self.voice_global),
+            voice_state: rva(self.voice_state),
+            stop_own: rva(self.stop_own),
+            connection: rva(self.connection),
+            own_stream: rva(self.own_stream),
+        }
+    }
+}
+
+/// The client's Go Live, or the part that was not found.
+pub fn go_live(ix: &Index<'_>) -> Found<GoLive> {
+    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
+        return Err("go live: Windows x64 only".into());
+    }
+    let open = ix
+        .literal(b"browser picker")
+        .and(&ix.literal(b"MediaEngineStore.supportsInApp"))
+        .callers()
+        .filter(|f| opens_on_screens(&f.steps()))
+        .one("go live: the opener on the screens tab")?
+        .start;
+    let start_as = ix
+        .literal(b"go-live")
+        .and(&ix.literal(b"LIBDISCORD_FAKE_SCREEN"))
+        .filter(|f| stack_args_before_first_call(&f.steps()) == [0x28])
+        .one("go live: the start with a source")?
+        .start;
+
+    let stops = starts(ix.literal(b"stop stream").iter());
+    let opens = starts(ix.literal(b"voice::OpenGoLive").iter());
+    let mut buttons = ix
+        .literal(b"voice::OpenGoLive")
+        .callers()
+        .iter()
+        .filter_map(|f| button(&f.calls(), &stops, &opens))
+        .collect::<Vec<_>>();
+    buttons.sort_unstable();
+    buttons.dedup();
+    let [[voice_global, voice_state, stop_own]] = buttons[..] else {
+        return Err(format!(
+            "go live: {} voice panel buttons that stop or open, not 1",
+            buttons.len()
+        ));
+    };
+    let stop = ix.func(stop_own)?;
+    let [connection, own_stream, ..] = stop.calls()[..] else {
+        return Err(format!("go live: the stop {stop_own:#x} calls too little"));
+    };
+    if !reads_as_known(&stop.steps(), connection, own_stream) {
+        return Err(format!(
+            "go live: the stop {stop_own:#x} reads the connection in a way not known"
+        ));
+    }
+    Ok(GoLive {
+        open,
+        start_as,
+        voice_global,
+        voice_state,
+        stop_own,
+        connection,
+        own_stream,
+    })
+}
+
+fn starts<'a, 'ix: 'a>(funcs: impl Iterator<Item = &'a Func<'ix>>) -> BTreeSet<usize> {
+    funcs.map(|f| f.start).collect()
+}
+
+/// The voice global, voice state and stop of the voice panel's button: it calls, in this order,
+/// the two getters, a stop and an opener.
+fn button(calls: &[usize], stops: &BTreeSet<usize>, opens: &BTreeSet<usize>) -> Option<[usize; 3]> {
+    match *calls {
+        [global, state, stop, open, ..] if stops.contains(&stop) && opens.contains(&open) => {
+            Some([global, state, stop])
+        }
+        _ => None,
+    }
+}
+
+/// Whether these steps write the word 1 (the screens tab) at [`TAB`] of the options.
+fn opens_on_screens(steps: &[Step]) -> bool {
+    steps.iter().any(|s| {
+        matches!(
+            s.op,
+            Op::Store {
+                value: Value::Imm(1),
+                offset: TAB,
+                size: 2,
+                ..
+            }
+        )
+    })
+}
+
+/// The arguments a function loads from its caller's stack before its first call, as offsets
+/// from the stack pointer at entry (0x28 is the fifth argument).
+fn stack_args_before_first_call(steps: &[Step]) -> Vec<isize> {
+    let win64 = Isa::X86_64 { win64: true };
+    let sp = win64.sp();
+    // The stack pointer now, and the frame pointer once set, against the entry's.
+    let mut depth = 0;
+    let mut frame: Option<(Reg, isize)> = None;
+    let mut args = Vec::new();
+    for step in steps {
+        match step.op {
+            Op::Call(_) => break,
+            Op::Offset { reg, base, offset } if base == sp => {
+                if reg == sp {
+                    depth += offset;
+                } else if frame.is_none() {
+                    frame = Some((reg, depth + offset));
+                }
+            }
+            Op::Load { base, offset, .. } => {
+                if let Some((_, at)) = frame.filter(|&(reg, _)| reg == base)
+                    && at + offset > 0
+                {
+                    args.push(at + offset);
+                }
+            }
+            _ => {}
+        }
+        if let Some((reg, by)) = step.writeback
+            && reg == sp
+        {
+            depth += by;
+        }
+    }
+    args.sort_unstable();
+    args.dedup();
+    args
+}
+
+/// Whether the stop function reads the connection's answer at [`CONNECTED`], [`CHANNEL`] and
+/// [`CONNECTION_TEXT`], and the own stream's as an `Option<String>` (`-1` for none).
+fn reads_as_known(steps: &[Step], connection: usize, own_stream: usize) -> bool {
+    let call = |to| steps.iter().position(|s| s.op == Op::Call(to));
+    let (Some(first), Some(second)) = (call(connection), call(own_stream)) else {
+        return false;
+    };
+    if first >= second {
+        return false;
+    }
+    let win64 = Isa::X86_64 { win64: true };
+    // `lea reg, [frame + at]`, the last before the call at `end` that is not an argument moved.
+    let slots = |range: std::ops::Range<usize>| {
+        steps[range]
+            .iter()
+            .filter_map(|s| match s.op {
+                Op::Offset { reg, base, offset } if base != win64.sp() => Some((reg, base, offset)),
+                _ => None,
+            })
+            .next_back()
+    };
+    let (Some((reg, frame, out)), Some((key_reg, key_frame, key))) =
+        (slots(0..first), slots(first..second))
+    else {
+        return false;
+    };
+    let field = |n: usize| out + n.cast_signed();
+    let between = &steps[first..second];
+    let after = &steps[second..];
+    let tested = between.iter().any(|s| {
+        matches!(s.op, Op::CmpMem { base, offset, size: 4, value: 1 }
+            if (base == reg && offset == CONNECTED.cast_signed())
+                || (base == frame && offset == field(CONNECTED)))
+    });
+    let channel = between.iter().any(|s| {
+        matches!(s.op, Op::Load { reg, base, offset, size: 8 }
+            if Some(reg) == win64.arg(2) && base == frame && offset == field(CHANNEL))
+    });
+    let none_at = |at: isize| {
+        after.iter().any(|s| {
+            matches!(s.op, Op::CmpMem { base, offset, size: 8, value: u64::MAX }
+                if base == frame && offset == at)
+        })
+    };
+    tested
+        && channel
+        && Some(key_reg) == win64.arg(0)
+        && key_frame == frame
+        && none_at(key)
+        && none_at(field(CONNECTION_TEXT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    fn steps(bytes: &[u8]) -> Vec<Step> {
+        let img = image(Format::Pe, bytes.to_vec());
+        op::decode(&img, Isa::X86_64 { win64: true }, BASE, BASE + bytes.len())
+    }
+
+    #[test]
+    fn only_a_word_of_one_opens_the_screens() {
+        // mov word [rcx+60h], imm16
+        assert!(opens_on_screens(&steps(&[0x66, 0xc7, 0x41, 0x60, 1, 0])));
+        assert!(!opens_on_screens(&steps(&[0x66, 0xc7, 0x41, 0x60, 0, 0])));
+        assert!(!opens_on_screens(&steps(&[0x66, 0xc7, 0x41, 0x50, 1, 0])));
+    }
+
+    /// `push rbp; push rbx; sub rsp, 88h; lea rbp, [rsp+80h]`, then `mov rbx, [rbp+disp]` for
+    /// each of `args` and a call.
+    fn prologue(args: &[u32]) -> Vec<u8> {
+        let mut code = vec![0x55, 0x53, 0x48, 0x81, 0xec, 0x88, 0, 0, 0];
+        code.extend([0x48, 0x8d, 0xac, 0x24, 0x80, 0, 0, 0]);
+        for at in args {
+            code.extend([0x48, 0x8b, 0x9d]);
+            code.extend(at.to_le_bytes());
+        }
+        code.extend([0xe8, 0, 0, 0, 0]);
+        code
+    }
+
+    #[test]
+    fn stack_arguments_are_counted_from_the_entry() {
+        // Entry sp is rbp + 18h, so the fifth argument is at rbp + 40h.
+        let args = |at: &[u32]| stack_args_before_first_call(&steps(&prologue(at)));
+        assert_eq!(args(&[0x40]), [0x28]);
+        assert_eq!(args(&[0x40, 0x48, 0x50]), [0x28, 0x30, 0x38]);
+        assert!(args(&[]).is_empty());
+        // A local below the entry is no argument.
+        assert!(args(&[0x10]).is_empty());
+    }
+
+    #[test]
+    fn the_button_is_getters_then_stop_then_open() {
+        let stops = BTreeSet::from([3, 9]);
+        let opens = BTreeSet::from([4]);
+        assert_eq!(button(&[1, 2, 3, 4, 5], &stops, &opens), Some([1, 2, 3]));
+        assert_eq!(button(&[1, 2, 4, 3], &stops, &opens), None);
+        assert_eq!(button(&[1, 3, 4], &stops, &opens), None);
+        assert_eq!(button(&[], &stops, &opens), None);
+    }
+
+    /// The stop function's reads, its two calls going to `BASE + 100h` and `BASE + 200h`.
+    /// `flag` and `channel` are the displacements it reads them at.
+    fn stop(flag: u8, channel: u8) -> Vec<u8> {
+        let mut code = Vec::new();
+        let call = |code: &mut Vec<u8>, to: usize| {
+            let rel = (to as i64 - (code.len() as i64 + 5)) as i32;
+            code.push(0xe8);
+            code.extend(rel.to_le_bytes());
+        };
+        code.extend([0x48, 0x8d, 0x5d, 0xa0]); // lea rbx, [rbp-60h]
+        code.extend([0x48, 0x89, 0xd9]); // mov rcx, rbx
+        call(&mut code, 0x100);
+        code.extend([0x83, 0x7b, flag, 0x01]); // cmp dword [rbx+flag], 1
+        code.extend([0x4c, 0x8b, 0x45, channel]); // mov r8, [rbp+channel]
+        code.extend([0x48, 0x8d, 0x4d, 0x20]); // lea rcx, [rbp+20h]
+        call(&mut code, 0x200);
+        code.extend([0x48, 0x83, 0x7d, 0x20, 0xff]); // cmp qword [rbp+20h], -1
+        code.extend([0x48, 0x83, 0x7d, 0xc0, 0xff]); // cmp qword [rbp-40h], -1
+        // The callees must be code of the image to count as calls.
+        code.resize(0x300, 0xc3);
+        code
+    }
+
+    #[test]
+    fn the_connections_layout_is_the_one_the_stop_reads() {
+        let known = |flag, channel| {
+            reads_as_known(&steps(&stop(flag, channel)), BASE + 0x100, BASE + 0x200)
+        };
+        // -48h is -60h + 18h.
+        assert!(known(0x10, 0xb8));
+        assert!(!known(0x18, 0xb8), "the flag moved");
+        assert!(!known(0x10, 0xc8), "the channel moved");
+    }
+}

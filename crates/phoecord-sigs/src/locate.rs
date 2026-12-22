@@ -56,6 +56,8 @@ pub mod gif_picker;
 pub mod gif_picker_start;
 pub mod gif_send;
 #[cfg(desktop_locators)]
+pub mod go_live;
+#[cfg(desktop_locators)]
 pub mod header;
 #[cfg(desktop_locators)]
 pub mod home_nav;
@@ -876,6 +878,12 @@ pub const LOCATORS: &[Locator] = &[
         run: |ix| {
             streamer_mode::set_streamer_mode(ix).map(|at| format!("set_streamer_mode {at:#x}"))
         },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "go live",
+        families: DESKTOP,
+        run: |ix| go_live::go_live(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {
