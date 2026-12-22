@@ -1279,14 +1279,15 @@ impl Targets {
                     .as_ref()
                     .map(|s| {
                         format!(
-                            "send {:#010x}, play {:#x} (name +{:#x}, volume +{:#x}), ring {:#x} (name +{:#x}, volume +{:#x})",
+                            "send {:#010x}, play {:#x} (name +{:#x}, volume +{:#x}), ring {:#x} (name +{:#x}, volume +{:#x}), secret tones {}",
                             s.send,
                             s.play.tag,
                             s.play.name,
                             s.play.volume,
                             s.ring.tag,
                             s.ring.name,
-                            s.ring.volume
+                            s.ring.volume,
+                            s.secret_tones
                         )
                     })
                     .map_err(Clone::clone),
