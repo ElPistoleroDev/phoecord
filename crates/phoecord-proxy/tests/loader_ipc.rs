@@ -158,6 +158,7 @@ fn a_soundboard_sound_goes_to_the_loader_and_its_answer_comes_back() {
                 gain,
                 samples,
                 more,
+                ..
             }) = ipc::decode_line(&line)
             else {
                 panic!("not a mic.push");

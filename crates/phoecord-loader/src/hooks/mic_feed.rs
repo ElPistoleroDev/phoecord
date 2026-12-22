@@ -35,13 +35,14 @@ pub fn read_pushes<R: BufRead>(
             Ok(Ok(ipc::Read1::Eof)) => return "closed".into(),
             Ok(Ok(ipc::Read1::Line(l))) => l,
         };
-        let (id, gain, samples, more) = match ipc::decode_line(&line) {
+        let (id, until, gain, samples, more) = match ipc::decode_line(&line) {
             Ok(Msg::MicPush {
                 id,
+                until,
                 gain,
                 samples,
                 more,
-            }) => (id, gain, samples, more),
+            }) => (id, until, gain, samples, more),
             Ok(_) => return "not a mic.push".into(),
             Err(e) => return format!("bad line: {e}"),
         };
@@ -66,6 +67,10 @@ pub fn read_pushes<R: BufRead>(
         now.sound.extend(part);
         if more {
             coming = Some(now);
+        } else if until.is_some_and(|until| ipc::unix_ms() > until) {
+            // This end did not read for a while: the proxy stopped waiting, and the click is
+            // long past.
+            answer(done(id, Err(Refused::Microphone(Mic::OutOfReach))));
         } else {
             answer(done(id, mixer.play(&now.sound, gain)));
         }
@@ -145,6 +150,7 @@ mod tests {
             .enumerate()
             .map(|(i, part)| Msg::MicPush {
                 id,
+                until: None,
                 gain: Some(gain),
                 samples: pack(part),
                 more: i + 1 < count,
@@ -204,6 +210,7 @@ mod tests {
             .collect();
         let mut msgs = vec![Msg::MicPush {
             id: 0,
+            until: None,
             gain: None,
             samples: String::new(),
             more: false,
@@ -226,6 +233,7 @@ mod tests {
     fn the_microphone_is_told_and_a_refusal_too() {
         let ask = Msg::MicPush {
             id: 1,
+            until: None,
             gain: None,
             samples: String::new(),
             more: false,
@@ -244,6 +252,29 @@ mod tests {
         let mut f = fake(Mic::Live);
         f.full = true;
         assert_eq!(run(&f, &[play]).1, [answer(2, WireMic::Live, true)]);
+    }
+
+    #[test]
+    fn a_sound_read_too_late_is_not_played() {
+        let at = |id, until_ms| {
+            let mut line = mic_lines(id, &[[0.5, 0.5]; 10], 1.0).remove(0);
+            if let Msg::MicPush { until, .. } = &mut line {
+                *until = Some(until_ms);
+            }
+            line
+        };
+        // The first waited in the pipe past its moment; the second is in time.
+        let f = fake(Mic::Live);
+        let lines = [at(1, ipc::unix_ms() - 1), at(2, ipc::unix_ms() + 60_000)];
+        let (_, answers) = run(&f, &lines);
+        assert_eq!(
+            answers,
+            [
+                answer(1, WireMic::OutOfReach, false),
+                answer(2, WireMic::Live, false)
+            ]
+        );
+        assert_eq!(f.played.lock().unwrap().len(), 1);
     }
 
     #[test]

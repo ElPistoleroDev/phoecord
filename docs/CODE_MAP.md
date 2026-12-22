@@ -135,7 +135,8 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `tests/plugin_strings.rs` | `Host::t` through the real proxy host: a built-in plugin's notification in the user's language | |
 | `tests/hostnet.rs` | Loopback fake Discord and outside servers: capture/reuse, refusals, rate limits, allow-list, caps, a `Chain` test | |
 | `src/modal_relay.rs` | `ModalRelay`: queues the proxy plugins' modals; the loader takes them with `modal.poll` and sends the answers back | The proxy cannot draw |
-| `src/mic_relay.rs` | SoundboardToVoice (P.72) on a proxy launch: `MicRelay` is the plugin's `VoiceMixer` here; `serve` pushes its questions and sounds on the loader's `mic.sub` connection (`mic.push`), `done` takes the answers (`mic.done`), waited for up to 2 s | No loader or no answer: out of reach, the plugin leaves the sound to Discord |
+| `src/mic_relay.rs` | SoundboardToVoice (P.72) on a proxy launch: `MicRelay` is the plugin's `VoiceMixer` here; `serve` pushes its questions and sounds on the loader's `mic.sub` connection (`mic.push`), `done` takes the answers (`mic.done`), waited for up to 2 s. Each client's loader stays subscribed; a request's sound goes to the loader of the process it came from (`CLIENT`, set by `server.rs`); a sound carries a last moment (1.5 s) after which the loader drops it | No loader of that client or no answer: out of reach, the plugin leaves the sound to Discord |
+| `src/peer.rs` | `process_of`: the process at the other end of a loopback connection to the proxy (Windows' TCP table), so that a plugin's answer reaches that client among several | `None` off Windows, over IPv6, or when the connection is gone |
 | `src/profile_cache.rs` | The last profile answers the client got (`remember`, `get`), for the loader's profile sections on the proxy transport | Memory only |
 
 ### `phoecord-plugin-runtime`

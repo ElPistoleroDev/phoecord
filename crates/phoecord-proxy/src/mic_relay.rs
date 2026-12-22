@@ -19,6 +19,9 @@ use std::time::Duration;
 
 /// How long an answer may take. The loader only looks at a few values or copies the samples.
 const ANSWER: Duration = Duration::from_secs(2);
+/// How long after the click the loader may still play a sound. Under [`ANSWER`], so that one it
+/// does play is answered for in time.
+const PLAY_WITHIN: Duration = Duration::from_millis(1500);
 
 tokio::task_local! {
     /// Where the connection this task serves comes from ([`crate::server`]).
@@ -121,6 +124,7 @@ impl MicRelay {
             };
             let idle = [Msg::MicPush {
                 id: 0,
+                until: None,
                 gain: None,
                 samples: String::new(),
                 more: false,
@@ -191,12 +195,14 @@ impl MicRelay {
 
 /// The `mic.push` lines that play `sound`.
 fn mic_lines(id: u64, sound: &[[f32; 2]], gain: f32) -> Vec<Msg> {
+    let until = Some(ipc::unix_ms() + PLAY_WITHIN.as_millis() as u64);
     let count = sound.len().div_ceil(ipc::MIC_FRAMES);
     sound
         .chunks(ipc::MIC_FRAMES)
         .enumerate()
         .map(|(i, part)| Msg::MicPush {
             id,
+            until,
             gain: Some(gain),
             samples: pack(part),
             more: i + 1 < count,
@@ -209,6 +215,7 @@ impl VoiceMixer for MicRelay {
         self.ask(|id| {
             vec![Msg::MicPush {
                 id,
+                until: None,
                 gain: None,
                 samples: String::new(),
                 more: false,
@@ -281,6 +288,7 @@ mod tests {
                         gain,
                         samples,
                         more,
+                        ..
                     } = msg
                     else {
                         panic!("{msg:?}");

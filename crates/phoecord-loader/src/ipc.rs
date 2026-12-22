@@ -48,7 +48,7 @@
 //! | `pictures.sub` | loader → proxy | `banner` (the picture URL hook's banner detour is in); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
 //! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one); see [`pictures_lines`] |
 //! | `mic.sub` | loader → proxy | `pid?`; the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
-//! | `mic.push` | proxy → loader | `id`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
+//! | `mic.push` | proxy → loader | `id`, `until?`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
 //! | `mic.done` | loader → proxy | `id`, `mic` ([`WireMic`]), `full?` (the answer, on its own connection) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
@@ -441,6 +441,9 @@ pub enum Msg {
     #[serde(rename = "mic.push")]
     MicPush {
         id: u64,
+        /// A sound's last moment, in [`unix_ms`]: read later than this, it is not played.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gain: Option<f32>,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -483,6 +486,13 @@ pub enum WireMic {
     Silent,
     Muted,
     Live,
+}
+
+/// Milliseconds since 1970, the clock both ends of the pipe share.
+pub fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The samples of one `mic.push` line: four bytes each before base64, well under [`MAX_LINE`].
