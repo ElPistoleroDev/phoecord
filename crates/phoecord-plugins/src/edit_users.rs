@@ -1,4 +1,4 @@
-//! EditUsers: your own name for any user, seen only by you (Vencord: EditUsers).
+//! EditUsers: your own name and name colour for any user, seen only by you (Vencord: EditUsers).
 //!
 //! Adapted from Vencord `src/plugins/editUsers/` (GPL-3.0-or-later, Copyright (c) 2024 Vendicated
 //! and contributors; author Ven). A user's right-click menu has "Edit User", which opens a window
@@ -13,6 +13,11 @@
 //! and keep the name Discord shows: for friends the client has its own private "Add Friend
 //! Nickname", which this plugin does not double.
 //!
+//! **Colour.** The loader's message header hook, the one IrcColors uses, draws the author's name in
+//! it ([`Model::color`]), before IrcColors' own. A role's colour stays unless `overrideRoleColor` is
+//! on, as in Vencord. Read when the client starts, so the colour needs a client restart after the
+//! plugin is switched on; Windows x64 on Discord 2.0.x. The member list is not coloured.
+//!
 //! **Never sent back.** What you set must not leave this PC:
 //!
 //! * `PATCH /guilds/{guild}/members/{user}` (and `@me`), which the client fills with the nickname it
@@ -26,7 +31,7 @@
 //! * names you changed or took away are still remembered for all of these ([`KV_OLD`]), since the
 //!   client may show them until it is told the member again.
 //!
-//! Your own accounts are never given a name: their profile is what the client saves.
+//! Your own accounts only get a colour, never a name: their profile is what the client saves.
 //!
 //! needs: Vencord's pronouns, tags, shop cosmetics, `disableNicks` and pictures from a file.
 
@@ -39,6 +44,7 @@ use phoecord_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 pub const PLUGIN_ID: &str = "edit_users";
@@ -70,22 +76,33 @@ pub struct Edit {
     /// The user's own nickname on a server wins over `name`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prefer_server_nicks: bool,
+    /// The colour of the name, `rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// `color` goes over a role's colour too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub override_role_color: bool,
 }
 
 impl Edit {
     /// Whether nothing is set (switches alone change nothing).
     pub fn is_empty(&self) -> bool {
-        self.name.is_none()
+        self.name.is_none() && self.color.is_none()
     }
 
     /// What of it applies to one of your own accounts.
     fn for_myself(&self) -> Edit {
-        Edit::default()
+        Edit {
+            color: self.color.clone(),
+            override_role_color: self.override_role_color,
+            ..Edit::default()
+        }
     }
 
     /// Without what no window would have accepted (the config is a file anyone can write).
     fn checked(mut self) -> Edit {
         self.name = self.name.and_then(|n| clean_name(&n));
+        self.color = self.color.and_then(|c| clean_color(&c));
         self
     }
 }
@@ -142,10 +159,31 @@ fn clean_name(text: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// `#rrggbb` or `#rgb`, with or without the `#`, as `rrggbb`.
+fn clean_color(text: &str) -> Option<String> {
+    let hex = text.trim();
+    let hex = hex.strip_prefix('#').unwrap_or(hex).to_ascii_lowercase();
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match hex.len() {
+        6 => Some(hex),
+        3 => Some(hex.chars().flat_map(|c| [c, c]).collect()),
+        _ => None,
+    }
+}
+
+/// A checked colour as `0xRRGGBB`.
+fn rgb(color: &str) -> Option<u32> {
+    u32::from_str_radix(color, 16).ok()
+}
+
 /// The edits the plugin last read in this process, for the loader's hooks.
 #[derive(Default)]
 pub struct Model {
     edits: RwLock<Arc<Edits>>,
+    /// The plugin has read them, knowing your accounts.
+    read: AtomicBool,
 }
 
 impl Model {
@@ -156,6 +194,21 @@ impl Model {
             .clone()
     }
 
+    /// The colour of `user`'s name as `0xRRGGBB`, and whether it goes over a role's.
+    pub fn color(&self, user: u64) -> Option<(u32, bool)> {
+        let edits = self.edits();
+        let edit = edits.get(&user)?;
+        Some((rgb(edit.color.as_deref()?)?, edit.override_role_color))
+    }
+
+    /// The setting's value as the loader finds it at start, until the plugin itself has run.
+    pub fn start_with(&self, value: Option<&Val>) {
+        if !self.read.load(Ordering::Acquire) {
+            self.set(parse(value), &[]);
+            self.read.store(false, Ordering::Release);
+        }
+    }
+
     /// Takes `edits`, leaving `own` accounts what may be changed about them.
     pub fn set(&self, mut edits: Edits, own: &[u64]) {
         for id in own {
@@ -164,6 +217,7 @@ impl Model {
             }
         }
         edits.retain(|_, e| !e.is_empty());
+        self.read.store(true, Ordering::Release);
         *self.edits.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(edits);
     }
 }
@@ -186,6 +240,8 @@ struct Own {
 struct Draft {
     user: u64,
     guild: Option<u64>,
+    /// One of your accounts: only the colour is offered.
+    own: bool,
     edit: Edit,
     /// What was typed since the window was last drawn, by field.
     typed: Vec<(String, String)>,
@@ -515,7 +571,7 @@ impl EditUsers {
             PLUGIN_ID,
             "EditUsers",
             env!("CARGO_PKG_VERSION"),
-            "Give any user your own name, seen only by you",
+            "Give any user your own name and colour, seen only by you",
         );
         m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into()];
@@ -584,13 +640,10 @@ impl EditUsers {
     fn open(&self, host: &mut dyn Host, user: u64, guild: Option<u64>) {
         let mut st = self.state.lock();
         st.sync(host, &self.model);
-        if host.self_ids().contains(&user) {
-            let (title, body) = (host.t("menu-edit-user", &[]), host.t("notice-own", &[]));
-            return host.notify(&title, &body);
-        }
         st.draft = Some(Draft {
             user,
             guild,
+            own: host.self_ids().contains(&user),
             edit: st.all.get(&user).cloned().unwrap_or_default(),
             ..Draft::default()
         });
@@ -680,13 +733,15 @@ impl Draft {
         self.problem = None;
         let typed = std::mem::take(&mut self.typed);
         let any = !typed.is_empty();
-        for (field, text) in typed {
-            let done = match field.as_str() {
-                "name" => clean_name(&text).map(|n| self.edit.name = Some(n)),
-                _ => Some(()),
+        for (field, text) in typed.iter().filter(|(_, text)| !text.trim().is_empty()) {
+            let (slot, clean, problem) = match field.as_str() {
+                "name" => (&mut self.edit.name, clean_name(text), "window-bad-name"),
+                "color" => (&mut self.edit.color, clean_color(text), "window-bad-color"),
+                _ => continue,
             };
-            if done.is_none() && !text.trim().is_empty() {
-                self.problem = self.problem.or(Some("window-bad-name"));
+            match clean {
+                Some(clean) => *slot = Some(clean),
+                None => self.problem = self.problem.or(Some(problem)),
             }
         }
         any
@@ -697,6 +752,8 @@ impl Draft {
         match action {
             "remove-name" => self.edit.name = None,
             "prefer-nicks" => self.edit.prefer_server_nicks ^= true,
+            "remove-color" => self.edit.color = None,
+            "over-role" => self.edit.override_role_color ^= true,
             _ => {}
         }
     }
@@ -730,22 +787,43 @@ fn draw(host: &mut dyn Host, st: &mut State) {
             on,
         )
     };
-    if let Some(name) = &edit.name {
+    if draft.own {
+        modal = modal.with(ModalItem::Muted(host.t("window-own", &[])));
+    } else {
+        if let Some(name) = &edit.name {
+            modal = modal
+                .text(host.t("window-name-now", &[("name", name)]))
+                .with(line(
+                    "remove-name",
+                    host.t("window-remove-name", &[]),
+                    false,
+                ));
+        }
         modal = modal
-            .text(host.t("window-name-now", &[("name", name)]))
-            .with(line(
-                "remove-name",
-                host.t("window-remove-name", &[]),
-                false,
+            .field("name", host.t("window-name", &[]))
+            .with(ModalItem::Muted(host.t("window-name-where", &[])))
+            .with(switch(
+                "prefer-nicks",
+                host.t("window-prefer-nicks", &[]),
+                edit.prefer_server_nicks,
             ));
     }
+    if let Some(color) = &edit.color {
+        let label = host.t("window-remove-color", &[("color", &format!("#{color}"))]);
+        modal = modal.with(ModalItem::Entry {
+            action: "remove-color".into(),
+            label,
+            color: rgb(color),
+            icon: None,
+            selected: false,
+        });
+    }
     modal = modal
-        .field("name", host.t("window-name", &[]))
-        .with(ModalItem::Muted(host.t("window-name-where", &[])))
+        .field("color", host.t("window-color", &[]))
         .with(switch(
-            "prefer-nicks",
-            host.t("window-prefer-nicks", &[]),
-            edit.prefer_server_nicks,
+            "over-role",
+            host.t("window-over-role", &[]),
+            edit.override_role_color,
         ));
     let modal = modal
         .button(

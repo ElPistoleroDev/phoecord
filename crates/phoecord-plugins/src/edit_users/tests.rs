@@ -469,20 +469,17 @@ fn a_click_on_a_line_keeps_what_was_typed() {
 }
 
 #[test]
-fn a_closed_window_and_your_own_account_change_nothing() {
+fn a_closed_window_changes_nothing() {
     let (p, mut h) = (plugin(), host());
     open(&p, &mut h, BOB);
     field(&p, &mut h, "name", "Chief");
     click(&p, &mut h, "cancel");
     click(&p, &mut h, "save");
-    for own in [ME, ALT] {
-        open(&p, &mut h, own);
-    }
-    assert_eq!((h.modals.len(), h.notes.len()), (1, 2));
+    assert_eq!((h.modals.len(), h.notes.len()), (1, 0));
     // A host that draws no windows says so.
     h.draws_modals = false;
     open(&p, &mut h, BOB);
-    assert_eq!(h.notes.len(), 3);
+    assert_eq!(h.notes.len(), 1);
     assert!(h.written.is_empty());
 }
 
@@ -563,4 +560,66 @@ fn the_setting_is_bounded_and_a_broken_line_is_left_out() {
     assert_eq!(read[&1].name.as_ref().unwrap().len(), MAX_NAME);
     assert!(parse(None).is_empty());
     assert_eq!(parse(Some(&to_val(&read))), read, "and back");
+}
+
+#[test]
+fn a_colour_is_kept_for_the_header_hook() {
+    let model: Arc<Model> = Arc::default();
+    let p = EditUsers::with(Arc::default(), model.clone());
+    let mut h = host();
+    // Before the plugin has run the loader reads the config itself.
+    model.start_with(Some(&users(&[r#"{"id":"5","color":"00ff00"}"#])));
+    assert_eq!(model.color(5), Some((0x00_ff00, false)));
+    open(&p, &mut h, BOB);
+    field(&p, &mut h, "color", "purple");
+    click(&p, &mut h, "save");
+    assert!(h.written.is_empty(), "not a colour");
+    let alert = |i: &ModalItem| matches!(i, ModalItem::Alert(_));
+    assert!(h.modals.last().unwrap().body.iter().any(alert));
+    field(&p, &mut h, "color", " #F80 ");
+    click(&p, &mut h, "over-role");
+    click(&p, &mut h, "save");
+    assert_eq!(model.color(BOB), Some((0xff_8800, true)));
+    assert_eq!(model.color(ANN), None);
+    let edit = &parse(Some(&h.written.last().unwrap().1))[&BOB];
+    assert_eq!(edit.name.as_deref(), Some("Boss"), "the name stays");
+    model.start_with(None);
+    assert!(model.color(BOB).is_some(), "the plugin's reading stands");
+    open(&p, &mut h, BOB);
+    click(&p, &mut h, "remove-color");
+    click(&p, &mut h, "save");
+    assert_eq!(model.color(BOB), None);
+}
+
+#[test]
+fn your_own_accounts_get_a_colour_and_nothing_else() {
+    let model: Arc<Model> = Arc::default();
+    let p = EditUsers::with(Arc::default(), model.clone());
+    let mut h = host();
+    for own in [ME, ALT] {
+        open(&p, &mut h, own);
+        let fields = |i: &ModalItem| match i {
+            ModalItem::Field { id, .. } => Some(id.clone()),
+            _ => None,
+        };
+        let shown: Vec<String> = h
+            .modals
+            .last()
+            .unwrap()
+            .body
+            .iter()
+            .filter_map(fields)
+            .collect();
+        assert_eq!(shown, ["color"]);
+        field(&p, &mut h, "color", "112233");
+        click(&p, &mut h, "save");
+        applied(&mut h);
+        assert_eq!(model.color(own), Some((0x11_2233, false)));
+        let mut m = member(own, "me", r#""Mine""#);
+        assert_eq!(
+            send(&p, &mut h, "GUILD_MEMBER_UPDATE", &mut m),
+            Verdict::Pass
+        );
+        assert_eq!(m.str_at(&["nick"]), Some("Mine"));
+    }
 }
