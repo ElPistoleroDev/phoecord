@@ -599,6 +599,17 @@ fn call_state(plugin: &str, entry: &str) -> Option<phoecord_loader::ipc::OwnVoic
 }
 
 impl Proxy {
+    /// The client this thread serves clicked in `channel` or `guild`: the account that has it is
+    /// signed in there, which tells where a window goes that no click asked for.
+    fn learn_client(&self, channel: Option<u64>, guild: Option<u64>) {
+        let client = phoecord_loader::ipc::served_client();
+        if let (Some(client), Some(account)) =
+            (client, self.engine.account_of_place(channel, guild))
+        {
+            modal_relay::shared().signed_in(client, account);
+        }
+    }
+
     /// Whether plugin `id` is on and has not crashed: what it keeps is then current.
     fn runs(&self, id: &str) -> bool {
         self.cfg().is_enabled(id) && !self.engine.chain.is_crashed(id)
@@ -689,6 +700,7 @@ impl ipc::UiHost for Proxy {
         entry: &str,
         click: &phoecord_loader::ipc::Click,
     ) -> std::result::Result<(), String> {
+        self.learn_client(click.channel_id, click.guild_id);
         Proxy::menu_action(self, plugin, entry, menu_click(click)?)
     }
 
@@ -700,6 +712,7 @@ impl ipc::UiHost for Proxy {
         let effects = match event {
             phoecord_core::UiEvent::MessageClick { message_id, .. } => {
                 let channel = phoecord_plugins::message_click_actions::channel_of(message_id);
+                self.learn_client(channel, None);
                 self.engine.message_click(plugin, channel, event)?
             }
             _ => self.engine.modal_event(plugin, event)?,

@@ -107,6 +107,13 @@ pub fn set_client_pid(pid: u32) {
     CLIENT_PID.store(pid, Ordering::Relaxed);
 }
 
+/// The client a paste is for: the one whose click is handled now, else the one of the last
+/// `hello` (two clients may share the proxy).
+#[cfg(any(windows, test))]
+fn paste_client() -> u32 {
+    crate::ipc::served_client().unwrap_or_else(|| CLIENT_PID.load(Ordering::Relaxed))
+}
+
 /// Whether a window owned by process `owner` is the client's: this process's own (an in-process
 /// launch) or the client process the loader named ([`set_client_pid`]).
 pub fn is_client_window(owner: u32, own: u32, client: u32) -> bool {
@@ -121,7 +128,8 @@ pub fn is_client_window(owner: u32, own: u32, client: u32) -> bool {
 pub fn paste_text(text: &str) -> bool {
     #[cfg(windows)]
     {
-        windows::ours() && windows::copy(text) && windows::paste_later()
+        let client = paste_client();
+        windows::ours(client) && windows::copy(text) && windows::paste_later(client)
     }
     #[cfg(not(windows))]
     {
@@ -150,7 +158,7 @@ pub fn read_text(max: usize) -> Option<String> {
 pub fn client_in_front() -> bool {
     #[cfg(windows)]
     {
-        windows::ours()
+        windows::ours(paste_client())
     }
     #[cfg(not(windows))]
     {
@@ -174,15 +182,15 @@ mod windows {
 
     const V: u16 = 0x56;
 
-    /// Whether the window in front belongs to this process or to the client's.
-    pub fn ours() -> bool {
+    /// Whether the window in front belongs to this process or to the process `client`.
+    pub fn ours(client: u32) -> bool {
         let mut owner = 0;
         // SAFETY: both calls only read; `owner` outlives the second.
         let own = unsafe {
             GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
             GetCurrentProcessId()
         };
-        super::is_client_window(owner, own, super::CLIENT_PID.load(super::Ordering::Relaxed))
+        super::is_client_window(owner, own, client)
     }
 
     fn key(vk: u16, flags: u32) -> INPUT {
@@ -200,14 +208,14 @@ mod windows {
         }
     }
 
-    /// Ctrl+V after [`super::SETTLE`] on a thread of its own, only if a window of this process is
-    /// still in front then. `true` once the thread is started.
-    pub fn paste_later() -> bool {
+    /// Ctrl+V after [`super::SETTLE`] on a thread of its own, only if a window of this process or
+    /// of `client` is still in front then. `true` once the thread is started.
+    pub fn paste_later(client: u32) -> bool {
         std::thread::Builder::new()
             .name("phoecord-paste".into())
-            .spawn(|| {
+            .spawn(move || {
                 std::thread::sleep(super::SETTLE);
-                if !ours() {
+                if !ours(client) {
                     return;
                 }
                 let keys = [
@@ -342,5 +350,16 @@ mod tests {
         assert!(!is_client_window(30, 10, 20));
         assert!(!is_client_window(30, 10, 0));
         assert!(!is_client_window(0, 10, 0));
+    }
+
+    #[test]
+    fn a_paste_goes_to_the_client_whose_click_is_handled() {
+        set_client_pid(20);
+        assert_eq!(paste_client(), 20, "no click: the client of the last hello");
+        assert_eq!(crate::ipc::serving(Some(30), paste_client), 30);
+        // A client the system did not name.
+        assert_eq!(crate::ipc::serving(None, paste_client), 20);
+        assert_eq!(paste_client(), 20);
+        set_client_pid(0);
     }
 }

@@ -15,6 +15,11 @@ pub trait ModalSink: Send + Sync {
     /// Shows `modal`, replacing the plugin's open modal of that id. The modal has passed
     /// [`Modal::check`].
     fn open(&self, plugin: &str, modal: Modal) -> Result<(), String>;
+    /// [`ModalSink::open`] for an event of `account`, where several clients may show it.
+    fn open_as(&self, account: Option<u64>, plugin: &str, modal: Modal) -> Result<(), String> {
+        let _ = account;
+        self.open(plugin, modal)
+    }
     /// Closes the plugin's modal `id` without telling the plugin.
     fn close(&self, plugin: &str, id: &str);
 }

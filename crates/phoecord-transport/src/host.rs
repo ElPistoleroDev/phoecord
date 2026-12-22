@@ -666,7 +666,9 @@ impl Host for ProxyHost<'_> {
             let mut accounts = self.shared.modal_accounts.lock().unwrap();
             accounts.insert(key, account);
         }
-        self.shared.modals.open(&self.plugin, modal)
+        self.shared
+            .modals
+            .open_as(self.session, &self.plugin, modal)
     }
 
     fn close_modal(&mut self, id: &str) {

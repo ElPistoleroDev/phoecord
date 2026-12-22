@@ -604,6 +604,17 @@ impl Engine {
         self.shared.account.lock().unwrap().missing_guilds(account)
     }
 
+    /// The account that surely has `channel` or `guild`; `None` where nothing tells, or with
+    /// neither given.
+    pub fn account_of_place(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        channel.or(guild)?;
+        self.shared
+            .account
+            .lock()
+            .unwrap()
+            .account_at(channel, guild)
+    }
+
     /// The account to ask Discord about `guild` as.
     pub fn account_of_guild(&self, guild: u64) -> Option<u64> {
         self.shared.account.lock().unwrap().account_of_guild(guild)

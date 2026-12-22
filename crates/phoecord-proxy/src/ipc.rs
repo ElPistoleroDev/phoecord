@@ -452,8 +452,11 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 }
             }
             Msg::ModalPoll { id } => {
-                let op = crate::modal_relay::shared().next(crate::modal_relay::WAIT);
+                let relay = crate::modal_relay::shared();
+                let client = ipc::served_client();
+                let op = relay.next(client, crate::modal_relay::WAIT);
                 if let Err(e) = reply_to(&mut writer, &Msg::ModalOp { id, op }) {
+                    relay.gone(client);
                     break format!("write failed: {e}");
                 }
             }
@@ -1253,9 +1256,12 @@ pub fn spawn_on(pipe_name: &str, config: PathBuf, sink: Sink) {
                 let spawned = std::thread::Builder::new()
                     .name("phoecord-ipc-conn".into())
                     .spawn(move || {
-                        let _connected = Connected::new(phoecord_loader::pipe::peer_pid(&conn));
+                        let client = phoecord_loader::pipe::peer_pid(&conn);
+                        let _connected = Connected::new(client);
                         let reader = std::io::BufReader::new(&conn);
-                        let end = serve_connection(reader, &conn, &settings, &sink);
+                        let end = ipc::serving(client, || {
+                            serve_connection(reader, &conn, &settings, &sink)
+                        });
                         tracing::debug!("loader connection {end}");
                         mine.fetch_sub(1, Ordering::SeqCst);
                     });
