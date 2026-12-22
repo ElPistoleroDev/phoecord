@@ -878,3 +878,26 @@ fn the_icon_paint_and_its_color_are_found_on_the_given_builds() {
         assert!(matches!(paints.subject[2], 6 | 7), "{name}: {paints:x?}");
     }
 }
+
+/// NotificationVolume (P.103): the sound commands' sender and layout are found on each given
+/// build, Windows or Linux, and every field lies inside a command.
+#[test]
+fn the_sound_commands_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().unwrap_or_else(|| panic!("{name}"));
+        let ix = Index::new(parsed.image(), isa);
+        let found = phoecord_sigs::locate::sounds::sound_commands(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!("{name}: {found:x?}");
+        assert!(found.play.name + 24 <= 0x80 && found.play.volume + 4 <= 0x80);
+        assert!(found.ring.name + 16 <= 0x80 && found.ring.volume + 4 <= 0x80);
+        assert_ne!(found.play.tag, found.ring.tag);
+    }
+}

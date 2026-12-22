@@ -108,6 +108,7 @@ pub mod no_server_emojis;
 pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
+pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
 pub mod outside;
@@ -2360,6 +2361,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/client_theme.ftl"),
     ),
+    (
+        "notification_volume",
+        "en",
+        include_str!("../i18n/en/notification_volume.ftl"),
+    ),
+    (
+        "notification_volume",
+        "ru",
+        include_str!("../i18n/ru/notification_volume.ftl"),
+    ),
+    (
+        "notification_volume",
+        "pl",
+        include_str!("../i18n/pl/notification_volume.ftl"),
+    ),
+    (
+        "notification_volume",
+        "es",
+        include_str!("../i18n/es/notification_volume.ftl"),
+    ),
     ("no_mosaic", "en", include_str!("../i18n/en/no_mosaic.ftl")),
     ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
     ("no_mosaic", "pl", include_str!("../i18n/pl/no_mosaic.ftl")),
@@ -2775,6 +2796,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
+        Box::new(notification_volume::NotificationVolume::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),

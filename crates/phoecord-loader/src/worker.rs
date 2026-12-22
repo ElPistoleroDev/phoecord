@@ -441,6 +441,8 @@ pub fn prepare_linux_views(
     prepare_linux_pending_delete(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_stream_codecs(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    prepare_linux_sounds(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -5591,6 +5593,18 @@ fn prepare_linux_stream_codecs(log: &Logger, set: &mut crate::hook::HookSet, bas
             found.serialize, found.size
         )),
         Err(e) => log.log(&format!("stream codecs: off ({e})")),
+    }
+}
+
+/// Linux: NotificationVolume's detour on the sound commands ([`crate::hooks::sounds`]), prepared
+/// in the views' hook set when the plugin is on.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_sounds(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    // SAFETY: the structural locators ran on the client's image, which is at `base`.
+    if let Some(on) = unsafe { crate::hooks::sounds::prepare_configured(log, set, base, &config) } {
+        log.log(&on);
     }
 }
 
