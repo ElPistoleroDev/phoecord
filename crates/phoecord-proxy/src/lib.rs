@@ -584,6 +584,11 @@ impl ipc::UiHost for Proxy {
         self.engine.shared.account.lock().ok()?.user_id
     }
 
+    fn accounts(&self) -> phoecord_transport::account::Told {
+        let account = self.engine.shared.account.lock();
+        account.map(|a| a.told_of()).unwrap_or_default()
+    }
+
     fn guild_owner(&self, guild: u64) -> Option<u64> {
         let names = phoecord_plugins::names::shared_names();
         if let Some(owner) = names.owner(guild) {

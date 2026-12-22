@@ -43,6 +43,10 @@ pub trait UiHost: Send + Sync {
     fn account_id(&self) -> Option<u64> {
         None
     }
+    /// [`Account::told_of`](phoecord_transport::account::Account::told_of).
+    fn accounts(&self) -> phoecord_transport::account::Told {
+        Default::default()
+    }
     fn menu_action(&self, plugin: &str, entry: &str, click: &ipc::Click) -> Result<(), String>;
     /// Who owns server `guild`, from what the gateway and REST answers told, or by asking Discord.
     fn guild_owner(&self, _guild: u64) -> Option<u64> {
@@ -294,7 +298,15 @@ pub fn serve_connection<R: BufRead, W: Write>(
             }
             Msg::AccountGet { id } => {
                 let user_id = UI.get().and_then(|ui| ui.account_id());
-                if let Err(e) = reply_to(&mut writer, &Msg::AccountValue { id, user_id }) {
+                let told = UI.get().map(|ui| ui.accounts()).unwrap_or_default();
+                let reply = Msg::AccountValue {
+                    id,
+                    user_id,
+                    accounts: told.accounts,
+                    shown: told.shown,
+                    first: told.first,
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
                     break format!("write failed: {e}");
                 }
             }
