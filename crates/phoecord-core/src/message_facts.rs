@@ -14,7 +14,8 @@ use std::time::Duration;
 
 /// The flags of a message, one bit each.
 pub mod bit {
-    /// The message was written by the signed-in user.
+    /// The message was written by the signed-in user (with several accounts in the client: by the
+    /// one that has the channel open).
     pub const OWN: u16 = 1 << 0;
     /// It has attachments.
     pub const ATTACHMENTS: u16 = 1 << 1;
@@ -184,9 +185,34 @@ pub fn facts_of(message: &Val, me: Option<u64>) -> u16 {
     f
 }
 
+/// What is kept of one message.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    flags: u16,
+    /// Who wrote it and where, `0` until told: what decides [`bit::OWN`] when another account of
+    /// the client opens the channel.
+    author: u64,
+    channel: u64,
+}
+
+impl Seen {
+    fn decide_own(&mut self, viewers: &HashMap<u64, u64>) {
+        if let Some(viewer) = viewers.get(&self.channel)
+            && self.author != 0
+        {
+            self.flags &= !bit::OWN;
+            if self.author == *viewer {
+                self.flags |= bit::OWN;
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
-    flags: HashMap<u64, u16>,
+    seen: HashMap<u64, Seen>,
+    /// The account that last opened each channel.
+    viewers: HashMap<u64, u64>,
     /// The ids, the oldest first.
     order: VecDeque<u64>,
 }
@@ -204,7 +230,9 @@ impl MessageFacts {
 
     /// Takes one message object: a whole one (it has an `author`, as a created message or a
     /// message of a history page does) replaces what was kept; a partial update (an embed filled
-    /// in, a reaction) only adds the flags it shows. Whether anything changed.
+    /// in, a reaction) only adds the flags it shows. `me` is the account the message was told to;
+    /// in a channel an account opened ([`MessageFacts::viewed`]) that one decides [`bit::OWN`].
+    /// Whether anything changed.
     pub fn see(&self, message: &Val, me: Option<u64>) -> bool {
         let Some(id) = message.id_at(&["id"]) else {
             return false;
@@ -212,29 +240,51 @@ impl MessageFacts {
         let now = facts_of(message, me);
         let whole = message.get("author").is_some();
         let changed = {
-            let mut g = self.lock();
-            match g.flags.get(&id).copied() {
-                Some(old) => {
-                    let next = if whole { now } else { old | now };
-                    g.flags.insert(id, next);
-                    next != old
-                }
-                None => {
-                    g.flags.insert(id, now);
-                    g.order.push_back(id);
-                    while g.order.len() > KEPT {
-                        if let Some(old) = g.order.pop_front() {
-                            g.flags.remove(&old);
-                        }
+            let mut guard = self.lock();
+            let g = &mut *guard;
+            let old = g.seen.get(&id).copied();
+            let mut next = old.unwrap_or_default();
+            next.flags = if whole { now } else { next.flags | now };
+            next.author = message.id_at(&["author", "id"]).unwrap_or(next.author);
+            next.channel = message.id_at(&["channel_id"]).unwrap_or(next.channel);
+            next.decide_own(&g.viewers);
+            g.seen.insert(id, next);
+            if old.is_none() {
+                g.order.push_back(id);
+                while g.order.len() > KEPT {
+                    if let Some(old) = g.order.pop_front() {
+                        g.seen.remove(&old);
                     }
-                    true
                 }
             }
+            old.is_none_or(|old| old.flags != next.flags)
         };
         if changed {
             changed_now();
         }
         changed
+    }
+
+    /// `account` opened `channel`: its messages are now [`bit::OWN`] by that account, whichever
+    /// account's connection told of them.
+    pub fn viewed(&self, channel: u64, account: u64) {
+        let changed = {
+            let mut guard = self.lock();
+            let g = &mut *guard;
+            if g.viewers.insert(channel, account) == Some(account) {
+                return;
+            }
+            let mut changed = false;
+            for seen in g.seen.values_mut().filter(|s| s.channel == channel) {
+                let old = seen.flags;
+                seen.decide_own(&g.viewers);
+                changed |= seen.flags != old;
+            }
+            changed
+        };
+        if changed {
+            changed_now();
+        }
     }
 
     /// Takes each message of `list` ([`MessageFacts::see`]).
@@ -248,7 +298,7 @@ impl MessageFacts {
     pub fn remove(&self, id: u64) {
         let had = {
             let mut g = self.lock();
-            let had = g.flags.remove(&id).is_some();
+            let had = g.seen.remove(&id).is_some();
             if had {
                 g.order.retain(|i| *i != id);
             }
@@ -261,12 +311,12 @@ impl MessageFacts {
 
     /// Whether message `id` was seen and has every flag of `mask`.
     pub fn has(&self, id: u64, mask: u16) -> bool {
-        self.lock().flags.get(&id).is_some_and(|f| f & mask == mask)
+        self.flags(id).is_some_and(|f| f & mask == mask)
     }
 
     /// The flags of message `id`, `None` when it was not seen.
     pub fn flags(&self, id: u64) -> Option<u16> {
-        self.lock().flags.get(&id).copied()
+        self.lock().seen.get(&id).map(|s| s.flags)
     }
 
     /// The ids of the messages with flag `mask`, oldest first.
@@ -275,7 +325,7 @@ impl MessageFacts {
         g.order
             .iter()
             .copied()
-            .filter(|id| g.flags.get(id).is_some_and(|f| f & mask == mask))
+            .filter(|id| g.seen.get(id).is_some_and(|s| s.flags & mask == mask))
             .collect()
     }
 }
