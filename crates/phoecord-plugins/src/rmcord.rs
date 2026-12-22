@@ -72,8 +72,10 @@
 //! Not ported (on-screen, Phase 2): the floating panel, the button's progress bar,
 //! the guild, DM and "import dump" pickers (give channel ids instead; the picker only makes a
 //! selection), streamer mode, the log export, the date and type widgets. Regexes use Rust's
-//! `regex` syntax (no look-around or back-references); one it cannot compile is ignored, as the
-//! script ignores an invalid one. Pausing, like the script's, takes effect at the next loop check.
+//! `regex` syntax (no look-around or back-references). Unlike the script, which ignores an invalid
+//! one and then deletes everything, a filter that cannot be applied (a regex that does not compile,
+//! an option left empty, `mode` without a `regex`) stops the start with a message that names it,
+//! and nothing is deleted. Pausing, like the script's, takes effect at the next loop check.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, Users, is_one_of};
@@ -1729,9 +1731,24 @@ fn parse_channels(text: &str) -> Vec<u64> {
     out
 }
 
-/// The panel's filters from the command's options; `Err` is the text to show.
-fn parse_filters(host: &dyn Host, options: &[(String, String)]) -> Result<(Filters, bool), String> {
+/// The panel's filters from the command's options; `Err` is the text to show. Every filter given
+/// is applied or refused, never left out: without it the job would delete more than was asked.
+fn parse_filters(host: &dyn Host, options: &[(String, String)]) -> Result<Filters, String> {
     let mut f = Filters::default();
+    // A regex of spaces is a regex; the others are read trimmed.
+    let given = |name: &str| options.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+    for name in ["from", "to", "types", "regex", "mode"] {
+        let empty = |v: &String| match name {
+            "regex" => v.is_empty(),
+            "types" => v
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .all(str::is_empty),
+            _ => v.trim().is_empty(),
+        };
+        if given(name).is_some_and(empty) {
+            return Err(t(host, "rmcord-empty-filter", &[("filter", name)]));
+        }
+    }
     for (name, slot) in [("from", 0), ("to", 1)] {
         if let Some(v) = opt(options, name) {
             let Some(ms) = parse_date(v) else {
@@ -1756,23 +1773,25 @@ fn parse_filters(host: &dyn Host, options: &[(String, String)]) -> Result<(Filte
             };
             f.types[i] = true;
         }
-        if f.types.iter().all(|t| !*t) {
-            f.types = [true; 8];
-        }
     }
     match opt(options, "mode").map(str::to_lowercase).as_deref() {
         None | Some("include") => {}
         Some("exclude") => f.include = false,
         Some(other) => return Err(t(host, "rmcord-bad-mode", &[("mode", other)])),
     }
-    let mut ignored = false;
-    if let Some(src) = opt(options, "regex") {
-        match Regex::new(src) {
-            Ok(re) => f.regex = Some(re),
-            Err(_) => ignored = true,
+    match given("regex").map(|src| Regex::new(src)) {
+        Some(Ok(re)) => f.regex = Some(re),
+        Some(Err(e)) => {
+            // The last line says what is wrong; the ones before draw the pattern.
+            let e = e.to_string();
+            let why = e.lines().last().unwrap_or_default().trim();
+            let why = why.strip_prefix("error: ").unwrap_or(why);
+            return Err(t(host, "rmcord-bad-regex", &[("error", why)]));
         }
+        None if given("mode").is_some() => return Err(t(host, "rmcord-mode-alone", &[])),
+        None => {}
     }
-    Ok((f, ignored))
+    Ok(f)
 }
 
 fn status_reply(host: &dyn Host, st: &State) -> String {
@@ -1861,7 +1880,7 @@ fn handle(host: &mut dyn Host, st: &mut State, options: &[(String, String)]) -> 
             if channels.is_empty() {
                 return t(host, "rmcord-no-channels", &[]);
             }
-            let (filters, regex_ignored) = match parse_filters(host, options) {
+            let filters = match parse_filters(host, options) {
                 Ok(f) => f,
                 Err(e) => return e,
             };
@@ -1902,10 +1921,6 @@ fn handle(host: &mut dyn Host, st: &mut State, options: &[(String, String)]) -> 
                 });
                 t(host, "rmcord-scheduled", &[("when", &utc_text(at))])
             };
-            if regex_ignored {
-                out.push('\n');
-                out.push_str(&t(host, "rmcord-regex-ignored", &[]));
-            }
             out.push('\n');
             out.push_str(&t(host, "rmcord-warning", &[]));
             out
@@ -2501,6 +2516,37 @@ mod tests {
             ..Filters::default()
         };
         assert!(matches_filters(&j(r#"{"content":"hello"}"#), &f));
+    }
+
+    #[test]
+    fn a_filter_that_cannot_be_applied_starts_nothing_and_is_named() {
+        for action in ["start", "schedule"] {
+            for (filters, named) in [
+                (&[("regex", "foo(?=bar)")][..], "`regex`"),
+                (&[("regex", "(")], "`regex`"),
+                (&[("regex", "")], "`regex`"),
+                (&[("types", " , ")], "`types`"),
+                (&[("from", " ")], "`from`"),
+                (&[("mode", "exclude")], "`mode`"),
+                (&[("mode", "include")], "`mode`"),
+                (&[("to", "yesterday")], "yesterday"),
+            ] {
+                let p = plugin();
+                let mut h = answer(host(), SEARCH, 200, &page(&hit("100", "hi"), 1));
+                let mut options = vec![("action", action), ("channels", "9")];
+                options.push(("at", "2999-01-01T00:00Z"));
+                options.extend(filters);
+                let reply = run(&p, &mut h, &options);
+                assert!(reply.contains(named), "{filters:?}: {reply}");
+                assert!(h.scheduled.is_empty(), "{filters:?}");
+                tick(&p, &mut h, "step");
+                assert!(h.rest_calls.is_empty(), "{filters:?}");
+            }
+        }
+        // A regex of spaces is one, and reaches the job untrimmed.
+        let options = [("regex".to_string(), " x".to_string())];
+        let f = parse_filters(&host(), &options).unwrap_or_default();
+        assert_eq!(f.regex.unwrap().as_str(), " x");
     }
 
     #[test]
