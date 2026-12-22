@@ -55,7 +55,7 @@ jobs:
           # One cache for both, written by the window's job: it has all but some twenty small
           # dependencies of the CLI.
           shared-key: release
-          save-if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster') && matrix.part == 'window' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'window' }}
           cache-bin: false
       - name: Build
         run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader ${{ matrix.targets }}
@@ -111,7 +111,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release
-          save-if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: runner.os == 'Linux'

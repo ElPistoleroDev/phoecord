@@ -78,7 +78,7 @@ jobs:
             examples/plugins/clear_urls
             examples/hello-plugin
           # Only main saves: PR caches pushed main's out of the 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: runner.os == 'Linux' && steps.needs.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
@@ -124,7 +124,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: examples/hello-plugin
       - run: cargo build --release --target wasm32-wasip2 --locked
         working-directory: examples/hello-plugin
@@ -143,7 +143,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Release: loading the 12 MB JavaScript component compiles it with Cranelift, which is
       # minutes in a debug build.
       - run: cargo test --release -p phoecord-plugin-runtime --test hello_plugin_ts_wasm -- --ignored --nocapture
@@ -167,7 +167,7 @@ jobs:
         if: steps.needs.outputs.code == 'true'
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: steps.needs.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
