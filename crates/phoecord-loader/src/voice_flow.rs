@@ -286,12 +286,14 @@ impl Files {
         if now.is_none() {
             // No config: the defaults, which are off.
             self.wanted.on = false;
+            self.config.1 = None;
         } else if now != self.config.1
+            // Held by another program for a moment: the next look reads it.
             && let Ok(c) = Config::load(&self.config.0)
         {
             self.wanted.on = c.bypass.mode != Mode::Off;
+            self.config.1 = now;
         }
-        self.config.1 = now;
         let now = stamp(&self.status.0);
         if now.is_none() {
             self.wanted.step = None;
@@ -523,6 +525,30 @@ mod tests {
         j.reported();
         j.tick(4000);
         assert_eq!(j.to_report(), None);
+    }
+
+    /// Switched off while another program held the file: off a look later, not never.
+    #[cfg(windows)]
+    #[test]
+    fn a_config_that_could_not_be_read_is_read_at_the_next_look() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config: dir.path().join("config.toml"),
+            data: dir.path().to_owned(),
+        };
+        std::fs::write(&paths.config, "[bypass]\nmode = \"light\"\n").unwrap();
+        let mut files = Files::new(&paths);
+        assert!(files.read().on);
+        std::fs::write(&paths.config, "[bypass]\nmode = \"off\"\n").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&paths.config)
+            .unwrap();
+        assert!(files.read().on, "not readable: what was known stays");
+        drop(held);
+        assert!(!files.read().on);
     }
 
     #[test]
