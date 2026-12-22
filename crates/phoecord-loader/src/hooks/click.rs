@@ -7,8 +7,8 @@
 //! `Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>` at [`CLICK_LISTENERS`].
 //!
 //! The listener list is a `Vec` the client frees, so its buffer comes from the client's
-//! allocator. The `Rc` is built as in [`crate::hooks::switch`]: a box of PhoeCord's memory with a
-//! strong count the client can never bring to zero, so it is never dropped or freed there. A click
+//! allocator. The ordinary `Rc` is built as in [`crate::hooks::switch`]: a box of PhoeCord's memory with a
+//! strong count the client can never bring to zero, so it is never dropped or freed there. Toolbar listeners instead use the client allocator for both objects. A click
 //! only tells [`set_handler`]'s handler the key. The page shows a change at its next render, which
 //! GPUI's click handling asks for; that is **not confirmed on a running Phoenix** (2.5.1), and
 //! neither is the click itself.
@@ -203,10 +203,14 @@ pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 /// `Fn::call(data, event, window, app)`.
 type CallFn = unsafe extern "C-unwind" fn(*const usize, usize, usize, usize);
 
-/// A Rust `dyn Fn` vtable: no drop glue, size, alignment, `call_once`, `call_mut`, `call`.
+/// Drop glue that has nothing to drop, for a vtable whose box the client frees. Rust allows null
+/// there, but only since 1.79, and the locators do not say which Rust built the client.
+pub(super) unsafe extern "C-unwind" fn no_drop(_: *mut u8) {}
+
+/// A Rust `dyn Fn` vtable: drop glue, size, alignment, `call_once`, `call_mut`, `call`.
 #[repr(C)]
 struct VTable {
-    drop_in_place: usize,
+    drop_in_place: Option<unsafe extern "C-unwind" fn(*mut u8)>,
     size: usize,
     align: usize,
     call_once: CallFn,
@@ -215,7 +219,8 @@ struct VTable {
 }
 
 static VTABLE: VTable = VTable {
-    drop_in_place: 0,
+    // Never called: these boxes are never freed.
+    drop_in_place: None,
     size: size_of::<usize>(),
     align: align_of::<usize>(),
     call_once: on_click,
@@ -290,8 +295,7 @@ fn dispatch(key: usize, app: usize) {
 }
 
 unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: usize, app: usize) {
-    // SAFETY: the client calls this through `VTABLE` only, with `data` pointing at the `key` of
-    // one of the boxes `callback` leaked.
+    // SAFETY: the callback box or toolbar shim keeps this key live through dispatch.
     let key = unsafe { *data };
     // Nothing may unwind into the client's click dispatch.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -307,6 +311,33 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: u
     POSITION.with(|p| p.set(None));
     LAST.with(|l| l.set(None));
 }
+
+// Toolbar listeners own their payload. Never recycle a numeric key for a
+// different message while a previous frame could still deliver a click.
+#[cfg(all(native_hooks, feature = "dll"))]
+unsafe extern "C-unwind" fn toolbar_click(
+    data: *const usize,
+    event: usize,
+    window: usize,
+    app: usize,
+) {
+    // SAFETY: this vtable is paired only with an owned toolbar press.
+    let press = unsafe { data.cast::<super::toolbar::PressData>().read() };
+    super::toolbar::dispatch(press, || {
+        // SAFETY: synchronous dispatch with the client's unmodified arguments.
+        unsafe { on_click(&super::toolbar::CLICK_KEY, event, window, app) }
+    });
+}
+
+#[cfg(all(native_hooks, feature = "dll"))]
+static TOOLBAR: VTable = VTable {
+    drop_in_place: Some(no_drop),
+    size: size_of::<super::toolbar::PressData>(),
+    align: align_of::<super::toolbar::PressData>(),
+    call_once: toolbar_click,
+    call_mut: toolbar_click,
+    call: toolbar_click,
+};
 
 /// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
 /// of the process; `None` once [`CALLBACKS`] keys have one.
@@ -391,9 +422,6 @@ impl Clicks {
         key: usize,
         replace_id: bool,
     ) -> bool {
-        let Some(listener) = callback(key) else {
-            return false;
-        };
         if interactivity < 0x10000 {
             return false;
         }
@@ -411,7 +439,21 @@ impl Clicks {
             if buffer.is_null() {
                 return false;
             }
-            buffer.write([listener, (&raw const VTABLE) as usize]);
+            let ordinary = || callback(key).map(|p| [p, (&raw const VTABLE) as usize]);
+            #[cfg(all(native_hooks, feature = "dll"))]
+            let listener = if super::toolbar::toolbar_key(key) {
+                super::toolbar::press_box(self.alloc).map(|p| [p, (&raw const TOOLBAR) as usize])
+            } else {
+                ordinary()
+            };
+            #[cfg(not(all(native_hooks, feature = "dll")))]
+            let listener = ordinary();
+            let Some(listener) = listener else {
+                // Keep the empty allocation owned by the client's Vec.
+                list.write([1, buffer as usize, 0]);
+                return false;
+            };
+            buffer.write(listener);
             element_id.write_bytes(0, ID_LEN);
             element_id.write(NAME);
             element_id

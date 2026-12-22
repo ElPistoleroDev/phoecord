@@ -7,10 +7,15 @@ translate-auto-failed-title = Mensaje no traducido
 translate-bad-language = Idioma desconocido `{ $language }`. Usa un código como `de` o un nombre como `German`.
 translate-bad-message = No es un id ni un enlace de mensaje, o no hay ningún canal donde buscar.
 translate-no-text = Ese mensaje no tiene texto que traducir.
+translate-busy = Ese mensaje ya se está traduciendo.
 translate-need-text = Indica `text` o `message`.
 translate-failed = No se pudo traducir: { $error }
 menu-auto-translate = Traducir automáticamente mis mensajes
-menu-translate = Traducir
+menu-translate = Traducir mensaje
+menu-dismiss-translation = Ocultar traducción
+window-channel = Idioma de destino de este canal
+window-guild = Idioma de destino de este servidor
+window-scope-hint = Se prioriza el canal, después el servidor y luego los ajustes globales. Escribe - para restablecer un idioma.
 
 # Settings tab labels (2.4.2)
 setting-sent-input = Idioma de tus mensajes
@@ -27,3 +32,5 @@ window-hint = Deja un campo vacío para mantener su idioma. Escribe un código c
 window-save = Guardar
 window-close = Cerrar
 window-not-here = La ventana de Traducir necesita PhoeCord dentro de Phoenix; usa la pestaña de ajustes o /phoecord translate en su lugar.
+setting-replace-text = Sustituir el texto del mensaje por la traducción cuando sea seguro; al editar un mensaje tuyo se partirá de la traducción
+setting-quick-translate = Botón de traducción al pasar el cursor

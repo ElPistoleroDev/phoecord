@@ -57,11 +57,13 @@ pub fn lines(shown: &MessageTranslation, tr: &Localizer) -> Vec<String> {
     };
     match shown {
         MessageTranslation::Translating => vec![tr.t("phoenix-translate-translating")],
+        MessageTranslation::Translated { native: true, .. } => vec![tr.t("phoenix-translate-mark")],
         MessageTranslation::Translated {
             text,
             source_language,
+            ..
         } => {
-            let mut out = wrapped(text);
+            let mut out = wrapped(&phoecord_plugins::translate::row_text(text));
             out.push(with("phoenix-translate-from", "language", source_language));
             out
         }
@@ -80,6 +82,7 @@ mod tests {
 
     fn translated(text: &str) -> MessageTranslation {
         MessageTranslation::Translated {
+            native: false,
             text: text.into(),
             source_language: "German".into(),
         }

@@ -5171,11 +5171,6 @@ fn install_view_wraps(
             &status,
         );
         phoecord_transport::parts::set_current(status);
-        // SAFETY: `scan` and `base` describe this running image.
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        if unsafe { crate::hooks::hover_bar::prepare(log, &mut set, &scan, base) } {
-            on.push("hover_bar");
-        }
         // Before the detours go live: the chat bar is drawn beside the client's button row from
         // the first frame, and over the composer only on a build where that row is not hooked.
         if on.contains(&View::ComposerButtons.signature()) {
@@ -5199,9 +5194,19 @@ fn install_view_wraps(
         match set.install_since(before) {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
-                if on.contains(&"hover_bar") {
-                    crate::ui::row_ui::set_native_translate(true);
-                    log.log("hover bar: Translate button on");
+                // Install optional toolbar hooks separately. The verified row and menu
+                // hooks stay active even if the toolbar cannot be installed.
+                let before_toolbar = set.len();
+                if on.contains(&View::MessageRow.signature())
+                    // SAFETY: the scan describes the running image.
+                    && unsafe { crate::hooks::toolbar::prepare(log, &mut set, &scan, base) }
+                {
+                    match set.install_since(before_toolbar) {
+                        Ok(()) => crate::hooks::toolbar::activate(),
+                        Err(error) => {
+                            log.log(&format!("translate: toolbar install failed ({error})"));
+                        }
+                    }
                 }
                 // The rows now say what was deleted or edited, so the plugin running in this
                 // process stops writing it into the messages' text; and they show

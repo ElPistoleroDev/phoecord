@@ -875,3 +875,66 @@ fn switch_row(ix: &Index<'_>) -> Found<SwitchRow> {
         on_change: switch.on_change,
     })
 }
+
+/// Check a local desktop image without loading or executing its code.
+#[cfg(all(test, feature = "file"))]
+#[test]
+#[ignore = "requires PHOENIX_EXE"]
+fn check_message_menu_image() {
+    let path = std::env::var("PHOENIX_EXE").unwrap();
+    let data = std::fs::read(&path).unwrap();
+    let file = crate::file::BinaryFile::parse(&path, &data).unwrap();
+    let ix = Index::new(file.image(), file.desktop_isa().unwrap());
+    let t = crate::targets::Targets::locate(&ix);
+    let has = |key: &str| {
+        t.table
+            .iter()
+            .any(|(name, r)| name == key && r.as_ref().is_ok_and(|&v| v != 0))
+    };
+    let l = &t.layouts;
+    let size = l.menu_item_size.as_ref().ok().copied().unwrap_or_default();
+    let menu = crate::locate::menu::message_context_menu(&ix).unwrap();
+    let mount = t.hover_bar.as_ref().is_ok_and(|h| h.mount.is_some());
+    println!("menu-check hover mount={mount}");
+    assert!(mount, "Win64 toolbar node ABI not verified");
+    let path = crate::locate::favorite_media::backend_component(&ix).unwrap();
+    let addr = ix.image.read_usize(path.vtable + 40).unwrap();
+    let gpui = crate::locate::gpui::gpui(&ix).unwrap();
+    // Check the renderer itself, independently of the component's node tag.
+    assert!(
+        ix.func(addr).unwrap().calls().contains(&gpui.div_into_any),
+        "component renderer has no GPUI AnyElement conversion"
+    );
+    let component = t.hover_bar.as_ref().is_ok_and(|h| h.component.is_some());
+    println!("menu-check hover component={component}");
+    let names = crate::locate::menu::icon_names(ix.image).unwrap();
+    for name in ["Language", "Undo"] {
+        assert!(
+            names.iter().any(|icon| icon == name),
+            "missing toolbar icon {name}"
+        );
+    }
+    assert!(component, "Win64 GPUI component ABI not verified");
+    let pair = (menu.channel_id_offset, menu.message_id_offset);
+    if size == 0x220 {
+        assert_eq!(pair, (0x90, 0x98));
+    }
+    let push = has("message_menu_push");
+    let build = has("message_menu_build_call");
+    let icon = l.menu_icon.is_ok();
+    let row = l.message_row.is_ok();
+    let text = has("element_text");
+    let grows = l.menu_push_grows.as_ref().ok();
+    println!(
+        "menu-check size={size:#x} push={push} build={build} grows={grows:?} icon={icon} row={row} text={text}"
+    );
+    assert!(
+        matches!(size, 0x210 | 0x218 | 0x220)
+            && push
+            && build
+            && grows.is_some()
+            && row
+            && text
+            && icon
+    );
+}

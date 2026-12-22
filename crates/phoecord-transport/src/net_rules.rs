@@ -214,6 +214,18 @@ impl Sessions {
         }
     }
 
+    /// The interface language of `user`'s client, from a header of its requests. The session
+    /// itself never reaches a plugin.
+    pub fn discord_locale(&self, user: Option<u64>) -> Option<String> {
+        self.of(user)
+            .ok()?
+            .headers
+            .into_iter()
+            .find(|(k, _)| *k == "x-discord-locale")
+            .map(|(_, v)| v)
+            .filter(|v| !v.is_empty() && v.len() <= 32)
+    }
+
     pub fn signed_in(&self) -> bool {
         let mut s = self.lock();
         s.drop_expired(Instant::now());
@@ -808,6 +820,39 @@ mod tests {
                 .unwrap_err()
                 .contains("bad header name")
         );
+    }
+
+    #[test]
+    fn discord_locale_follows_the_current_session() {
+        let sessions = Sessions::default();
+        let observe = |locale| {
+            sessions.observe(
+                "discord.com",
+                "/api/v10/users/@me",
+                &headers(&[
+                    ("authorization", "OQ.test.test"),
+                    ("x-discord-locale", locale),
+                ]),
+            )
+        };
+        assert!(observe("ru"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("ru"));
+        assert_eq!(sessions.discord_locale(Some(7)), None);
+        assert!(sessions.observe(
+            "discord.com",
+            "/api/v10/users/@me",
+            &headers(&[
+                ("authorization", "Nw.test.test"),
+                ("x-discord-locale", "de"),
+            ]),
+        ));
+        // The client holds two accounts: each keeps its own.
+        assert_eq!(sessions.discord_locale(Some(7)).as_deref(), Some("de"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("ru"));
+        assert!(observe("zh-TW"));
+        assert_eq!(sessions.discord_locale(Some(9)).as_deref(), Some("zh-TW"));
+        sessions.clear();
+        assert_eq!(sessions.discord_locale(None), None);
     }
 
     #[test]

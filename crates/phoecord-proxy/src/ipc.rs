@@ -496,7 +496,29 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 );
             }
             Msg::TranslateDismiss { message } => {
-                phoecord_plugins::translate::shared_translations().dismiss(message);
+                use phoecord_plugins::translate::{
+                    ID, MENU_DISMISS, MessageTranslation, shared_translations,
+                };
+                let model = shared_translations();
+                if matches!(
+                    model.get(message),
+                    Some(MessageTranslation::Translated { native: true, .. })
+                ) {
+                    if let (Some(ui), Some(channel_id)) = (UI.get(), model.channel_of(message)) {
+                        let _ = ui.menu_action(
+                            ID,
+                            MENU_DISMISS,
+                            &ipc::Click {
+                                menu: "message".into(),
+                                channel_id: Some(channel_id),
+                                message_id: Some(message),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                } else {
+                    model.dismiss_card(message);
+                }
             }
             Msg::TranslateSub => {
                 break serve_translate(
@@ -831,9 +853,11 @@ fn wire_translation_state(
     match shown {
         MessageTranslation::Translating => ipc::WireTranslationState::Translating,
         MessageTranslation::Translated {
+            native,
             text,
             source_language,
         } => ipc::WireTranslationState::Translated {
+            native,
             text,
             source_language,
         },
@@ -1939,6 +1963,7 @@ mod tests {
             vec![(
                 10,
                 MessageTranslation::Translated {
+                    native: false,
                     text: "Olá".into(),
                     source_language: "English".into(),
                 },
@@ -1953,6 +1978,7 @@ mod tests {
                     entries: vec![ipc::WireTranslation {
                         id: 10,
                         state: ipc::WireTranslationState::Translated {
+                            native: false,
                             text: "Olá".into(),
                             source_language: "English".into(),
                         },
@@ -1974,6 +2000,7 @@ mod tests {
                 vec![(
                     10,
                     MessageTranslation::Translated {
+                        native: false,
                         text: "Olá".into(),
                         source_language: "English".into(),
                     },
