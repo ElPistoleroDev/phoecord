@@ -30,12 +30,27 @@ impl ModalSink for NoModals {
     fn close(&self, _: &str, _: &str) {}
 }
 
+/// The window an event is about.
+pub(crate) fn modal_of<'a>(event: &UiEvent<'a>) -> Option<&'a str> {
+    match *event {
+        UiEvent::ModalField { modal, .. }
+        | UiEvent::ModalAction { modal, .. }
+        | UiEvent::ModalClosed { modal, .. } => Some(modal),
+        _ => None,
+    }
+}
+
 impl Engine {
     /// A modal event (`ModalField`, `ModalAction`, `ModalClosed`) for `plugin` alone. What the
     /// plugin queues is returned for the transport to deliver at once. A plugin that is off or
     /// does not listen to it runs nothing (`Err` says why, for the log).
     pub fn modal_event(&self, plugin: &str, event: UiEvent<'_>) -> Result<Effects, String> {
-        self.ui_event_as(self.ui_session(&event), plugin, event)
+        let account = self.ui_session(plugin, &event);
+        if let UiEvent::ModalClosed { modal, .. } = event {
+            // Before the plugin runs: it may open the window again.
+            self.shared.forget_modal(plugin, modal);
+        }
+        self.ui_event_as(account, plugin, event)
     }
 
     /// A click on a message's row for `plugin` alone, as [`Engine::modal_event`]. The event names
@@ -46,13 +61,7 @@ impl Engine {
         channel: Option<u64>,
         event: UiEvent<'_>,
     ) -> Result<Effects, String> {
-        let account = self
-            .shared
-            .account
-            .lock()
-            .unwrap()
-            .account_at(channel, None);
-        self.ui_event_as(account, plugin, event)
+        self.ui_event_as(self.place_account(channel, None), plugin, event)
     }
 
     fn ui_event_as(
@@ -62,7 +71,7 @@ impl Engine {
         event: UiEvent<'_>,
     ) -> Result<Effects, String> {
         let cfg = self.cfg();
-        let mut host = crate::host::ProxyHost::new(&self.shared, &cfg).with_session(account);
+        let mut host = crate::host::ProxyHost::new(&self.shared, &cfg).acting_as(account);
         if self.chain.ui_to(&mut host, plugin, event).is_none() {
             return Err(format!(
                 "{plugin} is off or does not listen to {}",

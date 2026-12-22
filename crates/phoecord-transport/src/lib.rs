@@ -220,8 +220,10 @@ impl Engine {
     /// a channel's route the one that has it open.
     pub fn saw_request(&self, session: Option<u64>, route: &str) {
         self.know(session);
-        if let Some(account) = session {
-            self.shared.account.lock().unwrap().asked(account, route);
+        let Some(account) = session else { return };
+        let opened = self.shared.account.lock().unwrap().asked(account, route);
+        if let Some(channel) = opened {
+            message_facts::shared().viewed(channel, account);
         }
     }
 
@@ -231,9 +233,15 @@ impl Engine {
     }
 
     /// The account something the user did in the client belongs to, by the channel or server it was
-    /// done in; `None` when the event names no place or the place tells no account (the newest
-    /// `READY`'s stands in then, `Host::self_id`).
-    fn ui_session(&self, event: &UiEvent<'_>) -> Option<u64> {
+    /// done in. An event of a plugin's window belongs to the account whose event opened it, any
+    /// other that names no place to the account that last opened a channel, and one that still
+    /// tells no account to the newest `READY`'s.
+    fn ui_session(&self, plugin: &str, event: &UiEvent<'_>) -> Option<u64> {
+        if let Some(modal) = modal::modal_of(event)
+            && let Some(account) = self.shared.modal_account(plugin, modal)
+        {
+            return Some(account);
+        }
         let (channel, guild) = match *event {
             UiEvent::MenuAction { channel_id, .. } => (Some(channel_id), None),
             UiEvent::UserMenuAction {
@@ -251,8 +259,13 @@ impl Engine {
             | UiEvent::TitleBarAction { channel_id, .. } => (channel_id, None),
             _ => (None, None),
         };
+        self.place_account(channel, guild)
+    }
+
+    /// [`Account::account_at`](account::Account::account_at), else the newest `READY`'s account.
+    fn place_account(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
         let account = self.shared.account.lock().unwrap();
-        account.account_at(channel, guild)
+        account.account_at(channel, guild).or(account.user_id)
     }
 
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
@@ -396,7 +409,9 @@ impl Engine {
     ) -> (bool, Effects) {
         let cfg = self.cfg();
         if status < 300 && self.wants_message_facts(method, route) {
-            let me = session.or(self.shared.account.lock().unwrap().user_id);
+            let channel = route.trim_matches('/').strip_prefix("channels/");
+            let channel = channel.and_then(|r| r.split('/').next()?.parse().ok());
+            let me = session.or_else(|| self.place_account(channel, None));
             message_facts::see_response(route, body, me);
         }
         self.shared
@@ -455,15 +470,16 @@ impl Engine {
                 .then(|| d.id_at(&["user", "id"]))
                 .flatten();
             let session = ready_user.or(session);
-            let me = {
+            {
                 let mut account = self.shared.account.lock().unwrap();
                 account.track(&name, d);
                 if let Some(id) = session {
                     account.saw(id, &name, d);
                 }
-                session.or(account.user_id)
-            };
+            }
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
+                let channel = d.id_at(&["channel_id"]);
+                let me = session.or_else(|| self.place_account(channel, None));
                 message_facts::see_dispatch(&name, d, me);
             }
             if name == "READY" {
@@ -714,6 +730,8 @@ pub fn identify_account(payload: &Val) -> Option<u64> {
 
 #[cfg(test)]
 mod click_account_tests;
+#[cfg(test)]
+mod event_account_tests;
 
 #[cfg(test)]
 mod tests {

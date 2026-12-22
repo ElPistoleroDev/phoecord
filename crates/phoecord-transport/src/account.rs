@@ -211,22 +211,32 @@ impl Account {
     }
 
     /// The client asked Discord for `route` as `account`: a request about a channel is made for
-    /// the account that has it open, never for one that waits in the account switcher.
-    pub fn asked(&mut self, account: u64, route: &str) {
-        let mut parts = route.trim_matches('/').split('/');
-        if parts.next() == Some("channels")
-            && let Some(channel) = parts.next().and_then(|c| c.parse().ok())
-        {
-            self.opened_by.insert(channel, account);
-            self.shown = Some(account);
+    /// the account that has it open, never for one that waits in the account switcher. Returns the
+    /// channel when it was not this account's until now.
+    pub fn asked(&mut self, account: u64, route: &str) -> Option<u64> {
+        let route = route.trim_matches('/');
+        if route == "auth/logout" {
+            self.opened_by.retain(|_, by| *by != account);
+            self.shown = self.shown.filter(|shown| *shown != account);
+            return None;
         }
+        let mut parts = route.split('/');
+        if parts.next() != Some("channels") {
+            return None;
+        }
+        let channel = parts.next()?.parse().ok()?;
+        self.shown = Some(account);
+        (self.opened_by.insert(channel, account) != Some(account)).then_some(channel)
     }
 
     /// The account that something the user did in `channel` (or, with none, in `guild`) belongs
     /// to: the one the client last asked about the channel as, else the one whose connection has
-    /// the place. Where several do, the one a channel was last opened as; `None` when that says
-    /// nothing either.
+    /// the place. Where several do, or there is no place at all (a button, a settings page), the
+    /// one a channel was last opened as; `None` when that says nothing either.
     pub fn account_at(&self, channel: Option<u64>, guild: Option<u64>) -> Option<u64> {
+        if channel.is_none() && guild.is_none() {
+            return self.shown;
+        }
         if let Some(account) = channel.and_then(|c| self.opened_by.get(&c)) {
             return Some(*account);
         }
