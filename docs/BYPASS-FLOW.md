@@ -50,7 +50,7 @@ Left out: `ALT5` (changes the first packet of a connection, before the host is k
 
 ## Package and installing
 
-`phoecord-flow-<version>.zip` is built by `release.yml` (`scripts/package/flow-zip.py`). No third-party binary is in this repository: winws2, its Lua, Cygwin's DLL and the fakes come from the pinned commit, WinDivert from its author's own 2.2.2 release (the driver is the same file Flowseal has; its DLL is another build of that version, whose exact source nobody names). Each is checked by SHA-256; one that is gone or differs stops the release. Licences and source links are in the zip (`THIRD-PARTY.txt`).
+`phoecord-flow-<version>.zip` is built by `package.yml`, which `release.yml` calls (`scripts/package/flow-zip.py`). No third-party binary is in this repository: winws2, its Lua, Cygwin's DLL and the fakes come from the pinned commit, WinDivert from its author's own 2.2.2 release (the driver is the same file Flowseal has; its DLL is another build of that version, whose exact source nobody names). Each is checked by SHA-256; one that is gone or differs stops the release. Licences and source links are in the zip (`THIRD-PARTY.txt`).
 
 **A download of its own.** Nothing of Flow is in PhoeCord's setup, archives or portable package: `scripts/package/flow-outside.py` unpacks every one of them in the release build and looks for its files, pieces of them, their hashes and winws2's options; a find stops the release. PhoeCord's own programs know a revision number, not the table. The one thing in common is data: four recorded packets (under 4 KB) that the light voice step sends from the loader, `crates/phoecord-loader/assets/voice-flow/`. `flow::package_size()` says how big the download is before it starts.
 

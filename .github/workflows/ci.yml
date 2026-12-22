@@ -9,11 +9,11 @@ on:
 permissions:
   contents: read
 
-# A PR's older run is cancelled by its next push; every commit on main gets a run of its own,
-# so a quick series of pushes to main never leaves cancelled runs behind.
+# A newer run of a PR, or of a branch started by hand, cancels the older one; every commit on main
+# gets a run of its own, so a quick series of pushes to main never leaves cancelled runs behind.
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || github.event_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -54,27 +54,45 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A PR of texts only: the job reports, its steps are skipped.
+      - uses: ./.github/actions/needs-build
+        id: needs
+      - uses: ./.github/actions/rust-on-fast-disk
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.needs.outputs.code == 'true'
         with:
           components: clippy
           # The WASM runtime tests build a guest component for this target.
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
+        if: steps.needs.outputs.code == 'true'
         with:
+          # The tests build four WASM guests, each a workspace of its own: without their
+          # dependencies here, every run compiled them again, one test after another (1-2 minutes).
+          workspaces: |
+            .
+            crates/phoecord-plugin-runtime/tests/guest
+            crates/phoecord-plugin-runtime/tests/compat-guest
+            examples/plugins/clear_urls
+            examples/hello-plugin
           # Only main saves: PR caches pushed main's out of the 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.needs.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: cargo clippy
+        if: steps.needs.outputs.code == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: cargo test
+        if: steps.needs.outputs.code == 'true'
         run: cargo test --workspace --no-fail-fast
       # 3.4.3: the loader's shared object links, stays out of a process that is not the client,
       # and in a stand-in client (a small program named and placed like Phoenix) starts its
       # worker and writes loader.log without disturbing the process.
       - name: Linux loader smoke test (LD_PRELOAD)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.needs.outputs.code == 'true'
         run: |
           cargo build -p phoecord-loader
           so="$PWD/target/debug/libphoecord_loader.so"
@@ -135,15 +153,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A PR of texts only: the job reports, its steps are skipped.
+      - uses: ./.github/actions/needs-build
+        id: needs
       # Pinned through `toolchain:` rather than `@1.88` so Dependabot does not "bump" the MSRV.
       - uses: dtolnay/rust-toolchain@master
+        if: steps.needs.outputs.code == 'true'
         with:
           toolchain: "1.88"
       - uses: Swatinem/rust-cache@v2
+        if: steps.needs.outputs.code == 'true'
         with:
           # Only main saves: PR caches pushed main's out of the 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
-        if: runner.os == 'Linux'
+        if: steps.needs.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: cargo check --workspace
+        if: steps.needs.outputs.code == 'true'

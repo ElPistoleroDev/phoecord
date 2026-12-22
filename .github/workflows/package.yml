@@ -27,7 +27,74 @@ env:
   PACKAGER_VERSION: "0.11.8"
   GENERATE_RPM_VERSION: "0.21.1"
 
+# Everything is built once and all files are packed from it (.github/actions/pack). Each build selects
+# all three packages, so cargo unifies the same features for every program on every OS.
+#
+# The caches are saved by runs on main only. A tag's own copy could never be read again and pushed
+# main's out of the repository's 10 GB; and what a release restores was then compiled from merged
+# code: GitHub lets a tag read no cache of a pull request or of another branch.
 jobs:
+  # Windows compiles about twice as slowly as the others, so its programs are built side by side: the
+  # link-time optimization of either takes minutes on all of a runner's cores. `--bin` and `--lib` only
+  # narrow the targets; the units built are those of one build of all three packages.
+  build-windows:
+    name: build (windows-latest, ${{ matrix.part }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: window, targets: "--bin phoecord-installer", files: phoecord-installer.exe }
+          - { part: cli-loader, targets: "--lib --bin phoecord", files: phoecord.exe phoecord_loader.dll }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # One cache for both, written by the window's job: it has all but some twenty small
+          # dependencies of the CLI.
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'window' }}
+          cache-bin: false
+      - name: Build
+        run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader ${{ matrix.targets }}
+      - name: Collect
+        shell: bash
+        run: tar -cf "built-${{ matrix.part }}.tar" -C target/release ${{ matrix.files }}
+      # Not named `phoecord-*`: release.yml publishes everything that matches it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-windows-${{ matrix.part }}
+          path: built-${{ matrix.part }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  package-windows:
+    name: installers (windows-latest)
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: built-windows-*
+          path: built
+          merge-multiple: true
+      - name: Unpack the built files
+        shell: bash
+        run: |
+          mkdir -p target/release
+          for f in window cli-loader; do tar -xf "built/built-$f.tar" -C target/release; done
+          ls -l target/release
+      - uses: ./.github/actions/pack
+        with:
+          os: windows-latest
+          formats: nsis
+          name: windows-x86_64
+
   package:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -35,107 +102,50 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            formats: nsis
           # 22.04, not latest: its glibc (2.35) is old enough for Debian 12 and Ubuntu 22.04.
-          - os: ubuntu-22.04
-            formats: deb
-          - os: macos-latest
-            formats: app dmg
+          - { os: ubuntu-22.04, formats: deb, name: linux-x86_64 }
+          - { os: macos-latest, formats: app dmg, name: macos-aarch64 }
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-packager
-        shell: bash
-        run: cargo install cargo-packager --locked --version "$PACKAGER_VERSION"
+        with:
+          shared-key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: runner.os == 'Linux'
-        shell: bash
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Install cargo-generate-rpm
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo install cargo-generate-rpm --locked --version "$GENERATE_RPM_VERSION"
-      - name: Build the installers
-        shell: bash
-        working-directory: crates/phoecord-installer-gui
-        run: |
-          args=()
-          for f in ${{ matrix.formats }}; do args+=(-f "$f"); done
-          cargo packager --release "${args[@]}"
-      - name: Build the .rpm
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo generate-rpm -p crates/phoecord-installer-gui -o target/packages/
-      - name: Check the loader is in the setup
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          # NSIS setups are 7-Zip archives: the loader must be at loader/version.dll (ruling Q3).
-          exe=$(ls target/packages/*-setup.exe | head -n1)
-          7z l "$exe" | tee listing.txt
-          grep -E 'loader[\/]version\.dll' listing.txt
-          if grep -E '(^|[ \/])version\.dll$' listing.txt | grep -v loader; then
-            echo "::error::version.dll next to the binaries"; exit 1
-          fi
-      - name: Sign the app (ad hoc) and refresh the .dmg
-        if: runner.os == 'macOS'
-        shell: bash
-        run: bash scripts/package/sign-macos.sh target/packages
-      - name: Verify the signature
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          codesign --verify --deep --strict --verbose=2 target/packages/PhoeCord.app
-          dmg=$(ls target/packages/*.dmg | head -n1)
-          mnt=$(mktemp -d)
-          hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -quiet
-          codesign --verify --deep --strict --verbose=2 "$mnt/PhoeCord.app"
-          hdiutil detach "$mnt" -quiet
-      - name: Name the files
-        shell: bash
-        run: bash scripts/package/name-files.sh target/packages
-      - name: Install the .deb (Ubuntu) and the .rpm (Fedora)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          deb=$(ls target/packages/PhoeCord_*_amd64.deb)
-          rpm=$(ls target/packages/PhoeCord_*_x86_64.rpm)
-          sudo apt-get install -y "./$deb"
-          phoecord --version
-          test -x /usr/bin/phoecord-installer
-          test -f /usr/share/applications/phoecord-installer.desktop
-          # The loader Phoenix is started with (`LD_PRELOAD`), where `phoecord` looks for it.
-          test -f /usr/lib/phoecord-installer/libphoecord_loader.so
-          # The updater tells a .deb install from an .rpm one by this file.
-          test -f /var/lib/dpkg/info/phoecord.list
-          sudo apt-get remove -y phoecord
-          docker run --rm -v "$PWD/target/packages:/p:ro" fedora:41 bash -euc "
-            dnf install -y /p/$(basename "$rpm") >/dev/null
-            phoecord --version
-            test -x /usr/bin/phoecord-installer
-            test -f /usr/share/applications/phoecord-installer.desktop
-            test -f /usr/lib/phoecord-installer/libphoecord_loader.so
-            rpm -q --recommends phoecord | grep -q certutil
-          "
-      - name: SHA256SUMS
-        shell: bash
-        working-directory: target/packages
-        run: |
-          rm -rf PhoeCord.app
-          # Git Bash on Windows ships sha256sum but not shasum; macOS has shasum.
-          if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
-          find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) \
-            -exec $sum {} + | sed 's#\./##' | tee SHA256SUMS-${{ matrix.os }}.txt
+      - name: Build
+        run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader
+      - uses: ./.github/actions/pack
+        with:
+          os: ${{ matrix.os }}
+          formats: ${{ matrix.formats }}
+          name: ${{ matrix.name }}
+
+  # PhoeCord Flow, a download of its own (docs/BYPASS.md). No cache: a small program that runs
+  # elevated, built while the others build.
+  flow:
+    name: flow (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-on-fast-disk
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the flow service
+        # The C runtime is linked in: it is started elevated from the user's folder.
+        run: cargo build --release --locked -p phoecord-flow --target-dir target/flow
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+      - name: Pack phoecord-flow-<version>.zip (third-party files fetched by pinned hash)
+        run: python -I scripts/package/flow-zip.py target/flow/release/phoecord-flow.exe out
       - uses: actions/upload-artifact@v7
         with:
-          name: phoecord-installers-${{ matrix.os }}
-          path: |
-            target/packages/*.exe
-            target/packages/*.dmg
-            target/packages/*.deb
-            target/packages/*.rpm
-            target/packages/SHA256SUMS-*.txt
+          name: phoecord-flow
+          path: out/phoecord-flow-*.zip
           if-no-files-found: error
           retention-days: 14
