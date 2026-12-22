@@ -647,10 +647,30 @@ fn trim_file(path: &Path, max_bytes: u64) -> std::io::Result<()> {
 impl ProxyHost<'_> {
     /// Where the running plugin's data file `file` (a bare name) is.
     fn data_file(&self, file: &str) -> Result<PathBuf, String> {
-        if self.plugin.is_empty() || file.is_empty() || file.contains(['/', '\\']) || file == ".." {
+        if self.plugin.is_empty() || !is_data_name(file) {
             return Err(format!("invalid data file name {file:?}"));
         }
         Ok(self.shared.plugins_dir.join(&self.plugin).join(file))
+/// Whether a plugin may write a file of this name in its folder: a bare name that means the same
+/// file on every system (Windows reads `C:x` as a path on another drive, `x:y` as a stream of `x`
+/// and drops trailing dots and spaces), and none of the package's own files. A plugin that
+/// appends to its `plugin.toml` would grant itself events and `fetch` hosts nobody agreed to.
+fn is_data_name(file: &str) -> bool {
+    const OWN: &[&str] = &[
+        "plugin.toml",
+        "plugin.wasm",
+        "kv.json",
+        "kv.json.tmp",
+        ".catalog.json",
+        "i18n",
+    ];
+    !file.is_empty()
+        && !file.contains(['/', '\\', ':'])
+        && !file.chars().any(char::is_control)
+        && !file.ends_with(['.', ' '])
+        && !OWN.iter().any(|own| file.eq_ignore_ascii_case(own))
+}
+
     }
 }
 
@@ -1160,6 +1180,53 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         let cfg = Config::default();
         let mut h = ProxyHost::new(&shared, &cfg);
         h.begin_plugin("p");
+    #[test]
+    fn a_plugin_cannot_write_its_own_package_or_leave_its_folder() {
+        let dir = temp("append-own");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        for bad in [
+            "plugin.toml",
+            "PLUGIN.TOML",
+            "plugin.toml.",
+            "plugin.toml ",
+            "plugin.toml::$DATA",
+            "plugin.wasm",
+            "kv.json",
+            ".catalog.json",
+            "i18n",
+            "C:phoecord-escaped.txt",
+            "a:b",
+            "a\0",
+            "..",
+            ".",
+            "",
+        ] {
+            assert!(h.append_data(bad, "x").is_err(), "{bad:?}");
+            assert!(h.trim_data(bad, 0).is_err(), "{bad:?}");
+        }
+        assert!(!dir.join("p").exists());
+        h.append_data("quests.v2.jsonl", "x").unwrap();
+    }
+
+    #[test]
+    fn a_removed_packages_values_are_not_kept_in_memory() {
+        let dir = temp("kv-forget");
+        let shared = Shared::new(dir.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        h.kv_set("token", Val::Int(7));
+        h.schedule(1000, "tick").unwrap();
+        std::fs::remove_dir_all(dir.join("p")).unwrap();
+        shared.forget_plugin("p");
+        // Installed again: it starts empty, and no timer of the old one is left.
+        assert_eq!(h.kv_get("token"), None);
+        assert_eq!(shared.timers.pending("p"), 0);
+    }
+
         let file = dir.join("p").join("log.jsonl");
         assert_eq!(h.trim_data("log.jsonl", 100), Ok(()), "no file yet");
         for i in 10..30 {
