@@ -406,9 +406,14 @@ const RENDER_MIN: usize = 0x80;
 /// A render that only dispatches (the composer's, whose body the compiler split off) is longer
 /// than this; tried only when no render passes [`RENDER_MIN`].
 const DISPATCH_MIN: usize = 0x30;
-/// GPUI's `app.rs` in the client's vendored copy, which Canary 2.0.101722 renamed from `gpui-pre`
-/// to `gpui`.
-const GPUI_APP: [&str; 2] = ["gpui-pre/src/app.rs", "vendor/gpui/src/app.rs"];
+/// Whether `file` is GPUI's own `app.rs`, in whatever directory the client keeps its copy: Canary
+/// 2.0.101722 moved it from `gpui-pre` to `vendor/gpui`, and every view's render was lost with it.
+fn gpui_app(file: &str) -> bool {
+    let mut path = file.rsplit(['/', '\\']);
+    path.next() == Some("app.rs")
+        && path.next() == Some("src")
+        && path.next().is_some_and(|dir| dir.starts_with("gpui"))
+}
 /// An element's `into_any_element` is a jump or a short copy.
 const INTO_ANY_MAX: usize = 0x40;
 
@@ -452,18 +457,65 @@ pub fn view_render_candidates(ix: &Index<'_>, type_name: &[u8], into_any: usize)
                 .map(|(_, new)| new.as_bytes()),
         )
         .collect::<Vec<_>>();
-    for render_min in [RENDER_MIN, DISPATCH_MIN] {
-        let mut found = names
-            .iter()
-            .flat_map(|name| render_candidates(ix, name, into_any, render_min))
-            .collect::<Vec<_>>();
-        found.sort_unstable();
-        found.dedup();
-        if !found.is_empty() {
-            return found;
+    let drawn_by = |names: &[&[u8]]| {
+        for render_min in [RENDER_MIN, DISPATCH_MIN] {
+            let mut found = names
+                .iter()
+                .flat_map(|name| render_candidates(ix, name, into_any, render_min))
+                .collect::<Vec<_>>();
+            found.sort_unstable();
+            found.dedup();
+            if !found.is_empty() {
+                return found;
+            }
         }
+        Vec::new()
+    };
+    let found = drawn_by(&names);
+    if !found.is_empty() {
+        return found;
     }
-    Vec::new()
+    // Discord moves its views to new crates every few builds, module and type kept.
+    let moved = moved_names(ix, type_name);
+    drawn_by(&moved.iter().map(Vec::as_slice).collect::<Vec<_>>())
+}
+
+/// The client's types whose path ends in the module and the type of `type_name`, whatever crate
+/// they are in now: `discord_desktop_guild_rail_view::rail::tile_view::RailTileView` for
+/// `discord_desktop_guild_rail::rail::tile_view::RailTileView`.
+fn moved_names(ix: &Index<'_>, type_name: &[u8]) -> Vec<Vec<u8>> {
+    /// What the names of the client's own crates start with.
+    const CLIENT: &[u8] = b"discord_desktop";
+    const LONGEST: usize = 0x80;
+    let Some(tail) = std::str::from_utf8(type_name)
+        .ok()
+        .and_then(|name| name.rmatch_indices("::").nth(1))
+        .map(|(at, _)| &type_name[at..])
+    else {
+        return Vec::new();
+    };
+    let mut names = ix
+        .text(tail)
+        .into_iter()
+        .filter_map(|hit| {
+            let mut from = hit;
+            let path = |byte: u8| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_:".contains(&byte)
+            };
+            while hit - from < LONGEST && ix.image.read(from - 1, 1).is_some_and(|b| path(b[0])) {
+                from -= 1;
+            }
+            // The pool runs strings together, so another one's end may stand before the crate.
+            let before = ix.image.read(from, hit - from)?;
+            let crate_at = before
+                .windows(CLIENT.len())
+                .rposition(|window| window == CLIENT)?;
+            Some([&before[crate_at..], tail].concat())
+        })
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 /// Views whose closures call another function the same way as their render, with a text only the
@@ -569,7 +621,7 @@ fn render_candidates(
                     .loads()
                     .into_iter()
                     .filter_map(|at| ix.location_at(at))
-                    .filter(|loc| GPUI_APP.iter().any(|path| loc.ends_with(ix, path)))
+                    .filter(|loc| gpui_app(ix.str_of(loc.file)))
                     .count();
                 if wrapper.size() > WRAPPER || borrows < 2 {
                     continue;
@@ -747,6 +799,30 @@ mod tests {
         assert!(!jumps(&[0x48, 0x8B, 0x49, 0x08, 0xE9, 0, 0, 0, 0]));
         assert!(!jumps(&[0xC3]));
         assert!(!jumps(&[]));
+    }
+
+    #[test]
+    fn gpui_is_known_wherever_its_copy_is_kept() {
+        assert!(gpui_app("external/gpui-pre/src/app.rs"));
+        assert!(gpui_app("third_party\\vendor\\gpui\\src\\app.rs"));
+        assert!(gpui_app("vendor/gpui-1.2/src/app.rs"));
+        assert!(!gpui_app("crates/mana_gpui/src/app.rs"));
+        assert!(!gpui_app("vendor/gpui/src/window.rs"));
+        assert!(!gpui_app("desktop/src/app.rs"));
+    }
+
+    #[test]
+    fn a_view_moved_to_another_crate_keeps_its_module_and_type() {
+        let tail = "::tile_view::RailTileView";
+        let moved = format!("discord_desktop_guild_rail_view::rail{tail}");
+        // The string before runs into the crate's name, and one of another library is not it.
+        let pool = format!("\0entity released{moved}Tile\0taffy::rail{tail}\0{moved}");
+        let img = image(Format::Pe, pool.into_bytes());
+        let ix = Index::new(&img, Isa::X86_64 { win64: true });
+        let old = format!("discord_desktop_guild_rail::rail{tail}");
+        assert_eq!(moved_names(&ix, old.as_bytes()), [moved.into_bytes()]);
+        let other = b"discord_desktop_guild_rail::rail::view::RailView";
+        assert!(moved_names(&ix, other).is_empty());
     }
 
     #[test]
