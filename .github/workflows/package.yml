@@ -56,7 +56,7 @@ jobs:
           # read again and pushed main's caches out of the repository's 10 GB, and what a release
           # restores was then compiled from merged code only, never by a PR or a branch run.
           shared-key: release
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'window' }}
+          save-if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster') && matrix.part == 'window' }}
           cache-bin: false
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: runner.os == 'Linux' && matrix.part == 'window'
@@ -125,7 +125,7 @@ jobs:
           fi
       # Only main writes this cache too (see `build`).
       - name: Keep the packaging tools
-        if: steps.tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        if: steps.tools.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/faster')
         uses: actions/cache/save@v6
         with:
           path: ~/.cargo-tools
