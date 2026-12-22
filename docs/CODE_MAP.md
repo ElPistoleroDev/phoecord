@@ -810,7 +810,6 @@ See [`README.md`](README.md) in this folder. Project-level documents live here t
 | `docs/superpowers/` | Design docs (`specs/`) and implementation plans (`plans/`) written with AI agents, e.g. the website's |
 | `docs/re/` | Reverse-engineering notes on the Phoenix client: `gpui-lifecycle.md` (GPUI init chain, main window, injection points); `notes/` (the team's per-task RE notes, addresses per build, without listings or personal data; index in `notes/README.md`) |
 | `docs/research/` | Research documents: `phoenix-desktop.md` (the reference mod study), `gpui.md` (GPUI map), `phoenix-recon.md` (findings for 2.1.2, 2.1.5, 2.1.6; method and findings for 2.1.3, 2.1.4, 2.3.7; 2.1.9 completes it), `inprocess-dispatch.md` (why `Host::emit_dispatch` is not delivered in-process yet, what RE unblocks it; 2.2.3, 2.2.7) |
-| `docs/discord-1.0.9.md` | Discord posts for release 1.0.9, written for the owner to post |
 
 ## 6. Config, environment and files on disk
 
