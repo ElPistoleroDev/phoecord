@@ -496,6 +496,14 @@ fn a_push_that_only_grows_the_list_still_adds_the_section() {
 }
 
 #[test]
+fn a_carrier_nobody_chose_is_told_apart_from_a_chosen_16() {
+    assert_eq!(chosen_carrier(None, || None, || None), None);
+    assert_eq!(chosen_carrier(Some("31"), || None, || Some(99)), None);
+    assert_eq!(chosen_carrier(None, || None, || Some(16)), Some(16));
+    assert_eq!(chosen_carrier(Some("25"), || None, || None), Some(25));
+}
+
+#[test]
 fn the_carrier_is_16_unless_a_valid_override_names_another() {
     assert_eq!(carrier_from(None, || None, || None), CARRIER);
     assert_eq!(
