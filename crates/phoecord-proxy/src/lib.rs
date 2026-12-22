@@ -545,6 +545,13 @@ fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
     Some(armed.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+impl Proxy {
+    /// Whether plugin `id` is on and has not crashed: what it keeps is then current.
+    fn runs(&self, id: &str) -> bool {
+        self.cfg().is_enabled(id) && !self.engine.chain.is_crashed(id)
+    }
+}
+
 impl ipc::UiHost for Proxy {
     fn account_id(&self) -> Option<u64> {
         self.engine.shared.account.lock().ok()?.user_id
@@ -570,10 +577,19 @@ impl ipc::UiHost for Proxy {
 
     fn reactions(&self, message: u64) -> Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)> {
         use phoecord_plugins::who_reacted::{PLUGIN_ID, shared_reactors};
-        if !self.cfg().is_enabled(PLUGIN_ID) || self.engine.chain.is_crashed(PLUGIN_ID) {
-            return None;
-        }
-        shared_reactors().show(message)
+        self.runs(PLUGIN_ID)
+            .then(|| shared_reactors().show(message))?
+    }
+
+    fn rickroll(&self, message: u64) -> Option<phoecord_plugins::anti_rickroll::Rickroll> {
+        use phoecord_plugins::anti_rickroll::{PLUGIN_ID, rickroll_of};
+        self.runs(PLUGIN_ID).then(|| rickroll_of(message))?
+    }
+
+    fn zone(&self, message: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
+        use phoecord_plugins::timezone_db::{PLUGIN_ID, shared_zones};
+        self.runs(PLUGIN_ID)
+            .then(|| shared_zones().clock_of(message))
     }
 
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {

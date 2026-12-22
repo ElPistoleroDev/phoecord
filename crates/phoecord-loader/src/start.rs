@@ -526,6 +526,37 @@ mod tests {
         assert_eq!(clock.mark.text, "\u{25F7} 3.0s");
         let hit = phoecord_plugins::anti_rickroll::rickroll_of(id).expect("the line");
         assert_eq!((hit.channel, hit.custom), (77, false));
+
+        // The proxy answers for the live message too, and alone for one from the history: each
+        // mark is drawn once.
+        #[cfg(feature = "dll")]
+        {
+            use crate::hooks::row_ui::{Plugins, RemoteMarks, RowSource, set_remote_marks};
+            let old = id + 1;
+            set_remote_marks(RemoteMarks {
+                rickroll: Box::new(move |m| (m == id || m == old).then_some((5, true))),
+                zone: Box::new(move |m| {
+                    (m == id || m == old).then_some(phoecord_plugins::timezone_db::Clock {
+                        offset_min: Some(0),
+                        h24: true,
+                        pending: false,
+                    })
+                }),
+                reactions: Box::new(|_| None),
+            });
+            let rows = Plugins {
+                voice: false,
+                latency: true,
+                role_colors: false,
+                irc_colors: false,
+            };
+            assert_eq!(rows.rickroll(id), Some(hit), "this process's own");
+            let far = rows.rickroll(old).expect("the proxy's");
+            assert_eq!((far.channel, far.custom), (5, true));
+            assert_eq!(rows.marks(id).len(), 2, "the delay and the local time");
+            assert_eq!(rows.marks(old).len(), 1, "the local time");
+            assert!(rows.marks(old + 1).is_empty() && rows.rickroll(old + 1).is_none());
+        }
     }
 
     #[test]

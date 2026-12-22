@@ -19,8 +19,7 @@
 //! Switching it on: `[plugins.who_reacted] enabled = true`, or `/phoecord toggle who_reacted`.
 //!
 //! **The avatars (P.7).** Up to five avatars beside the count in the native reaction
-//! button on Linux x86-64, or on a separate line with "+N" where the in-process row
-//! integration is used. As in Vencord the reactors are fetched for the
+//! button on Linux x86-64, or on a separate line under the message with "+N" elsewhere. As in Vencord the reactors are fetched for the
 //! reactions on screen only: the row asks ([`Reactors::show`]) and the plugin fetches them a few
 //! at a time on its own timer ([`TICK_MS`]), within the host's limit of five calls in five
 //! seconds; a message with more than ten reaction groups gets none. On proxy launches the

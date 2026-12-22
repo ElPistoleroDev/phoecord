@@ -27,6 +27,10 @@
 //! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
+//! | `rickroll.get` | loader → proxy | `id`, `message` |
+//! | `rickroll.value` | proxy → loader | `id`, `found`, `custom`, `channel` (never the link) |
+//! | `zone.get` | loader → proxy | `id`, `message` |
+//! | `zone.value` | proxy → loader | `id`, `offset_min?`, `h24`, `pending` (TimezoneDB's clock of the message's author) |
 //! | `reactions.get` | loader → proxy | `message` (one message row being drawn) |
 //! | `reactions.value` | proxy → loader | `message`, `shown` ([`WireReaction`]), `pending` |
 //! | `menu.show.get` | loader → proxy | `id`, `code`, `target` (a message or channel id) |
@@ -126,6 +130,37 @@ pub enum Msg {
         until_ms: Option<i64>,
         #[serde(default)]
         hover_only: bool,
+    },
+    /// Ask whether a message being drawn holds a rickroll link (AntiRickroll): the loader's own
+    /// copy sees new messages only, not the history.
+    #[serde(rename = "rickroll.get")]
+    RickrollGet { id: u64, message: u64 },
+    /// The proxy's answer to `rickroll.get`: whether one was found, whether one of the user's own
+    /// filters matched it, and the message's channel (for the "Details" click). Not the link.
+    #[serde(rename = "rickroll.value")]
+    RickrollValue {
+        id: u64,
+        found: bool,
+        #[serde(default)]
+        custom: bool,
+        #[serde(default)]
+        channel: u64,
+    },
+    /// Ask for the clock of a drawn message's author (TimezoneDB, which needs the network and so
+    /// runs in the proxy only).
+    #[serde(rename = "zone.get")]
+    ZoneGet { id: u64, message: u64 },
+    /// The proxy's answer to `zone.get`: the author's offset from UTC in minutes (absent: no
+    /// zone known), the clock's form, and whether the zone is still being looked up.
+    #[serde(rename = "zone.value")]
+    ZoneValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offset_min: Option<i32>,
+        #[serde(default)]
+        h24: bool,
+        #[serde(default)]
+        pending: bool,
     },
     /// One visible message. Only the plugin knows its channel and reactions.
     #[serde(rename = "reactions.get")]
@@ -1412,6 +1447,37 @@ mod tests {
         let wire = super::encode_line(&reply).unwrap();
         assert!(!String::from_utf8_lossy(&wire).contains("online"));
         assert_eq!(super::decode_line(&wire).unwrap(), reply);
+    }
+
+    #[test]
+    fn the_row_marks_cross_the_pipe_as_ids_and_numbers() {
+        use super::Msg;
+        for msg in [
+            Msg::RickrollGet { id: 1, message: 9 },
+            Msg::RickrollValue {
+                id: 1,
+                found: true,
+                custom: false,
+                channel: 5,
+            },
+            Msg::ZoneGet { id: 1, message: 9 },
+            Msg::ZoneValue {
+                id: 1,
+                offset_min: Some(-210),
+                h24: true,
+                pending: false,
+            },
+            Msg::ZoneValue {
+                id: 1,
+                offset_min: None,
+                h24: false,
+                pending: true,
+            },
+        ] {
+            let wire = super::encode_line(&msg).unwrap();
+            assert!(wire.len() < 128);
+            assert_eq!(super::decode_line(&wire).unwrap(), msg);
+        }
     }
 
     #[test]

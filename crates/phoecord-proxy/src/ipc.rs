@@ -62,6 +62,15 @@ pub trait UiHost: Send + Sync {
     ) -> Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)> {
         None
     }
+    /// What the enabled AntiRickroll found in a message a row draws.
+    fn rickroll(&self, _message: u64) -> Option<phoecord_plugins::anti_rickroll::Rickroll> {
+        None
+    }
+    /// The enabled TimezoneDB's clock for a message a row draws. It can queue a lookup of that
+    /// message's author, only when the client itself loaded the message.
+    fn zone(&self, _message: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
+        None
+    }
     /// Every plugin the settings tab lists (2.3.3), labels in the user's language.
     fn plugins(&self) -> Vec<ipc::PluginInfo> {
         Vec::new()
@@ -340,6 +349,24 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::RickrollGet { id, message } => {
+                let hit = UI.get().and_then(|ui| ui.rickroll(message));
+                if let Err(e) = reply_to(&mut writer, &rickroll_reply(id, hit)) {
+                    break format!("write failed: {e}");
+                }
+            }
+            Msg::ZoneGet { id, message } => {
+                let clock = UI.get().and_then(|ui| ui.zone(message)).unwrap_or_default();
+                let reply = Msg::ZoneValue {
+                    id,
+                    offset_min: clock.offset_min,
+                    h24: clock.h24,
+                    pending: clock.pending,
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::ReactionsGet { message } => {
                 let snapshot = UI.get().and_then(|ui| ui.reactions(message));
                 if let Err(e) = reply_to(&mut writer, &reactions_reply(message, snapshot)) {
@@ -462,6 +489,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::CallValue { .. }
             | Msg::ModalOp { .. }
             | Msg::TimeoutValue { .. }
+            | Msg::RickrollValue { .. }
+            | Msg::ZoneValue { .. }
             | Msg::ReactionsValue { .. }
             | Msg::MenuShowValue { .. }
             | Msg::MenuGatePush { .. }
@@ -902,6 +931,16 @@ fn reactions_reply(
     }
 }
 
+/// What the row draws of a rickroll: that it is one and by which list. The link stays here.
+fn rickroll_reply(id: u64, hit: Option<phoecord_plugins::anti_rickroll::Rickroll>) -> Msg {
+    Msg::RickrollValue {
+        id,
+        found: hit.is_some(),
+        custom: hit.as_ref().is_some_and(|h| h.custom),
+        channel: hit.as_ref().map_or(0, |h| h.channel),
+    }
+}
+
 /// Runs MessageClickActions for a click the loader saw and answers with the client's commands
 /// the plugin asked for. A click that ran nothing is said once at info, the rest at debug.
 fn message_click_reply(
@@ -1110,6 +1149,50 @@ mod tests {
                 pending: false
             }]
         );
+    }
+
+    #[test]
+    fn the_row_marks_of_an_unknown_message_are_empty_and_a_rickroll_keeps_its_link_here() {
+        let settings = ConfigSettings::new(temp("row-marks"));
+        let asks = [
+            Msg::RickrollGet { id: 1, message: 9 },
+            Msg::ZoneGet { id: 2, message: 9 },
+        ];
+        let (end, _, replies) = run(script(&asks), &settings);
+        assert_eq!(end, "closed");
+        assert_eq!(
+            replies,
+            [
+                Msg::RickrollValue {
+                    id: 1,
+                    found: false,
+                    custom: false,
+                    channel: 0
+                },
+                Msg::ZoneValue {
+                    id: 2,
+                    offset_min: None,
+                    h24: false,
+                    pending: false
+                }
+            ]
+        );
+        let hit = phoecord_plugins::anti_rickroll::Rickroll {
+            channel: 5,
+            url: "https://youtu.be/dQw4w9WgXcQ".into(),
+            custom: true,
+        };
+        let msg = rickroll_reply(3, Some(hit));
+        assert_eq!(
+            msg,
+            Msg::RickrollValue {
+                id: 3,
+                found: true,
+                custom: true,
+                channel: 5
+            }
+        );
+        assert!(!String::from_utf8_lossy(&ipc::encode_line(&msg).unwrap()).contains("youtu"));
     }
 
     #[test]

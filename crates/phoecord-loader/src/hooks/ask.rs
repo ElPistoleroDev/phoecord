@@ -99,12 +99,15 @@ impl<K: Copy + Eq + Hash, V: Copy> Asked<K, V> {
         known.get(&key).and_then(|entry| entry.0)
     }
 
-    /// Keeps an answer; `None` forgets the last one.
-    pub fn answer(&self, key: K, answer: Option<V>) {
+    /// Keeps an answer; `None` forgets the last one. Returns the one it replaced.
+    pub fn answer(&self, key: K, answer: Option<V>) -> Option<V> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = known.get(&key).map_or_else(Instant::now, |&(_, at, _)| at);
+        let (last, asked) = known
+            .get(&key)
+            .map_or_else(|| (None, Instant::now()), |&(last, at, _)| (last, at));
         known.insert(key, (answer, asked, true));
         self.answered.notify_all();
+        last
     }
 }
 
@@ -120,6 +123,22 @@ where
     K: Copy + Eq + Hash + Send + 'static,
     V: Copy + Send + 'static,
 {
+    spawn_telling(name, stale, retry, fetch, |_, _, _| {})
+}
+
+/// [`spawn`], telling `kept` each answer after it is kept: the key, the answer before it and the
+/// new one. What was drawn without the answer can then be drawn again.
+pub fn spawn_telling<K, V>(
+    name: &str,
+    stale: Duration,
+    retry: Duration,
+    fetch: impl Fn(K) -> Option<Option<V>> + Send + 'static,
+    kept: impl Fn(K, Option<V>, Option<V>) + Send + 'static,
+) -> std::io::Result<Arc<Asked<K, V>>>
+where
+    K: Copy + Eq + Hash + Send + 'static,
+    V: Copy + Send + 'static,
+{
     let (store, asked) = Asked::new(stale, retry);
     let store = Arc::new(store);
     let answers = store.clone();
@@ -128,7 +147,8 @@ where
         .spawn(move || {
             for key in asked {
                 if let Some(answer) = fetch(key) {
-                    answers.answer(key, answer);
+                    let last = answers.answer(key, answer);
+                    kept(key, last, answer);
                 }
             }
         })?;
@@ -164,6 +184,18 @@ mod tests {
         let limit = Duration::from_secs(5);
         let store = spawn("ask-test", STALE, RETRY, |key: u64| Some(Some(key * 2))).unwrap();
         assert_eq!(store.get_waiting(3, Instant::now(), limit), Some(6));
+        // What was kept is told, with the answer before it.
+        let (tell, told) = channel();
+        let store = spawn_telling(
+            "ask-test-told",
+            STALE,
+            RETRY,
+            |key: u64| Some(Some(key * 2)),
+            move |key, last, now| tell.send((key, last, now)).unwrap(),
+        )
+        .unwrap();
+        store.get(3, Instant::now());
+        assert_eq!(told.recv_timeout(limit), Ok((3, None, Some(6))));
         // Nobody answers: one wait runs out, and the next key is not waited for.
         let (stuck, _asked) = Asked::<u64, u64>::new(STALE, RETRY);
         let short = Duration::from_millis(10);

@@ -12,8 +12,8 @@
 //!   place ("Server · #channel", "Direct Message"), the author's avatar, name and time, the text
 //!   (or "[no content, …]") and the pictures; the automod look leaves the avatar out, and
 //!   `messageBackgroundColor` puts the linked message on a panel of its own.
-//! - **WhoReacted** (P.7): on builds with in-process data, a row of reactions with up to five
-//!   avatars and "+N". Linux x86-64 instead uses the native button in `hooks::reaction_nodes`;
+//! - **WhoReacted** (P.7): a row of reactions with up to five avatars and "+N", from this
+//!   process's plugin or, on a proxy launch, the proxy's. Linux x86-64 instead uses the native button in `hooks::reaction_nodes`;
 //!   it never adds this line.
 //! - **ShikiCodeblocks**: the message's code blocks again, coloured with the theme's palette, in
 //!   a card (the client's own block stays above it: it cannot be replaced from here).
