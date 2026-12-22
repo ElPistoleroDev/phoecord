@@ -19,6 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Clicks that copy something no longer hold the window up while another program has the clipboard open.
 - A double click on a message that PhoeCord's other half did not answer in time held the window for 0.4 seconds each time; after the first, the next 5 seconds of double clicks do not wait.
 - Windows: installing or removing hooks on a busy PC stops the client's threads side by side instead of one after the other, so the pause is shorter.
+- Linux: a thread the client started just as PhoeCord installed or removed a hook was not paused with the others and could run half-written code.
 
 ## [1.4.3] - 2026-12-20
 

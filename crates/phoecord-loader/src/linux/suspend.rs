@@ -15,6 +15,8 @@
 //!   are named for the log ([`left_running`]); the main thread, which runs the UI, never is. A
 //!   thread that exits mid-round is not waited for. A thread seen blocking it is read again a
 //!   few times first, since glibc blocks every signal for a moment around `pthread_create`.
+//! - The threads are listed again once the ones known are stopped, until a list holds no new one:
+//!   a thread not yet stopped may have started another. With all of them stopped none can.
 //! - A thread that does not check in within [`ARRIVAL`] fails the round: the others are released
 //!   and the error names it ([`HookError::Stuck`]); `hook::while_suspended` tries again a few
 //!   times with a growing pause.
@@ -22,7 +24,8 @@
 //!   async-signal-safe; it saves and restores `errno`.
 //! - Nothing in the window may wait for a lock a stopped thread could hold, `malloc`'s included:
 //!   [`super::detour`] prepares everything (the trampoline, the protection to put back) before,
-//!   and its patch is two `mprotect` calls and a 5-byte copy.
+//!   and its patch is two `mprotect` calls and a 5-byte copy. The later lists are read with plain
+//!   system calls into a buffer made before ([`Tasks`]).
 
 use crate::hook::HookError;
 use std::sync::OnceLock;
@@ -168,7 +171,9 @@ fn masks(mask: u64, sig: libc::c_int) -> bool {
 /// signal) is left running, since it never takes the signal and runs none of the client's UI
 /// code a hook patches; one that is exiting is not waited for. Read before the round, so the
 /// window allocates nothing for it. A thread that vanishes while the folder is read is skipped.
-fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<String>), HookError> {
+/// The ones left running come with their id and a name for the log.
+#[allow(clippy::type_complexity)]
+fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<(i32, String)>), HookError> {
     let me = gettid();
     // SAFETY: plain system call.
     let main = unsafe { libc::getpid() };
@@ -193,7 +198,9 @@ fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<String>), HookError>
                     "the main thread blocks the stop signal".into(),
                 ));
             }
-            Some(st) if masks(st.blocked, sig) => left.push(format!("{tid} ({})", st.name)),
+            Some(st) if masks(st.blocked, sig) => {
+                left.push((tid, format!("{tid} ({})", st.name)));
+            }
             Some(_) => stop.push(tid),
         }
     }
@@ -218,6 +225,139 @@ fn settled_status(tid: i32, sig: libc::c_int) -> Option<Status> {
         st = status(tid)?;
     }
     Some(st)
+}
+
+/// Most times one round lists the threads; a process that keeps starting some past it fails it.
+const LISTS: usize = 16;
+/// How many times, a millisecond apart, a thread first seen while the others are stopped is read
+/// again while it blocks the signal: it has most likely only just been started
+/// ([`settled_status`]).
+const NEW_RECHECKS: u32 = 50;
+
+/// `/proc/self/task`, read with system calls only: nothing here allocates or takes a lock once it
+/// is open, so it may be read while the other threads are stopped.
+struct Tasks {
+    dir: libc::c_int,
+    /// `linux_dirent64` records, which are aligned to 8.
+    entries: Vec<u64>,
+}
+
+impl Tasks {
+    fn open() -> Option<Tasks> {
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
+        // SAFETY: a NUL-terminated path.
+        let dir = unsafe { libc::open(c"/proc/self/task".as_ptr(), flags) };
+        (dir >= 0).then(|| Tasks {
+            dir,
+            entries: vec![0; 4096],
+        })
+    }
+
+    /// Calls `each` with every thread listed now; `false` when the folder could not be read.
+    fn each(&mut self, mut each: impl FnMut(i32)) -> bool {
+        // SAFETY: plain system call on a descriptor of ours.
+        if unsafe { libc::lseek(self.dir, 0, libc::SEEK_SET) } != 0 {
+            return false;
+        }
+        let size = std::mem::size_of_val(self.entries.as_slice());
+        loop {
+            // SAFETY: the kernel writes at most `size` bytes into the buffer.
+            let got = unsafe {
+                libc::syscall(
+                    libc::SYS_getdents64,
+                    self.dir,
+                    self.entries.as_mut_ptr(),
+                    size,
+                )
+            };
+            let Ok(got) = usize::try_from(got) else {
+                return false;
+            };
+            if got == 0 {
+                return true;
+            }
+            // SAFETY: the bytes just written, inside the buffer.
+            let bytes = unsafe {
+                std::slice::from_raw_parts(self.entries.as_ptr().cast::<u8>(), got.min(size))
+            };
+            task_ids(bytes, &mut each);
+        }
+    }
+}
+
+impl Drop for Tasks {
+    fn drop(&mut self) {
+        // SAFETY: the descriptor `open` gave, closed once.
+        unsafe { libc::close(self.dir) };
+    }
+}
+
+/// The names of `linux_dirent64` records that are numbers: inode and offset (8 bytes each), the
+/// record's length (2), a type byte, the NUL-terminated name.
+fn task_ids(mut records: &[u8], each: &mut impl FnMut(i32)) {
+    const LENGTH: usize = 16;
+    const NAME: usize = 19;
+    while let Some(&[a, b]) = records.get(LENGTH..LENGTH + 2) {
+        let len = usize::from(u16::from_ne_bytes([a, b]));
+        let Some(name) = records.get(NAME..len) else {
+            return;
+        };
+        let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+        if let Some(tid) = std::str::from_utf8(&name[..end])
+            .ok()
+            .and_then(|name| name.parse().ok())
+        {
+            each(tid);
+        }
+        records = &records[len..];
+    }
+}
+
+/// Whether thread `tid` blocks `sig` now; `None` when it is gone or ending. [`status`] without
+/// allocating.
+fn blocks(tid: i32, sig: libc::c_int) -> Option<bool> {
+    use std::io::Write;
+    let mut path = [0u8; 64];
+    // One byte is left for the NUL.
+    write!(&mut path[..63], "/proc/self/task/{tid}/status").ok()?;
+    let mut text = [0u8; 4096];
+    // SAFETY: a NUL-terminated path; the read stays inside `text`; the descriptor is closed once.
+    let got = unsafe {
+        let file = libc::open(path.as_ptr().cast(), libc::O_RDONLY | libc::O_CLOEXEC);
+        if file < 0 {
+            return None;
+        }
+        let got = libc::read(file, text.as_mut_ptr().cast(), text.len());
+        libc::close(file);
+        got
+    };
+    blocks_in(text.get(..usize::try_from(got).ok()?)?, sig)
+}
+
+/// [`blocks`], from the bytes of the `status` file.
+fn blocks_in(text: &[u8], sig: libc::c_int) -> Option<bool> {
+    let field = |key: &[u8]| {
+        text.split(|&b| b == b'\n')
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(|value| std::str::from_utf8(value).ok())
+            .map(str::trim)
+    };
+    if matches!(field(b"State:")?.as_bytes().first(), Some(b'Z' | b'X')) {
+        return None;
+    }
+    let mask = u64::from_str_radix(field(b"SigBlk:")?, 16).ok()?;
+    Some(masks(mask, sig))
+}
+
+/// Whether a thread first seen while the others are stopped takes `sig`; `None` when it is gone.
+fn new_one_stops(tid: i32, sig: libc::c_int) -> Option<bool> {
+    for _ in 0..NEW_RECHECKS {
+        if !blocks(tid, sig)? {
+            return Some(true);
+        }
+        std::thread::sleep(BLOCK_RECHECK_PAUSE);
+    }
+    blocks(tid, sig).map(|blocks| !blocks)
 }
 
 /// Whether thread `tid` of this process still exists: signal 0 checks without sending, and
@@ -250,8 +390,13 @@ impl Suspended {
         if candidates.len() > MAX_THREADS {
             return Err(HookError::Stuck(format!("{} threads", candidates.len())));
         }
+        // Made before the round: in it nothing may allocate.
+        let mut tasks =
+            Tasks::open().ok_or_else(|| HookError::Stuck("cannot open /proc/self/task".into()))?;
+        let mut running: Vec<i32> = Vec::with_capacity(MAX_THREADS);
+        running.extend(left.iter().map(|&(tid, _)| tid).take(MAX_THREADS));
         if let Ok(mut l) = LEFT.lock() {
-            *l = left;
+            *l = left.into_iter().map(|(_, name)| name).collect();
         }
         let round = ROUND.load(Ordering::Acquire) + 1;
         for t in &TIDS {
@@ -262,59 +407,103 @@ impl Suspended {
         ROUND.store(round, Ordering::Release);
         let mut guard = Suspended {
             round,
-            tids: Vec::with_capacity(candidates.len()),
+            tids: Vec::with_capacity(MAX_THREADS),
         };
-        // SAFETY: plain system call.
-        let pid = unsafe { libc::getpid() };
         for tid in candidates {
-            // SAFETY: `tgkill` to a thread of our own process with the signal whose handler is
-            // installed; a thread that exited meanwhile gives `ESRCH` and is skipped.
-            let r = unsafe { libc::syscall(libc::SYS_tgkill, pid, tid, sig) };
-            if r == 0 {
-                guard.tids.push(tid);
-            } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+            if !guard.stop(tid, sig) {
                 drop(guard);
                 return Err(HookError::Stuck(format!("tgkill {tid} refused")));
             }
         }
+        let me = gettid();
+        for _ in 0..LISTS {
+            if !guard.arrived() {
+                return Err(guard.stuck());
+            }
+            let (mut new, mut refused) = (false, None);
+            let listed = tasks.each(|tid| {
+                if tid == me || guard.tids.contains(&tid) || running.contains(&tid) {
+                    return;
+                }
+                match new_one_stops(tid, sig) {
+                    None => {}
+                    // As in the first list: a helper thread that never takes the signal.
+                    Some(false) if running.len() < MAX_THREADS => running.push(tid),
+                    Some(true) if guard.tids.len() < MAX_THREADS && guard.stop(tid, sig) => {
+                        new = true;
+                    }
+                    Some(_) => refused = Some(tid),
+                }
+            });
+            if !listed || refused.is_some() {
+                drop(guard);
+                return Err(HookError::Stuck(match refused {
+                    Some(tid) => format!("thread {tid}, started meanwhile, not stopped"),
+                    None => "cannot list /proc/self/task again".into(),
+                }));
+            }
+            if !new {
+                return Ok(guard);
+            }
+        }
+        drop(guard);
+        Err(HookError::Stuck("new threads kept starting".into()))
+    }
+
+    /// Sends `tid` the signal; `false` when it is refused. A thread that is gone is skipped.
+    /// `tids` has room for [`MAX_THREADS`], so nothing is allocated.
+    fn stop(&mut self, tid: i32, sig: libc::c_int) -> bool {
+        // SAFETY: `tgkill` to a thread of our own process with the signal whose handler is
+        // installed; a thread that exited meanwhile gives `ESRCH`.
+        let sent = unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, sig) } == 0;
+        if sent {
+            self.tids.push(tid);
+        }
+        sent || std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+
+    /// Waits until every thread signalled has checked in; `false` when one did not in time.
+    fn arrived(&mut self) -> bool {
         let until = Instant::now() + ARRIVAL;
         loop {
             // A thread that exited after the signal was sent never checks in: not waited for.
-            guard.tids.retain(|&t| alive(t));
-            if guard.all_in() {
-                return Ok(guard);
+            self.tids.retain(|&t| alive(t));
+            if self.all_in() {
+                return true;
             }
             if Instant::now() >= until {
-                break;
+                return false;
             }
             std::thread::yield_now();
         }
+    }
+
+    /// Releases the threads and names those that did not check in.
+    fn stuck(self) -> HookError {
+        let mut missing = [0; 8];
+        let mut count = 0;
+        let n = self.slots();
+        for &tid in &self.tids {
+            let here = TIDS[..n].iter().any(|s| s.load(Ordering::Acquire) == tid);
+            if !here && count < missing.len() {
+                missing[count] = tid;
+                count += 1;
+            }
+        }
         // Released first: what follows allocates and reads files.
-        let missing = guard.missing();
-        drop(guard);
-        let named: Vec<String> = missing
+        drop(self);
+        let named: Vec<String> = missing[..count]
             .iter()
             .map(|&t| match status(t) {
                 Some(st) => format!("{t} ({}, state {})", st.name, st.state),
                 None => format!("{t} (gone)"),
             })
             .collect();
-        Err(HookError::Stuck(format!(
+        HookError::Stuck(format!(
             "thread(s) did not stop within {} ms: {}",
             ARRIVAL.as_millis(),
             named.join(", ")
-        )))
-    }
-
-    /// The signalled threads that have not checked in. Allocates: call it outside the window or
-    /// right before releasing it.
-    fn missing(&self) -> Vec<i32> {
-        let n = self.slots();
-        self.tids
-            .iter()
-            .copied()
-            .filter(|&t| !TIDS[..n].iter().any(|s| s.load(Ordering::Acquire) == t))
-            .collect()
+        ))
     }
 
     fn slots(&self) -> usize {
@@ -419,6 +608,87 @@ mod tests {
         );
         stop.store(true, Ordering::Relaxed);
         blocker.join().unwrap();
+    }
+
+    #[test]
+    fn the_raw_reads_say_what_the_files_do() {
+        let mut tasks = Tasks::open().unwrap();
+        // Twice: the second list starts over.
+        for _ in 0..2 {
+            let mut seen = Vec::new();
+            assert!(tasks.each(|tid| seen.push(tid)));
+            assert!(seen.contains(&gettid()), "{seen:?}");
+        }
+        assert_eq!(blocks(gettid(), signal().unwrap()), Some(false));
+        assert_eq!(blocks(i32::MAX, 60), None);
+        let status = b"Name:\tw\xff\nState:\tS (sleeping)\nSigBlk:\tfffffffe7ffbfeff\n";
+        assert_eq!(blocks_in(status, 60), Some(true));
+        assert_eq!(blocks_in(b"State:\tZ (zombie)\nSigBlk:\t0\n", 60), None);
+        assert_eq!(blocks_in(b"State:\tS\n", 60), None);
+    }
+
+    #[test]
+    fn the_names_that_are_numbers_are_read_from_the_records() {
+        let record = |name: &str| {
+            let len = (19 + name.len() + 1).next_multiple_of(8);
+            let mut record = vec![0u8; len];
+            record[16..18].copy_from_slice(&(len as u16).to_ne_bytes());
+            record[19..19 + name.len()].copy_from_slice(name.as_bytes());
+            record
+        };
+        let mut bytes = [record("."), record(".."), record("7"), record("1234567")].concat();
+        let read = |bytes: &[u8]| {
+            let mut ids: Vec<i32> = Vec::new();
+            task_ids(bytes, &mut |tid| ids.push(tid));
+            ids
+        };
+        assert_eq!(read(&bytes), [7, 1_234_567]);
+        // A record cut short, and one of no length, end the list.
+        bytes.truncate(bytes.len() - 8);
+        assert_eq!(read(&bytes), [7]);
+        assert!(read(&[0; 64]).is_empty());
+    }
+
+    /// A thread that keeps starting others while the round is made: those it started after the
+    /// first list are held too.
+    #[test]
+    fn threads_started_during_the_round_are_held_too() {
+        let _serial = crate::hook::serial();
+        let (ticks, stop) = (AtomicU64::new(0), AtomicBool::new(false));
+        let ran = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    std::thread::scope(|s| {
+                        for _ in 0..4 {
+                            s.spawn(|| {
+                                let born = Instant::now();
+                                while born.elapsed() < Duration::from_millis(5) {
+                                    ticks.fetch_add(1, Ordering::Relaxed);
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+            while ticks.load(Ordering::Relaxed) == 0 {
+                std::thread::yield_now();
+            }
+            // Counted while held, asserted after: a panic there would allocate.
+            let mut ran = Vec::with_capacity(20);
+            for _ in 0..20 {
+                let held = hold();
+                let before = ticks.load(Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(2));
+                let moved = ticks.load(Ordering::Relaxed) != before;
+                ran.push((moved, held.err()));
+            }
+            stop.store(true, Ordering::Relaxed);
+            ran
+        });
+        for (moved, failed) in ran {
+            assert!(failed.is_none(), "{failed:?}");
+            assert!(!moved, "a thread ran while held");
+        }
     }
 
     /// Busy threads stop and go on; the counter does not move while they are held.
