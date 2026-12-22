@@ -23,8 +23,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
-#[cfg(not(windows))]
-use std::time::SystemTime;
 
 /// The folder under PhoeCord's data folder an update is downloaded into: its own, so it never
 /// removes what the app staged to install in place.
@@ -36,9 +34,6 @@ const AUTO_MARK: &str = ".phoecord-auto";
 pub(crate) const CHECKS_DIR: &str = "phoenix-checks";
 /// The folder beside the builds that holds the data folder of each release.
 const DATA_DIR: &str = "data";
-/// A download lock older than this is left over from a process that died.
-#[cfg(not(windows))]
-const LOCK_STALE: Duration = Duration::from_secs(60 * 60);
 
 /// The manifest channel of a followed release.
 #[must_use]
@@ -342,62 +337,27 @@ pub fn create_shortcuts(
     Ok(made)
 }
 
-/// One download at a time. On Windows the lock is the open file itself, opened without sharing:
-/// the system closes it when the process ends however it ends, so a download that was killed or
-/// crashed leaves no lock behind (it used to block every install for an hour with "another
-/// Phoenix download is running"). Elsewhere it is a marker file, stale after an hour.
+/// One download at a time. The system holds the lock, not the file being there
+/// ([`crate::apply_lock`]): it ends with the process, however that ends, so a download that was
+/// killed or crashed leaves no lock behind (it used to block every install for an hour with
+/// "another Phoenix download is running").
 struct Lock {
+    #[cfg_attr(not(windows), allow(dead_code))]
     path: PathBuf,
     held: Option<fs::File>,
 }
 
-impl Lock {
-    #[cfg(windows)]
-    fn take(data_dir: &Path) -> io::Result<Option<Lock>> {
-        use std::os::windows::fs::OpenOptionsExt;
-        /// `ERROR_SHARING_VIOLATION`: another process has the file open.
-        const SHARING_VIOLATION: i32 = 32;
-        fs::create_dir_all(data_dir)?;
-        let path = data_dir.join("phoenix-update.lock");
-        match fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .share_mode(0)
-            .open(&path)
-        {
-            Ok(file) => Ok(Some(Lock {
-                path,
-                held: Some(file),
-            })),
-            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
+/// The lock's file in the data folder.
+pub const LOCK_FILE: &str = "phoenix-update.lock";
 
-    #[cfg(not(windows))]
+impl Lock {
     fn take(data_dir: &Path) -> io::Result<Option<Lock>> {
         fs::create_dir_all(data_dir)?;
-        let path = data_dir.join("phoenix-update.lock");
-        let stale = fs::metadata(&path)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| {
-                SystemTime::now()
-                    .duration_since(t)
-                    .is_ok_and(|a| a > LOCK_STALE)
-            });
-        if stale {
-            let _ = fs::remove_file(&path);
-        }
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(_) => Ok(Some(Lock { path, held: None })),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(None),
-            Err(e) => Err(e),
-        }
+        let path = data_dir.join(LOCK_FILE);
+        Ok(crate::apply_lock::open(&path)?.map(|file| Lock {
+            path,
+            held: Some(file),
+        }))
     }
 }
 
@@ -405,6 +365,9 @@ impl Drop for Lock {
     fn drop(&mut self) {
         // Closed first: Windows cannot remove a file that is open without sharing.
         drop(self.held.take());
+        // Not on Unix: another process may have opened this file and wait on its lock, while a
+        // third would then make a new one.
+        #[cfg(windows)]
         let _ = fs::remove_file(&self.path);
     }
 }
@@ -805,24 +768,20 @@ mod tests {
         assert_eq!(run_update(&Fake::new(), &data, &app).unwrap(), Update::Busy);
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_lock_left_by_a_killed_download_does_not_block() {
         let t = tempfile::tempdir().unwrap();
         let data = t.path().join("data");
         fs::create_dir_all(&data).unwrap();
         // What a download that was killed leaves: the file, and no process holding it.
-        fs::write(data.join("phoenix-update.lock"), b"").unwrap();
+        fs::write(data.join(LOCK_FILE), b"").unwrap();
         let taken = Lock::take(&data).unwrap();
         assert!(taken.is_some(), "a lock nobody holds is free");
         drop(taken);
         let again = Lock::take(&data).unwrap().unwrap();
         assert!(Lock::take(&data).unwrap().is_none(), "held while taken");
         drop(again);
-        assert!(
-            !data.join("phoenix-update.lock").exists(),
-            "removed when let go"
-        );
+        assert!(Lock::take(&data).unwrap().is_some(), "free when let go");
     }
 
     #[test]
