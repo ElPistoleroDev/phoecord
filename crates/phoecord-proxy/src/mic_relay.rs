@@ -126,7 +126,13 @@ impl MicRelay {
             .changed
             .wait_timeout_while(s, self.answer, waiting)
             .unwrap_or_else(PoisonError::into_inner);
-        s.asked.remove(&id).flatten()
+        let answer = s.asked.remove(&id).flatten();
+        if answer.is_none() {
+            // Said to be unplayed: what of it was not sent yet must not play later.
+            s.queue
+                .retain(|m| !matches!(m, Msg::MicPush { id: of, .. } if *of == id));
+        }
+        answer
     }
 }
 
@@ -279,6 +285,17 @@ mod tests {
             assert!(relay.state().asked.is_empty());
             drop(rx);
         });
+    }
+
+    #[test]
+    fn a_sound_nobody_took_in_time_is_not_sent_later() {
+        let relay = MicRelay::new(Duration::from_millis(30));
+        relay.state().loader = Some(1);
+        assert_eq!(
+            relay.play(&vec![[0.5, 0.5]; ipc::MIC_FRAMES * 2], 1.0),
+            Err(Refused::Microphone(Mic::OutOfReach))
+        );
+        assert!(relay.state().queue.is_empty());
     }
 
     #[test]
