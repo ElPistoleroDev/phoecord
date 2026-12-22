@@ -182,6 +182,8 @@ struct Pending {
 #[derive(Clone)]
 struct CachedText {
     authored: bool,
+    /// Who wrote the message, when its payload said.
+    author: Option<u64>,
     text: String,
     from_embed: bool,
 }
@@ -339,7 +341,11 @@ impl Translations {
                 if stale {
                     messages.entries.remove(&id);
                 }
-                if let Some(text) = content {
+                if let Some(mut text) = content {
+                    // A partial update may leave the author out.
+                    text.author = text
+                        .author
+                        .or_else(|| messages.contents.get(&id).and_then(|c| c.author));
                     messages.contents.insert(id, text);
                 } else if sent {
                     messages.contents.remove(&id);
@@ -616,7 +622,11 @@ impl Translations {
                     .as_ref()
                     .is_none_or(|c| e.about.as_ref() != Some(&c.text))
         });
-        if let Some(text) = now {
+        if let Some(mut text) = now {
+            // A partial update may leave the author out.
+            text.author = text
+                .author
+                .or_else(|| messages.contents.get(&id).and_then(|c| c.author));
             messages.contents.insert(id, text);
         } else {
             messages.contents.remove(&id);
@@ -647,6 +657,7 @@ impl Translations {
             // What the way back is checked against ([`Translations::going_out`]).
             let text = CachedText {
                 authored: true,
+                author: None,
                 text: text.clone(),
                 from_embed: false,
             };
@@ -948,6 +959,7 @@ fn message_content(m: &Val) -> Option<CachedText> {
         return Some(CachedText {
             text: text.to_owned(),
             from_embed: false,
+            author: m.id_at(&["author", "id"]),
             authored: m.str_at(&["content"]) == Some(text)
                 && m.get("type")
                     .and_then(Val::as_i64)
@@ -986,6 +998,7 @@ fn message_content(m: &Val) -> Option<CachedText> {
     (!text.is_empty()).then_some(CachedText {
         text,
         from_embed: true,
+        author: m.id_at(&["author", "id"]),
         authored: false,
     })
 }
@@ -1416,7 +1429,16 @@ impl Translate {
             }
         };
         let (result, whole) = self.provider(host, &raw, from, to);
-        let rendered = whole.filter(|_| local && authored && channel != 0);
+        // Your own message keeps its text: Discord's editor starts from the text the client holds,
+        // so a saved edit would send the translation to everyone.
+        let own = self
+            .translations
+            .lock()
+            .contents
+            .get(&id)
+            .and_then(|c| c.author)
+            .is_some_and(|author| host.self_ids().contains(&author));
+        let rendered = whole.filter(|_| local && authored && channel != 0 && !own);
         let native = rendered.is_some();
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
@@ -2075,6 +2097,43 @@ mod tests {
         click(&p, &mut h, 5);
         assert!(model.lock().entries.get(&5).unwrap().replaced());
         (model, p, h)
+    }
+
+    #[test]
+    fn your_own_message_keeps_its_text() {
+        // 70 and 80 are the two accounts signed in.
+        for (author, replaced) in [
+            (None, true),
+            (Some(90), true),
+            (Some(70), false),
+            (Some(80), false),
+        ] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let mut h = bonjour();
+            replacing(&mut h);
+            (h.self_id, h.other_accounts) = (Some(70), vec![80]);
+            let who = match author {
+                None => String::new(),
+                Some(id) => format!(r#","author":{{"id":"{id}"}}"#),
+            };
+            gateway(
+                &p,
+                &mut h,
+                "MESSAGE_CREATE",
+                &format!(r#"{{"id":"5","channel_id":"8","content":"Salut"{who}}}"#),
+            );
+            // An edit whose payload names no author.
+            gateway(&p, &mut h, "MESSAGE_UPDATE", ORIGINAL);
+            click(&p, &mut h, 5);
+            let messages = model.lock();
+            let entry = messages.entries.get(&5).unwrap();
+            assert!(matches!(
+                &entry.shown,
+                MessageTranslation::Translated { native, text, .. }
+                    if *native == replaced && text == "Hello"
+            ));
+        }
     }
 
     fn dismiss(p: &Translate, h: &mut Rec) {
