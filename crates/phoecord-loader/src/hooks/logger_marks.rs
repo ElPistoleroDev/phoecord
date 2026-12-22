@@ -66,7 +66,11 @@ const DIRTY_MAX: usize = 256;
 /// push comes from a thread that cannot ask the client for a frame, so the UI thread's frame
 /// callback does it ([`super::row_ui::repaint_marked`]).
 pub fn take_dirty() -> Vec<u64> {
-    std::mem::take(&mut *DIRTY.lock().unwrap_or_else(|e| e.into_inner()))
+    take(&DIRTY)
+}
+
+fn take(queue: &std::sync::Mutex<Vec<u64>>) -> Vec<u64> {
+    std::mem::take(&mut *queue.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// Whether `new` is a mark the row must draw again against `old` (what it was drawn with).
@@ -84,6 +88,17 @@ fn needs_repaint(old: Option<&Mark>, new: &Mark) -> bool {
 /// Applies one `logger.push` to `marks`. A mark that is newly deleted or edited is queued for
 /// [`take_dirty`], so its row is drawn again within a frame, not after a fixed delay.
 pub fn apply(marks: &Marks, reset: bool, put: &[WireMark], remove: &[u64]) {
+    apply_queueing(&DIRTY, marks, reset, put, remove);
+}
+
+/// [`apply`] with the queue to fill: the process has one, a test brings its own.
+fn apply_queueing(
+    to_draw: &std::sync::Mutex<Vec<u64>>,
+    marks: &Marks,
+    reset: bool,
+    put: &[WireMark],
+    remove: &[u64],
+) {
     if reset {
         marks.clear();
     }
@@ -99,7 +114,7 @@ pub fn apply(marks: &Marks, reset: bool, put: &[WireMark], remove: &[u64]) {
         marks.forget(*id);
     }
     if !dirty.is_empty() {
-        let mut queue = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queue = to_draw.lock().unwrap_or_else(|e| e.into_inner());
         queue.extend(dirty);
         let over = queue.len().saturating_sub(DIRTY_MAX);
         queue.drain(..over);
@@ -261,7 +276,12 @@ mod tests {
     #[test]
     fn a_newly_deleted_or_edited_mark_asks_for_a_repaint() {
         let marks = Marks::default();
-        take_dirty();
+        // Its own queue: other tests push marks into the process's one while this runs.
+        let queue = std::sync::Mutex::default();
+        let apply = |marks: &Marks, reset, put: &[WireMark], remove: &[u64]| {
+            apply_queueing(&queue, marks, reset, put, remove)
+        };
+        let take_dirty = || take(&queue);
         // Bare, then deleted: the row must draw again.
         let mut plain = wire(31, false);
         plain.changes.clear();
