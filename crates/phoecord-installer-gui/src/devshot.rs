@@ -2,7 +2,8 @@
 //!
 //! `PHOECORD_GUI_SHOT=<file.png>` saves the window at `PHOECORD_GUI_SHOT_AT` seconds (default 2.5)
 //! and closes it. `PHOECORD_GUI_SIZE=<w>x<h>` sets the window size, `PHOECORD_GUI_TAB=<n>` opens
-//! tab `n` (0-based), `PHOECORD_GUI_NOONBOARD=1` skips the onboarding and the terms, and `PHOECORD_GUI_STEP=<n>` the onboarding step `n`. Use with `--dry-run`
+//! tab `n` (0-based), `PHOECORD_GUI_NOONBOARD=1` skips the onboarding and the terms, and `PHOECORD_GUI_STEP=<n>` the onboarding step `n`.
+//! `PHOECORD_GUI_FLOW_DIALOG=1` opens the Flow driver's question. Use with `--dry-run`
 //! (and `--demo`) so nothing real is touched. Release builds compile none of it.
 
 use eframe::egui;
@@ -28,6 +29,11 @@ pub fn tab() -> Option<usize> {
 /// `PHOECORD_GUI_NOONBOARD`: straight to the main window (no onboarding, terms taken as read).
 pub fn main_window() -> bool {
     var("PHOECORD_GUI_NOONBOARD").is_some()
+}
+
+/// `PHOECORD_GUI_FLOW_DIALOG`: the Bypass tab's question before the driver is installed.
+pub fn flow_dialog() -> bool {
+    var("PHOECORD_GUI_FLOW_DIALOG").is_some()
 }
 
 pub fn step() -> Option<u8> {

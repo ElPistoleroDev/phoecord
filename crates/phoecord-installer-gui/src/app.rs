@@ -26,15 +26,18 @@ pub enum Tab {
     Plugins,
     Themes,
     Settings,
+    /// Reaching Discord on blocked networks (experimental).
+    Bypass,
     About,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; 6] = [
         Tab::Install,
         Tab::Plugins,
         Tab::Themes,
         Tab::Settings,
+        Tab::Bypass,
         Tab::About,
     ];
     fn index(self) -> usize {
@@ -46,6 +49,7 @@ impl Tab {
             Tab::Plugins => icon::PUZZLE_PIECE,
             Tab::Themes => icon::PALETTE,
             Tab::Settings => icon::GEAR_SIX,
+            Tab::Bypass => icon::GLOBE_HEMISPHERE_WEST,
             Tab::About => icon::INFO,
         }
     }
@@ -55,6 +59,7 @@ impl Tab {
             Tab::Plugins => "gui-tab-plugins",
             Tab::Themes => "gui-tab-themes",
             Tab::Settings => "gui-tab-settings",
+            Tab::Bypass => "gui-tab-bypass",
             Tab::About => "gui-tab-about",
         }
     }
@@ -111,6 +116,8 @@ pub enum Dialog {
     StartFailed(Box<crate::backend::LaunchFailure>),
     /// Reset the theme project to PDSTheme's defaults.
     ResetTheme,
+    /// Before installing the Flow driver: what it puts on the PC.
+    FlowInstall,
     /// Delete one of the user's saved PhoeCord themes (its folder file).
     DeleteTheme {
         id: String,
@@ -178,6 +185,8 @@ pub struct App {
     pub reduce_motion: bool,
     /// PDSTheme's UI sounds, played by the themes tab (`crate::sound`).
     pub sounds: crate::sound::Sounds,
+    /// The Bypass tab (`tabs/bypass.rs`).
+    pub bypass: crate::tabs::bypass::State,
     /// The themes tab (`tabs/themes.rs`).
     pub themes: crate::tabs::themes::State,
     /// PhoeCord's own updates: the latest note and the last error (`crate::update`).
@@ -274,6 +283,7 @@ impl App {
             window_tries: 0,
             reduce_motion,
             sounds: crate::sound::Sounds::new(sounds_on),
+            bypass: Default::default(),
             themes: crate::tabs::themes::State::load(
                 cc.storage
                     .and_then(|s| s.get_string(crate::tabs::themes::STORE_KEY)),
@@ -298,6 +308,9 @@ impl App {
             if crate::devshot::main_window() {
                 app.onboarding = None;
                 app.terms_needed = false;
+            }
+            if crate::devshot::flow_dialog() {
+                app.dialog = Some(Dialog::FlowInstall);
             }
             if let Some(s) = crate::devshot::step() {
                 app.onboarding = Some(s.min(crate::onboarding::DONE));
@@ -448,6 +461,7 @@ impl App {
     fn handle(&mut self, ctx: &egui::Context, m: Msg) {
         match m {
             Msg::Update(n) => self.update_noted(ctx, n),
+            Msg::FlowDriver(e) => self.flow_driver(ctx, e),
             Msg::LogsCollected(r) => self.logs_collected(ctx, r),
             Msg::UpdateChecked(st) => {
                 // No toast: the answer is on the button's line in Settings.
@@ -794,7 +808,7 @@ impl App {
             }
             widgets::focus_ring(ui, &resp, r, theme::R_CONTROL);
         }
-        // Up and down move between tabs when one has focus; Ctrl (Cmd) + 1–5 from anywhere.
+        // Up and down move between tabs when one has focus; Ctrl (Cmd) + 1–6 from anywhere.
         let focused = (0..Tab::ALL.len()).any(|i| ctx.memory(|m| m.has_focus(id.with(i))));
         if focused {
             let (up, dn) = ctx.input(|i| {
@@ -820,6 +834,7 @@ impl App {
                 egui::Key::Num3,
                 egui::Key::Num4,
                 egui::Key::Num5,
+                egui::Key::Num6,
             ];
             for (i, k) in keys.iter().enumerate() {
                 if ctx.input_mut(|inp| inp.consume_key(egui::Modifiers::COMMAND, *k)) {
@@ -956,6 +971,7 @@ impl App {
                             Tab::Install => self.install_tab(ui),
                             Tab::Plugins => self.plugins_tab(ui),
                             Tab::Settings => self.settings_tab(ui),
+                            Tab::Bypass => self.bypass_tab(ui),
                             Tab::About => self.about_tab(ui),
                             Tab::Themes => {}
                         }
@@ -1142,7 +1158,7 @@ impl App {
 
     /// Ask before closing the window while a job changes the machine.
     fn busy(&self) -> bool {
-        matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling)
+        matches!(self.flow, Flow::Installing { .. } | Flow::Uninstalling) || self.bypass.busy()
     }
 }
 

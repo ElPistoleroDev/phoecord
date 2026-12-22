@@ -516,6 +516,7 @@ impl App {
                     _ => true,
                 }
             }
+            Dialog::FlowInstall => self.flow_install_dialog(ui),
             Dialog::ResetTheme => self.reset_theme_dialog(ui),
             Dialog::DeleteTheme { id, name } => self.delete_theme_dialog(ui, id, name),
             Dialog::VencordDone(_) | Dialog::VencordNone => self.vencord_dialog(ui, d),

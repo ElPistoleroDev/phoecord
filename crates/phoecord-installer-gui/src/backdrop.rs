@@ -144,11 +144,12 @@ pub fn glow(p: &egui::Painter, c: Pos2, r: egui::Vec2, col: Color32) {
 /// The light of each main tab (by index): it moves across the top as the tabs go down the
 /// sidebar, so the window's light follows the selection.
 pub fn tab_light(i: usize) -> Light {
-    const L: [Light; 5] = [
+    const L: [Light; 6] = [
         Light::new(0.78, 0.10, 0.95),
         Light::new(0.92, 0.32, 0.85),
         Light::new(0.55, 0.02, 1.05),
         Light::new(0.25, 0.12, 0.85),
+        Light::new(0.80, 0.24, 0.95),
         Light::new(0.50, 0.42, 0.90),
     ];
     L[i.min(L.len() - 1)]
@@ -194,7 +195,7 @@ mod tests {
             assert!(step_light(s).size > 0.5);
         }
         // Neighbouring tabs differ, so a switch always moves the light.
-        for i in 0..4 {
+        for i in 0..5 {
             assert_ne!(tab_light(i), tab_light(i + 1));
         }
     }
