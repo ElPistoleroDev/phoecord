@@ -2348,8 +2348,9 @@ impl Plugin for MessageLogger {
             Event::RestResponse {
                 method,
                 route,
+                // A refusal or a rate limit is not a page: the client reads it as it is.
+                status: 200..=299,
                 body,
-                ..
             } if wants_history(method, route) => {
                 for m in body.as_list() {
                     self.remember(&s, st, m);

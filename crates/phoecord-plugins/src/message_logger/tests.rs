@@ -900,6 +900,29 @@ fn a_deleted_message_goes_back_into_the_history_the_client_loads() {
     assert_eq!(v, Verdict::Pass);
 }
 
+/// Discord's refusal of a history request (a rate limit, no access) reaches the client as it is:
+/// the wait it asks for is in the body.
+#[test]
+fn a_refused_history_request_is_left_alone() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    create(&p, &mut h, 140, 9, 2, "gone");
+    delete(&p, &mut h, 140, 9);
+    h.query = Some("limit=50".into());
+    let limited = r#"{"message":"You are being rate limited.","retry_after":1.5}"#;
+    let mut body = j(limited);
+    let v = p.on_event(
+        &mut h,
+        Event::RestResponse {
+            method: "GET",
+            route: "/channels/9/messages",
+            status: 429,
+            body: &mut body,
+        },
+    );
+    assert_eq!((v, body), (Verdict::Pass, j(limited)));
+}
+
 /// On Linux the client loads a channel's history before the loader subscribes: what went out
 /// with its lines in the text goes out again without them once a row draws the marks.
 #[test]
