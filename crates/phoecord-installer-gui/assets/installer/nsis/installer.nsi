@@ -392,6 +392,8 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+; PhoeCord: its own string; the Russian one is in Russian.nsh.
+LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being installed or updated right now. Wait until it is done, then try again."
 
 !macro SetContext
   !if "${INSTALLMODE}" == "currentUser"
@@ -408,6 +410,50 @@ FunctionEnd
     !else
       SetRegView 32
     !endif
+  ${EndIf}
+!macroend
+
+; PhoeCord: `/LAUNCHCLIENT` runs `phoecord resume-launch`, which reads the arguments the launch
+; kept in `<data>\updates\relaunch.json` (task 2.4.5, owner 2026-12-11). A silent setup does so
+; without the switch too when that file is there: Discord was opened again while the setup ran.
+!macro PhoeCordResumeLaunch
+  StrCpy $R1 0
+  ClearErrors
+  ${GetOptions} $CMDLINE "/LAUNCHCLIENT" $R0
+  ${IfNot} ${Errors}
+    StrCpy $R1 1
+  ${ElseIf} ${Silent}
+  ${AndIf} ${FileExists} "$APPDATA\phoecord\updates\relaunch.json"
+    StrCpy $R1 1
+  ${EndIf}
+  ${If} $R1 = 1
+  ${AndIf} ${FileExists} "$INSTDIR\phoecord.exe"
+    ; Hidden: phoecord.exe is a console program and a plain `Exec` opens a console window that
+    ; the user then sees through the whole start (owner, 2026-12-13).
+    ExecShell "open" '$INSTDIR\phoecord.exe' 'resume-launch' SW_HIDE
+  ${EndIf}
+!macroend
+
+; PhoeCord: one setup at a time. Two at once (two starts that found the same update, from a
+; PhoeCord that has no lock of its own yet) ended each other's phoecord.exe. The mutex goes with the
+; process, so a setup that crashed blocks nobody. A silent second setup waits for the first and
+; then only does what its caller expects after it: the window, Discord. It installs nothing.
+!macro PhoeCordOneSetup
+  System::Call 'kernel32::CreateMutex(p 0, i 1, t "PhoeCordSetup") p .r1 ?e'
+  Pop $0
+  ${If} $0 = 183 ; ERROR_ALREADY_EXISTS
+    ${If} ${Silent}
+      System::Call 'kernel32::WaitForSingleObject(p r1, i 120000) i .r0'
+      ClearErrors
+      ${GetOptions} $CMDLINE "/R" $R0
+      ${IfNot} ${Errors}
+        Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
+      ${EndIf}
+      !insertmacro PhoeCordResumeLaunch
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(phoecordSetupRunning)"
+    ${EndIf}
+    Quit
   ${EndIf}
 !macroend
 
@@ -444,6 +490,7 @@ Function .onInit
     Call RestorePreviousInstallLocation
   ${EndIf}
 
+  !insertmacro PhoeCordOneSetup
 
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
@@ -522,16 +569,22 @@ SectionEnd
   ${EndIf}
 !macroend
 
-; PhoeCord: `/LAUNCHCLIENT` runs `phoecord resume-launch`, which reads the arguments the launch
-; kept in `<data>\updates\relaunch.json` (task 2.4.5, owner 2026-12-11).
-!macro PhoeCordResumeLaunch
-  ClearErrors
-  ${GetOptions} $CMDLINE "/LAUNCHCLIENT" $R0
-  ${IfNot} ${Errors}
-  ${AndIf} ${FileExists} "$INSTDIR\phoecord.exe"
-    ; Hidden: phoecord.exe is a console program and a plain `Exec` opens a console window that
-    ; the user then sees through the whole start (owner, 2026-12-13).
-    ExecShell "open" '$INSTDIR\phoecord.exe' 'resume-launch' SW_HIDE
+; PhoeCord: a program or DLL that is in use cannot be overwritten or deleted, but Windows lets it be
+; renamed: it moves aside into `loader\` as a `.tmp`, which the next setup or the uninstaller
+; deletes. One that is not in use stays as it is.
+!macro PhoeCordMoveAside FILE
+  ${If} ${FileExists} "${FILE}"
+    ClearErrors
+    FileOpen $R1 "${FILE}" a
+    ${If} ${Errors}
+      GetTempFileName $R1 "$INSTDIR\loader"
+      Delete $R1
+      Rename "${FILE}" $R1
+      Delete /REBOOTOK $R1
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+    ClearErrors
   ${EndIf}
 !macroend
 
@@ -540,6 +593,11 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning
   !insertmacro PhoeCordStopProxies
+  ; PhoeCord: one started again since (a second click, sign-in) must not keep the old phoecord.exe
+  ; beside the new loader.
+  CreateDirectory "$INSTDIR\loader"
+  !insertmacro PhoeCordMoveAside "$INSTDIR\phoecord.exe"
+  !insertmacro PhoeCordMoveAside "$INSTDIR\${MAINBINARYNAME}.exe"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -703,6 +761,21 @@ Section Uninstall
     Pop $R0
   ${EndIf}
 
+  ; PhoeCord: `uninstall` stops the proxies it finds. One that still runs keeps its file, and the
+  ; folder with it. Ended by name only then: another copy (PhoeCord Portable) has the same name.
+  ${If} ${FileExists} "$INSTDIR\phoecord.exe"
+    ClearErrors
+    FileOpen $R1 "$INSTDIR\phoecord.exe" a
+    ${If} ${Errors}
+      nsis_tauri_utils::KillProcess "phoecord.exe"
+      Pop $R0
+      Sleep 500
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -732,9 +805,12 @@ Section Uninstall
     !endif
   {{/each}}
 
-  ; PhoeCord: the loader folder.
+  ; PhoeCord: the loader folder, with what updates moved aside. A running Discord keeps the DLL it
+  ; has loaded; that one goes at the next reboot where Windows allows it.
+  Delete "$INSTDIR\loader\*.tmp"
+  !insertmacro PhoeCordMoveAside "$INSTDIR\loader\version.dll"
   Delete "$INSTDIR\loader\version.dll"
-  RMDir "$INSTDIR\loader"
+  RMDir /REBOOTOK "$INSTDIR\loader"
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"

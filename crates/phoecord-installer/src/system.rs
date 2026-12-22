@@ -89,6 +89,7 @@ pub trait System {
     fn is_trusted(&self, ca_pem: &Path) -> Result<bool>;
     /// Windows: set `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\<name>`.
     fn run_key_set(&self, name: &str, value: &str) -> Result<()>;
+    /// Windows: delete that value; one that is not there is `Ok`.
     fn run_key_delete(&self, name: &str) -> Result<()>;
     /// Windows: every string (`REG_SZ`) value of that Run key as (name, value). Values of other
     /// kinds are left out: they cannot be put back exactly the way a string can.
@@ -105,6 +106,8 @@ pub trait System {
     /// Linux: `systemctl --user enable --now <unit>`.
     fn systemd_enable(&self, unit: &str) -> Result<()>;
     fn systemd_disable(&self, unit: &str) -> Result<()>;
+    /// Linux: `systemctl --user restart <unit>` (starts it when it does not run).
+    fn systemd_restart(&self, unit: &str) -> Result<()>;
     /// Stop the PhoeCord proxy processes (`<exe> run` or `<exe> launch ...`) of the binaries in
     /// `exes`, except the calling process. Returns the process ids stopped; none running is `Ok([])`.
     fn stop_proxies(&self, exes: &[PathBuf]) -> Result<Vec<u32>>;
@@ -215,6 +218,12 @@ const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_KEY: &str =
     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
+/// Lists the `phoecord.exe` processes (pid, tab, command line). In UTF-8: PowerShell prints in the
+/// console code page otherwise, and a user name with non-Latin letters in the path never matches.
+const LIST_PROXIES: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+    Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" | \
+    ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }";
+
 fn run(cmd: &mut Command) -> Result<()> {
     let what = format!("{cmd:?}");
     let out = cmd.output().with_context(|| format!("running {what}"))?;
@@ -225,6 +234,20 @@ fn run(cmd: &mut Command) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// `reg delete` fails for a value that is not there (the user or a cleaner took it out), which is
+/// what the caller wants. `deleted` stays an error while the value is there, and when the key
+/// cannot be read at all: then nobody knows.
+fn gone_is_deleted(
+    deleted: Result<()>,
+    value_there: impl Fn() -> bool,
+    key_readable: impl Fn() -> bool,
+) -> Result<()> {
+    match deleted {
+        Err(_) if !value_there() && key_readable() => Ok(()),
+        other => other,
+    }
 }
 
 /// Last line of defence of portable mode: [`RealSystem`] refuses to write the registry, a
@@ -266,7 +289,12 @@ impl System for RealSystem {
 
     fn run_key_delete(&self, name: &str) -> Result<()> {
         host_write_now("the Run key")?;
-        run(phoecord_proxy::process::command("reg").args(["delete", RUN_KEY, "/v", name, "/f"]))
+        let reg = |args: &[&str]| run(phoecord_proxy::process::command("reg").args(args));
+        gone_is_deleted(
+            reg(&["delete", RUN_KEY, "/v", name, "/f"]),
+            || reg(&["query", RUN_KEY, "/v", name]).is_ok(),
+            || reg(&["query", RUN_KEY]).is_ok(),
+        )
     }
 
     fn run_key_list(&self) -> Result<Vec<(String, String)>> {
@@ -363,6 +391,11 @@ impl System for RealSystem {
             .args(["--user", "disable", "--now", unit]))
     }
 
+    fn systemd_restart(&self, unit: &str) -> Result<()> {
+        host_write_now("systemd")?;
+        run(phoecord_proxy::process::command("systemctl").args(["--user", "restart", unit]))
+    }
+
     fn shortcut_create(
         &self,
         lnk: &Path,
@@ -391,14 +424,12 @@ impl System for RealSystem {
         let os = Os::current();
         let out = if os == Os::Windows {
             phoecord_proxy::process::command("powershell")
-                .args([
-                    "-NoProfile",
-                    "-Command",
-                    "Get-CimInstance Win32_Process -Filter \"Name='phoecord.exe'\" |                      ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }",
-                ])
+                .args(["-NoProfile", "-Command", LIST_PROXIES])
                 .output()
         } else {
-            phoecord_proxy::process::command("ps").args(["-eo", "pid=,args="]).output()
+            phoecord_proxy::process::command("ps")
+                .args(["-eo", "pid=,args="])
+                .output()
         }
         .context("listing processes")?;
         let listing = String::from_utf8_lossy(&out.stdout);
@@ -521,6 +552,9 @@ pub mod fake {
         fn systemd_disable(&self, unit: &str) -> Result<()> {
             self.hit(format!("systemd_disable {unit}"))
         }
+        fn systemd_restart(&self, unit: &str) -> Result<()> {
+            self.hit(format!("systemd_restart {unit}"))
+        }
         fn shortcut_create(
             &self,
             lnk: &Path,
@@ -567,6 +601,26 @@ pub mod fake {
             applications_dir: root.join("home/.local/share/applications"),
             portable: false,
         }
+    }
+
+    #[test]
+    fn finds_the_proxy_under_a_cyrillic_user_name() {
+        assert!(LIST_PROXIES.starts_with("[Console]::OutputEncoding = [Text.Encoding]::UTF8;"));
+        let exe = "C:\\Users\\Имя\\AppData\\Local\\PhoeCord\\phoecord.exe";
+        let listing = format!("10\t\"{exe}\" run\r\n");
+        assert_eq!(
+            select_proxy_pids(&listing, &[PathBuf::from(exe)], Os::Windows, 1),
+            vec![10]
+        );
+    }
+
+    #[test]
+    fn a_run_value_that_is_gone_counts_as_deleted() {
+        let failed = || Err(anyhow::anyhow!("reg failed"));
+        assert!(gone_is_deleted(Ok(()), || true, || true).is_ok());
+        assert!(gone_is_deleted(failed(), || false, || true).is_ok());
+        assert!(gone_is_deleted(failed(), || true, || true).is_err());
+        assert!(gone_is_deleted(failed(), || false, || false).is_err());
     }
 
     #[test]

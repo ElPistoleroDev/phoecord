@@ -25,6 +25,7 @@
 //!
 //! Network access goes through [`Fetch`], so tests use a fake and never touch the network.
 
+use crate::apply_lock::{self, ApplyLock};
 use crate::system::Os;
 use anyhow::{Context, Result, anyhow, bail};
 use semver::Version;
@@ -685,7 +686,9 @@ impl<'a> Updater<'a> {
         };
         if let Some(p) = &s.pending
             && p.version == version
-            && self.file_ok(p)
+            // One that failed to install is not downloaded again on its own, whatever became of
+            // its file: only a newer release replaces it.
+            && (p.attempts >= MAX_ATTEMPTS || self.file_ok(p))
         {
             return Ok(Checked::Ready(p.clone()));
         }
@@ -851,6 +854,32 @@ impl<'a> Updater<'a> {
         }
     }
 
+    /// The lock to install `p`, the download [`Self::ready`] gave; `None` when another process is
+    /// installing it, or did so since. Hand it to [`execute`].
+    pub fn lock(&self, p: &Pending) -> Option<ApplyLock> {
+        let lock = ApplyLock::take(&self.dir)
+            .inspect_err(|e| tracing::warn!("cannot lock the update: {e}"))
+            .ok()
+            .flatten()?;
+        (self.state().pending.as_ref() == Some(p)).then_some(lock)
+    }
+
+    /// Whether another process is installing a newer PhoeCord than this one right now. The new
+    /// build, started by the setup while it still runs, is not newer than itself: `false`.
+    pub fn being_applied(&self) -> bool {
+        !self.portable
+            && self
+                .state()
+                .pending
+                .is_some_and(|p| self.is_newer(&p.version))
+            && ApplyLock::is_held(&self.dir)
+    }
+
+    /// Waits for that install, at most [`apply_lock::WAIT`]. `false`: it still runs.
+    pub fn wait_applied(&self) -> bool {
+        ApplyLock::wait(&self.dir, apply_lock::WAIT)
+    }
+
     /// Count one try to install the pending update; call it right before [`execute`].
     pub fn begin_apply(&self) -> Result<()> {
         let mut s = self.state();
@@ -939,7 +968,7 @@ pub fn plan(
     window: &Path,
     autostart: bool,
 ) -> Option<Vec<Action>> {
-    // NSIS `/D=` must be the last argument and is not quoted. It pins the setup to the folder
+    // NSIS `/D=` must be the last argument and is not quoted ([`add_args`]). It pins the setup to the folder
     // of the running install: without it the setup takes the folder from the registry, and a
     // stale entry (an install that was moved or removed) sends the update to the wrong place.
     let spawn = |args: &[&str]| Action::Spawn {
@@ -1008,19 +1037,45 @@ pub fn plan(
     })
 }
 
-/// Carry out [`plan`]'s actions. `restart_proxy` stops PhoeCord's proxies (the autostart service
+/// Adds `args` to `cmd`, `/D=<folder>` as it stands. NSIS takes that switch only right after a space
+/// and reads it to the end of the line, "must not contain any quotes, even if the path contains
+/// spaces" (its manual, 3.2.1; `exehead/Main.c`); `Command::args` puts an argument with a space in
+/// quotes, and the setup then went to the folder in the registry instead.
+fn add_args(cmd: &mut Command, args: &[String]) {
+    for a in args {
+        #[cfg(windows)]
+        if a.starts_with("/D=") {
+            std::os::windows::process::CommandExt::raw_arg(cmd, a);
+            continue;
+        }
+        cmd.arg(a);
+    }
+}
+
+/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it until
+/// it is done. `restart_proxy` stops PhoeCord's proxies (the autostart service
 /// starts them again). Returns `true` when the caller must exit now (a spawned installer or a
 /// relaunched window takes over).
-pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Result<bool> {
+pub fn execute(
+    actions: &[Action],
+    lock: ApplyLock,
+    restart_proxy: &dyn Fn() -> Result<()>,
+) -> Result<bool> {
     let mut exit = false;
+    let mut lock = Some(lock);
     for a in actions {
         match a {
             Action::Spawn { program, args } => {
                 // The setup must not inherit the "this is the copy without a window" mark of a
                 // `phoecord launch` that started it: what it starts has to decide for itself
                 // (`phoecord-cli`'s `detach`).
-                Command::new(program)
-                    .args(args)
+                let mut setup = Command::new(program);
+                add_args(&mut setup, args);
+                #[cfg(windows)]
+                if let Some(lock) = lock.take() {
+                    setup.stdin(lock.into_stdin());
+                }
+                setup
                     .env_remove("PHOECORD_DETACHED")
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
@@ -1042,6 +1097,7 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
                 }
             }
             Action::Relaunch { program } => {
+                lock = None;
                 Command::new(program)
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
@@ -1049,6 +1105,7 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
             }
         }
     }
+    drop(lock);
     Ok(exit)
 }
 
@@ -1127,11 +1184,15 @@ pub fn now() -> u64 {
 pub const RECHECK_EVERY: u64 = CHECK_EVERY;
 
 /// Whether `phoecord launch` looks for a release before it starts the client (owner,
-/// 2026-12-12): automatic updates on, nothing downloaded yet (a download is installed by
-/// [`apply_at_launch`] without a lookup), and the last check at least [`CHECK_EVERY`] ago or
+/// 2026-12-12): automatic updates on, no download waiting to be installed (that is done by
+/// [`apply_at_launch`] without a lookup; one that failed [`MAX_ATTEMPTS`] times is not waiting,
+/// and a newer release may be out), and the last check at least [`CHECK_EVERY`] ago or
 /// never. `now` and `State::last_check` are Unix seconds.
 pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
-    auto && state.pending.is_none()
+    auto && state
+        .pending
+        .as_ref()
+        .is_none_or(|p| p.attempts >= MAX_ATTEMPTS)
         && state
             .last_check
             .is_none_or(|t| now.saturating_sub(t) >= CHECK_EVERY)
@@ -1158,7 +1219,7 @@ pub fn save_relaunch(data_dir: &Path, r: &Relaunch) -> Result<()> {
     let dir = data_dir.join(DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = dir.join(RELAUNCH_FILE);
-    std::fs::write(&file, serde_json::to_vec_pretty(r)?)
+    phoecord_core::atomic::write(&file, &serde_json::to_vec_pretty(r)?)
         .with_context(|| format!("writing {}", file.display()))
 }
 
@@ -2009,6 +2070,56 @@ mod tests {
     }
 
     #[test]
+    fn a_launch_looks_again_after_an_update_that_kept_failing() {
+        let now = 1_000_000;
+        let failed = |last_check, attempts| {
+            let mut s = state_at(Some(last_check), true);
+            s.pending.as_mut().unwrap().attempts = attempts;
+            s
+        };
+        let old = now - CHECK_EVERY;
+        assert!(launch_check_due(true, &failed(old, MAX_ATTEMPTS), now));
+        assert!(!launch_check_due(true, &failed(old, MAX_ATTEMPTS - 1), now));
+        assert!(!launch_check_due(true, &failed(old + 1, MAX_ATTEMPTS), now));
+        assert!(!launch_check_due(false, &failed(old, MAX_ATTEMPTS), now));
+    }
+
+    #[test]
+    fn a_version_that_kept_failing_is_not_downloaded_again_but_a_newer_one_is() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1, false).unwrap();
+        for _ in 0..MAX_ATTEMPTS {
+            u.begin_apply().unwrap();
+        }
+        // Even with its file gone (an antivirus took it): only the list is asked for.
+        let file = t.path().join(DIR).join("PhoeCord_0.6.0_x64-setup.exe");
+        std::fs::remove_file(&file).unwrap();
+        let before = f.asked.borrow().len();
+        u.check(1 + CHECK_EVERY, false).unwrap();
+        assert_eq!(f.asked.borrow().len(), before + 1);
+        assert!(!file.exists());
+        assert!(u.ready().unwrap().is_none(), "not offered again");
+        assert!(u.state().error.unwrap().contains("phoecord upgrade"));
+        // The failed one is an older version now: 0.6.0 is the newer one, with fresh tries.
+        let mut s = u.state();
+        s.pending.as_mut().unwrap().version = "0.5.1".into();
+        u.save(&s).unwrap();
+        u.check(1 + 2 * CHECK_EVERY, false).unwrap();
+        let (p, _) = u.ready().unwrap().expect("the newer release installs");
+        assert_eq!((p.version.as_str(), p.attempts), ("0.6.0", 0));
+        assert_eq!(u.state().error, None);
+        // `phoecord upgrade` downloads a failed one again when its file is gone.
+        for _ in 0..MAX_ATTEMPTS {
+            u.begin_apply().unwrap();
+        }
+        std::fs::remove_file(&file).unwrap();
+        u.check(2 + 2 * CHECK_EVERY, true).unwrap();
+        assert!(u.ready().unwrap().is_some());
+    }
+
+    #[test]
     fn a_launch_check_downloads_so_the_same_start_can_install() {
         let t = tempfile::tempdir().unwrap();
         let f = github(b"x", None);
@@ -2075,6 +2186,50 @@ mod tests {
                 .join("PhoeCord_0.6.0_x64-setup.exe")
                 .exists()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_install_folder_reaches_the_setup_without_quotes() {
+        // `echo` prints the rest of its command line as it is.
+        let line = |dir: &str| {
+            let mut c = Command::new("cmd");
+            let args = ["/C", "echo", NSIS_SILENT, NSIS_NO_DESKTOP].map(String::from);
+            add_args(&mut c, &args);
+            add_args(&mut c, &[format!("/D={dir}")]);
+            let out = c.output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim_end().to_string()
+        };
+        let spaced = r"C:\Users\John Smith\AppData\Local\PhoeCord";
+        assert_eq!(line(spaced), format!("/S /NODESKTOP /D={spaced}"));
+        let plain = r"C:\Users\john\AppData\Local\PhoeCord";
+        assert_eq!(line(plain), format!("/S /NODESKTOP /D={plain}"));
+    }
+
+    #[test]
+    fn a_second_start_sees_the_install_and_does_not_start_another() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let first = updater(t.path(), Kind::Nsis, &f);
+        first.check(1, false).unwrap();
+        let second = updater(t.path(), Kind::Nsis, &f);
+        // Both found the download ready.
+        let (p, _) = first.ready().unwrap().unwrap();
+        let (q, _) = second.ready().unwrap().unwrap();
+        assert!(!second.being_applied());
+        let lock = first.lock(&p).unwrap();
+        first.begin_apply().unwrap();
+        assert!(second.being_applied());
+        assert!(second.lock(&q).is_none());
+        // What the setup starts is the new build: nothing to wait for.
+        let mut new = updater(t.path(), Kind::Nsis, &f);
+        new.current = Version::new(0, 6, 0);
+        assert!(!new.being_applied());
+        // Over, and it did not go in: what was ready before that try is not installed blindly.
+        drop(lock);
+        assert!(second.lock(&q).is_none(), "a try was counted since");
+        let (q, _) = second.ready().unwrap().unwrap();
+        assert!(second.lock(&q).is_some());
     }
 
     #[test]

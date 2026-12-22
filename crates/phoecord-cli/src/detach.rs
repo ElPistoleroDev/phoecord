@@ -67,6 +67,28 @@ pub fn opened_by_double_click() -> bool {
     false
 }
 
+/// Whether this is the copy without a window ([`relaunch_hidden`]), or was started by it the same
+/// way: nobody sees what it prints. Not when the mark was only inherited into a terminal, which
+/// may have no window of its own (Windows Terminal) but shares its console with the shell.
+#[cfg(windows)]
+pub fn is_hidden_copy() -> bool {
+    hidden_copy(
+        std::env::var_os(ENV).is_some(),
+        console_visible(),
+        console_processes(),
+    )
+}
+
+#[cfg(not(windows))]
+pub fn is_hidden_copy() -> bool {
+    false
+}
+
+#[cfg(any(windows, test))]
+fn hidden_copy(marked: bool, console_visible: bool, console_processes: Option<u32>) -> bool {
+    already_hidden(marked, console_visible) && console_processes.is_none_or(|n| n == 1)
+}
+
 /// Whether this process's console has a window the user can see.
 #[cfg(windows)]
 fn console_visible() -> bool {
@@ -136,6 +158,14 @@ mod tests {
             "a mark inherited into a visible console"
         );
         assert!(!already_hidden(false, false));
+        assert!(hidden_copy(true, false, Some(1)), "the copy");
+        assert!(hidden_copy(true, false, None), "no console at all");
+        assert!(
+            !hidden_copy(true, false, Some(2)),
+            "a mark inherited into a terminal"
+        );
+        assert!(!hidden_copy(true, true, Some(1)));
+        assert!(!hidden_copy(false, false, Some(1)), "a terminal, a script");
         assert_eq!(
             log_path(Path::new("d")),
             Path::new("d").join("phoecord.log")

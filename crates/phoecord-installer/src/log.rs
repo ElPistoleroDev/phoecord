@@ -5,7 +5,7 @@
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "install.log";
@@ -116,13 +116,23 @@ impl InstallLog {
         &self.path
     }
 
-    /// All entries, oldest first. A missing file is an empty log.
+    /// All entries, oldest first. A missing file is an empty log. A last line that was cut while it
+    /// was written (a full disk, a power cut: no line end, no entry) is left out; any other line
+    /// that is not an entry is an error.
     pub fn read(&self) -> Result<Vec<Entry>> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(t) => t,
+        let bytes = match std::fs::read(&self.path) {
+            Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
         };
+        let last = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let whole = if serde_json::from_slice::<Entry>(&bytes[last..]).is_ok() {
+            &bytes[..]
+        } else {
+            &bytes[..last]
+        };
+        let text = std::str::from_utf8(whole)
+            .with_context(|| format!("{} is not text", self.path.display()))?;
         text.lines()
             .enumerate()
             .filter(|(_, l)| !l.trim().is_empty())
@@ -147,18 +157,29 @@ impl InstallLog {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        // The last write was cut: what is whole is written again, or this line would join the rest.
+        if self.ends_mid_line() {
+            self.rewrite(&self.read()?)?;
+        }
         let line = serde_json::to_string(&Entry { ts, step })?;
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
             .with_context(|| format!("opening {}", self.path.display()))?;
-        writeln!(f, "{line}")?;
+        f.write_all(format!("{line}\n").as_bytes())?;
         f.sync_all()?;
         Ok(true)
     }
 
-    /// Replace the log with `entries`; an empty list deletes the file.
+    fn ends_mid_line(&self) -> bool {
+        let mut bytes = Vec::new();
+        std::fs::File::open(&self.path)
+            .and_then(|mut f| f.read_to_end(&mut bytes))
+            .is_ok_and(|_| bytes.last().is_some_and(|b| *b != b'\n'))
+    }
+
+    /// Replace the log with `entries`, whole or not at all; an empty list deletes the file.
     pub fn rewrite(&self, entries: &[Entry]) -> Result<()> {
         if entries.is_empty() {
             return match std::fs::remove_file(&self.path) {
@@ -171,7 +192,8 @@ impl InstallLog {
             text.push_str(&serde_json::to_string(e)?);
             text.push('\n');
         }
-        std::fs::write(&self.path, text)?;
+        phoecord_core::atomic::write(&self.path, text.as_bytes())
+            .with_context(|| format!("writing {}", self.path.display()))?;
         Ok(())
     }
 }
@@ -211,5 +233,37 @@ mod tests {
         let log = InstallLog::in_dir(t.path());
         std::fs::write(log.path(), "{not json}\n").unwrap();
         assert!(log.read().is_err());
+    }
+
+    #[test]
+    fn a_cut_last_line_is_left_out_and_healed_by_the_next_one() {
+        let t = tempfile::tempdir().unwrap();
+        let log = InstallLog::in_dir(t.path());
+        let file = |name: &str| Step::File {
+            path: format!("/x/{name}").into(),
+        };
+        log.record(file("a")).unwrap();
+        log.record(file("Имя")).unwrap();
+        let whole = std::fs::read(log.path()).unwrap();
+        let first = whole.iter().position(|b| *b == b'\n').unwrap() + 1;
+        // Cut anywhere, inside a letter too: the first entry stays readable.
+        for cut in first..whole.len() - 1 {
+            std::fs::write(log.path(), &whole[..cut]).unwrap();
+            let got = log.read().unwrap_or_else(|e| panic!("cut at {cut}: {e:#}"));
+            assert!(got.len() == 1 || cut == whole.len() - 1, "cut at {cut}");
+            assert!(log.record(file("b")).unwrap());
+            let steps: Vec<_> = log.read().unwrap().into_iter().map(|e| e.step).collect();
+            assert_eq!(steps, [file("a"), file("b")], "cut at {cut}");
+        }
+        // Only the line end is missing: the entry counts.
+        std::fs::write(log.path(), &whole[..whole.len() - 1]).unwrap();
+        assert_eq!(log.read().unwrap().len(), 2);
+        log.record(file("b")).unwrap();
+        assert_eq!(log.read().unwrap().len(), 3);
+        // A power cut may leave zeros.
+        let mut zeros = whole[..first].to_vec();
+        zeros.extend([0; 40]);
+        std::fs::write(log.path(), zeros).unwrap();
+        assert_eq!(log.read().unwrap().len(), 1);
     }
 }
