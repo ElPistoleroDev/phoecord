@@ -7,6 +7,25 @@ pub fn installed() -> Option<String> {
     None
 }
 
+/// The size of the package [`install`] downloads, in bytes; `None` when it is not known. The window
+/// asks once, off its UI thread.
+pub fn package_size() -> Option<u64> {
+    None
+}
+
+/// The error of [`install`] when an antivirus took or locked one of Flow's files: its name, without
+/// a path. The window finds it with `anyhow::Error::downcast_ref`.
+#[derive(Debug)]
+pub struct BlockedFile(pub String);
+
+impl std::fmt::Display for BlockedFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "an antivirus blocked {}", self.0)
+    }
+}
+
+impl std::error::Error for BlockedFile {}
+
 /// Fetches PhoeCord's own signed flow package, checks it and installs the service. `progress` gets
 /// 0 to 100.
 pub fn install(progress: &dyn Fn(u8)) -> anyhow::Result<()> {

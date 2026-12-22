@@ -208,6 +208,195 @@ pub fn step_words(s: &StepSeen) -> (&'static str, &str) {
     }
 }
 
+/// What the Flow card is busy with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Job {
+    #[default]
+    None,
+    /// Download and installation in one, percent done.
+    Installing(u8),
+    Removing,
+}
+
+/// From this percent on `phoecord_installer::flow::install` has the package and asks Windows for
+/// administrator rights.
+pub const ASKS_FROM: u8 = 70;
+
+/// Why the last job on Flow failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// An antivirus took a file: its name, empty when it is not known.
+    Blocked(String),
+    Install(String),
+    Remove(String),
+}
+
+/// `ERROR_VIRUS_INFECTED` and `ERROR_VIRUS_DELETED`: Windows' own words for the same.
+const VIRUS: [i32; 2] = [225, 226];
+
+/// What went wrong while installing Flow.
+pub fn install_failure(e: &anyhow::Error) -> Failure {
+    if let Some(b) = e.downcast_ref::<phoecord_installer::flow::BlockedFile>() {
+        return Failure::Blocked(b.0.clone());
+    }
+    let virus = e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::raw_os_error)
+            .is_some_and(|n| VIRUS.contains(&n))
+    });
+    if virus {
+        Failure::Blocked(String::new())
+    } else {
+        Failure::Install(format!("{e:#}"))
+    }
+}
+
+/// The Flow card's one button besides "Remove".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    Nothing,
+    /// Not there: "Download Flow".
+    Download,
+    /// The last try failed: "Try again".
+    Again,
+    /// There, but not allowed in the config.
+    Allow,
+}
+
+/// The Flow card: its title and the line under it with what goes into them, and what it offers.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Card<'a> {
+    pub mood: Mood,
+    pub title: (&'static str, &'a str),
+    pub sub: (&'static str, &'a str),
+    pub offer: Offer,
+    pub remove: bool,
+    /// Percent done of a running job.
+    pub progress: Option<u8>,
+}
+
+/// Every message of the card takes one variable, `$x`.
+pub fn flow_card<'a>(
+    job: Job,
+    installed: Option<&'a str>,
+    allowed: bool,
+    failed: Option<&'a Failure>,
+    now: &'a Shown,
+) -> Card<'a> {
+    let card = |mood, title, sub| Card {
+        mood,
+        title,
+        sub,
+        offer: Offer::Nothing,
+        remove: false,
+        progress: None,
+    };
+    match job {
+        Job::Installing(p) if p < ASKS_FROM => {
+            return Card {
+                progress: Some(p),
+                ..card(
+                    Mood::Busy,
+                    ("gui-bypass-flow-downloading", ""),
+                    ("gui-bypass-flow-downloading-sub", ""),
+                )
+            };
+        }
+        Job::Installing(p) => {
+            return Card {
+                progress: Some(p),
+                ..card(
+                    Mood::Busy,
+                    ("gui-bypass-flow-installing", ""),
+                    ("gui-bypass-flow-installing-sub", ""),
+                )
+            };
+        }
+        Job::Removing => {
+            return card(
+                Mood::Busy,
+                ("gui-bypass-flow-removing", ""),
+                ("gui-bypass-flow-removing-sub", ""),
+            );
+        }
+        Job::None => {}
+    }
+    let Some(version) = installed else {
+        let again = |title, sub| Card {
+            offer: Offer::Again,
+            ..card(Mood::Bad, title, sub)
+        };
+        return match failed {
+            Some(Failure::Blocked(f)) if f.is_empty() => again(
+                ("gui-bypass-flow-blocked-some", ""),
+                ("gui-bypass-flow-blocked-sub", ""),
+            ),
+            Some(Failure::Blocked(f)) => again(
+                ("gui-bypass-flow-blocked", f),
+                ("gui-bypass-flow-blocked-sub", ""),
+            ),
+            Some(Failure::Install(why)) => again(
+                ("gui-bypass-flow-failed", ""),
+                ("gui-bypass-flow-failed-sub", why),
+            ),
+            // Removed in the end, whatever the step before said.
+            Some(Failure::Remove(_)) | None => Card {
+                offer: Offer::Download,
+                ..card(
+                    Mood::Quiet,
+                    ("gui-bypass-flow-none", ""),
+                    ("gui-bypass-flow-none-sub", ""),
+                )
+            },
+        };
+    };
+    let (mood, sub) = if let Some(Failure::Remove(why)) = failed {
+        (Mood::Bad, ("gui-bypass-flow-remove-failed", why.as_str()))
+    } else if !allowed {
+        (Mood::Quiet, ("gui-bypass-flow-unused", ""))
+    } else if let Some(name) = running(now) {
+        (Mood::Good, ("gui-bypass-flow-running", name))
+    } else if matches!(now, Shown::Live(f) if f.phase == Known::Is(Phase::PausedForGame)) {
+        (Mood::Warn, ("gui-bypass-flow-paused", ""))
+    } else {
+        (Mood::Quiet, ("gui-bypass-flow-idle", ""))
+    };
+    Card {
+        offer: if allowed {
+            Offer::Nothing
+        } else {
+            Offer::Allow
+        },
+        remove: true,
+        ..card(mood, ("gui-bypass-flow-installed", version), sub)
+    }
+}
+
+/// The Flow strategy that runs now, by what the proxy last said.
+fn running(s: &Shown) -> Option<&str> {
+    let Shown::Live(f) = s else { return None };
+    if !matches!(f.phase, Known::Is(Phase::Working | Phase::Checking)) {
+        return None;
+    }
+    [&f.step, &f.voice_step].into_iter().find_map(|s| match s {
+        Some(StepSeen::Is(Step::Flow(n))) => Some(n.as_str()),
+        _ => None,
+    })
+}
+
+/// Bytes as whole megabytes, for the download button.
+pub fn megabytes(bytes: u64) -> String {
+    (bytes.saturating_add(500_000) / 1_000_000)
+        .max(1)
+        .to_string()
+}
+
+/// The mode after Flow was installed: the user just asked for it, so it may be used. A bypass that
+/// is off stays off.
+pub fn mode_with_flow(m: Mode) -> Mode {
+    if m == Mode::Off { m } else { Mode::Auto }
+}
+
 /// The mode the main switch turns on: all the way when the driver is already allowed.
 pub fn mode_when_on(s: &Settings) -> Mode {
     if s.driver { Mode::Auto } else { Mode::Light }
@@ -460,6 +649,133 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_flow_card_goes_from_download_to_installed_and_back() {
+        let off = Shown::Off;
+        let card =
+            |job, installed, allowed, failed| flow_card(job, installed, allowed, failed, &off);
+        let c = card(Job::None, None, false, None);
+        assert_eq!((c.offer, c.remove), (Offer::Download, false));
+        assert_eq!(c.title.0, "gui-bypass-flow-none");
+        // One flow: the download, then Windows' question, in the same place.
+        let c = card(Job::Installing(35), None, false, None);
+        assert_eq!(
+            (c.title.0, c.progress),
+            ("gui-bypass-flow-downloading", Some(35))
+        );
+        let c = card(Job::Installing(ASKS_FROM), None, false, None);
+        assert_eq!(c.title.0, "gui-bypass-flow-installing");
+        assert_eq!(c.offer, Offer::Nothing);
+        let c = card(Job::None, Some("1.5.0"), true, None);
+        assert_eq!(c.title, ("gui-bypass-flow-installed", "1.5.0"));
+        assert_eq!((c.offer, c.remove), (Offer::Nothing, true));
+        let c = card(Job::None, Some("1.5.0"), false, None);
+        assert_eq!((c.sub.0, c.offer), ("gui-bypass-flow-unused", Offer::Allow));
+        let why = Failure::Remove("busy".into());
+        let c = card(Job::None, Some("1.5.0"), false, Some(&why));
+        assert_eq!(c.sub, ("gui-bypass-flow-remove-failed", "busy"));
+        assert!(c.remove);
+        // Gone after all.
+        assert_eq!(
+            card(Job::None, None, false, Some(&why)).offer,
+            Offer::Download
+        );
+    }
+
+    #[test]
+    fn the_flow_card_says_whether_it_runs_and_how() {
+        let sub = |body: &str| {
+            let s = live(&format!(r#"{{"at":{NOW},{body}}}"#));
+            let c = flow_card(Job::None, Some("1"), true, None, &s);
+            (c.sub.0, c.sub.1.to_string())
+        };
+        let flow = r#""step":{"step":"flow","name":"ALT4"}"#;
+        let voice = r#""voice_step":{"step":"flow","name":"ALT"},"step":{"step":"direct"}"#;
+        let run = |n: &str| ("gui-bypass-flow-running", n.to_string());
+        assert_eq!(sub(&format!(r#""phase":"working",{flow}"#)), run("ALT4"));
+        assert_eq!(sub(&format!(r#""phase":"checking",{voice}"#)), run("ALT"));
+        assert_eq!(
+            sub(&format!(r#""phase":"paused-for-game",{flow}"#)).0,
+            "gui-bypass-flow-paused"
+        );
+        for idle in [
+            format!(r#""phase":"failed",{flow}"#),
+            r#""phase":"working","step":{"step":"light","name":"dns"}"#.into(),
+            r#""phase":"dreaming""#.into(),
+        ] {
+            assert_eq!(sub(&idle).0, "gui-bypass-flow-idle", "{idle}");
+        }
+        assert_eq!(
+            flow_card(Job::None, Some("1"), true, None, &Shown::NotRunning)
+                .sub
+                .0,
+            "gui-bypass-flow-idle"
+        );
+    }
+
+    #[test]
+    fn a_file_an_antivirus_took_is_named() {
+        use anyhow::Context as _;
+        use phoecord_installer::flow::BlockedFile;
+        let named: anyhow::Error = BlockedFile("winws2.exe".into()).into();
+        let f = install_failure(&named.context("installing"));
+        assert_eq!(f, Failure::Blocked("winws2.exe".into()));
+        let c = flow_card(Job::None, None, false, Some(&f), &Shown::Off);
+        assert_eq!(c.title, ("gui-bypass-flow-blocked", "winws2.exe"));
+        assert_eq!(c.offer, Offer::Again);
+        let by_windows = Err::<(), _>(std::io::Error::from_raw_os_error(225))
+            .context("writing the package")
+            .unwrap_err();
+        assert_eq!(
+            install_failure(&by_windows),
+            Failure::Blocked(String::new())
+        );
+        let other = install_failure(&anyhow::anyhow!("no connection"));
+        assert_eq!(other, Failure::Install("no connection".into()));
+    }
+
+    #[test]
+    fn the_flow_texts_exist_and_never_ask_to_weaken_an_antivirus() {
+        let ftl = [
+            include_str!("../../phoecord-i18n/i18n/en/main.ftl"),
+            include_str!("../../phoecord-i18n/i18n/ru/main.ftl"),
+            include_str!("../../phoecord-i18n/i18n/pl/main.ftl"),
+            include_str!("../../phoecord-i18n/i18n/es/main.ftl"),
+        ];
+        let keys = |t: &str| {
+            t.lines()
+                .filter(|l| l.starts_with("gui-bypass-"))
+                .filter_map(|l| l.split_once(" = "))
+                .map(|(k, _)| k.to_string())
+                .collect::<Vec<_>>()
+        };
+        for t in ftl {
+            assert_eq!(keys(t), keys(ftl[0]));
+            for l in t.lines().filter(|l| l.starts_with("gui-bypass-")) {
+                let l = l.to_lowercase();
+                for word in [
+                    "exclusion",
+                    "whitelist",
+                    "исключени",
+                    "отключите",
+                    "wyjątk",
+                    "exclusi",
+                ] {
+                    assert!(!l.contains(word), "{l}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sizes_and_modes() {
+        assert_eq!(megabytes(2_100_000), "2");
+        assert_eq!(megabytes(2_500_000), "3");
+        assert_eq!(megabytes(10), "1");
+        assert_eq!(mode_with_flow(Mode::Off), Mode::Off);
+        assert_eq!(mode_with_flow(Mode::Light), Mode::Auto);
     }
 
     #[test]

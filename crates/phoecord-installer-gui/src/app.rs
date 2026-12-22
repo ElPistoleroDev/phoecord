@@ -116,7 +116,7 @@ pub enum Dialog {
     StartFailed(Box<crate::backend::LaunchFailure>),
     /// Reset the theme project to PDSTheme's defaults.
     ResetTheme,
-    /// Before installing the Flow driver: what it puts on the PC.
+    /// Before Flow is downloaded and installed: what it puts on the PC.
     FlowInstall,
     /// Delete one of the user's saved PhoeCord themes (its folder file).
     DeleteTheme {
@@ -309,8 +309,10 @@ impl App {
                 app.onboarding = None;
                 app.terms_needed = false;
             }
-            if crate::devshot::flow_dialog() {
-                app.dialog = Some(Dialog::FlowInstall);
+            match crate::devshot::flow().as_deref() {
+                Some("dialog") => app.dialog = Some(Dialog::FlowInstall),
+                Some(what) => app.bypass.pretend(what),
+                None => {}
             }
             if let Some(s) = crate::devshot::step() {
                 app.onboarding = Some(s.min(crate::onboarding::DONE));

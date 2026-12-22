@@ -456,8 +456,10 @@ pub enum Msg {
 pub enum FlowEvent {
     /// 0 to 100.
     Progress(u8),
+    /// The size of the download in bytes, when it is known.
+    Size(Option<u64>),
     /// How it went, and the version installed now.
-    Installed(Result<(), String>, Option<String>),
+    Installed(Result<(), crate::bypass::Failure>, Option<String>),
     Removed(Result<(), String>, Option<String>),
 }
 
@@ -591,22 +593,35 @@ impl Backend {
         });
     }
 
-    /// Install the Flow driver: one administrator question, then [`FlowEvent`]s.
+    /// Ask how big the Flow download is ([`FlowEvent::Size`]).
+    pub fn flow_size(&self) {
+        let dry = self.mode.is_dry();
+        self.spawn_job("flow-size", move || {
+            let size = if dry {
+                Some(2_100_000)
+            } else {
+                phoecord_installer::flow::package_size()
+            };
+            Some(Msg::FlowDriver(FlowEvent::Size(size)))
+        });
+    }
+
+    /// Download and install Flow: one administrator question, then [`FlowEvent`]s.
     pub fn flow_install(&self) {
         self.spawn("flow-install", move |b| {
             let progress = |p: u8| b.send(Msg::FlowDriver(FlowEvent::Progress(p)));
             let r = match b.mode.flow_sandbox() {
                 Some(f) => {
-                    for p in (0..=100).step_by(10) {
+                    for p in (0..=100).step_by(5) {
                         progress(p);
-                        std::thread::sleep(Duration::from_millis(200));
+                        std::thread::sleep(Duration::from_millis(150));
                     }
                     std::fs::write(f, "0.0.0").map_err(Into::into)
                 }
                 None => phoecord_installer::flow::install(&progress),
             };
             b.send(Msg::FlowDriver(FlowEvent::Installed(
-                r.map_err(|e| format!("{e:#}")),
+                r.map_err(|e| crate::bypass::install_failure(&e)),
                 b.mode.flow_driver(),
             )));
         });
