@@ -463,6 +463,8 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
                 radius: Some(4.0),
                 background: Some(Hsla::rgb(0x00_0000, 0.6)),
                 text_color: Some(Hsla::rgb(0xff_ffff, 1.0)),
+                // Else the click starts the client's player under the button too.
+                blocks_hits: true,
                 ..Style::default()
             },
             click: Some(Click {

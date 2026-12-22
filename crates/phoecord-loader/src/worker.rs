@@ -4383,10 +4383,14 @@ fn preview_draft(plugin: &str, entry: &str) -> bool {
     if (plugin, entry) != (preview::PLUGIN_ID, preview::BUTTON) {
         return false;
     }
-    let Some(text) = crate::hooks::draft::current() else {
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let began = std::time::Instant::now();
+    let Some(text) = crate::hooks::draft::now(&crate::hooks::ProcessMemory, &out) else {
         Logger::from_env().log(&format!(
-            "preview message: no draft ({}), its window opens",
-            crate::hooks::draft::describe()
+            "preview message: no draft ({}, looked for {} ms), its window opens",
+            crate::hooks::draft::describe(),
+            began.elapsed().as_millis()
         ));
         return false;
     };

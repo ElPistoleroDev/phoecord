@@ -300,12 +300,24 @@ impl Fetcher {
             return false;
         }
         self.fetched.store(now.max(1), Ordering::Release);
+        self.round(mem, app, window, false, log)
+    }
+
+    /// Reads the draft now, looking for the editor to the end when none is known: for a click.
+    pub(crate) fn read_now(&self, mem: &dyn Memory, app: usize, window: usize, log: &LogFn) {
+        self.round(mem, app, window, true, log);
+    }
+
+    fn round(&self, mem: &dyn Memory, app: usize, window: usize, hurry: bool, log: &LogFn) -> bool {
         let Ok(mut guard) = self.reader.try_lock() else {
             return false;
         };
         let Some(reader) = guard.as_mut() else {
             return false;
         };
+        if hurry {
+            reader.hurry();
+        }
         let mut draft = reader.fetch(mem, app, window, log);
         let composer = self.composer.load(Ordering::Acquire) as usize;
         if draft == Draft::Nothing

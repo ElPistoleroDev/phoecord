@@ -104,6 +104,8 @@ const READS: usize = 40_000;
 /// How long one round of the search may take on the UI thread; the next round goes on from there.
 /// Tests count the rounds, so a busy PC must not split one there.
 const SEARCH_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 2 });
+/// How long the search may take at once when somebody waits for the draft ([`DraftReader::hurry`]).
+const HURRY_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 60 });
 /// How often the handler is looked for while no editor is known, and after many misses.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 const SLOW_EVERY: Duration = Duration::from_secs(5);
@@ -364,6 +366,11 @@ pub fn reaches(
     Reach::NotFound(reads)
 }
 
+/// How many entities a path of [`reaches`] goes through.
+fn entity_hops(path: &str) -> usize {
+    path.split(' ').filter(|part| part.ends_with('e')).count()
+}
+
 /// Whether `cell` is the `Weak<AppCell>` a `PlatformInputHandler` of this app holds in its first
 /// word: a heap pointer a little below the `&mut App` the client's code derives from it (the
 /// wrapper at image+0x9de5d00 passes `cell + 0x80` on as the app).
@@ -523,8 +530,12 @@ pub struct DraftReader {
     searched: Option<Instant>,
     /// The search under way.
     search: Option<Locate>,
+    /// The composer view an editor was last found from, that editor and its [`entity_hops`].
+    near: Option<(usize, usize, usize)>,
     /// The composer view drawn last, and when.
     shown: Option<(usize, Instant)>,
+    /// The next round's search is done whole, at once.
+    hurry: bool,
     tries: u32,
     logged: HashSet<String>,
     lines: HashMap<&'static str, u32>,
@@ -549,7 +560,9 @@ impl DraftReader {
             home: None,
             searched: None,
             search: None,
+            near: None,
             shown: None,
+            hurry: false,
             tries: 0,
             logged: HashSet::new(),
             lines: HashMap::new(),
@@ -685,7 +698,23 @@ impl DraftReader {
         if self.verdicts.len() >= 256 {
             self.verdicts.retain(|_, yes| *yes);
         }
-        let reach = reaches(mem, &self.image, app, view, (p.id, p.map));
+        let mut reach = reaches(mem, &self.image, app, view, (p.id, p.map));
+        // Far from the view, fields that are not the composer's are reached too (live on
+        // 2.0.101989: the search of PhoeCord's Plugins page): one found nearer in this same view
+        // stays while it lives.
+        if let Reach::Found(path) = &reach {
+            let hops = entity_hops(path);
+            if let Some((v, id, near)) = self.near
+                && v == view
+                && id != p.id
+                && near < hops
+                && !matches!(entity_slot(mem, app, id), Slot::Gone)
+            {
+                reach = Reach::NotFound(0);
+            } else {
+                self.near = Some((view, p.id, hops));
+            }
+        }
         self.verdicts
             .insert((view, p.id), matches!(reach, Reach::Found(_)));
         match reach {
@@ -713,6 +742,14 @@ impl DraftReader {
                 false
             }
         }
+    }
+
+    /// Has the next [`Self::fetch`] look for the handler anew and to the end: a click waits for the
+    /// draft, and frames, which carry the search on, are few while nobody types.
+    pub fn hurry(&mut self) {
+        self.hurry = true;
+        self.search = None;
+        self.searched = None;
     }
 
     /// After a frame: the editor's text, read by its id; the handler looked at for a new editor.
@@ -794,7 +831,12 @@ impl DraftReader {
             }
         };
         let known = search.found.len();
-        let over = search.go_on(mem, &self.image, SEARCH_BUDGET);
+        let budget = if std::mem::take(&mut self.hurry) {
+            HURRY_BUDGET
+        } else {
+            SEARCH_BUDGET
+        };
+        let over = search.go_on(mem, &self.image, budget);
         // What a slice finds is used at once; the search goes on for the composer's own.
         let all = if over || search.found.len() > known {
             search.found.clone()
@@ -1265,6 +1307,28 @@ mod tests {
         );
         assert!(all.contains("is not reached from composer view"), "{all}");
         assert!(all.contains("is gone"), "{all}");
+    }
+
+    #[test]
+    fn a_field_further_from_the_same_composer_is_not_its_editor() {
+        let mut w = World::new();
+        let (log, _) = log();
+        let mut r = w.reader(Mode::Composer);
+        let (app, window, view) = (w.app(), w.window(), w.view());
+        let weak = w.weak.as_ptr() as usize;
+        // The editor in the view itself, a search field one entity away.
+        put(&mut w.view[..], 0x200, EDITOR);
+        put(&mut w.view[..], 0x208, weak);
+        put(&mut w.chat_input[..], 0x100, MENU);
+        put(&mut w.chat_input[..], 0x108, weak);
+        let read = |r: &mut DraftReader, w: &World| {
+            r.fetch(&w.mem, app, window, &log);
+            r.prepare(&w.mem, view, app, &log);
+            r.fetch(&w.mem, app, window, &log)
+        };
+        assert_eq!(read(&mut r, &w), Draft::Text("hello".into()));
+        w.handler_edits(MENU, RICH_ID);
+        assert_eq!(read(&mut r, &w), Draft::Text("hello".into()));
     }
 
     #[test]

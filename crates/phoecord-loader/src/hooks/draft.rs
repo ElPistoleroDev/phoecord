@@ -11,16 +11,31 @@ use crate::hooks::character_counter::Fetcher;
 use crate::hooks::guard::LogFn;
 use crate::hooks::input_handler::{Draft, DraftReader};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// How often the draft is read at most, in milliseconds: often enough for a click after typing.
-const EVERY: u32 = 50;
+const EVERY: u32 = 150;
+
+/// The app and the window of the last frame.
+static APP: AtomicUsize = AtomicUsize::new(0);
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
 
 static DRAFT: OnceLock<Arc<Fetcher>> = OnceLock::new();
 
 /// The text in the message box now; `None` when it is empty, or when nothing reads it here.
 pub fn current() -> Option<String> {
     text_of(DRAFT.get()?)
+}
+
+/// As [`current`], read at this moment. On the client's UI thread only.
+pub fn now(memory: &dyn Memory, log: &LogFn) -> Option<String> {
+    let fetcher = DRAFT.get()?;
+    let (app, window) = (APP.load(Ordering::Acquire), WINDOW.load(Ordering::Acquire));
+    if app != 0 && window != 0 {
+        fetcher.read_now(memory, app, window, log);
+    }
+    text_of(fetcher)
 }
 
 /// What the reader knows, for the log; nothing of the text.
@@ -88,6 +103,8 @@ pub fn watch<M: Memory + Clone + Send + Sync + 'static>(
         log: log.clone(),
     };
     crate::hooks::frames::add_task(move |app, window| {
+        APP.store(app, Ordering::Release);
+        WINDOW.store(window, Ordering::Release);
         round(&fetcher, &memory, (app, window), enabled(), &log);
     });
     hook
