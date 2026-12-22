@@ -7,12 +7,22 @@ use std::collections::BTreeMap;
 
 /// The status the proxy writes and the setup window reads, in PhoeCord's data folder.
 pub const STATUS_FILE: &str = "bypass-status.json";
+/// A status older than this reads as "not running": the proxy writes it again, with a new
+/// [`Status::at`], well within this time even when nothing changed.
+pub const STATUS_STALE_SECS: u64 = 120;
 /// The step that worked, per network, in PhoeCord's data folder.
 pub const MEMORY_FILE: &str = "bypass-networks.json";
+/// The light step's voice recipes, in the order to try them: the names `Status::voice_step` may
+/// hold in `Step::Light`. What each sends is in the loader's `voice_flow`.
+pub const VOICE_RECIPES: [&str; 4] = ["steam", "steam-google", "google", "stun-steam"];
 /// The Windows service that runs Flowseal's `winws2.exe`.
 pub const SERVICE: &str = "PhoeCordFlow";
 /// The service's pipe: one JSON [`FlowRequest`] a line, one [`FlowReply`] a line back.
 pub const PIPE: &str = r"\\.\pipe\PhoeCordFlow";
+
+/// The light step that only resolves Discord's names over DNS-over-HTTPS. In front of a recipe
+/// (`dns+record`) it means both.
+pub const DNS_STEP: &str = "dns";
 
 /// How far PhoeCord may go by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +135,9 @@ pub struct Status {
     /// The step being tried and how many there are, while checking.
     pub tried: u32,
     pub of: u32,
+    /// This network's DNS lies about Discord: its names are resolved over DNS-over-HTTPS, only
+    /// inside PhoeCord, whatever the step is.
+    pub doh: bool,
     /// Seconds since the epoch; an old status with no proxy running means "off".
     pub at: u64,
 }
