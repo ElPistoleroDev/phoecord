@@ -29,11 +29,12 @@ use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Child, Composed, Placement};
 use crate::hooks::hover_card::{self, Tip};
+use crate::hooks::icon_colour;
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::MenuSink;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::chat_buttons::{self, ChatButton};
-use crate::ui::kit::{ICON_BUTTON, Node, Press, Tone};
+use crate::ui::kit::{Hover, ICON_BUTTON, Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
 use std::collections::HashMap;
@@ -81,8 +82,9 @@ pub unsafe fn redraw(app: usize) {
 /// The plugin buttons row's element ID (element rules: `#phoecord-chat-bar-buttons`).
 const ID: &str = "phoecord-chat-bar-buttons";
 
-/// Pixels between the buttons.
-const GAP: f32 = 6.0;
+/// Pixels between the buttons: the client's own, 40 px from one to the next at 100 % zoom (Stable
+/// 2.0.101989 and Canary 2.0.102113: a 32 px box with a 20 px icon, [`ICON_SIZE`]).
+const GAP: f32 = 8.0;
 
 /// The bell's tooltip.
 const TIP_WIDTH: f32 = 176.0;
@@ -90,8 +92,13 @@ const TIP_WIDTH: f32 = 176.0;
 /// HideComposerButtons left the gift button out: the buttons move into its slot.
 pub static GIFT_HIDDEN: AtomicBool = AtomicBool::new(false);
 
-/// One of the client's input buttons: the width of its slot.
-const SLOT: f32 = 32.0;
+/// One of the client's input buttons with its gap: the width of its slot.
+const SLOT: f32 = ICON_BUTTON + GAP;
+
+/// The zoom the two lengths below were measured at, on the screen; places are at 100 %.
+const SEEN_ZOOM: f32 = 0.8;
+/// The client's first button's left edge from the composer's right edge.
+const FIRST: f32 = 172.0 / SEEN_ZOOM;
 
 /// Where the plugin buttons go when the client's button row is not hooked ([`ROW_WRAPPED`]): over
 /// the chat input's right side, next to the client's own (gift, GIF, stickers, emoji, apps;
@@ -101,15 +108,15 @@ const SLOT: f32 = 32.0;
 pub fn placement(gift_hidden: bool) -> Placement {
     Placement {
         top: BOTTOM,
-        right: 172.0 - if gift_hidden { SLOT } else { 0.0 },
+        right: FIRST - if gift_hidden { SLOT } else { 0.0 },
         from_bottom: true,
         from_left: false,
     }
 }
 
 /// The buttons' bottom edge above the composer's (measured live on Stable 2.0.101321: the
-/// client's own input buttons sit 14 px above it, with or without a "Replying to" bar).
-const BOTTOM: f32 = 14.0;
+/// client's own input buttons sit 14 px above it at 80 % zoom, with or without a "Replying to" bar).
+const BOTTOM: f32 = 14.0 / SEEN_ZOOM;
 
 /// A button's tone: accent when on, muted when off, the text colour when the state is unknown.
 fn tone(on: Option<bool>) -> Tone {
@@ -140,10 +147,8 @@ const SILENT: &str = "silent_message_toggle";
 const DEAFEN: &str = "fake_deafen";
 /// SilentTyping's plugin id: a keyboard, with a red slash over it while on.
 const SILENT_TYPING: &str = "silent_typing";
-/// The client's own input icons' colour.
-const ICON_GREY: u32 = 0x00b5_bac1;
-/// The size of a plugin icon, and so of the slash over it.
-const ICON_SIZE: f32 = 18.0;
+/// The size of a plugin icon, and so of the slash over it: the client's own.
+const ICON_SIZE: f32 = 20.0;
 /// A plugin's icon while its state is on (the blurple, lightened for the dark background).
 const ICON_ON: u32 = 0x0094_9cf7;
 
@@ -166,35 +171,20 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         key: KEY_PLUGIN + index,
     };
     if b.plugin == DEAFEN {
-        let icon = Node::Icon {
-            path: "icons/Headphones.svg",
-            size: ICON_SIZE,
-            color: ICON_GREY,
-            text: "\u{1F576}".into(),
-        };
+        let icon = glyph(index, "icons/Headphones.svg", "\u{1F576}".into());
         return struck(icon, on == Some(true)).press(press);
     }
     if b.plugin == SILENT_TYPING {
-        let icon = Node::Icon {
-            path: "icons/Keyboard.svg",
-            size: ICON_SIZE,
-            color: ICON_GREY,
-            text: "\u{2328}".into(),
-        };
+        let icon = glyph(index, "icons/Keyboard.svg", "\u{2328}".into());
         return struck(icon, on == Some(true)).press(press);
     }
     if b.plugin != SILENT {
         // A plugin's own icon, drawn as the client's: the label is its tooltip.
         if let Some(path) = b.icon.as_deref().and_then(crate::ui::kit::icon_path) {
-            let color = match on {
-                Some(true) => ICON_ON,
-                _ => ICON_GREY,
-            };
-            let icon = Node::Icon {
-                path,
-                size: ICON_SIZE,
-                color,
-                text: crate::ui::kit::icon_fallback(&b.label),
+            let text = crate::ui::kit::icon_fallback(&b.label);
+            let icon = match on {
+                Some(true) => icon(path, ICON_ON, text),
+                _ => glyph(index, path, text),
             };
             return Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
                 .surface(crate::ui::kit::Surface::IconButton)
@@ -205,18 +195,42 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
     // The client's own bell and struck bell, both in its icons' grey, so the button looks like
     // the ones beside it in either state.
     let silent = on == Some(true);
-    let icon = Node::Icon {
-        path: if silent {
-            "icons/BellSlash.svg"
-        } else {
-            "icons/Bell.svg"
-        },
-        size: ICON_SIZE,
-        color: ICON_GREY,
-        // Never the plugin's label: without the client's icons it is still a lone bell.
-        text: if silent { "\u{1F515}" } else { "\u{1F514}" }.into(),
+    // Never the plugin's label: without the client's icons it is still a lone bell.
+    let icon = if silent {
+        glyph(index, "icons/BellSlash.svg", "\u{1F515}".into())
+    } else {
+        glyph(index, "icons/Bell.svg", "\u{1F514}".into())
     };
     struck(icon, false).press(press)
+}
+
+fn icon(path: &'static str, color: u32, text: String) -> Node {
+    Node::Icon {
+        path,
+        size: ICON_SIZE,
+        color,
+        text,
+    }
+}
+
+/// The icon of the `index`th button as the client draws its own: the theme's icon colour, and
+/// the brighter hover colour (no background) while the pointer is on the button.
+fn glyph(index: usize, path: &'static str, text: String) -> Node {
+    let rest = icon(path, icon_colour::rest(), text.clone());
+    let Some(group) = tip_group(KEY_PLUGIN + index) else {
+        return rest;
+    };
+    let lit = Node::row(0.0, vec![icon(path, icon_colour::hover(), text)])
+        .surface(crate::ui::kit::Surface::Over)
+        .hover(Hover::Reveal { group, until: 0.0 });
+    Node::row(0.0, vec![rest, lit])
+}
+
+/// The hover group of the button `key`, its tooltip's and its bright icon's. One each: icons
+/// sharing a name share the client's hover state, and the tooltip (and the pointer) of one icon
+/// answered for its neighbour.
+fn tip_group(key: usize) -> Option<&'static str> {
+    crate::hooks::element::intern(&format!("{TIP_GROUP}-{key}"))
 }
 
 /// An icon button holding `glyph`; with `slash` a red diagonal line over it, as Vencord draws a
@@ -607,10 +621,7 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             let Some(element) = (unsafe { kit.draw(&icon.node) }) else {
                 continue;
             };
-            // A hover group of its own: icons sharing one name share the client's hover state, and
-            // the tooltip (and the pointer) of one icon answered for its neighbour.
-            let Some(group) = crate::hooks::element::intern(&format!("{TIP_GROUP}-{}", icon.key))
-            else {
+            let Some(group) = tip_group(icon.key) else {
                 continue;
             };
             let tip = icon
@@ -1301,7 +1312,11 @@ mod tests {
         assert!(bell(false).contains("icons/Bell.svg"), "{}", bell(false));
         assert!(bell(true).contains("icons/BellSlash.svg"), "{}", bell(true));
         for on in [false, true] {
-            assert!(bell(on).contains(&format!("{ICON_GREY}")), "{}", bell(on));
+            assert!(
+                bell(on).contains(&format!("color: {},", icon_colour::rest())),
+                "{}",
+                bell(on)
+            );
             assert!(!bell(on).contains("Danger"), "{}", bell(on));
         }
         for (plugin, icon) in [(SILENT_TYPING, "icons/Keyboard.svg")] {
@@ -1310,7 +1325,10 @@ mod tests {
             for shown in [&off, &on] {
                 assert!(shown.contains(icon), "{shown}");
                 assert!(shown.contains("IconButton"), "{shown}");
-                assert!(shown.contains(&format!("{ICON_GREY}")), "{shown}");
+                assert!(
+                    shown.contains(&format!("color: {},", icon_colour::rest())),
+                    "{shown}"
+                );
                 assert!(
                     !shown.contains("IconSwitch") && !shown.contains("Border"),
                     "{shown}"
@@ -1319,8 +1337,36 @@ mod tests {
             assert!(!off.contains("Slash"), "{off}");
             assert!(on.contains("Slash") && on.contains("Danger"), "{on}");
             // Only the slash is red: the glyph keeps its grey while on.
-            assert_eq!(on.matches(&format!("{ICON_GREY}")).count(), 1, "{on}");
+            assert_eq!(
+                on.matches(&format!("color: {},", icon_colour::rest()))
+                    .count(),
+                1,
+                "{on}"
+            );
         }
+    }
+
+    #[test]
+    fn an_icon_has_the_clients_size_and_gap_and_brightens_under_the_pointer() {
+        let b = Button {
+            plugin: SILENT.into(),
+            entry: "toggle".into(),
+            label: "Silent".into(),
+            icon: None,
+        };
+        let shown = format!("{:?}", plugin_button(1, &b, Some(false)));
+        assert_eq!(shown.matches("size: 20.0").count(), 2, "{shown}");
+        assert!(
+            shown.contains(&format!("color: {},", icon_colour::hover())),
+            "{shown}"
+        );
+        // The bright icon waits for the group the button's tooltip names.
+        let group = tip_group(1).unwrap();
+        assert!(
+            shown.contains(&format!("Reveal {{ group: {group:?}")),
+            "{shown}"
+        );
+        assert_eq!(ICON_BUTTON + GAP, 40.0);
     }
 
     #[test]
@@ -1378,7 +1424,10 @@ mod tests {
             assert_eq!(shown.contains("Danger"), on, "{shown}");
             assert_eq!(shown.contains("Slash {"), on, "{shown}");
             assert!(shown.contains("icons/Headphones.svg"), "{shown}");
-            assert!(shown.contains("11909825"), "grey: {shown}");
+            assert!(
+                shown.contains(&format!("color: {},", icon_colour::rest())),
+                "grey: {shown}"
+            );
             // The old glyph only where the client's icon cannot be built.
             assert!(shown.contains("text: \"\u{1F576}\""), "{shown}");
         }
@@ -1407,7 +1456,10 @@ mod tests {
         for shown in [&off, &on] {
             assert!(shown.contains("IconButton"), "{shown}");
             assert!(!shown.contains("IconSwitch"), "no fill: {shown}");
-            assert!(shown.contains("11909825"), "grey glyph: {shown}");
+            assert!(
+                shown.contains(&format!("color: {},", icon_colour::rest())),
+                "grey glyph: {shown}"
+            );
         }
         let shown = format!("{:?}", plugin_button(0, &keys, Some(true)));
         assert!(shown.contains("icons/Keyboard.svg"), "{shown}");
