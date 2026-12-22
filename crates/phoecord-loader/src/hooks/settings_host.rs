@@ -71,6 +71,8 @@ struct Cache {
     /// Counts what makes [`Cache::items`] out of date before its time.
     items_version: u64,
     labels: Option<(Instant, Labels)>,
+    /// The config as the draws last read it ([`Host::drawn_config`]).
+    config: Option<(Instant, Arc<Config>)>,
     /// The page of PhoeCord's section last laid out.
     section: Option<(Instant, SectionPage, Arc<Vec<Node>>)>,
     /// The proxy's last answer.
@@ -145,6 +147,19 @@ impl Host {
             Plugins::Engine(engine) => (*engine.cfg()).clone(),
             Plugins::Proxy(_) => Config::load(&self.paths.config).unwrap_or_default(),
         }
+    }
+
+    /// [`Host::config`] for what the client asks at every frame: read again after [`FRESH`] or
+    /// an edit, since on the proxy transport each read parses the file.
+    fn drawn_config(&self) -> Arc<Config> {
+        if let Some((at, config)) = &lock(&self.cache).config
+            && at.elapsed() < FRESH
+        {
+            return config.clone();
+        }
+        let config = Arc::new(self.config());
+        lock(&self.cache).config = Some((Instant::now(), config.clone()));
+        config
     }
 
     /// [`Host::config`] for a backup: a file that does not read is an error, not the defaults.
@@ -459,7 +474,7 @@ impl Host {
 
     /// The pages the sidebar lists: PhoeCord's own, and a plugin's while it is on.
     pub fn sidebar_pages(&self) -> Vec<PhoeCordPage> {
-        let config = self.config();
+        let config = self.drawn_config();
         PhoeCordPage::ALL
             .into_iter()
             .filter(|page| page.plugin().is_none_or(|id| config.is_enabled(id)))
@@ -670,6 +685,7 @@ impl Host {
     /// What of the config the loader itself holds follows it at once: the plugins' own buttons
     /// (`showButton`), NotificationVolume's volumes and SecretRingToneEnabler's tone.
     fn apply_now(&self) {
+        lock(&self.cache).config = None;
         let config = self.config();
         crate::ui::show_button::apply(&config);
         crate::hooks::sounds::apply(&config);
@@ -982,7 +998,7 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
 impl crate::hooks::gif_provider::ProviderSource for Arc<Host> {
     fn provider(&self) -> Option<&'static str> {
         self.ask_the_proxy();
-        let config = self.config();
+        let config = self.drawn_config();
         if !config.is_enabled(GIF_PROVIDER) {
             return None;
         }
@@ -1107,6 +1123,27 @@ mod tests {
             paths,
             Arc::new(|_| {}),
         )
+    }
+
+    #[test]
+    fn the_draws_do_not_read_the_config_each_time_but_see_an_edit_at_once() {
+        let _alone = lock(&crate::ui::show_button::TEST);
+        let dir = tempfile::tempdir().unwrap();
+        let host = proxy_host(dir.path());
+        Config::default().save(&host.paths.config).unwrap();
+        let shown = |host: &Arc<Host>| host.sidebar_pages().contains(&PhoeCordPage::Quests);
+        assert!(!shown(&host));
+        // As if it had been read this moment, however slow this test runs.
+        let read = lock(&host.cache).config.take().unwrap().1;
+        lock(&host.cache).config = Some((Instant::now() + Duration::from_secs(600), read));
+        std::fs::write(
+            &host.paths.config,
+            "[plugins.quest_master]\nenabled = true\n",
+        )
+        .unwrap();
+        assert!(!shown(&host), "not read again for this frame");
+        host.apply_now();
+        assert!(shown(&host), "an edit is seen at once");
     }
 
     #[test]
