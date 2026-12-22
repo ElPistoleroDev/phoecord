@@ -750,3 +750,25 @@ fn the_member_list_header_builder_is_found_on_the_given_builds() {
         assert_ne!(found.theme, found.builder, "{name}");
     }
 }
+
+/// Element rules' `::icon`: `paint_svg` is found and its color told on each given build, by the
+/// eighth argument on Stable 2.0.101989, which has nine, and the seventh on the builds of
+/// eight. The paints are printed (`--nocapture`).
+#[test]
+fn the_icon_paint_and_its_color_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let paints =
+            phoecord_sigs::locate::paint::paints(&ix).unwrap_or_else(|why| panic!("{name}: {why}"));
+        eprintln!("{name}: {paints:x?}");
+        assert!(paints.svg.is_some(), "{name}: {paints:x?}");
+        assert!(matches!(paints.subject[2], 6 | 7), "{name}: {paints:x?}");
+    }
+}

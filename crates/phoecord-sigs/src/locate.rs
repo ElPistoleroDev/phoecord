@@ -3324,6 +3324,17 @@ pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
     const PASSED: usize = 8;
+    match places(ix, func) {
+        Some(arity) if arity > PASSED => Err(format!(
+            "{func:?} takes {arity} arguments, more than a hook passes on"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// [`stack_arity`] with the x86 floats on the stack counted in.
+#[cfg(desktop_locators)]
+pub(crate) fn places(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
     let mut floats = None::<usize>;
     if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
         crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
@@ -3340,12 +3351,7 @@ pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
             }
         });
     }
-    match stack_arity(ix, func).max(floats) {
-        Some(arity) if arity > PASSED => Err(format!(
-            "{func:?} takes {arity} arguments, more than a hook passes on"
-        )),
-        _ => Ok(()),
-    }
+    stack_arity(ix, func).max(floats)
 }
 
 /// Whether `func` keeps argument `arg` among its first `head` instructions,
