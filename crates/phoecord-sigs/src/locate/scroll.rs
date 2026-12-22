@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use super::selectable::{accesses, allocations, holders};
 use crate::{
     Found,
+    image::Format,
     index::{
         Func, Index, Isa, Op, Reg, Step, Value,
         flow::{self, Val},
@@ -433,7 +434,9 @@ struct Pushed {
 /// registration: a short function with the boxed listener's vtable as a
 /// constant, which grows `this + listeners` (`cap`, `ptr`, `len`) through the
 /// vector's growth routine, the first call it makes, when `len == cap`.
-/// `push` is that growth routine, which every such registration shares.
+/// `push` is that growth routine, which every such registration shares. A
+/// registration that boxes its listener first calls Rust's allocation shim
+/// before it, so on Linux x86-64 it is the call given `this + listeners`.
 fn inlined_pushes(ix: &Index<'_>) -> Vec<Pushed> {
     const HEAD: usize = 24;
     const CALL_SLOT: usize = 5;
@@ -474,7 +477,12 @@ fn inlined_pushes(ix: &Index<'_>) -> Vec<Pushed> {
             matches!(step.op, Op::Load { base, offset, size: 8, .. }
                     if *mask & 1 << base != 0 && offset == listeners + LEN)
         })?;
-        let push = steps.iter().find_map(|step| match step.op {
+        let given = if ix.isa == (Isa::X86_64 { win64: false }) && ix.image.format == Format::Elf {
+            grown(&steps, &masks, this, listeners)?
+        } else {
+            0
+        };
+        let push = steps[given..].iter().find_map(|step| match step.op {
             Op::Call(target) => Some(target),
             _ => None,
         })?;
@@ -485,6 +493,20 @@ fn inlined_pushes(ix: &Index<'_>) -> Vec<Pushed> {
         })
     })
     .collect()
+}
+
+/// Where `steps` load `this + listeners` as the first argument of a call, the
+/// growth of that `Vec` (`lea rdi, [rbx + listeners]; call grow_one`).
+fn grown(steps: &[Step], masks: &[u32], this: Reg, listeners: isize) -> Option<usize> {
+    steps
+        .iter()
+        .zip(masks)
+        .zip(steps.iter().skip(1))
+        .position(|((step, mask), next)| {
+            matches!(step.op, Op::Offset { reg, base, offset }
+                if reg == this && mask & 1 << base != 0 && offset == listeners)
+                && matches!(next.op, Op::Call(_))
+        })
 }
 
 pub fn mouse_move(ix: &Index<'_>) -> Found<MouseMove> {
@@ -529,20 +551,26 @@ pub fn mouse_move(ix: &Index<'_>) -> Found<MouseMove> {
             })
         })
         .collect::<Vec<Pushed>>();
-    let pushes = if pushes.is_empty() {
-        inlined_pushes(ix)
-    } else {
-        pushes
+    let drags = |pushes: &[Pushed]| {
+        let mut drags = pushes
+            .iter()
+            .filter_map(|found| {
+                let wrapper = ix.func(found.wrapper).ok()?;
+                drag_wrapper(ix, &wrapper).map(|layout| (found.listeners, layout))
+            })
+            .collect::<Vec<(isize, (usize, usize, usize))>>();
+        drags.sort_unstable();
+        drags.dedup();
+        drags
     };
-    let mut drags = pushes
-        .iter()
-        .filter_map(|found| {
-            let wrapper = ix.func(found.wrapper).ok()?;
-            drag_wrapper(ix, &wrapper).map(|layout| (found.listeners, layout))
-        })
-        .collect::<Vec<(isize, (usize, usize, usize))>>();
-    drags.sort_unstable();
-    drags.dedup();
+    let mut found = (drags(&pushes), pushes);
+    // Linux 2.0.101989 has one other function of the first shape, so a build
+    // inlines its pushes when no `on_drag_move` is among those found.
+    if found.0.is_empty() {
+        let inlined = inlined_pushes(ix);
+        found = (drags(&inlined), inlined);
+    }
+    let (drags, pushes) = found;
     let [(listeners, (hitbox_bounds, position, pressed_button))] = drags[..] else {
         return Err(format!("on_drag_move wrappers disagree: {drags:x?}"));
     };
@@ -760,4 +788,34 @@ fn left_button(ix: &Index<'_>, wrappers: &[usize], pressed_button: usize) -> Fou
         _ => return Err(format!("pressed_button comparisons: {ranked:x?}")),
     };
     u8::try_from(value).map(Some).map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::locate::channel::tests::{TEXT, linux_image};
+
+    /// Linux 2.0.101989 calls the allocation shim, then grows the `Vec` it
+    /// takes the address of. Every call here goes to the function itself.
+    #[test]
+    fn the_growth_is_the_call_given_the_vec() {
+        let code = [
+            0x48, 0x89, 0xFB, // mov rbx, rdi
+            0xE8, 0xF8, 0xFF, 0xFF, 0xFF, // call shim
+            0x48, 0x8D, 0xBB, 0xD0, 0x01, 0x00, 0x00, // lea rdi, [rbx + 0x1d0]
+            0x90, // nop
+            0x48, 0x8D, 0xBB, 0xE0, 0x01, 0x00, 0x00, // lea rdi, [rbx + 0x1e0]
+            0xE8, 0xE4, 0xFF, 0xFF, 0xFF, // call grow_one
+            0xC3, // ret
+        ];
+        let image = linux_image(&code);
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        let this = ix.isa.arg(0).unwrap();
+        let steps = ix.func(TEXT).unwrap().steps();
+        let masks = holders(ix.isa, &steps, this);
+        assert_eq!(grown(&steps, &masks, this, 0x1e0), Some(4));
+        // Another field, or an address no call follows.
+        assert_eq!(grown(&steps, &masks, this, 0x1f0), None);
+        assert_eq!(grown(&steps, &masks, this, 0x1d0), None);
+    }
 }
