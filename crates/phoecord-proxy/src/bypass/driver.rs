@@ -1,0 +1,481 @@
+//! Makes what the [`Ladder`] wants so: runs its checks, keeps Flow running or stopped, switches
+//! the way of Discord's connections, writes the status and the memory. One task for the proxy's
+//! life; with the mode off it only waits for the config to change.
+
+use super::check::{How, Net};
+use super::dns::Doh;
+use super::flow::{self, Client, Failure, Neighbours, Pipe};
+use super::ladder::{Ask, Found, Ladder, Want};
+use super::memory::Memory;
+use super::{Active, network, set_active, shape};
+use crate::{Proxy, bypass_voice};
+use phoecord_bypass::{MEMORY_FILE, Part, Phase, STATUS_FILE, STATUS_STALE_SECS, Settings, Status};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant, SystemTime};
+use tokio::sync::{mpsc, watch};
+use tokio::task::AbortHandle;
+
+const TICK: Duration = Duration::from_secs(2);
+/// How often the network, and the running programs while no Flow can run, are looked at.
+const LOOK: Duration = Duration::from_secs(10);
+/// How often Flow is asked whether it still runs.
+const FLOW_ALIVE: Duration = Duration::from_secs(10);
+/// The status is written again this often when nothing changes.
+const REFRESH: Duration = Duration::from_secs(STATUS_STALE_SECS / 4);
+/// The service says a strategy runs; its driver needs a moment to take the first packets.
+const FLOW_BEGINS: Duration = Duration::from_secs(1);
+
+/// Follows the config of `proxy` and runs the bypass while it is on.
+pub(crate) fn spawn(proxy: &Arc<Proxy>) {
+    let tls = proxy.upstream_tls.clone();
+    let weak = Arc::downgrade(proxy);
+    let reloads = proxy.reloads.subscribe();
+    tokio::spawn(follow(weak, reloads, move || {
+        Net::new(tls.clone(), Arc::new(Doh::new(tls.clone())))
+    }));
+}
+
+/// `[bypass]`, off while an `upstream` proxy is set: that one wins.
+fn settings(proxy: &Proxy) -> Settings {
+    let cfg = proxy.cfg();
+    if cfg
+        .upstream
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        return Settings::default();
+    }
+    cfg.bypass.clone()
+}
+
+pub(super) async fn follow(
+    proxy: Weak<Proxy>,
+    mut reloads: watch::Receiver<u64>,
+    net: impl Fn() -> Net,
+) {
+    let mut first = true;
+    loop {
+        let Some(p) = proxy.upgrade() else { return };
+        reloads.mark_unchanged();
+        let (set, data) = (settings(&p), p.paths.data.clone());
+        drop(p);
+        if set.may_go_light() {
+            let driver = Driver::new(net(), data, proxy.clone());
+            if !driver.run(set, &mut reloads).await {
+                return;
+            }
+        } else {
+            if first {
+                say_off(&data.join(STATUS_FILE)).await;
+            }
+            if reloads.changed().await.is_err() {
+                return;
+            }
+        }
+        first = false;
+    }
+}
+
+/// A status left by an earlier run must not claim that something runs.
+async fn say_off(path: &Path) {
+    let old = tokio::fs::read(path).await.ok();
+    let old = old.and_then(|b| serde_json::from_slice::<Status>(&b).ok());
+    if old.is_some_and(|s| s.phase != Phase::Off) {
+        write_status(path, Status::default()).await;
+    }
+}
+
+async fn write_status(path: &Path, mut status: Status) -> bool {
+    status.at = epoch();
+    let path = path.to_path_buf();
+    let written = tokio::task::spawn_blocking(move || {
+        phoecord_core::atomic::write(&path, &serde_json::to_vec_pretty(&status)?)
+    });
+    match written.await {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            tracing::debug!("bypass: status not written: {e}");
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+fn epoch() -> u64 {
+    SystemTime::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// A finished piece of work.
+enum Done {
+    Checked(u64, Found),
+    Flow(Option<Client<Pipe>>, Act, Result<Vec<String>, Failure>),
+    Network(Option<Vec<u8>>),
+    Neighbours(Neighbours),
+}
+
+/// What the flow service is asked, one thing at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Act {
+    Start(String),
+    Strategies(u64),
+    Alive(String),
+}
+
+async fn act(client: Option<Client<Pipe>>, act: Act) -> Done {
+    let mut client = match client {
+        Some(client) => client,
+        None => match flow::connect().await {
+            Ok(client) => client,
+            Err(e) => return Done::Flow(None, act, Err(e)),
+        },
+    };
+    let result = match &act {
+        Act::Start(name) => {
+            let started = client.start(name).await.map(|()| Vec::new());
+            if started.is_ok() {
+                tokio::time::sleep(FLOW_BEGINS).await;
+            }
+            started
+        }
+        Act::Strategies(_) => client.strategies().await,
+        Act::Alive(name) => match client.runs(name).await {
+            true => Ok(Vec::new()),
+            false => Err(Failure::Gone("it stopped".into())),
+        },
+    };
+    // After "gone" the connection is of no use.
+    let keep = !matches!(result, Err(Failure::Gone(_)));
+    Done::Flow(keep.then_some(client), act, result)
+}
+
+/// A task that ends with its owner.
+struct Task(AbortHandle);
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct Driver {
+    ladder: Ladder,
+    net: Arc<Net>,
+    proxy: Weak<Proxy>,
+    began: Instant,
+    status_path: PathBuf,
+    memory_path: PathBuf,
+
+    strikes: (mpsc::UnboundedSender<Part>, mpsc::UnboundedReceiver<Part>),
+    done: (mpsc::UnboundedSender<Done>, mpsc::UnboundedReceiver<Done>),
+
+    /// The way in use: the recipe and DNS, and Flow's strategy.
+    way: Option<(How, Option<String>)>,
+    /// The check under way.
+    check: Option<(u64, Task)>,
+    /// The connection to the service while nothing is asked over it.
+    client: Option<Client<Pipe>>,
+    asking: Option<(Act, Task)>,
+    /// The strategy that runs.
+    running: Option<String>,
+    alive_at: Instant,
+
+    looked_network: Option<Instant>,
+    looked_neighbours: Option<Instant>,
+    voice_seen: Option<Instant>,
+    written: Option<(Status, Instant)>,
+}
+
+impl Driver {
+    fn new(net: Net, data: PathBuf, proxy: Weak<Proxy>) -> Driver {
+        let recipes = shape::RECIPES.iter().map(|r| r.name.to_string()).collect();
+        let memory_path = data.join(MEMORY_FILE);
+        Driver {
+            ladder: Ladder::new(recipes, Memory::load(&memory_path)),
+            net: Arc::new(net),
+            proxy,
+            began: Instant::now(),
+            status_path: data.join(STATUS_FILE),
+            memory_path,
+            strikes: mpsc::unbounded_channel(),
+            done: mpsc::unbounded_channel(),
+            way: None,
+            check: None,
+            client: None,
+            asking: None,
+            running: None,
+            alive_at: Instant::now(),
+            looked_network: None,
+            looked_neighbours: None,
+            voice_seen: bypass_voice::latest().map(|o| o.at),
+            written: None,
+        }
+    }
+
+    fn now(&self) -> Duration {
+        self.began.elapsed()
+    }
+
+    /// Until the mode is off (`true`) or the proxy is gone (`false`).
+    async fn run(mut self, set: Settings, reloads: &mut watch::Receiver<u64>) -> bool {
+        // Where are we, and who else is here: the ladder starts right with that. A router that
+        // does not answer is not waited for.
+        self.look(true);
+        let known = tokio::time::Instant::now() + Duration::from_secs(3);
+        for _ in 0..2 {
+            match tokio::time::timeout_at(known, self.done.1.recv()).await {
+                Ok(Some(done)) => self.finish(done),
+                _ => break,
+            }
+        }
+        self.ladder.tick(self.now(), epoch());
+        self.ladder.settings(set, self.now());
+        let mut tick = tokio::time::interval(TICK);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let alive = loop {
+            self.follow_ladder();
+            self.write().await;
+            if self.ladder.is_off() {
+                break true;
+            }
+            tokio::select! {
+                changed = reloads.changed() => {
+                    let Some(proxy) = self.proxy.upgrade().filter(|_| changed.is_ok()) else {
+                        break false;
+                    };
+                    self.ladder.settings(settings(&proxy), self.now());
+                }
+                Some(part) = self.strikes.1.recv() => self.ladder.strike(part, self.now()),
+                Some(done) = self.done.1.recv() => self.finish(done),
+                _ = tick.tick() => {
+                    self.ladder.tick(self.now(), epoch());
+                    self.hear_voice();
+                    self.look(false);
+                }
+            }
+        };
+        set_active(None);
+        if !alive {
+            write_status(&self.status_path, Status::default()).await;
+        }
+        alive
+    }
+
+    /// Asks which network this is and which programs run, when it is time to.
+    fn look(&mut self, at_once: bool) {
+        let due = |last: Option<Instant>, every| last.is_none_or(|t: Instant| t.elapsed() >= every);
+        if at_once || due(self.looked_network, LOOK) {
+            self.looked_network = Some(Instant::now());
+            let done = self.done.0.clone();
+            tokio::task::spawn_blocking(move || done.send(Done::Network(network::traits())));
+        }
+        let every = match self.ladder.may_run_flow() {
+            true => Duration::ZERO,
+            false => LOOK,
+        };
+        if at_once || (cfg!(windows) && due(self.looked_neighbours, every)) {
+            self.looked_neighbours = Some(Instant::now());
+            let done = self.done.0.clone();
+            tokio::task::spawn_blocking(move || done.send(Done::Neighbours(flow::neighbours())));
+        }
+    }
+
+    fn hear_voice(&mut self) {
+        let Some(outcome) = bypass_voice::latest() else {
+            return;
+        };
+        if self.voice_seen != Some(outcome.at) {
+            self.voice_seen = Some(outcome.at);
+            let at = outcome.at.saturating_duration_since(self.began);
+            self.ladder.voice(outcome.works, at, self.now());
+        }
+    }
+
+    fn finish(&mut self, done: Done) {
+        let now = self.now();
+        match done {
+            Done::Checked(id, found) => self.ladder.checked(id, found, now),
+            Done::Network(traits) => {
+                let name = traits.map(|t| self.ladder.memory().name_of(&t));
+                self.ladder.network(name, now);
+            }
+            Done::Neighbours(seen) => {
+                self.ladder.other_tool(seen.other_tool, now);
+                self.ladder.game(seen.game, now);
+            }
+            Done::Flow(client, act, result) => {
+                // An answer to a question taken back.
+                if self.asking.as_ref().is_none_or(|(asked, _)| *asked != act) {
+                    return;
+                }
+                self.asking = None;
+                self.client = client;
+                if let Err(e) = &result {
+                    tracing::info!("bypass: flow: {act:?}: {e:?}");
+                }
+                match (act, result) {
+                    (Act::Start(name), Ok(_)) => {
+                        self.running = Some(name);
+                        self.alive_at = Instant::now();
+                    }
+                    (Act::Start(name), Err(e)) => {
+                        self.running = None;
+                        self.ladder
+                            .flow_failed(&name, matches!(e, Failure::Gone(_)), now);
+                    }
+                    (Act::Strategies(id), names) => {
+                        self.ladder.strategies(id, names.ok(), now);
+                    }
+                    (Act::Alive(_), Ok(_)) => self.alive_at = Instant::now(),
+                    (Act::Alive(_), Err(_)) => {
+                        self.running = None;
+                        self.client = None;
+                        self.ladder.flow_lost(now);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Brings everything in line with what the ladder wants now.
+    fn follow_ladder(&mut self) {
+        let want = self.ladder.want();
+        self.follow_flow(&want);
+        self.follow_way(&want);
+        self.follow_job(&want);
+    }
+
+    fn follow_flow(&mut self, want: &Want) {
+        let lists = matches!(want.job.as_ref().map(|j| &j.ask), Some(Ask::Strategies));
+        let Some(name) = &want.flow else {
+            // Closing the connection stops Flow, also in the middle of a start.
+            self.running = None;
+            if !lists {
+                self.asking = None;
+                self.client = None;
+            }
+            return;
+        };
+        if self.running.as_ref() == Some(name) {
+            if self.asking.is_none() && !lists && self.alive_at.elapsed() >= FLOW_ALIVE {
+                self.ask_flow(Act::Alive(name.clone()));
+            }
+            return;
+        }
+        self.running = None;
+        let start = Act::Start(name.clone());
+        if self
+            .asking
+            .as_ref()
+            .is_none_or(|(asked, _)| *asked != start)
+        {
+            self.asking = None;
+            self.ask_flow(start);
+        }
+    }
+
+    fn ask_flow(&mut self, what: Act) {
+        let (client, done) = (self.client.take(), self.done.0.clone());
+        let asked = what.clone();
+        let task = tokio::spawn(async move {
+            let _ = done.send(act(client, what).await);
+        });
+        self.asking = Some((asked, Task(task.abort_handle())));
+    }
+
+    fn follow_way(&mut self, want: &Want) {
+        if self.ladder.is_off() {
+            self.way = None;
+            set_active(None);
+            return;
+        }
+        let how = how(want.light.as_deref(), want.doh);
+        let way = Some((how, self.running.clone()));
+        if self.way == way {
+            return;
+        }
+        let first = self.way.is_none();
+        self.way = way;
+        set_active(Some(Active {
+            how,
+            doh: self.net.doh.clone(),
+            strikes: self.strikes.0.clone(),
+        }));
+        // What was opened the old way may be frozen. The very first way changes nothing yet.
+        if (!first || how != How::default())
+            && let Some(proxy) = self.proxy.upgrade()
+        {
+            proxy.pool.forget_kept();
+        }
+    }
+
+    fn follow_job(&mut self, want: &Want) {
+        let Some(job) = &want.job else {
+            self.check = None;
+            return;
+        };
+        match &job.ask {
+            Ask::Strategies => {
+                self.check = None;
+                if self.asking.is_none() {
+                    self.ask_flow(Act::Strategies(job.id));
+                }
+            }
+            Ask::Check { light } => {
+                if self.check.as_ref().is_some_and(|(id, _)| *id == job.id) {
+                    return;
+                }
+                self.check = None;
+                // Not before Flow is as the check needs it.
+                if want.flow != self.running {
+                    return;
+                }
+                let how = how(light.as_deref(), want.doh);
+                let (net, done, id) = (self.net.clone(), self.done.0.clone(), job.id);
+                let task = tokio::spawn(async move {
+                    let _ = done.send(Done::Checked(id, net.check(how).await));
+                });
+                self.check = Some((id, Task(task.abort_handle())));
+            }
+        }
+    }
+
+    async fn write(&mut self) {
+        if let Some(memory) = self.ladder.memory_to_save() {
+            let (memory, path) = (memory.clone(), self.memory_path.clone());
+            let saved = tokio::task::spawn_blocking(move || memory.save(&path)).await;
+            if let Ok(Err(e)) = saved {
+                tracing::warn!("bypass: what worked is not remembered: {e}");
+            }
+        }
+        let status = self.ladder.status();
+        let told = self.written.as_ref();
+        if told.is_some_and(|(old, at)| *old == status && at.elapsed() < REFRESH) {
+            return;
+        }
+        if told.is_none_or(|(old, _)| {
+            (old.phase, &old.step, &old.voice_step)
+                != (status.phase, &status.step, &status.voice_step)
+        }) {
+            tracing::info!(
+                "bypass: {:?}, step {:?}, voice {:?}",
+                status.phase,
+                status.step,
+                status.voice_step
+            );
+        }
+        if write_status(&self.status_path, status.clone()).await {
+            self.written = Some((status, Instant::now()));
+        }
+    }
+}
+
+fn how(light: Option<&str>, doh: bool) -> How {
+    How {
+        recipe: light.and_then(shape::recipe),
+        doh,
+    }
+}

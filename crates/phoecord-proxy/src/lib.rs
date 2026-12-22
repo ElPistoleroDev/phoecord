@@ -5,6 +5,7 @@
 //! the account state and the plugin [`phoecord_plugin_runtime::Chain`]. [`server`] accepts
 //! `CONNECT`, [`rest`] and [`gateway`] run Discord's traffic through the engine.
 
+pub mod bypass;
 pub mod bypass_voice;
 pub mod ca;
 pub mod codec;
@@ -249,8 +250,9 @@ impl Proxy {
         }
     }
 
-    /// Re-read config.toml whenever it changes (checked every 2 s; `plugins/` is followed by file-system notifications, with a scan as fallback). A broken file keeps the old config.
+    /// Re-read config.toml whenever it changes (checked every 2 s; `plugins/` is followed by file-system notifications, with a scan as fallback). A broken file keeps the old config. Also starts the bypass, which follows the config (`bypass`).
     pub fn spawn_reloader(self: &Arc<Self>) {
+        bypass::spawn(self);
         let proxy = self.clone();
         tokio::spawn(async move {
             let mtime = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
