@@ -2,6 +2,15 @@
 //! taskbar, Explorer and Settings > Apps (the uninstall entry's `DisplayIcon` points at this exe);
 //! the window's own `with_icon` covers only the title bar. Other targets need nothing.
 
+/// Runs with the rights of whoever starts it. Without a word on that, Windows takes a program with
+/// "installer" in its name for a setup and refuses to start it without administrator rights
+/// (error 740; seen with PhoeCord Portable, 2026-12-22).
+const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
+<requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+</requestedPrivileges></security></trustInfo>
+</assembly>"#;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon/icon.ico");
@@ -10,6 +19,7 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon/icon.ico")
+        .set_manifest(MANIFEST)
         .set("ProductName", "PhoeCord")
         .set("FileDescription", "PhoeCord")
         .set(

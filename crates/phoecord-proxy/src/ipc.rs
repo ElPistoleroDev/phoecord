@@ -1236,8 +1236,8 @@ pub(crate) fn reply_to<W: Write>(w: &mut W, m: &Msg) -> std::io::Result<()> {
 }
 
 /// Starts the pipe (Windows) or socket (Unix) server for the current user on a background thread.
-/// A failure to create it (another `phoecord run` owns it) is logged and the proxy goes on without
-/// IPC.
+/// While another phoecord owns it (the one of the client before a restart, on its way out) it is
+/// tried again ([`BIND_AGAIN`]): a proxy without it would leave every later client without plugins.
 pub fn spawn(config: PathBuf) {
     // SoundboardToVoice's way to the microphone in the client (P.72).
     phoecord_plugins::soundboard_to_voice::set_mixer(crate::mic_relay::shared());
@@ -1253,25 +1253,41 @@ pub fn spawn(config: PathBuf) {
     let _ = config;
 }
 
+/// How long the proxy waits before it asks again for a pipe another phoecord owns; twice as long
+/// each time, up to 2 s.
+#[cfg(any(windows, unix))]
+const BIND_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// [`spawn`] on a named pipe (Windows) or socket path (Unix) of your choosing, with your own sink
 /// (the tests).
 #[cfg(any(windows, unix))]
 pub fn spawn_on(pipe_name: &str, config: PathBuf, sink: Sink) {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let mut server = match phoecord_loader::pipe::PipeServer::bind(pipe_name) {
-        Ok(s) => s,
-        Err(e) => {
-            return tracing::warn!(
-                "loader IPC is off: cannot create {pipe_name}: {e} (is another phoecord running?)"
+    let first = phoecord_loader::pipe::PipeServer::bind(pipe_name)
+        .inspect_err(|e| {
+            tracing::warn!(
+                "loader IPC waits: cannot create {pipe_name} yet: {e} (is another phoecord running?)"
             );
-        }
-    };
-    tracing::debug!("loader IPC listens on {pipe_name}");
+        })
+        .ok();
+    let name = pipe_name.to_string();
     let settings = Arc::new(ConfigSettings::new(config));
     let live = Arc::new(AtomicUsize::new(0));
     let spawned = std::thread::Builder::new()
         .name("phoecord-ipc".into())
         .spawn(move || {
+            let mut server = first.unwrap_or_else(|| {
+                let mut wait = BIND_AGAIN;
+                loop {
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(BIND_AGAIN * 8);
+                    if let Ok(server) = phoecord_loader::pipe::PipeServer::bind(&name) {
+                        tracing::info!("loader IPC is on now: the other phoecord is gone");
+                        break server;
+                    }
+                }
+            });
+            tracing::debug!("loader IPC listens on {name}");
             loop {
                 let conn = match server.accept() {
                     Ok(c) => c,

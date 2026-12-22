@@ -118,6 +118,37 @@ fn only_one_server_owns_the_pipe_and_many_clients_can_come_one_after_another() {
     }
 }
 
+/// A restart: the new proxy starts while the old one, on its way out, still has the pipe.
+#[test]
+fn a_proxy_started_beside_an_old_one_gets_the_pipe_once_that_is_gone() {
+    let name = pipe_name("handover");
+    let old = pipe::PipeServer::bind(&name).unwrap();
+    let (same, rx, _) = start("handover");
+    assert_eq!(same, name);
+    std::thread::sleep(Duration::from_millis(400));
+    drop(old);
+    let hello = [
+        Msg::Hello {
+            loader_version: "1.5.0".into(),
+            client_version: None,
+            text_hash: "deadbeef".into(),
+            pid: std::process::id(),
+            detect_ms: 3,
+        },
+        Msg::Status {
+            ui: true,
+            reason: None,
+        },
+    ];
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while pipe::send_all(&name, &hello).is_err() {
+        assert!(std::time::Instant::now() < until, "nobody took the pipe");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let line = rx.recv_timeout(Duration::from_secs(5)).expect("a log line");
+    assert!(line.starts_with("loader connected"), "{line}");
+}
+
 #[test]
 fn no_server_is_a_plain_error_for_the_client() {
     let e = pipe::connect(&pipe_name("nobody")).unwrap_err();

@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PhoeCord Portable: after "Restart now", plugins no longer stop answering (QuestMaster's page said "No answer from the plugin", the Plugins page had no list). The new PhoeCord process asked for its connection to Discord once, while the old one still had it, and every later start used that process. It now asks until it gets it. Found by Kimmy.
+- PhoeCord Portable: `PhoeCord Settings.exe` opens again on PCs where Windows took the settings window for a setup and asked for administrator rights (error 740). Found by Kimmy.
+
 ## [1.5.0] - 2026-12-22
 
 Bypass and Flow for networks that block Discord (experimental); ExportMessages, PdfPreview, EditUsers, StatusPresets, VoiceChannelLog, VoiceRejoin, CustomSounds, ActiveAccountNotifications, LoadingQuotes, AnsiColors and NormalizeMessageLinks; themes by the time of day; "Turn all plugins off"; and some 140 fixes.
