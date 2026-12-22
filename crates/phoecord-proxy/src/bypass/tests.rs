@@ -240,7 +240,8 @@ async fn climb(net: &Net) -> (Phase, Option<Step>) {
             doh: ladder.want().doh,
             ..How::default()
         };
-        ladder.checked(job.id, net.check(how).await, Duration::from_secs(1));
+        let found = net.check(how, ladder.needs_to_be_sure()).await;
+        ladder.checked(job.id, found, Duration::from_secs(1));
     }
     let status = ladder.status();
     (status.phase, status.step)
@@ -255,7 +256,7 @@ async fn every_recipe_carries_discord() {
     let (root, tls) = certificate(&NAMES);
     let server = discord(tls, Mood::Well, "").await;
     let net = net(root, Some(server), Some(server));
-    assert_eq!(net.check(How::default()).await, all(true));
+    assert_eq!(net.check(How::default(), false).await, all(true));
     for recipe in RECIPES {
         // Windows as the receiver does not always take the urgent byte out. Discord's servers do
         // (`live`), and so does Linux here.
@@ -267,7 +268,7 @@ async fn every_recipe_carries_discord() {
             doh: false,
             ..How::default()
         };
-        assert_eq!(net.check(how).await, all(true), "{}", recipe.name);
+        assert_eq!(net.check(how, false).await, all(true), "{}", recipe.name);
     }
 }
 
@@ -280,13 +281,17 @@ async fn a_filter_of_the_stream_is_passed_by_records() {
         Some(filtered(server, Filter::Stream).await),
         Some(server),
     );
-    assert_eq!(net.check(How::default()).await, all(false));
+    assert_eq!(net.check(How::default(), false).await, all(false));
     let split = How {
         recipe: shape::recipe("split"),
         doh: false,
         ..How::default()
     };
-    assert_eq!(net.check(split).await, all(false), "packets do not help");
+    assert_eq!(
+        net.check(split, false).await,
+        all(false),
+        "packets do not help"
+    );
     assert_eq!(climb(&net).await, (Phase::Working, light("record")));
 }
 
@@ -311,7 +316,7 @@ async fn a_frozen_connection_does_not_pass_for_a_good_one() {
         Some(filtered(server, Filter::Freeze).await),
         Some(server),
     );
-    assert_eq!(net.check(How::default()).await, all(false));
+    assert_eq!(net.check(How::default(), false).await, all(false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -323,22 +328,110 @@ async fn no_internet_and_a_sick_discord_are_not_a_block() {
     closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let nobody = Some(closed.local_addr().unwrap());
     let well = discord(tls.clone(), Mood::Well, r#"{"indicator":"none"}"#).await;
-    let offline = net_(None, None).check(How::default()).await;
+    let offline = net_(None, None).check(How::default(), false).await;
     assert_eq!(offline, Found::Offline);
     assert_eq!(
-        net_(nobody, nobody).check(How::default()).await,
+        net_(nobody, nobody).check(How::default(), false).await,
         Found::Offline
     );
     assert_eq!(
-        net_(None, Some(well)).check(How::default()).await,
+        net_(None, Some(well)).check(How::default(), false).await,
         all(false)
     );
     let down = discord(tls.clone(), Mood::Down, "").await;
-    let found = net_(Some(down), Some(well)).check(How::default()).await;
+    let found = net_(Some(down), Some(well))
+        .check(How::default(), false)
+        .await;
     assert_eq!(found, Found::Offline);
     let critical = discord(tls, Mood::Well, r#"{"status":{"indicator":"critical"}}"#).await;
-    let found = net_(None, Some(critical)).check(How::default()).await;
+    let found = net_(None, Some(critical))
+        .check(How::default(), false)
+        .await;
     assert_eq!(found, Found::Offline);
+}
+
+/// A network that just came up, and a slow one: not blocked. The first answer of a climb decides
+/// whether there is one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failure_is_looked_at_again_before_a_climb() {
+    use std::sync::atomic::{AtomicI32, Ordering};
+    let (root, tls) = certificate(&NAMES);
+    let well = discord(tls, Mood::Well, "").await;
+    let mut net = net(root, Some(well), Some(well));
+    let up_after = Arc::new(AtomicI32::new(0));
+    let left = up_after.clone();
+    net.fake.as_mut().unwrap().system = Box::new(move |host| {
+        let down = NAMES[..3].contains(&host) && left.fetch_sub(1, Ordering::SeqCst) > 0;
+        if down { Vec::new() } else { vec![well] }
+    });
+    // Each check opens four connections to Discord.
+    for (down, sure, works) in [(4, false, false), (4, true, true), (8, true, false)] {
+        up_after.store(down, Ordering::SeqCst);
+        assert_eq!(net.check(How::default(), sure).await, all(works));
+        assert!(up_after.load(Ordering::SeqCst) <= 0);
+    }
+    // Slower than the first look waits for.
+    let slow = slowed(well, Duration::from_millis(900)).await;
+    net.fake.as_mut().unwrap().system = Box::new(move |host| {
+        let ours = NAMES[..3].contains(&host);
+        vec![if ours { slow } else { well }]
+    });
+    net.limits.silence = Duration::from_millis(700);
+    assert_eq!(net.check(How::default(), false).await, all(false));
+    assert_eq!(net.check(How::default(), true).await, all(true));
+}
+
+/// `server` behind a line on which everything it says arrives `delay` later.
+async fn slowed(server: SocketAddr, delay: Duration) -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut server = TcpStream::connect(server).await.ok()?;
+                let (mut from_client, mut to_client) = client.split();
+                let (mut from_server, mut to_server) = server.split();
+                let (line, mut arrives) = tokio::sync::mpsc::unbounded_channel();
+                let said = async move {
+                    let mut buf = vec![0; 16 * 1024];
+                    while let Ok(n @ 1..) = from_server.read(&mut buf).await {
+                        let _ = line.send((tokio::time::Instant::now() + delay, buf[..n].to_vec()));
+                    }
+                };
+                let heard = async {
+                    while let Some((when, bytes)) = arrives.recv().await {
+                        tokio::time::sleep_until(when).await;
+                        to_client.write_all(&bytes).await.ok()?;
+                    }
+                    Some(())
+                };
+                let asked = tokio::io::copy(&mut from_client, &mut to_server);
+                let _ = tokio::join!(said, heard, asked);
+                Some(())
+            });
+        }
+    });
+    at
+}
+
+/// Each step of a climb asks this: a neutral host that is slow or blocked must not add to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_neutral_host_is_enough() {
+    let (root, tls) = certificate(&NAMES);
+    let well = discord(tls, Mood::Well, "").await;
+    // It takes connections and never says a word.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_at = silent.local_addr().unwrap();
+    let mut net = net(root, None, Some(well));
+    net.limits.silence = Duration::from_secs(8);
+    net.fake.as_mut().unwrap().system = Box::new(move |host| match host {
+        "www.msftconnecttest.com" => vec![silent_at],
+        _ if NAMES[..3].contains(&host) => Vec::new(),
+        _ => vec![well],
+    });
+    let began = std::time::Instant::now();
+    assert_eq!(net.check(How::default(), false).await, all(false));
+    assert!(began.elapsed() < Duration::from_secs(5));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -358,7 +451,7 @@ async fn a_block_page_behind_lying_dns() {
             server
         }]
     });
-    let Found::Parts { works, dns_lies } = net.check(How::default()).await else {
+    let Found::Parts { works, dns_lies } = net.check(How::default(), false).await else {
         panic!("not offline")
     };
     assert!(dns_lies && works.values().all(|w| !w));
@@ -493,18 +586,21 @@ async fn live() {
         stamps: true,
         ..How::default()
     };
-    assert_eq!(net.check(stamped).await, all(true));
+    assert_eq!(net.check(stamped, false).await, all(true));
     let mut hows = vec![(None, false), (None, true)];
     hows.extend(RECIPES.iter().map(|r| (Some(r), false)));
     let mut failed = 0;
     for (recipe, doh) in hows {
         let began = std::time::Instant::now();
         let found = net
-            .check(How {
-                recipe,
-                doh,
-                ..How::default()
-            })
+            .check(
+                How {
+                    recipe,
+                    doh,
+                    ..How::default()
+                },
+                false,
+            )
             .await;
         let name = recipe.map_or("direct", |r| r.name);
         println!("{name} dns={doh}: {found:?} in {:?}", began.elapsed());
