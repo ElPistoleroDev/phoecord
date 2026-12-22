@@ -41,6 +41,7 @@ impl ForceOwnerCrown {
             env!("CARGO_PKG_VERSION"),
             "The owner's crown in the member list on every server",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["D3SOX".into(), "Nickyux".into()];
         m.vencord = Some("ForceOwnerCrown".into());
         ForceOwnerCrown { manifest: m, names }

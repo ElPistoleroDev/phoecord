@@ -238,6 +238,7 @@ impl TypingTweaks {
             env!("CARGO_PKG_VERSION"),
             "Avatars and role colours in the typing line",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["zt".into()];
         m.vencord = Some("TypingTweaks".into());
         TypingTweaks {

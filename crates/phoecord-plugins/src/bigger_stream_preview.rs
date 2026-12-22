@@ -151,6 +151,7 @@ impl BiggerStreamPreview {
             env!("CARGO_PKG_VERSION"),
             "This plugin allows you to enlarge stream previews",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["phil".into()];
         m.vencord = Some("BiggerStreamPreview".into());
         m.menu = vec![

@@ -367,6 +367,7 @@ impl MutualGroupDms {
                     env!("CARGO_PKG_VERSION"),
                     "Lists the group DMs you share with a user",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("MutualGroupDMs".into());
                 m

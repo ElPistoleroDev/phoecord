@@ -223,6 +223,7 @@ impl RoleColorEverywhere {
             env!("CARGO_PKG_VERSION"),
             "The top role colour on names the client leaves plain",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec![
             "KingFish".into(),
             "lewisakura".into(),

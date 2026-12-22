@@ -62,6 +62,7 @@ impl ViewRaw {
                     env!("CARGO_PKG_VERSION"),
                     "View the raw JSON of a message, channel, server, role or user",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ViewRaw".into());
                 m.menu = vec![

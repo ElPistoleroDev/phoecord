@@ -489,6 +489,7 @@ impl ShowHiddenThings {
                     env!("CARGO_PKG_VERSION"),
                     "Show hidden and moderator-only things",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ShowHiddenThings".into());
                 m

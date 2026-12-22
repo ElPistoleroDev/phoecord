@@ -359,6 +359,7 @@ impl MessageClickActions {
             env!("CARGO_PKG_VERSION"),
             "Hold Backspace and click to delete, double click to edit/reply",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["Ven".into()];
         manifest.vencord = Some("MessageClickActions".into());
         MessageClickActions {

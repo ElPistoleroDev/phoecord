@@ -141,6 +141,7 @@ impl CopyFileContents {
             env!("CARGO_PKG_VERSION"),
             "Adds a button to text file attachments to copy their contents",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Obsidian".into(), "Nuckyz".into()];
         m.vencord = Some("CopyFileContents".into());
         m.fetch = CDN_HOSTS.iter().map(|h| h.to_string()).collect();

@@ -46,6 +46,7 @@ impl SilentTyping {
                     env!("CARGO_PKG_VERSION"),
                     "Your typing indicator is never sent",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentTyping".into());
                 m.menu = vec![

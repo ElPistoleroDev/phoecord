@@ -44,6 +44,7 @@ impl VolumeBooster {
             env!("CARGO_PKG_VERSION"),
             "Set user and stream volume above 200% (Phoenix); the account is never sent more than 200%",
         );
+        manifest.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         manifest.authors = vec!["Nuckyz".into(), "sadan".into()];
         manifest.vencord = Some("VolumeBooster".into());
         VolumeBooster { manifest }

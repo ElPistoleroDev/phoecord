@@ -57,6 +57,7 @@ impl JumpToTop {
             env!("CARGO_PKG_VERSION"),
             "Adds a button to jump to the first message in a channel",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Kaerion".into()];
         m.vencord = Some("JumpToTop".into());
         m.menu = vec![

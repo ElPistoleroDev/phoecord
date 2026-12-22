@@ -112,6 +112,7 @@ impl RadialStatus {
             env!("CARGO_PKG_VERSION"),
             "The status as a coloured ring around the avatar",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Gibbu".into()];
         RadialStatus {
             manifest: m,

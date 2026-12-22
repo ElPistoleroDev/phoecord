@@ -35,6 +35,7 @@ impl ComposerSelect {
             env!("CARGO_PKG_VERSION"),
             "Ctrl+Shift+Up/Down select the text above or below the caret in the message box, Ctrl+Up/Down move the caret by paragraph",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         ComposerSelect { manifest: m }
     }

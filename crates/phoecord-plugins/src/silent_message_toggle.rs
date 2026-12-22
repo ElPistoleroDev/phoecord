@@ -66,6 +66,7 @@ impl SilentMessageToggle {
                     env!("CARGO_PKG_VERSION"),
                     "Send messages without notifications",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentMessageToggle".into());
                 m.menu = vec![MenuEntry::new(BUTTON, "chat-bar-silent").in_menu(MenuKind::ChatBar)];

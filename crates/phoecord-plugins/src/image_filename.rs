@@ -117,6 +117,7 @@ impl ImageFilename {
             env!("CARGO_PKG_VERSION"),
             "Display the file name of images & GIFs as a tooltip when hovering over them",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into()];
         m.vencord = Some("ImageFilename".into());
         m.menu = vec![

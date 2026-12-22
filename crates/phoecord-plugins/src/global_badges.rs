@@ -213,6 +213,7 @@ impl GlobalBadges {
                     env!("CARGO_PKG_VERSION"),
                     "Badges from other client mods on profiles (fetched from badges.equicord.org)",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.fetch = vec![HOST.into()];
                 m

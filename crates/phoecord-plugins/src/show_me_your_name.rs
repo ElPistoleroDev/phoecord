@@ -189,6 +189,7 @@ impl ShowMeYourName {
             env!("CARGO_PKG_VERSION"),
             "Show usernames next to nicknames",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Rini".into(), "TheKodeToad".into(), "rae".into()];
         m.vencord = Some("ShowMeYourName".into());
         ShowMeYourName {

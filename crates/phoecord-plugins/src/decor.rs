@@ -293,6 +293,7 @@ impl Decor {
                     env!("CARGO_PKG_VERSION"),
                     "Custom avatar decorations from Decor, shown on everyone who has one",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["FieryFlames".into()];
                 m.vencord = Some("Decor".into());
                 m.fetch = vec![HOST.into()];

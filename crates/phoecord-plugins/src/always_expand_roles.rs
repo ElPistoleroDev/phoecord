@@ -24,6 +24,7 @@ impl AlwaysExpandRoles {
             env!("CARGO_PKG_VERSION"),
             "Draws every role in profile popouts, with no \"View All Roles\" button (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Vendicated".into()];
         m.vencord = Some("AlwaysExpandRoles".into());
         AlwaysExpandRoles { manifest: m }

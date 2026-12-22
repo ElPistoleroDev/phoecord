@@ -31,6 +31,7 @@ impl SecretRingToneEnabler {
             env!("CARGO_PKG_VERSION"),
             "Always ring with one of Discord's two secret ring tones",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("SecretRingToneEnabler".into());
         SecretRingToneEnabler { manifest: m }

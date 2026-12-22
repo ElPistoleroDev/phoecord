@@ -44,6 +44,7 @@ impl NoMiddleClickPaste {
             env!("CARGO_PKG_VERSION"),
             "Stops middle click from pasting on Linux",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("NoMiddleClickPaste".into());
         NoMiddleClickPaste { manifest: m }

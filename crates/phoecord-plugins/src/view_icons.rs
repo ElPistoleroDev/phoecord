@@ -640,6 +640,7 @@ impl ViewIcons {
             env!("CARGO_PKG_VERSION"),
             "Full-size links to avatars, banners and server icons",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("ViewIcons".into());
         m.menu = vec![

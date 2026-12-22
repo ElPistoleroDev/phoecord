@@ -1092,6 +1092,7 @@ impl AntiRickroll {
                     env!("CARGO_PKG_VERSION"),
                     "Find rickroll links in messages (local check)",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("AntiRickroll".into());
                 m.menu =

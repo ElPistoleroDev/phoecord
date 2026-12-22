@@ -692,6 +692,7 @@ impl PinDms {
             env!("CARGO_PKG_VERSION"),
             "Pin DMs to the top of the DM list, in categories",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Ven".into(), "Aria".into()];
         m.vencord = Some("PinDMs".into());
         let user =

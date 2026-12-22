@@ -31,6 +31,7 @@ impl NoPendingCount {
             env!("CARGO_PKG_VERSION"),
             "Hide the count of incoming friend requests (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("NoPendingCount".into());
         NoPendingCount { manifest: m }

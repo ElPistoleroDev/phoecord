@@ -28,6 +28,7 @@ impl MutedServersActivityBadge {
             env!("CARGO_PKG_VERSION"),
             "Keep the activity badge of muted servers (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["NiNoX".into()];
         m.vencord = Some("MutedServersActivityBadge".into());
         MutedServersActivityBadge { manifest: m }

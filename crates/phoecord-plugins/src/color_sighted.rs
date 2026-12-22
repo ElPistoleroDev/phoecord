@@ -37,6 +37,7 @@ impl ColorSighted {
             env!("CARGO_PKG_VERSION"),
             "Removes the colourblind-friendly shapes from status marks (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["lewisakura".into()];
         m.vencord = Some("ColorSighted".into());
         ColorSighted { manifest: m }

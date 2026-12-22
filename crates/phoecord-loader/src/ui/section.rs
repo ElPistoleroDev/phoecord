@@ -1229,6 +1229,15 @@ pub fn site_slug(name: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+/// The file of a built-in plugin in `crates/phoecord-plugins/src`: named by its id but for these.
+fn source_file(id: &str) -> String {
+    match id {
+        "quest_master" => "quest_master/mod.rs".into(),
+        "read_all_notifications_button" => "read_all_notifications.rs".into(),
+        id => format!("{id}.rs"),
+    }
+}
+
 /// A plugin's modal, after Vencord's `PluginModal`: what it does and who made it, then its
 /// settings, then removing a package.
 fn settings_modal(
@@ -1388,23 +1397,26 @@ fn settings_modal(
     // source of a built-in one in PhoeCord's repository.
     let mut links = Vec::new();
     if !dialog.package {
-        let name = dialog.vencord.as_deref().unwrap_or(&dialog.name);
-        links.push(button(
-            plain("phoenix-plugins-link-page"),
-            ButtonTone::Plain,
-            Press::Link(format!(
-                "{}/plugins/{}/",
-                plain("phoenix-site-base"),
-                site_slug(name)
-            )),
-        ));
+        // PhoeCord's own commands have no page there.
+        if dialog.id != "commands" {
+            let name = dialog.vencord.as_deref().unwrap_or(&dialog.name);
+            links.push(button(
+                plain("phoenix-plugins-link-page"),
+                ButtonTone::Plain,
+                Press::Link(format!(
+                    "{}/plugins/{}/",
+                    plain("phoenix-site-base"),
+                    site_slug(name)
+                )),
+            ));
+        }
         links.push(button(
             plain("phoenix-plugins-link-source"),
             ButtonTone::Plain,
             Press::Link(format!(
-                "{}/blob/main/crates/phoecord-plugins/src/{}.rs",
+                "{}/blob/main/crates/phoecord-plugins/src/{}",
                 phoecord_page::SOURCE_URL.trim_end_matches('/'),
-                dialog.id
+                source_file(&dialog.id)
             )),
         ));
     }

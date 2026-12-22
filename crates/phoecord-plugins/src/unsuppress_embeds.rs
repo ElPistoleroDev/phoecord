@@ -39,6 +39,7 @@ impl UnsuppressEmbeds {
                     env!("CARGO_PKG_VERSION"),
                     "Show the embeds of a message again, or hide them",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("UnsuppressEmbeds".into());
                 m.menu = vec![MenuEntry::new(MENU_TOGGLE, "menu-toggle-embeds").with_icon("Embed")];

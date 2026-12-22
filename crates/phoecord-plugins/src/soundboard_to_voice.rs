@@ -133,6 +133,7 @@ impl SoundboardToVoice {
             env!("CARGO_PKG_VERSION"),
             "Play soundboard sounds through your microphone",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.fetch = vec![CDN.into()];
         SoundboardToVoice {

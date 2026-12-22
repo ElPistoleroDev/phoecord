@@ -39,6 +39,7 @@ impl QuickMention {
             env!("CARGO_PKG_VERSION"),
             "Mention a message's author from its menu",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["kemo".into()];
         m.vencord = Some("QuickMention".into());
         m.menu = vec![MenuEntry::new(MENU_MENTION, "menu-quick-mention").with_icon("UserCircle")];

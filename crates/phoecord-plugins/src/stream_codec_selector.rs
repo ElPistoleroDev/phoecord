@@ -28,6 +28,7 @@ impl StreamCodecSelector {
             env!("CARGO_PKG_VERSION"),
             "Choose the video and audio codecs your stream offers, and a fallback video codec (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into(), "xx8008".into()];
         StreamCodecSelector { manifest: m }
     }

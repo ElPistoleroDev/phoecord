@@ -137,6 +137,7 @@ impl InstantScreenshare {
             env!("CARGO_PKG_VERSION"),
             "Share your main screen without the picker, by a hotkey or on joining a voice channel",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["HAHALOSAH".into(), "thororen".into(), "mart".into()];
         let call = Arc::new(Call::default());
         InstantScreenshare {

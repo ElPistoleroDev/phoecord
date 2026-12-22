@@ -214,6 +214,7 @@ impl QuickReply {
             env!("CARGO_PKG_VERSION"),
             "Reply to the messages above with Ctrl+Up and Ctrl+Down",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["obscurity".into(), "Ven".into(), "pylix".into()];
         m.vencord = Some("QuickReply".into());
         m.menu = vec![

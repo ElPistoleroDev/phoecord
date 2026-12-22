@@ -112,6 +112,7 @@ impl VoiceDownload {
             env!("CARGO_PKG_VERSION"),
             "Download voice messages",
         );
+        manifest.layers = vec![phoecord_core::Layer::Ui];
         manifest.authors = vec!["puv".into()];
         manifest.vencord = Some("VoiceDownload".into());
         manifest.menu =

@@ -92,6 +92,7 @@ impl DirectFileDownload {
             env!("CARGO_PKG_VERSION"),
             "Directly download files from Discord instead of opening them in the browser",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["imnotplayinginreallife".into()];
         m.vencord = Some("DirectFileDownload".into());
         m.menu = vec![

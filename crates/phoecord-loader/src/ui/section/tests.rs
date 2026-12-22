@@ -834,3 +834,80 @@ fn a_windows_list_lines_and_side_pane_are_on_its_page() {
     );
     assert_eq!(nodes.len(), 6);
 }
+
+/// The plugins with a card and their rows of `docs/PLUGINS.md`, which the site's pages are made
+/// from (`site/src/lib/plugins.ts`): slug to the Layer cell.
+fn site_pages() -> std::collections::HashMap<String, String> {
+    const TABLES: [&str; 3] = [
+        "Vencord plugins",
+        "Owner's userplugins",
+        "Other desktop plugins",
+    ];
+    let md = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PLUGINS.md");
+    let md = std::fs::read_to_string(md).unwrap();
+    let mut read = false;
+    let mut pages = std::collections::HashMap::new();
+    for line in md.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            read = TABLES.iter().any(|t| heading.starts_with(t));
+        } else if read && line.starts_with('|') {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            // No description holds a `|` before the Layer cell but an escaped one.
+            let layer = cells.iter().skip(3).find(|c| {
+                ["🌐", "🎨", "🖌", "⛔", "♻"]
+                    .iter()
+                    .any(|mark| c.starts_with(mark))
+            });
+            if let Some(layer) = layer {
+                pages.insert(site_slug(cells[1]), layer.to_string());
+            }
+        }
+    }
+    assert!(pages.len() > 150, "docs/PLUGINS.md was not read");
+    pages
+}
+
+#[test]
+fn every_plugins_links_open_a_page_and_a_file_that_exist() {
+    let pages = site_pages();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../phoecord-plugins/src");
+    for plugin in phoecord_plugins::builtin() {
+        let m = plugin.manifest();
+        let file = source_file(&m.id);
+        assert!(src.join(&file).is_file(), "{}: no {file}", m.id);
+        // PhoeCord's own commands are no plugin of the site: their card has no page link.
+        if m.id != "commands" {
+            let slug = site_slug(m.vencord.as_deref().unwrap_or(&m.name));
+            assert!(pages.contains_key(&slug), "{}: no page {slug}", m.id);
+        }
+    }
+}
+
+/// The page's tags say what the site says, and what the plugin is seen to do: every plugin but two
+/// was "Network" alone, so "On screen" and "Theme" found nothing.
+#[test]
+fn every_plugins_layers_are_those_of_the_docs() {
+    use phoecord_core::Layer;
+    let pages = site_pages();
+    for plugin in phoecord_plugins::builtin() {
+        let m = plugin.manifest();
+        let Some(cell) = pages.get(&site_slug(m.vencord.as_deref().unwrap_or(&m.name))) else {
+            continue;
+        };
+        for (layer, mark) in [
+            (Layer::Network, "🌐"),
+            (Layer::Ui, "🎨"),
+            (Layer::Theme, "🖌"),
+        ] {
+            assert_eq!(
+                m.layers.contains(&layer),
+                cell.contains(mark),
+                "{}: {layer:?}, docs/PLUGINS.md says {cell}",
+                m.id
+            );
+        }
+        if !m.menu.is_empty() || !m.frames.is_empty() {
+            assert!(m.layers.contains(&Layer::Ui), "{}: has buttons", m.id);
+        }
+    }
+}

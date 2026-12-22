@@ -37,6 +37,7 @@ impl HideNitroClutter {
             env!("CARGO_PKG_VERSION"),
             "Hides the quest card and the Nitro Home, Shop and Quests rows (Phoenix)",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Tymon3310".into()];
         HideNitroClutter { manifest: m }
     }

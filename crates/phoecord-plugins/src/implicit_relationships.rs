@@ -76,6 +76,7 @@ impl ImplicitRelationships {
                     env!("CARGO_PKG_VERSION"),
                     "Lists people you talk to a lot but are not friends with",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ImplicitRelationships".into());
                 m.menu = vec![

@@ -89,6 +89,7 @@ impl SortFriendRequests {
             env!("CARGO_PKG_VERSION"),
             "Sorts friend requests by date of receipt",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Megu".into()];
         m.vencord = Some("SortFriendRequests".into());
         m.menu = vec![

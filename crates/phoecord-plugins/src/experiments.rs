@@ -555,6 +555,7 @@ impl Experiments {
                     env!("CARGO_PKG_VERSION"),
                     "Discord experiments and developer features",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("Experiments".into());
                 m.menu = vec![

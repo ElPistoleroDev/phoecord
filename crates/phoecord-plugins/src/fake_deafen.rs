@@ -116,6 +116,7 @@ impl FakeDeafen {
                     env!("CARGO_PKG_VERSION"),
                     "Fake deafen yourself",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeDeafen".into());
                 m.menu = vec![

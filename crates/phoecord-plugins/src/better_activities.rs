@@ -432,6 +432,7 @@ impl BetterActivities {
             env!("CARGO_PKG_VERSION"),
             "Shows activity icons in the member list and allows showing all activities",
         );
+        m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("BetterActivities".into());
         BetterActivities {

@@ -341,6 +341,7 @@ impl TimezoneDb {
                     env!("CARGO_PKG_VERSION"),
                     "Shows the local time of the people you talk to",
                 );
+                m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
                 m.authors = vec!["Cheterin Group".into()];
                 m.fetch = vec![API_HOST.into()];
                 m.menu = vec![

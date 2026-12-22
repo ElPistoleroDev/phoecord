@@ -709,6 +709,13 @@ impl ipc::UiHost for Proxy {
                         Vec::new()
                     },
                     crashed: chain.is_crashed(&m.id),
+                    layers: m
+                        .layers
+                        .iter()
+                        .filter_map(|l| phoecord_loader::ipc::layer_name(*l))
+                        .map(str::to_owned)
+                        .collect(),
+                    vencord: m.vencord.clone(),
                     settings: m
                         .settings
                         .iter()
