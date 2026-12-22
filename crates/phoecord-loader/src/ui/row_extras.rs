@@ -17,9 +17,14 @@
 //!   it never adds this line.
 //! - **ShikiCodeblocks**: the message's code blocks again, coloured with the theme's palette, in
 //!   a card (the client's own block stays above it: it cannot be replaced from here).
+//! - **ReadReceipts** (P.107): "Sent" or "Seen" under your last message in a DM, "Seen" with the
+//!   other person's avatar after it when `showAvatar` is on. Last of the lines, so it sits at the
+//!   bottom of the row as in Instagram (the kit has no right alignment: it starts at the text's
+//!   left edge).
 //!
-//! Each follows its Vencord plugin (GPL-3.0-or-later, by Vendicated and contributors; see the
-//! plugins' own files). MessageClickActions has nothing to draw.
+//! Each of the others follows its Vencord plugin (GPL-3.0-or-later, by Vendicated and
+//! contributors; see the plugins' own files); ReadReceipts is PhoeCord's own (its plugin file
+//! says why). MessageClickActions has nothing to draw.
 
 use super::clock;
 use super::kit::{Hover, Node, Size, Surface, Tone};
@@ -27,6 +32,7 @@ use super::motion::Motions;
 use super::row_ui::{ROW_GROUP, RowPlan};
 use phoecord_i18n::{Args, Localizer};
 use phoecord_plugins::message_link_embeds::{Place, Preview};
+use phoecord_plugins::read_receipts::Receipt;
 use phoecord_plugins::reply_timestamp::Reply;
 use phoecord_plugins::shiki_codeblocks::{Block, Kind, Look, MAX_LINES, Palette, highlight};
 use phoecord_plugins::show_timeout_duration::Timeout;
@@ -45,6 +51,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-link-no-files",
     "phoenix-row-link-no-embeds",
     "phoenix-row-link-no-both",
+    "phoenix-row-receipt-sent",
+    "phoenix-row-receipt-seen",
 ];
 
 /// What the four plugins keep about one message.
@@ -58,6 +66,8 @@ pub struct Extras {
     pub links: Vec<Preview>,
     /// WhoReacted: the reactions with their avatars, and whether more are on their way.
     pub reactions: Option<(Vec<Shown>, bool)>,
+    /// ReadReceipts: "Sent" or "Seen" under your last message in a DM.
+    pub receipt: Option<Receipt>,
 }
 
 impl Extras {
@@ -68,6 +78,7 @@ impl Extras {
             && self.code.is_none()
             && self.links.is_empty()
             && self.reactions.is_none()
+            && self.receipt.is_none()
     }
 }
 
@@ -252,6 +263,27 @@ pub fn add(
             });
         }
     }
+    if let Some(receipt) = &extras.receipt {
+        plan.below.push(receipt_node(receipt, tr));
+    }
+}
+
+/// The avatar's side next to "Seen", in pixels.
+const RECEIPT_FACE: f32 = 14.0;
+
+/// ReadReceipts' line: the word, then the avatar of who saw it.
+fn receipt_node(receipt: &Receipt, tr: &Localizer) -> Node {
+    let key = if receipt.seen {
+        "phoenix-row-receipt-seen"
+    } else {
+        "phoenix-row-receipt-sent"
+    };
+    let mut parts = vec![Node::text(tr.t(key), Tone::Muted, Size::Caption)];
+    if let Some((user, hash)) = &receipt.avatar {
+        let url = phoecord_plugins::who_reacted::avatar_url(*user, hash.as_deref());
+        parts.push(Node::image(url, RECEIPT_FACE, RECEIPT_FACE));
+    }
+    Node::row(4.0, parts)
 }
 
 /// The avatar's side in a preview, in pixels.
@@ -436,6 +468,7 @@ mod tests {
             code: None,
             links: Vec::new(),
             reactions: None,
+            receipt: None,
         };
         let mut motions = Motions::new(true);
         let plan = plan_of(&extras, 1_796_385_660_000, &mut motions);
@@ -477,6 +510,36 @@ mod tests {
             seen.extend(line.texts().into_iter().map(str::to_string));
         }
         assert!(seen.len() < 70, "{}", seen.len());
+    }
+
+    #[test]
+    fn a_receipt_is_the_last_line_with_the_avatar_when_seen() {
+        let sent = Extras {
+            receipt: Some(Receipt {
+                seen: false,
+                avatar: None,
+            }),
+            ..Extras::default()
+        };
+        assert!(!sent.is_empty());
+        let plan = plan_of(&sent, 0, &mut Motions::new(false));
+        assert_eq!(plan.below.last().unwrap().texts(), ["Sent"]);
+        let seen = Extras {
+            pronouns: Some("they/them".into()),
+            receipt: Some(Receipt {
+                seen: true,
+                avatar: Some((20, Some("0123456789abcdef0123456789abcdef".into()))),
+            }),
+            ..Extras::default()
+        };
+        let plan = plan_of(&seen, 0, &mut Motions::new(false));
+        let last = plan.below.last().unwrap();
+        assert_eq!(last.texts(), ["Seen"]);
+        let children = &last.boxed().unwrap().children;
+        assert!(matches!(
+            &children[1],
+            Node::Image { url, .. } if url.contains("/avatars/20/0123456789abcdef")
+        ));
     }
 
     #[test]

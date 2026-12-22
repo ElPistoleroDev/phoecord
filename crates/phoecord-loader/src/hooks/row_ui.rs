@@ -356,6 +356,7 @@ impl RowSource for Plugins {
             reactions: phoecord_plugins::who_reacted::shared_reactors()
                 .show(id)
                 .or_else(|| (REMOTE_MARKS.get()?.reactions)(id).map(|shown| (shown, false))),
+            receipt: phoecord_plugins::read_receipts::shared_receipts().of_message(id),
         }
     }
 
