@@ -10,7 +10,7 @@ use phoecord_installer::discord_build::{self, Error, HttpRange, Progress};
 use phoecord_installer::discover::Client;
 use phoecord_installer::phoenix_release::{self as rules, PhoenixRelease, Pick, Update};
 use phoecord_loader::supported::Distro;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -353,21 +353,41 @@ fn install_phoenix(
         Fail::Other("the data folder is not set (LOCALAPPDATA, XDG_DATA_HOME)".into())
     })?;
     let app = phoecord_installer::discover::own_phoenix_dir(&local);
-    let version = rules::install_fresh(
-        &HttpRange,
-        release,
-        &mode.paths().data,
-        &app,
-        cancel,
-        RETRY_WAIT,
-        report,
-    )
-    .map_err(other)?;
+    install_phoenix_in(&HttpRange, mode, &app, release, cancel, report)
+}
+
+fn install_phoenix_in(
+    http: &dyn discord_build::Http,
+    mode: &crate::backend::Mode,
+    app: &Path,
+    release: PhoenixRelease,
+    cancel: &AtomicBool,
+    report: &mut dyn FnMut(Progress),
+) -> Result<String, Fail> {
+    let other = |e: anyhow::Error| match e.downcast::<Error>() {
+        Ok(e) => Fail::from(e),
+        Err(e) => Fail::Other(format!("{e:#}")),
+    };
+    let version = match discord_build::client(app) {
+        // An install that stopped after its files were in place (`config.toml` with a typo in it, a
+        // shortcut that was refused) goes on from there.
+        Some(exe) => rules::version_of(&exe).unwrap_or_else(|| release.name().to_string()),
+        None => rules::install_fresh(
+            http,
+            release,
+            &mode.paths().data,
+            app,
+            cancel,
+            RETRY_WAIT,
+            report,
+        )
+        .map_err(other)?,
+    };
     // PhoeCord's own install is no longer found by itself (the early-access Phoenix in
     // `Discord\phoenix-*` is the default): list it among the config's clients, as the CLI does.
     let config = mode.paths().config;
     let mut cfg = phoecord_proxy::config::Config::load_or_init(&config).map_err(other)?;
-    if phoecord_installer::early_access::list_phoecord_install(&app, &mut cfg.clients) {
+    if phoecord_installer::early_access::list_phoecord_install(app, &mut cfg.clients) {
         cfg.save(&config).map_err(other)?;
     }
     let env = mode.env().map_err(other)?;
@@ -416,6 +436,51 @@ mod tests {
             pick: None,
             beside: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_phoenix_install_that_stopped_after_its_files_goes_on() {
+        struct Offline;
+        impl discord_build::Http for Offline {
+            fn get(&self, _: &str, _: u64) -> anyhow::Result<Vec<u8>> {
+                anyhow::bail!("offline")
+            }
+            fn range(&self, _: &str, _: u64, _: u64) -> anyhow::Result<Vec<u8>> {
+                anyhow::bail!("offline")
+            }
+        }
+        let t = tempfile::tempdir().unwrap();
+        let mode = crate::backend::Mode {
+            sandbox: Some(t.path().to_path_buf()),
+            ..Default::default()
+        };
+        // The files are there, and `config.toml` could not be read the first time.
+        let app = t.path().join("app");
+        let exe = if cfg!(target_os = "linux") {
+            app.join(discord_build::LINUX_CLIENT)
+        } else {
+            app.join("Discord.exe")
+        };
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"exe").unwrap();
+        let config = mode.paths().config;
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "clients = [").unwrap();
+        let run = || {
+            install_phoenix_in(
+                &Offline,
+                &mode,
+                &app,
+                PhoenixRelease::Stable,
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
+        };
+        assert!(matches!(run(), Err(Fail::Other(_))));
+        std::fs::write(&config, "").unwrap();
+        assert!(run().is_ok(), "{:?}", run());
+        let cfg = phoecord_proxy::config::Config::load(&config).unwrap();
+        assert_eq!(cfg.clients, [app.clone()]);
     }
 
     /// The build `signatures/discord.json` lists (the loader warns against it, the build watch
