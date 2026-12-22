@@ -1,10 +1,10 @@
 //! The gateway websocket: PhoeCord sits between client and Discord, decodes each payload, lets plugins
 //! change it and re-encodes it with the client's own encoding and compression.
 
-use crate::Proxy;
 use crate::codec::{Codec, Compression, Deflater, Encoding, Inflater};
 use crate::rest::{Body, empty};
 use crate::timing;
+use crate::{Local, Proxy};
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use hyper::body::Incoming;
@@ -175,7 +175,7 @@ fn to_client(drop: bool, reencode: bool, payload: Val, extra: Vec<Val>) -> Optio
 
 /// The next payload a plugin made for the client. A connection so far behind that some were
 /// dropped says how many and goes on with the rest.
-async fn next_local(locals: &mut broadcast::Receiver<Val>) -> Option<Val> {
+async fn next_local(locals: &mut broadcast::Receiver<Local>) -> Option<Local> {
     loop {
         match locals.recv().await {
             Ok(v) => return Some(v),
@@ -206,6 +206,38 @@ fn frame(codec: Codec, deflater: Option<&mut Deflater>, plain: Vec<u8>) -> Resul
         }
         Encoding::Etf => Message::Binary(Bytes::from(plain)),
     })
+}
+
+/// The next local payload that is waiting already, past any that were skipped.
+fn queued_local(locals: &mut broadcast::Receiver<Local>) -> Option<Local> {
+    use broadcast::error::TryRecvError;
+    loop {
+        match locals.try_recv() {
+            Ok(local) => return Some(local),
+            Err(TryRecvError::Lagged(_)) => {}
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return None,
+        }
+    }
+}
+
+/// A payload a plugin made for this client alone (e.g. a slash command answer), ready to send on
+/// the connection of `session`; `None` when it is another account's or no longer holds.
+fn local_frame(
+    app: &Proxy,
+    session: Option<u64>,
+    local: Local,
+    codec: Codec,
+    deflater: &mut Deflater,
+) -> Result<Option<Message>> {
+    let Local {
+        account,
+        mut payload,
+    } = local;
+    let another = account.is_some() && session.is_some() && account != session;
+    if another || !app.engine.local_goes_out(&mut payload) {
+        return Ok(None);
+    }
+    frame(codec, Some(deflater), codec.encode(&payload)).map(Some)
 }
 
 pub async fn bridge<C, U>(
@@ -260,6 +292,13 @@ where
                 let mut at = Instant::now();
                 let Some(plain) = inflater.push(&data)? else { continue };
                 t.inflate = lap(&mut at);
+                // What was queued before this frame goes out before it: a message update made from
+                // the older text must not land on top of the newer one.
+                while let Some(local) = queued_local(&mut locals) {
+                    if let Some(f) = local_frame(&app, session, local, codec, &mut deflater)? {
+                        c_tx.send(f).await?;
+                    }
+                }
                 let mut sends = Vec::new();
                 let mut name = None;
                 let size = plain.len();
@@ -350,12 +389,10 @@ where
                 // A plugin send from outside a frame, already through the Send chain.
                 u_tx.send(frame(send_codec, None, send_codec.encode(&v))?).await?;
             }
-            Some(mut v) = next_local(&mut locals) => {
-                // A payload a plugin made for this client alone (e.g. a slash command answer).
-                if !app.engine.local_goes_out(&mut v) {
-                    continue;
+            Some(local) = next_local(&mut locals) => {
+                if let Some(f) = local_frame(&app, session, local, codec, &mut deflater)? {
+                    c_tx.send(f).await?;
                 }
-                c_tx.send(frame(codec, Some(&mut deflater), codec.encode(&v))?).await?;
             }
             Ok(()) = reloads.changed() => {
                 let now = app.chain.enabled_ids();
@@ -405,6 +442,120 @@ mod tests {
         Val::Str(text.to_owned())
     }
 
+    fn local(payload: Val) -> crate::Local {
+        crate::Local {
+            account: None,
+            payload,
+        }
+    }
+
+    type Socket = tokio_tungstenite::WebSocketStream<tokio::io::DuplexStream>;
+
+    /// A proxy without plugins that decodes the gateway anyway.
+    fn plain_proxy(name: &str) -> std::sync::Arc<crate::Proxy> {
+        let dir =
+            std::env::temp_dir().join(format!("phoecord-bridge-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::config::Paths {
+            config: dir.join("config.toml"),
+            data: dir.join("data"),
+        };
+        crate::Proxy::new(paths, Default::default(), Default::default(), true).unwrap()
+    }
+
+    /// A running [`super::bridge`] in plain JSON: Discord's end and the client's.
+    async fn bridged(app: &std::sync::Arc<crate::Proxy>) -> (Socket, Socket) {
+        use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
+        let (client_end, client) = tokio::io::duplex(1 << 16);
+        let (server_end, upstream) = tokio::io::duplex(1 << 16);
+        let codec = super::Codec {
+            encoding: super::Encoding::Json,
+            compression: super::Compression::None,
+        };
+        tokio::spawn(super::bridge(
+            app.clone(),
+            WebSocketStream::from_raw_socket(client, Role::Server, None).await,
+            WebSocketStream::from_raw_socket(upstream, Role::Client, None).await,
+            codec,
+        ));
+        (
+            WebSocketStream::from_raw_socket(server_end, Role::Server, None).await,
+            WebSocketStream::from_raw_socket(client_end, Role::Client, None).await,
+        )
+    }
+
+    async fn sends(discord: &mut Socket, frame: serde_json::Value) {
+        use futures_util::SinkExt;
+        let frame = super::Message::text(frame.to_string());
+        discord.send(frame).await.unwrap();
+    }
+
+    /// The next frame the client gets: its name and its data's `id`.
+    async fn gets(client: &mut Socket) -> (String, String) {
+        use futures_util::StreamExt;
+        let wait = std::time::Duration::from_secs(5);
+        let got = tokio::time::timeout(wait, client.next()).await;
+        let text = got.unwrap().unwrap().unwrap().into_text().unwrap();
+        let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+        (text(&frame["t"]), text(&frame["d"]["id"]))
+    }
+
+    fn event(name: &str, id: &str) -> serde_json::Value {
+        serde_json::json!({"op": 0, "t": name, "d": {"id": id, "user": {"id": id}}})
+    }
+
+    /// An update a plugin finished before Discord's next one is written before it, though both
+    /// waited when the connection got to them.
+    #[tokio::test]
+    async fn a_queued_local_payload_goes_out_before_a_newer_frame() {
+        let app = plain_proxy("order");
+        let (mut discord, mut client) = bridged(&app).await;
+        sends(&mut discord, event("READY", "1")).await;
+        gets(&mut client).await;
+        for _ in 0..30 {
+            // One thread, and nothing here waits: the bridge runs when both are there.
+            sends(&mut discord, event("MESSAGE_UPDATE", "new")).await;
+            let old = Val::from_json(event("MESSAGE_UPDATE", "old"));
+            app.locals.send(local(old)).unwrap();
+            assert_eq!(gets(&mut client).await.1, "old");
+            assert_eq!(gets(&mut client).await.1, "new");
+        }
+    }
+
+    /// Two accounts of one client: what one's click made (a channel marked as read, a DM of its
+    /// own) is not put into the other's; a changed message is, both may show it.
+    #[tokio::test]
+    async fn a_local_payload_stays_with_its_account() {
+        let app = plain_proxy("accounts");
+        let (mut discord_1, mut client_1) = bridged(&app).await;
+        let (mut discord_2, mut client_2) = bridged(&app).await;
+        for (discord, client, id) in [
+            (&mut discord_1, &mut client_1, "1"),
+            (&mut discord_2, &mut client_2, "2"),
+        ] {
+            sends(discord, event("READY", id)).await;
+            assert_eq!(gets(client).await.0, "READY");
+        }
+        let made = ["MESSAGE_ACK", "CHANNEL_CREATE", "MESSAGE_UPDATE"];
+        let effects = |account| crate::Effects {
+            account,
+            locals: made.map(|name| Val::from_json(event(name, "7"))).to_vec(),
+            ..Default::default()
+        };
+        app.deliver(effects(Some(1)));
+        for name in made {
+            assert_eq!(gets(&mut client_1).await.0, name);
+        }
+        assert_eq!(gets(&mut client_2).await.0, "MESSAGE_UPDATE");
+        // An account nobody is signed in as: as before accounts were told apart.
+        app.deliver(effects(Some(3)));
+        for name in made {
+            assert_eq!(gets(&mut client_1).await.0, name);
+            assert_eq!(gets(&mut client_2).await.0, name);
+        }
+    }
+
     #[test]
     fn a_dropped_frame_keeps_its_local_payloads() {
         assert_eq!(
@@ -420,19 +571,20 @@ mod tests {
     #[tokio::test]
     async fn a_full_batch_of_acks_reaches_the_client_and_a_lag_loses_only_the_oldest() {
         use super::next_local;
+        let local = |n| local(Val::Int(n));
         let (tx, mut rx) = tokio::sync::broadcast::channel(crate::LOCALS);
         for n in 0..100 {
-            tx.send(Val::Int(n)).unwrap();
+            tx.send(local(n)).unwrap();
         }
         for n in 0..100 {
-            assert_eq!(next_local(&mut rx).await, Some(Val::Int(n)));
+            assert_eq!(next_local(&mut rx).await.unwrap().payload, Val::Int(n));
         }
         let (tx, mut rx) = tokio::sync::broadcast::channel(2);
         for n in 0..5 {
-            tx.send(Val::Int(n)).unwrap();
+            tx.send(local(n)).unwrap();
         }
-        assert_eq!(next_local(&mut rx).await, Some(Val::Int(3)));
-        assert_eq!(next_local(&mut rx).await, Some(Val::Int(4)));
+        assert_eq!(next_local(&mut rx).await.unwrap().payload, Val::Int(3));
+        assert_eq!(next_local(&mut rx).await.unwrap().payload, Val::Int(4));
     }
 
     #[test]
@@ -505,13 +657,15 @@ mod tests {
         };
         let created = message("MESSAGE_CREATE", "Hello");
         assert_eq!(next(Some(created.clone())).await, created);
-        app.locals.send(restore()).unwrap();
+        app.locals.send(local(restore())).unwrap();
         assert_eq!(next(None).await, message("MESSAGE_UPDATE", "Hello"));
         let edit = message("MESSAGE_UPDATE", "Goodbye");
         assert_eq!(next(Some(edit.clone())).await, edit);
-        app.locals.send(restore()).unwrap();
+        app.locals.send(local(restore())).unwrap();
         let after = message("MESSAGE_CREATE", "after");
-        app.locals.send(Val::from_json(after.clone())).unwrap();
+        app.locals
+            .send(local(Val::from_json(after.clone())))
+            .unwrap();
         assert_eq!(next(None).await, after, "the way back came too late");
         running.abort();
     }

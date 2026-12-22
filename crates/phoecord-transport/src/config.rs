@@ -302,9 +302,7 @@ impl Config {
             "# PhoeCord config. Changes apply live (no restart), except `listen`.\n\
              # Plugins: `phoecord plugins`; switch with `phoecord enable NAME` / `phoecord disable NAME`.\n\n{body}"
         );
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, path)?;
+        phoecord_core::atomic::write(path, text.as_bytes())?;
         Ok(())
     }
 

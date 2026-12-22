@@ -24,6 +24,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - VoiceChatUtilities: someone who left the voice channel before their turn is no longer disconnected, muted or moved in the channel they went to. Not seen live yet.
 - UserMessagesPronouns with `showSelf` off hides your pronouns for both accounts signed in, not only for one at a time. Not seen live yet.
 - USRBG switched off and on again refreshes its list of banners without a client restart. Not seen live yet.
+- With `upstream` set, the servers Discord's first answer left out were asked for without that proxy. They go through it too. Not seen live yet.
+- With two accounts signed in, what a plugin did for one no longer shows in the other: ReadAllNotificationsButton took the unread marks of shared channels off both, PinDMs put one account's DM into the other's list, and command answers showed in both. Not seen live yet.
+- An edit, or a link preview Discord added, could be undone at once by a plugin's slower change to the same message (Dearrow, MessageLinkEmbeds, ValidReply, ValidUser). Not seen live yet.
+- A power cut or two PhoeCord windows saving at once could empty `config.toml` or a plugin's saved data (pins, tags, history). These files are replaced whole now. Not seen live yet.
+- A plugin's saved data (pins, tags, history) was lost if a backup or a virus scanner held the file when PhoeCord first read it. Not seen live yet.
+- macOS and Linux: a plugin's first lookup after the computer slept could hang for 15 seconds. Not seen live yet.
+- A file whose name has letters outside English could be lost from a message that a plugin changed. Not seen live yet.
+- With two accounts signed in, a rate limit on one no longer stops the plugins of the other. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

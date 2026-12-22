@@ -129,6 +129,12 @@ impl LiveGateways {
         self.inner.lock().unwrap().conns.len()
     }
 
+    /// Whether a connection is signed in as `account`.
+    pub fn has(&self, account: u64) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.conns.iter().any(|c| c.account == Some(account))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

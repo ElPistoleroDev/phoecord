@@ -63,6 +63,24 @@ pub struct Stats {
 /// (ReadAllNotificationsButton's acks, MessageLogger after a bulk deletion).
 const LOCALS: usize = 1024;
 
+/// A server → client payload made here, for the gateway connections.
+#[derive(Clone, Debug)]
+pub struct Local {
+    /// The account whose connections alone get it; `None`: every connection does.
+    pub account: Option<u64>,
+    pub payload: Val,
+}
+
+/// Whether a local payload may go to every account's connection. A changed or deleted message is
+/// the same one for all of them, and [`phoecord_plugins::late`] looks a message two accounts got up
+/// only once; anything else (a read mark, a DM, an answer to a command) is of the one account.
+fn for_every_account(payload: &Val) -> bool {
+    matches!(
+        payload.str_at(&["t"]),
+        Some("MESSAGE_UPDATE" | "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK")
+    )
+}
+
 /// What Discord answered about a server, by the account that asked and the server.
 type Completed = std::collections::HashMap<(Option<u64>, u64), Option<Val>>;
 
@@ -83,8 +101,8 @@ pub struct Proxy {
     /// Bumped on every config reload.
     pub reloads: watch::Sender<u64>,
     /// Server → client payloads made locally (`Host::emit_dispatch` from a REST event); every
-    /// gateway connection sends what it receives to its client.
-    pub locals: broadcast::Sender<Val>,
+    /// gateway connection sends what it receives, and is for its account, to its client.
+    pub locals: broadcast::Sender<Local>,
     /// Bridged gateway connections, for payloads plugins queue outside a gateway frame.
     pub live: LiveGateways,
     /// Client gateway connections open now, decoded or passed through ([`Proxy::gateways_open`]).
@@ -316,7 +334,7 @@ impl Proxy {
     /// [`Proxy::chain_queued`] for the gateway connection of one account.
     pub fn chain_queued_as(&self, account: Option<u64>, sends: Vec<(i64, Val)>) -> Vec<Val> {
         let effects = self.engine.chain_queued_as(account, sends);
-        self.publish(effects.locals);
+        self.publish(account, effects.locals);
         effects.frames
     }
 
@@ -337,7 +355,7 @@ impl Proxy {
     /// client, frames to the live gateway connection of the event's account (none: dropped with a
     /// log line).
     fn deliver(&self, effects: Effects) {
-        self.publish(effects.locals);
+        self.publish(effects.account, effects.locals);
         self.live.push(effects.account, effects.frames);
     }
 
@@ -437,10 +455,14 @@ impl Proxy {
         changed
     }
 
-    /// Hand local server → client payloads to the gateway connections (none open: dropped).
-    fn publish(&self, locals: Vec<Val>) {
-        for v in locals {
-            let _ = self.locals.send(v);
+    /// Hand local server → client payloads, queued by an event of `account`, to the gateway
+    /// connections (none open: dropped): to that account's, or to all of them where the account is
+    /// unknown, has none, or the payload is [`for_every_account`].
+    fn publish(&self, account: Option<u64>, locals: Vec<Val>) {
+        let account = account.filter(|a| !locals.is_empty() && self.live.has(*a));
+        for payload in locals {
+            let account = account.filter(|_| !for_every_account(&payload));
+            let _ = self.locals.send(Local { account, payload });
         }
     }
 
@@ -462,15 +484,19 @@ impl Proxy {
     /// [`Proxy::on_send`] for the gateway connection of one account.
     pub fn on_send_as(&self, session: Option<u64>, payload: &mut Val) -> SendResult {
         let mut result = self.engine.on_send_as(session, payload);
-        self.publish(std::mem::take(&mut result.locals));
+        self.publish(session, std::mem::take(&mut result.locals));
         result
     }
 }
 
 /// Asks Discord for `route` as the client's own session of `account`; the JSON body of a 2xx
-/// answer.
-fn rest_body(net: &Net, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
-    match net.rest(account, "GET", route, None, None) {
+/// answer. Like every connection it goes through `upstream` when one is set, or not at all.
+fn rest_body(proxy: &Proxy, account: Option<u64>, guild: u64, route: &str) -> Option<Val> {
+    let answer = match proxy.upstream_route() {
+        Ok(upstream) => proxy.net.rest(account, "GET", route, None, upstream),
+        Err(e) => Err(format!("{e:#}")),
+    };
+    match answer {
         Ok(answer) if (200..300).contains(&answer.status) => answer.body,
         Ok(answer) => {
             tracing::info!(
@@ -510,16 +536,11 @@ impl Proxy {
     }
 
     fn fetch_guild(&self, account: Option<u64>, guild: u64) -> Option<Val> {
-        let mut d = rest_body(&self.net, account, guild, &format!("/guilds/{guild}"))?;
+        let mut d = rest_body(self, account, guild, &format!("/guilds/{guild}"))?;
         d.get("id")?;
-        let channels = rest_body(
-            &self.net,
-            account,
-            guild,
-            &format!("/guilds/{guild}/channels"),
-        );
+        let channels = rest_body(self, account, guild, &format!("/guilds/{guild}/channels"));
         let me = rest_body(
-            &self.net,
+            self,
             account,
             guild,
             &format!("/users/@me/guilds/{guild}/member"),
@@ -1058,7 +1079,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(local.get("d"), Some(&Val::Str("local".into())));
+        assert_eq!(local.payload.get("d"), Some(&Val::Str("local".into())));
         assert_eq!(ticker.1.load(Ordering::Relaxed), 1);
         assert_eq!(
             other.1.load(Ordering::Relaxed),
