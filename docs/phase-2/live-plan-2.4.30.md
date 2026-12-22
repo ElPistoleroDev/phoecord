@@ -39,7 +39,7 @@ T3. Gate-only start on the new build (auto)
  - With 2.0.101081 installed: `D:\PhoeCordTest\phoecord.exe launch --channel phoenix`, or "Open Discord" in the app.
  - PASS, console: "Discord Phoenix: build 2.0.101081 has no PhoeCord signature table yet, so it starts gate-only (the access gate's bypass, no plugins). Run with --full to try every hook anyway". No proxy is started (nothing listens on 127.0.0.1:18463).
  - PASS, client: Discord opens and the access screen ("desktop_access_gate_blocked" page) does NOT appear. You land in the app signed in.
- - PASS, loader.log: "access_gate: …" with an rva (expected 0x63b9fb0 on 2.0.101081), then "phoecord-loader <ver> gate-only: the access gate is the only hook". There's no "structural …", "settings page", "full_ready" or transport line after it.
+ - PASS, loader.log: "access_gate: …" with an rva (expected 0x63b9fb0 on 2.0.101081), then "phoecord-loader <ver> gate-only: only the access gate and the message alerts are hooked". There's no "structural …", "settings page", "full_ready" or transport line after it.
  - Expected: no PhoeCord settings section and no plugins in this mode.
 
 T4. Ctrl+R keeps gate-only
@@ -78,7 +78,7 @@ S2. Start 2498 from the list
 
 S3. Start the newest from the list (close Discord first)
  - "Start" on "Kept beside it: 2.0.101081".
- - PASS: launch.log shows "Discord Phoenix: starting build 2.0.101081, kept beside the installed one", then "… build 2.0.101081 has no PhoeCord signature table yet, so it starts gate-only …". Discord opens with no access screen. loader.log: "started in …\DiscordPhoenix\phoecord-builds\2.0.101081\DiscordDevelopment.exe", "access_gate: …" (rva 0x63b9fb0), and "gate-only: the access gate is the only hook".
+ - PASS: launch.log shows "Discord Phoenix: starting build 2.0.101081, kept beside the installed one", then "… build 2.0.101081 has no PhoeCord signature table yet, so it starts gate-only …". Discord opens with no access screen. loader.log: "started in …\DiscordPhoenix\phoecord-builds\2.0.101081\DiscordDevelopment.exe", "access_gate: …" (rva 0x63b9fb0), and "gate-only: only the access gate and the message alerts are hooked".
  - DATA CHECK: it opens signed in, with the same account as 2498 (shared %LOCALAPPDATA%\DiscordPhoenix).
 
 S4. Ctrl+R stays on the same build
