@@ -1,12 +1,12 @@
 # Porting a plugin to PhoeCord
 
-Checked against code: file paths and names by script on 2026-12-10 (0.9.8); the text in full at `a965f75`, 23.11.2026. Whoever re-checks this guide against the code updates this line (rule in `AGENTS.md`).
+Checked against code: the on-screen parts, menus and languages at `ea4fe141d`, 2026-12-20 (1.4.3); file paths and names by script on 2026-12-10 (0.9.8); the rest at `a965f75`, 23.11.2026. Whoever re-checks this guide against the code updates this line (rule in `AGENTS.md`).
 
 A step-by-step guide to moving any plugin (a Vencord built-in, a Vencord userplugin, or your own idea) onto PhoeCord. Follow the steps in order; every step ends with something you can check.
 
 Related: [`plugins/`](plugins/README.md) (the developer docs for third-party WASM plugins: events, rights, publishing), [`PLUGINS.md`](PLUGINS.md) (which plugin goes where), [`ARCHITECTURE.md`](ARCHITECTURE.md) "Plugin API v1", the templates [`_template/code/plugin.rs`](_template/code/plugin.rs) and [`_template/code/plugin.toml`](_template/code/plugin.toml).
 
-> **Status.** Native and WASM plugins work today. `Host::rest` calls Discord's API as the user's own client session and `Host::fetch` calls outside hosts listed in the manifest; on-screen parts wait for Phase 2 UI hooks *(2)*. Write the plugin against the API that exists and leave a `// needs: …` note for the rest.
+> **Status.** Native and WASM plugins work today. `Host::rest` calls Discord's API as the user's own client session and `Host::fetch` calls outside hosts listed in the manifest. On screen (Discord Phoenix) a plugin can add menu entries, buttons, keys, a settings page and windows through the Plugin API (section 3.4); anything that changes the client's own drawing or behaviour is a loader hook (section 3.5, built-in plugins only). For what neither can do yet, leave a `// needs: …` note.
 
 ---
 
@@ -28,9 +28,9 @@ Look the plugin up in [`PLUGINS.md`](PLUGINS.md). If it is not there, decide wit
 | changes or hides what you receive (messages, profiles, flags, counts) | 🌐 Network | now, in the proxy |
 | adds a command | 🌐 Network | now, as a `/phoecord` command |
 | needs an external service (translation, DeArrow, Last.fm) | 🌐 Network | now, with `Host::fetch` (list the host in `fetch = [...]`) |
-| shows data in a new place on screen (badge, button, panel, tooltip) | 🌐 + 🎨 | data part now, on-screen part in Phase 2 |
-| only changes how the client looks or behaves locally (zoom, keybinds, menus) | 🎨 UI | Phase 2 |
-| only changes colours, spacing, fonts | 🖌️ Theme | Phase 2 theme engine |
+| shows data in a new place on screen (badge, button, panel, tooltip) | 🌐 + 🎨 | data part as above; on screen: a button or window through the API (3.4), or a loader hook (3.5) |
+| only changes how the client looks or behaves locally (zoom, keybinds, menus) | 🎨 UI | menus, buttons and keys: the API (3.4); the rest: a loader hook (3.5) |
+| only changes colours, spacing, fonts | 🖌️ Theme | a theme file: colours and CSS element rules ([`plugins/themes.md`](plugins/themes.md)) |
 | works around web, Electron, DevTools or Vencord internals | ⛔ N/A | not ported |
 
 Ask: *"Could a program between the client and Discord do this by changing the traffic?"* If yes, it is network, even if Vencord does it by patching the UI.
@@ -45,8 +45,8 @@ Ask: *"Could a program between the client and Discord do this by changing the tr
 |:---|:---|:---|
 | `definePlugin({ name, description, authors })` | `Manifest::new(id, name, version, description)`, then set `authors`, `vencord`, `fetch`, `menu` | `id` is `snake_case` of the name; set `m.vencord = Some("OriginalName".into())` |
 | `definePluginSettings({ … })` | `[plugins.<id>]` in `config.toml`, read with `host.setting("key")`; described for the settings tab in `Manifest.settings` (`SettingSpec::new(key, kind, default, ftl_key)`, `SettingSpec::choice`; `[[setting]]` in a WASM package's `plugin.toml`; built-ins in `crates/phoecord-plugins/src/settings.rs`) | the plugin still falls back to its own default for a missing key; keep the spec's `default` equal to it |
-| `patches: [{ find, replacement }]` | nothing in Phase 1; a UI hook in Phase 2 *(2)* | if the patch only changes data, find the request or event that carries that data instead |
-| context menu entries (`addContextMenuPatch`): message, user, channel, server | `Manifest.menu` (`MenuEntry::new(id, ftl_key)`, `.in_menu(MenuKind::User)` for another menu; `[[menu]]` in a WASM package's `plugin.toml`), clicks arrive as `Event::Ui(UiEvent::MenuAction { entry, channel_id, message_id })` | Phoenix only, once the context menu hook (2.3.5) lands |
+| `patches: [{ find, replacement }]` | if the patch only changes data: the request or event that carries it; else a loader hook (3.5) | patch text itself never carries over: the client is native code |
+| context menu entries (`addContextMenuPatch`): message, user, channel, server | `Manifest.menu` (`MenuEntry::new(id, ftl_key)`, `.in_menu(MenuKind::User)` for another menu; `[[menu]]` in a WASM package's `plugin.toml`), clicks arrive as `Event::Ui(UiEvent::MenuAction { entry, channel_id, message_id })` | Phoenix only (drawn by the loader); section 3.4 |
 | a `.desktop` plugin's script in an embedded page (YouTube, Spotify embeds: `webFrame`, `session` preloads) | `Manifest.frames`: `FrameScript::new("https://www.youtube.com", "/embed/", include_str!("..."))`, `.with_settings(["key"])`; the script reads `settings.key` | built-in plugins only; bool and number settings only, read when the embed opens; the script cannot talk back to the plugin |
 | `FluxDispatcher` events (`MESSAGE_CREATE`, …) | `Event::Dispatch { name, payload, extra }` | same event names as the Gateway; `payload` is the whole frame `{op, t, s, d}`, read the data with `state::dispatch_data(payload)` (or `_mut` to rewrite) |
 | `MessageEvents.addPreSendListener` | `Event::RestRequest` on `POST /channels/{id}/messages` | edit `body["content"]`, return `Verdict::Changed` |
@@ -63,11 +63,13 @@ Ask: *"Could a program between the client and Discord do this by changing the tr
 | `sendBotMessage` | `Host::emit_dispatch` with a local `MESSAGE_CREATE` (a message only the user sees) | `crates/phoecord-plugins/src/commands.rs` |
 | a command that needs its channel, `rest`, `fetch` or kv as itself (`execute(args, { channel })`) | the plugin watches `POST /interactions`, reads the call with `commands::invocation`, does the work and keeps the answer; `commands::kept_answer` shows it (an empty answer shows nothing, e.g. after sending a real message) | e.g. `custom_commands.rs`, `petpet.rs` |
 | `UserStore.getCurrentUser()` | `host.self_id()` | more account facts: `host.guild_emojis`, `host.channel_guild` |
-| React components, context menus, chat bar buttons | Phase 2 UI hooks *(2)*; until then a `/phoecord` command or a setting | |
+| chat bar buttons, keys, buttons in the server list or title bar, a settings page | `Manifest.menu` with `MenuKind::ChatBar`, `Shortcut`, `ServerList`, `TitleBar`, `SettingsPage` | Phoenix only; also offer a `/phoecord` command, for Electron |
+| a modal (`openModal`) | `host.open_modal(Modal { .. })`, answers as `UiEvent::ModalField`, `ModalAction`, `ModalClosed` | text, fields, images and buttons, not React; `Err` where the client's UI is not hooked |
+| other React components | a loader hook (3.5) | |
 | `start()` / `stop()` | nothing: the host calls `wants` / `on_event` only while the plugin is enabled | keep state inside the plugin struct |
 | User-facing strings | `host.t("key", &[("name", value)])` with the plugin's own `.ftl` (section 3.3) | never hard-code user-facing text in any language |
 
-**Check:** for every feature of the original you can name the PhoeCord event or `Host` call that does it, or mark it *(2)*.
+**Check:** for every feature of the original you can name the PhoeCord event or `Host` call that does it, or mark it as a loader hook.
 
 ---
 
@@ -96,7 +98,7 @@ Which `Verdict` to return:
 
 A complete, tested example: [`examples/plugins/clear_urls/`](../examples/plugins/clear_urls/) (build and install steps in its README).
 
-Same logic, different packaging: a crate built for `wasm32-wasip2` against `wit/phoecord.wit` (with `phoecord-plugin-sdk`, as in [`examples/hello-plugin`](../examples/hello-plugin/), or with `wit-bindgen` directly; in TypeScript, [`examples/hello-plugin-ts`](../examples/hello-plugin-ts/) builds the component with `componentize-js`), plus a `plugin.toml` from [`_template/code/plugin.toml`](_template/code/plugin.toml) listing `events`, `rights` and `fetch` hosts. The host only delivers the events and allows the `Host` calls the manifest lists. Drop the `plugin.toml` + `plugin.wasm` into the `plugins/<id>/` data folder: a running proxy loads it within 2 seconds. Switch it on with `[plugins.<id>] enabled = true` in `config.toml` (`phoecord enable` knows built-ins only for now).
+Same logic, different packaging: a crate built for `wasm32-wasip2` against `wit/phoecord.wit` (with `phoecord-plugin-sdk`, as in [`examples/hello-plugin`](../examples/hello-plugin/), or with `wit-bindgen` directly; in TypeScript, [`examples/hello-plugin-ts`](../examples/hello-plugin-ts/) builds the component with `componentize-js`), plus a `plugin.toml` from [`_template/code/plugin.toml`](_template/code/plugin.toml) listing `events`, `rights` and `fetch` hosts. The host only delivers the events and allows the `Host` calls the manifest lists. Drop the `plugin.toml` + `plugin.wasm` into the `plugins/<id>/` data folder: a running proxy loads it within 2 seconds. Switch it on in the PhoeCord window or on PhoeCord's Plugins page in Discord, or with `[plugins.<id>] enabled = true` in `config.toml` (`phoecord enable` knows built-ins only).
 
 **Check:** the build passes and the proxy log shows the package loaded.
 
@@ -104,10 +106,50 @@ Same logic, different packaging: a crate built for `wasm32-wasip2` against `wit/
 
 Notification titles and bodies, `/phoecord` answers and anything else the user reads go through `host.t(key, args)` (WIT: `host.t`, no right needed). `args` are `(name, value)` string pairs for `{ $name }` placeholders; pass numbers as text and avoid plural forms in the message (write "Sessions: 3", not "3 sessions").
 
-- **Built-in plugin:** `crates/phoecord-plugins/i18n/en/<plugin_id>.ftl` and `.../ru/<plugin_id>.ftl` (one file per plugin: keys cannot clash and a plugin's strings are found in one place), plus the two lines in `I18N` in `crates/phoecord-plugins/src/lib.rs`. `scripts/check_i18n.py` fails when a `ru` key or variable is missing or a file is not listed. The text of a `/phoecord` subcommand answer is built while the `commands` plugin runs, so its keys go to `commands.ftl`, prefixed with your plugin id.
-- **WASM package:** `plugins/<id>/i18n/<lang>.ftl` (`en`, `ru`) next to `plugin.toml`; it is loaded with the package and reloaded when edited. A file over 256 KB is skipped and reported in the log. The installer window copies `i18n/<lang>.ftl` too (`<lang>` like `ru` or `pt-BR`, nothing deeper, at most 16 files of 256 KB).
+- **Built-in plugin:** `crates/phoecord-plugins/i18n/en/<plugin_id>.ftl` and `.../ru/<plugin_id>.ftl` (one file per plugin: keys cannot clash and a plugin's strings are found in one place; `pl` and `es` are optional), plus a line for each file in `I18N` in `crates/phoecord-plugins/src/lib.rs`. `scripts/check_i18n.py` fails when a `ru` key or variable is missing or a file is not listed. The text of a `/phoecord` subcommand answer is built while the `commands` plugin runs, so its keys go to `commands.ftl`, prefixed with your plugin id.
+- **WASM package:** `plugins/<id>/i18n/<lang>.ftl` (`en`, `ru`, `pl`, `es`) next to `plugin.toml`; it is loaded with the package and reloaded when edited. A file over 256 KB is skipped and reported in the log. The installer window copies `i18n/<lang>.ftl` too (`<lang>` like `ru` or `pt-BR`, nothing deeper, at most 16 files of 256 KB).
 - Lookup: the user's language, then your `en` file, then the key itself. English is the source: write `en` first and keep the key names `lower-case-with-hyphens`.
 - Text the *user* writes (templates, rules) stays theirs: translate only your defaults and titles.
+
+### 3.4 On screen through the Plugin API
+
+Declare what you add in `Manifest.menu` (or `[[menu]]` in a WASM package); the loader draws it in Phoenix and a click comes back as a `ui:` event to your plugin only. Every kind and event: [`plugins/events.md`](plugins/events.md#ui-events).
+
+A menu entry that opens a window (the parts that matter):
+
+```rust
+// in new(): an entry in a user's menu
+m.menu = vec![MenuEntry::new("note", "menu-note").in_menu(MenuKind::User)];
+
+// the filter
+fn wants(&self, event: &EventKind) -> bool {
+    matches!(event, EventKind::Ui { name } if *name == "user_menu_action")
+}
+
+fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+    if let Event::Ui(UiEvent::UserMenuAction { entry: "note", user_id, .. }) = event {
+        let title = host.t("menu-note", &[]);
+        let modal = Modal::new("note", title.clone()).text(format!("{user_id}"));
+        if host.open_modal(modal).is_err() {
+            host.notify(&title, &format!("{user_id}"));
+        }
+    }
+    Verdict::Pass
+}
+```
+
+Small finished plugins to copy from: `copy_user_urls.rs` (one user menu entry), `add_attachments.rs` (message menu), `better_sessions.rs` (a window).
+
+### 3.5 On screen in the client itself: a loader hook
+
+What Vencord does by patching the client (a different badge, no animation, another default) is a hook in `crates/phoecord-loader`:
+
+1. The plugin itself (manifest, settings, strings) stays in `crates/phoecord-plugins`, so it is listed and switched like any other.
+2. Find the client's function with a structural locator in `crates/phoecord-sigs` (by strings and shape, not by bytes); `phoecord sigs <exe>` must list it, so a new Discord build shows a miss.
+3. The hook goes in `crates/phoecord-loader/src/hooks/`: `tweaks.rs` for a small patch of the client's code, a module of its own for anything that draws. A miss turns off only this feature.
+4. Read at client start? Add the id to `AT_START` in `crates/phoecord-loader/src/ui/restart.rs`, so the Plugins page asks for a restart.
+
+How the hooks and locators work: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ---
 
@@ -118,7 +160,7 @@ Tests never touch the network and never need a Discord token.
 1. **Matching rule:** unit tests on `matches(...)` with routes or event names that should and should not match.
 2. **Behaviour:** run it through a `Chain` with `NullHost` (see the template) and assert the `Outcome` and the changed payload.
 3. **Gateway plugins:** use recorded payloads from `tests/fixtures/` *(1.1.9)*, never real user data. Feed whole frames (`{"op":0,"t":..,"d":{..}}`), as the proxy does; a test that feeds a bare `d` passes while the plugin sees nothing in production.
-4. **Live check (manual, optional):** `phoecord launch`, switch the plugin on with `phoecord enable <id>`, press Ctrl+R for Gateway plugins, and try it on a test account and a test server.
+4. **Live check (manual, optional):** `phoecord launch`, switch the plugin on with `phoecord enable <id>`, restart Discord for Gateway plugins (Ctrl+R on Windows), and try it on a test account and a test server.
 
 **Check:** `bash scripts/check.sh` passes.
 
@@ -126,9 +168,9 @@ Tests never touch the network and never need a Discord token.
 
 ## 5. Finish the PR
 
-- `docs/PLUGINS.md`: set the plugin's "Where" cell to ✅ (or ✅ data part for 🌐 + 🎨).
+- `docs/PLUGINS.md`: start the plugin's "Where" cell with `done` or `partial` (the website reads the status from that word, and its tests fail for a registered plugin that has neither).
 - `docs/CHANGELOG.md`: one line under "Unreleased".
-- The task status in the current plan's README (`docs/phase-2/README.md`) if it closes one.
+- The task status in the plan's README if it closes one.
 - PR title: `feat(plugins): port <PluginName>`.
 
 ---
@@ -137,7 +179,7 @@ Tests never touch the network and never need a Discord token.
 
 **What the original does (behaviour only):** while enabled, your typing indicator is never sent; Vencord also offers a chat bar toggle and a `/silenttype` command.
 
-**Layer:** the typing indicator is a REST call (`POST /channels/{id}/typing`), so 🌐 Network. The chat bar button is 🎨 and waits for Phase 2; the toggle works through `phoecord toggle silent_typing` or a `/phoecord` command.
+**Layer:** the typing indicator is a REST call (`POST /channels/{id}/typing`), so 🌐 Network. The chat bar button is 🎨 (`MenuKind::ChatBar`, section 3.4) and is left out here; the toggle works through `phoecord toggle silent_typing` or a `/phoecord` command.
 
 **Mapping:** "block the typing call" → `Event::RestRequest` on that route → `Verdict::Reply { status: 204, body: None }` so the client thinks it succeeded and Discord never hears about it.
 
