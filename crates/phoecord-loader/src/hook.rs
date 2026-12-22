@@ -14,6 +14,8 @@
 //! Windows cannot: `retour` collects the patched pages' old protection into a `Vec`. So the
 //! process heap is locked before the first thread is suspended and unlocked after the last one is
 //! resumed, which leaves the patching thread as its only possible owner.
+//! A thread not yet suspended may start another, so on Windows and macOS the threads are listed
+//! again until a list holds no new one.
 //! If a suspended thread's instruction pointer sits inside a function about to be patched, the
 //! threads are resumed and the attempt is retried a few times instead of patching under it.
 
@@ -30,15 +32,13 @@ use std::{
 };
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{CloseHandle, HANDLE},
     System::{
-        Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-        },
+        LibraryLoader::{GetModuleHandleW, GetProcAddress},
         Memory::{GetProcessHeap, HeapLock, HeapUnlock},
         Threading::{
-            GetCurrentProcessId, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread,
-            THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME,
+            GetCurrentProcess, GetCurrentThreadId, GetThreadId, ResumeThread, SuspendThread,
+            THREAD_GET_CONTEXT, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
         },
     },
 };
@@ -53,7 +53,8 @@ pub enum HookError {
     Busy,
     /// A thread of the process could not be suspended.
     Suspend,
-    /// Linux: a thread did not stop, and which (made once the others run again).
+    /// Linux: a thread did not stop, and which; Windows: new threads kept starting (made once the
+    /// others run again).
     Stuck(String),
 }
 
@@ -181,84 +182,153 @@ impl Drop for HeapHeld {
 /// All suspended threads of this process except the caller, resumed on drop.
 #[cfg(windows)]
 struct Suspended {
-    handles: Vec<HANDLE>,
+    /// Each thread's id and handle. Never grows while threads are suspended.
+    held: Vec<(u32, HANDLE)>,
     /// Dropped after `Suspended::drop` has resumed the threads.
     _heap: HeapHeld,
 }
 
+/// `NtGetNextThread(process, after, access, attributes, flags, &mut thread)`: opens the thread
+/// that follows `after` (null: the first) in the process. One system call, so unlike a Toolhelp
+/// snapshot it needs no memory and no lock of this process.
+#[cfg(windows)]
+type NextThread = unsafe extern "system" fn(HANDLE, HANDLE, u32, u32, u32, *mut HANDLE) -> i32;
+
+#[cfg(windows)]
+fn next_thread() -> Option<NextThread> {
+    let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
+    // SAFETY: ntdll is mapped in every process; both names are NUL-terminated, and the export has
+    // this signature on every Windows since Vista.
+    unsafe {
+        let module = GetModuleHandleW(ntdll.as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let entry = GetProcAddress(module, c"NtGetNextThread".as_ptr().cast())?;
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            NextThread,
+        >(entry))
+    }
+}
+
+/// Most times one hold lists the threads; a process that keeps starting threads past it fails it.
+#[cfg(windows)]
+const ROUNDS: usize = 16;
+
 #[cfg(windows)]
 impl Suspended {
-    fn thread_ids() -> Option<Vec<u32>> {
-        // SAFETY: plain Win32 calls; the snapshot handle is closed below and `entry.dwSize` is set
-        // as the API requires.
-        unsafe {
-            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-            if snap == INVALID_HANDLE_VALUE {
-                return None;
+    /// Shows `keep` a handle to each thread of the process, the caller's included; the handles it
+    /// answers `true` for are its own, the others are closed. `false` when the list broke off.
+    /// Allocates nothing and takes no lock.
+    fn each_thread(next: NextThread, mut keep: impl FnMut(HANDLE) -> bool) -> bool {
+        const NO_MORE_ENTRIES: i32 = 0x8000_001A_u32 as i32;
+        const ACCESS: u32 =
+            THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_LIMITED_INFORMATION;
+        let (mut at, mut kept): (HANDLE, bool) = (std::ptr::null_mut(), true);
+        loop {
+            let mut thread: HANDLE = std::ptr::null_mut();
+            // SAFETY: `at` is null or a thread handle still open; `thread` takes the next one.
+            let status = unsafe { next(GetCurrentProcess(), at, ACCESS, 0, 0, &raw mut thread) };
+            if !kept {
+                // SAFETY: a handle of ours nobody kept, closed once.
+                unsafe { CloseHandle(at) };
             }
-            let (pid, me) = (GetCurrentProcessId(), GetCurrentThreadId());
-            let mut entry: THREADENTRY32 = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
-            let mut ids = Vec::new();
-            let mut ok = Thread32First(snap, &mut entry) != 0;
-            while ok {
-                if entry.th32OwnerProcessID == pid && entry.th32ThreadID != me {
-                    ids.push(entry.th32ThreadID);
-                }
-                ok = Thread32Next(snap, &mut entry) != 0;
+            if status != 0 {
+                return status == NO_MORE_ENTRIES;
             }
-            CloseHandle(snap);
-            Some(ids)
+            at = thread;
+            kept = keep(thread);
         }
     }
 
-    /// Suspends every other thread, with the process heap locked first ([`HeapHeld`]).
+    /// Suspends every other thread, with the process heap locked first ([`HeapHeld`]), those
+    /// started meanwhile included: with every thread held, none can start another.
     fn all_other_threads() -> Result<Suspended, HookError> {
-        let ids = Self::thread_ids().ok_or(HookError::Suspend)?;
-        let mut open: Vec<HANDLE> = Vec::with_capacity(ids.len());
-        for id in ids {
-            // SAFETY: plain Win32 call; a null result (thread already gone) is skipped.
-            let h = unsafe { OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, 0, id) };
-            if !h.is_null() {
-                open.push(h);
-            }
+        let next = next_thread().ok_or(HookError::Suspend)?;
+        let mut running = 0;
+        let counted = Self::each_thread(next, |_| {
+            running += 1;
+            false
+        });
+        if !counted {
+            return Err(HookError::Suspend);
         }
+        // SAFETY: plain Win32 call.
+        let me = unsafe { GetCurrentThreadId() };
         let mut guard = Suspended {
-            handles: Vec::with_capacity(open.len()),
+            // Room for the threads that start until all are held.
+            held: Vec::with_capacity(2 * running + 256),
             _heap: HeapHeld::take().ok_or(HookError::Suspend)?,
         };
-        for h in open {
-            // SAFETY: `h` is a thread handle we own. A thread that exited between the snapshot
-            // and now fails with u32::MAX and is simply closed.
-            if unsafe { SuspendThread(h) } == u32::MAX {
-                // SAFETY: closing the handle we opened.
-                unsafe { CloseHandle(h) };
-            } else {
-                guard.handles.push(h);
+        let held = &mut guard.held;
+        let (mut listed, mut settled) = (true, false);
+        for _ in 0..ROUNDS {
+            let (mut new, mut fits) = (false, true);
+            listed &= Self::each_thread(next, |thread| {
+                // SAFETY: an open handle with the right to ask.
+                let id = unsafe { GetThreadId(thread) };
+                if id == me || held.iter().any(|&(known, _)| known == id) {
+                    return false;
+                }
+                // Without its id the thread may be the caller's own.
+                if id == 0 || held.len() == held.capacity() {
+                    fits = false;
+                    return false;
+                }
+                // SAFETY: a thread handle we own. A thread that is ending fails with u32::MAX.
+                if unsafe { SuspendThread(thread) } == u32::MAX {
+                    return false;
+                }
+                held.push((id, thread));
+                new = true;
+                // `SuspendThread` only asks: reading the thread's context waits until it has
+                // stopped, so a thread it was starting is in the next list.
+                #[cfg(target_arch = "x86_64")]
+                let _ = Self::stopped_at(thread);
+                true
+            });
+            settled = listed && fits && !new;
+            if !listed || !fits || !new {
+                break;
             }
         }
-        Ok(guard)
+        if settled {
+            return Ok(guard);
+        }
+        // Released first: making the text allocates.
+        drop(guard);
+        Err(if listed {
+            HookError::Stuck("new threads kept starting".into())
+        } else {
+            HookError::Suspend
+        })
+    }
+
+    /// A suspended thread's instruction pointer, read once it has actually stopped.
+    #[cfg(target_arch = "x86_64")]
+    fn stopped_at(thread: HANDLE) -> Option<usize> {
+        use windows_sys::Win32::System::Diagnostics::Debug::{
+            CONTEXT, CONTEXT_CONTROL_AMD64, GetThreadContext,
+        };
+        // GetThreadContext requires a 16-byte aligned CONTEXT (fails with 998 otherwise).
+        #[repr(align(16))]
+        struct Aligned(CONTEXT);
+        // SAFETY: CONTEXT is plain data; `ContextFlags` is set before the call, and `thread` is a
+        // suspended thread's handle opened with THREAD_GET_CONTEXT.
+        unsafe {
+            let mut ctx: Aligned = std::mem::zeroed();
+            ctx.0.ContextFlags = CONTEXT_CONTROL_AMD64;
+            (GetThreadContext(thread, &mut ctx.0) != 0).then_some(ctx.0.Rip as usize)
+        }
     }
 
     /// True if any suspended thread is executing within `PATCH_SPAN` bytes after one of `sites`.
     #[cfg(target_arch = "x86_64")]
     fn any_inside(&self, sites: &[usize]) -> bool {
-        use windows_sys::Win32::System::Diagnostics::Debug::{
-            CONTEXT, CONTEXT_CONTROL_AMD64, GetThreadContext,
-        };
-        self.handles.iter().any(|&h| {
-            // SAFETY: CONTEXT is plain data; `ContextFlags` is set before the call, and `h` is a
-            // suspended thread handle opened with THREAD_GET_CONTEXT.
-            let rip = unsafe {
-                // GetThreadContext requires a 16-byte aligned CONTEXT (fails with 998 otherwise).
-                #[repr(align(16))]
-                struct Aligned(CONTEXT);
-                let mut ctx: Aligned = std::mem::zeroed();
-                ctx.0.ContextFlags = CONTEXT_CONTROL_AMD64;
-                if GetThreadContext(h, &mut ctx.0) == 0 {
-                    return true; // cannot tell: assume the worst
-                }
-                ctx.0.Rip as usize
+        self.held.iter().any(|&(_, thread)| {
+            let Some(rip) = Self::stopped_at(thread) else {
+                return true; // cannot tell: assume the worst
             };
             sites.iter().any(|&s| rip >= s && rip < s + PATCH_SPAN)
         })
@@ -273,7 +343,7 @@ impl Suspended {
 #[cfg(windows)]
 impl Drop for Suspended {
     fn drop(&mut self) {
-        for &h in &self.handles {
+        for &(_, h) in &self.held {
             // SAFETY: `h` is a suspended thread handle we own.
             unsafe {
                 ResumeThread(h);
@@ -291,7 +361,7 @@ pub(crate) fn while_suspended<R>(
     // Taken before the first thread is suspended, released after the last one is resumed.
     let _serial = serial();
     // Linux: a round a thread did not answer is tried again after a growing pause (a thread in an
-    // uninterruptible wait answers once it is out).
+    // uninterruptible wait answers once it is out). Windows: so is one new threads kept out of.
     let mut stuck = 0u32;
     for _ in 0..20 {
         let guard = match Suspended::all_other_threads() {
@@ -603,6 +673,50 @@ mod tests {
             }
             stop.store(true, Ordering::Relaxed);
         });
+    }
+
+    /// A thread keeps starting others while the window opens: the ones it started after the first
+    /// list are held too, so none of them runs inside the window.
+    #[cfg(windows)]
+    #[test]
+    fn threads_started_while_the_window_opens_are_held_too() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let (ticks, stop) = (AtomicU64::new(0), AtomicBool::new(false));
+        let ran = std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    // Short-lived threads, so new ones keep starting for the whole test.
+                    while !stop.load(Ordering::Relaxed) {
+                        let child = s.spawn(|| {
+                            let born = std::time::Instant::now();
+                            while born.elapsed().as_millis() < 5 {
+                                ticks.fetch_add(1, Ordering::Relaxed);
+                            }
+                        });
+                        if ticks.load(Ordering::Relaxed) % 16 == 0 {
+                            child.join().unwrap();
+                        }
+                    }
+                });
+            }
+            while ticks.load(Ordering::Relaxed) == 0 {
+                std::thread::yield_now();
+            }
+            // Counted inside, asserted outside: a panic in the window would print with every
+            // other thread held.
+            let mut ran = 0;
+            for _ in 0..30 {
+                let moved = while_suspended(&[], || {
+                    let before = ticks.load(Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    ticks.load(Ordering::Relaxed) != before
+                });
+                ran += usize::from(moved.unwrap_or(true));
+            }
+            stop.store(true, Ordering::Relaxed);
+            ran
+        });
+        assert_eq!(ran, 0, "windows in which a thread ran, of 30");
     }
 
     #[test]
