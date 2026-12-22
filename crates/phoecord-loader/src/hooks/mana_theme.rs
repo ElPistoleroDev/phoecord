@@ -223,8 +223,9 @@ impl Palette {
         self.slots.len()
     }
 
+    /// Whether it changes nothing: no colour of a file's and no ClientTheme.
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        self.slots.is_empty() && self.tint.is_none()
     }
 
     /// Recolours the client's greys from the ClientTheme colour, then writes every slot into
@@ -1864,6 +1865,31 @@ background-surface-highest = \"#ff0000\"
             (2, 2),
             "counted once, whatever the flushes"
         );
+    }
+
+    /// ClientTheme alone, with no colour of a theme file's, waits for the first flush too: the
+    /// hook goes in after the client installed its theme.
+    #[test]
+    fn client_theme_without_a_theme_file_is_painted_at_the_start() {
+        let mut client = Client0::new();
+        let mut table = Buf::filled(SHAPE.colors_size, 0);
+        table.set_u32(at("chat-background"), 0x313338ff);
+        for (i, word) in client.colors_arc[2..].iter_mut().enumerate() {
+            *word = table.word(i * 8).unwrap();
+        }
+        let fake = Fake::new();
+        fake.install(client.value());
+        let only = Theme {
+            tint: crate::theme::tint::Tint::parse("1a2b4c"),
+            ..Theme::default()
+        };
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&only));
+        assert!(engine.pending());
+        assert!(matches!(
+            unsafe { engine.flush(&fake, 1) },
+            Flushed::Themed(_)
+        ));
+        assert_eq!(client.colour(at("chat-background"), false), 0x1a2b4cff);
     }
 
     /// A theme picked when none was set at start is painted by the flush, not only once the
