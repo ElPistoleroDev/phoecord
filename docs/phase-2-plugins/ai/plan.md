@@ -326,16 +326,24 @@ The texts below are the tasks as they were planned, with what was done added by 
 
 **What it is:** the owner's Vencord userplugin [SoundboardToVoice](https://github.com/Nanda070/SoundboardToVoice) (GPL-3.0-or-later): a click on a soundboard sound mixes it into your microphone, so others hear it as your voice, without Nitro or the Use Soundboard permission. On the web client it switches voice to the WebRTC engine, where the microphone is a Web Audio stream it can wrap. Phoenix has no such engine to switch to, so none of that code carries over but its rules (volume, hear it yourself, play while muted, push to talk).
 
-**Judged 2026-12-22 (static, Windows Stable 2.0.101989): large, not started.** The microphone lives in the voice engine, `discord_media_core.dll`, which can also run in a process of its own, `discord_media.exe`. The client talks to it with requests; none hands it sound for the microphone: its sound requests (`PlaySound`, `PlaySoundFile`, `PlaySamples`) play on the output, and its microphone file option (`fake_audio_file`) belongs to the engine's options and stands in for the device instead of adding to it.
+**Judged 2026-12-22 as large, built the same day on `feat/p72-soundboard-voice` (static, Windows Stable 2.0.101989; not run live).**
 
-**Missing:**
+**Where the engine runs.** `Discord.exe` starts the voice engine either in its own process, by calling `discord_media_core.dll`, or out of it, in `discord_media.exe`. Discord's experiment `2026-11-desktop-oop-media` decides (not enabled: in the client); the client logs "voice engine started in process" or "out of process". PhoeCord is only in the client, so with the engine outside the library never loads here, `loader.log` keeps the line `soundboard_to_voice: waiting for discord_media_core.dll`, and Discord plays the sounds itself.
 
-1. The place in `discord_media_core.dll` where a captured block is raw samples, after noise suppression and before the voice detector and the encoder: a structural locator over that library (only `media_gain` reads it today) and the block's layout, rate and channels.
-2. PhoeCord inside `discord_media.exe` when the engine runs there (the loader is only in the client), with a channel to send it the samples.
-3. A mixer called on the audio thread, with no locks or allocation, and a decoder for the soundboard's files (MP3 and OGG).
-4. The rules around it: the speaking state, sending while muted, push to talk and voice activity, each a state of the engine.
-5. The click: the request `send-soundboard-sound` can be answered by the plugin chain, but sounds the client shows as locked never send it, so unlocking them is a client hook of its own.
-6. A second account in a call to hear the result; a mistake here is heard by everyone in the channel or silences the microphone.
+**The block.** The engine's capture worker takes 10 ms of the microphone at a time, `channels * 480` interleaved `f32` from -1 to 1 at 48 kHz, 1 to 8 channels, and calls one function on it (echo cancelling, noise suppression, gain, voice gate, all in place): `process(out, processor, block, samples, input)`. Its answer has the voice gate (voice activity or push to talk) in one byte, from which the worker takes the speaking state and whether it sends; the input has the mute flag. After the call the worker overwrites a muted block with zeros. `phoecord_sigs::mic_block` finds all of it by structure: the check of the block's size, the only caller, 48000 Hz, the 32768 scale, the mute flag as the one that has the block zeroed, the gate byte as the one that is published. Another shape is a miss: one log line, nothing hooked.
+
+**The mixer.** `hooks::mic_block` runs the engine's function, then `mic_mixer` on the audio thread: preallocated slots (4 sounds, 6 s each), no lock, no allocation. With no sound, a failed, muted or oddly sized block the samples stay byte for byte. The sum is clamped. `soundboard_sound` decodes MP3, Ogg Vorbis and Ogg Opus and resamples to 48 kHz where the click is handled.
+
+**The rules.** Muted: nothing is added, playing sounds are dropped, the click says so. Gate open: voice and sound. Gate closed (not speaking, or the push-to-talk key is up): the gate is opened for the sound alone, and the microphone's own samples are left out. `playWhileMuted` is not offered, as the worker zeroes a muted block after the call. A sound waiting over 500 ms for a block (the call ended) is dropped.
+
+**The click.** `POST /channels/{id}/send-soundboard-sound` is answered with 204 by the plugin; to hear the sound yourself the client gets a local `VOICE_CHANNEL_EFFECT_SEND` with your id.
+
+**Left:**
+
+1. The live check, with a second account in the call: `loader.log` says `in the microphone of discord_media_core.dll`; without a click your voice sounds as always; a click is heard by the other account at the right pitch and once by you; voice activity while silent, and push to talk with the key up: the sound is heard, your microphone is not, and the speaking ring goes out after it; muted: nothing is heard; mute in the middle of a sound: it stops and does not come back; leave the call in the middle of a sound and join again: nothing plays.
+2. Sounds the client shows as locked send no request; unlocking them is a client hook of its own.
+3. The loader in `discord_media.exe`, if Discord turns the experiment on.
+4. Linux and macOS, and newer builds: only Stable 2.0.101989's library was at hand.
 
 **Where:** voice, calls, sounds. **From:** 3.2.5.
 
