@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - A plugin's saved data (pins, tags, history) was lost if a backup or a virus scanner held the file when PhoeCord first read it. Not seen live yet.
 - macOS and Linux: a plugin's first lookup after the computer slept could hang for 15 seconds. Not seen live yet.
 - A file whose name has letters outside English could be lost from a message that a plugin changed. Not seen live yet.
+- With two accounts signed in, a rate limit on one no longer stops the plugins of the other. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
