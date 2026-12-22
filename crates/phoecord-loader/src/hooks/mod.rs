@@ -197,6 +197,9 @@ pub mod dm_name;
 pub mod element_ids;
 #[cfg(native_hooks)]
 pub mod element_rules;
+/// FakeNitro's received emoji and stickers pushed by the proxy for message rows.
+#[cfg(feature = "dll")]
+pub mod fake_pictures;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;

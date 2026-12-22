@@ -5044,9 +5044,7 @@ fn install_view_wraps(
                     }
                     phoecord_plugins::translate::shared_translations().show_in_rows();
                     phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
-                    if crate::worker::ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {
-                        phoecord_plugins::fake_nitro_view::shared_view().show_images();
-                    }
+                    crate::hooks::fake_pictures::start();
                 }
                 true
             }

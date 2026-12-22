@@ -3205,6 +3205,7 @@ fn message_rows_wanted(config: &phoecord_transport::config::Config) -> bool {
         "show_timeout_duration",
         "irc_colors",
         "anti_rickroll",
+        "fake_nitro",
     ]
     .iter()
     .any(|id| config.is_enabled(id))
@@ -6698,6 +6699,7 @@ mod tests {
             "message_latency",
             "timezone_db",
             "anti_rickroll",
+            "fake_nitro",
         ] {
             let on = config(&format!("[plugins.{id}]\nenabled = true\n"));
             assert!(message_rows_wanted(&on), "{id}");

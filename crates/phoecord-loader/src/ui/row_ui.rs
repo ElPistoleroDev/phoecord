@@ -314,8 +314,8 @@ impl RowPlan {
 /// The most names listed on FakeNitro's line; the rest are counted.
 const FAKE_NAMES: usize = 6;
 /// The most emoji and stickers FakeNitro draws in a row (2.4.10), and their sizes.
-const FAKE_EMOJI_IMAGES: usize = 16;
-const FAKE_STICKER_IMAGES: usize = 3;
+const FAKE_EMOJI_IMAGES: usize = crate::ipc::FAKE_EMOJIS;
+const FAKE_STICKER_IMAGES: usize = crate::ipc::FAKE_STICKERS;
 const FAKE_EMOJI_PX: f32 = 32.0;
 const FAKE_STICKER_PX: f32 = 160.0;
 
@@ -496,6 +496,8 @@ fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
         .iter()
         .map(|e| format!(":{}:", e.name))
         .chain(fake.stickers.iter().map(|s| s.name.clone()))
+        // The proxy sends no names.
+        .filter(|name| !name.is_empty() && name != "::")
         .collect();
     let mut listed = names
         .iter()
@@ -520,11 +522,12 @@ fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
         group: ROW_GROUP,
         until: 0.0,
     });
-    Node::row(
-        6.0,
-        vec![pill, Node::text(listed, Tone::Muted, Size::Small), notice],
-    )
-    .wrap_children()
+    let mut line = vec![pill];
+    if !listed.is_empty() {
+        line.push(Node::text(listed, Tone::Muted, Size::Small));
+    }
+    line.push(notice);
+    Node::row(6.0, line).wrap_children()
 }
 
 /// The reference mod red (`#F23F43`) for a deleted message's text and lines.

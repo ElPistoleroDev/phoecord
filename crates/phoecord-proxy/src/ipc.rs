@@ -77,6 +77,10 @@ pub trait UiHost: Send + Sync {
     fn user_zone(&self, _user: u64) -> Option<phoecord_plugins::timezone_db::Clock> {
         None
     }
+    /// The enabled FakeNitro's settings for received links; `None` while it is off.
+    fn fake_nitro(&self) -> Option<phoecord_plugins::fake_nitro_view::Rules> {
+        None
+    }
     /// Every plugin the settings tab lists (2.3.3), labels in the user's language.
     fn plugins(&self) -> Vec<ipc::PluginInfo> {
         Vec::new()
@@ -481,6 +485,14 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     GATE_TICK,
                 );
             }
+            Msg::FakeNitroSub => {
+                break serve_fake_nitro(
+                    &mut writer,
+                    &phoecord_plugins::fake_nitro_view::shared_view(),
+                    || UI.get().and_then(|ui| ui.fake_nitro()),
+                    FAKE_TICK,
+                );
+            }
             Msg::ProfileGet { id, user } => {
                 let (url, body) = crate::profile_cache::get(user).unzip();
                 if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
@@ -504,6 +516,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::AvatarsPush { .. }
             | Msg::PicturesPush { .. }
             | Msg::TranslatePush { .. }
+            | Msg::FakeNitroPush { .. }
             | Msg::ProfileData { .. }
             | Msg::MessageCommands { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
@@ -908,6 +921,93 @@ fn serve_translate<W: Write>(
             return format!("translate push: write failed: {e}");
         }
         if model.wait_changed(seen, tick) != seen {
+            std::thread::sleep(GATE_DEBOUNCE);
+        }
+    }
+}
+
+/// How often FakeNitro's push looks whether the plugin or its settings were switched.
+const FAKE_TICK: Duration = Duration::from_secs(2);
+
+/// What this connection's loader holds of FakeNitro's emoji and stickers.
+#[derive(Default)]
+struct FakePusher(Option<HashMap<u64, ipc::WireFake>>);
+
+impl FakePusher {
+    fn next(
+        &mut self,
+        drawn: Vec<(u64, phoecord_plugins::fake_nitro_view::Transformed)>,
+    ) -> Vec<Msg> {
+        let now: HashMap<u64, ipc::WireFake> = drawn
+            .into_iter()
+            .map(|(id, shown)| {
+                let emojis = shown.emojis.iter().take(ipc::FAKE_EMOJIS);
+                let stickers = shown.stickers.iter().take(ipc::FAKE_STICKERS);
+                let wire = ipc::WireFake {
+                    id,
+                    emojis: emojis.map(|e| (e.id, e.animated)).collect(),
+                    stickers: stickers.map(|s| (s.id, s.gif)).collect(),
+                };
+                (id, wire)
+            })
+            .collect();
+        let first = self.0.is_none();
+        let sent = self.0.take().unwrap_or_default();
+        let mut put: Vec<ipc::WireFake> = now
+            .values()
+            .filter(|w| sent.get(&w.id) != Some(*w))
+            .cloned()
+            .collect();
+        put.sort_unstable_by_key(|w| w.id);
+        let mut gone: Vec<u64> = sent
+            .into_keys()
+            .filter(|id| !now.contains_key(id))
+            .collect();
+        gone.sort_unstable();
+        self.0 = Some(now);
+        ipc::fake_lines(first, &put, &gone)
+    }
+}
+
+/// Pushes the emoji and stickers FakeNitro found to the loader on `writer`, and has the plugin hide
+/// the embeds they replace while the loader is there. `rules` is `None` while the plugin is off:
+/// the loader's pictures then go.
+fn serve_fake_nitro<W: Write>(
+    writer: &mut W,
+    view: &phoecord_plugins::fake_nitro_view::View,
+    rules: impl Fn() -> Option<phoecord_plugins::fake_nitro_view::Rules>,
+    tick: Duration,
+) -> String {
+    struct Drawing<'a>(&'a phoecord_plugins::fake_nitro_view::View);
+    impl Drop for Drawing<'_> {
+        fn drop(&mut self) {
+            self.0.images_gone();
+        }
+    }
+    view.show_images();
+    let _drawing = Drawing(view);
+    let mut pusher = FakePusher::default();
+    let mut last = None;
+    loop {
+        // Read the counter first: a change while this round runs makes the wait return at once.
+        let seen = view.generation();
+        let rules = rules();
+        let mut lines = Vec::new();
+        if last != Some((seen, rules)) {
+            lines = pusher.next(rules.map(|r| view.drawn(r)).unwrap_or_default());
+            last = Some((seen, rules));
+        }
+        if lines.is_empty() {
+            lines.push(Msg::FakeNitroPush {
+                reset: false,
+                entries: Vec::new(),
+                remove: Vec::new(),
+            });
+        }
+        if let Err(e) = lines.iter().try_for_each(|m| reply_to(writer, m)) {
+            return format!("fake nitro push: write failed: {e}");
+        }
+        if view.wait_changed(seen, tick) != seen {
             std::thread::sleep(GATE_DEBOUNCE);
         }
     }
@@ -1724,6 +1824,84 @@ mod tests {
             &s,
         );
         assert!(end.starts_with("dropped:"));
+    }
+
+    /// FakeNitro's pictures: ids only on the pipe, gone when the plugin is switched off, and the
+    /// embeds are hidden only while a loader is there.
+    #[test]
+    fn fake_nitro_pushes_ids_and_takes_them_back_when_it_goes_off() {
+        use phoecord_plugins::fake_nitro_view::{Rules, View};
+        /// Ends the connection after `left` lines, seeing the view at each.
+        struct Loader<'a> {
+            lines: Vec<String>,
+            left: usize,
+            view: &'a View,
+            on: &'a std::cell::Cell<bool>,
+        }
+        impl Write for Loader<'_> {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                if self.left == 0 {
+                    return Err(std::io::ErrorKind::BrokenPipe.into());
+                }
+                assert!(self.view.images_shown());
+                self.lines.push(String::from_utf8_lossy(b).into_owned());
+                self.left -= 1;
+                match self.lines.len() {
+                    1 => {
+                        let link = "https://cdn.discordapp.com/emojis/111.gif?name=secret";
+                        let m = json!({"id": "5", "content": link, "embeds": [{"url": link}]});
+                        let mut m = phoecord_core::Val::from_json(m);
+                        self.view.observe_message(&m, Rules::default());
+                        assert!(self.view.hide_embeds(&mut m));
+                    }
+                    _ => self.on.set(false),
+                }
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let view = View::default();
+        let on = std::cell::Cell::new(true);
+        let mut loader = Loader {
+            lines: Vec::new(),
+            left: 3,
+            view: &view,
+            on: &on,
+        };
+        let end = serve_fake_nitro(
+            &mut loader,
+            &view,
+            || on.get().then(Rules::default),
+            Duration::from_millis(5),
+        );
+        assert!(end.contains("write failed"), "{end}");
+        assert!(!view.images_shown());
+        let got: Vec<Msg> = loader
+            .lines
+            .iter()
+            .map(|l| ipc::decode_line(l.trim_end().as_bytes()).unwrap())
+            .collect();
+        let push = |reset, entries, remove| Msg::FakeNitroPush {
+            reset,
+            entries,
+            remove,
+        };
+        let wave = ipc::WireFake {
+            id: 5,
+            emojis: vec![(111, true)],
+            stickers: Vec::new(),
+        };
+        assert_eq!(
+            got,
+            [
+                push(true, vec![], vec![]),
+                push(false, vec![wave], vec![]),
+                push(false, vec![], vec![5]),
+            ]
+        );
+        assert!(!loader.lines.concat().contains("secret"));
     }
 
     #[test]
