@@ -22,11 +22,13 @@
 //! client's frecency is in its own settings, not reachable yet) and the expression picker's
 //! menu (no hook on it yet).
 
-use phoecord_core::plugin::HostResponse;
+use crate::state::dispatch_data;
+use phoecord_core::plugin::{HostResponse, TIMER_EVENT};
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton, Plugin,
     UiEvent, Val, Verdict,
 };
+use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
 const PLUGIN_ID: &str = "expression_manager";
@@ -36,6 +38,8 @@ const MODAL: &str = "expressions";
 const CONFIRM: &str = "expressions-delete";
 const FIELD_NAME: &str = "name";
 const CDN: &str = "cdn.discordapp.com";
+/// The timer that goes on cloning.
+const TAG: &str = "clone";
 /// Emoji shown in one window.
 pub const MAX_EMOJI: usize = 8;
 /// Servers offered as clone targets.
@@ -77,9 +81,17 @@ struct Open {
     name: Option<String>,
 }
 
+/// An emoji still to clone: the host lets a plugin make only so many calls in a row.
+struct Job {
+    emoji: Emoji,
+    name: String,
+    target: Target,
+}
+
 pub struct ExpressionManager {
     manifest: Manifest,
     open: Mutex<Option<Open>>,
+    jobs: Mutex<VecDeque<Job>>,
 }
 
 impl ExpressionManager {
@@ -102,6 +114,28 @@ impl ExpressionManager {
         ExpressionManager {
             manifest: m,
             open: Mutex::new(None),
+            jobs: Mutex::default(),
+        }
+    }
+
+    fn jobs(&self) -> MutexGuard<'_, VecDeque<Job>> {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Clones what is queued; told to wait, it goes on from a timer.
+    fn work(&self, host: &mut dyn Host) {
+        loop {
+            let Some(job) = self.jobs().pop_front() else {
+                return;
+            };
+            let r = clone(host, &job.emoji, &job.name, job.target.id);
+            if let Some(ms) = r.as_ref().err().and_then(|e| wait_of(e))
+                && host.schedule(ms, TAG).is_ok()
+            {
+                self.jobs().push_front(job);
+                return;
+            }
+            self.report(host, &r, "em-cloned", &job.name, &job.target.name);
         }
     }
 
@@ -116,7 +150,8 @@ impl Default for ExpressionManager {
     }
 }
 
-/// The custom emoji of a message: `<:name:id>` / `<a:name:id>` in its text, then its reactions'
+/// The custom emoji of a message: `<:name:id>` / `<a:name:id>` in its text and in the text of the
+/// messages it forwards, then its reactions'
 /// custom emoji; each once, at most [`MAX_EMOJI`].
 pub fn emojis_of(message: &Val) -> Vec<Emoji> {
     let mut out: Vec<Emoji> = Vec::new();
@@ -125,13 +160,20 @@ pub fn emojis_of(message: &Val) -> Vec<Emoji> {
             out.push(e);
         }
     };
-    let content = message.get("content").and_then(Val::as_str).unwrap_or("");
-    let mut rest = content;
-    while let Some(start) = rest.find('<') {
-        rest = &rest[start + 1..];
-        let Some(end) = rest.find('>') else { break };
-        if let Some(e) = parse_tag(&rest[..end]) {
-            add(e);
+    let forwarded = message.get("message_snapshots").map(Val::as_list);
+    let texts = std::iter::once(message.str_at(&["content"])).chain(
+        forwarded
+            .unwrap_or_default()
+            .iter()
+            .map(|s| s.str_at(&["message", "content"])),
+    );
+    for mut rest in texts.flatten() {
+        while let Some(start) = rest.find('<') {
+            rest = &rest[start + 1..];
+            let Some(end) = rest.find('>') else { break };
+            if let Some(e) = parse_tag(&rest[..end]) {
+                add(e);
+            }
         }
     }
     if let Some(Val::List(reactions)) = message.get("reactions") {
@@ -347,11 +389,12 @@ impl ExpressionManager {
                     }
                     _ => None,
                 };
-                for e in &open.emojis {
-                    let name = rename.clone().unwrap_or_else(|| e.name.clone());
-                    let r = clone(host, e, &name, target.id);
-                    self.report(host, &r, "em-cloned", &name, &target.name);
-                }
+                self.jobs().extend(open.emojis.iter().map(|e| Job {
+                    name: rename.clone().unwrap_or_else(|| e.name.clone()),
+                    emoji: e.clone(),
+                    target: target.clone(),
+                }));
+                self.work(host);
             }
             _ => {}
         }
@@ -376,6 +419,21 @@ impl ExpressionManager {
         };
         host.notify(&title, &body);
     }
+}
+
+/// How long, in milliseconds, a refused call is to wait (`rate limited: …, retry in 2.3s`);
+/// `None` for any other error, and for a wait nobody would sit through.
+fn wait_of(error: &str) -> Option<u64> {
+    let secs: f64 = error
+        .strip_prefix("rate limited")?
+        .rsplit_once("retry in ")?
+        .1
+        .strip_suffix('s')?
+        .parse()
+        .ok()?;
+    (0.0..=30.0)
+        .contains(&secs)
+        .then_some((secs * 1000.0) as u64 + 100)
 }
 
 /// Fetches `e`'s picture and uploads it to `guild` as `name`.
@@ -437,13 +495,24 @@ impl Plugin for ExpressionManager {
             event,
             EventKind::Ui {
                 name: "menu_action" | "modal_field" | "modal_action" | "modal_closed"
-            }
+            } | EventKind::Dispatch { name: TIMER_EVENT }
         )
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        let Event::Ui(ui) = event else {
-            return Verdict::Pass;
+        let ui = match event {
+            Event::Ui(ui) => ui,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload,
+                ..
+            } => {
+                if dispatch_data(payload).str_at(&["tag"]) == Some(TAG) {
+                    self.work(host);
+                }
+                return Verdict::Pass;
+            }
+            _ => return Verdict::Pass,
         };
         match ui {
             UiEvent::MenuAction {
@@ -600,6 +669,14 @@ mod tests {
     }
 
     #[test]
+    fn a_forwarded_messages_emoji_are_found() {
+        let message = j(
+            r#"{"id":"20","content":"","message_snapshots":[{"message":{"content":"hi <:wave:111>"}}]}"#,
+        );
+        assert_eq!(emojis_of(&message)[0].id, 111);
+    }
+
+    #[test]
     fn a_message_without_custom_emoji_says_so() {
         let p = ExpressionManager::new();
         let mut h = host(r#"[{"id":"20","content":"plain 👍"}]"#);
@@ -657,6 +734,35 @@ mod tests {
         // A server not in the window is refused.
         act(&p, &mut h, MODAL, "clone-4");
         assert!(!h.rest_calls.iter().any(|(k, _)| k.contains("/guilds/4/")));
+    }
+
+    #[test]
+    fn a_refused_upload_goes_on_when_the_host_allows_it() {
+        let p = ExpressionManager::new();
+        let mut h = host(MESSAGE);
+        for pic in ["111.png", "222.gif", "333.png", "333.gif"] {
+            let url = format!("https://cdn.discordapp.com/emojis/{pic}?size=128");
+            picture(&mut h, &url);
+        }
+        h = h.answer("POST", "/guilds/2/emojis", 201, r#"{"id":"999"}"#);
+        click(&p, &mut h);
+        h.rest_refused = Some("rate limited: at most 5 calls per 5 s, retry in 2.3s".into());
+        act(&p, &mut h, MODAL, "clone-2");
+        assert!(h.notes.is_empty(), "not failed, only later: {:?}", h.notes);
+        assert_eq!(h.scheduled, vec![(2_400, TAG.to_string())]);
+        h.rest_refused = None;
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload: &mut Rec::timer_frame(TAG),
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(h.notes.len(), 3);
+        assert!(h.notes.iter().all(|(_, b)| b.starts_with("Cloned")));
+        assert_eq!(wait_of("rate limited by Discord: retry in 3600.0s"), None);
+        assert_eq!(wait_of("no network"), None);
     }
 
     fn one_emoji_host() -> Rec {

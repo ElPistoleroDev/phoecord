@@ -358,8 +358,13 @@ impl VoiceStates {
             }
             // Every server's calls as of login, so it replaces what a reconnect missed.
             "READY_SUPPLEMENTAL" => {
-                self.users.retain(|_, &mut (guild, _)| guild == 0);
-                for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
+                let guilds = d.get("guilds").map(Val::as_list).unwrap_or(&[]);
+                // Only the servers it lists: the others are another signed-in account's.
+                let listed: BTreeSet<u64> =
+                    guilds.iter().filter_map(|g| g.id_at(&["id"])).collect();
+                self.users
+                    .retain(|_, &mut (guild, _)| !listed.contains(&guild));
+                for g in guilds {
                     self.load_guild(g);
                 }
                 None
@@ -959,6 +964,24 @@ mod tests {
         }
         fed.feed("C", &Val::Null);
         assert_eq!(*fed.lock(), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn a_second_accounts_login_keeps_the_first_ones_calls() {
+        let mut v = VoiceStates::default();
+        let login = |guild: u64, user: u64| {
+            j(&format!(
+                r#"{{"guilds":[{{"id":"{guild}","voice_states":[{{"user_id":"{user}","channel_id":"{guild}0"}}]}}]}}"#
+            ))
+        };
+        v.observe("READY_SUPPLEMENTAL", &login(1, 5));
+        v.observe("READY_SUPPLEMENTAL", &login(2, 6));
+        assert_eq!(v.channel_of(5), Some(10));
+        assert_eq!(v.channel_of(6), Some(20));
+        // The same account again: who left while it was away is gone.
+        v.observe("READY_SUPPLEMENTAL", &login(1, 7));
+        assert_eq!(v.channel_of(5), None);
+        assert_eq!(v.channel_of(6), Some(20));
     }
 
     #[test]

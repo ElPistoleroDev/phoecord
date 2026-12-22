@@ -26,11 +26,12 @@
 //! `removeGameActivityStatus` (the client's own activity line has no hook) and the tooltips
 //! (`hideTooltip`; no hover on pinned icons).
 
+use crate::late::Alarm;
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, VecDeque};
+
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "better_activities";
@@ -244,8 +245,8 @@ struct AppIcons {
 
 struct State {
     users: Bounded<u64, Vec<Activity>>,
-    me: Option<u64>,
-    mine: Option<Vec<Activity>>,
+    /// Your own activities, by which of your accounts.
+    mine: HashMap<u64, Vec<Activity>>,
     apps: AppIcons,
 }
 
@@ -253,8 +254,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             users: Bounded::new(CAP),
-            me: None,
-            mine: None,
+            mine: HashMap::new(),
             apps: AppIcons::default(),
         }
     }
@@ -312,7 +312,7 @@ impl State {
         }
     }
 
-    fn sessions(&mut self, sessions: &Val) {
+    fn sessions(&mut self, me: Option<u64>, sessions: &Val) {
         // The first session that has activities speaks for you, as the client's own presence.
         let mine = sessions
             .as_list()
@@ -321,15 +321,17 @@ impl State {
             .find(|a| !a.is_empty())
             .unwrap_or_default();
         self.want_icons(&mine);
-        self.mine = Some(mine);
+        if let Some(me) = me {
+            self.mine.insert(me, mine);
+        }
     }
 
-    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
-        self.me = me.or(self.me);
+    /// One dispatch of the account `me`; `only` when the client has no other one signed in.
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>, only: bool) {
         match name {
             "PRESENCE_UPDATE" => self.presence(d),
             "PRESENCES_REPLACE" => self.presences(Some(d)),
-            "SESSIONS_REPLACE" => self.sessions(d),
+            "SESSIONS_REPLACE" => self.sessions(me, d),
             "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" => self.presences(d.get("presences")),
             "GUILD_MEMBER_LIST_UPDATE" => {
                 for op in d.get("ops").map(Val::as_list).unwrap_or(&[]) {
@@ -343,10 +345,11 @@ impl State {
             }
             "READY" | "READY_SUPPLEMENTAL" => {
                 if name == "READY" {
-                    self.users.clear();
-                    self.me = d.id_at(&["user", "id"]).or(self.me);
+                    if only {
+                        self.users.clear();
+                    }
                     if let Some(s) = d.get("sessions") {
-                        self.sessions(s);
+                        self.sessions(d.id_at(&["user", "id"]).or(me), s);
                     }
                 }
                 self.presences(d.get("presences"));
@@ -362,10 +365,8 @@ impl State {
     }
 
     fn of(&self, user: u64) -> Vec<Activity> {
-        match &self.mine {
-            Some(mine) if self.me == Some(user) => mine.clone(),
-            _ => self.users.get(&user).cloned().unwrap_or_default(),
-        }
+        let known = self.mine.get(&user).or_else(|| self.users.get(&user));
+        known.cloned().unwrap_or_default()
     }
 
     fn app_icon(&self, app: u64) -> Option<String> {
@@ -417,7 +418,7 @@ pub fn icon_options(host: &dyn Host) -> IconOptions {
 pub struct BetterActivities {
     manifest: Manifest,
     model: Arc<Activities>,
-    ticking: AtomicBool,
+    ticking: Mutex<Alarm>,
 }
 
 impl BetterActivities {
@@ -438,8 +439,12 @@ impl BetterActivities {
         BetterActivities {
             manifest: m,
             model,
-            ticking: AtomicBool::new(false),
+            ticking: Mutex::default(),
         }
+    }
+
+    fn ticking(&self) -> MutexGuard<'_, Alarm> {
+        self.ticking.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Asks for up to [`PER_TICK`] queued applications' icons.
@@ -454,7 +459,14 @@ impl BetterActivities {
                     .as_ref()
                     .and_then(|b| b.str_at(&["icon"]))
                     .map(str::to_owned),
+                // Busy or broken for now: no answer about this one, it is asked again when seen.
+                Ok(r) if r.status == 429 || r.status >= 500 => return,
                 Ok(_) => None,
+                // Too many calls in a short time: the rest waits for the next ticks.
+                Err(e) if e.starts_with("rate limited") => {
+                    self.model.lock().apps.queue.push_front(app);
+                    return;
+                }
                 Err(_) => {
                     // No network on this host: leave the rest queued for none, and stop asking.
                     self.model.lock().apps.queue.clear();
@@ -490,19 +502,20 @@ impl Plugin for BetterActivities {
             return Verdict::Pass;
         };
         if name == TIMER_EVENT {
-            self.ticking.store(false, Ordering::Relaxed);
+            self.ticking().clear();
             self.fetch(host);
         } else {
-            let me = host.self_id();
-            self.model.lock().observe(name, dispatch_data(payload), me);
+            let (me, only) = (host.self_id(), host.self_ids().len() < 2);
+            self.model
+                .lock()
+                .observe(name, dispatch_data(payload), me, only);
         }
         let queued = !self.model.lock().apps.queue.is_empty();
-        if queued
-            && !self.ticking.swap(true, Ordering::Relaxed)
-            && host.schedule(TICK_MS, TICK_TAG).is_err()
-        {
-            self.ticking.store(false, Ordering::Relaxed);
+        let mut ticking = self.ticking();
+        if queued && !ticking.is_set() && host.schedule(TICK_MS, TICK_TAG).is_ok() {
+            ticking.set(TICK_MS);
         }
+        drop(ticking);
         Verdict::Pass
     }
 }
@@ -654,6 +667,33 @@ mod tests {
     }
 
     #[test]
+    fn each_of_two_accounts_shows_its_own_activities_and_keeps_its_friends() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let ready = |me: u64, friend: u64| {
+            let mut h = Rec {
+                self_id: Some(me),
+                other_accounts: vec![3 - me],
+                ..Rec::default()
+            };
+            dispatch(
+                &p,
+                &mut h,
+                "READY",
+                &format!(
+                    r#"{{"user":{{"id":"{me}"}},"sessions":[{{"activities":[{{"type":0,"name":"Of {me}"}}]}}],
+                       "merged_presences":{{"friends":[{{"user_id":"{friend}","status":"online","activities":[{{"type":0,"name":"G"}}]}}]}}}}"#
+                ),
+            );
+        };
+        ready(1, 10);
+        ready(2, 20);
+        assert_eq!(model.profile(1)[0].name, "Of 1");
+        assert_eq!(model.profile(2)[0].name, "Of 2");
+        assert_eq!(model.profile(10).len(), 1);
+    }
+
+    #[test]
     fn application_icons_are_asked_on_a_timer_two_at_a_time() {
         let model = Arc::new(Activities::default());
         let p = BetterActivities::with_model(model.clone());
@@ -682,6 +722,42 @@ mod tests {
         // App 8 answered 404: the default icon, and it is not asked again.
         assert_eq!(model.icons(8, IconOptions::default())[0].url, None);
         assert_eq!(h.scheduled.len(), 2, "one more tick for app 9");
+    }
+
+    /// The host lets a plugin make five calls in five seconds, and refuses the next.
+    #[test]
+    fn a_refused_or_failed_lookup_is_not_an_application_without_an_icon() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let game = r#"{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G","application_id":"7"}]}"#;
+        let mut h = Rec {
+            rest_refused: Some("rate limited: at most 5, retry in 2.0s".into()),
+            ..Rec::default()
+        };
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        assert_eq!(h.scheduled.len(), 2, "asked again at the next tick");
+        h.rest_refused = None;
+        let mut h = h
+            .answer_once("GET", "/applications/7/rpc", 503, "{}")
+            .answer("GET", "/applications/7/rpc", 200, r#"{"icon":"abc"}"#);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"app_icons"}"#);
+        assert!(model.icons(5, IconOptions::default())[0].url.is_some());
+    }
+
+    #[test]
+    fn a_tick_lost_while_the_plugin_was_off_does_not_stop_the_icons() {
+        let p = BetterActivities::with_model(Arc::default());
+        let mut h = Rec::default();
+        let game = r#"{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G","application_id":"7"}]}"#;
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        assert_eq!(h.scheduled.len(), 1);
+        p.ticking().lose();
+        dispatch(&p, &mut h, "PRESENCE_UPDATE", game);
+        assert_eq!(h.scheduled.len(), 2);
     }
 
     #[test]

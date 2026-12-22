@@ -197,7 +197,12 @@ impl Plugin for BetterSearch {
         else {
             return Verdict::Pass;
         };
-        let Some(better) = rewrite(route) else {
+        // The route of an event comes without its query.
+        let asked = match host.request_query() {
+            Some(query) if !route.contains('?') => format!("{route}?{query}"),
+            _ => route.to_string(),
+        };
+        let Some(better) = rewrite(&asked) else {
             return Verdict::Pass;
         };
         match host.rest("GET", &better, None) {
@@ -273,7 +278,9 @@ mod tests {
         let better = "/channels/5/messages/search?slop=3";
         let mut host = Rec::default().answer("GET", better, 200, r#"{"total_results":1}"#);
         let p = BetterSearch::new();
-        let route = "/channels/5/messages/search?content=slop%3A3";
+        // As the engine hands a request over: the query apart from the route.
+        let route = "/channels/5/messages/search";
+        host.query = Some("content=slop%3A3".into());
         assert!(p.wants(&EventKind::RestRequest {
             method: "GET",
             route
@@ -299,11 +306,12 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(host.rest_calls[0].0, format!("GET {better}"));
+        host.query = Some("content=cats".into());
         let plain = p.on_event(
             &mut host,
             Event::RestRequest {
                 method: "GET",
-                route: "/channels/5/messages/search?content=cats",
+                route,
                 body: None,
             },
         );

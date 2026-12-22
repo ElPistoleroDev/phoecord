@@ -37,12 +37,13 @@
 //! page's render located), and real platform icons (the window draws text, so a glyph stands in).
 
 use crate::commands::{FnCmd, Subcommand};
+use crate::late::SOON_MS;
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -65,11 +66,12 @@ const CLOSE: &str = "close";
 const PAGE: usize = 10;
 /// Vencord's default `checkInterval`, minutes.
 const DEFAULT_INTERVAL_MIN: u64 = 20;
+const CHECK_TAG: &str = "check";
 
 pub struct BetterSessions {
     manifest: Manifest,
-    /// Unix milliseconds of the last check, 0 for never.
-    last_check: Arc<AtomicU64>,
+    /// Each account's last check, in Unix milliseconds.
+    last_check: LastCheck,
     /// The sessions window while it is open.
     window: Mutex<Option<Window>>,
 }
@@ -102,7 +104,7 @@ impl BetterSessions {
                 ];
                 m
             },
-            last_check: Arc::new(AtomicU64::new(0)),
+            last_check: LastCheck::default(),
             window: Mutex::new(None),
         }
     }
@@ -115,7 +117,7 @@ impl BetterSessions {
             "sessions",
             "List your logged-in sessions with exact times and flag new ones",
             move |host, _| {
-                last.store(now_ms(), Ordering::Relaxed);
+                last.note(&*host);
                 match check(host) {
                     Ok(report) => render(host, &report),
                     Err(e) => host.t("sessions-error", &[("error", &e)]),
@@ -154,6 +156,26 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// When each account (0: not known) was checked last.
+#[derive(Clone, Default)]
+struct LastCheck(Arc<Mutex<HashMap<u64, u64>>>);
+
+impl LastCheck {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, u64>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn note(&self, host: &dyn Host) {
+        self.lock().insert(host.self_id().unwrap_or(0), now_ms());
+    }
+
+    /// 0 for never.
+    fn of(&self, host: &dyn Host) -> u64 {
+        let account = host.self_id().unwrap_or(0);
+        self.lock().get(&account).copied().unwrap_or(0)
+    }
 }
 
 /// Is a background check due? `last` 0 means never checked.
@@ -453,7 +475,7 @@ impl BetterSessions {
     /// The Sessions button: check now and open the window (the list as a notification where the
     /// host draws no windows).
     fn open(&self, host: &mut dyn Host) {
-        self.last_check.store(now_ms(), Ordering::Relaxed);
+        self.last_check.note(&*host);
         let report = match check(host) {
             Ok(r) => r,
             Err(e) => {
@@ -540,7 +562,9 @@ impl Plugin for BetterSessions {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::Dispatch { name } => matches!(*name, "READY" | "MESSAGE_CREATE"),
+            EventKind::Dispatch { name } => {
+                matches!(*name, "READY" | "MESSAGE_CREATE" | TIMER_EVENT)
+            }
             EventKind::Ui { name } => matches!(
                 *name,
                 "settings_page_action" | "modal_field" | "modal_action" | "modal_closed"
@@ -579,15 +603,24 @@ impl Plugin for BetterSessions {
             }
             return Verdict::Pass;
         }
-        let Event::Dispatch { name, .. } = event else {
+        let Event::Dispatch { name, payload, .. } = event else {
             return Verdict::Pass;
         };
+        if name == TIMER_EVENT {
+            let tag = payload
+                .str_at(&["d", "tag"])
+                .or_else(|| payload.str_at(&["tag"]));
+            if tag == Some(CHECK_TAG) {
+                watch(host);
+            }
+            return Verdict::Pass;
+        }
         let run = match name {
             "READY" => true,
             "MESSAGE_CREATE" => {
                 host.setting("backgroundCheck").and_then(|v| v.as_bool()) == Some(true)
                     && due(
-                        self.last_check.load(Ordering::Relaxed),
+                        self.last_check.of(&*host),
                         now_ms(),
                         number(host.setting("checkInterval")).unwrap_or(DEFAULT_INTERVAL_MIN),
                     )
@@ -595,13 +628,21 @@ impl Plugin for BetterSessions {
             _ => false,
         };
         if run {
-            self.last_check.store(now_ms(), Ordering::Relaxed);
-            match check(host) {
-                Ok(report) => notify_new(host, &report),
-                Err(e) => host.log(&format!("session check failed: {e}")),
+            self.last_check.note(&*host);
+            // On a timer: the messages behind this event do not wait for Discord's answer.
+            if host.schedule_as_event(SOON_MS, CHECK_TAG).is_err() {
+                watch(host);
             }
         }
         Verdict::Pass
+    }
+}
+
+/// The check nobody asked for: tells of sessions that are new.
+fn watch(host: &mut dyn Host) {
+    match check(host) {
+        Ok(report) => notify_new(host, &report),
+        Err(e) => host.log(&format!("session check failed: {e}")),
     }
 }
 
@@ -617,8 +658,8 @@ mod tests {
         {"id_hash":"b","approx_last_used_time":"2026-11-20T08:30:00+00:00",
          "client_info":{"os":"Android","platform":"Discord Android","location":"Astana"}}]}"#;
 
-    fn dispatch(p: &BetterSessions, h: &mut Rec, name: &str) -> Verdict {
-        let mut payload = j(r#"{"d":{}}"#);
+    fn event(p: &BetterSessions, h: &mut Rec, name: &str) -> Verdict {
+        let mut payload = j(r#"{"d":{"tag":"check"}}"#);
         let mut extra = Vec::new();
         p.on_event(
             h,
@@ -628,6 +669,35 @@ mod tests {
                 extra: &mut extra,
             },
         )
+    }
+
+    /// The event, then the timer it set.
+    fn dispatch(p: &BetterSessions, h: &mut Rec, name: &str) -> Verdict {
+        let verdict = event(p, h, name);
+        if h.scheduled.pop().is_some() {
+            event(p, h, TIMER_EVENT);
+        }
+        verdict
+    }
+
+    #[test]
+    fn the_gateway_does_not_wait_for_the_check_and_each_account_has_its_own() {
+        let p = BetterSessions::new();
+        let mut h = Rec::default()
+            .answer("GET", "/auth/sessions", 200, TWO)
+            .with("backgroundCheck", Val::Bool(true));
+        h.self_id = Some(1);
+        event(&p, &mut h, "READY");
+        assert!(h.rest_calls.is_empty());
+        assert_eq!(h.scheduled, vec![(SOON_MS, CHECK_TAG.to_string())]);
+        event(&p, &mut h, TIMER_EVENT);
+        assert_eq!(h.rest_calls.len(), 1);
+        // Account 1 was just checked, account 2 never.
+        event(&p, &mut h, "MESSAGE_CREATE");
+        assert_eq!(h.scheduled.len(), 1);
+        h.self_id = Some(2);
+        event(&p, &mut h, "MESSAGE_CREATE");
+        assert_eq!(h.scheduled.len(), 2);
     }
 
     #[test]
@@ -827,14 +897,7 @@ mod tests {
         let p = BetterSessions::new();
         let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
         h.kv = kv;
-        p.on_event(
-            &mut h,
-            Event::Dispatch {
-                name: "READY",
-                payload: &mut j(r#"{"d":{}}"#),
-                extra: &mut Vec::new(),
-            },
-        );
+        dispatch(&p, &mut h, "READY");
         assert_eq!(h.notes.len(), 1);
         let (p, mut h) = opened(Some(h.kv.clone()));
         let m = &h.modals[0];

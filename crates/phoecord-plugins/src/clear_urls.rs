@@ -154,9 +154,25 @@ fn clean_url(url: &str, extra: &[String]) -> Option<String> {
 /// Where a link that starts `tail` ends: at whitespace or `<>"\``, minus trailing punctuation,
 /// Markdown and a `)` that closes a Markdown link rather than belonging to the URL.
 fn url_end(tail: &str) -> usize {
+    // The brackets the link itself opened: a `)` past them ends it, and so does the `](` between
+    // a Markdown link's text and its address, with another link right behind.
+    let mut open = 0usize;
     let mut end = tail
-        .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'))
-        .unwrap_or(tail.len());
+        .char_indices()
+        .find(|&(at, c)| match c {
+            '(' => {
+                open += 1;
+                false
+            }
+            ')' if open == 0 => true,
+            ')' => {
+                open -= 1;
+                false
+            }
+            ']' => tail[at + 1..].starts_with('('),
+            c => c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`'),
+        })
+        .map_or(tail.len(), |(at, _)| at);
     loop {
         let s = &tail[..end];
         let trim = match s.chars().last() {
@@ -349,6 +365,18 @@ mod tests {
         assert_eq!(
             clean("два https://e.com/?fbclid=1 и https://e.com/?gclid=2").as_deref(),
             Some("два https://e.com/ и https://e.com/")
+        );
+    }
+
+    #[test]
+    fn a_link_ends_where_the_next_markdown_link_begins() {
+        assert_eq!(
+            clean("[https://a.com/?utm_source=x](https://b.com/?id=1)").as_deref(),
+            Some("[https://a.com/](https://b.com/?id=1)")
+        );
+        assert_eq!(
+            clean("[a](https://a.com/?utm_source=x)[b](https://b.com/?id=1)").as_deref(),
+            Some("[a](https://a.com/)[b](https://b.com/?id=1)")
         );
     }
 

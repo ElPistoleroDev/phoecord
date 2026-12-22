@@ -613,7 +613,7 @@ impl MusicRichPresence {
             if user.is_empty() {
                 // Nobody to ask about any more: the last song goes too.
                 if mine.owned.current.take().is_some()
-                    && let Some(presence) = mine.owned.resend()
+                    && let Some(presence) = mine.owned.resend(&*host)
                 {
                     drop(st);
                     host.emit_send(presence::PRESENCE, presence);
@@ -621,7 +621,7 @@ impl MusicRichPresence {
                 return;
             }
             mine.asking = true;
-            mine.owned.base.clone()
+            mine.owned.base(&*host).cloned()
         };
         let backend = setting_str(host, "scrobblerBackend", "lastfm");
         let next = if hidden_by_others(host, base.as_ref()) {
@@ -644,7 +644,7 @@ impl MusicRichPresence {
         mine.due = Self::poll_in(host, account, POLL_MS);
         if next != mine.owned.current {
             mine.owned.current = next;
-            if let Some(presence) = mine.owned.resend() {
+            if let Some(presence) = mine.owned.resend(&*host) {
                 drop(st);
                 host.emit_send(presence::PRESENCE, presence);
             }
@@ -679,11 +679,10 @@ impl Plugin for MusicRichPresence {
             } => {
                 let mut st = self.state.lock();
                 let song = st.accounts.values().find_map(|a| a.owned.current.clone());
-                let mut owned = Owned {
-                    current: song,
-                    ..Owned::default()
-                };
-                let changed = presence::presence_mut(payload).is_some_and(|p| owned.apply(p));
+                let mut owned = Owned::default();
+                owned.current = song;
+                let changed = presence::presence_mut(payload)
+                    .is_some_and(|p| owned.apply(&*host, presence::IDENTIFY, p));
                 st.signing_in = Some(owned);
                 if changed {
                     Verdict::Changed
@@ -705,7 +704,8 @@ impl Plugin for MusicRichPresence {
                 let account = host.self_id();
                 let mut st = self.state.lock();
                 let mine = of(&mut st.accounts, account);
-                let changed = presence::presence_mut(payload).is_some_and(|p| mine.owned.apply(p));
+                let changed = presence::presence_mut(payload)
+                    .is_some_and(|p| mine.owned.apply(&*host, op, p));
                 Self::start(host, mine, account);
                 drop(st);
                 if changed {

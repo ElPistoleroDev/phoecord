@@ -24,8 +24,8 @@ use crate::outside;
 use crate::reverse_image_search::{Image, image_of};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton,
-    ModalItem, Plugin, UiEvent, Val, Verdict,
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::Mutex;
 
@@ -219,7 +219,11 @@ impl Plugin for ImageZoom {
                 modal: WINDOW,
                 action,
             }) => self.button(host, action),
-            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => *self.kept() = None,
+            // "Replaced" is this plugin's own next zoom step: the window is still open.
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason,
+            }) if reason != CloseReason::Replaced => *self.kept() = None,
             _ => {}
         }
         Verdict::Pass
@@ -351,6 +355,26 @@ mod tests {
         assert_eq!(drawn_size(host.modals.last().unwrap()), (200, 200));
     }
 
+    /// The loader reports the window a new zoom step takes the place of as replaced.
+    #[test]
+    fn the_buttons_work_after_the_window_was_drawn_again() {
+        let p = ImageZoom::new();
+        let mut host = host_with(&picture(800, 800), true);
+        click(&p, &mut host);
+        for _ in 0..2 {
+            press(&p, &mut host, BUTTON_IN);
+            p.on_event(
+                &mut host,
+                Event::Ui(UiEvent::ModalClosed {
+                    modal: WINDOW,
+                    reason: CloseReason::Replaced,
+                }),
+            );
+        }
+        assert_eq!(host.modals.len(), 3);
+        assert_eq!(drawn_size(host.modals.last().unwrap()), (800, 800));
+    }
+
     #[test]
     fn a_closed_window_has_no_buttons_that_work() {
         let p = ImageZoom::new();
@@ -360,7 +384,7 @@ mod tests {
             &mut host,
             Event::Ui(UiEvent::ModalClosed {
                 modal: WINDOW,
-                reason: phoecord_core::CloseReason::Escape,
+                reason: CloseReason::Escape,
             }),
         );
         press(&p, &mut host, BUTTON_IN);
