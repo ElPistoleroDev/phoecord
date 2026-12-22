@@ -3,7 +3,8 @@
 //! `member_row_render`, ..., `server_list`) and `observer`, `context_menu`, `patches` (every
 //! other hook and byte patch), `voice_card`, `call_timer_stack`, `panel_buttons` (the account
 //! panel's plugin buttons), `owner_crown`, `open_server`, `element_ids` (the element ID
-//! recorder), `header_nodes` (the message header's name hooks on 2.0.x).
+//! recorder), `header_nodes` (the message header's name hooks on 2.0.x), `panel_room` (the lists' room
+//! under SpotifyControls' card).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";

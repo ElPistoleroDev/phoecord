@@ -643,6 +643,42 @@ fn the_window_refresh_is_found_on_the_given_builds() {
     }
 }
 
+/// The panel's height the sidebar's lists leave room for (`locate::panel_height`) is found on each
+/// given Windows build. Read on Stable 2.0.101989: the fourth argument after the return slot, the
+/// extra at `+0x68`, the shared height at `+0x60` and `+0x78` of the first argument's struct. On
+/// another build a miss is printed and skipped: only the lists' room for the card goes with it.
+#[test]
+fn the_panel_height_is_found_on_the_given_builds() {
+    use phoecord_sigs::locate::{panel_height::panel_height, user_panel::user_panels};
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = match user_panels(&ix).and_then(|p| panel_height(&ix, p.render)) {
+            Ok(found) => found,
+            Err(why) if !name.contains("phoenix-2.0.101989") => {
+                eprintln!("{name}: no panel height ({why})");
+                continue;
+            }
+            Err(why) => panic!("{name}: {why}"),
+        };
+        eprintln!("{name}: panel height {found:x?}");
+        assert!(ix.image.is_code(found.scale), "{name}");
+        if name.contains("phoenix-2.0.101989") {
+            assert_eq!(
+                (found.state_arg, found.extra, found.height, found.shared),
+                (4, 0x68, 0x60, 0x78),
+                "{name}"
+            );
+        }
+    }
+}
+
 fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
     use phoecord_sigs::locate::{add_fonts, elements::element_rules};
     let found = match element_rules(ix) {

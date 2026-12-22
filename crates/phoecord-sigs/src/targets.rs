@@ -27,6 +27,7 @@ use crate::{
         member_header::MemberHeader,
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
+        panel_height::PanelHeight,
         reactions::{BurstPicker, BurstToggle},
         settings_page::SettingsPageFns,
         system_badge::TrayIcon,
@@ -273,6 +274,12 @@ pub struct Targets {
     /// [`Targets::report`] like `element_ids`.
     #[serde(default = "window_refresh_not_run")]
     pub window_refresh: Found<WindowRefresh>,
+    /// The user panel's height the sidebar's lists leave room for
+    /// (`locate::panel_height::panel_height`, Windows): `scale` and `scale_key` as RVAs, the rest
+    /// offsets. SpotifyControls' card adds its own height there. Kept apart from
+    /// [`Targets::report`] like `element_ids`.
+    #[serde(default = "panel_height_not_run")]
+    pub panel_height: Found<PanelHeight>,
     /// GPUI's `TaffyLayoutEngine::layout_bounds` RVA (`locate::elements::layout_bounds`): the
     /// element ID recorder reads each container's laid-out bounds from what it returns. Kept apart
     /// from [`Targets::report`] like `element_ids`.
@@ -292,6 +299,10 @@ pub struct Targets {
 }
 
 fn middle_press_not_run() -> Found<crate::locate::middle_paste::MiddlePress> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn panel_height_not_run() -> Found<PanelHeight> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -940,6 +951,7 @@ impl Targets {
             element_rules: Err(not_x86()),
             add_fonts: Err(not_x86()),
             window_refresh: Err(not_x86()),
+            panel_height: Err(not_x86()),
             layout_bounds: Err(not_x86()),
             read_from_primary: Err(not_x86()),
             middle_press: Err(not_x86()),
@@ -1193,6 +1205,13 @@ impl Targets {
                 set_dirty: rva(w.set_dirty),
                 ..w
             }),
+            panel_height: crate::locate::user_panel::user_panels(ix)
+                .and_then(|p| crate::locate::panel_height::panel_height(ix, p.render))
+                .map(|p| PanelHeight {
+                    scale: rva(p.scale),
+                    scale_key: rva(p.scale_key),
+                    ..p
+                }),
             layout_bounds: crate::locate::elements::layout_bounds(ix).map(rva),
             read_from_primary: crate::locate::middle_paste::read_from_primary(ix).map(rva),
             middle_press: crate::locate::middle_paste::middle_press(ix.image).map(|p| {
@@ -1523,6 +1542,18 @@ impl Targets {
                             if w.by_ref { " (by reference)" } else { "" },
                             w.invalidator,
                             w.refreshing
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "panel_height",
+                self.panel_height
+                    .as_ref()
+                    .map(|p| {
+                        format!(
+                            "state argument {}, extra +{:#x}, height +{:#x} (shared +{:#x}), scale {:#010x} ({:#010x})",
+                            p.state_arg, p.extra, p.height, p.shared, p.scale, p.scale_key
                         )
                     })
                     .map_err(Clone::clone),
