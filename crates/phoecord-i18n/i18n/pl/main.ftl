@@ -406,7 +406,6 @@ gui-phase-autostart = Uruchamianie przy logowaniu
 gui-phase-autostart-sub = Proxy uruchamia się razem z komputerem.
 gui-phase-shortcut = Skrót w menu
 gui-phase-shortcut-sub = Otwiera { $name } przez PhoeCord.
-gui-phase-shortcut-mac = Niepotrzebny w macOS: otwieraj Discorda z tego okna.
 gui-phase-shortcut-none = Pominięto: nie wybrano Discorda.
 gui-err-cert-title = Certyfikat nie został zaufany
 gui-err-cert = System odrzucił lub anulował certyfikat. Spróbuj ponownie i potwierdź systemowe okno. Jeśli okno się nie pojawia, uruchom ponownie komputer i spróbuj jeszcze raz.
