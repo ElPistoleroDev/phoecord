@@ -11,13 +11,13 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 
 Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)). The releases since, one file each, are in [`docs/releases/`](releases/), the long history in [`docs/CHANGELOG.md`](CHANGELOG.md).
 
-**Where things stand (22.12.2026, after 1.4.3):**
+**Where things stand (22.12.2026, after 1.4.4):**
 
 | Plan | Tasks | Open |
 |:---|:---|:---|
 | [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
 | [Phase 2](phase-2/README.md) | 79 | 2.4.34, the Linux locators new builds miss (ken) |
-| [Phase 2 plugins](phase-2-plugins/README.md) | 107: 75 done, 7 removed or archived | 12 open; 13 merged with a live check or a part left |
+| [Phase 2 plugins](phase-2-plugins/README.md) | 107: 75 done, 7 removed or archived | 4 open, 1 deferred, 1 that needs no plugin (P.99); 19 merged with a live check or a part left |
 | [Phase 3](phase-3/README.md) | 20 | none; 3.4.6 deferred |
 
 ---
@@ -159,7 +159,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 | 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
 | 5 | SilentTyping | Network | ✅ |
 | 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
-|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button was removed (ruling 2026-12-13); a button in the client's own message toolbar is P.96, in progress |
+|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button was removed (ruling 2026-12-13); the button in the client's own message toolbar (P.96) is there on Windows since 1.4.4, not seen live by us; Linux is left |
 |  8 | PlatformIndicators | Network + UI | ✅ data, pills on the profile and the member list (2.4.9); checked live 2026-12-12 |
 |  9 | PermissionsViewer | UI | ✅ data, chips on the profile, popout and two-pane window (2.4.10, 0.10.4); checked live 2026-12-12; the button beside the roles (P.1) was not seen live |
 | 10 | ViewIcons | UI | ✅ picture buttons on the profile, image window, a click on the client's own avatar (checked live 2026-12-12) and on the banner; the group DM icon is not ported (P.1, closed) |
@@ -196,6 +196,6 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 - A third-party plugin catalogue with rights and signature checks.
 - UI plugins through WASM: declarative elements the loader turns into GPUI.
 - The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the locators new builds miss (2.4.34, ken), the in-process transport (3.4.6, deferred), CharacterCounter's reader (Windows only); streamer mode's automatic switch and the owner crown are not planned (ruling 2026-12-12). The UI layer on macOS (Apple Silicon): P.89 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md), closed 2026-12-16 with themes, settings pages and context-menu entries; plugins whose locators exist for x86-64 only stay off there until ported.
-- **CSS themes on Phoenix (since 1.2.0; Midnight's layout fixed in 1.3.0; Catppuccin, ClearVision and system24 built in since 1.3.9, Cyberpunk since 1.4.1):** Midnight's palette is a built-in theme, a theme's `[elements]` CSS rules style Discord's own panels ([`docs/element-rules.md`](element-rules.md), Windows x64 Stable first), `phoecord theme elements on|off|dump|reset|tree` records the element IDs to write them against, and PhoeCord's own overlay containers have IDs. Midnight's selector rules and layout (its islands) are done and checked live on Windows Stable; still to do: the other OSes' locators for the element rules where they miss.
+- **CSS themes on Phoenix (since 1.2.0; Midnight's layout fixed in 1.3.0; Catppuccin, ClearVision and system24 built in since 1.3.9, Cyberpunk since 1.4.1, Modern Glass since 1.4.4):** Midnight's palette is a built-in theme, a theme's `[elements]` CSS rules style Discord's own panels ([`docs/element-rules.md`](element-rules.md), Windows x64 Stable first), `phoecord theme elements on|off|dump|reset|tree` records the element IDs to write them against, and PhoeCord's own overlay containers have IDs. Midnight's selector rules and layout (its islands) are done and checked live on Windows Stable; still to do: the other OSes' locators for the element rules where they miss.
 - More languages after English, Russian, Polish (1.0.8) and Spanish (1.4.1).
 - The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: they were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 and later of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).

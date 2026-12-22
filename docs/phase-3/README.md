@@ -6,14 +6,14 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 
 ## Status
 
-22.12.2026, after release 1.4.3 (counted by script from the tables below): **20 tasks: 13 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6). Nothing is open.**
+22.12.2026, after release 1.4.4 (counted by script from the tables below): **20 tasks: 13 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6). Nothing is open.**
 
 - **Stage 3.1 (PDSTheme in the setup):** closed; the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0. Since 1.2.0 the tab also lists PhoeCord's own themes with Apply, Open in the editor and Delete (#908), and "Save to PhoeCord" opens no CSS save dialog (#888). Blur cannot be drawn on Phoenix (3.1.4).
 - **Stage 3.2 (the `1.x` plugins):** their tasks are P.26–P.79 of `docs/phase-2-plugins/`; only 3.2.7 (USRBG, Decor) was done here.
 - **Stage 3.3 (the site):** closed.
 - **Stage 3.4 (Linux):** in 1.0.0, proxy-only (2026-12-12). The in-process transport on Linux, 3.4.6, is deferred (owner, 2026-12-12). The Linux locators that new builds miss are Phase 2's [2.4.34](../phase-2/README.md) (ken).
 - **macOS** has no stage here: P.89, P.92 and P.93 of `docs/phase-2-plugins/`, all closed.
-- **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk) have no task here; see [`docs/plugins/themes.md`](../plugins/themes.md) and [`docs/element-rules.md`](../element-rules.md).
+- **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk, Modern Glass) have no task here; see [`docs/plugins/themes.md`](../plugins/themes.md) and [`docs/element-rules.md`](../element-rules.md).
 
 The status text up to 2026-12-19 is in [the archive](../re/notes/plan-status-2026-12-19.md).
 
