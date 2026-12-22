@@ -452,6 +452,8 @@ pub trait Client {
 /// A colour table of the client's that the engine paints: where it is and what it held.
 struct Painted {
     at: usize,
+    /// The `ArcInner` that holds it, counted once more by us; `None` for a plain table.
+    arc: Option<usize>,
     original: Buf,
 }
 
@@ -652,6 +654,12 @@ impl Engine {
                 continue;
             }
             if self.tables.len() >= MAX_TABLES {
+                // Tables of themes the client has since replaced: ours is their last reference,
+                // so nothing draws with them. The reference stays, so none is freed under us.
+                self.tables
+                    .retain(|t| t.arc.is_none_or(|arc| c.strong(arc) != Some(1)));
+            }
+            if self.tables.len() >= MAX_TABLES {
                 return Err(format!("{MAX_TABLES} colour tables painted already"));
             }
             if let Some(arc) = arc
@@ -667,7 +675,7 @@ impl Engine {
                 // SAFETY: `strong` read it as a live `ArcInner` just now.
                 unsafe { c.bump(arc) };
             }
-            self.tables.push(Painted { at, original });
+            self.tables.push(Painted { at, arc, original });
         }
         self.seen = true;
         Ok(())
@@ -1909,6 +1917,28 @@ background-surface-highest = \"#ff0000\"
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Restored);
         assert_eq!(first.colour(brand, false), original(brand));
         assert_eq!(second.colour(brand, false), original(brand));
+    }
+
+    /// Each switch of the client's own theme brings two tables: after 32 of them the engine was
+    /// full and the theme went off until a restart.
+    #[test]
+    fn tables_the_client_dropped_make_room_for_its_next_theme() {
+        let clients: Vec<Client0> = (0..MAX_TABLES * 2).map(|_| Client0::new()).collect();
+        let fake = Fake::new();
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
+        let brand = at("background-brand");
+        for (i, client) in clients.iter().enumerate() {
+            let value = client.value();
+            assert_eq!(
+                engine.on_set_global(&fake, value.bytes().as_ptr() as usize),
+                Installed::Themed(1),
+                "switch {i}"
+            );
+            fake.install(value);
+            assert_eq!(client.colour(brand, false), 0xff0000ff);
+        }
+        assert!(engine.tables() <= MAX_TABLES);
+        assert_eq!(clients[0].counts(), (1, 1), "ours is kept");
     }
 
     /// A value of a shape the hook does not know is left alone, and nothing is written.
