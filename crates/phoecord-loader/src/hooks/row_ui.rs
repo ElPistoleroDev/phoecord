@@ -48,8 +48,10 @@ use phoecord_plugins::fake_nitro_view::Transformed;
 use phoecord_plugins::header_marks::HeaderMark;
 use phoecord_plugins::message_logger::Mark;
 use phoecord_plugins::shiki_codeblocks::{Block as CodeBlock, Look, highlight};
+use phoecord_plugins::timezone_db::{self, Clock};
 use phoecord_plugins::translate::MessageTranslation;
 use phoecord_plugins::user_messages_pronouns::Header;
+use phoecord_plugins::who_reacted::Shown;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -129,6 +131,53 @@ pub fn set_remote_timeouts(timeouts: RemoteTimeouts) {
     let _ = REMOTE_TIMEOUTS.set(timeouts);
 }
 
+/// What the proxy's plugins know of a drawn message on a proxy launch, asked by id. Each is read
+/// only where this process's own copy of the plugin has nothing, so nothing is drawn twice.
+pub struct RemoteMarks {
+    /// AntiRickroll: the message's channel, and whether one of the user's own filters matched.
+    pub rickroll: Box<dyn Fn(u64) -> Option<(u64, bool)> + Send + Sync>,
+    /// TimezoneDB: the author's clock.
+    pub zone: Box<dyn Fn(u64) -> Option<Clock> + Send + Sync>,
+    /// WhoReacted: the reactions with who reacted.
+    pub reactions: Box<dyn Fn(u64) -> Option<Vec<Shown>> + Send + Sync>,
+}
+
+static REMOTE_MARKS: OnceLock<RemoteMarks> = OnceLock::new();
+
+pub fn set_remote_marks(marks: RemoteMarks) {
+    let _ = REMOTE_MARKS.set(marks);
+}
+
+/// Rows to draw again, and when: an answer of the proxy came after its row was drawn.
+static REDRAW: Mutex<Vec<(u64, Instant)>> = Mutex::new(Vec::new());
+const REDRAW_MAX: usize = 256;
+
+/// Has `message`'s row drawn again at the first frame after `at` ([`repaint_marked`]).
+pub fn redraw_at(message: u64, at: Instant) {
+    let mut queue = REDRAW.lock().unwrap_or_else(PoisonError::into_inner);
+    if !queue.contains(&(message, at)) {
+        if queue.len() >= REDRAW_MAX {
+            queue.remove(0);
+        }
+        queue.push((message, at));
+    }
+}
+
+/// The queued rows whose time has come, each once.
+fn take_redraws(now: Instant) -> Vec<u64> {
+    let mut due = Vec::new();
+    REDRAW
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|&(id, at)| {
+            if at <= now && !due.contains(&id) {
+                due.push(id);
+            }
+            at > now
+        });
+    due
+}
+
 /// The built-in plugins of this process, with the header marks switched on at start.
 #[derive(Clone, Copy, Debug)]
 pub struct Plugins {
@@ -160,7 +209,15 @@ impl RowSource for Plugins {
     }
 
     fn rickroll(&self, id: u64) -> Option<Rickroll> {
-        phoecord_plugins::anti_rickroll::rickroll_of(id)
+        phoecord_plugins::anti_rickroll::rickroll_of(id).or_else(|| {
+            let (channel, custom) = (REMOTE_MARKS.get()?.rickroll)(id)?;
+            Some(Rickroll {
+                channel,
+                // The row does not show the link; the window the proxy opens does.
+                url: String::new(),
+                custom,
+            })
+        })
     }
 
     fn role_color(&self, id: u64) -> Option<u32> {
@@ -254,7 +311,9 @@ impl RowSource for Plugins {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             reactions: None,
             #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-            reactions: phoecord_plugins::who_reacted::shared_reactors().show(id),
+            reactions: phoecord_plugins::who_reacted::shared_reactors()
+                .show(id)
+                .or_else(|| (REMOTE_MARKS.get()?.reactions)(id).map(|shown| (shown, false))),
         }
     }
 
@@ -279,10 +338,18 @@ impl RowSource for Plugins {
         let clock = self
             .latency
             .then(|| phoecord_plugins::message_latency::shared_clocks().of_message(id));
-        // Empty unless TimezoneDB is on and has noted the message.
-        let zone = self
-            .latency
-            .then(|| phoecord_plugins::timezone_db::shared_zones().of_message(id));
+        // Empty unless TimezoneDB is on and has noted the message, here or in the proxy.
+        let zone = self.latency.then(|| {
+            timezone_db::shared_zones().of_message(id).or_else(|| {
+                let zone = (REMOTE_MARKS.get()?.zone)(id)?;
+                let mark =
+                    timezone_db::offset_mark(zone.offset_min?, zone.h24, clock::now() * 1000)?;
+                Some(HeaderMark {
+                    names: Vec::new(),
+                    mark,
+                })
+            })
+        });
         [voice, clock, zone]
             .into_iter()
             .flatten()
@@ -510,6 +577,7 @@ pub unsafe fn wake_row(app: usize, message: u64) -> bool {
 pub unsafe fn repaint_marked(app: usize) -> usize {
     let mut ids = super::logger_marks::take_dirty();
     ids.extend(super::translations::take_dirty());
+    ids.extend(take_redraws(Instant::now()));
     let Some(shared) = LIVE.get() else {
         return 0;
     };
@@ -1941,6 +2009,28 @@ mod tests {
                 .any(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == leaf_words))
         );
         assert_ne!(root[0xe0 / 8..0xe0 / 8 + 4], leaf_words);
+    }
+
+    #[test]
+    fn a_late_answer_draws_its_row_again_once_and_not_before_its_time() {
+        let now = Instant::now();
+        let later = now + Duration::from_secs(60);
+        for (id, at) in [(71, now), (71, now), (72, later), (71, later)] {
+            redraw_at(id, at);
+        }
+        let due = |at| {
+            let mut ids = take_redraws(at);
+            ids.retain(|id| [71, 72].contains(id));
+            ids
+        };
+        assert_eq!(due(now), [71]);
+        assert!(due(now).is_empty());
+        assert_eq!(due(later), [72, 71]);
+        for id in 0..2 * REDRAW_MAX as u64 {
+            redraw_at(1_000 + id, later);
+        }
+        assert!(REDRAW.lock().unwrap().len() <= REDRAW_MAX);
+        take_redraws(later);
     }
 
     /// On 2.0.x the header is built of nodes during the row's render: the render says which

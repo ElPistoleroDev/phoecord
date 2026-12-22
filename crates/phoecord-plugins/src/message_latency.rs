@@ -26,7 +26,9 @@
 //!
 //! The header clock (as the reference mod plugin and Vencord's indicator): a coloured clock with the
 //! delay after the author's name, placed by the loader's row hook
-//! (`phoecord_loader::hooks::row_ui`, from [`shared_clocks`]). No tooltip.
+//! (`phoecord_loader::hooks::row_ui`, from [`shared_clocks`]). No tooltip. On a proxy launch the
+//! loader's own copy ([`MessageLatency::observer`]) notes the clocks; history has none, as its
+//! messages carry no nonce to compare.
 
 use crate::bounded::Bounded;
 use crate::commands::{FnCmd, Subcommand};
@@ -256,6 +258,9 @@ pub fn shared_clocks() -> Clocks {
 pub struct MessageLatency {
     manifest: Manifest,
     state: Shared<State>,
+    /// The loader's copy on a proxy launch: it only notes clocks, and never adds `markSlow`'s
+    /// line, which the proxy's copy already put into what the client sees.
+    observer: bool,
 }
 
 impl MessageLatency {
@@ -268,8 +273,18 @@ impl MessageLatency {
         MessageLatency::with_state(shared_clocks().0)
     }
 
+    /// The copy the loader runs as an observer on a proxy launch: [`MessageLatency::builtin`]
+    /// that rewrites nothing.
+    pub fn observer() -> MessageLatency {
+        MessageLatency {
+            observer: true,
+            ..MessageLatency::builtin()
+        }
+    }
+
     fn with_state(state: Shared<State>) -> MessageLatency {
         MessageLatency {
+            observer: false,
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -392,7 +407,11 @@ impl Plugin for MessageLatency {
             });
         }
         // The marker only for a real delay: not a clock problem, not an old Android client.
-        if !opts.mark_slow || !matches!(v.kind, Kind::Mild | Kind::Slow) || v.delay_ms > DAY_MS {
+        if self.observer
+            || !opts.mark_slow
+            || !matches!(v.kind, Kind::Mild | Kind::Slow)
+            || v.delay_ms > DAY_MS
+        {
             return Verdict::Pass;
         }
         let Some(content) = payload.get_mut("d").and_then(|d| d.get_mut("content")) else {
@@ -507,6 +526,21 @@ mod tests {
             text,
             "hi
 -# took 3.0s to send"
+        );
+    }
+
+    #[test]
+    fn the_observers_copy_notes_the_clock_and_writes_no_line() {
+        let p = MessageLatency::observer();
+        let mut h = Rec::default().with("markSlow", Val::Bool(true));
+        let id = flake(T + 3000) + 7;
+        assert_eq!(
+            content_of(&p, &mut h, id, flake(T)),
+            (Verdict::Pass, "hi".to_string())
+        );
+        assert_eq!(
+            shared_clocks().of_message(id).unwrap().mark.text,
+            "\u{25F7} 3.0s"
         );
     }
 

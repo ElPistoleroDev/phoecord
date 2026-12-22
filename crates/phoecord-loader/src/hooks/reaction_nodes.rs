@@ -208,7 +208,7 @@ pub unsafe fn prepare(
             .as_ref()
             .map_err(Clone::clone)?;
         let f = scan.frame_requests().map_err(|e| e.to_string())?;
-        let remote = Remote::start().ok_or("no IPC worker")?;
+        let remote = Remote::start(None).ok_or("no IPC worker")?;
         // SAFETY: optional unique structural matches, at the expected System V ABIs.
         // The set is not enabled until both trampolines are saved in STATE.
         unsafe {

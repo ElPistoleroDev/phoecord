@@ -171,8 +171,9 @@ pub mod node_image;
 pub mod radial_status;
 #[cfg(all(native_hooks, target_os = "linux", target_arch = "x86_64"))]
 pub mod reaction_nodes;
-#[cfg(all(native_hooks, target_os = "linux", target_arch = "x86_64"))]
-mod reactions;
+/// WhoReacted's reactions on the proxy transport, asked of the proxy for the drawn rows.
+#[cfg(native_hooks)]
+pub mod reactions;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub mod status_bubble_probe;

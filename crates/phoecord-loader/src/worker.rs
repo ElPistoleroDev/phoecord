@@ -3196,6 +3196,26 @@ pub fn relay_windows() {
     }
 }
 
+/// Whether a plugin that draws in the message rows is on at start.
+fn message_rows_wanted(config: &phoecord_transport::config::Config) -> bool {
+    let marks = header_marks_on(config);
+    // Linux draws WhoReacted in the client's own reaction buttons.
+    let reactions = !cfg!(target_os = "linux") && config.is_enabled("who_reacted");
+    [
+        "message_logger",
+        "translate",
+        "show_timeout_duration",
+        "irc_colors",
+        "anti_rickroll",
+    ]
+    .iter()
+    .any(|id| config.is_enabled(id))
+        || marks.0
+        || marks.1
+        || role_colors_on(config)
+        || reactions
+}
+
 /// MessageLogger's message rows (2.3.4) and Translate's accessory under them (2.4.9):
 /// registered only when one of the two plugins is on at start and the functions they build with
 /// are found.
@@ -3208,16 +3228,7 @@ pub fn message_row_surface(
     use crate::hooks::message_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let timeouts = config.is_enabled("show_timeout_duration");
-    let marks = header_marks_on(&config);
-    if !config.is_enabled("message_logger")
-        && !config.is_enabled("translate")
-        && !timeouts
-        && !marks.0
-        && !marks.1
-        && !role_colors_on(&config)
-        && !config.is_enabled("irc_colors")
-    {
+    if !message_rows_wanted(&config) {
         return;
     }
     // On its own hook: the red text needs none of the row's builders.
@@ -5457,6 +5468,7 @@ pub fn row_ui_surface(
     // elements by their vtables, which are in the image.
     row_ui::set_image(base, client_image_len());
     ask_proxy_for_timeouts();
+    ask_proxy_for_marks();
     // SAFETY: the builders and frames are the client's own, and `add` puts the hook on
     // `RowView`'s render only.
     unsafe {
@@ -6217,6 +6229,108 @@ pub fn ask_proxy_for_timeouts() {
     }
 }
 
+/// Whether the proxy runs `plugin` for this launch: the observer follows the same `config.toml`,
+/// and an in-process launch has no observer (its own plugins answer).
+fn proxy_runs(plugin: &str) -> bool {
+    crate::start::observer().is_some_and(|e| e.cfg().is_enabled(plugin))
+}
+
+/// AntiRickroll's line on history messages, TimezoneDB's clock and WhoReacted's faces on the
+/// proxy transport: only the proxy's plugins have them, asked by message id off the UI thread.
+pub fn ask_proxy_for_marks() {
+    use crate::hooks::{ask, row_ui};
+    use phoecord_plugins::{anti_rickroll, timezone_db, who_reacted};
+    const STALE: Duration = Duration::from_secs(30);
+    const RETRY: Duration = Duration::from_secs(1);
+    let ask = |msg: Msg| pipe::request(&pipe::current_pipe_name().ok()?, &msg).ok();
+    let no_thread = |what: &str, e: std::io::Error| {
+        Logger::from_env().log(&format!("message rows: no {what} thread ({e})"));
+    };
+    let now = std::time::Instant::now;
+
+    let rickrolls = ask::spawn_telling(
+        "phoecord-rickroll-ask",
+        STALE,
+        RETRY,
+        move |message| match ask(Msg::RickrollGet { id: 1, message })? {
+            Msg::RickrollValue {
+                found,
+                custom,
+                channel,
+                ..
+            } => Some(Some(found.then_some((channel, custom)))),
+            _ => None,
+        },
+        move |message, last, answer| {
+            if last.flatten() != answer.flatten() {
+                row_ui::redraw_at(message, now());
+            }
+        },
+    )
+    .map_err(|e| no_thread("rickroll", e))
+    .ok();
+    let zones = ask::spawn_telling(
+        "phoecord-zone-ask",
+        STALE,
+        RETRY,
+        move |message| match ask(Msg::ZoneGet { id: 1, message })? {
+            Msg::ZoneValue {
+                offset_min: None,
+                pending: true,
+                ..
+            } => {
+                // The author is being looked up: draw, and so ask, again.
+                row_ui::redraw_at(message, now() + RETRY);
+                Some(None)
+            }
+            Msg::ZoneValue {
+                offset_min, h24, ..
+            } => Some(Some(timezone_db::Clock {
+                offset_min,
+                h24,
+                pending: false,
+            })),
+            _ => None,
+        },
+        move |message, last: Option<timezone_db::Clock>, answer| {
+            let drawn =
+                |c: Option<timezone_db::Clock>| c.and_then(|c| Some((c.offset_min?, c.h24)));
+            if drawn(last) != drawn(answer) {
+                row_ui::redraw_at(message, now());
+            }
+        },
+    )
+    .map_err(|e| no_thread("local time", e))
+    .ok();
+    #[cfg(native_hooks)]
+    let reactions = (!cfg!(target_os = "linux"))
+        .then(|| crate::hooks::reactions::Remote::start(Some(row_ui::redraw_at)))
+        .flatten();
+    row_ui::set_remote_marks(row_ui::RemoteMarks {
+        rickroll: Box::new(move |message| {
+            let asked = rickrolls.as_ref()?;
+            // The line makes the row taller: wait for the first answer, as the timeouts do.
+            let limit = Duration::from_millis(20);
+            proxy_runs(anti_rickroll::PLUGIN_ID)
+                .then(|| asked.get_waiting(message, now(), limit))?
+                .flatten()
+        }),
+        zone: Box::new(move |message| {
+            let asked = zones.as_ref()?;
+            proxy_runs(timezone_db::PLUGIN_ID).then(|| asked.get(message, now()))?
+        }),
+        #[cfg(native_hooks)]
+        reactions: Box::new(move |message| {
+            let remote = reactions.as_ref()?;
+            let (shown, _) =
+                proxy_runs(who_reacted::PLUGIN_ID).then(|| remote.show(message, now()))??;
+            (!shown.is_empty()).then_some(shown)
+        }),
+        #[cfg(not(native_hooks))]
+        reactions: Box::new(|_| None),
+    });
+}
+
 /// How the rows show edit history: whether it is inline (not behind the "History" link) and in
 /// which style. `editHistory` is one choice: `link` (behind the link, the default), `below`,
 /// `above` (inline, in that style) or `off` (nothing is kept, nothing is drawn). Unset, the
@@ -6615,6 +6729,24 @@ mod tests {
 
     fn config(toml: &str) -> phoecord_transport::config::Config {
         toml::from_str(toml).expect("a config")
+    }
+
+    /// Each plugin that draws in the message rows turns them on by itself.
+    #[test]
+    fn any_plugin_with_a_mark_in_the_rows_turns_them_on() {
+        for id in [
+            "message_logger",
+            "show_timeout_duration",
+            "message_latency",
+            "timezone_db",
+            "anti_rickroll",
+        ] {
+            let on = config(&format!("[plugins.{id}]\nenabled = true\n"));
+            assert!(message_rows_wanted(&on), "{id}");
+        }
+        let faces = config("[plugins.who_reacted]\nenabled = true\n");
+        assert_eq!(message_rows_wanted(&faces), !cfg!(target_os = "linux"));
+        assert!(!message_rows_wanted(&config("")));
     }
 
     /// The in-Discord settings page writes "Text (red text)" as `deleteStyle = "text"` in

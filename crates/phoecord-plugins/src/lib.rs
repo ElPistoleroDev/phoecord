@@ -2482,6 +2482,10 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `better_activities`: each member's activities (the member list's activity icons and the
 ///   profile's activities, P.70); its application icon lookups need the network, which the
 ///   observer has not, so there they get the default icon.
+/// - `message_latency`: how late each new message was sent (the clock after the author's name).
+///   The observer's copy (`builtin_observer`) never adds `markSlow`'s line.
+/// - `anti_rickroll`: which live messages hold a rickroll link (the line under the message). For
+///   the history the loader asks the proxy (`rickroll.get`); "Details" goes to the proxy's copy.
 ///
 /// Left out on purpose:
 /// - `message_logger`: the proxy rewrites `MESSAGE_DELETE` into a marked `MESSAGE_UPDATE`, so a
@@ -2525,6 +2529,8 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "streamer_mode_on_stream",
     "spotify_controls",
     "mention_avatars",
+    "message_latency",
+    "anti_rickroll",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -2582,7 +2588,11 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let mutual_group_dms_command = mutual_group_dms.command();
     let who_reacted = who_reacted::WhoReacted::new();
     let who_reacted_command = who_reacted.command();
-    let message_latency = message_latency::MessageLatency::builtin();
+    let message_latency = if observer {
+        message_latency::MessageLatency::observer()
+    } else {
+        message_latency::MessageLatency::builtin()
+    };
     let message_latency_command = message_latency.command();
     let timezone_db = timezone_db::TimezoneDb::builtin();
     let timezone_db_command = timezone_db.command();
