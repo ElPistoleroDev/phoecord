@@ -64,10 +64,14 @@ pub fn for_build(file_version: Option<&str>) -> Option<ViewLayout> {
 /// `ProfileView`'s viewed user id where the code does not give it: read live with the profile
 /// probe (`hooks::profile_probe`) on the build named. 2.0.101321: +0x718 held the viewed user's
 /// id in four profiles, the user's own (three) and a friend's (main session, 2026-12-10), the
-/// lowest of the five offsets that did. Any other build keeps the profile wrap off and probes.
+/// lowest of the five offsets that did. The same way from the owner's `loader.log` (2026-12-22), the
+/// lowest offset with the profile's user in every render: 2.0.101652 +0xc58 (7 people, 44 renders),
+/// 2.0.101989 +0x800 (13 people, 106 renders); read on Windows, so used only there. Any other build keeps the profile wrap off and probes.
 fn profile_user_read_live(build: &str) -> Option<usize> {
     match build {
         "2.0.101321" => Some(0x718),
+        "2.0.101652" if cfg!(windows) => Some(0xc58),
+        "2.0.101989" if cfg!(windows) => Some(0x800),
         _ => None,
     }
 }
@@ -143,6 +147,9 @@ mod tests {
         // The profile id and its copy moved together; the member's id by 8.
         assert_eq!(LAYOUT_2498.profile_user - LAYOUT_2208.profile_user, 0x88);
         assert_eq!(profile_user_read_live("2.0.101321"), Some(0x718));
+        let windows = |at| cfg!(windows).then_some(at);
+        assert_eq!(profile_user_read_live("2.0.101652"), windows(0xc58));
+        assert_eq!(profile_user_read_live("2.0.101989"), windows(0x800));
         assert_eq!(profile_user_read_live("2.0.101329"), None);
         assert_eq!(0x11b0 - 0x1128, 0x88);
         assert_eq!(LAYOUT_2498.member_user, LAYOUT_2208.member_user + 8);
