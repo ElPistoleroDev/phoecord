@@ -78,6 +78,8 @@ The live test plan is in PR #952.
 
 Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit the DM profile or a message embed.
 
+Seen live on this build: the server's name over a banner was dark on the picture, because Discord writes it in `white`, which Midnight makes dark for accent fills. Over a banner the name, the arrow beside it and the invite button's icon take Midnight's `--text-1` now, by their place in the header (`--over-banner`); without a banner nothing changes. Not seen live since.
+
 ## Checked on a running client
 
 Stable 2.0.101321, Windows, 2026-12-16, Discord's appearance on Dark, against Midnight's own screenshots:
