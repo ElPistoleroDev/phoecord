@@ -226,6 +226,8 @@ mention-background = "#ececf129"
 message-mentioned-background-default = "#ffffff0d"
 message-highlight-background-default = "#ffffff0d"
 message-mentioned-background-hover = "#ffffff14"
+# The bar at the left of a message that mentions you (2.0.101989); warning icons take it too.
+icon-feedback-warning = "#ececf1"
 message-highlight-background-hover = "#ffffff14"
 # Solid, so what is under them stays hidden.
 spoiler-hidden-background = "#494949"
@@ -439,10 +441,9 @@ css = '''
 /* Messages: rounded rows, the mark of one that mentions you in the accent, not amber; rounded
    embeds and pictures; reactions as pills; the new-messages bar a pill inside the card's top. */
 #msg { border-radius: var(--mg-row-radius); }
-/* The mark: a strip of its own up to Stable 2.0.101652 (the third child); 2.0.101989 has no such
-   container, so there a border of the row or of a layer in it is taken for the mark. */
+/* The mark: a strip of its own up to Stable 2.0.101652 (the third child); 2.0.101989 paints it
+   with icon-feedback-warning, set in [colors]. */
 #msg Lowered > * > #el > div:nth-child(3) { background-tint: var(--mg-accent); }
-#msg Lowered > * > #el, #msg Lowered > * > #el > div:not([id]) { border-color: var(--mg-accent); }
 #embed-article-* { border-radius: 14px; }
 #chat-image-drag::image { border-radius: 12px; }
 #reaction-*, #reaction-* > div { border-radius: 14px; }
@@ -455,7 +456,7 @@ css = '''
 #member-list { background-tint: #00000000; }
 #member { border-radius: var(--mg-row-radius); }
 /* The plate's colour is a gradient a container's background does not reach: cleared as painted. */
-#member > #el::box { background: #00000000; }
+#member > #el > #el::box { background: #00000000; }
 #member > #el > div:not([id]) { display: none; }
 #member-list div:not([id]) > #el > #el { background-tint: var(--mg-card); border-color: var(--mg-line); border-radius: 12px; }
 #member-list div > #el > #el > #el > SurfaceFill > div { background: var(--mg-card); border: 1px solid var(--mg-line); border-radius: 12px; }

@@ -84,6 +84,7 @@ page-language > root > workspace > app-body > member-list-aside > member-list > 
 page-language > root > workspace > app-body > member-list-aside > member-list > div > div:nth-child(1) > div > el > el > el > el > mana_gpui::gradient_theme::SurfaceFill > div
 page-language > root > workspace > app-body > member-list-aside > member-list > {}/scroller > {} > el > {}/reveal > member
 page-language > root > workspace > app-body > member-list-aside > member-list > {}/scroller > {} > el > {}/reveal > member > el
+page-language > root > workspace > app-body > member-list-aside > member-list > {}/scroller > {} > el > {}/reveal > member > el > el
 page-language > root > workspace > app-body > member-list-aside > member-list > {}/scroller > {} > el > {}/reveal > member > el > div
 page-language > root > workspace > app-body > rail-nav > rail > rail-list > div
 page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1)
