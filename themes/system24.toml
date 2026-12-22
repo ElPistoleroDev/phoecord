@@ -578,6 +578,10 @@ PendingGuildMemberNotice > div { border: 2px solid var(--system24-border); margi
 #mark-as-read:hover { background: var(--system24-accent-4); }
 
 /* The theme's `white` is dark (it sits on accent fills). The server name over a banner uses it too and has to stay light. */
-#guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) #mana-text { color: var(--system24-text-1); }
+/* PhoeCord: the name's text itself (Discord names its container
+   #mana-text only where the text can be selected, so the rule goes by its place), not the blurred
+   dark copies Discord draws under it, which come first in that box. The same for the icon of the invite button. */
+#guild-header > div:nth-child(2) > div:nth-child(2) > div:nth-child(2) > Text > div { color: var(--system24-text-1); }
+#guild-header-invite > div > div:nth-child(2) svg { color: var(--system24-text-1); }
 #guild-header > div:nth-child(3) svg { color: var(--system24-text-1); }
 '''

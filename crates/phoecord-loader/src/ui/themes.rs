@@ -456,6 +456,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "99d1ea1c2b237f9f5c002e5763814d03adbdbbaebe1aefbdd9b9dd6b9fb16d68",
             "da517864749cfc92f3d19613472330de44a0fb83ddb0d62f44f684dcaf39bd9e",
             "89ff44993928d2990c401972a3aefb6b7ad000ff7a518a0cf5dd0fba1e38be58",
+            "4b0dbe0a5d16f1961e0bb3413c6bae294e8bfa1c559a9ea791f43d9ecbc44051",
         ],
     ),
     // Catppuccin, new in the release after 1.3.8.
@@ -491,6 +492,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804",
             "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
             "4660107d7fa73ef840dbb3eb8bcccba2562f362b6165491d5ce3b9eb2058dc91",
+            "3b2869cf4b23ed15ac715eb6169fa328a863f57eee3f2f6b778e807336129af1",
         ],
     ),
     // Cyberpunk, new in the release after 1.4.0.

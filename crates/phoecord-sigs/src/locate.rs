@@ -1647,6 +1647,12 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "name font",
+        families: DESKTOP,
+        run: |ix| name_font(ix).and_then(|func| hookable(ix, func)),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "layout bounds",
         families: DESKTOP,
         run: |ix| elements::layout_bounds(ix).map(|func| format!("{func:#x}")),
@@ -1783,6 +1789,41 @@ pub fn add_fonts(ix: &Index<'_>) -> Found<usize> {
         })
         .collect();
     crate::only(found, "TextSystem::add_fonts")
+}
+
+/// What picks a display name's font: `(out, style, size, cx) -> out`, `out` a family
+/// `SharedString` at 0, then the weights of the name's style.
+///
+/// `DisplayName` (the one function with a `"role-glow"` layer) keys its cache of name widths and
+/// its cache of laid out names by what this returns, and measures with the same: neither notices
+/// that a family stands for another one since. It is the function `DisplayName` calls that knows
+/// the weights 400, 500, 600 and 700 of the styled names' fonts.
+#[cfg(desktop_locators)]
+pub fn name_font(ix: &Index<'_>) -> Found<usize> {
+    const WEIGHTS: [u64; 4] = [400, 500, 600, 700];
+    const MOST: usize = 0x400;
+    let mut callees = ix
+        .literal(b"role-glow")
+        .iter()
+        .flat_map(Func::calls)
+        .collect::<Vec<_>>();
+    callees.sort_unstable();
+    callees.dedup();
+    let found = callees
+        .into_iter()
+        .filter(|&callee| {
+            ix.func(callee).is_ok_and(|func| {
+                let steps = func.steps();
+                func.size() <= MOST
+                    && WEIGHTS.iter().all(|&weight| {
+                        steps
+                            .iter()
+                            .any(|step| matches!(step.op, Op::Imm { value, .. } if value == weight))
+                    })
+            })
+        })
+        .collect();
+    crate::only(found, "a display name's font")
 }
 
 /// Whether `func`'s first call goes through `[[this + 8] + 0x18]`, the first

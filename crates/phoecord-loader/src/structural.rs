@@ -692,6 +692,7 @@ mod tests {
             element_ids: Err("not in this test".into()),
             element_rules: Err("not in this test".into()),
             add_fonts: Err("not in this test".into()),
+            name_font: Err("not in this test".into()),
             window_refresh: Err("not in this test".into()),
             panel_height: Err("not in this test".into()),
             layout_bounds: Err("not in this test".into()),

@@ -44,6 +44,11 @@ Changed from the Phoenix file for Windows (Stable 2.0.101652, from the recording
 
 Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a forum, a thread, a DM's profile, the typing row, APP / OFFICIAL tags, the pending-member notice, the new-messages bar or a server banner. To look at: the column wrapper rule (`#app-body > div > div:not([id]) > div:not([id]):nth-child(1)`, a 12px gap) may now fall on the member panel's slot instead of the header and chat column.
 
+Seen live on 2.0.101989 and changed since, the changes not seen live yet:
+
+- Names in a server's member list lost their last letters. Discord keeps the widths of names it measured, by the family it asked for ("gg sans"), so names measured before the theme was picked kept the widths of the font they were first drawn in. Each window also keeps the fonts it looked up, so after a start a name could be measured in Discord's font and drawn in the theme's, with any theme that has a font (seen with Modern Glass). The loader now names the theme's font where the widths are kept, and has the windows look their fonts up again when the theme's change (`crates/phoecord-loader/src/hooks/element_rules/fonts.rs`); the theme's rules are not involved.
+- The server's name over a banner was dark on the picture: Discord writes it in `white`, which is dark here, and the rule for it looked for `#mana-text`, an ID the text has only where it can be selected. The rule goes by place now, and one like it lights the invite button's icon.
+
 ## Not checked on a running client
 
 Nothing here was tried live. To check, on Windows, Stable 2.0.101652, Discord's Dark appearance, at 100% and another zoom:

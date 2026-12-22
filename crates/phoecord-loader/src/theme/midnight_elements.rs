@@ -116,6 +116,7 @@ fn every_midnight_selector_matches_a_recorded_path() {
     let mut recorded = paths(PATHS);
     assert!(!recorded.is_empty());
     recorded.extend(paths(super::builtin_101989::PATHS));
+    recorded.extend(paths(super::builtin_101989::OVER_BANNER));
     let unmatched: Vec<String> = elements
         .dark
         .rules

@@ -9,6 +9,20 @@
 //! to the theme's main family and `gg sans mono` to its code family before the lookup, so a
 //! change shows once text is laid out again.
 //!
+//! Discord also keeps the widths it measured of display names (the member list's, up to 4096, for
+//! the process), by the name, the family, the size and the weights. The family there is the one
+//! Discord asked for, so a name measured under one theme was drawn in the next one's font at the
+//! old width, its last letters cut. The second detour, on what picks a name's font, names the
+//! theme's family there too: names measured in different fonts are kept apart.
+//!
+//! Each window also keeps what `resolve_font` answered, by the font asked for, until the text
+//! system is given fonts: some of a window's text stayed in the font from before a theme (all of
+//! it drawn before the hooks went in at a start), and a name could be measured in one and drawn in
+//! the other. So a change of families is handed over like a file, by an `add_fonts` of none.
+//!
+//! Until then both detours keep to the families from before, so nothing is measured in a stand-in
+//! for a font the text system does not have yet, nor kept under the wrong family.
+//!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 
 use crate::hook::{Hook as Detour, HookSet};
@@ -23,11 +37,13 @@ const LARGEST: u64 = 64 << 20;
 
 /// The main and code families the theme's faces give, `""` keeping Discord's.
 static THEME: RwLock<(&'static str, &'static str)> = RwLock::new(("", ""));
+/// The families that become [`THEME`] when they are handed over.
+static NEXT: Mutex<(&'static str, &'static str)> = Mutex::new(("", ""));
 /// The font files read this run, by path, with the families each holds.
 static LOADED: Mutex<Vec<(PathBuf, Vec<String>)>> = Mutex::new(Vec::new());
 /// Font files read and not yet handed to the text system.
 static PENDING: Mutex<Vec<&'static [u8]>> = Mutex::new(Vec::new());
-/// Whether [`PENDING`] holds any, read without the lock.
+/// Whether [`PENDING`] holds any or the families changed, read without the lock.
 static WAITING: AtomicBool = AtomicBool::new(false);
 /// The `TextSystem` Discord last looked a font up in.
 static SYSTEM: AtomicUsize = AtomicUsize::new(0);
@@ -37,10 +53,17 @@ static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static ADD: AtomicUsize = AtomicUsize::new(0);
 /// `resolve_font`'s address, once located.
 static RESOLVE: AtomicUsize = AtomicUsize::new(0);
+/// The address of what picks a display name's font, once located.
+static NAME: AtomicUsize = AtomicUsize::new(0);
+/// Its relocated original, once hooked.
+static NAME_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static HOOK: Mutex<Option<(HookSet, Arc<Detour>)>> = Mutex::new(None);
 
 /// `TextSystem::resolve_font(&self, &Font) -> FontId`, the family the `Font`'s first field.
 type ResolveFn = unsafe extern "C" fn(usize, usize) -> usize;
+/// What picks a display name's font: `(out, style, size, cx) -> out`, `out`'s first field the
+/// family.
+type NameFn = unsafe extern "C" fn(usize, usize, usize, usize) -> usize;
 /// `TextSystem::add_fonts(&self, Vec<Cow<'static, [u8]>>)`, the `Vec` by pointer: an
 /// `anyhow::Error` or null.
 type AddFn = unsafe extern "C" fn(usize, *mut [usize; 3]) -> usize;
@@ -65,7 +88,8 @@ impl Role {
     }
 }
 
-/// Finds `resolve_font` and `add_fonts` (RVAs of the structural targets) in the image at `base`.
+/// Finds `resolve_font`, `add_fonts` and what picks a display name's font (RVAs of the structural
+/// targets) in the image at `base`.
 pub(super) fn start(base: usize, log: &Logger) {
     let Some(targets) = crate::structural::current().map(|s| &s.targets) else {
         return;
@@ -78,9 +102,15 @@ pub(super) fn start(base: usize, log: &Logger) {
         Ok(rva) => ADD.store(base.wrapping_add(*rva), Ordering::Release),
         Err(why) => log.log(&format!("element rules: @font-face files off ({why})")),
     }
+    match &targets.name_font {
+        Ok(rva) => NAME.store(base.wrapping_add(*rva), Ordering::Release),
+        Err(why) => log.log(&format!(
+            "element rules: names keep the widths of the font they were first drawn in ({why})"
+        )),
+    }
 }
 
-/// Whether font files wait for the text system.
+/// Whether font files, or a change of families, wait for the text system.
 pub(crate) fn waiting() -> bool {
     WAITING.load(Ordering::Acquire)
 }
@@ -138,14 +168,20 @@ pub(super) fn apply(faces: &[Face], dir: Option<&Path>, log: &Logger) {
             *slot = crate::hooks::element::intern(family.trim()).unwrap_or("");
         }
     }
-    *THEME.write().unwrap_or_else(PoisonError::into_inner) = theme;
+    *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = theme;
+    if ADD.load(Ordering::Acquire) == 0 || super::FOUND.get().is_none() {
+        // No `add_fonts`, or no container layout to call it in: the families change at once.
+        *THEME.write().unwrap_or_else(PoisonError::into_inner) = theme;
+    } else if *THEME.read().unwrap_or_else(PoisonError::into_inner) != theme {
+        WAITING.store(true, Ordering::Release);
+    }
     let wanted = theme != ("", "") || waiting();
     if let Err(why) = hook(wanted) {
         log.log(&format!("element rules: @font-face off ({why})"));
     }
 }
 
-/// Puts the `resolve_font` detour in or takes it out.
+/// Puts the `resolve_font` detour and the names' in or takes them out.
 fn hook(wanted: bool) -> Result<(), String> {
     let target = RESOLVE.load(Ordering::Acquire);
     let mut made = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -163,6 +199,18 @@ fn hook(wanted: bool) -> Result<(), String> {
         let hook = unsafe { set.add(target as *const (), on_resolve_font as *const ()) }
             .map_err(|e| e.to_string())?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        let name = NAME.load(Ordering::Acquire);
+        if name != 0 {
+            // SAFETY: the function as the structural locator found it, `(out, style, size, cx) ->
+            // out`, which the detour takes and passes on unchanged.
+            match unsafe { set.add(name as *const (), on_name_font as *const ()) } {
+                Ok(hook) => NAME_ORIGINAL.store(hook.original() as usize, Ordering::Release),
+                Err(why) => crate::log::Logger::from_env().log(&format!(
+                    "element rules: names keep the widths of the font they were first drawn in \
+                     ({why})"
+                )),
+            }
+        }
         *made = Some((set, hook));
     }
     let (set, _) = made.as_ref().ok_or("no hook")?;
@@ -220,7 +268,7 @@ fn load(url: &str, roots: &[Option<PathBuf>]) -> Result<Vec<String>, String> {
 
 /// Hands the files [`load`] read to the text system: on Discord's UI thread, which owns it, once
 /// `resolve_font` saw it. As borrowed `Cow`s, in a `Vec` from Discord's allocator, which the text
-/// system frees.
+/// system frees; an empty one when only the families changed, for the caches it clears.
 pub(crate) fn hand_over() {
     /// `Cow::Borrowed`, in the capacity word of `Cow::Owned`'s `Vec`.
     const BORROWED: usize = 1 << 63;
@@ -230,25 +278,27 @@ pub(crate) fn hand_over() {
     }
     let mut fonts = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
     WAITING.store(false, Ordering::Release);
+    *THEME.write().unwrap_or_else(PoisonError::into_inner) =
+        *NEXT.lock().unwrap_or_else(PoisonError::into_inner);
     let alloc = super::layout::builders()
         .and_then(|b| b.styling)
         .map(|s| s.alloc);
-    let (Some(alloc), false, false) = (alloc, add == 0, fonts.is_empty()) else {
-        if !fonts.is_empty() {
-            Logger::from_env().log(
-                "element rules: a theme's font files are left out (no add_fonts or allocator)",
-            );
-        }
+    // SAFETY: Discord's own allocator, an entry of three words for each font.
+    let buffer = alloc
+        .filter(|_| add != 0 && !fonts.is_empty())
+        .map(|alloc| unsafe { alloc(fonts.len() * 24, 8) })
+        .filter(|&buffer| buffer != 0);
+    if buffer.is_none() && !fonts.is_empty() {
+        Logger::from_env()
+            .log("element rules: a theme's font files are left out (no add_fonts or allocator)");
         fonts.clear();
-        return;
-    };
-    let count = fonts.len();
-    // SAFETY: Discord's own allocator, `count` entries of three words.
-    let buffer = unsafe { alloc(count * 24, 8) };
-    if buffer == 0 {
-        fonts.clear();
+    }
+    if add == 0 {
         return;
     }
+    let count = fonts.len();
+    // An empty `Vec` owns no buffer: its pointer is its entries' alignment.
+    let buffer = buffer.unwrap_or(8);
     for (index, font) in fonts.drain(..).enumerate() {
         // SAFETY: `buffer` holds `count` entries of three words.
         unsafe {
@@ -268,30 +318,56 @@ pub(crate) fn hand_over() {
     if error != 0 {
         // The `anyhow::Error` is left alone: its vtable is Discord's.
         log.log("element rules: Discord's text system refused a theme's font files");
+    } else if count == 0 {
+        log.log("element rules: the theme's font families changed; fonts are looked up again");
     } else {
         log.log(&format!(
             "element rules: handed {count} font file(s) to the text system"
         ));
     }
+    // What was drawn meanwhile is in the fonts from before.
+    super::refresh::want();
 }
 
 /// `resolve_font(self, font)`: notes the text system, maps the family, looks it up.
 unsafe extern "C" fn on_resolve_font(system: usize, font: usize) -> usize {
     SYSTEM.store(system, Ordering::Release);
+    // SAFETY: `resolve_font` received a live `&Font` whose family `SharedString` starts it.
+    unsafe { stand_in(font) };
+    let original = ORIGINAL.load(Ordering::Acquire);
+    // SAFETY: the relocated original, set before the detour went in, with Discord's arguments.
+    unsafe { std::mem::transmute::<usize, ResolveFn>(original)(system, font) }
+}
+
+/// The display names' font: Discord's choice, its family the one it is measured and drawn in.
+unsafe extern "C" fn on_name_font(out: usize, style: usize, size: usize, cx: usize) -> usize {
+    let original = NAME_ORIGINAL.load(Ordering::Acquire);
+    // SAFETY: the relocated original, set before the detour went in, with Discord's arguments.
+    let font = unsafe { std::mem::transmute::<usize, NameFn>(original)(out, style, size, cx) };
+    // SAFETY: the original wrote `out`, whose family `SharedString` starts it.
+    unsafe { stand_in(out) };
+    font
+}
+
+/// Names the theme's family in the `SharedString` at `family` if Discord's there stands for it.
+///
+/// # Safety
+/// `family` is null or a live `SharedString` the caller may write.
+unsafe fn stand_in(family: usize) {
     let theme = *THEME.read().unwrap_or_else(PoisonError::into_inner);
-    // A panic must not unwind into the text system.
+    // A panic must not unwind into Discord.
     let _ = std::panic::catch_unwind(|| {
-        if theme == ("", "") || font == 0 {
+        if theme == ("", "") || family == 0 {
             return;
         }
-        // SAFETY: `resolve_font` received a live `&Font` whose family `SharedString` starts it.
-        let Some((_, ptr, len)) = (unsafe { super::path::shared_text(font as *const u8) }) else {
+        // SAFETY: the caller's `SharedString`.
+        let Some((_, ptr, len)) = (unsafe { super::path::shared_text(family as *const u8) }) else {
             return;
         };
         if len > 256 {
             return;
         }
-        // SAFETY: the family's own bytes, live with the `Font`.
+        // SAFETY: the family's own bytes, live with its `SharedString`.
         let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
         let Some(role) = std::str::from_utf8(bytes).ok().and_then(Role::of) else {
             return;
@@ -303,16 +379,13 @@ unsafe extern "C" fn on_resolve_font(system: usize, font: usize) -> usize {
         if to.is_empty() {
             return;
         }
-        // SAFETY: the caller's `Font` outlives the call, and a static string needs no drop. An
-        // `Arc` family overwritten keeps one count it never gives back, so its bytes live on,
-        // bounded by Discord's few families.
+        // SAFETY: the caller's `SharedString` outlives the call, and a static string needs no
+        // drop. An `Arc` family overwritten keeps one count it never gives back, so its bytes
+        // live on, bounded by Discord's few families.
         unsafe {
-            (font as *mut [usize; 3]).write_unaligned([0x18, to.as_ptr() as usize, to.len()])
+            (family as *mut [usize; 3]).write_unaligned([0x18, to.as_ptr() as usize, to.len()])
         };
     });
-    let original = ORIGINAL.load(Ordering::Acquire);
-    // SAFETY: the relocated original, set before the detour went in, with Discord's arguments.
-    unsafe { std::mem::transmute::<usize, ResolveFn>(original)(system, font) }
 }
 
 /// The family each face of a font file is known by, its typographic family (name 16) where it has
@@ -396,6 +469,34 @@ mod tests {
         assert_eq!(Role::of("GG Sans Mono"), Some(Role::Mono));
         assert_eq!(Role::of("ABC Ginto Nord"), Some(Role::Main));
         assert_eq!(Role::of("Figtree"), None);
+    }
+
+    /// The name font's detour puts the theme's family in what the original wrote.
+    #[test]
+    fn a_names_font_is_the_themes() {
+        unsafe extern "C" fn discords(out: usize, _: usize, _: usize, _: usize) -> usize {
+            let family = "gg sans";
+            // SAFETY: the test's `out`.
+            unsafe {
+                (out as *mut [usize; 3]).write([0x18, family.as_ptr() as usize, family.len()]);
+            }
+            out
+        }
+        let named = || {
+            let mut out = [0_usize; 3];
+            let at = &raw mut out as usize;
+            // SAFETY: `out` holds a `SharedString`, which `discords` writes.
+            assert_eq!(unsafe { on_name_font(at, 0, 0, 0) }, at);
+            // SAFETY: the static string either wrote.
+            unsafe { std::str::from_utf8(std::slice::from_raw_parts(out[1] as *const u8, out[2])) }
+                .unwrap()
+        };
+        NAME_ORIGINAL.store(discords as *const () as usize, Ordering::Release);
+        assert_eq!(named(), "gg sans");
+        *THEME.write().unwrap() = ("DM Mono", "");
+        assert_eq!(named(), "DM Mono");
+        *THEME.write().unwrap() = ("", "");
+        assert_eq!(named(), "gg sans");
     }
 
     #[test]
