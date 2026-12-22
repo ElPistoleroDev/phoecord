@@ -5528,7 +5528,10 @@ pub fn row_ui_surface(
                         }
                     )
                 ) {
-                    if let Some(channel) = model.channel_of(message) {
+                    if in_process().is_none() {
+                        // The proxy puts the text back, or drops the caption if it cannot.
+                        crate::hooks::translations::dismiss_remote(message);
+                    } else if let Some(channel) = model.channel_of(message) {
                         std::thread::spawn(move || {
                             use crate::hooks::menu_sink::MenuSink as _;
                             LazyMenu.click(
