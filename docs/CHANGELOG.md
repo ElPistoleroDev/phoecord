@@ -8,6 +8,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - A community plugin that calls PhoeCord while it is still starting no longer hangs PhoeCord; the call gets an error. Not seen live yet.
 - A community plugin's 32 MiB memory limit counts all of its memory together. Not seen live yet.
+- "Collect logs" also hides Windows user folder names of other accounts, tokens inside quoted JSON, and the text of your own TextReplace rules. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

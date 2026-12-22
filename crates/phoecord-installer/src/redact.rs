@@ -44,7 +44,7 @@ impl Redactor {
             ),
             (
                 rule(
-                    r#"(?i)\b([a-z_]*token|password|passwd|secret|api[_-]?key|session[_-]?id|ticket)\b("?\s*[:=]\s*"?)[^\s"',&;}<]+"#,
+                    r#"(?i)\b([a-z_]*token|password|passwd|secret|api[_-]?key|session[_-]?id|ticket)\b(\\*"?\s*[:=]\s*\\*"?)[^\s"'\\,&;}<]+"#,
                 ),
                 "$1$2<hidden>",
             ),
@@ -66,6 +66,13 @@ impl Redactor {
                     r"(loader (?:ui\.event \S+|modal_event not run|menu_action without its fields):).*",
                 ),
                 "$1 <payload>",
+            ),
+            // A replacement rule the user wrote, with the parser's quote of it.
+            (
+                rule(
+                    r"(?s)(TextReplace: invalid regex )`.*?` skipped: (?:regex parse error:.*?\nerror: )?",
+                ),
+                "$1<rule> skipped: ",
             ),
             (rule(&crash_ids), r#""$1"$2"<hidden>""#),
             (
@@ -104,6 +111,11 @@ impl Redactor {
         // Someone else's home folder (a path from a build machine or another account).
         out = rule(r"(/Users/|/home/)[^/\s\x22']+")
             .replace_all(&out, "$1<user>")
+            .into_owned();
+        // The same on Windows, also with the doubled backslashes of JSON. A name may have spaces:
+        // up to the next backslash when there is one, else one word.
+        out = rule(r#"(?i)(\\+Users\\+)(?:[^\\/:*?"'<>|\r\n]+(\\)|[^\\/\s"'<]+)"#)
+            .replace_all(&out, "$1<user>$2")
             .into_owned();
         out = rule(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
             .replace_all(&out, |c: &Captures| {
@@ -186,6 +198,44 @@ mod tests {
         assert_eq!(
             clean(r#""crashReporterKey" : "AB-12", "userID" : 501"#),
             r#""crashReporterKey" : "<hidden>", "userID" : "<hidden>""#
+        );
+    }
+
+    #[test]
+    fn a_users_own_replacement_rule_is_hidden() {
+        assert_eq!(
+            clean(
+                "TextReplace: invalid regex `(my name` skipped: regex parse error:\n    (my name\n    ^\nerror: unclosed group\nnext"
+            ),
+            "TextReplace: invalid regex <rule> skipped: unclosed group\nnext"
+        );
+        assert_eq!(
+            clean("TextReplace: invalid regex `/a/x` skipped: flag `x` is not supported"),
+            "TextReplace: invalid regex <rule> skipped: flag `x` is not supported"
+        );
+    }
+
+    #[test]
+    fn json_inside_json_is_masked_too() {
+        assert_eq!(
+            clean(r#"{"msg":"{\"token\":\"abc123\",\"session_id\":\"0f9e\"}"}"#),
+            r#"{"msg":"{\"token\":\"<hidden>\",\"session_id\":\"<hidden>\"}"}"#
+        );
+    }
+
+    #[test]
+    fn a_windows_home_folder_is_hidden_however_it_is_written() {
+        // The account's name is not always the folder's.
+        let mut r = Redactor::new(Some(r"C:\Users\annap"), Some("Anna Petrova"), None);
+        let mut clean = |s: &str| r.redact(s);
+        assert_eq!(clean(r"C:\Users\annap\x.log"), r"~\x.log");
+        assert_eq!(
+            clean(r#"{"path":"C:\\Users\\annap\\x.log"}"#),
+            r#"{"path":"C:\\Users\\<user>\\x.log"}"#
+        );
+        assert_eq!(
+            clean(r"C:\Users\Bob Smith\y and D:\Users\bob"),
+            r"C:\Users\<user>\y and D:\Users\<user>"
         );
     }
 
