@@ -95,7 +95,10 @@ impl Redactor {
 
     pub fn redact(&mut self, text: &str) -> String {
         let mut out = match &self.home {
-            Some(h) => text.replace(h.as_str(), "~"),
+            // In JSON (`install.log`) and debug output a Windows path has its `\` doubled.
+            Some(h) => text
+                .replace(h.as_str(), "~")
+                .replace(&h.replace('\\', r"\\"), "~"),
             None => text.to_string(),
         };
         for (re, to) in &self.rules {
@@ -163,6 +166,17 @@ mod tests {
         assert_eq!(
             clean("upstream socks5://bob:pw@10.1.2.3:1080"),
             "upstream socks5://<hidden>@<ip>:1080"
+        );
+    }
+
+    #[test]
+    fn a_windows_home_folder_is_hidden_in_json_too() {
+        // The account name need not be the folder's name.
+        let mut r = Redactor::new(Some(r"C:\Users\anna_000"), Some("Anna K"), None);
+        assert_eq!(r.redact(r"C:\Users\anna_000\x.log"), r"~\x.log");
+        assert_eq!(
+            r.redact(r#"{"path":"C:\\Users\\anna_000\\x.log"}"#),
+            r#"{"path":"~\\x.log"}"#
         );
     }
 

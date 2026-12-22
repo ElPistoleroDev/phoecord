@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: `phoecord phoenix install` that was stopped (Ctrl+C) can be started again at once; it said "another Phoenix download is running" for an hour. Not seen live yet.
 - macOS: an automatic update no longer replaces PhoeCord while Discord Canary or PTB is open. Not seen live yet.
 - Linux: `phoecord uninstall` finishes when its systemd unit was already removed; it said "incomplete" every time. Not seen live yet.
+- "Collect logs": the name of your Windows user folder is hidden in the install log as well. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
