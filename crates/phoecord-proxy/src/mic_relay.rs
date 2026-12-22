@@ -316,4 +316,21 @@ mod tests {
         });
         assert!(relay.state().loader.is_none());
     }
+
+    #[test]
+    fn a_second_clients_loader_does_not_take_the_first_ones_place() {
+        let relay = MicRelay::new(Duration::from_millis(30));
+        let (one, ones) = mpsc::channel();
+        let (two, twos) = mpsc::channel();
+        std::thread::scope(|s| {
+            let first = s.spawn(|| relay.serve(&mut Pipe(one), TICK));
+            ones.recv().unwrap();
+            s.spawn(|| relay.serve(&mut Pipe(two), TICK));
+            twos.recv().unwrap();
+            std::thread::sleep(TICK * 5);
+            let dropped = first.is_finished();
+            drop((ones, twos));
+            assert!(!dropped, "the first client's loader was cut off");
+        });
+    }
 }
