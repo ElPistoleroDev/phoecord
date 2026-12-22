@@ -489,7 +489,7 @@ mod tests {
     fn a_timer_lost_while_the_plugin_was_off_is_set_again() {
         let p = MemberCount::new();
         let mut h = Rec::default();
-        let mut event = |h: &mut Rec| {
+        let event = |h: &mut Rec| {
             p.on_event(
                 h,
                 Event::Dispatch {
