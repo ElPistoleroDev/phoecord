@@ -17,7 +17,7 @@ The first rules came from a recording on Stable 2.0.101652. 2.0.101989 lays some
 | Quiet hairline on the open row; category names quieter than channels | `::box` on the rows (it reaches the painted ones: open and hovered); `#...kcat-*::text` |
 | The mark of a message that mentions you in the accent, not amber | up to 2.0.101652 `background-tint` on its bar; on 2.0.101989 the palette's `icon-feedback-warning` (warning icons take the colour too) |
 | Folder on a glass tile of a server's size; the open server's mark 24px long | `#folder`, `NativeHalfPill` |
-| Header and message box icons near the text's colour | `#tb-*::icon`, `#gif::icon` and the others; no effect on 2.0.101989, where icons keep Discord's colour |
+| Header and message box icons near the text's colour | `#tb-*::icon`, `#gif::icon` and the others; on 2.0.101989 since the icon hook takes its nine arguments (not seen live yet) |
 | Member list's activity cards in the chat card's colour | `background-tint` on the card |
 | Settings: page list on the base, the page a card, its groups cards with 20px corners, your profile a card, round close button, red under the pointer | `#user-settings-*`, `#us-*` |
 | Near-white accent `#ececf1` with ink `#141416` (light: `#1c1c21`, `#f5f5f7`) on switches, radios, boxes, main buttons, sliders, reactions, mentions; links stay blue | `[colors]` |
