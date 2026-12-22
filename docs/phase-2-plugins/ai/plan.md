@@ -340,7 +340,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.76. BetterSettings (owner: Nanda, Claude session; from ctyzc, 2026-12-13; 1.x)
 
-**Done:** `better_settings` with `disableFade` (the settings layers open and close with no fade; three branch patches found by `locate::settings_fade` and written by `hooks::tweaks`). **Left:** `organizeMenu` (the settings cog menu as submenus: its builder cannot be called from outside with layouts read only statically; needs a probe on Phoenix); a live check (2.5.1); `eagerLoad` has nothing to port. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `better_settings` with `disableFade` (the settings layers open and close with no fade; three branch patches found by `locate::settings_fade` and written by `hooks::tweaks`). `organizeMenu` (Windows x64, off by default): the settings cog's menu with a submenu per section; the builder's finishing call goes to `hooks::settings_menu`, which regroups the finished menu with the client's own `Menu` functions (`locate::settings_menu`). **Left:** a live check (2.5.1) of both; `organizeMenu` on Linux and macOS; `eagerLoad` has nothing to port. **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.77. FullSearchContext (owner: ctyzc; 1.x)
 

@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- BetterSettings `organizeMenu` (P.76, built-in plugin `better_settings`, setting off by default, Windows x64, needs a client restart): the right-click menu of the settings cog shows a submenu per section (User Settings, Billing, Experience, Games & Apps), as Vencord's BetterSettings; the last section with "Log Out" stays as it is. A build where the menu's functions are not found keeps its own menu, and `disableFade` does not depend on it. Found on Stable 2.0.101652 and 2.0.101989. Not checked live yet.
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.
