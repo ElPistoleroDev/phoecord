@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- FakeDeafen and GameActivityToggle: a switch on each plugin's card shows or hides its button (`showButton`, on by default; the chat bar's and the account panel's). It applies at once.
+
+### Changed
+
+- FakeDeafen's chat bar button is the client's headphones icon, struck with a red line while on, in place of the 🕶 emoji that was hard to see on dark themes (P.98).
+
 ## [1.4.3] - 2026-12-20
 
 Canary 2.0.102037 supported on Windows; new plugins TimezoneDB, NoServerEmojis, AccountPanelServerProfile, MutedServersActivityBadge and NoMiddleClickPaste.
