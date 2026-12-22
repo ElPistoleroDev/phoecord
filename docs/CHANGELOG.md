@@ -16,6 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MemberCount: switched off for a few minutes and on again, the member and online counts were not updated any more until a restart. Not seen live yet.
 - KeywordNotify and MessageLatency: with two accounts signed in, a message of your other account counts as your own too (no notification about your own words, "ignore self" covers both). Not seen live yet.
 - RelationshipNotifier: with two accounts signed in, being removed from a group DM was told for one of them only. Not seen live yet.
+- QuickReply: with two accounts in the same channel, each new message counted twice, so Ctrl+Up had to be pressed twice for one step. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
