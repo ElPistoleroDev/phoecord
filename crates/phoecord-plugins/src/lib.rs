@@ -164,6 +164,7 @@ pub mod spotify_controls;
 pub mod spotify_share_commands;
 pub mod spotify_tweaks;
 pub mod state;
+pub mod status_presets;
 pub mod sticker_paste;
 pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
@@ -2106,6 +2107,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/spoiler_mode.ftl"),
     ),
     (
+        "status_presets",
+        "en",
+        include_str!("../i18n/en/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "ru",
+        include_str!("../i18n/ru/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "pl",
+        include_str!("../i18n/pl/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "es",
+        include_str!("../i18n/es/status_presets.ftl"),
+    ),
+    (
         "keyword_notify",
         "en",
         include_str!("../i18n/en/keyword_notify.ftl"),
@@ -2771,6 +2792,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     // Stage 1.2.12 commands (off by default).
     let petpet = petpet::Petpet::new();
     let petpet_command = petpet.command();
+    let status_presets = status_presets::StatusPresets::new();
+    let status_presets_command = status_presets.command();
     let custom_commands = custom_commands::CustomCommands::new();
     let custom_commands_commands = custom_commands.commands();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
@@ -2992,6 +3015,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(view_raw),
         Box::new(spotify_share_commands),
         Box::new(custom_commands),
+        Box::new(status_presets),
     ];
     // The settings tab's description of each plugin's settings (2.4.2, item e).
     // Archived plugins are left out: not listed, no menu entries, no hooks (`is_enabled`).
@@ -3048,6 +3072,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     for c in custom_commands_commands {
         commands = commands.with(c);
     }
+    commands = commands.with(status_presets_command);
     commands = commands.with(petpet_command);
     for c in friend_invites_commands {
         commands = commands.with(c);
@@ -3130,6 +3155,7 @@ mod tests {
             "AngleBrackets",
             "ArrowLargeUp",
             "CircleInformation",
+            "ChatSmile",
             "Clock",
             "Copy",
             "Download",

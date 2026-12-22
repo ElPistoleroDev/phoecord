@@ -429,6 +429,31 @@ pub fn wait_changed(seen: u64, limit: Duration) -> u64 {
     *n
 }
 
+fn known_accounts() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<u64>> {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+    static OWN: Mutex<BTreeSet<u64>> = Mutex::new(BTreeSet::new());
+    OWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Says that `id` is one of this client's accounts (the transport, as it learns them): a user menu
+/// entry may be for your own accounts only.
+pub fn note_account(id: u64) {
+    let new = known_accounts().insert(id);
+    if new {
+        changed_now();
+    }
+}
+
+/// This client's accounts so far.
+pub fn accounts() -> Vec<u64> {
+    known_accounts().iter().copied().collect()
+}
+
+pub fn is_account(id: u64) -> bool {
+    known_accounts().contains(&id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

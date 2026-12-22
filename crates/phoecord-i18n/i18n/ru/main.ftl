@@ -145,6 +145,7 @@ plugin-desc-dearrow = Спокойные заголовки и превью YouT
 plugin-desc-fix_images_quality = Загружает вложенные изображения в исходном качестве
 plugin-desc-greet_sticker_picker = Приветствие выбранным вами стикером
 plugin-desc-sticker_paste = Выбранный стикер уходит вместе с вашим следующим сообщением, а не отдельно
+plugin-desc-status_presets = Сохраняет ваши статусы, чтобы поставить нужный одним щелчком
 plugin-desc-super_reaction_tweaks = Пикер реакций открывается с включённой супер-реакцией
 plugin-desc-no_server_emojis = Эмодзи серверов не показываются в автодополнении эмодзи
 plugin-desc-gif_provider_switcher = Поиск GIF в Tenor или Giphy вместо Klipy
@@ -1275,6 +1276,16 @@ phoenix-themes-import-pick = Выберите CSS-тему Vencord
 phoenix-themes-err-too-big = Этот CSS-файл слишком велик для темы.
 phoenix-themes-note = Темы PhoeCord работают с темой Discord «Тёмная» или «Светлая» (Настройки → Внешний вид), а не с цветной темой Nitro.
 phoenix-themes-conflict = Цветная тема Discord включена и рисует свои фоны поверх темы PhoeCord. Переключите Discord на «Тёмную» или «Светлую» в Настройки → Внешний вид, чтобы увидеть её.
+phoenix-themes-schedule-title = Тема по времени суток
+phoenix-themes-schedule-hint = PhoeCord сам переключает две темы. Тема, выбранная на весь день, сохраняется и вернётся, когда вы это выключите. Тёмная или светлая тема самого Discord выбирается в Настройки → Внешний вид.
+phoenix-themes-schedule-off = Выключено
+phoenix-themes-schedule-time = По времени
+phoenix-themes-schedule-system = Как в Windows
+phoenix-themes-schedule-day = Дневная тема
+phoenix-themes-schedule-night = Ночная тема
+phoenix-themes-schedule-day-from = День начинается в { $time }
+phoenix-themes-schedule-night-from = Ночь начинается в { $time }
+phoenix-themes-schedule-now = сейчас
 
 # Phoenix: раздел настроек PhoeCord, «Резервное копирование» (задача 2.3.24)
 phoenix-backup-title = Резервное копирование

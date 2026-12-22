@@ -140,6 +140,7 @@ plugin-desc-dearrow = Títulos y miniaturas de inserciones de YouTube menos sens
 plugin-desc-fix_images_quality = Carga las imágenes adjuntas a su calidad original
 plugin-desc-greet_sticker_picker = Da la bienvenida con el sticker de bienvenida que elijas
 plugin-desc-sticker_paste = Un sticker elegido acompaña a tu siguiente mensaje en lugar de enviarse solo
+plugin-desc-status_presets = Guarda tus estados personalizados para volver a ponerlos con un clic
 plugin-desc-super_reaction_tweaks = El selector de reacciones se abre con Súper reacción activada
 plugin-desc-no_server_emojis = Los emojis de servidor no aparecen en el autocompletado de emojis
 plugin-desc-gif_provider_switcher = Busca GIF en Tenor o Giphy en lugar de en Klipy
@@ -1278,6 +1279,16 @@ phoenix-themes-import-pick = Elige un tema CSS de Vencord
 phoenix-themes-err-too-big = Este archivo CSS es demasiado grande para ser un tema.
 phoenix-themes-note = Los temas de PhoeCord necesitan el tema Oscuro o Claro de Discord (Ajustes → Apariencia), no un tema de color de Nitro.
 phoenix-themes-conflict = El tema de color de Discord está activado y pinta sus propios fondos sobre el tema de PhoeCord. Cambia Discord a Oscuro o Claro en Ajustes → Apariencia para verlo.
+phoenix-themes-schedule-title = Tema según la hora
+phoenix-themes-schedule-hint = PhoeCord cambia solo entre dos temas. El tema que elegiste para todo el día se conserva y vuelve cuando lo desactives. El tema Oscuro o Claro de Discord se elige en Ajustes → Apariencia.
+phoenix-themes-schedule-off = Desactivado
+phoenix-themes-schedule-time = Por hora
+phoenix-themes-schedule-system = Como Windows
+phoenix-themes-schedule-day = Tema de día
+phoenix-themes-schedule-night = Tema de noche
+phoenix-themes-schedule-day-from = El día empieza a las { $time }
+phoenix-themes-schedule-night-from = La noche empieza a las { $time }
+phoenix-themes-schedule-now = ahora
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Copia de seguridad y restauración

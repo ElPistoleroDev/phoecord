@@ -29,6 +29,7 @@ use super::phoecord_page::{self, QuickAction};
 use super::plugins_page::{self, Card, Dialog, Filter};
 use super::restart;
 use super::settings::{self, Source, Stored};
+use super::theme_schedule::{self, Mode, Slot};
 use super::themes_page;
 use crate::theme::Hsla;
 use phoecord_core::Layer;
@@ -345,6 +346,10 @@ pub enum Press {
     },
     Theme(String),
     ThemeAction(themes_page::Action),
+    /// The theme by the time of day: a mode, a half's theme, or its start moved.
+    Schedule(theme_schedule::Edit),
+    /// The list of themes for a half: opens or closes it.
+    ScheduleMenu(Slot),
     Export,
     Import,
     /// Of a confirm step.
@@ -443,6 +448,8 @@ pub struct State {
     pub filter_open: bool,
     /// The tags filter's list is open.
     pub tags_open: bool,
+    /// The half of the theme schedule whose list of themes is open.
+    schedule_menu: Option<Slot>,
     /// The plugins switched since Discord started whose switch takes effect at the next start.
     pub restart: std::collections::BTreeSet<String>,
     /// The plugin whose modal is open.
@@ -471,6 +478,7 @@ impl State {
             self.buttons_open = false;
             self.filter_open = false;
             self.tags_open = false;
+            self.schedule_menu = None;
         }
     }
 
@@ -533,6 +541,7 @@ impl State {
         if !matches!(press, Press::TagMenu | Press::Tag(_)) {
             self.tags_open = false;
         }
+        let menu = self.schedule_menu.take();
         if !matches!(
             press,
             Press::LanguageMenu(_) | Press::LanguagePage(..) | Press::LanguagePick(..)
@@ -647,6 +656,11 @@ impl State {
             }
             Press::Theme(id) => Effect::SelectTheme(id.clone()),
             Press::ThemeAction(action) => Effect::ThemeAction(*action),
+            Press::Schedule(edit) => Effect::Own(phoecord_page::Edit::ThemeSchedule(edit.clone())),
+            Press::ScheduleMenu(slot) => {
+                self.schedule_menu = (menu != Some(*slot)).then_some(*slot);
+                return None;
+            }
             Press::Export => Effect::Export,
             Press::Import => Effect::PickBackup,
             Press::Yes => match self.pending.take()? {
@@ -1527,9 +1541,79 @@ fn settings_modal(
     })
 }
 
+/// The theme by the time of day: its mode, and while it is on each half's theme and start.
+fn schedule_card(state: &State, page: &themes_page::Page, ui: Ui<'_>) -> Node {
+    let plain = |key: &str| ui(&format!("phoenix-themes-schedule-{key}"), &[]);
+    let schedule = &page.schedule.schedule;
+    let tone = |picked: bool| match picked {
+        true => ButtonTone::Selected,
+        false => ButtonTone::Plain,
+    };
+    let press = Press::Schedule;
+    let modes = Mode::offered().iter().map(|mode| {
+        let key = mode.name();
+        let edit = theme_schedule::Edit::Mode(*mode);
+        button(plain(key), tone(*mode == schedule.mode), press(edit))
+    });
+    let mut out = vec![
+        Node::Heading(plain("title")),
+        Node::Muted(plain("hint")),
+        Node::Buttons(modes.collect()),
+    ];
+    if schedule.mode == Mode::Off {
+        return card(out);
+    }
+    for (slot, key, from) in [
+        (Slot::Day, "day", schedule.day_from),
+        (Slot::Night, "night", schedule.night_from),
+    ] {
+        let id = schedule.theme(slot);
+        let name = page.entries.iter().find(|e| e.id == id);
+        let mut label = plain(key);
+        if page.schedule.now == Some(slot) {
+            label = format!("{label} · {}", plain("now"));
+        }
+        out.push(Node::Label {
+            text: label,
+            reset: None,
+        });
+        out.push(Node::Dropdown {
+            label: name.map_or_else(|| id.to_string(), |e| e.name.clone()),
+            open: state.schedule_menu == Some(slot),
+            toggle: Press::ScheduleMenu(slot),
+            options: page
+                .entries
+                .iter()
+                .map(|e| {
+                    let edit = theme_schedule::Edit::Theme(slot, e.id.clone());
+                    button(e.name.clone(), tone(e.id == id), press(edit))
+                })
+                .collect(),
+        });
+        if schedule.mode == Mode::Time {
+            let step = |label: &str, by| {
+                let edit = theme_schedule::Edit::Move(slot, by);
+                button(label.to_string(), ButtonTone::Plain, press(edit))
+            };
+            let from = theme_schedule::time_text(from);
+            let text = ui(
+                &format!("phoenix-themes-schedule-{key}-from"),
+                &[("time", &from)],
+            );
+            out.push(Node::Text(text));
+            out.push(Node::Buttons(vec![
+                step("−", -theme_schedule::STEP),
+                step("+", theme_schedule::STEP),
+            ]));
+        }
+    }
+    card(out)
+}
+
 /// The Themes page, from its model, after Vencord's: the actions as tiles, then the themes as
 /// cards two to a row; a click on one applies it.
 pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
+    let schedule = schedule_card(state, &page, ui);
     let mut out = top(state, page.title, page.subtitle, ui);
     out.push(Node::Heading(ui("phoenix-section-local-themes", &[])));
     let actions = page
@@ -1537,6 +1621,7 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         .into_iter()
         .map(|(action, label)| button(label, ButtonTone::Plain, Press::ThemeAction(action)));
     out.push(card(vec![Node::Tiles(actions.collect())]));
+    out.push(schedule);
     out.extend(page.empty.map(Node::Muted));
     out.extend(page.conflict.map(Node::Alert));
     let cards = page.entries.into_iter().map(|entry| {

@@ -108,6 +108,8 @@ pub mod spotify_player;
 #[cfg(feature = "dll")]
 pub mod system;
 pub mod theme_hint;
+#[cfg(feature = "dll")]
+pub mod theme_schedule;
 pub mod themes;
 #[cfg(feature = "dll")]
 pub mod themes_page;

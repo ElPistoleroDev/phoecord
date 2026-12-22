@@ -140,6 +140,7 @@ plugin-desc-dearrow = Less sensational YouTube embed titles and thumbnails (DeAr
 plugin-desc-fix_images_quality = Load attached images at their original quality
 plugin-desc-greet_sticker_picker = Greet with the welcome sticker you choose
 plugin-desc-sticker_paste = A picked sticker goes with your next message instead of on its own
+plugin-desc-status_presets = Keep your custom statuses and set one again with a click
 plugin-desc-super_reaction_tweaks = The reaction picker opens with Super Reaction on
 plugin-desc-no_server_emojis = Server emoji are left out of the emoji autocomplete
 plugin-desc-gif_provider_switcher = Search GIFs on Tenor or Giphy instead of Klipy
@@ -1279,6 +1280,16 @@ phoenix-themes-import-pick = Pick a Vencord CSS theme
 phoenix-themes-err-too-big = This CSS file is too big to be a theme.
 phoenix-themes-note = PhoeCord themes need Discord's Dark or Light theme (Settings → Appearance), not a Nitro colour theme.
 phoenix-themes-conflict = Discord's colour theme is on and paints its own backgrounds over PhoeCord's theme. Switch Discord to Dark or Light in Settings → Appearance to see it.
+phoenix-themes-schedule-title = Theme by time of day
+phoenix-themes-schedule-hint = PhoeCord switches between two themes by itself. The theme you picked for all day is kept and comes back when you turn this off. Pick Discord's own Dark or Light in Settings → Appearance.
+phoenix-themes-schedule-off = Off
+phoenix-themes-schedule-time = By time
+phoenix-themes-schedule-system = With Windows
+phoenix-themes-schedule-day = Day theme
+phoenix-themes-schedule-night = Night theme
+phoenix-themes-schedule-day-from = Day starts at { $time }
+phoenix-themes-schedule-night-from = Night starts at { $time }
+phoenix-themes-schedule-now = now
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Backup & Restore

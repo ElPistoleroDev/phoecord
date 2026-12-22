@@ -231,6 +231,7 @@ impl Account {
     pub fn told(&mut self, told: &Told) {
         for (id, guilds) in &told.accounts {
             self.known_ids.insert(*id);
+            phoecord_core::message_facts::note_account(*id);
             if !guilds.is_empty() {
                 self.places.entry(*id).or_default().guilds = guilds.iter().copied().collect();
             }
@@ -390,6 +391,9 @@ impl Account {
                 if let Some(u) = d.get("user") {
                     self.user_id = u.id_at(&["id"]);
                     self.known_ids.extend(self.user_id);
+                    if let Some(id) = self.user_id {
+                        phoecord_core::message_facts::note_account(id);
+                    }
                     self.first_ready = self.first_ready.or(self.user_id);
                     if let Some(id) = self.user_id {
                         self.locales.remove(&id);

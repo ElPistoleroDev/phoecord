@@ -139,7 +139,7 @@ impl From<std::io::Error> for ThemeError {
 }
 
 /// Whether `id` is a bare file stem: not empty, no path separator, not `.` or `..`.
-fn is_bare_id(id: &str) -> bool {
+pub(super) fn is_bare_id(id: &str) -> bool {
     !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', ':', '\0'])
 }
 

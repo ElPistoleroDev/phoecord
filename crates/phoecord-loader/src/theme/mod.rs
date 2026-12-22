@@ -623,6 +623,12 @@ impl ThemeWatcher {
         &self.path
     }
 
+    /// Watches `path` from now on. The next [`ThemeWatcher::poll`] loads it, or says it is gone.
+    pub fn follow(&mut self, path: PathBuf) {
+        self.path = path;
+        self.seen = Some((SystemTime::UNIX_EPOCH, u64::MAX));
+    }
+
     /// Look at the file once (call every [`POLL_INTERVAL`]); `None` when nothing changed.
     pub fn poll(&mut self) -> Option<Change> {
         let stamp = std::fs::metadata(&self.path)
@@ -964,6 +970,21 @@ mod tests {
         ));
         // ...so the background poll that shares the watcher does not load it again.
         assert!(watcher.poll().is_none());
+    }
+
+    #[test]
+    fn a_watcher_told_to_follow_another_file_loads_it_or_says_it_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (own, night) = (dir.path().join("theme.toml"), dir.path().join("night.toml"));
+        std::fs::write(&night, "name = \"Night\"\n").unwrap();
+        let mut w = ThemeWatcher::new(&own);
+        assert!(w.poll().is_none());
+        w.follow(night.clone());
+        assert!(matches!(w.poll(), Some(Change::Loaded(Ok((t, _)))) if t.name == "Night"));
+        assert!(w.poll().is_none());
+        w.follow(own);
+        assert!(matches!(w.poll(), Some(Change::Removed)));
+        assert!(w.poll().is_none());
     }
 
     #[test]

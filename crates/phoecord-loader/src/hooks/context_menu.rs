@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db};
+use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, status_presets, timezone_db};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -2463,6 +2463,8 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     let target = match click {
         MenuClick::Message { message_id, .. } => Some(*message_id),
         MenuClick::Channel { channel_id, .. } => Some(*channel_id),
+        // The one user entry with a gate: only on your own accounts.
+        MenuClick::User { user_id, .. } if slot.plugin == status_presets::ID => Some(*user_id),
         _ => None,
     };
     if let MenuClick::Message { message_id, .. } = click
