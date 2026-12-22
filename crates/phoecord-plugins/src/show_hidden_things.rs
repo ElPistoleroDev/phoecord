@@ -37,7 +37,7 @@
 //! request, not data).
 
 use crate::commands::{FnCmd, Subcommand};
-use crate::state::{Users, is_one_of};
+use crate::state::{Bounded, Users, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -46,7 +46,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const PLUGIN_ID: &str = "show_hidden_things";
 /// Most timed-out members kept.
 pub const MAX_TIMEOUTS: usize = 2000;
-/// Most members whose moderator view is kept.
+/// Most members whose moderator view is kept; the one seen first goes first.
 pub const MAX_MEMBERS: usize = 10_000;
 const LIST_LIMIT: usize = 40;
 /// Guild features worth showing.
@@ -158,7 +158,7 @@ struct State {
     /// (guild, user) -> ISO time the timeout ends.
     timeouts: BTreeMap<(u64, u64), String>,
     /// (guild, user) -> what the moderator view shows.
-    members: HashMap<(u64, u64), MemberInfo>,
+    members: Bounded<(u64, u64), MemberInfo>,
     users: Users,
     options: Options,
 }
@@ -168,7 +168,7 @@ impl Default for State {
         State {
             guilds: HashMap::new(),
             timeouts: BTreeMap::new(),
-            members: HashMap::new(),
+            members: Bounded::new(MAX_MEMBERS),
             users: Users::with_capacity(2000),
             options: Options::default(),
         }
@@ -255,19 +255,16 @@ impl State {
         if let Some(u) = m.get("user") {
             self.users.learn(u);
         }
-        let known = self.members.contains_key(&(guild, user));
-        if known || self.members.len() < MAX_MEMBERS {
-            let info = self.members.entry((guild, user)).or_default();
-            // An update may leave a field out: keep what it does not mention.
-            if let Some(v) = m.get("joined_at") {
-                info.joined_at = v.as_str().map(str::to_string);
-            }
-            if let Some(v) = m.get("flags").and_then(Val::as_i64) {
-                info.flags = v;
-            }
-            if let Some(v) = m.get("unusual_dm_activity_until") {
-                info.unusual_dm_until = v.as_str().map(str::to_string);
-            }
+        let info = self.members.or_default((guild, user));
+        // An update may leave a field out: keep what it does not mention.
+        if let Some(v) = m.get("joined_at") {
+            info.joined_at = v.as_str().map(str::to_string);
+        }
+        if let Some(v) = m.get("flags").and_then(Val::as_i64) {
+            info.flags = v;
+        }
+        if let Some(v) = m.get("unusual_dm_activity_until") {
+            info.unusual_dm_until = v.as_str().map(str::to_string);
         }
         if let Some(v) = m.get("communication_disabled_until") {
             match v.as_str() {
@@ -312,7 +309,7 @@ impl State {
                 {
                     self.guilds.remove(&id);
                     self.timeouts.retain(|(g, _), _| *g != id);
-                    self.members.retain(|(g, _), _| *g != id);
+                    self.members.retain(|(g, _)| *g != id);
                 }
             }
             "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => {
@@ -711,7 +708,7 @@ mod tests {
             "GUILD_MEMBER_REMOVE",
             r#"{"d":{"guild_id":"1","user":{"id":"6"}}}"#,
         );
-        assert!(!model.lock().members.contains_key(&(1, 6)));
+        assert!(model.lock().members.get(&(1, 6)).is_none());
     }
 
     #[test]
@@ -771,5 +768,19 @@ mod tests {
         assert!(!probe.wants(&EventKind::Dispatch {
             name: "MESSAGE_CREATE"
         }));
+    }
+
+    #[test]
+    fn a_member_seen_after_ten_thousand_others_still_has_a_moderator_view() {
+        let model = Hidden::default();
+        let last = MAX_MEMBERS as u64 + 1;
+        for user in 1..=last {
+            let m = j(&format!(
+                r#"{{"user":{{"id":"{user}"}},"joined_at":"2024-01-01T00:00:00+00:00"}}"#
+            ));
+            model.lock().member(1, &m);
+        }
+        assert!(model.mod_view_at(1, last, 0).is_some());
+        assert!(model.mod_view_at(1, 1, 0).is_none(), "the oldest went");
     }
 }
