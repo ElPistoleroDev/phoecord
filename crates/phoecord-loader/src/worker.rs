@@ -4474,8 +4474,23 @@ pub fn go_live_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &
         Ok(found) => found,
         Err(e) => return log.log(&format!("instant_screenshare: off, no allocator ({e})")),
     };
+    // Its own miss leaves the stream alone: only the two settings do nothing then.
+    let self_mute = match scan.structural.map(|s| &s.targets.tweaks.self_mute) {
+        Some(Ok(mute)) if mute.connection == found.connection => Some(mute.map(|rva| base + rva)),
+        Some(Err(e)) => {
+            log.log(&format!(
+                "instant_screenshare: no auto mute or deafen ({e})"
+            ));
+            None
+        }
+        _ => {
+            log.log("instant_screenshare: no auto mute or deafen (two connection getters)");
+            None
+        }
+    };
     let parts = crate::hooks::go_live::Parts {
         go_live: found.map(|rva| base + rva),
+        self_mute,
         alloc: base + allocator.rva as usize,
         dealloc: base + allocator.target.dealloc_rva as usize,
     };

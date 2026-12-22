@@ -6,8 +6,7 @@
 //! (c) 2025 Vendicated and contributors; authors HAHALOSAH, thororen, mart). Equicord dispatches
 //! the client's `STREAM_START` with a source, its quality and sound taken from Discord's own
 //! settings, and `STREAM_STOP` when you stream already; it starts on your first voice state with
-//! a channel and not again before you left. Its source list and auto mute or deafen are not
-//! ported yet.
+//! a channel and not again before you left. Its source list is not ported yet.
 //!
 //! On Phoenix the stream is started and stopped by the loader with the client's own Go Live
 //! (`phoecord_loader::hooks::go_live`, found by `phoecord_sigs::locate::go_live`), so Discord
@@ -23,7 +22,10 @@
 //! state seen after the plugin was switched on in a call are no joins.
 //!
 //! `[plugins.instant_screenshare]`, off by default: `hotkey` (default `ctrl+alt+shift+g`, empty
-//! for none) and `startOnJoin` (default off). Both are read again while Discord runs.
+//! for none), `startOnJoin`, `autoMute` and `autoDeafen` (default off). All are read again while
+//! Discord runs. The last two mute or deafen you when a stream of yours starts, however it was
+//! started, and undo that after it (Equicord does it for its own starts only and leaves you
+//! muted); with both on you are deafened, which mutes too, as in Equicord.
 
 use crate::call_timer::{Call, CallTimer};
 use crate::state::dispatch_data;
@@ -39,6 +41,9 @@ pub const HOTKEY: &str = "hotkey";
 pub const DEFAULT_HOTKEY: &str = "ctrl+alt+shift+g";
 /// The setting that starts the stream on joining a voice channel.
 pub const START_ON_JOIN: &str = "startOnJoin";
+/// The settings that mute or deafen you while you stream.
+pub const AUTO_MUTE: &str = "autoMute";
+pub const AUTO_DEAFEN: &str = "autoDeafen";
 
 const VOICE_STATE: &str = "VOICE_STATE_UPDATE";
 
