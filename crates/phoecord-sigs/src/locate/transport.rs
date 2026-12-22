@@ -22,7 +22,8 @@ use crate::{
 const ZSTD_FAILED: &[u8] = b"gateway: zstd-stream failed";
 /// Logged by the function that encodes a background gateway command and sends it.
 const BACKGROUND_DROPPED: &[u8] = b"gateway: background request dropped";
-/// The redacted URL the connection's text sender logs; its only caller is `send_text`.
+/// The redacted URL the connection's text sender logs: `send_text`'s one callee doing so, or
+/// `send_text` itself where the build inlines it (Linux).
 const TOKEN_REDACTED: &[u8] = b"/d/token<token>";
 /// [`TOKEN_REDACTED`]'s two halves, which the Linux build's linker keeps apart (task 3.4.2).
 const TOKEN_PARTS: [&[u8]; 2] = [b"/d/token", b"<token>"];
@@ -174,28 +175,11 @@ pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
 /// command's kind, which writes no `"op"` key itself.
 fn encoder_before_send_text(ix: &Index<'_>, sender: &Func<'_>) -> Found<usize> {
     let send_text = gateway_send_text(ix)?;
-    let out = ix.isa.slot().ok_or("no return slot register")?;
-    let frame = arg(ix, 2)?;
     let mut sites = HashMap::<usize, usize>::new();
     for caller in sender.callers().iter() {
-        let mut last = None;
-        flow::walk(ix.isa, &caller.flat_steps(), |_, step, regs| {
-            let Op::Call(callee) = step.op else {
-                return;
-            };
-            if callee == send_text
-                && let Some((encoder, slot)) = last
-                && regs[usize::from(frame)] == Val::Stack(slot)
-            {
-                *sites.entry(encoder).or_default() += 1;
-            }
-            last = match regs[usize::from(out)] {
-                Val::Stack(slot) if callee != send_text && ix.image.is_function(callee) => {
-                    Some((callee, slot))
-                }
-                _ => None,
-            };
-        });
+        for encoder in frame_sites(ix, &caller, send_text)?.into_iter().flatten() {
+            *sites.entry(encoder).or_default() += 1;
+        }
     }
     let found = sites
         .into_iter()
@@ -203,6 +187,36 @@ fn encoder_before_send_text(ix: &Index<'_>, sender: &Func<'_>) -> Found<usize> {
         .map(|(encoder, _)| encoder)
         .collect::<Vec<_>>();
     one("encoder before send_text", &found)
+}
+
+/// The sites in `caller` that call `send_text` as `send_text(out, session, frame)`, with both the
+/// output and the frame `String` in stack slots. Each holds the function called right before,
+/// when that one returned the frame through its own output slot.
+fn frame_sites(ix: &Index<'_>, caller: &Func<'_>, send_text: usize) -> Found<Vec<Option<usize>>> {
+    let out = usize::from(ix.isa.slot().ok_or("no return slot register")?);
+    let frame = usize::from(arg(ix, 2)?);
+    let mut sites = Vec::new();
+    let mut last = None;
+    flow::walk(ix.isa, &caller.flat_steps(), |_, step, regs| {
+        let Op::Call(callee) = step.op else {
+            return;
+        };
+        if callee == send_text
+            && let (Val::Stack(_), Val::Stack(slot)) = (regs[out], regs[frame])
+        {
+            sites.push(
+                last.filter(|&(_, written)| written == slot)
+                    .map(|(encoder, _)| encoder),
+            );
+        }
+        last = match regs[out] {
+            Val::Stack(slot) if callee != send_text && ix.image.is_function(callee) => {
+                Some((callee, slot))
+            }
+            _ => None,
+        };
+    });
+    Ok(sites)
 }
 
 /// Whether `func` stores the two bytes `op` (the frame's first key) as a 16-bit immediate.
@@ -219,8 +233,12 @@ fn writes_op_key(func: &Func<'_>) -> bool {
     })
 }
 
-/// The connection loop's `send_text`: the only caller of the text sender that logs the redacted
-/// [`TOKEN_REDACTED`] URL.
+/// The connection loop's `send_text(out, session, frame)`: the only caller of the text sender that
+/// logs the redacted [`TOKEN_REDACTED`] URL, which it calls once.
+///
+/// The Linux build inlines that logging into `send_text`, so the function loading the URL is
+/// `send_text` itself and its only caller is the connection loop, which hands it a frame at many
+/// sites.
 pub fn gateway_send_text(ix: &Index<'_>) -> Found<usize> {
     let sender = loader_of_any(ix, TOKEN_REDACTED, &TOKEN_PARTS, "redacted token sender")?;
     let callers = sender
@@ -228,7 +246,22 @@ pub fn gateway_send_text(ix: &Index<'_>) -> Found<usize> {
         .iter()
         .map(|func| func.start)
         .collect::<Vec<_>>();
-    one("send_text", &callers)
+    let caller = ix.func(one("send_text", &callers)?)?;
+    let calls = caller
+        .calls()
+        .into_iter()
+        .filter(|&callee| callee == sender.start)
+        .count();
+    if calls <= 1 {
+        return Ok(caller.start);
+    }
+    let frames = frame_sites(ix, &caller, sender.start)?.len();
+    if frames >= 2 {
+        return Ok(sender.start);
+    }
+    Err(format!(
+        "{caller:?} calls the text sender {sender:?} {calls} times, {frames} of them with a frame"
+    ))
 }
 
 /// What asking a window for one more frame needs (task 2.4.9's motion).
@@ -929,6 +962,68 @@ mod tests {
         let image = empty.image();
         let ix = Index::new(&image, Isa::X86_64 { win64: true });
         assert!(gateway_frames(&ix).is_err());
+    }
+
+    /// The Linux build's connection loop: `send_text` logs the redacted URL itself and takes the
+    /// frame the encoder wrote to a stack slot, `encoded` times; one more frame comes from
+    /// elsewhere. The background sender calls no encoder twice.
+    fn linux_loop(encoded: usize) -> Mock {
+        // sub rsp, 0x100
+        const FRAME: &[u8] = &[0x48, 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00];
+        // lea rdi, [rsp + 0x60]
+        const FRAME_OUT: &[u8] = &[0x48, 0x8D, 0x7C, 0x24, 0x60];
+        // lea rdi, [rsp + 0x10]; lea rdx, [rsp + 0x60]; mov rsi, r14
+        const SEND: &[u8] = &[
+            0x48, 0x8D, 0x7C, 0x24, 0x10, 0x48, 0x8D, 0x54, 0x24, 0x60, 0x4C, 0x89, 0xF6,
+        ];
+        let mut m = Mock::new();
+        let dropped = m.string(0x00, b"gateway: background request dropped");
+        let token = m.string(0x40, b"/d/tokensku_name");
+        let redacted = m.string(0x60, b"<token>event");
+        let (sender, helper) = (TEXT + 0x200, TEXT + 0x280);
+        let (encoder, send_text, other) = (TEXT + 0x300, TEXT + 0x400, TEXT + 0x500);
+        m.func(sender, 0x40, &[Insn::Call(helper), Insn::LeaRdx(dropped)]);
+        m.func(helper, 0x20, &[]);
+        m.func(encoder, 0x20, &[]);
+        m.func(other, 0x20, &[]);
+        m.func(
+            send_text,
+            0x40,
+            &[Insn::LeaRdx(token), Insn::LeaRdx(redacted)],
+        );
+        let mut code = vec![Insn::Raw(FRAME), Insn::Call(sender)];
+        for _ in 0..encoded {
+            code.extend([
+                Insn::Raw(FRAME_OUT),
+                Insn::Call(encoder),
+                Insn::Raw(SEND),
+                Insn::Call(send_text),
+            ]);
+        }
+        code.extend([Insn::Call(other), Insn::Raw(SEND), Insn::Call(send_text)]);
+        m.func(TEXT + 0x1000, 0x200, &code);
+        m
+    }
+
+    /// `send_text` with its logging inlined is the function loading the URL, not the connection
+    /// loop calling it, and the encoder is the callee that writes the frames it is handed.
+    #[test]
+    fn the_linux_loop_hands_send_text_the_encoder_s_frames() {
+        let isa = Isa::X86_64 { win64: false };
+        let m = linux_loop(3);
+        let image = m.elf_image();
+        let ix = Index::new(&image, isa);
+        assert_eq!(gateway_send_text(&ix), Ok(TEXT + 0x400));
+        assert_eq!(gateway_send(&ix), Ok(TEXT + 0x300));
+        // One encoded frame is not enough to tell the encoder.
+        let m = linux_loop(1);
+        let image = m.elf_image();
+        let ix = Index::new(&image, isa);
+        assert_eq!(gateway_send_text(&ix), Ok(TEXT + 0x400));
+        assert!(gateway_send(&ix).is_err());
+        // Read as Win64 the registers hold no frame: a miss, never the loop itself.
+        let ix = Index::new(&image, Isa::X86_64 { win64: true });
+        assert!(gateway_send_text(&ix).is_err());
     }
 
     /// `frame_schedule` and its siblings, the closure's `call_once` and `App::notify`, shaped as on
