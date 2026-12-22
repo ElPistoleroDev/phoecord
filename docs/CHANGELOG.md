@@ -22,6 +22,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - NoBlockedMessages: with two accounts signed in, the messages of people one of them blocked were shown again once the other one connected; each account hides its own blocked people now. Not seen live yet.
 - PlatformIndicators and RadialStatus: with two accounts signed in, signing in or reconnecting one of them took the icons and rings off everyone the other one sees, and your own icons were the last account's for both. Not seen live yet.
 - MutualGroupDMs: with two accounts signed in, signing in one of them forgot the other one's group DMs. Not seen live yet.
+- rmcord: a channel whose search Discord refused (or that is not known) ended with "Nothing of yours was left."; the report names it as skipped now. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 

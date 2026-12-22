@@ -505,6 +505,9 @@ enum Next {
     Threads,
 }
 
+/// Channels a report names as given up.
+const SKIPPED_SHOWN: usize = 5;
+
 struct Delays {
     search: f64,
     delete: f64,
@@ -521,6 +524,8 @@ struct Progress {
     filtered: u64,
     /// Messages left in place, by why.
     kept: std::collections::BTreeMap<Kept, u64>,
+    /// Channels given up before they were searched to the end, a line each.
+    skipped: Vec<String>,
     total: i64,
     current: Option<String>,
     eta: Option<String>,
@@ -769,9 +774,17 @@ fn report(host: &dyn Host, p: &Progress) -> String {
                 ("reasons", &reasons.join(", ")),
             ],
         ));
-    } else {
+    } else if p.skipped.is_empty() {
         out.push(' ');
         out.push_str(&t(host, "rmcord-report-all", &[]));
+    }
+    // A run over many channels names the first few; the log has them all.
+    for line in p.skipped.iter().take(SKIPPED_SHOWN) {
+        out.push(' ');
+        out.push_str(line);
+    }
+    if p.skipped.len() > SKIPPED_SHOWN {
+        out.push_str(&format!(" (+{})", p.skipped.len() - SKIPPED_SHOWN));
     }
     if p.filtered > 0 {
         out.push(' ');
@@ -942,6 +955,7 @@ fn step(host: &mut dyn Host, st: &mut State) {
                 };
                 let Some((guild, label)) = found else {
                     let text = t(host, "rmcord-log-not-found", &[("id", &id.to_string())]);
+                    job.progress.skipped.push(text.clone());
                     note(host, job, text);
                     continue;
                 };
@@ -1001,6 +1015,7 @@ fn step(host: &mut dyn Host, st: &mut State) {
                         "rmcord-log-search-error",
                         &[("status", &status), ("label", &label)],
                     );
+                    job.progress.skipped.push(text.clone());
                     note(host, job, text);
                     end_channel(job);
                     job.next = Next::Channel;
@@ -2812,6 +2827,20 @@ mod tests {
 
     fn report_of(h: &Rec) -> String {
         h.notes.last().map(|n| n.1.clone()).unwrap_or_default()
+    }
+
+    /// Discord refused the search, or the channel is not known: nothing was looked at, so the
+    /// report does not say that nothing is left.
+    #[test]
+    fn a_channel_that_could_not_be_searched_is_in_the_report() {
+        let p = plugin();
+        let mut h = host().answer("GET", &format!("{}0", &DM_SEARCH[4..]), 403, "{}");
+        run(&p, &mut h, &[("action", "start"), ("channels", "20,999")]);
+        drain(&p, &mut h, 20);
+        let report = report_of(&h);
+        assert!(!report.contains("Nothing of yours was left"), "{report}");
+        assert!(report.contains("Search error (403)"), "{report}");
+        assert!(report.contains("Channel 999 not found"), "{report}");
     }
 
     #[test]
