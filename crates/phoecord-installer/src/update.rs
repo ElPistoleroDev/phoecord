@@ -25,6 +25,7 @@
 //!
 //! Network access goes through [`Fetch`], so tests use a fake and never touch the network.
 
+use crate::apply_lock::{self, ApplyLock};
 use crate::system::Os;
 use anyhow::{Context, Result, anyhow, bail};
 use semver::Version;
@@ -853,6 +854,32 @@ impl<'a> Updater<'a> {
         }
     }
 
+    /// The lock to install `p`, the download [`Self::ready`] gave; `None` when another process is
+    /// installing it, or did so since. Hand it to [`execute`].
+    pub fn lock(&self, p: &Pending) -> Option<ApplyLock> {
+        let lock = ApplyLock::take(&self.dir)
+            .inspect_err(|e| tracing::warn!("cannot lock the update: {e}"))
+            .ok()
+            .flatten()?;
+        (self.state().pending.as_ref() == Some(p)).then_some(lock)
+    }
+
+    /// Whether another process is installing a newer PhoeCord than this one right now. The new
+    /// build, started by the setup while it still runs, is not newer than itself: `false`.
+    pub fn being_applied(&self) -> bool {
+        !self.portable
+            && self
+                .state()
+                .pending
+                .is_some_and(|p| self.is_newer(&p.version))
+            && ApplyLock::is_held(&self.dir)
+    }
+
+    /// Waits for that install, at most [`apply_lock::WAIT`]. `false`: it still runs.
+    pub fn wait_applied(&self) -> bool {
+        ApplyLock::wait(&self.dir, apply_lock::WAIT)
+    }
+
     /// Count one try to install the pending update; call it right before [`execute`].
     pub fn begin_apply(&self) -> Result<()> {
         let mut s = self.state();
@@ -1025,11 +1052,17 @@ fn add_args(cmd: &mut Command, args: &[String]) {
     }
 }
 
-/// Carry out [`plan`]'s actions. `restart_proxy` stops PhoeCord's proxies (the autostart service
+/// Carry out [`plan`]'s actions, holding `lock` ([`Updater::lock`]); a spawned setup keeps it until
+/// it is done. `restart_proxy` stops PhoeCord's proxies (the autostart service
 /// starts them again). Returns `true` when the caller must exit now (a spawned installer or a
 /// relaunched window takes over).
-pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Result<bool> {
+pub fn execute(
+    actions: &[Action],
+    lock: ApplyLock,
+    restart_proxy: &dyn Fn() -> Result<()>,
+) -> Result<bool> {
     let mut exit = false;
+    let mut lock = Some(lock);
     for a in actions {
         match a {
             Action::Spawn { program, args } => {
@@ -1038,6 +1071,10 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
                 // (`phoecord-cli`'s `detach`).
                 let mut setup = Command::new(program);
                 add_args(&mut setup, args);
+                #[cfg(windows)]
+                if let Some(lock) = lock.take() {
+                    setup.stdin(lock.into_stdin());
+                }
                 setup
                     .env_remove("PHOECORD_DETACHED")
                     .spawn()
@@ -1060,6 +1097,7 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
                 }
             }
             Action::Relaunch { program } => {
+                lock = None;
                 Command::new(program)
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
@@ -1067,6 +1105,7 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
             }
         }
     }
+    drop(lock);
     Ok(exit)
 }
 
@@ -1180,7 +1219,7 @@ pub fn save_relaunch(data_dir: &Path, r: &Relaunch) -> Result<()> {
     let dir = data_dir.join(DIR);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = dir.join(RELAUNCH_FILE);
-    std::fs::write(&file, serde_json::to_vec_pretty(r)?)
+    phoecord_core::atomic::write(&file, &serde_json::to_vec_pretty(r)?)
         .with_context(|| format!("writing {}", file.display()))
 }
 
@@ -2165,6 +2204,32 @@ mod tests {
         assert_eq!(line(spaced), format!("/S /NODESKTOP /D={spaced}"));
         let plain = r"C:\Users\john\AppData\Local\PhoeCord";
         assert_eq!(line(plain), format!("/S /NODESKTOP /D={plain}"));
+    }
+
+    #[test]
+    fn a_second_start_sees_the_install_and_does_not_start_another() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let first = updater(t.path(), Kind::Nsis, &f);
+        first.check(1, false).unwrap();
+        let second = updater(t.path(), Kind::Nsis, &f);
+        // Both found the download ready.
+        let (p, _) = first.ready().unwrap().unwrap();
+        let (q, _) = second.ready().unwrap().unwrap();
+        assert!(!second.being_applied());
+        let lock = first.lock(&p).unwrap();
+        first.begin_apply().unwrap();
+        assert!(second.being_applied());
+        assert!(second.lock(&q).is_none());
+        // What the setup starts is the new build: nothing to wait for.
+        let mut new = updater(t.path(), Kind::Nsis, &f);
+        new.current = Version::new(0, 6, 0);
+        assert!(!new.being_applied());
+        // Over, and it did not go in: what was ready before that try is not installed blindly.
+        drop(lock);
+        assert!(second.lock(&q).is_none(), "a try was counted since");
+        let (q, _) = second.ready().unwrap().unwrap();
+        assert!(second.lock(&q).is_some());
     }
 
     #[test]

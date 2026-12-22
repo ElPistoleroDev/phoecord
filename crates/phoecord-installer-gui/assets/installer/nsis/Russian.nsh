@@ -21,3 +21,5 @@ LangString uninstallApp ${LANG_RUSSIAN} "Удалить ${PRODUCTNAME}"
 LangString uninstallBeforeInstalling ${LANG_RUSSIAN} "Удалить перед установкой"
 LangString unknown ${LANG_RUSSIAN} "неизвестная"
 LangString deleteAppData ${LANG_RUSSIAN} "Удалить данные приложения"
+; PhoeCord's own string (its English one is in installer.nsi).
+LangString phoecordSetupRunning ${LANG_RUSSIAN} "${PRODUCTNAME} сейчас устанавливается или обновляется. Дождитесь окончания и попробуйте снова."

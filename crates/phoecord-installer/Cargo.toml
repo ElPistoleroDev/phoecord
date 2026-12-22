@@ -35,6 +35,10 @@ tar = { version = "0.4", default-features = false }
 # The "Collect logs" zip.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+# The lock around an update being installed (`apply_lock`): `flock`.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [lints]
 workspace = true
 

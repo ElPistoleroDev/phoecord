@@ -27,6 +27,7 @@ impl Channel {
     }
 }
 
+pub mod apply_lock;
 pub mod autostart;
 pub mod ca;
 pub mod discord_autostart;

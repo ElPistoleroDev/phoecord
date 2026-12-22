@@ -110,6 +110,14 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
             to: a.to,
         });
     }
+    // An update another start is putting in replaces this very program: wait for it and open the
+    // new window. One that takes too long does not keep the window closed.
+    if u.being_applied()
+        && u.wait_applied()
+        && std::process::Command::new(this_exe()).spawn().is_ok()
+    {
+        std::process::exit(0);
+    }
     if !auto_enabled(mode) {
         return notes;
     }
@@ -122,7 +130,7 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
 /// Install the downloaded, verified update if there is one: the setup or the new window takes
 /// over and this process exits. `Err`: why it could not be installed (the window stays open).
 fn apply_ready(u: &Updater<'_>) -> Result<(), String> {
-    let Ok(Some((_, file))) = u.ready() else {
+    let Ok(Some((p, file))) = u.ready() else {
         return Ok(());
     };
     let autostart = Env::system()
@@ -135,8 +143,12 @@ fn apply_ready(u: &Updater<'_>) -> Result<(), String> {
         let env = Env::system()?;
         phoecord_installer::uninstall::restart_proxies(&env, &RealSystem)
     };
+    // Another start is installing it: this window waits for it or opens as it is ([`at_start`]).
+    let Some(lock) = u.lock(&p) else {
+        return Ok(());
+    };
     let _ = u.begin_apply();
-    match update::execute(&actions, &restart) {
+    match update::execute(&actions, lock, &restart) {
         Ok(true) => std::process::exit(0),
         Ok(false) => Ok(()),
         Err(e) => {

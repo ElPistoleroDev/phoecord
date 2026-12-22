@@ -78,6 +78,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Windows with a space in the user name: an update goes to the folder PhoeCord runs from, also when it was moved.
 - Discord Phoenix on another drive than your user folder: a new Discord build is copied there and used, instead of being downloaded again at every start and never installed. A build that could not be installed yet is kept, not downloaded again.
 - Uninstall on Windows ends a PhoeCord that still runs and removes the loader files earlier updates moved aside, so its folder goes too.
+- Two starts at once during a PhoeCord update (a second click on the shortcut, or PhoeCord and Discord both starting at sign-in) no longer run two setups that end each other: the second start waits and Discord opens when the update is done.
 
 ## [1.4.3] - 2026-12-20
 
