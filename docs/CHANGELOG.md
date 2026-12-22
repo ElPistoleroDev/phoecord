@@ -72,6 +72,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PictureInPicture on Windows: the player opens also when the WebView2 runtime is installed for your user alone. Not seen live yet.
 - PhoeCord Portable (Windows): a moment when the saved logins could not be read (an antivirus or a sync program held the file) no longer wipes them at the next save. A damaged file is kept beside the new one as `credentials.bin.damaged`. Not seen live yet.
 - PhoeCord's Plugins page: "Show New" lists the plugins of the last three releases again; since 1.4.0 it showed those of 1.3.6 to 1.3.9 and left out the newer ones. Not seen live yet.
+- PhoeCord's Plugins page: 20 more plugins say that Discord must restart when you switch them (BetterSettings, NoMosaic, HideNitroClutter, ImageZoom, MessageLatency and others). AntiRickroll, ShowTimeoutDuration and WhoReacted say it only when it is needed. Not seen live yet.
 
 ## [1.4.3] - 2026-12-20
 

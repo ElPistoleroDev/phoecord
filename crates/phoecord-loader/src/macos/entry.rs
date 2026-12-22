@@ -652,6 +652,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
                 crate::hooks::translations::start();
             }
             if views.contains(&crate::hooks::found::View::MessageRow.signature()) {
+                crate::ui::restart::message_rows_are_in();
                 crate::hooks::fake_pictures::start();
             }
             if let Some((line, path, config, theme)) = theme {
