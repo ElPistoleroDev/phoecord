@@ -34,7 +34,6 @@ use crate::state::Bounded;
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -46,6 +45,8 @@ const MAX_EMOJIS: usize = 30;
 /// How often the plugin fetches what the rows asked for.
 pub const TICK_MS: u64 = 750;
 const TICK_TAG: &str = "fetch";
+/// A tick that did not come by now is lost (the plugin was off when it was due).
+const TICK_LOST: Duration = Duration::from_millis(10 * TICK_MS);
 /// The most fetches per tick (the host allows five in five seconds).
 const PER_TICK: usize = 2;
 /// Vencord's limits: no avatars on a message with more reactions, and this many per reaction.
@@ -171,7 +172,8 @@ impl Store {
 /// The built-in plugin's reactions, read by the local row UI or the proxy's IPC handler.
 pub struct Reactors {
     store: Mutex<Store>,
-    ticking: AtomicBool,
+    /// When the next tick was asked for.
+    ticking: Mutex<Option<Instant>>,
 }
 
 impl Default for Reactors {
@@ -182,7 +184,7 @@ impl Default for Reactors {
                 avatars: Bounded::new(MAX_USERS),
                 queue: VecDeque::new(),
             }),
-            ticking: AtomicBool::new(false),
+            ticking: Mutex::default(),
         }
     }
 }
@@ -350,6 +352,20 @@ impl Reactors {
             }
             _ => {}
         }
+    }
+
+    fn ticking(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.ticking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a tick has to be asked for now (and notes that it is).
+    fn tick_due(&self, now: Instant) -> bool {
+        let mut ticking = self.ticking();
+        let due = ticking.is_none_or(|at| now.saturating_duration_since(at) > TICK_LOST);
+        if due {
+            *ticking = Some(now);
+        }
+        due
     }
 
     /// Fetches up to [`PER_TICK`] asked reactors; a refusal (the host's limit) waits for the
@@ -626,7 +642,7 @@ impl Plugin for WhoReacted {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, .. } if name == TIMER_EVENT => {
-                self.reactors.ticking.store(false, Ordering::Relaxed);
+                *self.reactors.ticking() = None;
                 self.reactors.fetch(host);
             }
             Event::Dispatch { name, payload, .. } => {
@@ -654,10 +670,8 @@ impl Plugin for WhoReacted {
             _ => {}
         }
         // The rows ask between events: keep a tick coming to fetch what they asked for.
-        if !self.reactors.ticking.swap(true, Ordering::Relaxed)
-            && host.schedule(TICK_MS, TICK_TAG).is_err()
-        {
-            self.reactors.ticking.store(false, Ordering::Relaxed);
+        if self.reactors.tick_due(Instant::now()) && host.schedule(TICK_MS, TICK_TAG).is_err() {
+            *self.reactors.ticking() = None;
         }
         Verdict::Pass
     }
@@ -993,5 +1007,18 @@ mod tests {
             &format!(r#"[{{"id":"9","reactions":[{}]}}]"#, many.join(",")),
         );
         assert_eq!(store.show(9), None);
+    }
+
+    #[test]
+    fn switched_off_and_on_again_the_plugin_ticks_again() {
+        let p = WhoReacted::with_reactors(Arc::default());
+        let mut h = Rec::default();
+        history(&p, &mut h, PAGE);
+        history(&p, &mut h, PAGE);
+        assert_eq!(h.scheduled.len(), 1);
+        // The tick was due while the plugin was off, so it never came.
+        *p.reactors.ticking() = Instant::now().checked_sub(TICK_LOST + Duration::from_secs(1));
+        history(&p, &mut h, PAGE);
+        assert_eq!(h.scheduled.len(), 2);
     }
 }

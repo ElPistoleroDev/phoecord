@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - `/phoecord reactions` lists a message's reactions again: it asked in a way Discord closed to user accounts, so the answer was always an error. Not seen live yet.
+- WhoReacted switched off and on again shows the faces under new messages without a client restart. Not seen live yet.
 
 ## [1.4.4] - 2026-12-22
 
