@@ -1443,6 +1443,13 @@ impl RowClicks {
     /// The click of `key` (less [`ROW_KEYS`]). Returns the view entity to notify, if the message
     /// was drawn.
     pub fn press(&self, key: usize) -> Option<u64> {
+        self.press_waking(key)?.0
+    }
+
+    /// [`Self::press`], with the message whose translation the click asked for (`false`) or
+    /// dismissed (`true`): its answer comes after the click's own frame ([`wake_row`]).
+    #[allow(clippy::type_complexity)]
+    fn press_waking(&self, key: usize) -> Option<(Option<u64>, Option<(u64, bool)>)> {
         let (action, entity) = {
             let mut inner = self.shared.lock();
             #[cfg(native_hooks)]
@@ -1471,6 +1478,11 @@ impl RowClicks {
             };
             (action, inner.entities.get(&id).copied())
         };
+        let wake = match action {
+            RowAction::Translate { message, .. } => Some((message, false)),
+            RowAction::Dismiss(id) => Some((id, true)),
+            _ => None,
+        };
         match action {
             RowAction::Dismiss(id) => {
                 static DISMISS: AtomicBool = AtomicBool::new(false);
@@ -1491,13 +1503,24 @@ impl RowClicks {
             }
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }
-        entity
+        Some((entity, wake))
     }
 
     /// Routes the row keys' clicks here: each acts, then notifies the row's view.
     pub fn route(self) -> bool {
         crate::hooks::click::route(ROW_KEYS, move |key, app| {
-            if let Some(entity) = self.press(key) {
+            let Some((entity, wake)) = self.press_waking(key) else {
+                return;
+            };
+            if let Some((message, dismiss)) = wake {
+                // The proxy answers after this click's frame: without the later frames the
+                // translation stayed undrawn until the next mouse move.
+                // SAFETY: a click runs on the UI thread with the client's own app, outside a
+                // draw.
+                unsafe { wake_row(0, app, message, dismiss) };
+                return;
+            }
+            if let Some(entity) = entity {
                 // SAFETY: a click runs on the UI thread with the client's own app, outside a
                 // draw.
                 let notified = unsafe { frames::notify(app, entity) };
