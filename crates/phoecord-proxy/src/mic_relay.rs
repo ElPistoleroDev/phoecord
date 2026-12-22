@@ -77,7 +77,7 @@ pub fn shared() -> Arc<MicRelay> {
 }
 
 impl MicRelay {
-    fn new(answer: Duration) -> MicRelay {
+    pub(crate) fn new(answer: Duration) -> MicRelay {
         MicRelay {
             state: Mutex::default(),
             changed: Condvar::new(),
