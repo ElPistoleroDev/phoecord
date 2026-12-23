@@ -25,7 +25,9 @@ fn on_builds(var: &str, isa: Isa, menu: Option<usize>) {
         let ix = Index::new(parsed.image(), isa);
         let row = voice::voice_row(&ix);
         let flag = voice::voice_menu(&ix);
-        eprintln!("{name}: {row:x?}, menu {flag:x?}");
+        let list = voice::list_row(&ix, &row);
+        let channel = voice::voice_menu_channel(&ix);
+        eprintln!("{name}: {row:x?}, menu {flag:x?}, list row {list:x?}, channel {channel:x?}");
         let row = row.unwrap_or_else(|e| panic!("{name}: {e}"));
         // As decoded by hand on Stable 2.0.101652 and 2.0.101989 and Canary 2.0.102037, and on
         // Linux 2.0.101989 and 2.0.102037.

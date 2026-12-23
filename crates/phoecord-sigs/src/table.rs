@@ -361,6 +361,8 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "dm name",
     "voice row flags",
     "voice menu flag",
+    "voice menu channel",
+    "voice list row",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -499,6 +501,14 @@ pub struct Layouts {
     /// Linux.
     #[serde(default = "not_decoded")]
     pub voice_menu: Found<usize>,
+    /// Where they keep the voice channel a row's menu of the new channel list names
+    /// ([`voice::voice_menu_channel`]) on 2.0.x Windows.
+    #[serde(default = "not_decoded")]
+    pub voice_menu_channel: Found<usize>,
+    /// What makes a voice row's values out of its member record in the new channel list
+    /// ([`voice::list_row`], `hooks::voice_user_row`) on 2.0.x Windows, as an RVA.
+    #[serde(default = "not_decoded")]
+    pub voice_list_row: Found<usize>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -606,6 +616,8 @@ impl Layouts {
             dm_name: Err(why.to_owned()),
             voice_row: Err(why.to_owned()),
             voice_menu: Err(why.to_owned()),
+            voice_menu_channel: Err(why.to_owned()),
+            voice_list_row: Err(why.to_owned()),
         }
     }
 
@@ -613,6 +625,7 @@ impl Layouts {
     pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Layouts {
         let menu = locate::menu::message_context_menu(ix);
         let section = locate::settings::settings_section(ix);
+        let voice_row = voice::voice_row(ix);
         Layouts {
             switch_row: switch_row(ix),
             settings_page_byte: section
@@ -708,8 +721,10 @@ impl Layouts {
                 ..c
             }),
             dm_name: views::dm_name(ix, rva),
-            voice_row: voice::voice_row(ix),
             voice_menu: voice::voice_menu(ix),
+            voice_menu_channel: voice::voice_menu_channel(ix),
+            voice_list_row: voice::list_row(ix, &voice_row).map(rva),
+            voice_row,
         }
     }
 
@@ -921,6 +936,8 @@ impl Layouts {
                     .map_err(Clone::clone),
             ),
             ("voice menu flag", hex(&self.voice_menu)),
+            ("voice menu channel", hex(&self.voice_menu_channel)),
+            ("voice list row", hex(&self.voice_list_row)),
         ]
     }
 }

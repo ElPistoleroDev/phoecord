@@ -31,8 +31,13 @@ const KEYS: [(&[u8], bool); 4] = [
 ];
 /// The name the user menu's builder gives the menu of a voice row.
 const VOICE_MENU: &[u8] = b"GuildVoiceUserContextMenu";
+/// Element ids only the row builder of Discord's new channel list has together: the classic
+/// list's knows the first alone.
+const LIST_ROW_IDS: [&[u8]; 2] = [b"vu-row", b"vu-icons"];
 /// The fifth argument at a Win64 function's entry, from `rsp`.
 pub const ARG5: i64 = 0x28;
+/// The sixth one.
+const ARG6: i64 = 0x30;
 
 /// The integer arguments the row's hook passes on (`hooks::voice_user_row`).
 const PASSED: usize = 12;
@@ -125,6 +130,72 @@ pub fn voice_menu(ix: &Index<'_>) -> Found<usize> {
         &place_flags(&builder, options, &names),
     )
     .map(|at| at as usize)
+}
+
+/// The function that makes a voice row's values out of its member record in Discord's new channel
+/// list (`mana_list`), as an address: `make(out, app, has_guild, guild, viewer, &record, scale)`.
+/// The new list has a row builder of its own, which draws those values and never sees the record;
+/// the record is the classic builder's, flags included (`flags`). It is the one function a caller
+/// of that row builder calls which reads the flags through its sixth argument.
+///
+/// Read on Stable 2.0.102170. Windows only: on System V the last argument is a float in a
+/// register, which a hook's own code may write over.
+pub fn list_row(ix: &Index<'_>, flags: &Found<VoiceRowFlags>) -> Found<usize> {
+    if !win64(ix)? {
+        return Err("the new channel list's voice row is read on Windows only".to_owned());
+    }
+    let flags = flags.as_ref().map_err(Clone::clone)?;
+    let [row, icons] = LIST_ROW_IDS.map(|id| ix.literal(id));
+    let builder = row
+        .and(&icons)
+        .one("the new channel list's voice row builder")?;
+    let called: BTreeSet<usize> = builder
+        .callers()
+        .iter()
+        .flat_map(|caller| caller.calls())
+        .filter(|at| *at != builder.start)
+        .collect();
+    let found: Vec<usize> = called
+        .into_iter()
+        .filter(|&at| code(ix, at).is_ok_and(|code| makes_row(&code, flags)))
+        .collect();
+    let make = one("the new channel list's voice row values", &found)?;
+    if let Some(args) = locate::stack_arity(ix, &ix.func(make)?).filter(|&args| args > PASSED) {
+        return Err(format!(
+            "the voice row's values take {args} arguments, more than the hook passes on"
+        ));
+    }
+    Ok(make)
+}
+
+/// Whether the Win64 function `code` only reads the member record in its sixth argument: its user
+/// and both of its own flags, nothing past what a copy holds.
+fn makes_row(code: &[Instruction], flags: &VoiceRowFlags) -> bool {
+    let Some(record) = stack_slot(code, ARG6).map(Arg::Slot) else {
+        return false;
+    };
+    let read = bytes_read(code, record);
+    [flags.self_mute, flags.self_deaf]
+        .iter()
+        .all(|at| read.contains(&(*at as u64)))
+        && words_read(code, record).contains(&(super::views::VOICE_ROW_USER as u64))
+        && written(code, record).is_none()
+}
+
+/// Where the user menu's options keep whether they name the voice channel of the row (a word of 1,
+/// its id in the next one). The new channel list gives its rows' menus that channel and leaves
+/// [`voice_menu`]'s byte clear; the member list's and a message's have none (seen live on Stable
+/// 2.0.102170).
+///
+/// The options have several such optional channels. The row's is the one the builder falls back on
+/// where either of two others is missing ([`fallbacks`]).
+pub fn voice_menu_channel(ix: &Index<'_>) -> Found<usize> {
+    if !win64(ix)? {
+        return Err("the voice menu's channel is read on Windows only".to_owned());
+    }
+    let builder = code(ix, locate::menu::user_menu_builder(ix)?)?;
+    let options = fifth(&builder, true).ok_or("the user menu's options argument is not decoded")?;
+    one("the voice menu's channel", &fallbacks(&builder, options)).map(|at| at as usize)
 }
 
 /// Whether the build is a Windows one; an error where it is not x86-64.
@@ -484,6 +555,100 @@ fn bytes_read(code: &[Instruction], arg: Arg) -> BTreeSet<u64> {
     read
 }
 
+/// The 8-byte fields `code` loads through the pointer `arg`.
+fn words_read(code: &[Instruction], arg: Arg) -> BTreeSet<u64> {
+    let mut track = Track::of(arg);
+    let mut read = BTreeSet::new();
+    for insn in code {
+        if loads_word(insn) && track.through(insn) {
+            read.insert(insn.memory_displacement64());
+        }
+        track.step(insn, loads_slot(insn, arg));
+    }
+    read
+}
+
+/// Whether `insn` is `mov reg, [memory]` of 8 bytes.
+fn loads_word(insn: &Instruction) -> bool {
+    insn.mnemonic() == Mnemonic::Mov
+        && insn.op0_kind() == OpKind::Register
+        && insn.op0_register().is_gpr64()
+        && insn.op1_kind() == OpKind::Memory
+}
+
+/// The offsets in the options `arg` of each optional id (a word of 0 or 1, then the id) that `code`
+/// takes when another one is missing, for two others or more: `mov reg, [its id]` and right after
+/// it `cmovne reg, [the other's]`, both from the frame slots the options were copied to. Windows
+/// code (its frame in `rbp`).
+fn fallbacks(code: &[Instruction], arg: Arg) -> Vec<u64> {
+    let mut track = Track::of(arg);
+    // The registers and frame slots a word of the options is in.
+    let mut held: Vec<(Register, u64)> = Vec::new();
+    let mut kept: Vec<(i64, u64)> = Vec::new();
+    let slot = |insn: &Instruction| {
+        (insn.memory_base() == Register::RBP && insn.memory_index() == Register::None)
+            .then(|| insn.memory_displacement64() as i64)
+    };
+    let mut written = Vec::new();
+    for insn in code {
+        let at = (loads_word(insn) && track.through(insn)).then(|| insn.memory_displacement64());
+        if let Some(to) = slot(insn).filter(|_| writes(insn)) {
+            written.push(to);
+            let from = insn.op1_register();
+            if insn.mnemonic() == Mnemonic::Mov
+                && let Some((_, at)) = held.iter().find(|(reg, _)| *reg == from)
+            {
+                kept.push((to, *at));
+            }
+        }
+        if insn.mnemonic() == Mnemonic::Call {
+            let stays = [
+                Register::RBX,
+                Register::RSI,
+                Register::RDI,
+                Register::R12,
+                Register::R13,
+                Register::R14,
+                Register::R15,
+            ];
+            held.retain(|(reg, _)| stays.contains(reg));
+        } else if insn.op0_kind() == OpKind::Register
+            && !matches!(
+                insn.mnemonic(),
+                Mnemonic::Cmp | Mnemonic::Test | Mnemonic::Push
+            )
+        {
+            let to = insn.op0_register().full_register();
+            held.retain(|(reg, _)| *reg != to);
+            held.extend(at.map(|at| (to, at)));
+        }
+        track.step(insn, loads_slot(insn, arg));
+    }
+    let words = words_read(code, arg);
+    // The tag of the optional id in the slot `insn` loads; written once, it is still the options'.
+    let tag = |insn: &Instruction| {
+        let from = slot(insn)?;
+        let once = written.iter().filter(|to| **to == from).count() == 1;
+        let (_, at) = kept.iter().find(|(to, _)| *to == from).filter(|_| once)?;
+        at.checked_sub(8).filter(|tag| words.contains(tag))
+    };
+    let mut pairs: BTreeSet<(u64, u64)> = BTreeSet::new();
+    for pair in code.windows(2) {
+        let [first, other] = pair else { continue };
+        if loads_word(first)
+            && other.mnemonic() == Mnemonic::Cmovne
+            && other.op0_register() == first.op0_register()
+            && let (Some(falls), Some(on)) = (tag(first), tag(other))
+        {
+            pairs.insert((falls, on));
+        }
+    }
+    let mut found: Vec<u64> = pairs.iter().map(|(falls, _)| *falls).collect();
+    found.dedup();
+    found.retain(|at| pairs.iter().filter(|(falls, _)| falls == at).count() >= 2);
+    found
+}
+
 /// Whether `insn` writes its memory operand.
 fn writes(insn: &Instruction) -> bool {
     insn.op0_kind() == OpKind::Memory
@@ -722,6 +887,66 @@ mod tests {
         assert_eq!(menu(&[]), [0xb6]);
         // The slot is written again: what is tested is not known.
         assert_eq!(menu(&[0x88, 0x5d, 0x10]), [0u64; 0]); // mov [rbp + 0x10], bl
+    }
+
+    #[test]
+    fn the_new_lists_row_is_made_by_what_only_reads_the_record() {
+        let flags = VoiceRowFlags {
+            self_mute: 0x71,
+            self_deaf: 0x72,
+            last: 0x78,
+        };
+        let makes = |deaf: u8, then: &[u8]| {
+            let mut code = vec![
+                0x55, // push rbp
+                0x48, 0x83, 0xec, 0x30, // sub rsp, 0x30
+                0x48, 0x8d, 0x6c, 0x24, 0x20, // lea rbp, [rsp + 0x20]
+                0x4c, 0x8b, 0x75, 0x48, // mov r14, [rbp + 0x48]: the sixth argument
+                0x4d, 0x8b, 0x4e, 0x48, // mov r9, [r14 + 0x48]
+                0xe8, 0, 0, 0, 0, // call
+                0x41, 0x8a, 0x56, deaf, // mov dl, [r14 + deaf]
+                0x45, 0x8a, 0x4e, 0x71, // mov r9b, [r14 + 0x71]
+            ];
+            code.extend(then);
+            makes_row(&insns(&code), &flags)
+        };
+        assert!(makes(0x72, &[]));
+        assert!(!makes(0x70, &[]), "no deafen flag");
+        // mov [r14 + 0x71], dl: a copy would keep it.
+        assert!(!makes(0x72, &[0x41, 0x88, 0x56, 0x71]));
+    }
+
+    #[test]
+    fn the_voice_menus_channel_is_the_one_two_others_fall_back_on() {
+        // Three optional ids at +0x10, +0x20 and +0x30, copied to [rbp + 8 * n].
+        let copied = |at: u8, slot: u8| {
+            [
+                0x49, 0x8b, 0x46, at, // mov rax, [r14 + at]
+                0x48, 0x89, 0x45, slot, // mov [rbp + slot], rax
+            ]
+        };
+        let falls = |id: u8, other: u8| {
+            [
+                0x48, 0x8b, 0x4d, id, // mov rcx, [rbp + id]
+                0x48, 0x0f, 0x45, 0x4d, other, // cmovne rcx, [rbp + other]
+            ]
+        };
+        let menu = |last: &[u8]| {
+            let mut code = vec![0x4c, 0x8b, 0x75, 0x70]; // mov r14, [rbp + 0x70]
+            for (n, at) in [0x10, 0x18, 0x20, 0x28, 0x30, 0x38].into_iter().enumerate() {
+                code.extend(copied(at, 8 * n as u8));
+            }
+            code.extend(falls(0x28, 0x08));
+            code.extend(falls(0x18, 0x08));
+            code.extend(last);
+            fallbacks(&insns(&code), Arg::Slot(0x70))
+        };
+        assert_eq!(menu(&falls(0x28, 0x18)), [0x30]);
+        assert_eq!(menu(&[]), [0u64; 0], "for one other only");
+        // The slot is written again: it is no longer the options'.
+        let mut again = vec![0x48, 0x89, 0x5d, 0x28]; // mov [rbp + 0x28], rbx
+        again.extend(falls(0x28, 0x18));
+        assert_eq!(menu(&again), [0u64; 0]);
     }
 
     /// Linux 2.0.101989's icons' function in short: the record in `rsi`, then in `r14`.
