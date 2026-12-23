@@ -287,6 +287,7 @@ impl ReadReceipts {
             "Shows Sent and Seen under your last message in a DM, estimated from the other person's activity",
         );
         manifest.authors = vec!["ibryew".into()];
+        manifest.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         ReadReceipts { manifest, receipts }
     }
 
