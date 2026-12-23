@@ -487,8 +487,8 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<u64>,
     },
-    /// Subscribe to the track SpotifyControls asked Spotify for while your status is Invisible (no
-    /// gateway event names it then): the loader's card shows it. An older proxy drops the
+    /// Subscribe to the track SpotifyControls asked Spotify for while your status is Invisible or
+    /// the track is paused (no gateway event names it then): the loader's card shows it. An older proxy drops the
     /// connection.
     #[serde(rename = "spotify.sub")]
     SpotifySub,
@@ -498,7 +498,24 @@ pub enum Msg {
     SpotifyPush {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         track: Option<WireTrack>,
+        /// Whether shuffle is on, and Spotify's word for what repeat is at; without them, off.
+        #[serde(default)]
+        shuffle: bool,
+        #[serde(default)]
+        repeat: String,
     },
+}
+
+/// `phoecord_plugins::spotify_controls::Links` on the wire.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireLinks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    /// Each artist's name and ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artists: Vec<(String, Option<String>)>,
 }
 
 /// `phoecord_plugins::spotify_controls::Track` on the wire (this module is built without that crate
@@ -512,9 +529,14 @@ pub struct WireTrack {
     /// The cover's hash; its link is always built on Spotify's image host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<String>,
+    #[serde(default)]
+    pub links: WireLinks,
     /// Unix milliseconds.
     pub start_ms: u64,
     pub end_ms: u64,
+    /// When it was found paused; without it the track plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_ms: Option<u64>,
 }
 
 /// `phoecord_plugins::soundboard_to_voice::Mic` on the wire.
@@ -1809,15 +1831,27 @@ mod tests {
     fn a_track_crosses_the_pipe() {
         let push = super::Msg::SpotifyPush {
             track: Some(super::WireTrack {
+                links: super::WireLinks {
+                    track: Some("T1".into()),
+                    album: None,
+                    artists: vec![("A".into(), Some("R1".into())), ("B".into(), None)],
+                },
                 title: "Song".into(),
                 artists: "A, B".into(),
                 album: Some("Album".into()),
                 cover: Some("ab67616d".into()),
                 start_ms: 1_000_000,
                 end_ms: 1_200_000,
+                paused_ms: Some(1_050_000),
             }),
+            shuffle: true,
+            repeat: "track".into(),
         };
-        let none = super::Msg::SpotifyPush { track: None };
+        let none = super::Msg::SpotifyPush {
+            track: None,
+            shuffle: false,
+            repeat: "off".into(),
+        };
         for msg in [super::Msg::SpotifySub, push, none] {
             let wire = super::encode_line(&msg).unwrap();
             assert_eq!(super::decode_line(&wire).unwrap(), msg);

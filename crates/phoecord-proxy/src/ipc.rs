@@ -1146,16 +1146,31 @@ fn serve_fake_nitro<W: Write>(
 /// shorter.
 const TRACK_TEXT: usize = 300;
 
+/// The most artists sent with their links, more than the card has room for.
+const TRACK_ARTISTS: usize = 20;
+
 /// `track` on the wire: of its cover's link only the hash goes.
 fn wire_track(track: &phoecord_plugins::spotify_controls::Track) -> ipc::WireTrack {
     let short = |s: &str| s.chars().take(TRACK_TEXT).collect::<String>();
+    let links = &track.links;
     ipc::WireTrack {
+        links: ipc::WireLinks {
+            track: links.track.clone(),
+            album: links.album.clone(),
+            artists: links
+                .artists
+                .iter()
+                .take(TRACK_ARTISTS)
+                .map(|(name, id)| (short(name), id.clone()))
+                .collect(),
+        },
         title: short(&track.title),
         artists: short(&track.artists),
         album: track.album.as_deref().map(short),
         cover: track.cover_hash().map(str::to_string),
         start_ms: track.start_ms,
         end_ms: track.end_ms,
+        paused_ms: track.paused_ms,
     }
 }
 
@@ -1168,8 +1183,12 @@ fn serve_spotify<W: Write>(
 ) -> String {
     loop {
         let (track, seen) = player.asked();
+        // Read after `seen`: a change in between is pushed again at once.
+        let modes = player.asked_modes();
         let push = Msg::SpotifyPush {
             track: track.as_ref().map(wire_track),
+            shuffle: modes.shuffle,
+            repeat: modes.repeat.word().into(),
         };
         if let Err(e) = reply_to(writer, &push) {
             return format!("spotify push: write failed: {e}");
@@ -2140,17 +2159,24 @@ mod tests {
     fn a_track_is_sent_with_its_covers_hash_only_and_fits_a_line() {
         let long = "\u{1F3B5}".repeat(100_000);
         let track = phoecord_plugins::spotify_controls::Track {
+            links: Default::default(),
             title: long.clone(),
             artists: long.clone(),
             album: Some(long),
             cover: Some("https://i.scdn.co/image/ab67616d".into()),
             start_ms: 1_000_000,
             end_ms: 1_200_000,
+            paused_ms: Some(1_050_000),
         };
         let sent = wire_track(&track);
         assert_eq!(sent.cover.as_deref(), Some("ab67616d"));
         assert_eq!((sent.start_ms, sent.end_ms), (1_000_000, 1_200_000));
-        let push = Msg::SpotifyPush { track: Some(sent) };
+        assert_eq!(sent.paused_ms, Some(1_050_000));
+        let push = Msg::SpotifyPush {
+            track: Some(sent),
+            shuffle: true,
+            repeat: "track".into(),
+        };
         assert!(ipc::encode_line(&push).unwrap().len() < ipc::MAX_LINE);
     }
 
@@ -2167,12 +2193,14 @@ mod tests {
                 self.0.push(ipc::decode_line(b.trim_ascii_end()).unwrap());
                 if self.0.len() == 1 {
                     let track = Track {
+                        links: Default::default(),
                         title: "Song".into(),
                         artists: "A".into(),
                         album: None,
                         cover: None,
                         start_ms: 1_000_000,
                         end_ms: 1_200_000,
+                        paused_ms: None,
                     };
                     assert!(self.1.set_asked(Some(7), Some(track)));
                 }
@@ -2190,7 +2218,7 @@ mod tests {
             .0
             .iter()
             .map(|m| match m {
-                Msg::SpotifyPush { track } => track.as_ref().map(|t| t.title.as_str()),
+                Msg::SpotifyPush { track, .. } => track.as_ref().map(|t| t.title.as_str()),
                 other => panic!("{other:?}"),
             })
             .collect();
