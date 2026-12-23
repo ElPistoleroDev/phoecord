@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.2. **107 tasks: 94 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
+23.12.2026, release 1.5.2. **108 tasks: 95 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
 
 | Left to do | Owner |
 |:--|:--|
@@ -15,7 +15,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 | **P.98** FakeDeafen: the mark and the menu entry on Linux | Nanda |
 | **P.104** WebScreenShare ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) | meeeooooowwwwwww |
 
-Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.94, P.95, P.96, P.97 (new channel list), P.98, P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
+Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.94, P.95, P.96, P.97 (new channel list), P.98, P.100, P.101, P.103, P.105, P.106, P.108. A bug there is reported as any other.
 
 **Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do. The history of each task is in [the archive](../re/notes/plan-phase-2-plugins-2026-12-22.md).
 
@@ -23,7 +23,7 @@ Released, tested on stand-ins and found in the client's code, but nobody of the 
 
 | Developer | Area | Done | Open |
 |:--|:--|:--|:--|
-| Nanda | loader, sounds, themes, everything not assigned | P.1, P.13, P.27, P.29, P.33, P.46, P.71, P.72, P.74, P.76, P.81, P.84, P.85, P.87, P.88, P.99, P.100, P.103, P.105 | P.94, P.98 |
+| Nanda | loader, sounds, themes, everything not assigned | P.1, P.13, P.27, P.29, P.33, P.46, P.71, P.72, P.74, P.76, P.81, P.84, P.85, P.87, P.88, P.99, P.100, P.103, P.105, P.108 | P.94, P.98 |
 | ken | profile, Friends, the Linux locators (Phase 2's 2.4.34) | P.2, P.3, P.4, P.32, P.61, P.63, P.70, P.73, P.79 | — |
 | meeeooooowwwwwww | message rows, chat input, server rail, DM list | P.6, P.7, P.8, P.9, P.10, P.11, P.14, P.26, P.35, P.36, P.40, P.42, P.45, P.62, P.64, P.69, P.90, P.91, P.101, P.102, P.106 | P.104 |
 | jinjer | media, pictures, stickers, role colours in voice; the main session runs his Windows checks | P.16, P.28, P.34, P.44, P.47, P.48, P.49, P.50, P.51, P.52, P.53, P.55, P.56, P.78, P.83, P.97 | P.96 |
@@ -102,6 +102,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.105** | GameActivityToggle | ✅ done, 1.4.1 | Nanda | — |
 | **P.106** | TimezoneDB | ✅ done, 1.4.3 | meeeooooowwwwwww | the line in the profile popout |
 | **P.107** | ReadReceipts | ✅ done | ibryew | group DMs, servers ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) |
+| **P.108** | QuickSwitcherFilter | ✅ done, 1.5.3 | Nanda | Linux, macOS |
 | **P.26** | AddAttachments | ✅ done | meeeooooowwwwwww | — |
 | **P.27** | BetterGifPicker | ✅ done | Nanda | — |
 | **P.28** | BetterUploadButton | ✅ done, 1.3.7 | jinjer | Linux |
