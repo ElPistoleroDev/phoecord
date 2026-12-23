@@ -59,7 +59,7 @@ Download the installer for Windows, Linux or macOS from **[phoecord.dev/download
 
 ## Plugins
 
-Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English, Russian, Polish and Spanish.
+Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English, Russian, Polish, Spanish and Turkish.
 
 <details>
 <summary>Some of the plugins that ship today (grouped)</summary>

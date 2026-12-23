@@ -34,7 +34,7 @@ A large document starts with a line `Checked against code: <sha>, <date>.` Whoev
 - One task per PR, and the whole task: a part of a task gets its own PR only when it unblocks another task (Phase 2 ruling, 2026-12-01). The PR template's checklist is part of the work, not decoration.
 - A new plan copies the shape of [`docs/phase-1/`](phase-1/): `README.md` (with the task table), `AGENTS.md`, `ai/spec.md`, `ai/plan.md`, `ai/ledger.md`.
 - An owner decision is never changed silently: a new `Ruling:` line plus the edit in the same commit. Format: [`docs/_template/ruling.md`](_template/ruling.md).
-- Language: all docs, comments, commit messages and PRs are **English**. User-facing strings of the app are localized (English source, full Russian translation, partial Polish and Spanish; ARCHITECTURE.md, "Localization").
+- Language: all docs, comments, commit messages and PRs are **English**. User-facing strings of the app are localized (English source, full Russian translation, partial Polish, Spanish and Turkish; ARCHITECTURE.md, "Localization").
 
 ## Never
 
