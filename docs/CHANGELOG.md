@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS (Apple Silicon): Discord Phoenix 2.0.x opened through PhoeCord showed only "Build expired", on a new build too (a user's report). PhoeCord's own patch for the "No Access" screen brought it up; it is no longer made on these builds. An account without early access sees Discord's "No Access" screen there.
 - Windows: Discord could hang as it started, with a window that never answers (rare; seen once after an update, not in the ten starts after it). PhoeCord holds Discord's threads for a moment while it puts a hook in, and in that moment waited for a lock one of them had. It now needs no such lock.
 
 ## [1.5.5] - 2026-12-23

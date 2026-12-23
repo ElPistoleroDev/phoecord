@@ -2014,14 +2014,12 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
 /// `cmp w, #2` as an arm64 word, whose register field is masked out.
 pub const CMP_NO_GATE_MASK: (u32, u32) = (0xFFFF_FC1F, 0x7100_081F);
 
-/// `cmp wzr, wzr`, which leaves the Z flag set so the `b.eq` after it always branches.
-pub const CMP_EQUAL: [u8; 4] = [0xFF, 0x03, 0x1F, 0x6B];
-
 /// arm64 Stable 2.0.101652: the read returns an `Arc` to the gate's state, or null, and its
 /// callers load the state's `u32` at some offset and compare it with 2 ([`NO_GATE`]'s answer).
 /// The blocked page only reports the screen; the sign-in view that shows it is the other caller
-/// that makes that compare. Returns the address of that `cmp w, #2`; the loader turns it into
-/// [`CMP_EQUAL`], so the view always sees "no gate".
+/// that makes that compare. Returns the address of that `cmp w, #2`. The loader only tells by it
+/// that there is no read to answer: forced equal, the view shows "Build expired" to an account that
+/// has Phoenix (2.0.101989, 2.0.102170).
 pub fn access_gate_compare(ix: &Index<'_>) -> Found<usize> {
     const PAGE: usize = 14;
     const VIEW: usize = 80;
