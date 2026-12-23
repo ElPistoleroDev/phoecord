@@ -17,7 +17,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 |:---|:---|:---|
 | [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
 | [Phase 2](phase-2/README.md) | 79 | 2.4.34, the Linux locators new builds miss (ken) |
-| [Phase 2 plugins](phase-2-plugins/README.md) | 108: 95 done, 7 removed or archived, 1 not needed | 1 to do (P.104), 3 partly done (P.94, P.96, P.98), 1 put off (P.86) |
+| [Phase 2 plugins](phase-2-plugins/README.md) | 108: 96 done, 7 removed or archived, 1 not needed | 1 to do (P.104), 2 partly done (P.94, P.96), 1 put off (P.86) |
 | [Phase 3](phase-3/README.md) | 20 | none; 3.4.6 deferred |
 
 ---

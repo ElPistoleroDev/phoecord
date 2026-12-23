@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - AppIcon (`[plugins.app_icon]`, off by default, Windows, needs a client restart): Phoenix's icon in one of ten colours, in a colour of your own or as your own picture, on the taskbar, in Alt+Tab, in the Start menu and on the desktop shortcut. PhoeCord recolours the client's own icon on your PC; nothing of Discord's is shipped or changed, and with the plugin off the icon goes back. English, Russian, Polish and Spanish.
+- FakeDeafen on Linux (x86-64), as on Windows since 1.4.4: while it is on, your own row under the voice channel shows Discord's muted and deafened icons, and a right click on that row has "Turn fake deafen on" (or "off"). Found on Linux 2.0.101989, 2.0.102028 and 2.0.102037; not seen live yet. (P.98)
 
 ## [1.5.4] - 2026-12-23
 
