@@ -43,9 +43,13 @@ libc = "0.2"
 # The Linux detours (`linux::detour`, 3.4.3): `retour` no longer builds for x86-64 Linux (its
 # `stdcall` / `fastcall` impls are rejected there), so the prologue is relocated with iced's block
 # encoder, the decoder `phoecord-sigs` already uses. `instr_info`: the profile's footer call is
-# found by following a stack slot through the render (3.4.4).
+# found by following a stack slot through the render (3.4.4). On Windows the decoder alone, for
+# the same call (`hooks::profile`).
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "block_encoder", "instr_info"], optional = true }
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder", "instr_info"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 retour = { version = "0.3", default-features = false, optional = true }

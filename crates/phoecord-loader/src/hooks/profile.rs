@@ -22,8 +22,9 @@
 //!   A frame is still outside the card, so the sections are first offered to the card's body
 //!   (`profile-body`). The render appends the card's footer (the "View Full Profile" button, the
 //!   message box) to that `div` with one call, `(out, body, footer)`, which is redirected too,
-//!   and the sections go in before the footer. Found by [`footer_call`]: the last child push
-//!   before the call to the preview's body.
+//!   and the sections go in before the footer. Found by [`footer_call`]: the child push right
+//!   before the call to the preview's body, told by what the pushing function does
+//!   ([`child_push`]), since its bytes differ from one client build to the next.
 //! * **Linux (3.4.4):** the client calls through GOT slots (`call [rip + slot]`), so the frames'
 //!   calls are found by the slots that hold `into_any_element`, and redirected by pointing the
 //!   call at a slot of ours. The footer is pushed into the body by a call found by following the
@@ -39,6 +40,8 @@ use crate::hooks::ProcessMemory;
 use crate::hooks::abi::Memory;
 #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
 use crate::hooks::context_menu::redirect_call;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use crate::hooks::element::CHILDREN;
 use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
@@ -168,36 +171,244 @@ type BodyEnd = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
 /// The client's footer-appending function, once its call is redirected.
 static BODY: OnceLock<BodyEnd> = OnceLock::new();
 
-/// How that function starts (0.1.0.2498): it pushes an optional child into `body + 0x40`, a
-/// `Div`'s children. `push rbp, rsi; sub rsp, 0x58; lea rbp, [rsp+0x50]; mov [rbp], -2;
-/// mov rsi, rcx; movups xmm0, [r8]; movups xmm1, [r8+0x10]; movaps [rbp-0x20], xmm1;
-/// movaps [rbp-0x30], xmm0; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; lea rdx, [rbp-0x30];
-/// call`. Many calls in the client start so, which is why [`footer_call`] looks only in the
-/// profile's render.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// How that function starts on 0.1.0.2498 up to 2.0.101652: it pushes an optional child into
+/// `body + 0x40`, a `Div`'s children. `push rbp, rsi; sub rsp, 0x58; lea rbp, [rsp+0x50];
+/// mov [rbp], -2; mov rsi, rcx; movups xmm0, [r8]; movups xmm1, [r8+0x10];
+/// movaps [rbp-0x20], xmm1; movaps [rbp-0x30], xmm0; mov [rbp-8], rdx; lea rcx, [rdx+0x40];
+/// lea rdx, [rbp-0x30]; call`. Later builds compile the same function otherwise (2.0.101989
+/// passes the child on without copying it, 2.0.102155 copies it through other registers), and
+/// [`child_push`] tells those by what they do.
+#[cfg(all(windows, target_arch = "x86_64"))]
 const CHILD_PUSH: [u8; 52] = [
     0x55, 0x56, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8D, 0x6C, 0x24, 0x50, 0x48, 0xC7, 0x45, 0x00, 0xFE,
     0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCE, 0x41, 0x0F, 0x10, 0x00, 0x41, 0x0F, 0x10, 0x48, 0x10, 0x0F,
     0x29, 0x4D, 0xE0, 0x0F, 0x29, 0x45, 0xD0, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40, 0x48,
     0x8D, 0x55, 0xD0, 0xE8,
 ];
+/// How much of a function [`child_push`] reads (2.0.102155: `0x57` bytes to its `ret`).
+#[cfg(all(windows, target_arch = "x86_64"))]
+const PUSH_READ: usize = 0x80;
 /// The id of the card's body.
 const BODY_NAME: &[u8] = b"profile-body";
 /// The id of the body of a profile being previewed, which the function the render calls right
 /// after the footer names.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(all(windows, target_arch = "x86_64"))]
 const PREVIEW_NAME: &[u8] = b"preview-body";
 /// How far into that function its name is looked for (0.1.0.2498: `0x25`).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(all(windows, target_arch = "x86_64"))]
 const PREVIEW_WITHIN: usize = 0x80;
 /// How far before a frame's call the body's name is looked for (0.1.0.2498: `0x2550`).
 const BODY_WITHIN: usize = 0x4000;
 
+/// Whether `code`, a function's start (Win64), is `fn(out, div, &child) -> out` that pushes the
+/// child into `div`'s children and moves the `div` to `out`. It is run in the head from its first
+/// instruction to its `ret`, and everything it does must be exactly this:
+///
+/// 1. one call with `div +` [`CHILDREN`] and the child, as given or as a whole copy (its 32
+///    bytes) on the function's own stack;
+/// 2. one call `(out, div, size)`, the move, with room for the children in `size`;
+/// 3. a return of `out`.
+///
+/// Between them only registers and its own stack may change: a branch, a third call, a write
+/// elsewhere or an instruction not known here is a no.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn child_push(code: &[u8]) -> bool {
+    use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
+    use std::collections::HashMap;
+
+    /// What a register or a stack slot holds.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Holds {
+        Out,
+        /// The address this far into the `div`.
+        Div(u64),
+        /// The address this far into the child.
+        Child(u64),
+        /// The address of the function's own stack, from its `rsp` at entry.
+        Stack(i64),
+        /// 16 bytes of the child, from this far in.
+        Bytes(u64),
+        Number(u64),
+    }
+    type Regs = HashMap<Register, Holds>;
+
+    /// The address of `ins`'s memory operand.
+    fn address(ins: &Instruction, regs: &Regs) -> Option<Holds> {
+        if ins.memory_index() != Register::None || ins.segment_prefix() != Register::None {
+            return None;
+        }
+        let far = ins.memory_displacement64();
+        match regs.get(&ins.memory_base())? {
+            Holds::Div(at) => Some(Holds::Div(at.wrapping_add(far))),
+            Holds::Child(at) => Some(Holds::Child(at.wrapping_add(far))),
+            Holds::Stack(at) => Some(Holds::Stack(at.wrapping_add(far as i64))),
+            _ => None,
+        }
+    }
+
+    let mut regs: Regs = HashMap::from([
+        (Register::RCX, Holds::Out),
+        (Register::RDX, Holds::Div(0)),
+        (Register::R8, Holds::Child(0)),
+        (Register::RSP, Holds::Stack(0)),
+    ]);
+    let mut stack: HashMap<i64, Holds> = HashMap::new();
+    let mut calls = 0;
+    for ins in Decoder::with_ip(64, code, 0, DecoderOptions::NONE) {
+        if ins.is_invalid() {
+            return false;
+        }
+        let kinds = (ins.op0_kind(), ins.op1_kind());
+        let Some(&Holds::Stack(rsp)) = regs.get(&Register::RSP) else {
+            return false;
+        };
+        match (ins.mnemonic(), kinds) {
+            (Mnemonic::Nop, _) => {}
+            (Mnemonic::Push, (OpKind::Register, _)) => {
+                regs.insert(Register::RSP, Holds::Stack(rsp - 8));
+                stack.remove(&(rsp - 8));
+            }
+            (Mnemonic::Pop, (OpKind::Register, _)) => {
+                regs.remove(&ins.op0_register());
+                regs.insert(Register::RSP, Holds::Stack(rsp + 8));
+            }
+            (Mnemonic::Sub | Mnemonic::Add, (OpKind::Register, _))
+                if ins.op0_register() == Register::RSP
+                    && matches!(kinds.1, OpKind::Immediate8to64 | OpKind::Immediate32to64) =>
+            {
+                let by = ins.immediate(1) as i64;
+                let by = if ins.mnemonic() == Mnemonic::Sub {
+                    -by
+                } else {
+                    by
+                };
+                regs.insert(Register::RSP, Holds::Stack(rsp + by));
+            }
+            (Mnemonic::Lea, (OpKind::Register, OpKind::Memory)) => {
+                let Some(at) = address(&ins, &regs) else {
+                    return false;
+                };
+                regs.insert(ins.op0_register(), at);
+            }
+            (Mnemonic::Mov, (OpKind::Register, OpKind::Register)) => {
+                let (to, from) = (ins.op0_register(), ins.op1_register());
+                // A part of a register is not followed.
+                if to.full_register() != to || from.full_register() != from {
+                    return false;
+                }
+                match regs.get(&from).copied() {
+                    Some(held) => regs.insert(to, held),
+                    None => regs.remove(&to),
+                };
+            }
+            (
+                Mnemonic::Mov,
+                (
+                    OpKind::Register,
+                    OpKind::Immediate32 | OpKind::Immediate64 | OpKind::Immediate32to64,
+                ),
+            ) => {
+                let to = ins.op0_register().full_register();
+                regs.insert(to, Holds::Number(ins.immediate(1)));
+            }
+            // Loads: of the child's bytes, or of what was kept on the stack.
+            (
+                Mnemonic::Mov | Mnemonic::Movups | Mnemonic::Movaps,
+                (OpKind::Register, OpKind::Memory),
+            ) => {
+                let to = ins.op0_register();
+                let held = match address(&ins, &regs) {
+                    Some(Holds::Child(at)) if to.is_xmm() => Some(Holds::Bytes(at)),
+                    Some(Holds::Stack(at)) if to.is_gpr64() => stack.get(&at).copied(),
+                    _ => None,
+                };
+                let Some(held) = held else {
+                    return false;
+                };
+                regs.insert(to, held);
+            }
+            // Stores: on its own stack only, below what the caller has there.
+            (
+                Mnemonic::Mov | Mnemonic::Movups | Mnemonic::Movaps,
+                (OpKind::Memory, OpKind::Register | OpKind::Immediate32to64),
+            ) => {
+                let size = ins.memory_size().size() as i64;
+                let Some(Holds::Stack(at)) = address(&ins, &regs) else {
+                    return false;
+                };
+                if at < rsp || at + size > 0 {
+                    return false;
+                }
+                stack.retain(|&slot, held| {
+                    let room = if matches!(held, Holds::Bytes(_)) {
+                        16
+                    } else {
+                        8
+                    };
+                    slot + room <= at || at + size <= slot
+                });
+                if kinds.1 == OpKind::Register
+                    && let Some(&held) = regs.get(&ins.op1_register())
+                {
+                    stack.insert(at, held);
+                }
+            }
+            (Mnemonic::Call, (OpKind::NearBranch64, _)) => {
+                let arg = |reg| regs.get(&reg).copied();
+                let as_expected = match calls {
+                    0 => {
+                        let child = match arg(Register::RDX) {
+                            Some(Holds::Child(0)) => true,
+                            Some(Holds::Stack(at)) => {
+                                stack.get(&at) == Some(&Holds::Bytes(0))
+                                    && stack.get(&(at + 16)) == Some(&Holds::Bytes(16))
+                            }
+                            _ => false,
+                        };
+                        child && arg(Register::RCX) == Some(Holds::Div(CHILDREN as u64))
+                    }
+                    1 => {
+                        arg(Register::RCX) == Some(Holds::Out)
+                            && arg(Register::RDX) == Some(Holds::Div(0))
+                            && matches!(arg(Register::R8), Some(Holds::Number(size))
+                                if size > CHILDREN as u64 && size <= 0x400)
+                    }
+                    _ => false,
+                };
+                if !as_expected {
+                    return false;
+                }
+                calls += 1;
+                // What a call keeps (Win64); the child was consumed by the first one.
+                regs.retain(|reg, _| {
+                    matches!(
+                        reg,
+                        Register::RBX
+                            | Register::RBP
+                            | Register::RSI
+                            | Register::RDI
+                            | Register::RSP
+                            | Register::R12
+                            | Register::R13
+                            | Register::R14
+                            | Register::R15
+                    )
+                });
+            }
+            (Mnemonic::Ret, _) => {
+                return calls == 2 && rsp == 0 && regs.get(&Register::RAX) == Some(&Holds::Out);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The call that appends the card's footer: after the `lea` of [`BODY_NAME`] and before
-/// `frame`, a frame's call, the last call to a function starting with [`CHILD_PUSH`] before the
-/// first call to the preview's body. `code` starts at address `at`; `named`, `pushes` and
-/// `previews` say what is at an address.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// `frame`, a frame's call, the child push with no other call between it and the first call to
+/// the preview's body, which must be given what the push made (its `out`). `code` starts at
+/// address `at`; `named`, `pushes` and `previews` say what is at an address.
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn footer_call(
     code: &[u8],
     at: usize,
@@ -206,6 +417,7 @@ fn footer_call(
     pushes: &dyn Fn(usize) -> bool,
     previews: &dyn Fn(usize) -> bool,
 ) -> Option<usize> {
+    use iced_x86::{Decoder, DecoderOptions, FlowControl, Mnemonic, OpKind, Register};
     let end = frame.checked_sub(at)?.min(code.len());
     let from = end.saturating_sub(BODY_WITHIN);
     let window = &code[from..end];
@@ -216,17 +428,53 @@ fn footer_call(
             && w[2] & 0xC7 == 0x05
             && named(relative(at + from + i + 7, &w[3..]), BODY_NAME)
     })?;
-    let mut pushed = None;
-    for (i, w) in window[name..].windows(5).enumerate() {
-        if w[0] != 0xE8 {
-            continue;
+    // The frame's slots `rcx` and `rdx` were last given: `lea r, [rbp + d]`.
+    let mut slots: [Option<(Register, u64)>; 2] = [None; 2];
+    // The last call, when it was a child push, and the slot of its `out`.
+    let mut pushed: Option<(usize, (Register, u64))> = None;
+    let start = from + name;
+    let decoder = Decoder::with_ip(
+        64,
+        &code[start..end],
+        (at + start) as u64,
+        DecoderOptions::NONE,
+    );
+    for ins in decoder {
+        if ins.is_invalid() {
+            return None;
         }
-        let site = at + from + name + i;
-        let target = relative(site + 5, &w[1..]);
-        if pushes(target) {
-            pushed = Some(site);
-        } else if previews(target) {
-            return pushed;
+        match ins.flow_control() {
+            FlowControl::Next => {
+                if ins.op_count() == 0 || ins.op0_kind() != OpKind::Register {
+                    continue;
+                }
+                let slot = match ins.op0_register().full_register() {
+                    Register::RCX => &mut slots[0],
+                    Register::RDX => &mut slots[1],
+                    _ => continue,
+                };
+                let from_frame = ins.mnemonic() == Mnemonic::Lea
+                    && matches!(ins.memory_base(), Register::RBP | Register::RSP)
+                    && ins.memory_index() == Register::None;
+                *slot = from_frame.then(|| (ins.memory_base(), ins.memory_displacement64()));
+            }
+            FlowControl::Call if ins.op0_kind() == OpKind::NearBranch64 => {
+                let target = ins.near_branch_target() as usize;
+                let [out, given] = std::mem::take(&mut slots);
+                if previews(target) {
+                    return pushed
+                        .filter(|&(_, made)| given == Some(made))
+                        .map(|(site, _)| site);
+                }
+                pushed = out
+                    .filter(|_| given.is_some() && pushes(target))
+                    .map(|out| (ins.ip() as usize, out));
+            }
+            // Any other call or a branch: what follows is not right after the push.
+            _ => {
+                slots = [None; 2];
+                pushed = None;
+            }
         }
     }
     None
@@ -625,6 +873,8 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
                     Ok(_) => log("profile surface: sections go into the card's body"),
                     Err(e) => log(&format!("profile surface: the body is left ({e})")),
                 }
+            } else {
+                log("profile surface: the body is left (its call cannot be read)");
             }
         }
         None => log("profile surface: sections stay below the card (no footer call)"),
@@ -647,13 +897,25 @@ fn footer_site(
     frame: usize,
     named: &dyn Fn(usize, &[u8]) -> bool,
 ) -> Option<usize> {
+    footer_site_in(&ProcessMemory, code, at, frame, named)
+}
+
+/// [`footer_site`], with the functions the calls go to read from `memory`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn footer_site_in(
+    memory: &dyn Memory,
+    code: &[u8],
+    at: usize,
+    frame: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Option<usize> {
     let pushes = |address: usize| {
-        let mut read = [0u8; CHILD_PUSH.len()];
-        ProcessMemory.read(address, &mut read) && read == CHILD_PUSH
+        let mut read = [0u8; PUSH_READ];
+        memory.read(address, &mut read) && (read.starts_with(&CHILD_PUSH) || child_push(&read))
     };
     let previews = |address: usize| {
         let mut read = [0u8; PREVIEW_WITHIN];
-        ProcessMemory.read(address, &mut read)
+        memory.read(address, &mut read)
             && read.windows(7).enumerate().any(|(i, w)| {
                 matches!(w[0], 0x48 | 0x4C)
                     && w[1] == 0x8D
@@ -1275,35 +1537,216 @@ mod tests {
         }
     }
 
+    /// Puts `op` and the `rel32` that reaches `to` at the end of `code`, which starts at `at`.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn to(code: &mut Vec<u8>, at: usize, op: &[u8], to: usize) -> usize {
+        let site = at + code.len();
+        code.extend_from_slice(op);
+        let end = at + code.len() + 4;
+        code.extend_from_slice(&((to as i64 - end as i64) as i32).to_le_bytes());
+        site
+    }
+
     #[test]
-    fn the_footer_call_is_the_last_child_push_before_the_previews_body() {
-        // `push` (before the name), `lea rax, [name]`, `push`, `push`, `preview`, `push`.
-        let mut code = vec![0u8; 0x40];
-        let at = 0x1000;
-        let put = |code: &mut Vec<u8>, i: usize, op: &[u8], to: usize| {
-            let end = i + op.len() + 4;
-            code[i..i + op.len()].copy_from_slice(op);
-            let rel = (to as i64 - (at + end) as i64) as i32;
-            code[i + op.len()..end].copy_from_slice(&rel.to_le_bytes());
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn the_footer_call_is_the_child_push_right_before_the_previews_body() {
+        const AT: usize = 0x1000;
+        const NAME: usize = 0x9000;
+        const PUSH: usize = 0x7000;
+        const PREVIEW: usize = 0x8000;
+        const OTHER: usize = 0x6000;
+        const LEA_RCX: [u8; 3] = [0x48, 0x8D, 0x8D];
+        const LEA_RDX: [u8; 3] = [0x48, 0x8D, 0x95];
+        // `lea rcx, [rbp + out]; lea rdx, [rbp + body]; call function`, or `None` without a
+        // call: the site.
+        let call = |code: &mut Vec<u8>, out: u32, body: u32, function: usize| {
+            code.extend_from_slice(&LEA_RCX);
+            code.extend_from_slice(&out.to_le_bytes());
+            code.extend_from_slice(&LEA_RDX);
+            code.extend_from_slice(&body.to_le_bytes());
+            to(code, AT, &[0xE8], function)
         };
-        let (name, push, preview) = (0x9000, 0x7000, 0x8000);
-        put(&mut code, 0x00, &[0xE8], push);
-        put(&mut code, 0x08, &[0x48, 0x8D, 0x05], name);
-        put(&mut code, 0x10, &[0xE8], push);
-        put(&mut code, 0x18, &[0xE8], push);
-        put(&mut code, 0x20, &[0xE8], preview);
-        put(&mut code, 0x28, &[0xE8], push);
-        let named = |a: usize, n: &[u8]| a == name && n == BODY_NAME;
-        let pushes = |a: usize| a == push;
-        let previews = |a: usize| a == preview;
-        let call = |frame| footer_call(&code, at, frame, &named, &pushes, &previews);
-        assert_eq!(call(at + 0x30), Some(at + 0x18));
+        let find = |code: &[u8], frame: usize, name: usize| {
+            footer_call(
+                code,
+                AT,
+                frame,
+                &|a, n| a == name && n == BODY_NAME,
+                &|a| a == PUSH,
+                &|a| a == PREVIEW,
+            )
+        };
+        // A push before the name, the name, two pushes, `between`, the preview, a push.
+        let render = |between: &[u8], preview_of: u32| {
+            let mut code = Vec::new();
+            call(&mut code, 0x100, 0x200, PUSH);
+            to(&mut code, AT, &[0x4C, 0x8D, 0x05], NAME);
+            call(&mut code, 0x100, 0x200, PUSH);
+            let footer = call(&mut code, 0x200, 0x100, PUSH);
+            code.extend_from_slice(between);
+            let preview = call(&mut code, 0x300, preview_of, PREVIEW);
+            let last = call(&mut code, 0x200, 0x300, PUSH);
+            (code, footer, preview, last)
+        };
+        // `nop; xor eax, eax; mov [rbp + 0x10], al`, what stands there in the client.
+        let (code, footer, preview, last) = render(&[0x90, 0x31, 0xC0, 0x88, 0x45, 0x10], 0x200);
+        assert_eq!(find(&code, last, NAME), Some(footer));
         // Nothing without the preview's call before the frame's, and nothing without the name.
-        assert_eq!(call(at + 0x20), None);
-        assert_eq!(
-            footer_call(&code, at, at + 0x30, &|_, _| false, &pushes, &previews),
-            None
-        );
+        assert_eq!(find(&code, preview, NAME), None);
+        assert_eq!(find(&code, last, 0), None);
+        // Nothing when the preview is given something else than the push made.
+        let (code, .., last) = render(&[], 0x100);
+        assert_eq!(find(&code, last, NAME), None);
+        // Nothing when a call or a branch stands between them.
+        let other = (OTHER as i32).to_le_bytes();
+        let (code, .., last) = render(&[&[0xE8][..], &other].concat(), 0x200);
+        assert_eq!(find(&code, last, NAME), None);
+        let (code, .., last) = render(&[0x74, 0x00], 0x200);
+        assert_eq!(find(&code, last, NAME), None);
+    }
+
+    /// `push rbp; push rsi; sub rsp, room; lea rbp, [rsp + room - 8]; mov [rbp], -2`.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn push_opening(room: u8) -> Vec<u8> {
+        let mut code = vec![0x55, 0x56, 0x48, 0x83, 0xEC, room];
+        code.extend([0x48, 0x8D, 0x6C, 0x24, room - 8]);
+        code.extend([0x48, 0xC7, 0x45, 0x00, 0xFE, 0xFF, 0xFF, 0xFF]);
+        code
+    }
+
+    /// `call; nop; mov r8d, 0x88; mov rcx, rsi; mov rdx, [rbp-8]; call; mov rax, rsi;
+    /// add rsp, room; pop rsi; pop rbp; ret`.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn push_ending(room: u8) -> Vec<u8> {
+        let mut code = vec![0xE8, 0, 0, 0, 0, 0x90, 0x41, 0xB8, 0x88, 0, 0, 0];
+        code.extend([0x48, 0x89, 0xF1, 0x48, 0x8B, 0x55, 0xF8, 0xE8, 0, 0, 0, 0]);
+        code.extend([0x48, 0x89, 0xF0, 0x48, 0x83, 0xC4, room, 0x5E, 0x5D, 0xC3]);
+        code
+    }
+
+    /// The child handed on as given (2.0.101989): `mov rsi, rcx; mov [rbp-8], rdx;
+    /// lea rcx, [rdx+0x40]; mov rdx, r8`.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    const PUSH_GIVEN: [u8; 14] = [
+        0x48, 0x89, 0xCE, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40, 0x4C, 0x89, 0xC2,
+    ];
+    /// The child copied first (2.0.102155): `mov rax, rdx; mov rsi, rcx; movups xmm0, [r8];
+    /// movups xmm1, [r8+0x10]; lea rdx, [rbp-0x30]; movaps [rdx+0x10], xmm1; movaps [rdx], xmm0;
+    /// mov [rbp-8], rax; lea rcx, [rax+0x40]`.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    const PUSH_COPIED: [u8; 34] = [
+        0x48, 0x89, 0xD0, 0x48, 0x89, 0xCE, 0x41, 0x0F, 0x10, 0x00, 0x41, 0x0F, 0x10, 0x48, 0x10,
+        0x48, 0x8D, 0x55, 0xD0, 0x0F, 0x29, 0x4A, 0x10, 0x0F, 0x29, 0x02, 0x48, 0x89, 0x45, 0xF8,
+        0x48, 0x8D, 0x48, 0x40,
+    ];
+
+    #[test]
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn a_child_push_is_told_by_what_it_does_on_every_build() {
+        let given = [push_opening(0x38), PUSH_GIVEN.into(), push_ending(0x38)].concat();
+        let copied = [push_opening(0x58), PUSH_COPIED.into(), push_ending(0x58)].concat();
+        // 2.0.101652 and before: the opening is `CHILD_PUSH`, its call's opcode the last byte.
+        let older = [&CHILD_PUSH[..51], &push_ending(0x58)].concat();
+        for code in [&given, &copied, &older] {
+            assert!(child_push(code));
+            // Whatever follows the `ret` is another function's.
+            assert!(child_push(&[&code[..], &[0xCC, 0x06]].concat()));
+            // One that is cut before its `ret` is none.
+            assert!(!child_push(&code[..code.len() - 1]));
+        }
+    }
+
+    #[test]
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn a_function_that_does_anything_else_is_no_child_push() {
+        let with = |middle: &[u8], ending: &[u8]| {
+            child_push(&[&push_opening(0x58)[..], middle, ending].concat())
+        };
+        let ending = push_ending(0x58);
+        assert!(with(&PUSH_GIVEN, &ending));
+        let changed = |code: &[u8], at: usize, byte: u8| {
+            let mut code = code.to_vec();
+            code[at] = byte;
+            code
+        };
+        // Another field of the `div`, and a child from somewhere else (`mov rdx, r9`).
+        assert!(!with(&changed(&PUSH_GIVEN, 10, 0x48), &ending));
+        assert!(!with(&changed(&PUSH_GIVEN, 13, 0xCA), &ending));
+        // Half of the child copied twice, and its halves swapped on the stack.
+        assert!(!with(&changed(&PUSH_COPIED, 14, 0x00), &ending));
+        assert!(!with(&changed(&PUSH_COPIED, 22, 0x20), &ending));
+        // A write outside its own stack: `mov [rdx], rcx`, `mov [rbp + 0x60], rcx`.
+        assert!(!with(
+            &[&[0x48, 0x89, 0x0A][..], &PUSH_GIVEN].concat(),
+            &ending
+        ));
+        assert!(!with(
+            &[&[0x48, 0x89, 0x4D, 0x60][..], &PUSH_GIVEN].concat(),
+            &ending
+        ));
+        // A branch, a third call.
+        assert!(!with(&[&[0x74, 0x00][..], &PUSH_GIVEN].concat(), &ending));
+        assert!(!with(
+            &PUSH_GIVEN,
+            &[&[0xE8, 0, 0, 0, 0][..], &ending].concat()
+        ));
+        // A move too small to hold the children, and a return of something else (`rbp`).
+        assert!(!with(&PUSH_GIVEN, &changed(&ending, 8, 0x40)));
+        assert!(!with(&PUSH_GIVEN, &changed(&ending, 26, 0xE8)));
+        assert!(!child_push(&[]));
+    }
+
+    /// The footer's call on real clients: runs only when `PHOECORD_PHOENIX_EXE` names one or more
+    /// local exes (separated like `PATH`), as `tests/real_access_gate.rs`.
+    #[test]
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn the_footer_call_is_found_on_the_given_builds() {
+        struct Sections<'a>(Vec<(usize, &'a [u8])>);
+        impl Memory for Sections<'_> {
+            fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+                self.0.iter().any(|(at, bytes)| {
+                    let from = addr.checked_sub(*at);
+                    match from.and_then(|from| bytes.get(from..from + buf.len())) {
+                        Some(found) => {
+                            buf.copy_from_slice(found);
+                            true
+                        }
+                        None => false,
+                    }
+                })
+            }
+        }
+        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+            return;
+        };
+        for path in std::env::split_paths(&paths) {
+            let data = std::fs::read(&path).unwrap();
+            let pe = crate::pe::Pe::parse(&data).unwrap();
+            let sections = [".text", ".rdata"].map(|name| {
+                let at = pe.section(name).unwrap().virtual_address as usize;
+                (at, pe.section_bytes(name).unwrap())
+            });
+            let (at, code) = sections[0];
+            let memory = Sections(sections.into());
+            let named = |address: usize, name: &[u8]| {
+                let mut read = [0u8; 16];
+                memory.read(address, &mut read[..name.len()]) && read.starts_with(name)
+            };
+            // The `lea` of the panel's frame stands just before the frame's call.
+            let sites: Vec<Option<usize>> = code
+                .windows(7)
+                .enumerate()
+                .filter(|(i, w)| {
+                    matches!(w[0], 0x48 | 0x4C)
+                        && w[1] == 0x8D
+                        && w[2] & 0xC7 == 0x05
+                        && named(relative(at + i + 7, &w[3..]), FRAMES[0])
+                })
+                .map(|(i, _)| footer_site_in(&memory, code, at, at + i, &named))
+                .collect();
+            println!("{}: {sites:x?}", path.display());
+            assert!(matches!(sites[..], [Some(_)]), "{}", path.display());
+        }
     }
 
     #[test]
