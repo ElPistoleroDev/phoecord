@@ -37,8 +37,8 @@
 //! then member overwrites, then `@everyone`. Clicking one picks it ([`holders_window`] is drawn
 //! again with it marked). The right pane has the picked one's permissions, one line each: a box
 //! with ✓ (allowed, green), ✕ (denied, red) or empty (passes through), Discord's name for the
-//! permission ([`permission_label`]) and an ⓘ whose click shows or hides what the permission is
-//! for under its line ([`permission_description`]). A role says allowed or denied about every
+//! permission ([`permission_label`]) and an ⓘ that says what the permission is for while the
+//! pointer is on it ([`permission_description`]). A role says allowed or denied about every
 //! permission; a channel overwrite lists only those it sets. The profile's roles button
 //! (2.4.16) runs the user menu entry. Elsewhere, or for what is not known yet, a notification
 //! says so.
@@ -47,7 +47,7 @@
 //! request for the members named by a channel's overwrites (the plugin sends nothing). The
 //! "granted by" popout and the sort switch of earlier versions are gone from the window; the
 //! `permissionsSortOrder` setting still decides which role [`UserPermissions::granted`] names.
-//! A permission is not shown with a group heading (General, Text, Voice), they come in bit order.
+//! The permissions come in the order Discord lists them, without group headings, as in Vencord.
 
 use crate::state::{Bounded, Members, Users, dispatch_data, is_one_of, patch_text};
 use phoecord_core::route::query_pairs;
@@ -140,6 +140,14 @@ const NAMES: &[(u8, &str)] = &[
     (50, "USE_EXTERNAL_APPS"),
     (51, "PIN_MESSAGES"),
     (52, "BYPASS_SLOWMODE"),
+    (53, "MANAGE_OFFICIAL_MESSAGES"),
+];
+
+/// The named permissions in the order Discord lists them, which Vencord's window keeps.
+const ORDER: &[u8] = &[
+    0, 1, 2, 3, 4, 5, 26, 27, 28, 29, 30, 43, 7, 10, 19, 41, 40, 39, 50, 11, 12, 13, 14, 15, 16,
+    17, 18, 6, 31, 34, 35, 36, 37, 38, 46, 49, 51, 52, 53, 20, 21, 22, 23, 24, 25, 8, 9, 42, 45,
+    48, 32, 33, 44,
 ];
 
 const ADMINISTRATOR: u64 = 1 << 3;
@@ -711,6 +719,11 @@ impl Permissions {
         self.lock().user_name(guild, user)
     }
 
+    /// A user's own name, whatever they are called in a server; `None` when it was not heard.
+    pub fn username(&self, user: u64) -> Option<String> {
+        self.lock().users.username(user).map(str::to_owned)
+    }
+
     /// A server's roles, highest first.
     pub fn roles(&self, guild: u64) -> Vec<Holder> {
         let state = self.lock();
@@ -944,13 +957,12 @@ fn holder_label(host: &dyn Host, holder: &Holder, icon_of: IconOf<'_>) -> (Strin
     }
 }
 
-/// The dot of a holder without a colour of its own, as the client draws a role without one.
-const NO_COLOR: u32 = 0x99AAB5;
-/// The owner's dot.
-const OWNER_COLOR: u32 = 0xF0B232;
+/// The dot of a holder without a colour of its own, as Vencord draws it.
+const NO_COLOR: u32 = 0xC7C8CE;
 /// The modal action of a click on the n-th line of the left pane: `pick:N`.
 const PICK: &str = "pick:";
-/// The modal action of a click on a permission's ⓘ: `info:BIT`.
+/// The modal action of a permission's ⓘ: `info:BIT`. A click on it does nothing, as in Vencord:
+/// the pointer on it is enough.
 const INFO: &str = "info:";
 
 /// What a window is about.
@@ -973,13 +985,11 @@ impl Target {
     }
 }
 
-/// The open window: what it is about, which line of the left pane is picked and which ⓘ is open.
+/// The open window: what it is about and which line of the left pane is picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Window {
     target: Target,
     selected: usize,
-    /// The permission whose description is shown under its line.
-    info: Option<u8>,
 }
 
 /// A channel's overwrites in Vencord's order: the roles (highest first), the members, then
@@ -994,14 +1004,12 @@ fn channel_order(holders: Vec<Holder>, guild: Option<u64>) -> Vec<Holder> {
 
 /// The window of `holders`: Vencord's two panes. At the left each holder (a dot of its colour, its
 /// icon, its name), the `selected` one marked; at the right what that one says about each
-/// permission, with an ⓘ that shows what the permission is for (`info`). A ✕ in the corner
-/// closes it.
+/// permission, with an ⓘ that shows what the permission is for. A ✕ in the corner closes it.
 pub fn holders_window(
     host: &dyn Host,
     title: &str,
     holders: &[Holder],
     selected: usize,
-    info: Option<u8>,
     icon_of: IconOf<'_>,
 ) -> Modal {
     let close =
@@ -1010,10 +1018,9 @@ pub fn holders_window(
     let selected = selected.min(holders.len().saturating_sub(1));
     for (n, holder) in holders.iter().take(MAX_ROWS).enumerate() {
         let (label, icon) = holder_label(host, holder, icon_of);
-        let color = match (holder.kind, holder.color) {
-            (HolderKind::Owner, _) => OWNER_COLOR,
-            (_, 0) => NO_COLOR,
-            (_, color) => color,
+        let color = match holder.color {
+            0 => NO_COLOR,
+            color => color,
         };
         modal = modal.with_side(ModalItem::Entry {
             action: format!("{PICK}{n}"),
@@ -1026,14 +1033,11 @@ pub fn holders_window(
     let Some(holder) = holders.get(selected) else {
         return modal.with(ModalItem::Muted(host.t("window-no-overwrites", &[])));
     };
-    if holder.kind == HolderKind::Owner {
-        modal = modal.with(ModalItem::Alert(host.t("window-is-owner", &[])));
-    }
-    for &(bit, access) in holder.permissions.iter().take(MAX_ROWS) {
-        let note = Some(bit)
-            .filter(|bit| info == Some(*bit))
-            .map(|bit| permission_description(host, bit))
-            .filter(|text| !text.is_empty());
+    let mut permissions = holder.permissions.clone();
+    let place = |bit: u8| ORDER.iter().position(|b| *b == bit).unwrap_or(ORDER.len());
+    permissions.sort_by_key(|(bit, _)| (place(*bit), *bit));
+    for &(bit, access) in permissions.iter().take(MAX_ROWS) {
+        let note = Some(permission_description(host, bit)).filter(|text| !text.is_empty());
         modal = modal.with(ModalItem::Flag {
             label: permission_label(host, bit),
             state: Some(access == Access::Allowed),
@@ -1105,7 +1109,8 @@ impl PermissionsViewer {
                 let found = self.model.user(guild, user)?;
                 let name = self
                     .model
-                    .member_name(guild, user)
+                    .username(user)
+                    .or_else(|| self.model.member_name(guild, user))
                     .unwrap_or_else(|| host.t("window-unknown", &[("id", &user.to_string())]));
                 Some((named(Some(name)), found.holders))
             }
@@ -1130,25 +1135,20 @@ impl PermissionsViewer {
             return Ok(false);
         };
         let icons = self.icon_in(window.target.guild());
-        let modal = holders_window(host, &title, &holders, window.selected, window.info, &icons);
+        let modal = holders_window(host, &title, &holders, window.selected, &icons);
         host.open_modal(modal)?;
         Ok(true)
     }
 
-    /// A click inside the window: a line of the left pane picks it, an ⓘ shows or hides what the
-    /// permission is for.
+    /// A click inside the window: a line of the left pane picks it.
     fn window_clicked(&self, host: &mut dyn Host, action: &str) {
         let Some(mut window) = *self.window_state() else {
             return;
         };
-        if let Some(n) = action.strip_prefix(PICK).and_then(|n| n.parse().ok()) {
-            window.selected = n;
-            window.info = None;
-        } else if let Some(bit) = action.strip_prefix(INFO).and_then(|b| b.parse::<u8>().ok()) {
-            window.info = (window.info != Some(bit)).then_some(bit);
-        } else {
+        let Some(n) = action.strip_prefix(PICK).and_then(|n| n.parse().ok()) else {
             return;
-        }
+        };
+        window.selected = n;
         match self.show(host, window) {
             Ok(true) => *self.window_state() = Some(window),
             Ok(false) => {}
@@ -1191,7 +1191,6 @@ impl PermissionsViewer {
         let window = Window {
             target,
             selected: 0,
-            info: None,
         };
         match self.show(host, window) {
             Ok(true) => *self.window_state() = Some(window),
@@ -1443,6 +1442,9 @@ mod tests {
         }
     }
 
+    const SEND_NAME: &str = "Send Messages and Create Posts";
+    const SEND_WHAT: &str = "Allows members to send messages in text channels.";
+
     /// The entries of the left pane: label, colour, whether picked.
     fn left(modal: &Modal) -> Vec<(String, Option<u32>, bool)> {
         modal
@@ -1521,34 +1523,66 @@ mod tests {
         // Mod's overwrite sets one permission: it allows Send Messages.
         assert_eq!(
             right(window),
-            [("Send messages".to_string(), Some(true), None)]
+            [(
+                SEND_NAME.to_string(),
+                Some(true),
+                Some(SEND_WHAT.to_string())
+            )]
         );
         let actions = window.item_actions();
         assert_eq!(actions, ["pick:0", "pick:1", "pick:2", "pick:3", "info:11"]);
     }
 
     #[test]
-    fn picking_an_entry_shows_what_it_sets_and_the_info_shows_the_description() {
-        let modals = session(channel(50), &["pick:1", "info:2", "pick:3"]);
+    fn picking_an_entry_shows_what_it_sets_with_the_descriptions() {
+        let modals = session(channel(50), &["pick:1", "pick:3"]);
         // Helper denies Ban Members; nothing else.
+        let helper = right(&modals[1]);
+        assert_eq!(helper.len(), 1);
         assert_eq!(
-            right(&modals[1]),
-            [("Ban members".to_string(), Some(false), None)]
+            (helper[0].0.as_str(), helper[0].1),
+            ("Ban Members", Some(false))
         );
-        assert!(left(&modals[1])[1].2 && !left(&modals[1])[0].2);
-        // The ⓘ of Ban Members opens its description under the line.
-        let note = right(&modals[2])[0].2.clone().unwrap();
+        let note = helper[0].2.as_deref().unwrap();
         assert!(note.contains("ban"), "{note}");
-        // @everyone denies Send Messages; the description closed with the pick.
+        assert!(left(&modals[1])[1].2 && !left(&modals[1])[0].2);
+        // @everyone denies Send Messages.
         assert_eq!(
-            right(&modals[3]),
-            [("Send messages".to_string(), Some(false), None)]
+            right(&modals[2]),
+            [(
+                SEND_NAME.to_string(),
+                Some(false),
+                Some(SEND_WHAT.to_string())
+            )]
         );
-        // A second click on the same ⓘ hides it.
-        let toggled = session(channel(50), &["pick:1", "info:2", "info:2"]);
-        assert!(right(&toggled[3])[0].2.is_none());
-        // A click that means nothing draws nothing.
-        assert_eq!(session(channel(50), &["pick:x", "nonsense"]).len(), 1);
+        // A click on an icon, or one that means nothing, draws nothing.
+        assert_eq!(
+            session(channel(50), &["info:11", "pick:x", "nonsense"]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_lines_come_in_discords_order_and_every_permission_has_its_place() {
+        let mut order = ORDER.to_vec();
+        order.sort_unstable();
+        assert_eq!(order, known_bits().collect::<Vec<_>>());
+        let window = &session(user(5, Some(1)), &[])[0];
+        let names: Vec<String> = right(window).into_iter().map(|l| l.0).collect();
+        assert_eq!(
+            names[..8],
+            [
+                "Create Invite",
+                "Kick, Approve and Reject Members",
+                "Ban Members",
+                "Administrator",
+                "Manage Channels",
+                "Manage Server",
+                "Change Nickname",
+                "Manage Nicknames",
+            ]
+        );
+        assert_eq!(names.last().unwrap(), "Create Events");
     }
 
     #[test]
@@ -1558,12 +1592,14 @@ mod tests {
         assert_eq!(window.title, "ann Permissions");
         let names: Vec<String> = left(window).into_iter().map(|l| l.0).collect();
         assert_eq!(names, ["Mod", "Helper", "@everyone"]);
+        // The account's name, not the nickname ("Bobby").
+        assert_eq!(session(user(6, Some(1)), &[])[0].title, "bob Permissions");
         // Mod: every named permission, allowed or not, one line each.
         let lines = right(window);
         assert_eq!(lines.len(), known_bits().count());
         let state = |name: &str| lines.iter().find(|l| l.0 == name).unwrap().1;
-        assert_eq!(state("Kick members"), Some(true));
-        assert_eq!(state("Send messages"), Some(false));
+        assert_eq!(state("Kick, Approve and Reject Members"), Some(true));
+        assert_eq!(state(SEND_NAME), Some(false));
         let everyone = session(user(5, Some(1)), &["pick:2"]);
         let state = |name: &str| {
             right(&everyone[1])
@@ -1572,13 +1608,12 @@ mod tests {
                 .unwrap()
                 .1
         };
-        assert_eq!(state("Send messages"), Some(true));
-        assert_eq!(state("Kick members"), Some(false));
+        assert_eq!(state(SEND_NAME), Some(true));
+        assert_eq!(state("Kick, Approve and Reject Members"), Some(false));
         // The owner comes first, with everything.
         let boss = session(user(100, Some(1)), &[]);
-        assert!(matches!(boss[0].body[0], ModalItem::Alert(_)));
         assert!(right(&boss[0]).iter().all(|l| l.1 == Some(true)));
-        assert_eq!(left(&boss[0])[0].0, "Server owner");
+        assert_eq!(left(&boss[0])[0].0, "@owner");
     }
 
     #[test]
@@ -1624,12 +1659,7 @@ mod tests {
             ..Default::default()
         };
         plugin.on_event(&mut host, Event::Ui(channel(50)));
-        let info = UiEvent::ModalAction {
-            modal: WINDOW,
-            action: "info:11",
-        };
-        plugin.on_event(&mut host, Event::Ui(info));
-        let shown = right(&host.modals[1]);
+        let shown = right(&host.modals[0]);
         assert_eq!(shown[0].0, "Отправлять сообщения");
         assert!(shown[0].2.as_deref().unwrap().contains("сообщения"));
     }
@@ -1651,7 +1681,7 @@ mod tests {
             }
         }
         let host = Cfg::default();
-        assert_eq!(permission_label(&host, 10), "View channel");
+        assert_eq!(permission_label(&host, 10), "View Channels");
         assert_eq!(permission_label(&host, 63), "#63");
         assert_eq!(permission_description(&host, 63), "");
         assert_eq!(permission_name(3), "Administrator");

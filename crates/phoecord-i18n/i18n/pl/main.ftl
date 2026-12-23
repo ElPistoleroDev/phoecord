@@ -1157,6 +1157,7 @@ phoenix-permission-send-polls = Tworzenie ankiet
 phoenix-permission-use-external-apps = Używanie zewnętrznych aplikacji
 phoenix-permission-pin-messages = Przypinanie wiadomości
 phoenix-permission-bypass-slowmode = Omijanie trybu powolnego
+phoenix-permission-manage-official-messages = Zarządzanie oficjalnymi wiadomościami
 phoenix-translate-translating = Tłumaczenie…
 phoenix-translate-from = Przetłumaczono z: { $language }
 phoenix-translate-failed = Nie udało się przetłumaczyć: { $error }

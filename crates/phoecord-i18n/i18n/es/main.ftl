@@ -1175,6 +1175,7 @@ phoenix-permission-send-polls = Crear encuestas
 phoenix-permission-use-external-apps = Usar aplicaciones externas
 phoenix-permission-pin-messages = Fijar mensajes
 phoenix-permission-bypass-slowmode = Omitir el modo lento
+phoenix-permission-manage-official-messages = Gestionar mensajes oficiales
 phoenix-translate-translating = Traduciendo…
 phoenix-translate-from = Traducido de { $language }
 phoenix-translate-failed = No se pudo traducir: { $error }
