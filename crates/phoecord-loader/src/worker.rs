@@ -5129,9 +5129,10 @@ pub fn shown_account_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log
     let to_proxy = in_process().is_none().then(proxy_teller);
     let tell = move |account| {
         Logger::from_env().log("shown account: another account is on screen");
-        match &to_proxy {
-            Some(tell) => tell(account),
-            None => phoecord_transport::on_screen::put(0, account),
+        // Here too: the role menus (`hooks::role_menu`) ask in this process.
+        phoecord_transport::on_screen::put(0, account);
+        if let Some(tell) = &to_proxy {
+            tell(account);
         }
     };
     let known = || crate::ui::accounts::ids();

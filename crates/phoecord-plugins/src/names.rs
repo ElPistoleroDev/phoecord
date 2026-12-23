@@ -16,7 +16,7 @@
 use crate::state::{Bounded, Members, dispatch_data, is_one_of};
 use phoecord_core::Val;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The most users kept.
@@ -721,15 +721,25 @@ impl Names {
     }
 
     /// What a menu on role `role` needs to know, whichever server it belongs to; `None` for a role
-    /// never seen (BetterRoleContext).
-    pub fn role(&self, role: u64) -> Option<RoleFacts> {
+    /// never seen (BetterRoleContext). `shown` picks the accounts on screen from the signed-in
+    /// ones; it is asked only with several, and an empty answer is the newest login's.
+    pub fn role(
+        &self,
+        role: u64,
+        shown: impl FnOnce(&BTreeSet<u64>) -> Vec<u64>,
+    ) -> Option<RoleFacts> {
+        let known: BTreeSet<u64> = self.lock().accounts.keys().copied().collect();
+        let on_screen = (known.len() > 1)
+            .then(|| shown(&known))
+            .and_then(|accounts| accounts.first().copied());
         let state = self.lock();
+        let me = on_screen.or(state.me);
         let (&guild, server) = state
             .servers
             .iter()
             .find(|(_, server)| server.roles.contains_key(&role))?;
         let own = &server.roles[&role];
-        let can_edit = state.me.is_some_and(|me| {
+        let can_edit = me.is_some_and(|me| {
             let manages = |id: &u64| server.roles.get(id).is_some_and(|r| r.manages);
             // The server's id is its `@everyone` role.
             server.owner == Some(me)
@@ -745,7 +755,7 @@ impl Names {
             color: own.color,
             icon: own.icon.clone(),
             can_edit,
-            me: state.me,
+            me,
         })
     }
 
@@ -954,24 +964,59 @@ mod tests {
         };
         let names = Names::default();
         names.observe("READY", &ready("\"1\"", "8"));
-        let facts = names.role(1).unwrap();
+        let facts = names.role(1, |_| Vec::new()).unwrap();
         assert_eq!((facts.guild, facts.color), (10, 255));
         assert_eq!(facts.icon.as_deref(), Some(HASH));
         assert!(!facts.can_edit);
-        assert_eq!(names.role(2).unwrap().icon, None, "not a hash");
-        assert_eq!(names.role(3), None);
+        assert_eq!(
+            names.role(2, |_| Vec::new()).unwrap().icon,
+            None,
+            "not a hash"
+        );
+        assert_eq!(names.role(3, |_| Vec::new()), None);
         // A role with Manage Roles, or the server's owner.
         names.observe("READY", &ready("\"1\",\"2\"", "8"));
-        assert!(names.role(1).unwrap().can_edit);
+        assert!(names.role(1, |_| Vec::new()).unwrap().can_edit);
         names.observe("READY", &ready("", "7"));
-        assert!(names.role(1).unwrap().can_edit);
+        assert!(names.role(1, |_| Vec::new()).unwrap().can_edit);
         // Another process's model is told the same.
         names.observe("READY", &ready("\"2\"", "8"));
         let late = Names::default();
         let told = serde_json::to_string(&names.facts()).unwrap();
         late.learn(&serde_json::from_str::<Vec<Fact>>(&told).unwrap());
-        assert_eq!(late.role(1), names.role(1));
-        assert!(late.role(1).unwrap().can_edit);
+        assert_eq!(late.role(1, |_| Vec::new()), names.role(1, |_| Vec::new()));
+        assert!(late.role(1, |_| Vec::new()).unwrap().can_edit);
+    }
+
+    #[test]
+    fn with_several_accounts_the_one_on_screen_may_edit_a_role_or_not() {
+        let names = Names::default();
+        let ready = |me: u64, guilds: &str| {
+            j(&format!(
+                r#"{{"user":{{"id":"{me}"}},"guilds":[{guilds}]}}"#
+            ))
+        };
+        let server = r#"{"id":"10","owner_id":"7","roles":[{"id":"1","permissions":"0"}]}"#;
+        names.observe("READY", &ready(7, server));
+        names.observe("READY", &ready(8, server));
+        let of = |shown: Vec<u64>| {
+            let facts = names.role(1, |known| {
+                assert_eq!(known.iter().copied().collect::<Vec<_>>(), [7, 8]);
+                shown
+            });
+            facts.map(|f| (f.me, f.can_edit)).unwrap()
+        };
+        assert_eq!(
+            of(vec![7]),
+            (Some(7), true),
+            "the owner, not the last to log in"
+        );
+        assert_eq!(of(vec![8]), (Some(8), false));
+        assert_eq!(
+            of(vec![]),
+            (Some(8), false),
+            "nobody knows: the newest login"
+        );
     }
 
     const G: u64 = 100_000_000_000_000_001;

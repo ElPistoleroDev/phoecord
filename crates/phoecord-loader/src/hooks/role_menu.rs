@@ -424,6 +424,12 @@ mod install {
         Ok(())
     }
 
+    /// The accounts on screen among the signed-in ones: the account panel's, which
+    /// [`crate::hooks::shown_account`] says also in this process.
+    fn on_screen(known: &std::collections::BTreeSet<u64>) -> Vec<u64> {
+        phoecord_transport::on_screen::shown(known, None)
+    }
+
     /// Adds the entries for `role` to the finished menu at `items`. `editable`: the menu has no
     /// entry that opens the role's settings.
     ///
@@ -435,7 +441,7 @@ mod install {
         let Some(engine) = crate::start::engine().filter(|e| e.cfg().is_enabled(ID)) else {
             return;
         };
-        let Some(facts) = shared_names().role(role) else {
+        let Some(facts) = shared_names().role(role, on_screen) else {
             return;
         };
         // SAFETY: forwarded from the caller's contract.
@@ -557,7 +563,7 @@ mod install {
             &state.log,
             || (),
             || {
-                let Some(facts) = shared_names().role(role) else {
+                let Some(facts) = shared_names().role(role, on_screen) else {
                     return;
                 };
                 if entry == Entry::CopyColor {
