@@ -25,15 +25,12 @@ fn names_width(panel: f32, margins: f32, has_cover: bool) -> f32 {
     (inner - cover).max(0.0)
 }
 
-/// The client's icon of a button.
-fn icon(action: &str, paused: bool) -> &'static str {
+/// A button's icon ([`crate::ui::spotify_icons`]) and the client's nearest, which stands in where
+/// that is not served. The client's own skip icons say "10" (seconds), so they are not used.
+fn icon(action: &'static str, client: &'static str, paused: bool) -> (&'static str, &'static str) {
     match action {
-        "shuffle" => "icons/ArrowsLeftRight.svg",
-        "previous" => "icons/SkipBackward.svg",
-        "next" => "icons/SkipForward.svg",
-        "repeat" => "icons/Refresh.svg",
-        _ if paused => PLAY.1,
-        _ => "icons/Pause.svg",
+        "toggle" if paused => PLAY,
+        _ => (action, client),
     }
 }
 
@@ -147,8 +144,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         let mut rows = vec![top];
         if b.clicks.is_some() {
             let mut buttons = Vec::new();
-            for (i, (action, glyph, id, _)) in BUTTONS.iter().enumerate() {
-                let icon = icon(action, playing.paused);
+            for (i, (action, glyph, id, client)) in BUTTONS.iter().enumerate() {
+                let (name, client) = icon(action, client, playing.paused);
                 let style = Style {
                     padding: Some(Edges::xy(8.0, 4.0)),
                     pointer: true,
@@ -156,8 +153,11 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                     text_color: Some(Hsla::rgb(colours.text, 1.0)),
                     ..Style::default()
                 };
-                // SAFETY: the caller's contract.
-                let child = unsafe { b.icon(icon, BUTTON_ICON, colours.icon) }
+                let child = crate::ui::spotify_icons::url(name, colours.icon)
+                    // SAFETY: the caller's contract.
+                    .and_then(|url| unsafe { b.own_icon(&url, BUTTON_ICON) })
+                    // SAFETY: the caller's contract.
+                    .or_else(|| unsafe { b.icon(client, BUTTON_ICON, colours.icon) })
                     .unwrap_or(Child::Text(glyph));
                 // SAFETY: the caller's contract.
                 let built = unsafe {
@@ -246,13 +246,9 @@ mod tests {
         assert_eq!(written(5), "0:05");
         assert_eq!(written(133), "2:13");
         assert_eq!(written(3725), "1:02:05");
-        assert_eq!(icon("toggle", false), "icons/Pause.svg");
-        assert_eq!(icon("toggle", true), "icons/Play.svg");
-        assert!(
-            BUTTONS
-                .iter()
-                .all(|(action, ..)| !icon(action, false).is_empty())
-        );
+        assert_eq!(icon("toggle", "c", false), ("toggle", "c"));
+        assert_eq!(icon("toggle", "c", true), PLAY);
+        assert_eq!(icon("next", "c", true), ("next", "c"));
     }
 
     #[test]

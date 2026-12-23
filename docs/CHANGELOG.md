@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- SpotifyControls: the plugin's settings have "The player's look": like Vencord's (the default), or PhoeCord's own smaller card, as it was up to 1.5.2.
+- SpotifyControls: the plugin's settings have "The player's look": like Vencord's (the default), or PhoeCord's own smaller card, as it was up to 1.5.2 but with the same icons (its previous and next said "10"). Both looks checked live on Stable 2.0.101989 with a made-up track.
 - SpotifyControls' player looks like Vencord's: the same sizes, colours and icons, the album under the artists, the progress bar with a handle above the times, and the buttons at the bottom, lit under the pointer. The previous and next buttons no longer say "10". A long title is cut to the sidebar's real width. A click on the bar goes to that part of the track, and one on the cover makes it as wide as the player, or small again. A click on the title, an artist or the album opens it in Spotify's app, or on its website without the app.
 - SpotifyControls' shuffle and repeat buttons have a green background while they are on, and repeat a small 1 for the one track. Discord does not say whether they are on, so PhoeCord asks Spotify, while you are visible once at the start of each track.
 - SpotifyControls' player stays for five minutes when you pause, with a play button; it used to vanish. Pause, play, shuffle, repeat and a click on the bar show at once. On Windows so does a pause in Spotify's own app while you are Invisible, and a new track there comes sooner: Windows tells PhoeCord. Discord does not tell a pause from a closed Spotify, so PhoeCord asks Spotify once when the track is gone.
