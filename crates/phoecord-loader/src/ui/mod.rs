@@ -106,6 +106,8 @@ pub mod settings_view;
 #[cfg(feature = "dll")]
 pub mod show_button;
 #[cfg(feature = "dll")]
+pub mod spotify_icons;
+#[cfg(feature = "dll")]
 pub mod spotify_player;
 #[cfg(feature = "dll")]
 pub mod system;

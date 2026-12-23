@@ -5428,10 +5428,13 @@ pub fn spotify_player_surface(
         Ok(images) => builders = builders.with_images(images),
         Err(e) => log.log(&format!("spotify player: no cover ({e})")),
     }
-    // The buttons are the client's own icons; without them, their glyphs.
+    // The buttons are PhoeCord's icons, else the client's nearest, else their glyphs.
+    if let Err(e) = crate::ui::spotify_icons::start() {
+        log.log(&format!("spotify player: no icons of its own ({e})"));
+    }
     match located_icons(base) {
         Ok(icons) => builders = builders.with_icons(icons),
-        Err(e) => log.log(&format!("spotify player: no icons, glyphs only ({e})")),
+        Err(e) => log.log(&format!("spotify player: no client icons ({e})")),
     }
     match scan.element_clicks() {
         Ok(clicks) => {
@@ -5443,18 +5446,55 @@ pub fn spotify_player_surface(
                 )
             });
             let routed = crate::hooks::click::route(spotify_player::SPOTIFY_KEYS, |key, _app| {
-                let Some((action, _, _, _)) = spotify_player::BUTTONS.get(key) else {
+                if spotify_player::enlarge(key) {
+                    crate::hooks::element_rules::refresh::want_frame();
+                    return;
+                }
+                let player = phoecord_plugins::spotify_controls::shared_player();
+                let now = phoecord_plugins::spotify_controls::unix_ms();
+                let track = player.now_playing(now);
+                let link = track
+                    .as_ref()
+                    .and_then(|t| spotify_player::link(key, &t.links));
+                if let Some((kind, id)) = link {
+                    let id = id.to_string();
+                    // An app that starts takes its time: never on the UI thread.
+                    std::thread::spawn(move || {
+                        if !crate::shell::open_spotify(kind, &id) {
+                            Logger::from_env()
+                                .log(&format!("spotify player: the {kind} was not opened"));
+                        }
+                    });
+                    return;
+                }
+                let length = track.map(|track| track.length_secs() * 1000);
+                let Some(action) = spotify_player::action(key, length) else {
                     return;
                 };
+                let command = player.command(&action, now).to_string();
+                let shown = player.click(&action, now);
                 // Spotify's API is called from the plugin: never on the UI thread. In-process the
                 // plugin runs here; through the proxy (#544) it runs there and is told by pipe.
                 std::thread::spawn(move || {
+                    let redraw = crate::hooks::element_rules::refresh::want_frame;
+                    if shown {
+                        redraw();
+                    }
                     let sent = match in_process() {
-                        Some(transport) => transport.player_action(action),
-                        None => player_action_to_proxy(action),
+                        Some(transport) => transport.player_action(&command),
+                        None => player_action_to_proxy(&command),
                     };
                     if let Err(e) = sent {
-                        Logger::from_env().log(&format!("spotify player: {action}: {e}"));
+                        Logger::from_env().log(&format!("spotify player: {command}: {e}"));
+                        player.click_failed();
+                    } else if shown {
+                        // Spotify may have refused it: a paused card is not drawn again by itself.
+                        std::thread::sleep(std::time::Duration::from_millis(
+                            phoecord_plugins::spotify_controls::CLICKED_MS + 100,
+                        ));
+                    }
+                    if shown {
+                        redraw();
                     }
                 });
             });
@@ -5512,9 +5552,13 @@ pub fn spotify_player_surface(
                     position: track.position_secs(now),
                     length: track.length_secs(),
                     subsec_ms: (now.saturating_sub(track.start_ms) % 1000) as u32,
+                    paused: track.paused_ms.is_some(),
+                    modes: player.modes(now),
                     title: track.title,
                     artists: track.artists,
+                    album: track.album,
                     cover: track.cover,
+                    links: track.links,
                 })
             },
             out,

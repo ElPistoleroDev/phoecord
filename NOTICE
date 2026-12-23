@@ -69,6 +69,8 @@ Exceptions and third-party notices:
   (LGPL-3.0 or GPL-2.0) and the Cygwin DLL (LGPL-3.0-or-later); see
   packaging/flow/THIRD-PARTY.txt and packaging/flow/licenses/.
 - Code adapted from Vencord (GPL-3.0-or-later, Copyright (c) Vendicated and
-  contributors) carries a header naming the original file.
+  contributors) carries a header naming the original file. The icons in
+  crates/phoecord-loader/assets/spotify are drawn from the paths in its
+  spotifyControls plugin, which are Google's Material Icons (Apache-2.0).
 
 PhoeCord is not affiliated with Discord Inc., Vencord or Zed Industries.
