@@ -13,6 +13,7 @@ use crate::theme::Theme;
 use crate::theme::elements::props::{Block, Edges, Len, Prop};
 use crate::theme::elements::selector::{Level, Target};
 use phoecord_transport::config::Config;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 /// The table in `config.toml`.
@@ -45,6 +46,10 @@ pub fn look(config: &Config) -> Look {
         _ => Look::Vencord,
     }
 }
+
+/// The border of Discord's own panels in the dark theme, over the sidebar (off a screenshot of
+/// Stable 2.0.101989).
+const PANEL_BORDER: u32 = 0x25_25_29;
 
 /// The card's colours, `0xRRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +99,16 @@ impl Colours {
         match look {
             Look::Vencord => Self::DEFAULT,
             Look::Phoecord => Self::PHOECORD,
+        }
+    }
+
+    /// The card's border where it is joined to the panel below it: the panel's own, so that the two
+    /// sides run on; [`Self::border`] is then the line between them.
+    pub fn side(&self) -> u32 {
+        if self.border == Self::DEFAULT.border {
+            PANEL_BORDER
+        } else {
+            self.border
         }
     }
 
@@ -150,6 +165,16 @@ pub fn note_theme(theme: &Theme) {
     *COLOURS.write().unwrap_or_else(PoisonError::into_inner) =
         [Look::Vencord, Look::Phoecord].map(|look| Colours::of(theme, look));
     *MARGINS.write().unwrap_or_else(PoisonError::into_inner) = side_margins(theme);
+    JOINED.store(theme.elements.is_none(), Ordering::Release);
+}
+
+/// Whether the card is one box with the panel below it, as Vencord's is. Not under a theme with
+/// element rules: those shape the card and the panels themselves, some with a gap between them.
+static JOINED: AtomicBool = AtomicBool::new(true);
+
+/// See [`JOINED`].
+pub fn joined() -> bool {
+    JOINED.load(Ordering::Acquire)
 }
 
 /// [`side_margins`] of the theme in effect.

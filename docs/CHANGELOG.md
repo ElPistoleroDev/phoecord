@@ -15,6 +15,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - FakeNitro: when PhoeCord was restarted while Discord stayed open, emoji still looked unlocked but went out as plain `:name:` until Discord was restarted (a user's report). The plugin now remembers whether the account has Nitro.
 
+### Changed
+
+- SpotifyControls' player that looks like Vencord's is one box with the panel below it, with a line between them, as in Vencord; there was a gap with round corners. Under a theme with element rules, and in PhoeCord's own look, the card stays by itself.
+
 ## [1.5.3] - 2026-12-23
 
 ### Added
