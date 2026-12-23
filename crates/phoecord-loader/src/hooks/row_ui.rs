@@ -664,6 +664,7 @@ pub unsafe fn wake_row(clicked: usize, app: usize, message: u64, dismiss: bool) 
 pub unsafe fn repaint_marked(app: usize) -> usize {
     let mut changed = super::logger_marks::take_dirty();
     changed.extend(super::translations::take_dirty());
+    changed.extend(phoecord_plugins::read_receipts::shared_receipts().take_dirty());
     let (landed, later) = take_redraws(Instant::now());
     changed.extend(landed);
     let Some(shared) = LIVE.get() else {

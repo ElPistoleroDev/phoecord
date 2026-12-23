@@ -41,6 +41,8 @@ const GROUP_DM: i64 = 3;
 /// The most DMs, messages and users kept; the oldest go first.
 const MAX_CHANNELS: usize = 2_000;
 const MAX_USERS: usize = 5_000;
+/// The most rows waiting to be drawn again.
+const MAX_DIRTY: usize = 256;
 
 /// What the row of one of your messages shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +70,8 @@ struct Inner {
     channel_of: Bounded<u64, u64>,
     /// user -> avatar hash.
     avatars: Bounded<u64, Option<String>>,
+    /// Messages whose receipt changed ([`Receipts::take_dirty`]).
+    dirty: Vec<u64>,
     show_sent: bool,
     show_avatar: bool,
 }
@@ -85,6 +89,7 @@ impl Default for Receipts {
                 last: Bounded::new(MAX_CHANNELS),
                 channel_of: Bounded::new(MAX_CHANNELS),
                 avatars: Bounded::new(MAX_USERS),
+                dirty: Vec::new(),
                 show_sent: true,
                 show_avatar: true,
             }),
@@ -127,7 +132,18 @@ impl Inner {
         if let Some(note) = self.last.get(&channel).copied() {
             self.last.remove(&channel);
             self.channel_of.remove(&note.message);
+            self.draw_again(note.message);
         }
+    }
+
+    fn draw_again(&mut self, message: u64) {
+        if self.dirty.contains(&message) {
+            return;
+        }
+        if self.dirty.len() == MAX_DIRTY {
+            self.dirty.remove(0);
+        }
+        self.dirty.push(message);
     }
 
     /// Whether a message or event of `channel` (with `guild`, and the `channel_type` it carried)
@@ -160,6 +176,7 @@ impl Inner {
             },
         );
         self.channel_of.insert(message, channel);
+        self.draw_again(message);
     }
 
     /// `user` showed activity in DM `channel`; `after` is the id of their message, when the
@@ -168,9 +185,10 @@ impl Inner {
         let Some(note) = self.last.get(&channel).copied() else {
             return;
         };
-        if after.is_some_and(|id| id < note.message) {
+        if after.is_some_and(|id| id < note.message) || note.seen_by == Some(user) {
             return;
         }
+        self.draw_again(note.message);
         self.last.insert(
             channel,
             Note {
@@ -214,6 +232,12 @@ impl Receipts {
                 avatar: None,
             }),
         }
+    }
+
+    /// The messages whose receipt changed since the last call: a row on screen is drawn again
+    /// only when the client is asked to.
+    pub fn take_dirty(&self) -> Vec<u64> {
+        std::mem::take(&mut self.lock().dirty)
     }
 
     fn set_options(&self, show_sent: bool, show_avatar: bool) {
@@ -730,5 +754,21 @@ mod tests {
         dispatch(&p, "MESSAGE_CREATE", &message(M2, DM_CHANNEL, ME, ""));
         dispatch(&p, "MESSAGE_CREATE", &message(M1, DM_CHANNEL, THEM, ""));
         assert_eq!(store.of_message(M2), sent());
+    }
+
+    #[test]
+    fn a_changed_receipt_has_its_row_drawn_again_once() {
+        let (p, store) = plugin();
+        dispatch(&p, "MESSAGE_CREATE", &message(M1, DM_CHANNEL, ME, ""));
+        assert_eq!(store.take_dirty(), [M1]);
+        let typing = format!(r#"{{"channel_id":"{DM_CHANNEL}","user_id":"{THEM}"}}"#);
+        dispatch(&p, "TYPING_START", &typing);
+        assert_eq!(store.take_dirty(), [M1]);
+        // Seen already: nothing changes.
+        dispatch(&p, "TYPING_START", &typing);
+        assert!(store.take_dirty().is_empty());
+        // A newer message of yours takes the line over from the old one.
+        dispatch(&p, "MESSAGE_CREATE", &message(M2, DM_CHANNEL, ME, ""));
+        assert_eq!(store.take_dirty(), [M1, M2]);
     }
 }
