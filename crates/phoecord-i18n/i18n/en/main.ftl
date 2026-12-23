@@ -78,7 +78,7 @@ cli-help-options = Options
 cli-help-arguments = Arguments
 cli-help-help = Print help
 cli-help-version = Print version
-cli-arg-lang = UI language: en, ru, pl or es (default: `language` in config.toml, then the OS language)
+cli-arg-lang = UI language: en, ru, pl, es or tr (default: `language` in config.toml, then the OS language)
 cli-arg-log-n = How many entries to show (default 20)
 
 # CLI: run, launch

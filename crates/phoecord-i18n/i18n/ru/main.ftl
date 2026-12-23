@@ -83,7 +83,7 @@ cli-help-options = Параметры
 cli-help-arguments = Аргументы
 cli-help-help = Показать справку
 cli-help-version = Показать версию
-cli-arg-lang = Язык интерфейса: en, ru, pl или es (по умолчанию: `language` в config.toml, затем язык системы)
+cli-arg-lang = Язык интерфейса: en, ru, pl, es или tr (по умолчанию: `language` в config.toml, затем язык системы)
 cli-arg-log-n = Сколько записей показать (по умолчанию 20)
 
 # CLI: run, launch
