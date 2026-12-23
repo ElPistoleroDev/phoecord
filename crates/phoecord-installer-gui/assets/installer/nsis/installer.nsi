@@ -392,7 +392,7 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
-; PhoeCord: its own string; the Russian one is in Russian.nsh.
+; PhoeCord: its own string; the Russian and Turkish ones are in Russian.nsh and Turkish.nsh.
 LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being installed or updated right now. Wait until it is done, then try again."
 
 !macro SetContext
