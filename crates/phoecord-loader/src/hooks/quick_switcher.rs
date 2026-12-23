@@ -20,6 +20,8 @@
 //! Windows x64. `[plugins.quick_switcher_filter]`, off by default: `enabled` is read when the
 //! client starts, `others` again after each edit of the settings page.
 
+#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+
 use crate::hooks::abi::Memory;
 use phoecord_plugins::quick_switcher_filter::{self, OTHERS, Others};
 use phoecord_sigs::locate::quick_switcher::QuickSwitcher;
