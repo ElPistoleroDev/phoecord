@@ -5,7 +5,7 @@
 //! empty and the note is the observer's, as before.
 
 use crate::ipc::{self, Msg, WireTrack};
-use phoecord_plugins::spotify_controls::{Player, Track, cover_of_hash};
+use phoecord_plugins::spotify_controls::{Links, Modes, Player, Repeat, Track, cover_of_hash};
 use std::io::BufRead;
 
 #[cfg(native_hooks)]
@@ -15,18 +15,25 @@ const RECONNECT_MAX: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The track the proxy sent, its cover's link built from the hash.
 fn track_of(wire: WireTrack) -> Track {
+    let links = wire.links;
     Track {
+        links: Links::new(
+            links.track.as_deref(),
+            links.album.as_deref(),
+            links.artists,
+        ),
         title: wire.title,
         artists: wire.artists,
         album: wire.album,
         cover: wire.cover.as_deref().and_then(cover_of_hash),
         start_ms: wire.start_ms,
         end_ms: wire.end_ms,
+        paused_ms: wire.paused_ms,
     }
 }
 
 /// Reads `spotify.push` lines from `r` into `player` until the connection ends, calling `redraw`
-/// when another track plays or none does any more. Returns why it ended.
+/// when another track plays or none does any more, or shuffle or repeat changed. Returns why it ended.
 pub fn read_pushes<R: BufRead>(r: &mut R, player: &Player, redraw: impl Fn()) -> String {
     loop {
         match ipc::read_line(r) {
@@ -34,8 +41,16 @@ pub fn read_pushes<R: BufRead>(r: &mut R, player: &Player, redraw: impl Fn()) ->
             Ok(Err(e)) => return format!("bad line: {e}"),
             Ok(Ok(ipc::Read1::Eof)) => return "closed".into(),
             Ok(Ok(ipc::Read1::Line(l))) => match ipc::decode_line(&l) {
-                Ok(Msg::SpotifyPush { track }) => {
-                    if player.set_asked(None, track.map(track_of)) {
+                Ok(Msg::SpotifyPush {
+                    track,
+                    shuffle,
+                    repeat,
+                }) => {
+                    let modes = player.set_modes(Modes {
+                        shuffle,
+                        repeat: Repeat::of(&repeat),
+                    });
+                    if player.set_asked(None, track.map(track_of)) || modes {
                         redraw();
                     }
                 }
@@ -110,17 +125,24 @@ mod tests {
     use std::cell::Cell;
 
     fn push(track: Option<WireTrack>) -> Vec<u8> {
-        ipc::encode_line(&Msg::SpotifyPush { track }).unwrap()
+        ipc::encode_line(&Msg::SpotifyPush {
+            track,
+            shuffle: false,
+            repeat: "off".into(),
+        })
+        .unwrap()
     }
 
     fn song(title: &str, start_ms: u64) -> Option<WireTrack> {
         Some(WireTrack {
+            links: ipc::WireLinks::default(),
             title: title.into(),
             artists: "A, B".into(),
             album: None,
             cover: Some("ab67616d".into()),
             start_ms,
             end_ms: start_ms + 200_000,
+            paused_ms: None,
         })
     }
 
@@ -151,6 +173,19 @@ mod tests {
         assert_eq!(player.now_playing(1_250_000).unwrap().title, "Two");
         assert_eq!(read(vec![push(None)]).1, 1);
         assert!(player.now_playing(1_250_000).is_none());
+        // Shuffle and repeat come with it.
+        let on = ipc::encode_line(&Msg::SpotifyPush {
+            track: None,
+            shuffle: true,
+            repeat: "context".into(),
+        })
+        .unwrap();
+        assert_eq!(read(vec![on.clone(), on]).1, 1);
+        let all = Modes {
+            shuffle: true,
+            repeat: Repeat::All,
+        };
+        assert_eq!(player.asked_modes(), all);
     }
 
     #[test]
