@@ -15,6 +15,8 @@ pub mod gateway;
 pub mod hostnet;
 pub mod ipc;
 pub mod live;
+#[cfg(windows)]
+mod media;
 pub mod message_relay;
 pub mod mic_relay;
 pub mod modal_relay;

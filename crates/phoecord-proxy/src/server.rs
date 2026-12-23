@@ -64,6 +64,8 @@ where
 
 pub async fn serve(app: Arc<Proxy>, listener: TcpListener) -> Result<()> {
     app.spawn_timers();
+    #[cfg(windows)]
+    crate::media::offer(app.shared.timers.clone());
     loop {
         let (sock, peer) = next_connection(|| listener.accept()).await;
         if ACCEPTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {

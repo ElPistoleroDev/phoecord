@@ -595,6 +595,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 );
             }
             Msg::SpotifySub => {
+                #[cfg(windows)]
+                crate::media::watch();
                 break serve_spotify(
                     &mut writer,
                     &phoecord_plugins::spotify_controls::shared_player(),

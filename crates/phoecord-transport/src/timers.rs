@@ -110,6 +110,22 @@ impl Timers {
         }
     }
 
+    /// What the pending timers of `plugin` whose tag begins with `tag` wait for has happened: those
+    /// due later than `by` are due then.
+    pub fn hasten(&self, plugin: &str, tag: &str, by: Instant) {
+        let mut p = self.pending.lock().unwrap();
+        let mine = |t: &&mut Timer| t.plugin == plugin && t.tag.starts_with(tag) && t.due > by;
+        let mut changed = false;
+        for timer in p.timers.iter_mut().filter(mine) {
+            timer.due = by;
+            changed = true;
+        }
+        drop(p);
+        if changed {
+            self.wake.notify_one();
+        }
+    }
+
     /// Drop every pending timer of `plugin` (its package was removed).
     pub fn forget(&self, plugin: &str) {
         self.pending
@@ -220,6 +236,23 @@ mod tests {
         let err = t.schedule("p", day + 1, "too far", now).unwrap_err();
         assert!(err.contains("24 h"), "{err}");
         t.schedule("p", u64::MAX, "x", now).unwrap_err();
+    }
+
+    #[test]
+    fn hastened_timers_come_sooner_never_later_and_as_their_account() {
+        let t = Timers::default();
+        let now = Instant::now();
+        t.schedule_as(Some(7), "p", 3000, "ask:7", now).unwrap();
+        t.schedule("p", 3000, "other", now).unwrap();
+        t.schedule("q", 3000, "ask:7", now).unwrap();
+        let soon = now + Duration::from_millis(300);
+        t.hasten("p", "ask:", soon);
+        t.hasten("p", "ask:", soon + Duration::from_secs(1));
+        assert_eq!(
+            t.take_due(soon),
+            vec![(Some(7), "p".to_string(), "ask:7".to_string())]
+        );
+        assert_eq!((t.pending("p"), t.pending("q")), (1, 1));
     }
 
     #[test]
