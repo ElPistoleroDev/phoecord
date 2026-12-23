@@ -592,6 +592,7 @@ mod tests {
             include_str!("../i18n/ru/fake_deafen.ftl"),
             include_str!("../i18n/pl/fake_deafen.ftl"),
             include_str!("../i18n/es/fake_deafen.ftl"),
+            include_str!("../i18n/tr/fake_deafen.ftl"),
         ] {
             for key in ["menu-on", "menu-off"] {
                 assert!(
