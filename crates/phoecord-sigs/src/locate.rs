@@ -109,6 +109,8 @@ pub mod pending;
 pub mod profile_popout;
 pub mod profile_roles;
 #[cfg(desktop_locators)]
+pub mod quick_switcher;
+#[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
 pub mod reaction_nodes;

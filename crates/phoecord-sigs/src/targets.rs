@@ -29,6 +29,7 @@ use crate::{
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
         panel_height::PanelHeight,
+        quick_switcher::QuickSwitcher,
         reactions::{BurstPicker, BurstToggle},
         settings_menu::SettingsMenu,
         settings_page::SettingsPageFns,
@@ -146,6 +147,11 @@ pub struct Targets {
     /// before the step collects them. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "autocomplete_not_run")]
     pub autocomplete: Found<Autocomplete>,
+    /// The quick switcher's search and how its rows are laid out (`locate::quick_switcher`),
+    /// `search` and `drop_row` as RVAs; QuickSwitcherFilter (P.108) moves other people's rows
+    /// down, or takes them out, as it returns. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "quick_switcher_not_run")]
+    pub quick_switcher: Found<QuickSwitcher>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
@@ -373,6 +379,10 @@ fn sounds_not_run() -> Found<SoundCommands> {
 }
 
 fn autocomplete_not_run() -> Found<Autocomplete> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn quick_switcher_not_run() -> Found<QuickSwitcher> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1048,6 +1058,7 @@ impl Targets {
             gif_send: Err(not_x86()),
             burst_toggle: Err(not_x86()),
             autocomplete: Err(not_x86()),
+            quick_switcher: Err(not_x86()),
             voice_join: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
@@ -1198,6 +1209,13 @@ impl Targets {
                 build: rva(a.build),
                 collect: rva(a.collect),
                 ..a
+            }),
+            quick_switcher: crate::locate::quick_switcher::quick_switcher(ix).map(|q| {
+                QuickSwitcher {
+                    search: rva(q.search),
+                    drop_row: rva(q.drop_row),
+                    ..q
+                }
             }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
@@ -1469,6 +1487,13 @@ impl Targets {
                 self.autocomplete
                     .as_ref()
                     .map(|a| format!("{a:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "quick_switcher",
+                self.quick_switcher
+                    .as_ref()
+                    .map(|q| format!("{q:x?}"))
                     .map_err(Clone::clone),
             ),
             (

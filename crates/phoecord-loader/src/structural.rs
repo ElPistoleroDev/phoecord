@@ -684,6 +684,7 @@ pub(crate) mod tests {
             gif_send: miss(),
             burst_toggle: miss(),
             autocomplete: miss(),
+            quick_switcher: miss(),
             voice_join: miss(),
             ctrl_enter: miss(),
             text_selection: miss(),
