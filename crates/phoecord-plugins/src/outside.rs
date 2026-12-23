@@ -1,6 +1,6 @@
 //! What a plugin's menu entry does outside the client (task 2.4.14): open a link in the browser,
 //! copy a text to the clipboard; (P.49) save a file to the Downloads folder; (2.3.18) play a
-//! video in a window of its own; (P.42) put a text in the client's message box; and (P.26) ask the user for a file to
+//! video in a window of its own; (P.42) put a text in the client's message box; and (P.26) ask the user for files to
 //! upload. A UI in the same process sets how ([`set_opener`],
 //! [`set_copier`]: the loader in an in-process launch on Phoenix); with none, or when it refuses,
 //! [`open_or_tell`] and [`copy_or_tell`] show the text as a notification instead, so the user can
@@ -19,23 +19,28 @@ pub type Paster = fn(&str) -> bool;
 /// Starts saving the file at a link under a name (P.49); the path it gets, or `None` when the
 /// link was refused.
 pub type Downloader = fn(&str, &str) -> Option<String>;
+/// A picked file's name (without its folder) and bytes.
+pub type PickedFile = (String, Vec<u8>);
+
 /// What a file dialog gave (P.26).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     /// The user closed the dialog without a file.
     Cancelled,
-    /// The file is larger than the limit asked for; not read.
+    /// The file is larger than the limit asked for.
     TooLarge { name: String },
+    /// Each file is within the limit asked for, all of them together are not.
+    TooLargeTogether,
     /// The file could not be read.
     Unreadable { name: String },
-    /// The file's name (without its folder) and bytes.
-    File { name: String, data: Vec<u8> },
+    /// At least one file, in the dialog's order.
+    Files(Vec<PickedFile>),
 }
 
 /// Where a [`Picker`] hands what the user picked, on a thread of its own.
 pub type Picked = Box<dyn FnOnce(Pick) + Send>;
-/// Shows a dialog titled with the first argument to pick one file of at most the second's bytes,
-/// without waiting for it; `false` when no dialog can be shown here.
+/// Shows a dialog titled with the first argument to pick files of at most the second's bytes
+/// together, without waiting for it; `false` when no dialog can be shown here.
 pub type Picker = fn(&str, u64, Picked) -> bool;
 /// Plays a video in a small window over the others (PictureInPicture, 2.3.18); `false` when no
 /// window was opened.
@@ -168,9 +173,9 @@ pub fn show_pdf(pdf: Pdf) -> bool {
     PDF_VIEWER.get().is_some_and(|show| show(pdf))
 }
 
-/// Asks the user for a file of at most `max` bytes in a dialog titled `title`; `done` gets what
-/// they picked later, on another thread. `false` when there is no picker (another process runs
-/// the plugins) or no dialog could be shown: then `done` is never called.
+/// Asks the user for files of at most `max` bytes together in a dialog titled `title`; `done` gets what
+/// they picked later, on another thread. `false` when there is no picker (a transport
+/// without one) or no dialog could be shown: then `done` is never called.
 pub fn pick(title: &str, max: u64, done: Picked) -> bool {
     PICKER.get().is_some_and(|pick| pick(title, max, done))
 }

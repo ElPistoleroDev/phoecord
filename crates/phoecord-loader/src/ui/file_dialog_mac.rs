@@ -44,6 +44,18 @@ fn open_script(title: &str, (_, patterns): Kind<'_>) -> String {
     )
 }
 
+/// The AppleScript of an open dialog for several files, printed one a line.
+fn open_many_script(title: &str) -> String {
+    format!(
+        "set out to \"\"\n\
+         repeat with f in (choose file with prompt {} with multiple selections allowed)\n\
+         set out to out & POSIX path of f & linefeed\n\
+         end repeat\n\
+         out",
+        quoted(title)
+    )
+}
+
 /// The AppleScript of a save dialog offering `name`.
 fn save_script(title: &str, name: &str) -> String {
     format!(
@@ -71,6 +83,12 @@ fn run(script: &str) -> Option<String> {
 /// The existing file the user picks, `None` on cancel.
 pub fn open(title: &str, kind: Kind<'_>) -> Option<PathBuf> {
     run(&open_script(title, kind)).map(PathBuf::from)
+}
+
+/// The existing files the user picks, none on cancel; of any kind.
+pub fn open_many(title: &str, _kind: Kind<'_>) -> Vec<PathBuf> {
+    let printed = run(&open_many_script(title)).unwrap_or_default();
+    printed.lines().map(PathBuf::from).collect()
 }
 
 /// Where the user wants a new file, offering `name`; `extension` (without the dot) is added to a
@@ -139,6 +157,10 @@ mod tests {
         assert_eq!(
             open_script("Pick", ("All", "*.*")),
             "POSIX path of (choose file with prompt \"Pick\")"
+        );
+        assert!(
+            open_many_script("Pick")
+                .contains("(choose file with prompt \"Pick\" with multiple selections allowed)\n")
         );
         assert!(save_script("Save", "backup.toml").contains("default name \"backup.toml\""));
     }

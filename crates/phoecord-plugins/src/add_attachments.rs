@@ -10,17 +10,17 @@
 //! Here (task P.26) Phoenix's hover bar takes no buttons of a plugin's, so it is an entry of the
 //! message menu, "Add Attachments". A click asks Discord for the message and checks Vencord's
 //! rules (yours, a plain message or a reply, not a voice message, fewer than 10 attachments);
-//! then the system's open dialog asks for one file (`outside::pick`, the loader's dialog, on a
-//! thread of its own), which the plugin collects on its timer. The message is read again and
-//! edited with one `PATCH` carrying the file (`Host::rest_files`, as the client uploads) and the
-//! attachments it has then. A file over [`MAX_BYTES`] is refused (what PhoeCord's upload sends).
-//! Differences from Vencord: one file per click (Vencord: several); no chat bar button while
-//! editing and no paste of files (Phoenix's message box is native and not hooked); where no dialog
-//! can be shown (the proxy transport's `phoecord.exe`) a notification says so.
+//! then the system's open dialog asks for files (`outside::pick`, on a thread of its own in the
+//! process that runs the plugins), which the plugin collects on its timer. The message is read
+//! again and edited with one `PATCH` carrying the files (`Host::rest_files`, as the client uploads)
+//! and the attachments it has then. Files over [`MAX_BYTES`] together are refused (what PhoeCord's
+//! upload sends), and so are more than the message has room for.
+//! Differences from Vencord: no chat bar button while editing and no paste of files (Phoenix's
+//! message box is native and not hooked); where no dialog can be shown a notification says so.
 
 use crate::copy_file_contents::fetch_message;
 use crate::late::Alarm;
-use crate::outside::{self, Pick};
+use crate::outside::{self, Pick, PickedFile};
 use phoecord_core::plugin::{FilePart, HostResponse, TIMER_EVENT};
 use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,13 +28,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 const PLUGIN_ID: &str = "add_attachments";
 /// The message menu entry.
 const MENU_ADD: &str = "add_attachments";
-/// The timer that collects the picked file.
+/// The timer that collects the picked files.
 const TIMER_TAG: &str = "add_attachments_pick";
 /// Discord's most attachments on one message.
 pub const MAX_ATTACHMENTS: usize = 10;
-/// The largest file sent: what `Host::rest_files` uploads at most.
+/// The most bytes sent for one click: what `Host::rest_files` uploads at most.
 pub const MAX_BYTES: u64 = 25 * 1024 * 1024;
-/// How often the timer looks for the picked file.
+/// How often the timer looks for the picked files.
 const POLL_MS: u64 = 500;
 /// How long the dialog may stay open, in looks (10 minutes).
 const MOST_POLLS: u32 = 1200;
@@ -70,14 +70,16 @@ pub fn attachment_ids(message: &Val) -> Vec<String> {
         .collect()
 }
 
-/// The edit's `payload_json`: the attachments kept by id, then the new file, which is
-/// `files[0]` of the upload.
-pub fn edit_payload(kept: &[String], name: &str) -> Val {
+/// The edit's `payload_json`: the attachments kept by id, then the new files, each with its place
+/// in the upload (`files[n]`) as its id.
+pub fn edit_payload(kept: &[String], names: &[&str]) -> Val {
     let mut attachments: Vec<serde_json::Value> = kept
         .iter()
         .map(|id| serde_json::json!({ "id": id }))
         .collect();
-    attachments.push(serde_json::json!({ "id": 0, "filename": name }));
+    for (n, name) in names.iter().enumerate() {
+        attachments.push(serde_json::json!({ "id": n, "filename": name }));
+    }
     Val::from_json(serde_json::json!({ "attachments": attachments }))
 }
 
@@ -106,13 +108,13 @@ pub fn content_type(name: &str) -> &'static str {
     }
 }
 
-/// A click waiting for its file.
+/// A click waiting for its files.
 struct Waiting {
     channel: u64,
     message: u64,
     picked: Arc<Mutex<Option<Pick>>>,
     polls: u32,
-    /// The timer that looks for the file.
+    /// The timer that looks for the files.
     timer: Alarm,
 }
 
@@ -187,7 +189,7 @@ impl AddAttachments {
         });
     }
 
-    /// The timer: the picked file is uploaded, or the timer looks again later.
+    /// The timer: the picked files are uploaded, or the timer looks again later.
     fn look(&self, host: &mut dyn Host) {
         let Some(mut waiting) = self.waiting().take() else {
             return;
@@ -211,16 +213,19 @@ impl AddAttachments {
                 "add-attachments-too-large",
                 &[("name", &name), ("mib", &(MAX_BYTES >> 20).to_string())],
             ),
+            Some(Pick::TooLargeTogether) => Self::tell(
+                host,
+                "add-attachments-too-large-together",
+                &[("mib", &(MAX_BYTES >> 20).to_string())],
+            ),
             Some(Pick::Unreadable { name }) => {
                 Self::tell(host, "add-attachments-unreadable", &[("name", &name)])
             }
-            Some(Pick::File { name, data }) => {
-                self.upload(host, waiting.channel, waiting.message, name, data)
-            }
+            Some(Pick::Files(files)) => self.upload(host, waiting.channel, waiting.message, files),
         }
     }
 
-    fn upload(&self, host: &mut dyn Host, channel: u64, message: u64, name: String, data: Vec<u8>) {
+    fn upload(&self, host: &mut dyn Host, channel: u64, message: u64, picked: Vec<PickedFile>) {
         // Read again: the message may have changed while the dialog was open.
         let Some(found) = fetch_message(host, channel, message) else {
             Self::tell(host, "add-attachments-no-message", &[]);
@@ -230,15 +235,30 @@ impl AddAttachments {
             Self::tell(host, why, &[]);
             return;
         }
+        let kept = attachment_ids(&found);
+        let room = MAX_ATTACHMENTS.saturating_sub(kept.len());
+        if picked.len() > room {
+            Self::tell(
+                host,
+                "add-attachments-too-many",
+                &[("count", &room.to_string())],
+            );
+            return;
+        }
+        let names: Vec<&str> = picked.iter().map(|(name, _)| name.as_str()).collect();
+        let payload = edit_payload(&kept, &names);
+        let name = names.join(", ");
         Self::tell(host, "add-attachments-uploading", &[("name", &name)]);
-        let payload = edit_payload(&attachment_ids(&found), &name);
-        let file = FilePart {
-            content_type: content_type(&name).to_string(),
-            filename: name.clone(),
-            data,
-        };
+        let files: Vec<FilePart> = picked
+            .into_iter()
+            .map(|(filename, data)| FilePart {
+                content_type: content_type(&filename).to_string(),
+                filename,
+                data,
+            })
+            .collect();
         let route = format!("/channels/{channel}/messages/{message}");
-        match host.rest_files("PATCH", &route, Some(&payload), &[file]) {
+        match host.rest_files("PATCH", &route, Some(&payload), &files) {
             Ok(HostResponse {
                 status: 200..=299, ..
             }) => Self::tell(host, "add-attachments-added", &[("name", &name)]),
@@ -383,11 +403,12 @@ mod tests {
     }
 
     #[test]
-    fn the_edit_keeps_the_old_attachments_and_adds_the_file() {
-        let payload = edit_payload(&["901".into(), "902".into()], "b.txt");
+    fn the_edit_keeps_the_old_attachments_and_adds_the_files() {
+        let payload = edit_payload(&["901".into(), "902".into()], &["b.txt", "c.png"]);
         assert_eq!(
             payload.to_json(),
-            serde_json::json!({"attachments":[{"id":"901"},{"id":"902"},{"id":0,"filename":"b.txt"}]})
+            serde_json::json!({"attachments":[{"id":"901"},{"id":"902"},
+                {"id":0,"filename":"b.txt"},{"id":1,"filename":"c.png"}]})
         );
         assert_eq!(attachment_ids(&message(ME, "")), ["901"]);
         assert_eq!(content_type("Photo.JPG"), "image/jpeg");
@@ -406,7 +427,7 @@ mod tests {
 
     #[test]
     fn without_a_dialog_it_says_so() {
-        // No picker in tests: as in `phoecord.exe` on the proxy transport.
+        // No picker is set in tests.
         let p = AddAttachments::new();
         let mut h = host_with(message(ME, ""));
         click(&p, &mut h);
@@ -452,21 +473,26 @@ mod tests {
         tick(&p, &mut h);
         assert_eq!(h.scheduled, [(POLL_MS, TIMER_TAG.to_string())]);
         assert!(h.uploads.is_empty());
-        *p.waiting().as_ref().unwrap().picked.lock().unwrap() = Some(Pick::File {
-            name: "b.png".into(),
-            data: vec![1, 2, 3],
-        });
+        *p.waiting().as_ref().unwrap().picked.lock().unwrap() = Some(Pick::Files(vec![
+            ("b.png".into(), vec![1, 2, 3]),
+            ("c.txt".into(), vec![4]),
+        ]));
         tick(&p, &mut h);
         assert!(p.waiting().is_none());
         let (route, payload, files) = &h.uploads[0];
         assert_eq!(route, &format!("PATCH /channels/{CH}/messages/{MSG}"));
         assert_eq!(
             payload.as_ref().unwrap().to_json(),
-            serde_json::json!({"attachments":[{"id":"901"},{"id":0,"filename":"b.png"}]})
+            serde_json::json!({"attachments":[{"id":"901"},{"id":0,"filename":"b.png"},
+                {"id":1,"filename":"c.txt"}]})
         );
         assert_eq!(files[0].filename, "b.png");
         assert_eq!(files[0].content_type, "image/png");
         assert_eq!(files[0].data, [1, 2, 3]);
+        assert_eq!(
+            (files[1].filename.as_str(), &files[1].data[..]),
+            ("c.txt", &[4][..])
+        );
         // "Uploading", then "added".
         assert_eq!(h.notes.len(), 2);
     }
@@ -486,16 +512,18 @@ mod tests {
         );
         tick(&p, &mut h);
         assert_eq!(h.notes.len(), 1);
+        waiting_for(&p, Some(Pick::TooLargeTogether));
+        tick(&p, &mut h);
+        assert_eq!(h.notes.len(), 2);
+        // The message has one attachment: nine more fit, ten do not.
+        let files = |n| Some(Pick::Files(vec![("c.txt".to_string(), vec![0]); n]));
+        waiting_for(&p, files(10));
+        tick(&p, &mut h);
+        assert_eq!(h.notes.len(), 3);
         assert!(h.uploads.is_empty());
         assert!(p.waiting().is_none());
         // A refused edit says why.
-        waiting_for(
-            &p,
-            Some(Pick::File {
-                name: "c.txt".into(),
-                data: vec![0],
-            }),
-        );
+        waiting_for(&p, files(9));
         tick(&p, &mut h);
         assert_eq!(h.uploads.len(), 1);
         assert!(h.notes.last().unwrap().1.contains("404"), "{:?}", h.notes);
