@@ -145,11 +145,11 @@ pub struct Page {
 
 /// Whether `name` or `description` contains `query`, ignoring case; a blank query matches all.
 fn matches(row: &Row, query: &str) -> bool {
-    let q = query.trim().to_lowercase();
+    let q = phoecord_i18n::fold(query.trim());
     q.is_empty()
         || [&row.name, &row.description]
             .iter()
-            .any(|s| s.to_lowercase().contains(&q))
+            .any(|s| phoecord_i18n::fold(s).contains(&q))
 }
 
 /// Every row of `src`, packages first, with whether it is a package.

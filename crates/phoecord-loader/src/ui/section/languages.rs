@@ -99,12 +99,12 @@ impl Picker {
             value: self.query.clone(),
             shown: self.query.clone(),
         });
-        let query = self.query.trim().to_lowercase();
+        let query = phoecord_i18n::fold(self.query.trim());
         let mut matches: Vec<_> = codes(key)
             .filter_map(|(code, english)| {
                 let text = label(code, ui);
-                (text.to_lowercase().contains(&query)
-                    || english.to_lowercase().contains(&query)
+                (phoecord_i18n::fold(&text).contains(&query)
+                    || phoecord_i18n::fold(english).contains(&query)
                     || code.eq_ignore_ascii_case(&query))
                 .then_some((code, text))
             })

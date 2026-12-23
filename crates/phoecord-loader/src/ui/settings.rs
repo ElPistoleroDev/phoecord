@@ -186,12 +186,12 @@ pub const KEYS: &[&str] = &[
 /// The page for `src`, keeping the plugins whose name, id or description contains `query`
 /// (case-insensitive; an empty query keeps all).
 pub fn page(src: &Source<'_>, query: &str) -> Page {
-    let q = query.trim().to_lowercase();
+    let q = phoecord_i18n::fold(query.trim());
     let matches = |m: &Manifest| {
         q.is_empty()
             || [&m.name, &m.id, &m.description]
                 .iter()
-                .any(|s| s.to_lowercase().contains(&q))
+                .any(|s| phoecord_i18n::fold(s).contains(&q))
     };
     let mut packages = Vec::new();
     let mut builtin = Vec::new();
