@@ -13,11 +13,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- ShowConnections and the other plugins' parts below a small profile (Windows 2.0.x): the icons stand side by side, as many as fit, and no longer one under another in a tall panel that the window's bottom cut off.
 - QuestMaster no longer says "No quests selected" or "not running" when it has nothing to run: its window and log say that Discord lists no quests, or that none of the open ones is of a type it runs.
 - Setup window, Bypass tab: it no longer says "PhoeCord is not running" or that Flow is not downloaded while it has not found out yet; it says it is checking.
 - PictureInPicture: a click on its ⧉ button on a video no longer starts that video in the chat too. The button now acts on the press and stops it there. Not checked live yet.
-- ShowConnections and the other plugins' parts of a small profile (Windows 2.0.x) are inside the card again, above its button or message box, as in Vencord; on Discord 2.0.101989 they stood in a panel of their own below the card, which the window's bottom could cut off.
+- ShowConnections' icons in a small profile (Windows 2.0.x) stand side by side, as many as fit, and no longer one under another. They and the other plugins' parts are inside the card again, above its button or message box, as in Vencord; on Discord 2.0.101989 they stood in a panel of their own below the card, which the window's bottom could cut off.
 
 ## [1.5.2] - 2026-12-23
 

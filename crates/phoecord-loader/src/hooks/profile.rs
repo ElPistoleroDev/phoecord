@@ -957,8 +957,8 @@ fn footer_site(
     None
 }
 
-/// The room for a line in the panel below a popout, in pixels: the popout is 278 wide, and the
-/// panel's border and padding take 26. A little is left for text that comes out wider.
+/// The room for a line of a small profile, in pixels: a popout is 278 wide, and the body's padding
+/// takes 32 (the border and padding of the panel below it take 26).
 const LINE: f32 = 246.0;
 
 /// About how wide `node` is drawn, rather too wide than too narrow.
@@ -1409,13 +1409,13 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
             (nodes, motions.moving(now))
         };
         let mut all = Node::column(12.0, nodes);
+        // A popout is as wide as its widest part: a row of chips would widen it.
+        if place == Place::Body || self.card {
+            narrow(&mut all);
+        }
         match place {
             Place::Body => all = all.surface(Surface::Inset),
-            // A popout is as wide as its widest part: a row of chips would widen it.
-            Place::Outside if self.card => {
-                narrow(&mut all);
-                all = all.surface(Surface::Floating);
-            }
+            Place::Outside if self.card => all = all.surface(Surface::Floating),
             Place::Outside => {}
         }
         let draw = crate::hooks::kit_draw::KitDraw {
