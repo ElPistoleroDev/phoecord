@@ -550,6 +550,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/unsuppress_embeds.ftl"),
     ),
     (
+        "unsuppress_embeds",
+        "tr",
+        include_str!("../i18n/tr/unsuppress_embeds.ftl"),
+    ),
+    (
         "view_icons",
         "en",
         include_str!("../i18n/en/view_icons.ftl"),
@@ -568,6 +573,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "view_icons",
         "es",
         include_str!("../i18n/es/view_icons.ftl"),
+    ),
+    (
+        "view_icons",
+        "tr",
+        include_str!("../i18n/tr/view_icons.ftl"),
     ),
     (
         "better_role_context",
@@ -1213,6 +1223,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("view_raw", "ru", include_str!("../i18n/ru/view_raw.ftl")),
     ("view_raw", "pl", include_str!("../i18n/pl/view_raw.ftl")),
     ("view_raw", "es", include_str!("../i18n/es/view_raw.ftl")),
+    ("view_raw", "tr", include_str!("../i18n/tr/view_raw.ftl")),
     (
         "voice_chat_utilities",
         "en",
@@ -1232,6 +1243,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "es",
         include_str!("../i18n/es/voice_chat_utilities.ftl"),
+    ),
+    (
+        "voice_chat_utilities",
+        "tr",
+        include_str!("../i18n/tr/voice_chat_utilities.ftl"),
     ),
     (
         "no_middle_click_paste",
@@ -1378,6 +1394,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/user_messages_pronouns.ftl"),
     ),
+    (
+        "user_messages_pronouns",
+        "tr",
+        include_str!("../i18n/tr/user_messages_pronouns.ftl"),
+    ),
     ("pin_dms", "en", include_str!("../i18n/en/pin_dms.ftl")),
     ("pin_dms", "ru", include_str!("../i18n/ru/pin_dms.ftl")),
     ("pin_dms", "pl", include_str!("../i18n/pl/pin_dms.ftl")),
@@ -1477,6 +1498,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "unlocked_avatar_zoom",
         "es",
         include_str!("../i18n/es/unlocked_avatar_zoom.ftl"),
+    ),
+    (
+        "unlocked_avatar_zoom",
+        "tr",
+        include_str!("../i18n/tr/unlocked_avatar_zoom.ftl"),
     ),
     (
         "volume_booster",
@@ -2290,6 +2316,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/user_voice_show.ftl"),
     ),
     (
+        "user_voice_show",
+        "tr",
+        include_str!("../i18n/tr/user_voice_show.ftl"),
+    ),
+    (
         "timezone_db",
         "en",
         include_str!("../i18n/en/timezone_db.ftl"),
@@ -2660,6 +2691,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/valid_reply.ftl"),
     ),
     (
+        "valid_reply",
+        "tr",
+        include_str!("../i18n/tr/valid_reply.ftl"),
+    ),
+    (
         "valid_user",
         "en",
         include_str!("../i18n/en/valid_user.ftl"),
@@ -2678,6 +2714,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "valid_user",
         "es",
         include_str!("../i18n/es/valid_user.ftl"),
+    ),
+    (
+        "valid_user",
+        "tr",
+        include_str!("../i18n/tr/valid_user.ftl"),
     ),
     (
         "block_keywords",
@@ -2812,6 +2853,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("usrbg", "ru", include_str!("../i18n/ru/usrbg.ftl")),
     ("usrbg", "pl", include_str!("../i18n/pl/usrbg.ftl")),
     ("usrbg", "es", include_str!("../i18n/es/usrbg.ftl")),
+    ("usrbg", "tr", include_str!("../i18n/tr/usrbg.ftl")),
     (
         "global_badges",
         "en",
@@ -3008,6 +3050,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/voice_channel_log.ftl"),
     ),
     (
+        "voice_channel_log",
+        "tr",
+        include_str!("../i18n/tr/voice_channel_log.ftl"),
+    ),
+    (
         "voice_rejoin",
         "en",
         include_str!("../i18n/en/voice_rejoin.ftl"),
@@ -3046,6 +3093,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_double_click",
         "es",
         include_str!("../i18n/es/voice_chat_double_click.ftl"),
+    ),
+    (
+        "voice_chat_double_click",
+        "tr",
+        include_str!("../i18n/tr/voice_chat_double_click.ftl"),
     ),
     (
         "no_pending_count",
