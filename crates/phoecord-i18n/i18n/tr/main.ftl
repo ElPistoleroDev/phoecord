@@ -1,0 +1,327 @@
+# PhoeCord ortak metinleri (Türkçe).
+# Her mesajın kimliği ve { $variables } değişkenleri ../en/main.ftl ile aynıdır.
+
+plugin-enabled = { $name } eklentisi açıldı.
+plugin-disabled = { $name } eklentisi kapatıldı.
+plugin-unknown = { $name } adında bir eklenti yok.
+plugin-failed = { $name } eklentisi hata verdi ve kapatıldı: { $reason }
+
+proxy-listening = Proxy { $addr } adresini dinliyor.
+proxy-stopped = Proxy durdu.
+proxy-port-busy = { $port } numaralı port zaten kullanılıyor.
+
+ca-created = Sertifika yetkilisi oluşturuldu: { $path }.
+ca-exists = Sertifika yetkilisi zaten var: { $path }.
+ca-trusted = Sertifika yetkilisi güven deposuna eklendi.
+ca-trust-failed = Sertifika yetkilisi güven deposuna eklenemedi: { $reason }
+
+error-generic = Bir şeyler ters gitti: { $reason }
+error-config-invalid = { $path } yapılandırma dosyası geçersiz: { $reason }
+error-permission-denied = İzin reddedildi. Yönetici olarak çalıştırmayı dene.
+
+lang-changed = Dil değiştirildi: { $language }.
+
+# CLI: setup, uninstall, paths
+cli-intro =
+    PhoeCord, Discord için yerel bir moddur: bu bilgisayarda küçük bir proxy çalıştırır ve Discord'un gösterdiklerini değiştirir.
+    Çoğu kişiye gereken bu program değil, kurulum uygulamasıdır (Mac'te PhoeCord.app, Windows'ta PhoeCord kurulumu).
+
+    Komut satırı komutları:
+      phoecord setup     PhoeCord'u kurar (sertifika, otomatik başlatma)
+      phoecord launch    Discord'u PhoeCord üzerinden başlatır
+      phoecord run       yalnızca proxy'yi bu pencerede çalıştırır
+      phoecord --help    tüm komutlar
+
+cli-setup-done = Tamamlandı. Discord'dan tamamen çık, sonra `phoecord launch` ile başlat.
+cli-uninstall-done = PhoeCord kaldırıldı. Discord'u `phoecord launch` olmadan yeniden başlat.
+cli-uninstall-incomplete = bazı adımlar geri alınamadı; install.log dosyasında duruyorlar, `phoecord uninstall` komutunu yeniden çalıştır
+cli-setup-steps = install.log dosyasına { $count } yeni kurulum adımı kaydedildi
+cli-uninstall-removed = kaldırıldı  { $what }
+cli-uninstall-kept = korundu     { $what }
+cli-uninstall-failed = başarısız   { $what }: { $why }
+cli-paths-config = ayarlar
+cli-paths-ca = CA
+cli-paths-plugins = eklenti
+cli-paths-language = dil
+cli-paths-phoenix = Phoenix
+cli-paths-phoenix-missing = bulunamadı (bakılan yer: %LOCALAPPDATA%\DiscordPhoenix\app)
+cli-paths-phoenix-missing-in = bulunamadı (bakılan yer: { $path })
+lang-source-flag = --lang seçeneği
+lang-source-config = config.toml
+lang-source-os = işletim sistemi dili
+lang-source-default = varsayılan
+
+# CLI: --help and subcommands
+cmd-about = Yerel bir proxy üzerinden Discord için Vencord tarzı eklentiler
+cmd-run = Proxy'yi çalıştırır (varsayılan). Discord'u `--proxy-server=http://127.0.0.1:18463` ile ona yönlendir
+cmd-launch = Proxy'yi çalıştırır ve Discord'u onun üzerinden başlatır (önce Discord'dan çık). İsteğe bağlı: istemci komutu
+cmd-setup = İlk kurulum: yapılandırmayı yazar, yerel CA'yı oluşturur, güvenilir yapar ve proxy'yi oturum açılırken başlatır
+cmd-uninstall = `setup` komutunun yaptığı her şeyi geri alır: otomatik başlatma, CA güveni, oluşturduğu dosyalar (yapılandırman kalır)
+cmd-trust = Yerel CA'yı Discord'un kullandığı sertifika depolarında güvenilir yapar
+cmd-untrust = Yerel CA'yı bu depolardan kaldırır
+cmd-plugins = Eklentileri ve açık olup olmadıklarını listeler
+cmd-enable = Bir eklentiyi açar
+cmd-disable = Bir eklentiyi kapatır
+cmd-toggle = Bir eklentiyi açıksa kapatır, kapalıysa açar (ör. `phoecord toggle game_activity_toggle`)
+cmd-log = message_logger eklentisinin sakladığı en yeni silinen ve düzenlenen mesajları gösterir
+cmd-import-vencord = Açık olan Vencord / Vesktop / Equicord eklentilerinin PhoeCord'daki karşılıklarını açar
+cmd-selftest = Her şeyin gerçek Discord ile çalıştığını kontrol eder (giriş gerekmez)
+cmd-paths = Yapılandırmanın, CA'nın ve eklenti verilerinin yerini yazdırır
+cli-arg-import-path = Vencord settings.json dosyasının yolu (verilmezse otomatik bulunur)
+cli-import-none = Vencord, Vesktop veya Equicord ayarları bulunamadı; --path FILE ile bir dosya belirt
+cli-import-found = { $name } ayarları okunuyor: { $path }
+cli-import-read = { $path } dosyası okunamıyor
+cli-import-summary = Açılan: { $enabled }, zaten açık olan: { $already }, PhoeCord'da karşılığı olmayan Vencord eklentisi: { $unmatched }.
+cli-help-usage = Kullanım:
+cli-help-commands = Komutlar
+cli-help-options = Seçenekler
+cli-help-arguments = Argümanlar
+cli-help-help = Yardımı yazdırır
+cli-help-version = Sürümü yazdırır
+cli-arg-lang = Arayüz dili: en, ru, pl, es veya tr (varsayılan: config.toml içindeki `language`, sonra işletim sistemi dili)
+cli-arg-log-n = Gösterilecek kayıt sayısı (varsayılan 20)
+
+# CLI: run, launch
+cli-listening = PhoeCord { $listen } adresini dinliyor (eklentiler: { $plugins })
+cli-starting = { $program } başlatılıyor
+cli-launcher-exited = başlatıcı kapandı ({ $status }); proxy hâlâ çalışıyor, durdurmak için Ctrl+C
+cli-client-exited = Discord kapandı ({ $status })
+cli-err-listen = { $listen } adresi dinlenemedi
+cli-err-start-discord = Discord başlatılamadı
+cli-err-also-inject-missing = { $path } yok (--also-inject seçeneğinden veya config.toml içindeki [phoenix] also_inject ayarından); Discord Phoenix başlatılmadı
+cli-err-no-discord-linux = PATH içinde Discord bulunamadı; komutu belirt: phoecord launch -- /path/to/discord
+cli-err-no-discord-windows = %LOCALAPPDATA% içinde Discord bulunamadı; komutu belirt: phoecord launch -- C:\path\to\Discord.exe
+cli-err-no-discord-macos = /Applications içinde Discord bulunamadı; komutu belirt: phoecord launch -- /path/to/Discord
+cli-error-prefix = hata
+cli-warning-prefix = uyarı
+
+# CLI: plugins, enable, disable, toggle
+cli-plugin-on = açık
+cli-plugin-off = kapalı
+cli-plugins-vencord = (Vencord: { $name })
+cli-no-such-plugin = { $name } adında bir eklenti yok (bkz. `phoecord plugins`)
+cli-plugin-state-on = { $name }: açık
+cli-plugin-state-off = { $name }: kapalı
+cli-gateway-note = (gateway eklentisi: Discord yeniden bağlanınca etkili olur; Discord'da Ctrl+R bunu yapar)
+cli-config-line = yapılandırma: { $path }
+cli-ca-line = yerel CA: { $path } (yalnızca şunlar için geçerli: { $hosts })
+plugin-desc-fake_nitro = Her emojiyi Nitro olmadan gönderir (bağlantılı görsel olarak)
+plugin-desc-game_activity_toggle = Açıkken durumun oynadığın oyunu göstermez
+plugin-desc-message_logger = Silinen mesajları görünür tutar ve düzenleme geçmişini gösterir
+plugin-desc-no_track = Discord'un analizlerini ve çökme raporlarını engeller
+plugin-desc-relationship_notifier = Biri seni arkadaşlıktan çıkardığında ya da bir sunucudan veya gruptan çıkarıldığında haber verir
+plugin-desc-ctrl_enter_send = Mesaj kutusunda Enter yeni satıra geçer, Ctrl+Enter gönderir
+plugin-desc-composer_select = Mesaj kutusunda Ctrl+Shift+Yukarı/Aşağı imlecin üstündeki veya altındaki metni seçer, Ctrl+Yukarı/Aşağı imleci paragraf paragraf taşır
+plugin-desc-no_masked_url_paste = Mesaj kutusunda seçili metnin üzerine bağlantı yapıştırınca maskeli bağlantı değil, düz bağlantı yapıştırılır (Windows, yeniden başlatma gerekir)
+plugin-desc-timezone_db = Mesajı yazanın yerel saatini adının yanında gösterir (başlıktaki saat yalnızca süreç içi Phoenix'te)
+plugin-desc-gif_paste = Seçicide seçilen GIF'i göndermek yerine mesaj kutusuna koyar
+plugin-desc-better_upload_button = "+" düğmesine tıklamak dosya penceresini, Shift+tıklama menüyü açar
+plugin-desc-silent_typing = Yazıyor göstergen hiç gönderilmez
+plugin-desc-clear_urls = Gönderdiğin bağlantılardan izleme parametrelerini çıkarır
+plugin-desc-unindent = Gönderdiğin kod bloklarından ortak girintiyi çıkarır
+plugin-desc-voice_messages = /phoecord voicemessage ile sesli mesaj kaydeder veya bir .ogg dosyasını sesli mesaj olarak gönderir
+plugin-desc-voice_download = Sesli mesajları mesaj menüsünden indirir
+plugin-desc-bigger_stream_preview = Bir yayının ön izlemesini kullanıcı menüsünden büyük boyutta açar (Phoenix)
+plugin-desc-message_click_actions = Backspace basılıyken tıklama siler, çift tıklama düzenler veya yanıtlar (Phoenix)
+plugin-desc-reply_timestamp = Yanıtlanan mesajın saatini gösterir (Phoenix)
+plugin-desc-read_receipts = DM'deki son mesajının altında "Gönderildi" ve "Görüldü"; karşı tarafın etkinliğinden tahmin edilir (Phoenix)
+plugin-desc-shiki_codeblocks = Kod blokları için mesajın altında VS Code tarzı renkler (Phoenix)
+plugin-desc-show_connections = Bağlı hesapları profilde simge olarak gösterir (Phoenix)
+plugin-desc-show_timeout_duration = Bir kullanıcının zaman aşımının ne kadar daha süreceğini gösterir (Phoenix)
+plugin-desc-user_messages_pronouns = Sohbet mesajlarında hitapları gösterir (Phoenix)
+plugin-desc-show_me_your_name = Kişinin kullandığı adın yanında kullanıcı adını gösterir (Phoenix)
+plugin-desc-force_owner_crown = Her sunucunun üye listesinde sahibin tacını gösterir (Phoenix)
+plugin-desc-pin_dms = Sabitlenen DM'leri DM listesinin en üstünde tutar (Phoenix)
+plugin-desc-account_panel_server_profile = Hesap paneline sağ tıklayınca bulunduğun sunucudaki profilini gösterir (Phoenix)
+plugin-desc-call_timer = Ne kadar süredir sesli aramada olduğunu gösterir (Phoenix)
+plugin-desc-volume_booster = Phoenix'te %200'ün üzerinde ses düzeyi; hesabına hiçbir zaman %200'den fazlası gönderilmez
+plugin-desc-review_db = Bir kullanıcı hakkında yazılan değerlendirmeleri /phoecord reviews ile gösterir
+plugin-desc-translate = Mesajları ve istersen gönderdiğin her şeyi çevirir
+plugin-desc-dearrow = YouTube gömülü içeriklerinde daha az abartılı başlıklar ve küçük resimler (DeArrow)
+plugin-desc-fix_images_quality = Ekteki görselleri özgün kalitesinde yükler
+plugin-desc-greet_sticker_picker = Seçtiğin hoş geldin çıkartmasıyla selam verir
+plugin-desc-sticker_paste = Seçilen çıkartma tek başına değil, bir sonraki mesajınla gider
+plugin-desc-status_presets = Özel durumlarını saklar ve birini tek tıkla yeniden ayarlar
+plugin-desc-edit_users = Bir kullanıcı için kendi seçtiğin ad, renk, avatar ve banner; bunları yalnızca sen görürsün
+plugin-desc-export_messages = Bir mesajı, kanalı veya DM'yi dosyaya kaydeder: HTML, metin veya JSON
+plugin-desc-pdf_preview = PDF ekini indirmeden bir pencerede açar (Windows)
+plugin-desc-super_reaction_tweaks = Tepki seçici, Süper Tepki açık olarak açılır
+plugin-desc-no_server_emojis = Sunucu emojilerini emoji otomatik tamamlamasından çıkarır
+plugin-desc-quick_switcher_filter = Hızlı geçişte sunucular, kanallar, DM'ler ve arkadaşlar diğer kişilerin üstünde yer alır (Ctrl+K, Phoenix)
+plugin-desc-gif_provider_switcher = GIF'leri Klipy yerine Tenor veya Giphy'de arar
+plugin-desc-gif_names = GIF'lerine ad verirsin, mesajdaki :name: o GIF'i gönderir
+plugin-desc-server_list_indicators = Sunucu listesinde Ana Sayfa'nın altında çevrim içi arkadaş ve sunucu sayıları
+plugin-desc-friend_invites = Arkadaş davet bağlantılarını komutlarla oluşturur, listeler ve iptal eder
+plugin-desc-petpet = /phoecord petpet ile bir avatardan veya resimden baş okşama GIF'i yapar
+plugin-desc-custom_commands = Komutla gönderilen, argüman alan kendi metin parçaların
+plugin-desc-spotify_share_commands = Spotify'da çalan parçayı, albümü veya sanatçıyı bir komutla paylaşır
+plugin-desc-view_raw = Bir mesajın, kanalın, sunucunun, rolün veya kullanıcının ham JSON'unu gösterir
+plugin-desc-view_icons = Avatarların, bannerların ve sunucu simgelerinin tam boyutlu bağlantıları
+plugin-desc-copy_user_urls = Kullanıcının sağ tık menüsünde "Kullanıcı URL'sini kopyala"
+plugin-desc-reverse_image_search = Mesajdaki görseli tersine görsel arama motorunda arar
+plugin-desc-image_zoom = Mesajdaki görseli bir pencerede yakınlaştırır (+ / − / sıfırla)
+plugin-desc-picture_in_picture = Mesajdaki videoyu diğer pencerelerin üstünde küçük bir pencerede oynatır (Phoenix)
+plugin-desc-image_filename = Mesajdaki görsellerin dosya adlarını gösterir
+plugin-desc-hide_media = Mesajın eklerini ve gömülü içeriklerini menüsünden gizler
+plugin-desc-reveal_all_spoilers = Bir mesajdaki veya kanalın son mesajlarındaki tüm spoiler'ları menülerinden açar
+plugin-desc-copy_emoji_markdown = Mesajdaki özel emojileri menüsünden markdown olarak kopyalar
+plugin-desc-copy_file_contents = Mesajdaki metin dosyasının içeriğini menüsünden kopyalar
+plugin-desc-one_ping_per_dm = Sen okuyana kadar DM'nin yalnızca ilk okunmamış mesajı bildirim verir
+plugin-desc-sort_friend_requests = Arkadaşlık isteklerini yeniden eskiye sıralar ve tarihleriyle listeleyen bir pencere ekler
+plugin-desc-preview_message = Yazdığın mesajı göndermeden önce kanalda yalnızca sana gösterir (Windows dışında: bir pencereye yazılır)
+plugin-desc-better_search = Daha fazla mesaj arama filtresi: includeNsfw:, repliedToUserId:, mentionsRoleId:, embedType:, slop: ve diğerleri
+plugin-desc-jump_to_top = Kanalın ilk mesajına bağlantı veren bir düğme ve kanal menüsü girişi
+plugin-desc-permission_free_will = Kanal izinlerini istemcinin erişim kaybı ve oryantasyon denetimleri olmadan düzenleyen bir kanal menüsü penceresi
+plugin-desc-full_search_context = Ana Sayfa'nın altında, son mesaj aramasının sonuçlarını ve her biri için mesaj menüsünün işlemlerini içeren bir pencere
+plugin-desc-better_gif_alt_text = GIF eklerinin alternatif metnini dosya adından oluşturur
+plugin-desc-better_gif_picker = GIF seçici favorilerinle açılır (yeniden başlatma gerekir)
+plugin-desc-replace_google_search = Mesajın metnini seçtiğin arama motorunda arar
+plugin-desc-direct_file_download = Mesajın eklerini menüsünden İndirilenler klasörüne kaydeder
+plugin-desc-always_animate = Avatarlar, bannerlar ve grup sohbeti simgeleri üzerlerine gelmeden de hareket eder (yeniden başlatma gerekir)
+plugin-desc-permissions_viewer = Kullanıcıların, kanalların ve rollerin nelere izni olduğunu gösterir
+plugin-desc-unsuppress_embeds = Mesajın gömülü içeriklerini yeniden gösterir veya gizler
+plugin-desc-music_rich_presence = Last.fm veya ListenBrainz'e scrobble ettiklerin için Rich Presence
+plugin-desc-custom_rpc = Profiline tamamen özel bir Rich Presence ekler
+plugin-desc-commands = /phoecord slash komutu: plugins, toggle
+plugin-desc-i_love_spam = 'Muhtemel spamcıların' mesajlarını gizlemez
+plugin-desc-no_blocked_messages = Engellenen/yok sayılan tüm mesajları sohbetten tamamen gizler
+plugin-desc-no_reply_mention = Yanıtlardaki bahsetmeyi varsayılan olarak kapatır
+plugin-desc-no_profile_themes = Senin dışında herkesin Nitro profil temasını kaldırır
+plugin-desc-fake_profile_themes = Kişilerin biyografilerine gizlediği profil teması renklerini gösterir
+plugin-desc-text_replace = Gönderdiğin mesajlardaki metinleri değiştirir
+plugin-desc-ansi_colors = Gönderdiğin ansi kod bloklarında renkli metin
+plugin-desc-normalize_message_links = Gönderdiğin mesaj bağlantılarından canary. ve ptb. kısımlarını çıkarır
+plugin-desc-send_timestamps = Mesajlarındaki `12:34` gibi saatleri Discord zaman damgasına çevirir
+plugin-desc-anonymise_file_names = Yüklenen dosyaların adlarını anonimleştirir
+plugin-desc-silent_message_toggle = Mesajları bildirimsiz gönderir
+plugin-desc-expression_manager = Özel emojileri mesaj menüsünden kopyalar, yeniden adlandırır ve siler
+plugin-desc-irc_colors = IRC istemcilerindeki gibi, her kullanıcının adını ID'sinin hash'inden gelen kendi rengiyle gösterir (Phoenix'te mesaj başlıkları)
+plugin-desc-role_color_everywhere = Bahsetmelerde, rol başlıklarında, seslideki kullanıcılarda, tepki verenlerde, ankete oy verenlerde ve (isteğe bağlı) mesaj metninde en üst rolün rengi
+plugin-desc-typing_tweaks = Yazıyor satırında avatarlar ve rol renkleri
+plugin-desc-quick_reply = Ctrl+Yukarı ve Ctrl+Aşağı ile yukarıdaki mesajları yanıtlar
+plugin-desc-better_sessions = Oturumların için kesin saatler ve yeni oturumlar için uyarılar
+plugin-desc-experiments = Discord deneyleri ve geliştirici özellikleri
+plugin-desc-implicit_relationships = Çok konuştuğun ama arkadaşın olmayan kişiler
+plugin-desc-member_count = Her sunucu için çevrim içi, toplam ve seslideki üye sayıları
+plugin-desc-message_latency = Gönderilmesi uzun süren mesajları gösterir
+plugin-desc-message_link_embeds = Bağlantısı verilen Discord mesajlarının ön izlemeleri
+plugin-desc-mutual_group_dms = Biriyle ortak olan grup DM'lerin
+plugin-desc-new_guild_settings = Katıldığın yeni sunucuları sessize alır ve diğer ayarlarını uygular
+plugin-desc-override_forum_defaults = Forumlar için kendi varsayılan düzenin ve sıralaman
+plugin-desc-pause_invites_forever = Bir sunucunun davetlerini süresiz duraklatır
+plugin-desc-platform_indicators = Kişilerin masaüstünde, mobilde veya web'de olduğunu gösterir
+plugin-desc-read_all_notifications_button = Tüm sunucu bildirimlerini tek seferde okundu olarak işaretler
+plugin-desc-show_hidden_things = Zaman aşımlarını, duraklatılan davetleri ve diğer gizli şeyleri gösterir
+plugin-desc-typing_indicator = Her kanalda kimin yazdığını gösterir
+plugin-desc-user_voice_show = Ses kanallarında kimlerin olduğunu gösterir
+plugin-desc-valid_reply = Yanıtlardaki “Mesaj yüklenemedi” sorununu düzeltir
+plugin-desc-valid_user = @unknown-user olarak görünen bilinmeyen kullanıcı bahsetmelerini düzeltir
+plugin-desc-who_reacted = Bir mesaja kimlerin tepki verdiğini gösterir
+plugin-desc-fake_deafen = Başkalarına sağırlaştırılmış görünürsün ama duymaya devam edersin
+plugin-desc-favorite_emoji_first = Emoji otomatik tamamlamasında önce favori emojiler (Phoenix: Sık Kullanılanlar'da da en başta)
+plugin-desc-quick_mention = Mesaj menüsüyle mesajı yazan kişiden bahseder
+plugin-desc-radial_status = Durumu nokta yerine avatarın çevresinde renkli bir halka olarak gösterir
+plugin-desc-add_attachments = Gönderdiğin mesaja menüsünden dosya ekler
+plugin-desc-no_typing_animation = Yazıyor noktaları hareketsiz durur (işlemciyi yoran animasyon olmaz)
+plugin-desc-follow_user = Bir kullanıcıyı ses kanalından ses kanalına takip eder
+plugin-desc-anti_rickroll = Mesajlardaki rickroll bağlantılarını bulur
+plugin-desc-voice_chat_utilities = Ses kanalındaki herkesi taşır, susturur, sağırlaştırır veya kanaldan çıkarır
+plugin-desc-voice_channel_log = Bir ses kanalına kimin katıldığını, ayrıldığını, taşındığını veya yayın yaptığını kanalın menüsünden gösterir
+plugin-desc-voice_rejoin = Discord yeniden başladıktan veya çöktükten sonra son ses kanalına yeniden katılır
+plugin-desc-rmcord = Kendi mesajlarını toplu olarak siler
+plugin-desc-silent_delete = Mesajı önce değiştirir, sonra siler; böylece kayıt tutan eklentilerde değiştirilmiş hali kalır
+plugin-desc-quest_master = Discord Görevlerini otomatik tamamlar
+plugin-desc-global_badges = Profillerde diğer istemci modlarının rozetleri (listeyi badges.equicord.org adresinden indirir)
+plugin-desc-usrbg = Profillerde USRBG bannerları; böylece herkesin Nitro'suz bannerı olabilir (listeyi usrbg.is-hardly.online adresinden indirir; Phoenix)
+plugin-desc-decor = Decor'dan özel avatar dekorasyonu olan herkeste bunu gösterir (gördüğün kullanıcıları decor.fieryflames.dev adresine sorar; Phoenix)
+plugin-desc-keyword_notify = Biri anahtar kelimelerinden birini yazınca haber verir
+plugin-desc-spoiler_mode = Mesajlarını ve dosyalarını spoiler olarak gönderir
+plugin-desc-fix_embeds = Gönderdiğin X, Instagram ve TikTok bağlantılarını gömülü içerik çalışacak şekilde değiştirir
+plugin-desc-block_keywords = Seçtiğin kelimeleri veya kalıpları içeren mesajları gizler
+plugin-desc-client_theme = Tüm istemci için tek renk: gri tonları bu rengi alır (Phoenix)
+plugin-desc-fix_codeblock_gap = Kod blokları ile altlarındaki metin arasındaki boşluğu kaldırır
+plugin-desc-image_link = Mesajda yalnızca bağlantı olsa bile resim bağlantılarını hiç gizlemez
+plugin-desc-no_system_badge = Görev çubuğu düğmesinde ve tepsi simgesinde okunmamış rozeti olmaz (Windows, yeniden başlatma gerekir)
+plugin-desc-plain_folder_icon = Kapalı klasörü küçük sunucu simgeleri yerine açık klasörün simgesiyle, kendi renginde gösterir (Phoenix, yeniden başlatma gerekir)
+plugin-desc-mention_avatars = Mesajlardaki @bahsetmelerin yanında kullanıcının avatarını gösterir (Phoenix, yeniden başlatma gerekir)
+plugin-desc-no_mosaic = Mesajdaki resimleri ızgara yerine alt alta gösterir (Phoenix, yeniden başlatma gerekir)
+plugin-desc-character_counter = Mesaj kutusunda canlı karakter sayacı (Phoenix)
+plugin-desc-hide_composer_buttons = Mesaj kutusundaki Nitro hediye düğmesini gizler (Phoenix)
+plugin-desc-hide_nitro_clutter = Görev kartını ve Nitro Ana Sayfası, Mağaza ve Görevler satırlarını gizler (Phoenix; satırlar şimdilik yalnızca Linux'ta)
+plugin-desc-no_accidental_calls = DM başlığındaki arama düğmelerini gizler; aramayı "+" menüsünden veya sağ tıkla yaparsın (Phoenix)
+plugin-desc-send_and_forget = Mesajı tek bir kanala ilettikten sonra bulunduğun kanalda kalırsın (Phoenix)
+plugin-desc-color_sighted = Her durum işaretini çevrim içi işareti gibi yuvarlak, kendi renginde çizer (Phoenix)
+plugin-desc-muted_servers_activity_badge = Sessize alınmış sunucularda etkinlik rozetini (ses, yayın, sahne, etkinlik) korur (Phoenix)
+plugin-desc-no_onboarding_delay = Sunucu oryantasyonundaki 3 saniyelik beklemeleri atlar (Phoenix)
+plugin-desc-no_middle_click_paste = Linux'ta orta tıklamanın yapıştırmasını engeller
+plugin-desc-dont_round_my_timestamps = Göreli zamanları aşağı yuvarlar; 7,6 yıl 7 olarak görünür (Phoenix)
+plugin-desc-better_activities = Üye listesinde etkinlik simgeleri ve profilde tüm etkinlikler (Phoenix)
+plugin-desc-oneko = İstemcide fareyi takip eden bir kedi (Phoenix)
+plugin-desc-better_role_dot = Rol rengi noktasına tıklayınca rengi kopyalar (Phoenix: profildeki rollerin altındaki noktalar)
+plugin-desc-always_expand_roles = Profil pencerelerinde tüm rolleri gösterir, "Tüm Rolleri Görüntüle" düğmesi olmaz (Phoenix)
+plugin-desc-no_f1 = F1'in Discord'un yardım sayfasını açmasını engeller (Phoenix)
+plugin-desc-no_pending_count = Gelen arkadaşlık isteklerinin sayısını gizler (Phoenix)
+plugin-desc-no_animations = Yeni ve silinen mesajları solma efekti olmadan hemen gösterir (Phoenix)
+plugin-desc-notification_volume = Konuşma sesleri dışında bildirimlerin, arama tonlarının ve diğer uygulama seslerinin sesini kısar (Phoenix, yeniden başlatma gerekir)
+plugin-desc-custom_sounds = Mesajlar, bahsetmeler, aramalar ve diğer Discord sesleri için kendi ses dosyalarını çalar (Windows'ta Phoenix, yeniden başlatma gerekir)
+plugin-desc-active_account_notifications = Birden fazla hesapla giriş yapılmışken yalnızca ekrandaki hesap mesaj bildirimi gösterir ve çalar
+plugin-desc-soundboard_to_voice = Ses paneli seslerini mikrofonundan, sesinin bir parçası olarak çalar (Phoenix, yeniden başlatma gerekir)
+plugin-desc-secret_ring_tone_enabler = Her zaman Discord'un iki gizli zil sesinden biriyle çalar (Phoenix, yeniden başlatma gerekir)
+plugin-desc-loading_quotes = Discord'un yükleme ekranında kendi sözlerini gösterir (Phoenix, Windows, yeniden başlatma gerekir)
+plugin-desc-better_settings = Ayarlar solma efekti olmadan açılıp kapanır, dişli menüsü alt menülere ayrılır (Phoenix)
+plugin-desc-voice_chat_double_click = Ses kanalına tek tık yerine çift tıkla katılırsın (Phoenix)
+voice-double-click-hint-title = Ses kanalı
+voice-double-click-hint = Ses kanalına katılmak için çift tıkla
+plugin-desc-instant_screenshare = Ana ekranını seçici olmadan paylaşır: bir klavye kısayolu paylaşımı başlatır ve durdurur (Phoenix, Windows)
+instant-screenshare-title = InstantScreenshare
+instant-screenshare-no-voice = Önce bir ses kanalına katıl
+instant-screenshare-started = Ana ekranın paylaşılıyor
+instant-screenshare-hotkey = { $key } klavye kısayolunu başka bir program kullanıyor veya kısayol geçersiz. Eklentinin ayarlarından başka bir tane seç
+instant-screenshare-unsupported = Discord'un bu sürümü henüz desteklenmiyor
+plugin-desc-fix_spotify_embeds = Çok yüksek sesle çalan Spotify gömülü içeriklerinin ses düzeyini ayarlar (Phoenix)
+plugin-desc-better_youtube_embeds = YouTube gömülü içeriklerinde reklamları engeller ve bunlardaki engelleri aşar (Phoenix)
+plugin-desc-disable_call_idle = Discord'un 3 dakika yalnız kalınca DM aramasından çıkmasını ve sunucu AFK ayarı yüzünden boştaki üyeleri taşımasını veya bağlantılarını kesmesini engeller (Phoenix)
+plugin-desc-ignore_calls = Seçtiğin kişilerden veya DM'lerden gelen aramaları ya da tüm aramaları sessize alır
+plugin-desc-stream_codec_selector = Yayınının sunduğu görüntü ve ses codec'lerini ve yedek görüntü codec'ini seçersin (Phoenix)
+plugin-desc-streamer_mode_on_stream = Yayın yaparken Yayıncı Modu'nu açar (Phoenix: anahtarın yeri henüz bulunmadı)
+plugin-desc-more_quick_reactions = Mesajın üzerine gelince çıkan çubukta en çok kullandığın emojilerden daha fazlasını gösterir (Phoenix)
+plugin-desc-spotify_tweaks = Sesli sohbette konuşurken Spotify çalmaya devam eder, sen boştayken etkinliği görünür kalır (Phoenix)
+plugin-desc-spotify_controls = Spotify'da çaldığın parçayı hesap panelinin üstünde gösterir (Phoenix)
+plugin-desc-unlocked_avatar_zoom = Avatar kırpma penceresinde daha fazla yakınlaştırır (Phoenix, yeniden başlatma gerekir)
+
+# CLI: log
+cli-log-empty = henüz kayıt yok ({ $path })
+cli-log-place-channel = { $channel } kanalında
+cli-log-place-guild = { $guild } sunucusunda, { $channel } kanalında
+cli-log-edited = { $time }  ✏ { $author } { $place }: { $was } → { $content }{ $tail }
+cli-log-deleted = { $time }  🗑 { $author } { $place }: { $content }{ $tail }
+
+# CLI: uninstall report (what was removed)
+cli-step-dir = { $path } klasörü
+cli-step-file = { $path } dosyası
+cli-step-ca-trusted = sistem güven depolarındaki CA { $path }
+cli-step-run-key = Run anahtarındaki { $name } değeri
+cli-step-launch-agent = LaunchAgent { $label }
+cli-step-systemd-unit = systemd kullanıcı birimi { $unit }
+cli-kept-already-gone = zaten yok
+cli-kept-not-empty = boş değil
+cli-kept-holds-log = başarısız adımların günlüğünü içeriyor
+cli-kept-line = korundu     { $what } ({ $why })
+
+# CLI: selftest
+cli-selftest-rest-ok = ✓ REST: discord.com trafiği yakalandı, yerel CA kabul edildi, API erişilebilir
+cli-selftest-rest-fail = ✗ REST: { $reason }
+cli-selftest-rest-timeout = ✗ REST: süre doldu
+cli-selftest-gateway-ok = ✓ gateway { $combo }: HELLO gidip geldi (heartbeat { $ms } ms)
+cli-selftest-gateway-fail = ✗ gateway { $combo }: { $reason }
+cli-selftest-gateway-timeout = ✗ gateway { $combo }: süre doldu
+cli-selftest-undecodable = ✗ PhoeCord { $count } gateway paketini çözemedi
+cli-selftest-decoded = proxy { $count } paket çözdü
+cli-selftest-failed = { $count } denetim başarısız
+cli-selftest-passed = tüm denetimler geçti
+cli-selftest-err-connect-closed = proxy CONNECT bağlantısını kapattı
+cli-selftest-err-proxy-answered = proxy şu yanıtı verdi: { $line }
+cli-selftest-err-http = HTTP { $status }: { $body }
+cli-selftest-err-handshake = el sıkışma
+cli-selftest-err-closed-before-hello = HELLO gelmeden kapandı
+cli-selftest-err-expected-hello = HELLO bekleniyordu, op { $op } geldi
