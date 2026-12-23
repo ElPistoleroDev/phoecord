@@ -603,6 +603,11 @@ pub enum View {
     /// element to `out` (`phoecord_sigs::locate::composer::composer_buttons`). Found
     /// structurally only: no build's table has a pattern for it.
     ComposerButtons,
+    /// `discord_desktop_chat_editor_view::edit_field::EditField`, the box a message is edited in
+    /// (`hooks::edit_box`): the component's own render, `(out, &mut field, window, app)`
+    /// (`phoecord_sigs::locate::composer::edit_field`). It returns a `Div`, not an `AnyElement`:
+    /// only what runs before it can add to the box. Found structurally only.
+    EditField,
     /// What draws a server's tooltip in the server list (P.81): the render of what is under its
     /// line, `(out: &mut Option<AnyElement>, &self, window, cx)`, whose `self` keeps the
     /// server's id (`phoecord_sigs::locate::server_tooltip`). Found structurally only.
@@ -640,7 +645,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 41] = [
+    pub const ALL: [View; 42] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -671,6 +676,7 @@ impl View {
         View::ProfileRoles,
         View::Typing,
         View::ComposerButtons,
+        View::EditField,
         View::ServerTooltip,
         View::StatusBubble,
         View::StatusBubble2,
@@ -717,6 +723,7 @@ impl View {
             View::ProfileRoles => "profile_roles_render",
             View::Typing => "typing_render",
             View::ComposerButtons => "composer_buttons_render",
+            View::EditField => "edit_field_render",
             View::ServerTooltip => "server_tooltip_render",
             View::StatusBubble => "status_bubble_render",
             View::StatusBubble2 => "status_bubble_render_2",
@@ -2762,6 +2769,7 @@ mod view_tests {
             !matches!(
                 v,
                 View::ComposerButtons
+                    | View::EditField
                     | View::ServerTooltip
                     | View::StatusBubble
                     | View::StatusBubble2

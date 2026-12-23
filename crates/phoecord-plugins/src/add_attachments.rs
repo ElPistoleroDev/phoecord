@@ -15,8 +15,9 @@
 //! again and edited with one `PATCH` carrying the files (`Host::rest_files`, as the client uploads)
 //! and the attachments it has then. Files over [`MAX_BYTES`] together are refused (what PhoeCord's
 //! upload sends), and so are more than the message has room for.
-//! Differences from Vencord: no chat bar button while editing and no paste of files (Phoenix's
-//! message box is native and not hooked); where no dialog can be shown a notification says so.
+//! The box a message is edited in has a button for the same entry (the loader's
+//! `hooks::edit_box`). Difference from Vencord: no paste of files while editing (Phoenix's message
+//! box is native and its paste is not hooked); where no dialog can be shown a notification says so.
 
 use crate::copy_file_contents::fetch_message;
 use crate::late::Alarm;

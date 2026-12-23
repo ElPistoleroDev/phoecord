@@ -147,6 +147,8 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         "composer_buttons_render",
         locate::composer::composer_buttons(ix),
     );
+    // The box a message is edited in, which AddAttachments' button goes in (P.26).
+    put("edit_field_render", locate::composer::edit_field(ix));
     // The GIF picker, which GifProviderSwitcher's selector goes on (P.12).
     put(
         "gif_picker_render",

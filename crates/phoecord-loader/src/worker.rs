@@ -4210,6 +4210,28 @@ pub fn chat_bar_surface(
         strings.t("phoenix-chatbar-silent-disable"),
     ];
     log.log("chat bar: on (plugin buttons)");
+    // AddAttachments' button in the box a message is edited in, from the same list of entries.
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let image = crate::hooks::header_name::Image {
+        base,
+        len: client_image_len(),
+    };
+    // SAFETY: the builders are the client's own, and `add` puts its hooks on the message row's
+    // and the edit field's renders only.
+    let edit_box = unsafe {
+        crate::hooks::edit_box::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            image,
+            std::sync::Arc::new(LazyMenu),
+            out,
+        )
+    };
+    if !edit_box {
+        log.log("edit box: off, clicks not routed");
+    }
     // SAFETY: the builders are the client's own, and `add` puts the hook on `ComposerView`'s
     // render only.
     unsafe {

@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - AddAttachments: "Add Attachments" opens the file dialog when Discord is started through the proxy (`phoecord launch`) too, where it only said that no dialog can be shown, and takes several files at once, up to 25 MiB together.
+- AddAttachments: while you edit a message, a button left of the emoji button adds files to it, as in Vencord (Discord 2.0.x). Checked live with one file and with three at once on Stable 2.0.101989.
 
 ## [1.5.1] - 2026-12-23
 
