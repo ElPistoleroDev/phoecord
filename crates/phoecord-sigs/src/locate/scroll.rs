@@ -36,7 +36,7 @@ const FLAG_REACH: usize = 16;
 
 /// `gpui::ScrollHandle`, an `Rc<RefCell<ScrollHandleState>>`, and where a
 /// `Div` keeps one. Offsets into the handle count from its `Rc` allocation.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ScrollHandle {
     /// `fn() -> ScrollHandle`, the `Rc` pointer in the return register.
     pub new: usize,

@@ -5,6 +5,7 @@
 //! What a line's ⓘ explains is a bubble over the ⓘ while the pointer is on it. The list cuts off
 //! what stands above it, so in the first lines it is wider, or beside the ⓘ.
 
+use super::scrollbar::{self, Tracked};
 use super::{KEYS, block, body_style, column, item_click, text};
 use crate::hooks::element::{Block, Builders, Child, Click, Hover, intern};
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
@@ -42,7 +43,7 @@ const TIP_BESIDE_WIDTH: f32 = 340.0;
 const TIP_GAP: f32 = 9.0;
 /// Around a bubble's text, the border included; and its text's lines.
 const TIP_AROUND: (f32, f32) = (26.0, 18.0);
-const TIP_LINE: f32 = 23.0;
+const TIP_LINE: f32 = 16.0;
 /// A letter's width in it, on the wide side.
 const TIP_LETTER: f32 = 7.6;
 
@@ -126,10 +127,13 @@ pub(super) unsafe fn panel(builders: &Builders, view: &ModalView) -> Option<Chil
         margin: Some(right_only(-OVERHANG)),
         ..body_style()
     };
+    let handle = unsafe { scrollbar::tracked(view.seq) };
     let mut panes: Vec<Child> = Vec::new();
-    panes.extend(unsafe { scrolling(builders, left, super::SIDE_ID, &entries) });
+    // First, so a bubble lies over it.
+    panes.extend(handle.and_then(|h| unsafe { h.bar(builders) }));
+    panes.extend(unsafe { scrolling(builders, left, super::SIDE_ID, &entries, None) });
     panes.extend(unsafe { block(builders, divider, None, &[]) });
-    panes.extend(unsafe { scrolling(builders, right, super::BODY_ID, &lines) });
+    panes.extend(unsafe { scrolling(builders, right, super::BODY_ID, &lines, handle) });
     let list = Style {
         flex: Some(Direction::Row),
         gap: Some(PANE_GAP),
@@ -200,6 +204,7 @@ unsafe fn scrolling(
     style: Style,
     id: &'static str,
     children: &[Child],
+    handle: Option<Tracked>,
 ) -> Option<Child> {
     let block = Block {
         style,
@@ -208,7 +213,7 @@ unsafe fn scrolling(
         ..Block::default()
     };
     // SAFETY: forwarded from the caller's contract.
-    unsafe { builders.block(&block) }.ok().map(|b| b.element)
+    unsafe { scrollbar::tracking(builders, &block, handle) }
 }
 
 /// `line` on one line, cut off where the room ends: it is laid out in a box too wide to wrap in.
@@ -414,6 +419,7 @@ unsafe fn info(
         if let Some(note) = note {
             let style = Style {
                 text_weight: Some(600.0),
+                text_line: Some(TIP_LINE),
                 ..text_of(14.0, LINE_TEXT)
             };
             let said = unsafe { text(builders, note, style) };
@@ -597,9 +603,10 @@ mod tests {
         };
         assert_eq!(placed(0, short), beside);
         assert_eq!(placed(1, &long), beside);
-        assert_eq!(placed(2, short), above(260.0));
+        assert_eq!(placed(2, short), above(190.0));
+        assert_eq!(placed(2, &long), above(260.0));
         assert_eq!(placed(3, short), above(190.0));
-        assert_eq!(placed(3, &long), above(260.0));
+        assert_eq!(placed(3, &long), above(190.0));
         assert_eq!(placed(9, &long), above(190.0));
         // One beside ends above the next line's rule, and one above is within the pane.
         assert!(tip_height(TIP_BESIDE_WIDTH, &long) <= 2.0 * LINE_HEIGHT - RULE + 18.0);

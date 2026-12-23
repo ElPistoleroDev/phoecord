@@ -392,6 +392,10 @@ pub struct Layouts {
     /// (`hooks::context_menu`, issue #497).
     #[serde(default = "not_decoded")]
     pub menu_icon: Found<locate::menu::MenuIcon>,
+    /// GPUI's `ScrollHandle` (`locate::scroll`), for the bar of a long list
+    /// (`hooks::modal::scrollbar`); its functions as RVAs.
+    #[serde(default = "not_decoded")]
+    pub scroll_handle: Found<locate::scroll::ScrollHandle>,
     /// `MenuItem::Submenu` beside `MenuItem::Action` in one menu record, for PhoeCord's own
     /// submenus in the 0x210-record menus (`hooks::context_menu`, PinDMs' "Pin DMs ›").
     #[serde(default = "not_decoded")]
@@ -570,6 +574,7 @@ impl Layouts {
             menu_item_size: Err(why.to_owned()),
             menu_push_grows: Err(why.to_owned()),
             menu_icon: Err(why.to_owned()),
+            scroll_handle: Err(why.to_owned()),
             menu_submenu: Err(why.to_owned()),
             sidebar_captures: Err(why.to_owned()),
             sidebar_list_call: Err(why.to_owned()),
@@ -626,6 +631,13 @@ impl Layouts {
                 )
             }),
             menu_icon: menu.and_then(|m| locate::menu::menu_icon(ix, &m)),
+            scroll_handle: locate::scroll::scroll_handle(ix).map(|found| {
+                locate::scroll::ScrollHandle {
+                    new: rva(found.new),
+                    set_offset: rva(found.set_offset),
+                    ..found
+                }
+            }),
             sidebar_captures: settings::captures(ix),
             sidebar_list_call: settings::list_call(ix).map(rva),
             view_layout: views::view_layout(ix),
