@@ -956,13 +956,15 @@ fn go_live_on_the_given_builds() {
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
         let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
-        eprintln!(
-            "{name}: {:x?}",
-            phoecord_sigs::locate::go_live::go_live(&ix)
-        );
+        let go = phoecord_sigs::locate::go_live::go_live(&ix);
+        eprintln!("{name}: {go:x?}");
+        if let Ok(go) = &go {
+            let cameras = phoecord_sigs::locate::go_live::cameras(&ix, go);
+            eprintln!("{name}: {cameras:x?}");
+        }
         let mute = phoecord_sigs::locate::self_mute::self_mute(&ix);
         eprintln!("{name}: {mute:x?}");
-        if let (Ok(go), Ok(mute)) = (phoecord_sigs::locate::go_live::go_live(&ix), &mute) {
+        if let (Ok(go), Ok(mute)) = (&go, &mute) {
             assert_eq!(go.connection, mute.connection, "{name}");
         }
     }

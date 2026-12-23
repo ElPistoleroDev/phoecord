@@ -903,6 +903,15 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "go live cameras",
+        families: DESKTOP,
+        run: |ix| {
+            let go = go_live::go_live(ix)?;
+            go_live::cameras(ix, &go).map(|found| format!("{found:x?}"))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "self mute",
         families: DESKTOP,
         run: |ix| self_mute::self_mute(ix).map(|found| format!("{found:x?}")),

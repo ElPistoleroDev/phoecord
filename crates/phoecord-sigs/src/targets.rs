@@ -604,6 +604,10 @@ pub struct Tweaks {
     /// Not a patch; here so a miss is no failed build check.
     #[serde(default = "go_live_not_run")]
     pub go_live: Found<crate::locate::go_live::GoLive>,
+    /// InstantScreenshare's `source` = a camera: the client's list of devices and the choice of
+    /// one (`locate::go_live::cameras`), as RVAs. Not a patch.
+    #[serde(default = "go_live_cameras_not_run")]
+    pub go_live_cameras: Found<crate::locate::go_live::Cameras>,
     /// InstantScreenshare `autoMute` and `autoDeafen`: the client's own mute and deafen of
     /// yourself (`locate::self_mute`), as RVAs. Not a patch.
     #[serde(default = "self_mute_not_run")]
@@ -671,6 +675,10 @@ fn go_live_not_run() -> Found<crate::locate::go_live::GoLive> {
     Err("not run on this cached result".into())
 }
 
+fn go_live_cameras_not_run() -> Found<crate::locate::go_live::Cameras> {
+    Err("not run on this cached result".into())
+}
+
 fn self_mute_not_run() -> Found<crate::locate::self_mute::SelfMute> {
     Err("not run on this cached result".into())
 }
@@ -698,6 +706,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "message_buttons",
     "streamer_mode",
     "go_live",
+    "go_live_cameras",
     "self_mute",
     "stream_gates",
     "stream_hd",
@@ -735,6 +744,7 @@ impl Tweaks {
             message_buttons: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             go_live: Err(why.to_owned()),
+            go_live_cameras: Err(why.to_owned()),
             self_mute: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
@@ -759,6 +769,7 @@ impl Tweaks {
             message_fade, muted_media, onboarding, profile_roles, reactions, relative_time,
             settings_fade, spotify, streamer_mode,
         };
+        let go_live = crate::locate::go_live::go_live(ix);
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
@@ -785,7 +796,11 @@ impl Tweaks {
             muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
-            go_live: crate::locate::go_live::go_live(ix).map(|g| g.map(rva)),
+            go_live_cameras: go_live
+                .clone()
+                .and_then(|go| crate::locate::go_live::cameras(ix, &go))
+                .map(|c| c.map(rva)),
+            go_live: go_live.map(|g| g.map(rva)),
             self_mute: crate::locate::self_mute::self_mute(ix).map(|m| m.map(rva)),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
@@ -928,6 +943,13 @@ impl Tweaks {
             (
                 "go_live",
                 self.go_live
+                    .as_ref()
+                    .map(|found| format!("{found:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "go_live_cameras",
+                self.go_live_cameras
                     .as_ref()
                     .map(|found| format!("{found:x?}"))
                     .map_err(Clone::clone),
