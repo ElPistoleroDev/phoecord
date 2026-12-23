@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-23
+
 ### Added
 
 - ReadReceipts (built-in plugin `read_receipts`, off by default, P.107, #1184): Instagram-style "Sent" under your last message in a 1:1 DM, then "Seen" once the other person shows activity in that DM after it (a reply, typing, an edit or a reaction), with their avatar next to it; settings `showSent` and `showAvatar` (both on). "Seen" is an estimate: Discord tells nobody whether a message was read. Group DMs and servers are left out. Written for PhoeCord from the request's description. Not run on Phoenix yet.
