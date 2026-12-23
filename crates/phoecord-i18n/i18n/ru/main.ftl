@@ -230,6 +230,7 @@ plugin-desc-add_attachments = Добавить файлы к отправлен�
 plugin-desc-no_typing_animation = Точки «печатает…» стоят на месте (без анимации, нагружающей процессор)
 plugin-desc-follow_user = Ходить за пользователем по голосовым каналам
 plugin-desc-anti_rickroll = Находить ссылки на рикролл в сообщениях
+plugin-desc-app_icon = Иконка Phoenix другого цвета или своя картинка (Windows, нужен перезапуск)
 plugin-desc-voice_chat_utilities = Переместить, заглушить или отключить всех в голосовом канале
 plugin-desc-voice_channel_log = Кто вошёл в голосовой канал, вышел, перешёл или стримил: журнал в меню канала
 plugin-desc-voice_rejoin = Возвращает в последний голосовой канал после перезапуска или сбоя Discord

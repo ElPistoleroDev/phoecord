@@ -225,6 +225,7 @@ plugin-desc-add_attachments = Add files to a message you sent, from its menu
 plugin-desc-no_typing_animation = The typing dots stand still (no CPU-heavy animation)
 plugin-desc-follow_user = Follow a user from voice channel to voice channel
 plugin-desc-anti_rickroll = Find rickroll links in messages
+plugin-desc-app_icon = Phoenix's icon in another colour, or your own picture (Windows, restart needed)
 plugin-desc-voice_chat_utilities = Move, mute, deafen or disconnect everyone in a voice channel
 plugin-desc-voice_channel_log = See who joined, left, moved or streamed in a voice channel, from its menu
 plugin-desc-voice_rejoin = Join your last voice channel again after Discord restarted or crashed

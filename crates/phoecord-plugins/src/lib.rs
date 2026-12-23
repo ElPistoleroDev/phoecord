@@ -15,6 +15,7 @@ pub mod always_expand_roles;
 pub mod anonymise_file_names;
 pub mod ansi_colors;
 pub mod anti_rickroll;
+pub mod app_icon;
 pub mod better_activities;
 pub mod better_gif_alt_text;
 pub mod better_gif_picker;
@@ -2275,6 +2276,10 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/spoiler_mode.ftl"),
     ),
+    ("app_icon", "en", include_str!("../i18n/en/app_icon.ftl")),
+    ("app_icon", "ru", include_str!("../i18n/ru/app_icon.ftl")),
+    ("app_icon", "pl", include_str!("../i18n/pl/app_icon.ftl")),
+    ("app_icon", "es", include_str!("../i18n/es/app_icon.ftl")),
     (
         "status_presets",
         "en",
@@ -3156,6 +3161,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(hide_nitro_clutter::HideNitroClutter::new()),
+        Box::new(app_icon::AppIcon::new()),
         Box::new(client_theme::ClientTheme::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),

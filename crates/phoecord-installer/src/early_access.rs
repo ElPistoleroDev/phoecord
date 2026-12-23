@@ -19,6 +19,7 @@ use crate::discover;
 use crate::log::{Entry, InstallLog, Step};
 use crate::system::{Env, Os, System};
 use anyhow::Result;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Phoenix's own boot guard, `boot-state` in its data folder (`Discord\phoenix`): every start adds
@@ -109,15 +110,24 @@ pub fn remove_all(discord_dir: &Path, entries: &[Entry]) -> Vec<PathBuf> {
     removed
 }
 
-/// Removes the small marker files this module keeps in PhoeCord's data folder (uninstall; never
+/// The folder in PhoeCord's data folder with the icons the AppIcon plugin made
+/// (`phoecord_plugins::app_icon::FOLDER`).
+pub const APP_ICONS: &str = "app-icon";
+
+/// Removes the icons of [`APP_ICONS`] and the small marker files this module keeps in PhoeCord's data folder (uninstall; never
 /// logged, PhoeCord's by definition). Returns those that were there.
 pub fn remove_markers(data_dir: &Path) -> Vec<PathBuf> {
-    [ADOPTED, SHORTCUTS]
+    let icons = data_dir.join(APP_ICONS);
+    let mut removed: Vec<PathBuf> = [ADOPTED, SHORTCUTS]
         .iter()
         .chain(&OLD_MARKERS)
         .map(|n| data_dir.join(n))
         .filter(|p| std::fs::remove_file(p).is_ok())
-        .collect()
+        .collect();
+    if std::fs::remove_dir_all(&icons).is_ok() {
+        removed.push(icons);
+    }
+    removed
 }
 
 /// Whether the "Discord Phoenix (PhoeCord)" shortcut is kept on the desktop too, not just the
@@ -316,27 +326,90 @@ pub fn phoenix_shortcut_files(
 /// AppUserModel ID (a shortcut an earlier build made has neither, and the taskbar then shows a
 /// blank page for the running window). Nothing is touched when it already has both. Returns the
 /// files changed.
+///
+/// `custom` is the AppIcon plugin's icon for a client, by its exe: the client's shortcuts, and
+/// PhoeCord's pins on the taskbar, get that one instead. `applied` says which shortcut has which
+/// (kept by the caller between starts): the text of a `.lnk` may still name an icon it had before,
+/// so it alone does not tell. A shortcut in it without an icon in `custom` gets the client's back.
+/// `had_icon`: the last start had an icon in `custom`. A pin made since then took the window's,
+/// and nobody noted it, so every pin of PhoeCord's counts as given one.
 pub fn repair_shortcut_icons(
     env: &Env,
     sys: &dyn System,
     desktop: Option<&Path>,
     clients: &[discover::Client],
+    custom: &BTreeMap<PathBuf, PathBuf>,
+    had_icon: bool,
+    applied: &mut BTreeMap<PathBuf, PathBuf>,
 ) -> Vec<PathBuf> {
     let mut changed = Vec::new();
     if env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)") {
         return changed;
     }
+    if had_icon {
+        // Noted first, so one that cannot be changed now is tried again at the next start.
+        for pin in taskbar_pins(env) {
+            applied.entry(pin).or_default();
+        }
+    }
+    let mut first = true;
     for client in clients
         .iter()
         .filter(|c| c.channel == crate::Channel::Phoenix)
     {
-        for file in phoenix_shortcut_files(env, desktop, clients, client) {
-            if crate::shortcut::repair(sys, &file, &client.exe) {
+        let icon = custom.get(&client.exe);
+        let mut files = phoenix_shortcut_files(env, desktop, clients, client);
+        // A pin starts `launch --channel phoenix`: the first Phoenix. Pins are the user's own, so
+        // one is changed only for an icon the user asked for, and to take that back.
+        if std::mem::take(&mut first) {
+            files.extend(
+                taskbar_pins(env)
+                    .into_iter()
+                    .filter(|f| icon.is_some() || applied.contains_key(f)),
+            );
+        }
+        for file in files {
+            let done = match (icon, applied.get(&file)) {
+                (Some(icon), Some(has)) if has == icon => crate::shortcut::repair(sys, &file, icon),
+                (Some(icon), _) => crate::shortcut::brand(sys, &file, Some(icon)),
+                (None, Some(_)) => crate::shortcut::brand(sys, &file, Some(&client.exe)),
+                (None, None) => crate::shortcut::repair(sys, &file, &client.exe),
+            };
+            if done {
+                match icon {
+                    Some(icon) => applied.insert(file.clone(), icon.clone()),
+                    None => applied.remove(&file),
+                };
                 changed.push(file);
             }
         }
     }
+    applied.retain(|file, _| file.is_file());
     changed
+}
+
+/// The pins on the taskbar that start Phoenix through PhoeCord: those with PhoeCord's
+/// AppUserModel ID.
+fn taskbar_pins(env: &Env) -> Vec<PathBuf> {
+    // `<Microsoft>\Windows\Start Menu\Programs` is the Start menu's folder.
+    let Some(microsoft) = env.start_menu.ancestors().nth(3) else {
+        return Vec::new();
+    };
+    let dir = microsoft.join("Internet Explorer/Quick Launch/User Pinned/TaskBar");
+    let mut pins: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .filter(|p| {
+            std::fs::read(p).is_ok_and(|b| {
+                crate::shortcut::is_branded(&b, None, crate::shortcut::PHOENIX_APP_ID)
+            })
+        })
+        .collect();
+    pins.sort();
+    pins
 }
 
 /// The `.desktop` entries "Discord Phoenix (PhoeCord)" on Linux, in `applications_dir`: the plain
@@ -628,7 +701,20 @@ mod tests {
             version: None,
         };
         let listed = [client.clone()];
-        let done = repair_shortcut_icons(&e, &sys, Some(&desktop), &listed);
+        let none = BTreeMap::new();
+        let mut applied = BTreeMap::new();
+        let mut repair = |clients: &[discover::Client]| {
+            repair_shortcut_icons(
+                &e,
+                &sys,
+                Some(&desktop),
+                clients,
+                &none,
+                false,
+                &mut applied,
+            )
+        };
+        let done = repair(&listed);
         assert_eq!(done, vec![plain.clone(), on_desktop.clone()]);
         let calls = sys.calls();
         assert!(
@@ -638,12 +724,86 @@ mod tests {
             "{calls:?}"
         );
         // The next start leaves them alone; a missing file is not made.
-        assert!(repair_shortcut_icons(&e, &sys, Some(&desktop), &listed).is_empty());
+        assert!(repair(&listed).is_empty());
         assert_eq!(sys.calls().len(), calls.len());
         // Another channel's client is never touched.
         let mut canary = client;
         canary.channel = crate::Channel::Canary;
-        assert!(repair_shortcut_icons(&e, &sys, Some(&desktop), &[canary]).is_empty());
+        assert!(repair(&[canary]).is_empty());
+    }
+
+    #[test]
+    fn a_chosen_icon_goes_to_the_shortcuts_and_the_pin_and_back() {
+        let t = tempfile::tempdir().unwrap();
+        let mut e = env(Os::Windows, t.path());
+        e.start_menu = t.path().join("Microsoft/Windows/Start Menu/Programs");
+        let pins = t
+            .path()
+            .join("Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar");
+        std::fs::create_dir_all(&e.start_menu).unwrap();
+        std::fs::create_dir_all(&pins).unwrap();
+        let sys = FakeSystem::default();
+        let start = crate::shortcut::path(&e, crate::Channel::Phoenix).unwrap();
+        let pin = pins.join("Discord Phoenix (PhoeCord).lnk");
+        let foreign = pins.join("Discord.lnk");
+        std::fs::write(&start, b"old").unwrap();
+        std::fs::write(&foreign, b"Discord's own").unwrap();
+        let id: Vec<u8> = crate::shortcut::PHOENIX_APP_ID
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        std::fs::write(&pin, &id).unwrap();
+        let exe = PathBuf::from("C:/L/Discord/phoenix-2.0.101321/Discord.exe");
+        let listed = [discover::Client {
+            channel: crate::Channel::Phoenix,
+            source: discover::Source::Native,
+            root: "C:/L/Discord/phoenix-2.0.101321".into(),
+            exe: exe.clone(),
+            version: None,
+        }];
+        let mut applied = BTreeMap::new();
+        let mut had = false;
+        let mut run = |icon: Option<&str>| {
+            let custom = icon
+                .map(|i| (exe.clone(), PathBuf::from(i)))
+                .into_iter()
+                .collect();
+            let had = std::mem::replace(&mut had, icon.is_some());
+            let done = repair_shortcut_icons(&e, &sys, None, &listed, &custom, had, &mut applied);
+            (done, sys.calls().last().cloned().unwrap_or_default())
+        };
+        // Off: the pin is the user's and stays as it is.
+        assert_eq!(run(None).0, vec![start.clone()]);
+        let both = vec![start.clone(), pin.clone()];
+        let (done, call) = run(Some("C:/red.ico"));
+        assert_eq!(done, both);
+        assert!(call.contains(" C:/red.ico "), "{call}");
+        assert!(run(Some("C:/red.ico")).0.is_empty(), "once");
+        assert_eq!(run(Some("C:/green.ico")).0, both);
+        // Red again: the file still holds the text of the first time.
+        assert_eq!(run(Some("C:/red.ico")).0, both);
+        let (done, call) = run(None);
+        assert_eq!(done, both, "the client's icon is back");
+        assert!(call.contains("Discord.exe PhoeCord"), "{call}");
+        assert!(run(None).0.is_empty());
+        // Pinned while the window had the icon, then switched off: no start has seen that pin.
+        assert_eq!(run(Some("C:/red.ico")).0, both);
+        let later = pins.join("Phoenix.lnk");
+        std::fs::write(&later, &id).unwrap();
+        let (done, call) = run(None);
+        assert_eq!(done, [start.clone(), pin.clone(), later.clone()]);
+        assert!(call.contains("Phoenix.lnk"), "{call}");
+        assert!(call.contains("Discord.exe PhoeCord"), "{call}");
+        assert!(run(None).0.is_empty(), "once");
+        assert!(applied.is_empty());
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"Discord's own");
+        // No Phoenix is found at the first start without the icon: the next one does it.
+        let none = BTreeMap::new();
+        let mut start = |listed: &[discover::Client], had| {
+            repair_shortcut_icons(&e, &sys, None, listed, &none, had, &mut applied)
+        };
+        assert!(start(&[], true).is_empty());
+        assert_eq!(start(&listed, false), [pin, later]);
     }
 }
 

@@ -410,7 +410,10 @@ pub const PHOENIX_APP_ID: &str = phoecord_loader::taskbar::APP_ID;
 
 /// C# that gives an existing `.lnk` an icon and an AppUserModel ID: `IShellLinkW` for the icon,
 /// the same object's `IPropertyStore` for `System.AppUserModel.ID`, saved in place. (WScript's
-/// shortcut object has no property store, and `unsafe` stays in the loader crate.)
+/// shortcut object has no property store, and `unsafe` stays in the loader crate.) Explorer is told
+/// at the end that the shortcut changed, to read its icons again (`SHCNE_ASSOCCHANGED`), and that
+/// the old icon is out of date (`SHUpdateImageW`). Without the last two, in this order, the taskbar
+/// keeps drawing a pin's old icon until Explorer starts again (seen on Windows 11, 2026-12-23).
 const BRAND_CSHARP: &str = r#"
 using System;
 using System.Runtime.InteropServices;
@@ -457,9 +460,18 @@ public static class PcLnk {
     void SetValue(ref PropKey k, ref PropVar v);
     void Commit();
   }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern void SHChangeNotify(int e, uint f, string p, IntPtr q);
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int Shell_GetCachedImageIndexW(string f, int i, uint u);
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern void SHUpdateImageW(string f, int i, uint u, int n);
   public static void Brand(string lnk, string icon, string id) {
     object o = new ShellLink();
     ((IPersistFile)o).Load(lnk, 2);
+    StringBuilder old = new StringBuilder(1024);
+    int at = 0;
+    ((IShellLinkW)o).GetIconLocation(old, old.Capacity, out at);
     if (!string.IsNullOrEmpty(icon)) ((IShellLinkW)o).SetIconLocation(icon, 0);
     PropKey k = new PropKey();
     k.fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
@@ -473,6 +485,13 @@ public static class PcLnk {
       s.Commit();
     } finally { Marshal.FreeCoTaskMem(v.p); }
     ((IPersistFile)o).Save(lnk, true);
+    SHChangeNotify(0x2000, 5, lnk, IntPtr.Zero);
+    string was = Environment.ExpandEnvironmentVariables(old.ToString());
+    if (was.Length > 0) {
+      SHChangeNotify(0x08000000, 0x1000, null, IntPtr.Zero);
+      int n = Shell_GetCachedImageIndexW(was, at, 0);
+      if (n >= 0) SHUpdateImageW(was, at, 0, n);
+    }
   }
 }
 "#;

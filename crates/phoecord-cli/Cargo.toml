@@ -27,13 +27,15 @@ phoecord-installer = { path = "../phoecord-installer" }
 phoecord-loader = { path = "../phoecord-loader", default-features = false, features = ["player"] }
 # The structural locators, reading exes from disk (`phoecord sigs`, 2.4.22).
 phoecord-sigs = { path = "../phoecord-sigs", features = ["file"] }
+# AppIcon: the client's own icon, recoloured.
+image.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 http-body-util = "0.1"
 # PE parsing for `phoecord dev inspect-pe`; already in the tree through wasmtime.
-object = { version = "0.41", default-features = false, features = ["read_core", "pe"] }
+object = { version = "0.41", default-features = false, features = ["read_core", "pe", "std"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 rustls.workspace = true
