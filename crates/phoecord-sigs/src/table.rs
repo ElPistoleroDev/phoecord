@@ -466,6 +466,10 @@ pub struct Layouts {
     /// (`locate::gif_picker_start`, `hooks::gif_picker_start`), the constructor as an RVA.
     #[serde(default = "not_decoded")]
     pub gif_picker_start: Found<locate::gif_picker_start::GifPickerStart>,
+    /// The search box's menu, for BetterSearch's filters in it (`locate::search_menu`,
+    /// `hooks::search_menu`): its list, a row's drawing and its choice, as RVAs.
+    #[serde(default = "not_decoded")]
+    pub search_menu: Found<locate::search_menu::SearchMenu>,
     /// The chat box's "+" click and the pane's menu slot, for BetterUploadButton
     /// (`locate::attach_button`, `hooks::upload_button`), the click as an RVA.
     #[serde(default = "not_decoded")]
@@ -585,6 +589,7 @@ impl Layouts {
             message_author: Err(why.to_owned()),
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
+            search_menu: Err(why.to_owned()),
             attach_button: Err(why.to_owned()),
             codec_list: Err(why.to_owned()),
             dm_name: Err(why.to_owned()),
@@ -654,6 +659,14 @@ impl Layouts {
                 locate::gif_picker_start::GifPickerStart {
                     new: rva(start.new),
                     ..start
+                }
+            }),
+            search_menu: locate::search_menu::search_menu(ix).map(|m| {
+                locate::search_menu::SearchMenu {
+                    rows: rva(m.rows),
+                    draw: rva(m.draw),
+                    choose: rva(m.choose),
+                    free: rva(m.free),
                 }
             }),
             attach_button: locate::attach_button::attach_button(ix).map(|b| {
@@ -833,6 +846,13 @@ impl Layouts {
             (
                 "gif picker start",
                 self.gif_picker_start
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "search menu",
+                self.search_menu
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

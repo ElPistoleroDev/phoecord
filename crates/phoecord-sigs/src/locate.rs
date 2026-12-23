@@ -191,6 +191,8 @@ pub mod mana_theme;
 #[cfg(desktop_locators)]
 mod metallib;
 #[cfg(desktop_locators)]
+pub mod search_menu;
+#[cfg(desktop_locators)]
 pub mod select;
 
 use crate::{arm64::Insn, image::Image};

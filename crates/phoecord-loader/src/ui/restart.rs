@@ -41,6 +41,8 @@ pub const AT_START: &[&str] = &[
     // The picker's first tab and the upload button's clicks (`hooks::gif_picker_start`,
     // `hooks::upload_button`).
     crate::hooks::gif_picker_start::ID,
+    // The filters in the search box's menu (`hooks::search_menu`); typed ones work at once.
+    crate::hooks::search_menu::ID,
     crate::hooks::upload_button::ID,
     // The rows the client copies into its list as it starts, and the quest card's view.
     "hide_nitro_clutter",

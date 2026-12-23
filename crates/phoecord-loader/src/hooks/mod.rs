@@ -335,6 +335,8 @@ pub mod role_dots;
 /// MessageLogger's and Translate's message row, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod row_ui;
+/// BetterSearch: its filters in the search box's menu (P.75).
+pub mod search_menu;
 /// PhoeCord's settings pages as the client's elements (task 2.3.24).
 pub mod section_draw;
 /// Plugin buttons under Home in the server list (task 2.4.24).
