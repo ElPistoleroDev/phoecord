@@ -225,6 +225,7 @@ plugin-desc-add_attachments = Gönderdiğin mesaja menüsünden dosya ekler
 plugin-desc-no_typing_animation = Yazıyor noktaları hareketsiz durur (işlemciyi yoran animasyon olmaz)
 plugin-desc-follow_user = Bir kullanıcıyı ses kanalından ses kanalına takip eder
 plugin-desc-anti_rickroll = Mesajlardaki rickroll bağlantılarını bulur
+plugin-desc-app_icon = Phoenix simgesi başka bir renkte veya kendi resminle (Windows, yeniden başlatma gerekir)
 plugin-desc-voice_chat_utilities = Ses kanalındaki herkesi taşır, susturur, sağırlaştırır veya kanaldan çıkarır
 plugin-desc-voice_channel_log = Bir ses kanalına kimin katıldığını, ayrıldığını, taşındığını veya yayın yaptığını kanalın menüsünden gösterir
 plugin-desc-voice_rejoin = Discord yeniden başladıktan veya çöktükten sonra son ses kanalına yeniden katılır
