@@ -27,6 +27,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("ru", "Русский"),
     ("pl", "Polski"),
     ("es", "Español"),
+    ("tr", "Türkçe"),
 ];
 
 /// The keys of the page's strings, so a test can check both languages have them.

@@ -185,7 +185,7 @@ mod tests {
                 Err("matched 0 times".to_owned()),
             ),
         ];
-        for lang in ["en", "ru", "pl", "es"] {
+        for lang in ["en", "ru", "pl", "es", "tr"] {
             let l10n = Localizer::new(lang);
             let text = section("cli-sigs-runtime", &names, true, &l10n).join("\n");
             for part in [

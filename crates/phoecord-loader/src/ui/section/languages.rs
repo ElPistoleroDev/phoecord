@@ -171,8 +171,23 @@ mod tests {
         assert!(picker.press(&pick(&key, "ru")).is_none());
     }
     #[test]
+    fn search_finds_a_turkish_name_typed_in_lower_case() {
+        let mut picker = Picker::default();
+        let key = "sentOutput".to_string();
+        let tr = phoecord_i18n::Localizer::new("tr");
+        assert!(picker.press(&Press::LanguageMenu(key.clone())).is_none());
+        for query in ["ingilizce", "İNGİLİZCE", "English"] {
+            picker.search(&key, query);
+            let mut nodes = vec![];
+            picker.draw(&mut nodes, &key, "interface", &|id, _| tr.t(id));
+            assert!(nodes.iter().any(
+                |node| matches!(node,Node::Buttons(b) if b.iter().any(|v|v.label=="İngilizce · en"))
+            ));
+        }
+    }
+    #[test]
     fn languages_are_localized_and_target_never_offers_source_detection() {
-        for lang in ["ru", "en", "pl", "es"] {
+        for lang in ["ru", "en", "pl", "es", "tr"] {
             let l = phoecord_i18n::Localizer::new(lang);
             for k in ["sentInput", "receivedOutput"] {
                 for (code, _) in codes(k) {

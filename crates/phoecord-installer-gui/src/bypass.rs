@@ -778,6 +778,7 @@ mod tests {
             include_str!("../../phoecord-i18n/i18n/ru/main.ftl"),
             include_str!("../../phoecord-i18n/i18n/pl/main.ftl"),
             include_str!("../../phoecord-i18n/i18n/es/main.ftl"),
+            include_str!("../../phoecord-i18n/i18n/tr/main.ftl"),
         ];
         let keys = |t: &str| {
             t.lines()
@@ -797,6 +798,9 @@ mod tests {
                     "отключите",
                     "wyjątk",
                     "exclusi",
+                    "istisna",
+                    "dışlama",
+                    "hariç tut",
                 ] {
                     assert!(!l.contains(word), "{l}");
                 }

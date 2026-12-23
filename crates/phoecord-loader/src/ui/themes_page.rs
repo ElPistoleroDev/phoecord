@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn every_string_of_the_page_is_in_every_language() {
-        for lang in ["en", "ru", "pl", "es"] {
+        for lang in ["en", "ru", "pl", "es", "tr"] {
             let tr = phoecord_i18n::Localizer::new(lang);
             for key in KEYS {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");

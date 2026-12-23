@@ -5,7 +5,7 @@ For every crates/*/i18n/en/*.ftl, the matching crates/*/i18n/ru/<same name> must
 every message (and term) id of the English file, and each one must use exactly the same
 set of `{ $variables }`. Ids that exist only in `ru` are reported as warnings.
 
-Other translations (`pl`, `es`, ...) may be partial: a missing message falls back to English. Their
+Other translations (`pl`, `es`, `tr`, ...) may be partial: a missing message falls back to English. Their
 files must still have an English source, and every message they do have must exist in English
 with the same set of `{ $variables }`.
 

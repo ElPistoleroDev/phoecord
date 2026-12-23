@@ -1,5 +1,5 @@
 //! Localized strings for the window: `gui-*` messages in `phoecord-i18n` (English source,
-//! Russian and Polish translations). The language follows `language` in `config.toml`, else the OS.
+//! the other languages translated). The language follows `language` in `config.toml`, else the OS.
 
 use phoecord_i18n::{Localizer, resolve_language};
 
@@ -9,6 +9,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("ru", "Русский"),
     ("pl", "Polski"),
     ("es", "Español"),
+    ("tr", "Türkçe"),
 ];
 
 /// The window's strings in one language.
