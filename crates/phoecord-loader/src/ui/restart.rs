@@ -50,6 +50,8 @@ pub const AT_START: &[&str] = &[
     "no_middle_click_paste",
     // FakeNitro's `enableStreamQualityBypass` patches the client's table at start.
     tweaks::FAKE_NITRO_ID,
+    // The icon is made by `phoecord launch` and set as the window opens (`taskbar`).
+    phoecord_plugins::app_icon::PLUGIN_ID,
     // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).
     crate::hooks::codecs::ID,
     // The detour on the sound commands (`hooks::sounds`) of NotificationVolume,
@@ -141,6 +143,9 @@ pub const AT_START: &[&str] = &[
     "better_youtube_embeds",
 ];
 
+/// The plugins of [`AT_START`] whose settings, too, are read only at start.
+pub const SETTINGS_AT_START: &[&str] = &[phoecord_plugins::app_icon::PLUGIN_ID];
+
 /// The plugins the message rows ask at every draw: switched live while the rows are hooked.
 pub const IN_ROWS: &[&str] = &[
     "anti_rickroll",
@@ -187,6 +192,11 @@ mod tests {
             assert!(known, "{id} is not a built-in plugin");
             assert!(!all[..i].contains(id), "{id} twice");
         }
+    }
+
+    #[test]
+    fn a_plugin_whose_settings_wait_for_a_start_waits_itself() {
+        assert!(SETTINGS_AT_START.iter().all(|id| AT_START.contains(id)));
     }
 
     #[test]

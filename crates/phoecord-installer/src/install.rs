@@ -454,7 +454,19 @@ mod tests {
                     .unwrap()
                     .is_empty()
             );
-            assert!(early_access::repair_shortcut_icons(&e, &sys, Some(&desktop), &[]).is_empty());
+            let (none, mut applied) = Default::default();
+            assert!(
+                early_access::repair_shortcut_icons(
+                    &e,
+                    &sys,
+                    Some(&desktop),
+                    &[],
+                    &none,
+                    false,
+                    &mut applied
+                )
+                .is_empty()
+            );
             let (_t2, linux, sys2, _) = portable_env(Os::Linux);
             assert!(
                 early_access::linux_shortcuts(&linux, &[])

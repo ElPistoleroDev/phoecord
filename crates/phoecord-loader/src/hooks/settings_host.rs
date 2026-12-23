@@ -678,6 +678,11 @@ impl Host {
                 self.show_enabled(plugin, *on);
             }
             self.apply_now();
+            if let settings::Edit::Set { plugin, .. } | settings::Edit::Reset { plugin, .. } = edit
+                && self.config().is_enabled(plugin)
+            {
+                lock(&self.state).set(plugin);
+            }
             if let Some(before) = before {
                 let after = self.enabled_ids();
                 let changed: Vec<&String> = before.symmetric_difference(&after).collect();
@@ -1314,6 +1319,40 @@ mod tests {
         assert_eq!(host.enabled("game_activity_toggle"), Some(true));
         assert_eq!(host.enabled("clear_urls"), None);
         assert!(lock(&host.cache).items_version > version, "built again");
+    }
+
+    #[test]
+    fn a_changed_setting_read_at_start_asks_for_a_restart_while_the_plugin_is_on() {
+        let _alone = lock(&crate::ui::show_button::TEST);
+        let id = phoecord_plugins::app_icon::PLUGIN_ID;
+        let info: PluginInfo = serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "version": "1", "description": "",
+            "settings": [{"key": "color", "kind": "text", "default": "red", "label": "color"}]
+        }))
+        .unwrap();
+        for on in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = Paths {
+                config: dir.path().join("config.toml"),
+                data: dir.path().join("data"),
+            };
+            let mut config = Config::default();
+            config.set_enabled(id, on).unwrap();
+            config.save(&paths.config).unwrap();
+            let host = Host::new(
+                Plugins::Proxy("no-such-pipe".into()),
+                paths,
+                Arc::new(|_| {}),
+            );
+            lock(&host.cache).infos = Some(Arc::new(vec![info.clone()]));
+            host.commit(&settings::Edit::Set {
+                plugin: id.into(),
+                key: "color".into(),
+                value: phoecord_core::Val::Str("pink".into()),
+            })
+            .unwrap();
+            assert_eq!(!lock(&host.state).restart.is_empty(), on);
+        }
     }
 
     #[test]

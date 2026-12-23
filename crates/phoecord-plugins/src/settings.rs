@@ -6,6 +6,7 @@
 //! they are still read, only not drawn yet.
 
 use crate::account_panel_server_profile;
+use crate::app_icon;
 use phoecord_core::{SettingKind, SettingSpec, Val};
 
 /// The plugins [`specs`] describes.
@@ -26,6 +27,7 @@ pub const KNOWN: &[&str] = &[
     "permissions_viewer",
     "anonymise_file_names",
     "anti_rickroll",
+    "app_icon",
     "better_activities",
     "better_sessions",
     "clear_urls",
@@ -125,6 +127,31 @@ pub const KNOWN: &[&str] = &[
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
 pub fn specs(id: &str) -> Vec<SettingSpec> {
     match id {
+        "app_icon" => vec![
+            SettingSpec::choice(
+                "color",
+                app_icon::COLORS
+                    .iter()
+                    .map(|(name, _)| *name)
+                    .chain([app_icon::CUSTOM])
+                    .map(|name| Val::Str(name.into()))
+                    .collect(),
+                Val::Str(app_icon::COLORS[0].0.into()),
+                "setting-app-icon-color",
+            ),
+            SettingSpec::new(
+                "customColor",
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-app-icon-custom-color",
+            ),
+            SettingSpec::new(
+                "picture",
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-app-icon-picture",
+            ),
+        ],
         "anonymise_file_names" => vec![
             SettingSpec::new(
                 "anonymise_by_default",

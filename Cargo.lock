@@ -3733,6 +3733,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "image",
  "object 0.41.1",
  "phoecord-catalog",
  "phoecord-core",

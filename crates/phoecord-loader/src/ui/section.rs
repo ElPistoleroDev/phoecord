@@ -543,6 +543,14 @@ impl State {
         }
     }
 
+    /// A setting of `plugin`, which is on, was changed: one read only at start asks for a restart.
+    pub fn set(&mut self, plugin: &str) {
+        if restart::SETTINGS_AT_START.contains(&plugin) {
+            // Beside the switch's own entry, which goes when the plugin is switched back.
+            self.restart.insert(format!("{plugin}/settings"));
+        }
+    }
+
     pub fn tell(&mut self, failed: bool, lines: Vec<String>) {
         self.notice = Some(Notice { failed, lines });
     }

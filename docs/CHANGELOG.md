@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- AppIcon (`[plugins.app_icon]`, off by default, Windows, needs a client restart): Phoenix's icon in one of ten colours, in a colour of your own or as your own picture, on the taskbar, in Alt+Tab, in the Start menu and on the desktop shortcut. PhoeCord recolours the client's own icon on your PC; nothing of Discord's is shipped or changed, and with the plugin off the icon goes back. English, Russian, Polish and Spanish.
+
 ## [1.5.4] - 2026-12-23
 
 ### Added

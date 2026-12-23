@@ -2,6 +2,7 @@
 //!
 //! Every user-facing string comes from the `.ftl` bundles of `phoecord-i18n` through one `Localizer`.
 
+mod app_icon;
 mod catalog;
 mod check;
 mod client_watch;

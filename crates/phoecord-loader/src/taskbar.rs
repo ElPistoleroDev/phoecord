@@ -12,6 +12,10 @@
 //! ID, so the "Discord Phoenix (PhoeCord)" shortcuts `phoecord` makes carry [`APP_ID`] and the
 //! client's icon (`phoecord_installer::shortcut::brand`); `RelaunchIconResource` is the fallback.
 //!
+//! With the AppIcon plugin on, `phoecord launch` made an icon for this client
+//! (`phoecord_plugins::app_icon::Applied`): the relaunch icon and the window's own (`WM_SETICON`:
+//! Alt+Tab, the title) are that file.
+//!
 //! Plan §2.4 item 6 stays: Discord's own files and shortcuts are not touched, and there is no
 //! IFEO. Only pins made after this change are affected; an older pin keeps starting plain
 //! `Discord.exe`. Only a client a `phoecord launch` started is changed
@@ -47,6 +51,11 @@ pub fn relaunch_command(launcher: &Path) -> Option<String> {
 /// valid Unicode.
 pub fn icon_resource(exe: &Path, id: u16) -> Option<String> {
     Some(format!("{},-{id}", exe.to_str()?))
+}
+
+/// [`icon_resource`] for an `.ico` file: `<file>,0`.
+pub fn icon_file_resource(file: &Path) -> Option<String> {
+    Some(format!("{},0", file.to_str()?))
 }
 
 /// The icon group to show among the integer ids of an exe's `RT_GROUP_ICON` resources: the lowest,
@@ -87,7 +96,10 @@ pub fn start(launcher: std::path::PathBuf) {
 
 #[cfg(all(windows, feature = "dll"))]
 mod win {
-    use super::{APP_ID, DISPLAY_NAME, icon_resource, main_icon_id, relaunch_command, wide};
+    use super::{
+        APP_ID, DISPLAY_NAME, icon_file_resource, icon_resource, main_icon_id, relaunch_command,
+        wide,
+    };
     use std::ffi::c_void;
     use std::path::Path;
     use std::time::{Duration, Instant};
@@ -101,7 +113,9 @@ mod win {
     use windows_sys::Win32::System::Variant::VT_LPWSTR;
     use windows_sys::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible, RT_GROUP_ICON,
+        EnumWindows, GW_OWNER, GetSystemMetrics, GetWindow, GetWindowThreadProcessId, ICON_BIG,
+        ICON_SMALL, IMAGE_ICON, IsWindowVisible, LR_LOADFROMFILE, LoadImageW, RT_GROUP_ICON,
+        SM_CXICON, SM_CXSMICON, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETICON,
     };
     use windows_sys::core::{GUID, HRESULT};
 
@@ -284,13 +298,74 @@ mod win {
         ids
     }
 
+    /// The icon the AppIcon plugin made for this client, if it is on.
+    fn custom_icon(exe: &Path) -> Option<std::path::PathBuf> {
+        let data = phoecord_transport::config::Paths::resolve().data;
+        phoecord_plugins::app_icon::Applied::load(&data)
+            .icon_of(exe)
+            .filter(|f| f.is_file())
+            .map(Path::to_path_buf)
+    }
+
+    /// Gives the window the icon in `file`, at the two sizes Windows asks a window for.
+    fn set_window_icon(hwnd: HWND, file: &Path) -> Result<(), String> {
+        let path = wide(file.to_str().ok_or("the icon's path is not Unicode")?);
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            // SAFETY: `path` is a NUL-terminated buffer that outlives the call; a null module goes
+            // with `LR_LOADFROMFILE`.
+            let icon = unsafe {
+                let side = GetSystemMetrics(metric);
+                LoadImageW(
+                    std::ptr::null_mut(),
+                    path.as_ptr(),
+                    IMAGE_ICON,
+                    side,
+                    side,
+                    LR_LOADFROMFILE,
+                )
+            };
+            if icon.is_null() {
+                return Err(format!("{} cannot be loaded", file.display()));
+            }
+            // SAFETY: a plain message to a window of this process. The window does not own the
+            // icon; it is never destroyed, so the handle stays good for as long as it is shown.
+            // The timeout keeps this thread from waiting for a client that hangs.
+            let sent = unsafe {
+                SendMessageTimeoutW(
+                    hwnd,
+                    WM_SETICON,
+                    kind as usize,
+                    icon as isize,
+                    SMTO_ABORTIFHUNG,
+                    5000,
+                    std::ptr::null_mut(),
+                )
+            };
+            if sent == 0 {
+                return Err("the window did not answer".into());
+            }
+        }
+        Ok(())
+    }
+
     /// Finds the window and sets its relaunch properties. The first failure is the error.
     pub fn run(launcher: &Path) -> Result<(), String> {
         let command = relaunch_command(launcher).ok_or("launcher path cannot be quoted")?;
         let exe = std::env::current_exe().map_err(|e| format!("client exe unknown: {e}"))?;
+        let custom = custom_icon(&exe);
         // No icon group found: the property is left out and the shell uses the launcher's icon.
-        let icon = main_icon_id(&icon_group_ids()).and_then(|id| icon_resource(&exe, id));
+        let icon = match &custom {
+            Some(file) => icon_file_resource(file),
+            None => main_icon_id(&icon_group_ids()).and_then(|id| icon_resource(&exe, id)),
+        };
         let hwnd = wait_for_window().ok_or("no main window in 60 s")?;
+        if let Some(file) = &custom {
+            let log = crate::log::Logger::from_env();
+            match set_window_icon(hwnd, file) {
+                Ok(()) => log.log(&format!("app icon: {}", file.display())),
+                Err(e) => log.log(&format!("app icon: the window keeps its own ({e})")),
+            }
+        }
 
         // SAFETY: balanced with `CoUninitialize` below when it succeeds (S_OK or S_FALSE).
         let init = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
@@ -357,6 +432,15 @@ mod tests {
         assert_eq!(
             icon_resource(&p, 101).as_deref(),
             Some(r"C:\Users\me\AppData\Local\Discord Phoenix\Discord.exe,-101")
+        );
+    }
+
+    #[test]
+    fn an_icon_file_is_its_first_icon() {
+        let p = PathBuf::from(r"C:\d\app-icon\1.ico");
+        assert_eq!(
+            icon_file_resource(&p).as_deref(),
+            Some(r"C:\d\app-icon\1.ico,0")
         );
     }
 

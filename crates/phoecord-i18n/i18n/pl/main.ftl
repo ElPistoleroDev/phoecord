@@ -228,6 +228,7 @@ plugin-desc-add_attachments = Dodaj pliki do wysłanej wiadomości z jej menu
 plugin-desc-no_typing_animation = Kropki pisania stoją w miejscu (bez obciążającej procesor animacji)
 plugin-desc-follow_user = Podążaj za użytkownikiem z kanału głosowego na kanał głosowy
 plugin-desc-anti_rickroll = Wykrywa linki z rickrollem w wiadomościach
+plugin-desc-app_icon = Ikona Phoenix w innym kolorze lub własny obraz (Windows, wymaga ponownego uruchomienia)
 plugin-desc-voice_chat_utilities = Przenieś, wycisz, wyłącz dźwięk lub rozłącz wszystkich na kanale głosowym
 plugin-desc-voice_channel_log = Kto dołączył do kanału głosowego, wyszedł, przeszedł lub transmitował: dziennik w menu kanału
 plugin-desc-voice_rejoin = Wraca na ostatni kanał głosowy po restarcie lub awarii Discorda

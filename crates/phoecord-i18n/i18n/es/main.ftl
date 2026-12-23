@@ -225,6 +225,7 @@ plugin-desc-add_attachments = Añade archivos a un mensaje que has enviado, desd
 plugin-desc-no_typing_animation = Los puntos de escritura se quedan quietos (sin animación que consuma CPU)
 plugin-desc-follow_user = Sigue a un usuario de canal de voz en canal de voz
 plugin-desc-anti_rickroll = Encuentra enlaces de rickroll en los mensajes
+plugin-desc-app_icon = El icono de Phoenix en otro color, o tu propia imagen (Windows, hace falta reiniciar)
 plugin-desc-voice_chat_utilities = Mueve, silencia, ensordece o desconecta a todos en un canal de voz
 plugin-desc-voice_channel_log = Mira quién entró, salió, se movió o transmitió en un canal de voz, desde su menú
 plugin-desc-voice_rejoin = Vuelve a tu último canal de voz tras reiniciarse o fallar Discord
