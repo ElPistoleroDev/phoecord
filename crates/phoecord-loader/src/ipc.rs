@@ -487,6 +487,34 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<u64>,
     },
+    /// Subscribe to the track SpotifyControls asked Spotify for while your status is Invisible (no
+    /// gateway event names it then): the loader's card shows it. An older proxy drops the
+    /// connection.
+    #[serde(rename = "spotify.sub")]
+    SpotifySub,
+    /// The whole answer each time (pushed on `spotify.sub`); without `track` none plays, or you are
+    /// visible. The same again is a keep-alive.
+    #[serde(rename = "spotify.push")]
+    SpotifyPush {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<WireTrack>,
+    },
+}
+
+/// `phoecord_plugins::spotify_controls::Track` on the wire (this module is built without that crate
+/// too).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireTrack {
+    pub title: String,
+    pub artists: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    /// The cover's hash; its link is always built on Spotify's image host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    /// Unix milliseconds.
+    pub start_ms: u64,
+    pub end_ms: u64,
 }
 
 /// `phoecord_plugins::soundboard_to_voice::Mic` on the wire.
@@ -1757,6 +1785,25 @@ mod tests {
         ] {
             let wire = super::encode_line(&msg).unwrap();
             assert!(wire.len() < 128);
+            assert_eq!(super::decode_line(&wire).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn a_track_crosses_the_pipe() {
+        let push = super::Msg::SpotifyPush {
+            track: Some(super::WireTrack {
+                title: "Song".into(),
+                artists: "A, B".into(),
+                album: Some("Album".into()),
+                cover: Some("ab67616d".into()),
+                start_ms: 1_000_000,
+                end_ms: 1_200_000,
+            }),
+        };
+        let none = super::Msg::SpotifyPush { track: None };
+        for msg in [super::Msg::SpotifySub, push, none] {
+            let wire = super::encode_line(&msg).unwrap();
             assert_eq!(super::decode_line(&wire).unwrap(), msg);
         }
     }

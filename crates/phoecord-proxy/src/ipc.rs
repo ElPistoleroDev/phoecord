@@ -26,9 +26,10 @@ pub const SECTION: &str = "loader";
 /// Longest setting key.
 const MAX_KEY: usize = 64;
 
-/// Most loader connections served at once. One client holds up to eight for as long as it runs
+/// Most loader connections served at once. One client holds up to nine for as long as it runs
 /// (the windows' poll and the pushes of the menu gate, MessageLogger, Translate, MentionAvatars,
-/// USRBG, FakeNitro and SoundboardToVoice) and opens short ones beside them for what its rows ask;
+/// USRBG, FakeNitro, SoundboardToVoice and SpotifyControls) and opens short ones beside them for
+/// what its rows ask;
 /// Stable and Canary may share this proxy.
 #[cfg(any(windows, unix))]
 const MAX_CONNECTIONS: usize = 64;
@@ -593,6 +594,13 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     FAKE_TICK,
                 );
             }
+            Msg::SpotifySub => {
+                break serve_spotify(
+                    &mut writer,
+                    &phoecord_plugins::spotify_controls::shared_player(),
+                    GATE_TICK,
+                );
+            }
             Msg::ProfileGet { id, user } => {
                 let (url, body) = crate::profile_cache::get(user).unzip();
                 if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
@@ -618,6 +626,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::PicturesPush { .. }
             | Msg::TranslatePush { .. }
             | Msg::FakeNitroPush { .. }
+            | Msg::SpotifyPush { .. }
             | Msg::MicPush { .. }
             | Msg::ProfileData { .. }
             | Msg::MessageCommands { .. } => {
@@ -1130,6 +1139,42 @@ fn serve_fake_nitro<W: Write>(
         if view.wait_changed(seen, tick) != seen {
             std::thread::sleep(GATE_DEBOUNCE);
         }
+    }
+}
+
+/// The longest title, artists or album sent of a track, in characters: the card cuts them far
+/// shorter.
+const TRACK_TEXT: usize = 300;
+
+/// `track` on the wire: of its cover's link only the hash goes.
+fn wire_track(track: &phoecord_plugins::spotify_controls::Track) -> ipc::WireTrack {
+    let short = |s: &str| s.chars().take(TRACK_TEXT).collect::<String>();
+    ipc::WireTrack {
+        title: short(&track.title),
+        artists: short(&track.artists),
+        album: track.album.as_deref().map(short),
+        cover: track.cover_hash().map(str::to_string),
+        start_ms: track.start_ms,
+        end_ms: track.end_ms,
+    }
+}
+
+/// Pushes the track SpotifyControls asked Spotify for (you are Invisible) to the loader on
+/// `writer`: whole each time, at once when it changes and every `tick` as a keep-alive.
+fn serve_spotify<W: Write>(
+    writer: &mut W,
+    player: &phoecord_plugins::spotify_controls::Player,
+    tick: Duration,
+) -> String {
+    loop {
+        let (track, seen) = player.asked();
+        let push = Msg::SpotifyPush {
+            track: track.as_ref().map(wire_track),
+        };
+        if let Err(e) = reply_to(writer, &push) {
+            return format!("spotify push: write failed: {e}");
+        }
+        player.wait_asked(seen, tick);
     }
 }
 
@@ -2089,6 +2134,67 @@ mod tests {
             ]
         );
         assert!(!loader.lines.concat().contains("secret"));
+    }
+
+    #[test]
+    fn a_track_is_sent_with_its_covers_hash_only_and_fits_a_line() {
+        let long = "\u{1F3B5}".repeat(100_000);
+        let track = phoecord_plugins::spotify_controls::Track {
+            title: long.clone(),
+            artists: long.clone(),
+            album: Some(long),
+            cover: Some("https://i.scdn.co/image/ab67616d".into()),
+            start_ms: 1_000_000,
+            end_ms: 1_200_000,
+        };
+        let sent = wire_track(&track);
+        assert_eq!(sent.cover.as_deref(), Some("ab67616d"));
+        assert_eq!((sent.start_ms, sent.end_ms), (1_000_000, 1_200_000));
+        let push = Msg::SpotifyPush { track: Some(sent) };
+        assert!(ipc::encode_line(&push).unwrap().len() < ipc::MAX_LINE);
+    }
+
+    #[test]
+    fn spotifys_track_is_pushed_on_a_change_and_kept_alive() {
+        use phoecord_plugins::spotify_controls::{Player, Track};
+        /// Reads three lines, and has a track play after the first.
+        struct Loader<'a>(Vec<Msg>, &'a Player);
+        impl Write for Loader<'_> {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                if self.0.len() == 3 {
+                    return Err(std::io::ErrorKind::BrokenPipe.into());
+                }
+                self.0.push(ipc::decode_line(b.trim_ascii_end()).unwrap());
+                if self.0.len() == 1 {
+                    let track = Track {
+                        title: "Song".into(),
+                        artists: "A".into(),
+                        album: None,
+                        cover: None,
+                        start_ms: 1_000_000,
+                        end_ms: 1_200_000,
+                    };
+                    assert!(self.1.set_asked(Some(7), Some(track)));
+                }
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let player = Player::default();
+        let mut loader = Loader(Vec::new(), &player);
+        let end = serve_spotify(&mut loader, &player, Duration::from_millis(5));
+        assert!(end.contains("write failed"), "{end}");
+        let titles: Vec<Option<&str>> = loader
+            .0
+            .iter()
+            .map(|m| match m {
+                Msg::SpotifyPush { track } => track.as_ref().map(|t| t.title.as_str()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(titles, [None, Some("Song"), Some("Song")]);
     }
 
     #[test]

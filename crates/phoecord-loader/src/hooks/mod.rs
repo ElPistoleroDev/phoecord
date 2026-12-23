@@ -180,6 +180,7 @@ pub mod reactions;
 /// The account this client window shows, read off the account panel (ActiveAccountNotifications).
 pub mod shown_account;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
+pub mod spotify_feed;
 pub mod spotify_player;
 pub mod status_bubble_probe;
 #[cfg(all(native_hooks, feature = "dll"))]
