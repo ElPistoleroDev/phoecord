@@ -350,6 +350,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/follow_user.ftl"),
     ),
     (
+        "follow_user",
+        "tr",
+        include_str!("../i18n/tr/follow_user.ftl"),
+    ),
+    (
         "friend_invites",
         "en",
         include_str!("../i18n/en/friend_invites.ftl"),
@@ -368,6 +373,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "friend_invites",
         "es",
         include_str!("../i18n/es/friend_invites.ftl"),
+    ),
+    (
+        "friend_invites",
+        "tr",
+        include_str!("../i18n/tr/friend_invites.ftl"),
     ),
     (
         "pause_invites_forever",
@@ -1007,6 +1017,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/full_search_context.ftl"),
     ),
     (
+        "full_search_context",
+        "tr",
+        include_str!("../i18n/tr/full_search_context.ftl"),
+    ),
+    (
         "hide_media",
         "en",
         include_str!("../i18n/en/hide_media.ftl"),
@@ -1025,6 +1040,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_media",
         "es",
         include_str!("../i18n/es/hide_media.ftl"),
+    ),
+    (
+        "hide_media",
+        "tr",
+        include_str!("../i18n/tr/hide_media.ftl"),
     ),
     (
         "replace_google_search",
@@ -1850,10 +1870,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/fix_images_quality.ftl"),
     ),
+    (
+        "fix_images_quality",
+        "tr",
+        include_str!("../i18n/tr/fix_images_quality.ftl"),
+    ),
     ("gif_names", "en", include_str!("../i18n/en/gif_names.ftl")),
     ("gif_names", "ru", include_str!("../i18n/ru/gif_names.ftl")),
     ("gif_names", "pl", include_str!("../i18n/pl/gif_names.ftl")),
     ("gif_names", "es", include_str!("../i18n/es/gif_names.ftl")),
+    ("gif_names", "tr", include_str!("../i18n/tr/gif_names.ftl")),
     (
         "spotify_controls",
         "en",
@@ -1970,6 +1996,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/gif_provider_switcher.ftl"),
     ),
     (
+        "gif_provider_switcher",
+        "tr",
+        include_str!("../i18n/tr/gif_provider_switcher.ftl"),
+    ),
+    (
         "greet_sticker_picker",
         "en",
         include_str!("../i18n/en/greet_sticker_picker.ftl"),
@@ -1988,6 +2019,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "greet_sticker_picker",
         "es",
         include_str!("../i18n/es/greet_sticker_picker.ftl"),
+    ),
+    (
+        "greet_sticker_picker",
+        "tr",
+        include_str!("../i18n/tr/greet_sticker_picker.ftl"),
     ),
     (
         "sticker_paste",
@@ -2310,6 +2346,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/game_activity_toggle.ftl"),
     ),
     (
+        "game_activity_toggle",
+        "tr",
+        include_str!("../i18n/tr/game_activity_toggle.ftl"),
+    ),
+    (
         "silent_typing",
         "en",
         include_str!("../i18n/en/silent_typing.ftl"),
@@ -2508,6 +2549,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/global_badges.ftl"),
     ),
     (
+        "global_badges",
+        "tr",
+        include_str!("../i18n/tr/global_badges.ftl"),
+    ),
+    (
         "spotify_tweaks",
         "en",
         include_str!("../i18n/en/spotify_tweaks.ftl"),
@@ -2591,6 +2637,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "fix_spotify_embeds",
         "es",
         include_str!("../i18n/es/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "fix_spotify_embeds",
+        "tr",
+        include_str!("../i18n/tr/fix_spotify_embeds.ftl"),
     ),
     (
         "better_youtube_embeds",
@@ -2930,6 +2981,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_composer_buttons",
         "es",
         include_str!("../i18n/es/hide_composer_buttons.ftl"),
+    ),
+    (
+        "hide_composer_buttons",
+        "tr",
+        include_str!("../i18n/tr/hide_composer_buttons.ftl"),
     ),
     (
         "hide_nitro_clutter",
