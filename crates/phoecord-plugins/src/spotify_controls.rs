@@ -8,7 +8,14 @@
 //! sessions of `SESSIONS_REPLACE`. The gateway does not echo your own presence back as a
 //! `PRESENCE_UPDATE`, so without `op 3` the card waited for a `SESSIONS_REPLACE` (#544) and keeps the track in a note ([`shared_player`]) that a UI hook in the
 //! same process draws (Phoenix, [`phoecord_loader`'s `hooks::spotify_player`]). The progress is
-//! computed from the activity's timestamps, so nothing is polled.
+//! computed from the activity's timestamps, so nothing is polled while you are visible.
+//!
+//! **While your status is Invisible** no gateway event names the track: the client then sends no
+//! activities and your sessions have none. So the plugin asks Spotify's player API itself (with
+//! the token the buttons use) until you are visible again: every [`ASK_PLAYING_MS`] while a track
+//! plays, else every [`ASK_IDLE_MS`]. Only the card is told; nothing is sent to Discord. A host
+//! that schedules nothing (the loader's observer) does not ask: through the proxy the proxy's copy
+//! does, and pushes its answer to the loader (`spotify.sub`).
 //!
 //! **The buttons** (shuffle, previous, play or pause, next, repeat) reach the plugin as a
 //! [`UiEvent::PlayerAction`]. As in Vencord, the plugin takes the Spotify token Discord holds
@@ -23,9 +30,10 @@
 //! the note from `SESSIONS_REPLACE` (it sees no sent presence), and a button click goes to the
 //! proxy's copy over the loader pipe; that copy calls Spotify.
 
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
+use crate::presence;
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, UiEvent, Val, Verdict};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "spotify_controls";
@@ -35,8 +43,22 @@ const GRACE_MS: u64 = 5_000;
 /// How long a Spotify token is kept before Discord is asked for a new one (they last an hour).
 const TOKEN_LIFE: Duration = Duration::from_secs(30 * 60);
 const API: &str = "https://api.spotify.com/v1/me/player";
-/// Gateway opcode of a presence update the client sends.
-const PRESENCE: i64 = 3;
+/// How often Spotify is asked what plays while you are Invisible: during a track (sooner when it
+/// ends sooner), and while none plays.
+const ASK_PLAYING_MS: u64 = 3_000;
+const ASK_IDLE_MS: u64 = 10_000;
+/// The first wait after an answer that said nothing; it doubles up to the longest.
+const ASK_FAILED_MS: u64 = 10_000;
+const ASK_FAILED_MAX_MS: u64 = 5 * 60_000;
+/// How long after a button's click Spotify is asked what it changed.
+const ASK_CLICKED_MS: u64 = 700;
+/// How much later than set a timer may come before it counts as lost (the plugin was off).
+const ASK_LATE: Duration = Duration::from_secs(2);
+/// The tag of an account's timer: `ask:<account>`.
+const ASK_TAG: &str = "ask";
+/// Two answers whose track began this close together are the same play: Spotify's progress and the
+/// way here are not exact, and the bar must not jump for it.
+const SAME_PLAY_MS: u64 = 1_500;
 
 /// What is playing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,11 +88,37 @@ impl Track {
     }
 }
 
+impl Track {
+    /// Whether `other` is this track in the same play of it.
+    fn same_play(&self, other: &Track) -> bool {
+        self.start_ms.abs_diff(other.start_ms) < SAME_PLAY_MS
+            && self.end_ms.abs_diff(other.end_ms) < SAME_PLAY_MS
+            && (&self.title, &self.artists, &self.album, &self.cover)
+                == (&other.title, &other.artists, &other.album, &other.cover)
+    }
+
+    /// The cover's hash on Spotify's image host, for [`cover_of_hash`].
+    pub fn cover_hash(&self) -> Option<&str> {
+        self.cover.as_deref()?.strip_prefix(COVERS)
+    }
+}
+
+/// What Spotify itself said plays, while you are Invisible.
+#[derive(Default)]
+struct Asked {
+    track: Option<(Option<u64>, Track)>,
+    /// How many times it changed.
+    generation: u64,
+}
+
 /// The track you are playing now.
 #[derive(Default)]
 pub struct Player {
     /// With the account whose presence or sessions named it.
     track: Mutex<Option<(Option<u64>, Track)>>,
+    /// Kept apart from `track`: an Invisible account's empty sessions do not end it.
+    asked: Mutex<Asked>,
+    asked_changed: Condvar,
 }
 
 impl Player {
@@ -78,12 +126,56 @@ impl Player {
         self.track.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn lock_asked(&self) -> MutexGuard<'_, Asked> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The track, unless it ended more than a few seconds before `now_ms`.
     pub fn now_playing(&self, now_ms: u64) -> Option<Track> {
-        self.lock()
-            .as_ref()
-            .map(|(_, t)| t.clone())
-            .filter(|t| now_ms <= t.end_ms.saturating_add(GRACE_MS))
+        let playing = |slot: &Option<(Option<u64>, Track)>| {
+            slot.as_ref()
+                .map(|(_, t)| t.clone())
+                .filter(|t| now_ms <= t.end_ms.saturating_add(GRACE_MS))
+        };
+        let named = playing(&self.lock());
+        named.or_else(|| playing(&self.lock_asked().track))
+    }
+
+    /// What Spotify said `account` plays; whether that changed anything.
+    pub fn set_asked(&self, account: Option<u64>, track: Option<Track>) -> bool {
+        let mut asked = self.lock_asked();
+        if let (Some((of, old)), Some(new)) = (&asked.track, &track)
+            && *of == account
+            && old.same_play(new)
+        {
+            return false;
+        }
+        let before = asked.track.is_some();
+        let put = track.is_some();
+        update(&mut asked.track, account, track);
+        let changed = put || before != asked.track.is_some();
+        if changed {
+            asked.generation += 1;
+            self.asked_changed.notify_all();
+        }
+        changed
+    }
+
+    /// What Spotify said plays, and how many times that changed so far.
+    pub fn asked(&self) -> (Option<Track>, u64) {
+        let asked = self.lock_asked();
+        (
+            asked.track.as_ref().map(|(_, t)| t.clone()),
+            asked.generation,
+        )
+    }
+
+    /// Waits up to `limit` for what [`Player::asked`] returns to change after generation `seen`.
+    pub fn wait_asked(&self, seen: u64, limit: Duration) {
+        drop(
+            self.asked_changed
+                .wait_timeout_while(self.lock_asked(), limit, |a| a.generation == seen),
+        );
     }
 
     /// [`Player::now_playing`] at this moment.
@@ -94,6 +186,7 @@ impl Player {
     /// Forgets the track: nothing plays, or the plugin was switched off.
     pub fn stop(&self) {
         *self.lock() = None;
+        self.set_asked(None, None);
     }
 
     /// What `account` plays now. That it plays nothing says nothing of the client's other
@@ -144,6 +237,16 @@ impl Sessions {
         };
         list.as_list().iter().find_map(ours).or(host.self_id())
     }
+
+    /// The status of `account`'s own session in `list`.
+    fn status<'a>(&self, account: Option<u64>, list: &'a Val) -> Option<&'a str> {
+        let known = self.lock();
+        let own = known.get(&account?)?;
+        list.as_list()
+            .iter()
+            .find(|s| s.str_at(&["session_id"]) == Some(own.as_str()))?
+            .str_at(&["status"])
+    }
 }
 
 /// Now, in unix milliseconds.
@@ -159,11 +262,18 @@ pub fn shared_player() -> Arc<Player> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
+/// Where Spotify's covers are.
+const COVERS: &str = "https://i.scdn.co/image/";
+
+/// The cover's link from its hash; `None` for anything that is not one.
+pub fn cover_of_hash(hash: &str) -> Option<String> {
+    (!hash.is_empty() && hash.chars().all(|c| c.is_ascii_alphanumeric()))
+        .then(|| format!("{COVERS}{hash}"))
+}
+
 /// The cover's link: Spotify's activities name it `spotify:<hash>`.
 fn cover_url(large_image: &str) -> Option<String> {
-    let hash = large_image.strip_prefix("spotify:")?;
-    (!hash.is_empty() && hash.chars().all(|c| c.is_ascii_alphanumeric()))
-        .then(|| format!("https://i.scdn.co/image/{hash}"))
+    cover_of_hash(large_image.strip_prefix("spotify:")?)
 }
 
 /// A number the gateway sends as an integer or a string.
@@ -207,9 +317,64 @@ fn track_of(activity: &Val) -> Option<Track> {
     })
 }
 
+/// The track in an answer of Spotify's `GET /me/player` that came at `now_ms`; `None` while it is
+/// paused, or plays something that is no track (an advert).
+fn track_of_answer(body: &Val, now_ms: u64) -> Option<Track> {
+    (body.at(&["is_playing"]).and_then(Val::as_bool) == Some(true)).then_some(())?;
+    let item = body.at(&["item"])?;
+    let length = number(item.at(&["duration_ms"])?).filter(|&ms| ms > 0)?;
+    let start_ms = now_ms.saturating_sub(number(body.at(&["progress_ms"])?)?);
+    let text = |path: &[&str]| item.str_at(path).filter(|s| !s.is_empty());
+    let artists: Vec<&str> = item
+        .at(&["artists"])
+        .map(Val::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| a.str_at(&["name"]))
+        .collect();
+    // Largest first, 640, 300 and 64 pixels wide: the middle one is enough for the card.
+    let images = item
+        .at(&["album", "images"])
+        .map(Val::as_list)
+        .unwrap_or_default();
+    Some(Track {
+        title: text(&["name"])?.to_string(),
+        artists: artists.join(", "),
+        album: text(&["album", "name"]).map(str::to_string),
+        cover: images
+            .get(1)
+            .or(images.first())
+            .and_then(|i| i.str_at(&["url"]))
+            .and_then(|url| cover_of_hash(url.strip_prefix(COVERS)?)),
+        start_ms,
+        end_ms: start_ms.saturating_add(length),
+    })
+}
+
 /// The first Spotify track among `activities`.
 fn track_in(activities: Option<&Val>) -> Option<Track> {
     activities?.as_list().iter().find_map(track_of)
+}
+
+/// An Invisible account, whose track Spotify is asked for.
+#[derive(Default)]
+struct Asking {
+    /// When its timer comes; `None` when none could be set.
+    due: Option<Instant>,
+    /// A question is on its way.
+    now: bool,
+    /// Questions without an answer since the last one with.
+    failed: u32,
+}
+
+/// Why Spotify did not say what plays, and how long it wants to be left alone.
+struct Unanswered {
+    why: String,
+    wait_ms: u64,
+}
+
+fn ask_tag(account: Option<u64>) -> String {
+    format!("{ASK_TAG}:{}", account.unwrap_or_default())
 }
 
 pub struct SpotifyControls {
@@ -218,6 +383,10 @@ pub struct SpotifyControls {
     sessions: Sessions,
     /// The Spotify token of each account of the client.
     tokens: Mutex<HashMap<Option<u64>, (String, Instant)>>,
+    /// The accounts that are Invisible.
+    asking: Mutex<HashMap<Option<u64>, Asking>>,
+    /// The status in the last identify, which does not say whose it is: its `READY` does.
+    signing_in: Mutex<Option<String>>,
 }
 
 impl SpotifyControls {
@@ -242,6 +411,106 @@ impl SpotifyControls {
             player,
             sessions: Sessions::default(),
             tokens: Mutex::default(),
+            asking: Mutex::default(),
+            signing_in: Mutex::default(),
+        }
+    }
+
+    fn lock_asking(&self) -> MutexGuard<'_, HashMap<Option<u64>, Asking>> {
+        self.asking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The account's status is now `status`: Spotify is asked while it is Invisible.
+    fn status(&self, host: &mut dyn Host, account: Option<u64>, status: Option<&str>) {
+        match status {
+            Some("invisible" | "offline") => {
+                let mut all = self.lock_asking();
+                let mine = all.entry(account).or_default();
+                if !mine.now && mine.due.is_none_or(|due| due + ASK_LATE < Instant::now()) {
+                    Self::ask_in(host, mine, account, 0);
+                }
+            }
+            // Before the client knows its own status it says `unknown`.
+            None | Some("unknown" | "") => {}
+            Some(_) => {
+                if self.lock_asking().remove(&account).is_some() {
+                    host.cancel_schedule(&ask_tag(account));
+                    self.player.set_asked(account, None);
+                }
+            }
+        }
+    }
+
+    /// Sets the account's next question.
+    fn ask_in(host: &mut dyn Host, mine: &mut Asking, account: Option<u64>, ms: u64) {
+        let tag = ask_tag(account);
+        host.cancel_schedule(&tag);
+        mine.due = host
+            .schedule_as_event(ms, &tag)
+            .is_ok()
+            .then(|| Instant::now() + Duration::from_millis(ms));
+    }
+
+    /// Asks Spotify what plays, keeps the answer and sets the next question. No lock is held
+    /// meanwhile: the client's own presence would wait for the answer.
+    fn ask(&self, host: &mut dyn Host) {
+        let account = host.self_id();
+        match self.lock_asking().get_mut(&account) {
+            Some(mine) if !mine.now => mine.now = true,
+            _ => return,
+        }
+        let answer = self.playing(host);
+        let mut all = self.lock_asking();
+        // Visible again meanwhile: the gateway names the track.
+        let Some(mine) = all.get_mut(&account) else {
+            return;
+        };
+        mine.now = false;
+        let wait = match &answer {
+            Ok(track) => {
+                mine.failed = 0;
+                track.as_ref().map_or(ASK_IDLE_MS, |t| {
+                    let left = t.end_ms.saturating_sub(unix_ms());
+                    left.saturating_add(ASK_CLICKED_MS).min(ASK_PLAYING_MS)
+                })
+            }
+            Err(no) => {
+                if mine.failed == 0 {
+                    host.log(&format!("spotify_controls: what plays: {}", no.why));
+                }
+                let wait = ASK_FAILED_MS << mine.failed.min(5);
+                mine.failed = mine.failed.saturating_add(1);
+                wait.min(ASK_FAILED_MAX_MS).max(no.wait_ms)
+            }
+        };
+        Self::ask_in(host, mine, account, wait);
+        // Without an answer the last track stays until it ends.
+        if let Ok(track) = answer {
+            self.player.set_asked(account, track);
+        }
+    }
+
+    /// What Spotify says plays now.
+    fn playing(&self, host: &mut dyn Host) -> Result<Option<Track>, Unanswered> {
+        let answer = self
+            .api(host, "GET", "")
+            .map_err(|why| Unanswered { why, wait_ms: 0 })?;
+        match answer.status {
+            200 => Ok(answer
+                .body
+                .as_ref()
+                .and_then(|b| track_of_answer(b, unix_ms()))),
+            // No device plays.
+            204 => Ok(None),
+            status => Err(Unanswered {
+                why: format!("Spotify answered {status}"),
+                wait_ms: answer
+                    .headers
+                    .iter()
+                    .find(|(name, _)| name == "retry-after")
+                    .and_then(|(_, secs)| secs.parse::<u64>().ok())
+                    .map_or(0, |secs| secs.min(3_600) * 1_000),
+            }),
         }
     }
 
@@ -256,17 +525,26 @@ impl SpotifyControls {
             return Ok(token.clone());
         }
         let connections = host.rest("GET", "/users/@me/connections", None)?;
-        let id = connections
+        if connections.status != 200 {
+            return Err(format!(
+                "Discord did not say what is linked (status {})",
+                connections.status
+            ));
+        }
+        let linked = connections
             .body
             .as_ref()
             .map(|b| b.as_list())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let id = linked
             .iter()
             .find(|c| c.str_at(&["type"]) == Some("spotify"))
-            .and_then(|c| c.str_at(&["id"]))
-            .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-            .ok_or("no Spotify account is linked")?
-            .to_string();
+            .ok_or_else(|| format!("no Spotify account is linked ({} others)", linked.len()))?
+            .str_at(&["id"])
+            // One path segment: escaped, and never one that means a folder.
+            .filter(|id| !matches!(*id, "" | "." | ".."))
+            .map(crate::outside::encode_uri_component)
+            .ok_or("the linked Spotify account has no usable id")?;
         let answer = host.rest(
             "GET",
             &format!("/users/@me/connections/spotify/{id}/access-token"),
@@ -378,10 +656,12 @@ impl Plugin for SpotifyControls {
         matches!(
             event,
             EventKind::Dispatch {
-                name: "READY" | "PRESENCE_UPDATE" | "SESSIONS_REPLACE"
+                name: "READY" | "PRESENCE_UPDATE" | "SESSIONS_REPLACE" | TIMER_EVENT
             } | EventKind::Ui {
                 name: "player_action"
-            } | EventKind::Send { op: PRESENCE }
+            } | EventKind::Send {
+                op: presence::IDENTIFY | presence::PRESENCE
+            }
         )
     }
 
@@ -394,16 +674,30 @@ impl Plugin for SpotifyControls {
             if let Err(why) = self.control(host, action) {
                 host.log(&format!("spotify_controls: {action}: {why}"));
             }
+            // Invisible, the click's effect comes with the next answer only.
+            let account = host.self_id();
+            if let Some(mine) = self.lock_asking().get_mut(&account)
+                && !mine.now
+            {
+                Self::ask_in(host, mine, account, ASK_CLICKED_MS);
+            }
             return Verdict::Pass;
         }
         // The presence this client sends: an update without `activities` changes nothing.
-        if let Event::Send {
-            op: PRESENCE,
-            payload,
-        } = event
-        {
-            if let Some(activities) = payload.at(&["d", "activities"]) {
-                self.player.set(host.self_id(), track_in(Some(activities)));
+        if let Event::Send { op, payload } = event {
+            let sent = presence::presence(payload);
+            let status = sent.and_then(|p| p.str_at(&["status"]));
+            if op == presence::IDENTIFY {
+                *self
+                    .signing_in
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = status.map(str::to_string);
+            } else {
+                let account = host.self_id();
+                if let Some(activities) = sent.and_then(|p| p.at(&["activities"])) {
+                    self.player.set(account, track_in(Some(activities)));
+                }
+                self.status(host, account, status);
             }
             return Verdict::Pass;
         }
@@ -411,7 +705,25 @@ impl Plugin for SpotifyControls {
             && let Some(d) = payload.get("d")
         {
             match name {
-                "READY" => self.sessions.ready(d),
+                TIMER_EVENT => {
+                    let tag = d.str_at(&["tag"]);
+                    if tag.is_some_and(|t| t.split(':').next() == Some(ASK_TAG)) {
+                        self.ask(host);
+                    }
+                }
+                "READY" => {
+                    self.sessions.ready(d);
+                    let identify = self
+                        .signing_in
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take();
+                    let account = d.id_at(&["user", "id"]);
+                    let session = d
+                        .at(&["sessions"])
+                        .and_then(|list| self.sessions.status(account, list));
+                    self.status(host, account, session.or(identify.as_deref()));
+                }
                 "PRESENCE_UPDATE" => {
                     if host.self_id().is_some() && d.id_at(&["user", "id"]) == host.self_id() {
                         self.player
@@ -424,7 +736,9 @@ impl Plugin for SpotifyControls {
                         .as_list()
                         .iter()
                         .find_map(|session| track_in(session.at(&["activities"])));
-                    self.player.set(self.sessions.account(host, d), track);
+                    let account = self.sessions.account(host, d);
+                    self.player.set(account, track);
+                    self.status(host, account, self.sessions.status(account, d));
                 }
                 _ => {}
             }
@@ -507,6 +821,210 @@ mod tests {
         send(&p, &mut h, r#"{"status":"online","activities":[]}"#);
         assert!(player.now_playing(1_050_000).is_none());
         assert!(!p.wants(&EventKind::Send { op: 4 }));
+    }
+
+    const PLAYER: &str = "GET https://api.spotify.com/v1/me/player";
+
+    /// Spotify's answer 50 s into a track of 200 s.
+    const PLAYS: &str = r#"{"is_playing":true,"progress_ms":50000,"item":{"name":"Hidden",
+        "duration_ms":200000,"artists":[{"name":"A"},{"name":"B"}],
+        "album":{"name":"Album","images":[{"url":"https://i.scdn.co/image/big1"},
+            {"url":"https://i.scdn.co/image/mid2"},{"url":"https://i.scdn.co/image/low3"}]}}}"#;
+
+    /// The account's timer comes.
+    fn timer(p: &SpotifyControls, h: &mut Rec) {
+        let mut payload = Rec::timer_frame("ask:7");
+        assert!(p.wants(&EventKind::Dispatch { name: TIMER_EVENT }));
+        p.on_event(
+            h,
+            Event::Dispatch {
+                name: TIMER_EVENT,
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+    }
+
+    #[test]
+    fn invisible_the_track_is_asked_of_spotify_until_you_are_visible() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(PLAYER.into(), answer(200, PLAYS));
+        send(&p, &mut h, r#"{"status":"invisible","activities":[]}"#);
+        assert_eq!(h.scheduled, [(0, "ask:7".to_string())]);
+        // The same status again sets no second timer.
+        send(&p, &mut h, r#"{"status":"invisible","activities":[]}"#);
+        assert_eq!(h.scheduled.len(), 1);
+        timer(&p, &mut h);
+        let t = p.player.current().unwrap();
+        assert_eq!((t.title.as_str(), t.artists.as_str()), ("Hidden", "A, B"));
+        assert_eq!(t.album.as_deref(), Some("Album"));
+        assert_eq!(t.cover.as_deref(), Some("https://i.scdn.co/image/mid2"));
+        assert_eq!(t.length_secs(), 200);
+        assert!((50..=52).contains(&t.position_secs(unix_ms())));
+        assert_eq!(h.scheduled[1].0, ASK_PLAYING_MS);
+        // The empty sessions of an Invisible account do not end it.
+        dispatch(&p, &mut h, "SESSIONS_REPLACE", r#"[{"activities":[]}]"#);
+        assert!(p.player.current().is_some());
+        // Nothing of it went to Discord.
+        assert!(h.sent.is_empty() && h.dispatched.is_empty());
+        // Visible: no more questions, and the gateway names the track again.
+        send(&p, &mut h, r#"{"status":"online","activities":[]}"#);
+        assert!(p.player.current().is_none());
+        assert_eq!(h.cancelled.last().map(String::as_str), Some("ask:7"));
+        let asked = h.fetch_calls.len();
+        timer(&p, &mut h);
+        assert_eq!((h.fetch_calls.len(), h.scheduled.len()), (asked, 2));
+    }
+
+    #[test]
+    fn a_visible_account_never_asks_spotify() {
+        let (p, mut h) = linked();
+        for status in ["online", "idle", "dnd", "unknown"] {
+            send(
+                &p,
+                &mut h,
+                &format!(r#"{{"status":"{status}","activities":[{SPOTIFY}]}}"#),
+            );
+        }
+        timer(&p, &mut h);
+        assert!(h.scheduled.is_empty() && h.fetch_calls.is_empty());
+    }
+
+    #[test]
+    fn a_client_that_starts_invisible_asks_too() {
+        let ready = |sessions: &str| {
+            format!(r#"{{"user":{{"id":"7"}},"session_id":"s7","sessions":[{sessions}]}}"#)
+        };
+        let own = |status: &str| format!(r#"{{"session_id":"s7","status":"{status}"}}"#);
+        // Another device of yours says nothing about this one.
+        let other = r#"{"session_id":"x","status":"invisible"}"#;
+        // Its session in READY tells.
+        let (p, _, mut h) = plugin();
+        dispatch(&p, &mut h, "READY", &ready(&own("invisible")));
+        assert_eq!(h.scheduled.len(), 1);
+        // The sessions after it do.
+        let (p, _, mut h) = plugin();
+        dispatch(&p, &mut h, "READY", &ready(other));
+        assert!(h.scheduled.is_empty());
+        let list = format!("[{other},{}]", own("invisible"));
+        dispatch(&p, &mut h, "SESSIONS_REPLACE", &list);
+        assert_eq!(h.scheduled.len(), 1);
+        // The identify does, once, where the sessions do not.
+        let (p, _, mut h) = plugin();
+        let mut identify = j(r#"{"op":2,"d":{"presence":{"status":"invisible"}}}"#);
+        p.on_event(
+            &mut h,
+            Event::Send {
+                op: 2,
+                payload: &mut identify,
+            },
+        );
+        assert!(h.scheduled.is_empty());
+        dispatch(&p, &mut h, "READY", &ready(""));
+        assert_eq!(h.scheduled.len(), 1);
+    }
+
+    #[test]
+    fn paused_adverts_and_silence_show_no_card() {
+        let now = 1_000_000;
+        assert!(track_of_answer(&j(PLAYS), now).is_some());
+        let paused = PLAYS.replace("true", "false");
+        assert!(track_of_answer(&j(&paused), now).is_none());
+        let advert = r#"{"is_playing":true,"progress_ms":5,"item":null}"#;
+        assert!(track_of_answer(&j(advert), now).is_none());
+        // A file of your own has no cover on Spotify's host.
+        let own_file = PLAYS.replace("https://i.scdn.co/image/", "https://example.com/");
+        assert_eq!(track_of_answer(&j(&own_file), now).unwrap().cover, None);
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(PLAYER.into(), answer(204, ""));
+        send(&p, &mut h, r#"{"status":"invisible"}"#);
+        timer(&p, &mut h);
+        assert!(p.player.current().is_none() && h.logs.is_empty());
+        assert_eq!(h.scheduled[1].0, ASK_IDLE_MS);
+    }
+
+    #[test]
+    fn a_failing_spotify_is_asked_less_and_less_and_logged_once() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(PLAYER.into(), answer(200, PLAYS));
+        send(&p, &mut h, r#"{"status":"invisible"}"#);
+        timer(&p, &mut h);
+        h.fetch_answers.insert(PLAYER.into(), answer(503, ""));
+        for _ in 0..7 {
+            timer(&p, &mut h);
+        }
+        let waits: Vec<u64> = h.scheduled[2..].iter().map(|s| s.0 / 1000).collect();
+        assert_eq!(waits, [10, 20, 40, 80, 160, 300, 300]);
+        assert_eq!(h.logs.len(), 1, "{:?}", h.logs);
+        assert!(p.player.current().is_some(), "the last track stays");
+        // Told to wait longer, it does.
+        let mut busy = answer(429, "");
+        busy.headers = vec![("retry-after".into(), "900".into())];
+        h.fetch_answers.insert(PLAYER.into(), busy);
+        timer(&p, &mut h);
+        assert_eq!(h.scheduled.last().unwrap().0, 900_000);
+    }
+
+    #[test]
+    fn a_click_while_invisible_asks_again_soon() {
+        let (p, mut h) = linked();
+        click(&p, &mut h, "next");
+        assert!(h.scheduled.is_empty(), "visible: the gateway tells");
+        send(&p, &mut h, r#"{"status":"invisible"}"#);
+        click(&p, &mut h, "next");
+        assert_eq!(h.scheduled.last().unwrap().0, ASK_CLICKED_MS);
+    }
+
+    #[test]
+    fn a_host_without_timers_asks_nothing() {
+        // The loader's observer: `schedule` is refused there.
+        struct Observer;
+        impl Host for Observer {
+            fn setting(&self, _: &str) -> Option<Val> {
+                None
+            }
+            fn log(&mut self, message: &str) {
+                panic!("{message}");
+            }
+            fn kv_get(&self, _: &str) -> Option<Val> {
+                None
+            }
+            fn kv_set(&mut self, _: &str, _: Val) {}
+            fn self_id(&self) -> Option<u64> {
+                Some(7)
+            }
+            fn notify(&mut self, _: &str, _: &str) {}
+            fn emit_send(&mut self, _: i64, _: Val) {}
+            fn guild_emojis(&self, _: u64) -> Vec<u64> {
+                Vec::new()
+            }
+            fn channel_guild(&self, _: u64) -> Option<u64> {
+                None
+            }
+        }
+        let p = SpotifyControls::new();
+        let mut asking = Asking::default();
+        SpotifyControls::ask_in(&mut Observer, &mut asking, None, 0);
+        assert!(asking.due.is_none());
+        p.status(&mut Observer, Some(7), Some("invisible"));
+        assert!(p.player.current().is_none());
+    }
+
+    #[test]
+    fn answers_a_moment_apart_are_the_same_play() {
+        let player = Player::default();
+        let at = |now: u64| track_of_answer(&j(PLAYS), now);
+        assert!(player.set_asked(Some(7), at(1_000_000)));
+        let (first, seen) = player.asked();
+        assert!(!player.set_asked(Some(7), at(1_000_900)));
+        assert_eq!(player.asked(), (first, seen));
+        // The same song from the start again is another play.
+        assert!(player.set_asked(Some(7), at(1_200_000)));
+        // Another account's silence does not end it.
+        assert!(!player.set_asked(Some(8), None));
+        assert!(player.set_asked(Some(7), None));
+        assert!(!player.set_asked(Some(7), None));
+        assert_eq!(player.asked().1, seen + 2);
     }
 
     #[test]
@@ -616,6 +1134,32 @@ mod tests {
     }
 
     #[test]
+    fn an_account_id_of_any_form_is_one_escaped_path_segment() {
+        for (id, segment) in [
+            ("first.last-1", Some("first.last-1")),
+            ("a b/../c?d#e", Some("a%20b%2F..%2Fc%3Fd%23e")),
+            ("j\u{f6}rg", Some("j%C3%B6rg")),
+            ("..", None),
+            ("", None),
+        ] {
+            let (p, _, mut h) = plugin();
+            h.rest_answers.insert(
+                "GET /users/@me/connections".into(),
+                answer(200, &format!(r#"[{{"type":"spotify","id":"{id}"}}]"#)),
+            );
+            if let Some(segment) = segment {
+                h.rest_answers.insert(
+                    format!("GET /users/@me/connections/spotify/{segment}/access-token"),
+                    answer(200, r#"{"access_token":"tok-1"}"#),
+                );
+            }
+            let token = p.token(&mut h, false);
+            assert_eq!(token.ok().as_deref(), segment.map(|_| "tok-1"), "{id}");
+            assert_eq!(h.rest_calls.len(), 1 + usize::from(segment.is_some()));
+        }
+    }
+
+    #[test]
     fn toggle_pauses_what_plays_and_plays_what_does_not() {
         let (p, mut h) = linked();
         h.fetch_answers.insert(
@@ -686,14 +1230,17 @@ mod tests {
         click(&p, &mut h, "previous");
         assert_eq!(h.fetch_calls.len(), 2);
         assert!(h.logs[0].contains("refused the token"), "{:?}", h.logs);
-        let (p, _, mut bare) = plugin();
-        click(&p, &mut bare, "next");
-        assert!(
-            bare.logs[0].contains("no Spotify account"),
-            "{:?}",
-            bare.logs
-        );
-        assert!(bare.fetch_calls.is_empty());
+        for (status, body, said) in [
+            (200, "[]", "no Spotify account"),
+            (500, "", "did not say what is linked (status 500)"),
+        ] {
+            let (p, _, mut bare) = plugin();
+            bare.rest_answers
+                .insert("GET /users/@me/connections".into(), answer(status, body));
+            click(&p, &mut bare, "next");
+            assert!(bare.logs[0].contains(said), "{:?}", bare.logs);
+            assert!(bare.fetch_calls.is_empty());
+        }
     }
 
     #[test]
