@@ -45,6 +45,7 @@ pub const KNOWN: &[&str] = &[
     "server_list_indicators",
     "no_server_emojis",
     "read_receipts",
+    "spotify_controls",
     "implicit_relationships",
     "message_latency",
     "timezone_db",
@@ -529,6 +530,15 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-read-receipts-show-avatar",
             ),
         ],
+        "spotify_controls" => vec![SettingSpec::choice(
+            crate::spotify_controls::LOOK,
+            vec![
+                Val::Str(crate::spotify_controls::LOOK_VENCORD.into()),
+                Val::Str(crate::spotify_controls::LOOK_PHOECORD.into()),
+            ],
+            Val::Str(crate::spotify_controls::LOOK_VENCORD.into()),
+            "setting-spotify-controls-look",
+        )],
         "no_server_emojis" => vec![SettingSpec::choice(
             crate::no_server_emojis::SHOWN,
             vec![

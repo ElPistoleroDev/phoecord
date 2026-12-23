@@ -5548,7 +5548,11 @@ pub fn spotify_player_surface(
                 }
                 let now = phoecord_plugins::spotify_controls::unix_ms();
                 let track = player.now_playing(now)?;
+                let look = crate::start::engine()
+                    .map(|e| crate::ui::spotify_player::look(&e.cfg()))
+                    .unwrap_or_default();
                 Some(spotify_player::Playing {
+                    look,
                     position: track.position_secs(now),
                     length: track.length_secs(),
                     subsec_ms: (now.saturating_sub(track.start_ms) % 1000) as u32,

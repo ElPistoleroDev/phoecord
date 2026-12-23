@@ -1700,6 +1700,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("gif_names", "pl", include_str!("../i18n/pl/gif_names.ftl")),
     ("gif_names", "es", include_str!("../i18n/es/gif_names.ftl")),
     (
+        "spotify_controls",
+        "en",
+        include_str!("../i18n/en/spotify_controls.ftl"),
+    ),
+    (
+        "spotify_controls",
+        "ru",
+        include_str!("../i18n/ru/spotify_controls.ftl"),
+    ),
+    (
+        "spotify_controls",
+        "es",
+        include_str!("../i18n/es/spotify_controls.ftl"),
+    ),
+    (
+        "spotify_controls",
+        "pl",
+        include_str!("../i18n/pl/spotify_controls.ftl"),
+    ),
+    (
         "read_receipts",
         "en",
         include_str!("../i18n/en/read_receipts.ftl"),

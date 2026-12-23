@@ -15,6 +15,9 @@
 //! made per second. It asks for a frame every second like the timer, so the bar moves while a
 //! track plays and the requests stop when it ends.
 //!
+//! **Two looks** ([`Look`], the setting `look`): Vencord's player, drawn here, and PhoeCord's own
+//! smaller card (`compact`).
+//!
 //! **Layout** (as Vencord's): the cover and the title and artists on top, each line cut to the
 //! card's width with an ellipsis so a long title never moves anything, then the buttons row, then
 //! the progress bar between the times.
@@ -35,10 +38,14 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::user_stack::StackTop;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
-use crate::ui::spotify_player::{CARD_ID, Colours, clock, colours, ellipsize, filled, margins};
+use crate::ui::spotify_player::{
+    CARD_ID, Colours, Look, clock, colours, ellipsize, filled, margins,
+};
 use phoecord_plugins::spotify_controls::{Links, Modes, Repeat};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
+
+mod compact;
 
 /// The click keys of the player's buttons: past the chat bar's and the avatars'.
 pub const SPOTIFY_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (6 << 20);
@@ -212,6 +219,8 @@ fn themed(id: &'static str) -> &'static str {
 /// What is playing, as the card draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playing {
+    /// Which card is drawn.
+    pub look: Look,
     pub title: String,
     pub artists: String,
     pub album: Option<String>,
@@ -332,7 +341,9 @@ fn inner_width(panel: f32, margins: f32) -> f32 {
 
 /// The side of the enlarged cover in such a card: all of its width. `None` while it is small.
 fn enlarged(panel: f32, playing: &Playing) -> Option<f32> {
-    large_side(panel).filter(|_| ENLARGED.load(Ordering::Acquire) && playing.cover.is_some())
+    large_side(panel).filter(|_| {
+        playing.look == Look::Vencord && ENLARGED.load(Ordering::Acquire) && playing.cover.is_some()
+    })
 }
 
 /// The side a click enlarges the cover to; `None` in a card too narrow for it.
@@ -377,6 +388,13 @@ const STACK_GAP: f32 = 4.0;
 /// each other.
 fn room_height(enlarged: Option<f32>) -> f32 {
     CARD_HEIGHT - INFO_ROW + info_row(enlarged)
+}
+/// The same for the card of this `look`.
+fn height_of(look: Look, enlarged: Option<f32>) -> f32 {
+    match look {
+        Look::Vencord => room_height(enlarged),
+        Look::Phoecord => compact::HEIGHT,
+    }
 }
 /// The card sits on the stack's top left edge, as wide as the stack.
 const CARD_AT: Placement = Placement {
@@ -499,7 +517,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
         }
         let panel = f32::from_bits(self.panel.load(Ordering::Acquire));
         self.now.playing().map_or(0.0, |playing| {
-            room_height(enlarged(panel, &playing)) + STACK_GAP
+            height_of(playing.look, enlarged(panel, &playing)) + STACK_GAP
         })
     }
 
@@ -547,7 +565,12 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         self.panel.store(panel.to_bits(), Ordering::Release);
         let large = enlarged(panel, playing);
         // SAFETY: the caller's contract.
-        let (card, room) = unsafe { self.build_card(playing, panel, large)? };
+        let (card, room) = unsafe {
+            match playing.look {
+                Look::Vencord => self.build_card(playing, panel, large)?,
+                Look::Phoecord => self.build_compact(playing, panel)?,
+            }
+        };
         // How the client keeps children, found from its own push, once.
         let layout = self.layout.get_or_init(|| {
             // SAFETY: as above; the probe's `Div` is of this render's frame.
@@ -589,7 +612,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                 "spotify player: room made first in the panel stack and the card pinned on it; stack style: {style}"
             ));
         }
-        Ok(room_height(large))
+        Ok(height_of(playing.look, large))
     }
 
     /// The card for `playing` in a panel `panel` pixels wide, its cover `large` or small, and the
@@ -604,7 +627,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         large: Option<f32>,
     ) -> Result<(Child, Child), String> {
         let b = &self.builders;
-        let colours = colours();
+        let colours = colours(Look::Vencord);
         let named = |id: Option<&'static str>, style: Style, children: &[Child]| {
             // SAFETY: the caller's contract.
             match unsafe {
@@ -1159,6 +1182,7 @@ mod tests {
 
     fn playing() -> Playing {
         Playing {
+            look: Look::Vencord,
             title: "A song".into(),
             artists: "Someone".into(),
             album: Some("An album".into()),
@@ -1230,6 +1254,24 @@ mod tests {
         assert!(lines[0].contains("children layout"), "{lines:?}");
         assert!(lines[1].contains("room made first"), "{lines:?}");
         assert!(lines[1].contains("stack style"), "{lines:?}");
+    }
+
+    #[test]
+    fn phoecords_own_look_is_the_smaller_card_and_takes_its_own_room() {
+        let mut stack = stack();
+        let own = Playing {
+            look: Look::Phoecord,
+            ..playing()
+        };
+        let (h, lines) = hook(stand_in::STORING, Some(own));
+        stand_in::take();
+        assert_eq!(h.room(), compact::HEIGHT + STACK_GAP);
+        // SAFETY: the stand-in builders over a stand-in stack.
+        unsafe { h.begin(stack.as_mut_ptr() as usize) };
+        // No album, the buttons above the times.
+        assert_eq!(texts().concat(), "A songSomeone🔀⏮⏯⏭🔁1:023:20");
+        assert_eq!(h.taken(), h.room(), "{:?}", lines.lock().unwrap());
+        assert!(compact::HEIGHT < room_height(None));
     }
 
     #[test]

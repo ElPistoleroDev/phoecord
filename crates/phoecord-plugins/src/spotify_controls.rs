@@ -49,6 +49,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const PLUGIN_ID: &str = "spotify_controls";
+/// Setting: which card the loader draws, [`LOOK_VENCORD`] (the default) or [`LOOK_PHOECORD`].
+pub const LOOK: &str = "look";
+pub const LOOK_VENCORD: &str = "vencord";
+pub const LOOK_PHOECORD: &str = "phoecord";
 /// How long after a track's end its card stays while no new activity came, in milliseconds
 /// (the next track's presence arrives a moment late).
 const GRACE_MS: u64 = 5_000;

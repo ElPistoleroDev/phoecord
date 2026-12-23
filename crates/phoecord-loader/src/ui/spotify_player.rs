@@ -5,6 +5,7 @@
 //! ```toml
 //! [plugins.spotify_controls]
 //! enabled = true
+//! look = "vencord"   # or "phoecord", the card as it was up to 1.5.2
 //! ```
 
 use super::contrast::{BLACK, ICON_RATIO, TEXT_RATIO, WHITE, mix, ratio, reach};
@@ -23,6 +24,26 @@ pub const CARD_ID: &str = "phoecord-spotify-card";
 /// Whether the card is wanted: the table is enabled.
 pub fn wanted(config: &Config) -> bool {
     config.is_enabled(ID)
+}
+
+/// Which of the two cards is drawn (the plugin's setting `look`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    /// As Vencord's player.
+    #[default]
+    Vencord,
+    /// PhoeCord's own, smaller: the buttons above a bar between the two times.
+    Phoecord,
+}
+
+/// The look `config` asks for; anything unknown is Vencord's.
+pub fn look(config: &Config) -> Look {
+    use phoecord_plugins::spotify_controls::{LOOK, LOOK_PHOECORD};
+    let set = config.plugins.get(ID).and_then(|t| t.get(LOOK));
+    match set.and_then(|v| v.as_str()) {
+        Some(LOOK_PHOECORD) => Look::Phoecord,
+        _ => Look::Vencord,
+    }
 }
 
 /// The card's colours, `0xRRGGBB`.
@@ -57,10 +78,29 @@ impl Colours {
         on: 0x1d_b9_54,
     };
 
+    /// PhoeCord's own card with no theme: dark, with Discord's interactive gray and Spotify's green.
+    pub const PHOECORD: Self = Self {
+        background: 0x16_16_18,
+        border: 0x2b_2b_2e,
+        text: 0xf2_f3_f5,
+        quiet: 0xb5_ba_c1,
+        icon: 0xb5_ba_c1,
+        track: 0x3f_41_45,
+        fill: 0x1d_b9_54,
+        on: 0x1d_b9_54,
+    };
+
+    fn plain(look: Look) -> Self {
+        match look {
+            Look::Vencord => Self::DEFAULT,
+            Look::Phoecord => Self::PHOECORD,
+        }
+    }
+
     /// The colours for `theme`'s palette. The icons take its icon colour; the rest stays
-    /// [`Self::DEFAULT`] unless the theme's panels are light, where the card takes their colour and
+    /// the `look`'s own unless the theme's panels are light, where the card takes their colour and
     /// the theme's text. A colour too faint on the card is moved until it reads.
-    pub fn of(theme: &Theme) -> Self {
+    pub fn of(theme: &Theme, look: Look) -> Self {
         // Colour and opacity of the first of `names` the theme sets and does not make see-through.
         let first = |names: &[&str], least: f32| {
             names
@@ -77,7 +117,7 @@ impl Colours {
             ],
             1.0,
         );
-        let mut card = Self::DEFAULT;
+        let mut card = Self::plain(look);
         let light = panel.filter(|&(rgb, _)| ratio(rgb, BLACK) > ratio(rgb, WHITE));
         if let Some((background, _)) = light {
             let text = |names: &[&str], own: u32| {
@@ -101,13 +141,14 @@ impl Colours {
     }
 }
 
-/// [`Colours`] of the theme in effect.
-static COLOURS: RwLock<Colours> = RwLock::new(Colours::DEFAULT);
+/// [`Colours`] of the theme in effect, for each [`Look`].
+static COLOURS: RwLock<[Colours; 2]> = RwLock::new([Colours::DEFAULT, Colours::PHOECORD]);
 
 /// The theme in effect changed: the card's next draw, at most a second later while a track plays,
 /// has its colours.
 pub fn note_theme(theme: &Theme) {
-    *COLOURS.write().unwrap_or_else(PoisonError::into_inner) = Colours::of(theme);
+    *COLOURS.write().unwrap_or_else(PoisonError::into_inner) =
+        [Look::Vencord, Look::Phoecord].map(|look| Colours::of(theme, look));
     *MARGINS.write().unwrap_or_else(PoisonError::into_inner) = side_margins(theme);
 }
 
@@ -153,8 +194,8 @@ fn side_margins(theme: &Theme) -> f32 {
 }
 
 /// The colours to draw the card with.
-pub fn colours() -> Colours {
-    *COLOURS.read().unwrap_or_else(PoisonError::into_inner)
+pub fn colours(look: Look) -> Colours {
+    COLOURS.read().unwrap_or_else(PoisonError::into_inner)[look as usize]
 }
 
 /// How many pixels of a bar `full` pixels wide are filled `position` seconds into a track of
@@ -230,12 +271,22 @@ mod tests {
     use super::*;
 
     fn built_in(text: &str) -> Colours {
-        Colours::of(&Theme::from_toml(text, "x").expect("a theme").0)
+        Colours::of(
+            &Theme::from_toml(text, "x").expect("a theme").0,
+            Look::Vencord,
+        )
     }
 
     #[test]
     fn a_theme_that_sets_no_icon_colour_keeps_the_cards_look() {
-        assert_eq!(Colours::of(&Theme::default()), Colours::DEFAULT);
+        assert_eq!(
+            Colours::of(&Theme::default(), Look::Vencord),
+            Colours::DEFAULT
+        );
+        assert_eq!(
+            Colours::of(&Theme::default(), Look::Phoecord),
+            Colours::PHOECORD
+        );
         let default = include_str!("../../../../themes/default.toml");
         assert_eq!(built_in(default), Colours::DEFAULT);
     }
@@ -407,5 +458,16 @@ mod tests {
     #[test]
     fn it_is_wanted_only_when_enabled() {
         assert!(!wanted(&Config::default()));
+    }
+
+    #[test]
+    fn the_look_is_vencords_unless_phoecords_is_set() {
+        let of = |table: &str| look(&toml::from_str(table).unwrap());
+        assert_eq!(of(""), Look::Vencord);
+        let set = |look: &str| of(&format!("[plugins.spotify_controls]\nlook = {look}"));
+        assert_eq!(set("\"vencord\""), Look::Vencord);
+        assert_eq!(set("\"phoecord\""), Look::Phoecord);
+        assert_eq!(set("\"other\""), Look::Vencord);
+        assert_eq!(set("3"), Look::Vencord);
     }
 }
