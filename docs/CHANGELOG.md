@@ -10,6 +10,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - ReadReceipts (built-in plugin `read_receipts`, off by default, P.107, #1184): Instagram-style "Sent" under your last message in a 1:1 DM, then "Seen" once the other person shows activity in that DM after it (a reply, typing, an edit or a reaction), with their avatar next to it; settings `showSent` and `showAvatar` (both on). "Seen" is an estimate: Discord tells nobody whether a message was read. Group DMs and servers are left out. Written for PhoeCord from the request's description. Not run on Phoenix yet.
+- SpotifyControls shows the player while your status is Invisible. Discord names no activity of yours then, so the card had nothing to draw. PhoeCord now asks Spotify what plays, with the access the card's buttons already use: about every 3 seconds during a track and every 10 while none plays, only while you are Invisible. Nothing about it is sent to Discord.
+- SpotifyControls works with every linked Spotify account. One whose id has a character other than a letter, a digit or `_` was taken for no linked account, so the card's buttons did nothing.
 
 ## [1.5.1] - 2026-12-23
 
