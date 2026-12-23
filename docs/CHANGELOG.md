@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- InstantScreenshare: with `autoMute` or `autoDeafen` on, the stream often ended as soon as it started: the server deletes one when you are muted while it is set up. The mute now comes two seconds after the start. A start cut short because the hotkey's keys also mute you in Discord is made once more.
 - SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
 
 ## [1.5.4] - 2026-12-23

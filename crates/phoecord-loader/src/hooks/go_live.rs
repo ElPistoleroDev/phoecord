@@ -24,6 +24,9 @@
 //! - **starting twice**: not while the client says you stream in the channel, and not again
 //!   within [`SETTLE`] of a start, while Discord is still setting the stream up;
 //! - **showing something else**: a source that is not there is refused, never replaced by another;
+//! - **a start cut short**: the server deletes a stream when your voice state changes while it is
+//!   set up, as when the hotkey's keys also mute you in Discord. One that is gone within
+//!   [`CUT_SHORT`] is started once more, and the auto mute waits [`HUSH_STARTS`];
 //! - **starting nowhere**: only when the client says it is in a voice channel, and for a join
 //!   only when it is the channel you joined.
 //!
@@ -38,7 +41,8 @@
 //! two toggles only the two settings do nothing, and without the list of devices only a camera is
 //! refused.
 //!
-//! **Not run on Phoenix.**
+//! Seen live on Stable 2.0.101989 (2026-12-23): both screens, a window by its title, a source that
+//! is not there, the stop.
 
 // The part that calls the client is Windows x64 only; the rest is tested everywhere.
 #![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
@@ -64,6 +68,11 @@ const HUSH_LOOK: Duration = Duration::from_millis(500);
 /// How long the stream must be gone before the mute is undone: one that comes back at once (a
 /// lost connection) must not open your microphone in between.
 const HUSH_ENDS: Duration = Duration::from_secs(2);
+/// How long a stream runs before it mutes you. A change of your voice state while the server still
+/// sets the stream up makes it delete the stream (Stable 2.0.101989: about 0.3 s, seen live).
+const HUSH_STARTS: Duration = Duration::from_secs(2);
+/// A stream gone this soon after its start was deleted by the server, not stopped by you.
+const CUT_SHORT: Duration = Duration::from_millis(700);
 
 /// `MOD_ALT`, `MOD_CONTROL`, `MOD_SHIFT` and `MOD_WIN` of `RegisterHotKey`.
 const ALT: u32 = 1;
@@ -188,6 +197,8 @@ pub trait Microphone {
 pub struct Hush {
     /// Whether you streamed at the last look; `None` when nobody looked.
     live: Option<bool>,
+    /// Since when a stream runs that did not mute you yet.
+    fresh: Option<Instant>,
     /// What this did and has to undo.
     ours: Option<Silence>,
     /// Since when a stream is gone whose mute is still to be undone.
@@ -212,6 +223,7 @@ impl Hush {
     /// Nobody looks from now on: a stream seen next was there before.
     pub fn rest(&mut self) {
         self.live = None;
+        self.fresh = None;
     }
 
     /// One look: whether you stream now, with `autoMute` and `autoDeafen` as they are.
@@ -254,9 +266,20 @@ impl Hush {
                 Hushed::Refused(what)
             });
         }
-        if at_once || !live || before != Some(false) {
+        if at_once || !live {
+            self.fresh = None;
             return None;
         }
+        if before == Some(false) {
+            self.fresh = Some(now);
+        }
+        if self
+            .fresh
+            .is_none_or(|since| now.saturating_duration_since(since) < HUSH_STARTS)
+        {
+            return None;
+        }
+        self.fresh = None;
         let (muted, deafened) = mic.silenced();
         let what = match (deafen, mute) {
             (true, _) => Silence::Deafen,
@@ -286,6 +309,8 @@ fn stands((muted, deafened): (bool, bool), what: Silence) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Started,
+    /// The server cut the start short, so it was started once more.
+    StartedAgain,
     Stopped,
     /// You are in no voice channel.
     NoVoice,
@@ -300,6 +325,8 @@ pub enum Outcome {
 #[derive(Default)]
 pub struct Driver {
     started: Option<Instant>,
+    /// The channel of a start that may still be cut short, and whether its stream was seen.
+    young: Option<(u64, bool)>,
 }
 
 impl Driver {
@@ -310,6 +337,7 @@ impl Driver {
         };
         if client.stop() {
             self.started = None;
+            self.young = None;
             return Outcome::Stopped;
         }
         self.start(client, channel, now)
@@ -323,6 +351,35 @@ impl Driver {
         self.start(client, channel, now)
     }
 
+    /// Starts once more when the stream of the last start is gone right away. The server deletes
+    /// one when your voice state changes while it is set up, as when the hotkey's keys also mute
+    /// you in Discord.
+    pub fn look(&mut self, client: &dyn Client, now: Instant) -> Option<Outcome> {
+        let (channel, seen) = self.young?;
+        let young = self
+            .started
+            .is_some_and(|at| now.saturating_duration_since(at) < CUT_SHORT);
+        if !young || client.channel() != Some(channel) {
+            self.young = None;
+            return None;
+        }
+        if client.streams(channel) {
+            self.young = Some((channel, true));
+            return None;
+        }
+        if !seen {
+            return None;
+        }
+        self.young = None;
+        Some(match client.start() {
+            Ok(()) => {
+                self.started = Some(now);
+                Outcome::StartedAgain
+            }
+            Err(e) => Outcome::Refused(e),
+        })
+    }
+
     fn start(&mut self, client: &dyn Client, channel: u64, now: Instant) -> Outcome {
         let settling = self
             .started
@@ -333,6 +390,7 @@ impl Driver {
         match client.start() {
             Ok(()) => {
                 self.started = Some(now);
+                self.young = Some((channel, false));
                 Outcome::Started
             }
             Err(e) => Outcome::Refused(e),
@@ -810,6 +868,13 @@ mod win {
                 *waiting = None;
                 return;
             }
+            if pressed.is_none() && driver.young.is_some() {
+                let client = self.sourced(client);
+                if let Some(outcome) = driver.look(&client, now) {
+                    self.say(outcome, false, &client.source);
+                }
+                return;
+            }
             if let Some(at) = pressed {
                 if now.saturating_duration_since(at) > PRESS_WAITS {
                     (self.log)(
@@ -1092,6 +1157,45 @@ mod tests {
         assert_eq!(d.toggle(&c, now + SETTLE), Outcome::Started);
     }
 
+    /// The hotkey's keys also muted you in Discord, and the server deleted the stream.
+    #[test]
+    fn a_start_the_server_cuts_short_is_made_once_more() {
+        let (mut d, c, now) = (Driver::default(), in_voice(), Instant::now());
+        assert_eq!(d.toggle(&c, now), Outcome::Started);
+        assert_eq!(d.look(&c, now), None);
+        c.live.set(false);
+        let soon = now + CUT_SHORT / 3;
+        assert_eq!(d.look(&c, soon), Some(Outcome::StartedAgain));
+        c.live.set(false);
+        assert_eq!(d.look(&c, soon), None, "once");
+        assert_eq!(*c.calls.borrow(), ["start", "start"]);
+    }
+
+    #[test]
+    fn a_stream_you_ended_stays_ended() {
+        let begin = || {
+            let (mut d, c, now) = (Driver::default(), in_voice(), Instant::now());
+            assert_eq!(d.toggle(&c, now), Outcome::Started);
+            assert_eq!(d.look(&c, now), None);
+            (d, c, now)
+        };
+        // By the hotkey.
+        let (mut d, c, now) = begin();
+        assert_eq!(d.toggle(&c, now), Outcome::Stopped);
+        assert_eq!(d.look(&c, now), None);
+        // By Discord's own button, a moment later.
+        let (mut d, c, now) = begin();
+        c.live.set(false);
+        assert_eq!(d.look(&c, now + CUT_SHORT), None);
+        assert_eq!(d.look(&c, now), None, "forgotten");
+        // By leaving the channel.
+        let (mut d, c, now) = begin();
+        c.live.set(false);
+        c.channel.set(None);
+        assert_eq!(d.look(&c, now), None);
+        assert_eq!(*c.calls.borrow(), ["start"]);
+    }
+
     #[test]
     fn a_join_leaves_a_running_stream_alone() {
         let (mut d, c, now) = (Driver::default(), in_voice(), Instant::now());
@@ -1222,6 +1326,8 @@ mod tests {
         ] {
             let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
             let did = looks(&mut h, &mic, settings, &mut now, &[false, true, true]);
+            assert!(did.is_empty(), "the server may still be setting it up");
+            let did = looks(&mut h, &mic, settings, &mut now, &[true, true]);
             assert_eq!(did, [Hushed::On(what)]);
             // A stream that comes back within a moment opens no microphone.
             assert!(looks(&mut h, &mic, settings, &mut now, &[false, false, true]).is_empty());
@@ -1237,12 +1343,12 @@ mod tests {
         // Muted before: nothing to do, nothing to undo.
         let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
         mic.muted.set(true);
-        assert!(looks(&mut h, &mic, MUTE, &mut now, &[false, true]).is_empty());
+        assert!(looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, true]).is_empty());
         assert!(looks(&mut h, &mic, MUTE, &mut now, &end).is_empty());
         assert!(mic.muted.get());
         // Unmuted and muted again during the stream: the mute is yours.
         let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
-        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, true]);
         mic.muted.set(false);
         assert!(looks(&mut h, &mic, MUTE, &mut now, &[true]).is_empty());
         mic.muted.set(true);
@@ -1250,7 +1356,7 @@ mod tests {
         assert!(mic.muted.get());
         // Deafened on top.
         let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
-        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, true]);
         mic.deafened.set(true);
         assert!(looks(&mut h, &mic, MUTE, &mut now, &end).is_empty());
         assert_eq!(mic.silenced(), (true, true));
@@ -1263,7 +1369,7 @@ mod tests {
                 &mic,
                 DEAFEN,
                 &mut now,
-                &[false, true, false, false, false]
+                &[false, true, true, true, false, false, false]
             )
             .is_empty()
         );
@@ -1280,19 +1386,28 @@ mod tests {
                 &mic,
                 (false, false),
                 &mut now,
-                &[false, true, false]
+                &[false, true, true, true, false]
             )
             .is_empty()
         );
         h.rest();
-        assert!(looks(&mut h, &mic, MUTE, &mut now, &[true, true, false]).is_empty());
+        assert!(
+            looks(
+                &mut h,
+                &mic,
+                MUTE,
+                &mut now,
+                &[true, true, true, true, false]
+            )
+            .is_empty()
+        );
         assert!(mic.presses.borrow().is_empty());
     }
 
     #[test]
     fn switched_off_in_a_stream_it_undoes_its_mute_at_once() {
         let (mut h, mic, mut now) = (Hush::default(), Mic::default(), Instant::now());
-        looks(&mut h, &mic, MUTE, &mut now, &[false, true]);
+        looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, true]);
         assert!(!h.idle((false, false)));
         let did = h.look(&mic, true, (false, false), true, now);
         assert_eq!(did, Some(Hushed::Off(Silence::Mute)));
@@ -1307,7 +1422,13 @@ mod tests {
             ..Mic::default()
         };
         let (mut h, mut now) = (Hush::default(), Instant::now());
-        let did = looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, false]);
+        let did = looks(
+            &mut h,
+            &mic,
+            MUTE,
+            &mut now,
+            &[false, true, true, true, true, false],
+        );
         assert_eq!(did, [Hushed::Refused(Silence::Mute)]);
         assert_eq!(mic.presses.borrow().len(), 1);
     }
