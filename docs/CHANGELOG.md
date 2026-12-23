@@ -15,6 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
 - FakeNitro: when PhoeCord was restarted while Discord stayed open, emoji still looked unlocked but went out as plain `:name:` until Discord was restarted (a user's report). The plugin now remembers whether the account has Nitro.
 
 ### Changed
