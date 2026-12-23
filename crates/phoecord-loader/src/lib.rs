@@ -85,6 +85,10 @@ pub mod pipe;
 #[cfg(any(windows, unix))]
 pub mod report;
 
+/// The allocator of the hooks' suspended window.
+#[cfg(all(windows, feature = "dll"))]
+pub mod window_heap;
+
 /// In-process hooks: locators, panic guards and the bridge to `Engine` (tasks 2.2.2, 2.2.3).
 #[cfg(feature = "dll")]
 pub mod hooks;

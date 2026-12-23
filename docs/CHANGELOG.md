@@ -9,6 +9,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterRoleContext is back (`better_role_context`, off by default, Windows, Discord 2.0.x, restart after switching it on), now in the client's own role menus: a right click on a role in a profile has "Edit Role" (for who may manage roles), "Copy Role Color" and "View Role Icon" (in Discord's own picture viewer) around "Copy Role ID", as Vencord's does; a role mention's menu gets the colour and the icon. `roleIconFileFormat` picks png, webp or jpg.
 - Turkish: the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
 
+### Fixed
+
+- Windows: Discord could hang as it started, with a window that never answers (rare; seen once after an update, not in the ten starts after it). PhoeCord holds Discord's threads for a moment while it puts a hook in, and in that moment waited for a lock one of them had. It now needs no such lock.
+
 ## [1.5.5] - 2026-12-23
 
 ### Added

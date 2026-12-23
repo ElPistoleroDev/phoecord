@@ -11,9 +11,10 @@
 //! process running. Only the final patch (`enable` / `disable`) runs inside the suspended window,
 //! and nothing there logs. A suspended thread may hold a lock, the heap's above all, and whoever
 //! waits for it in the window waits for ever. Linux and macOS therefore allocate nothing there.
-//! Windows cannot: `retour` collects the patched pages' old protection into a `Vec`. So the
-//! process heap is locked before the first thread is suspended and unlocked after the last one is
-//! resumed, which leaves the patching thread as its only possible owner.
+//! Windows cannot: `retour` collects the patched pages' old protection into a `Vec`. That memory
+//! comes from a room of the loader's own ([`crate::window_heap`]). The process heap is locked too,
+//! before the first thread is suspended and until after the last one is resumed, for what the
+//! system itself may allocate there; that alone does not keep every lock of the heap free.
 //! A thread not yet suspended may start another, so on Windows and macOS the threads are listed
 //! again until a list holds no new one.
 //! If a suspended thread's instruction pointer sits inside a function about to be patched, the
@@ -394,7 +395,11 @@ pub(crate) fn while_suspended<R>(
             std::thread::sleep(std::time::Duration::from_millis(1));
             continue;
         }
+        #[cfg(windows)]
+        let room = crate::window_heap::Window::open();
         let r = patch();
+        #[cfg(windows)]
+        drop(room);
         drop(guard);
         return Ok(r);
     }
