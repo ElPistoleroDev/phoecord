@@ -263,6 +263,10 @@ fn letter_width(letter: char) -> f32 {
         'w' | 'O' | 'Q' | 'G' | 'D' | 'N' | 'H' | '&' | '+' | '=' | '<' | '>' | '~' | '#' => 0.7,
         'A'..='Z' => 0.586,
         '…' => 0.756,
+        // Typographic quotes and the en dash, common in titles; otherwise they count as squares.
+        '‘' | '’' | '‚' => 0.255,
+        '“' | '”' | '„' => 0.44,
+        '–' => 0.6,
         '\u{0}'..='\u{24f}' => 0.54,
         // Greek and Cyrillic have more wide letters; the scripts of East Asia and emoji fill the
         // square.
@@ -467,6 +471,17 @@ mod tests {
         let vencords = "Goodbye Yellow Brick Road (40th Anniversary Celebration / S…";
         let count = ellipsize(album, 326.0, 12.0).chars().count();
         assert!(vencords.chars().count().abs_diff(count) <= 2, "{count}");
+        // A curly apostrophe is as narrow as a straight one.
+        let curly = "Don’t Call Me Angel (Charlie’s Angels) (with Miley Cyrus & Lana Del Rey)";
+        let straight = curly.replace('’', "'");
+        for width in [200.0, 279.0, 326.0] {
+            let (curly, straight) = (
+                ellipsize(curly, width, 14.0),
+                ellipsize(&straight, width, 14.0),
+            );
+            assert_eq!(curly.replace('’', "'"), straight);
+        }
+        assert!(text_width("„‚", 14.0) < 14.0, "low quotes are narrow too");
         // Wide scripts get fewer letters.
         assert_eq!(ellipsize("音楽音楽音楽", 50.0, 12.0), "音楽音…");
         assert_eq!(ellipsize("ééééé", 1.0, 14.0), "…");
