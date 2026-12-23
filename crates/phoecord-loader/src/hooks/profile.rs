@@ -189,6 +189,7 @@ const CHILD_PUSH: [u8; 52] = [
 #[cfg(all(windows, target_arch = "x86_64"))]
 const PUSH_READ: usize = 0x80;
 /// The id of the card's body.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BODY_NAME: &[u8] = b"profile-body";
 /// The id of the body of a profile being previewed, which the function the render calls right
 /// after the footer names.
@@ -198,6 +199,7 @@ const PREVIEW_NAME: &[u8] = b"preview-body";
 #[cfg(all(windows, target_arch = "x86_64"))]
 const PREVIEW_WITHIN: usize = 0x80;
 /// How far before a frame's call the body's name is looked for (0.1.0.2498: `0x2550`).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BODY_WITHIN: usize = 0x4000;
 
 /// Whether `code`, a function's start (Win64), is `fn(out, div, &child) -> out` that pushes the
