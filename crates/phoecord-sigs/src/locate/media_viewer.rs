@@ -38,6 +38,13 @@ pub struct AvatarViewer {
     pub copy: isize,
     /// `ViewerItem::can_save`.
     pub save: isize,
+    /// `fn(user, in_server, server, window, app)`: opens the viewer with a user's avatar
+    /// (Windows x64 only).
+    #[serde(default)]
+    pub open: Option<usize>,
+    /// Where the item keeps the width and the height it is drawn at, two `u32`.
+    #[serde(default)]
+    pub size: Option<isize>,
 }
 
 pub fn avatar_viewer(ix: &Index<'_>) -> Found<AvatarViewer> {
@@ -65,7 +72,112 @@ pub fn avatar_viewer(ix: &Index<'_>) -> Found<AvatarViewer> {
         hide_options,
         copy,
         save,
+        open: opener(ix, &build),
+        size: drawn_size(&build.flat_steps(), copy),
     })
+}
+
+/// The request for a user's avatar is the second kind of an enum kept in a `Vec`'s capacity.
+const AVATAR_REQUEST: u64 = 0x8000_0000_0000_0001;
+
+/// The function that opens the viewer with the avatar of the user it is given.
+///
+/// One function makes the `ViewerStart` of any request, the only caller of the op that calls
+/// `build`. What opens the viewer with a start is a caller of that, and for an avatar the one
+/// function that does nothing but fill in the request from its first three arguments and pass it
+/// on.
+fn opener(ix: &Index<'_>, build: &Func<'_>) -> Option<usize> {
+    if !matches!(ix.isa, crate::index::Isa::X86_64 { win64: true }) {
+        return None;
+    }
+    let single =
+        |func: &Func<'_>| match func.callers().iter().map(|f| f.start).collect::<Vec<_>>()[..] {
+            [one] => ix.function(one),
+            _ => None,
+        };
+    let start = single(&single(build)?)?;
+    let mut found: Vec<usize> = start
+        .callers()
+        .iter()
+        .flat_map(|show| show.callers().iter().map(|f| f.start).collect::<Vec<_>>())
+        .filter_map(|at| ix.function(at))
+        .filter(|func| func.calls().len() == 1 && fills_avatar_request(&func.steps()))
+        .map(|func| func.start)
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    match found[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+/// Whether `steps` store [`AVATAR_REQUEST`] and behind it the second, the third and the first
+/// argument.
+fn fills_avatar_request(steps: &[Step]) -> bool {
+    let [user, in_server, server]: [Reg; 3] = [1, 2, 8];
+    let stores = |want: Value, to: Reg, at: isize| {
+        steps.iter().any(|step| {
+            matches!(step.op, Op::Store { value, base, offset, size: 8 }
+                if value == want && base == to && offset == at)
+        })
+    };
+    let kind = steps.iter().find_map(|step| match step.op {
+        Op::Imm {
+            reg,
+            value: AVATAR_REQUEST,
+        } => Some(reg),
+        _ => None,
+    });
+    steps.iter().any(|step| {
+        let Op::Store {
+            value,
+            base,
+            offset,
+            size: 8,
+        } = step.op
+        else {
+            return false;
+        };
+        (value == Value::Imm(AVATAR_REQUEST) || kind.is_some_and(|reg| value == Value::Reg(reg)))
+            && stores(Value::Reg(in_server), base, offset + 8)
+            && stores(Value::Reg(server), base, offset + 0x10)
+            && stores(Value::Reg(user), base, offset + 0x18)
+    })
+}
+
+/// Where the avatar's item keeps the size it is drawn at: one register stored as both width and
+/// height, in the frame the item's flags (from the byte before `copy`) are set in.
+fn drawn_size(steps: &[Step], copy: isize) -> Option<isize> {
+    let mut found = steps.iter().filter_map(|step| {
+        let Op::Store {
+            value: value @ Value::Reg(_),
+            base,
+            offset,
+            size: 4,
+        } = step.op
+        else {
+            return None;
+        };
+        let height = steps.iter().any(|step| {
+            matches!(step.op, Op::Store { value: v, base: b, offset: o, size: 4 }
+                if v == value && b == base && o == offset + 4)
+        });
+        let flags = steps.iter().find_map(|step| match step.op {
+            Op::Store {
+                value: Value::Imm(1),
+                base: b,
+                offset,
+                size: 4,
+            } if b == base => Some(offset),
+            _ => None,
+        })?;
+        height.then_some(copy - 1 - (flags - offset))
+    });
+    match (found.next(), found.next()) {
+        (Some(at), None) => (at >= 0).then_some(at),
+        _ => None,
+    }
 }
 
 /// The one function the `avatar_viewer` op calls that names its item

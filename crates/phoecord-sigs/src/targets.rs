@@ -1355,6 +1355,7 @@ impl Targets {
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
+                open: v.open.map(rva),
                 ..v
             }),
             settings_menu: crate::locate::settings_menu::settings_menu(ix).map(|m| SettingsMenu {
@@ -1597,8 +1598,8 @@ impl Targets {
                     .as_ref()
                     .map(|v| {
                         format!(
-                            "{:#010x}, items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x}",
-                            v.build, v.items, v.hide_options, v.copy, v.save
+                            "{:#010x}, items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x}, open {:x?}, size {:x?}",
+                            v.build, v.items, v.hide_options, v.copy, v.save, v.open, v.size
                         )
                     })
                     .map_err(Clone::clone),

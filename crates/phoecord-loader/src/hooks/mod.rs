@@ -334,6 +334,8 @@ pub mod restart;
 /// (P.1).
 pub mod role_button;
 pub mod role_dots;
+/// BetterRoleContext's entries in the client's own role menus.
+pub mod role_menu;
 /// MessageLogger's and Translate's message row, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod row_ui;

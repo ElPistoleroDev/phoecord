@@ -19,6 +19,7 @@ pub mod app_icon;
 pub mod better_activities;
 pub mod better_gif_alt_text;
 pub mod better_gif_picker;
+pub mod better_role_context;
 pub mod better_role_dot;
 pub mod better_search;
 pub mod better_sessions;
@@ -507,6 +508,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "view_icons",
         "es",
         include_str!("../i18n/es/view_icons.ftl"),
+    ),
+    (
+        "better_role_context",
+        "en",
+        include_str!("../i18n/en/better_role_context.ftl"),
+    ),
+    (
+        "better_role_context",
+        "ru",
+        include_str!("../i18n/ru/better_role_context.ftl"),
+    ),
+    (
+        "better_role_context",
+        "pl",
+        include_str!("../i18n/pl/better_role_context.ftl"),
+    ),
+    (
+        "better_role_context",
+        "es",
+        include_str!("../i18n/es/better_role_context.ftl"),
     ),
     (
         "better_role_dot",
@@ -2841,6 +2862,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `role_color_everywhere`: feeds the names model and keeps its settings (the role colours the
 ///   loader draws, P.57).
 /// - `better_role_dot`: feeds the names model (the role colours of the dots under a profile's roles, P.58).
+/// - `better_role_context`: feeds the names model (what the role menus say of a role); its window's button
+///   goes to the proxy's copy.
 /// - `reply_timestamp`: when a replied-to message was sent (the reply row).
 /// - `read_receipts`: your last message in each DM and the other person's activity after it
 ///   (the "Sent" / "Seen" line, P.107).
@@ -2898,6 +2921,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "role_color_everywhere",
     "irc_colors",
     "better_role_dot",
+    "better_role_context",
     "show_me_your_name",
     "reply_timestamp",
     "read_receipts",
@@ -3185,6 +3209,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
+        Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(better_role_dot::BetterRoleDot::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),

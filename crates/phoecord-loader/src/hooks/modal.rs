@@ -209,7 +209,11 @@ impl<C: ModalClient> ViewHook for ModalHook<C> {
 }
 
 /// The root view's window and entity id, from its last render: what a plugin's modal wakes.
-static LAYER_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The client's app, the first word of the context of that render.
+pub(crate) static LAYER_APP: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+pub(crate) static LAYER_WINDOW: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 static LAYER_ENTITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// How many frames a click waits for a plugin to open or close a modal on its own thread: two
@@ -1018,6 +1022,8 @@ impl<M: Memory + Send + Sync + 'static, R: Redraw> ModalClient for WrapClient<M,
     }
 
     fn entity(&self, call: &RenderCall) -> Option<u64> {
+        let app = call.cx.wrapping_add(crate::hooks::frames::CX_APP);
+        LAYER_APP.store(self.memory.word(app).unwrap_or(0), Ordering::Relaxed);
         crate::hooks::frames::entity_of(&self.memory, call.cx)
     }
 }

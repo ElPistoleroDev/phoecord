@@ -58,6 +58,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("read_receipts", "1.5.2"),
     ("quick_switcher_filter", "1.5.3"),
     ("app_icon", "1.5.5"),
+    ("better_role_context", "1.5.5"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

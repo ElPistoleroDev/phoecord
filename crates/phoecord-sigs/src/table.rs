@@ -396,6 +396,10 @@ pub struct Layouts {
     /// (`hooks::modal::scrollbar`); its functions as RVAs.
     #[serde(default = "not_decoded")]
     pub scroll_handle: Found<locate::scroll::ScrollHandle>,
+    /// The role menus, for BetterRoleContext's entries in them (`locate::role_menu`,
+    /// `hooks::role_menu`): their functions and the click that opens a role's settings, as RVAs.
+    #[serde(default = "not_decoded")]
+    pub role_menus: Found<locate::role_menu::RoleMenus>,
     /// `MenuItem::Submenu` beside `MenuItem::Action` in one menu record, for PhoeCord's own
     /// submenus in the 0x210-record menus (`hooks::context_menu`, PinDMs' "Pin DMs ›").
     #[serde(default = "not_decoded")]
@@ -576,6 +580,7 @@ impl Layouts {
             menu_push_grows: Err(why.to_owned()),
             menu_icon: Err(why.to_owned()),
             scroll_handle: Err(why.to_owned()),
+            role_menus: Err(why.to_owned()),
             menu_submenu: Err(why.to_owned()),
             sidebar_captures: Err(why.to_owned()),
             sidebar_list_call: Err(why.to_owned()),
@@ -638,6 +643,16 @@ impl Layouts {
                     set_offset: rva(found.set_offset),
                     ..found
                 }
+            }),
+            role_menus: locate::role_menu::role_menus(ix).map(|m| locate::role_menu::RoleMenus {
+                copy_id: rva(m.copy_id),
+                open: rva(m.open),
+                mention: rva(m.mention),
+                settings: rva(m.settings),
+                workspace: m.workspace.map(|w| locate::role_menu::Workspace {
+                    update: rva(w.update),
+                    type_id: rva(w.type_id),
+                }),
             }),
             sidebar_captures: settings::captures(ix),
             sidebar_list_call: settings::list_call(ix).map(rva),
@@ -725,6 +740,13 @@ impl Layouts {
                     Ok(true) => format!("{size}, push inlined (the hook appends to the built Vec)"),
                     _ => size,
                 }),
+            ),
+            (
+                "role menus",
+                self.role_menus
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
             ),
             (
                 "menu icon",

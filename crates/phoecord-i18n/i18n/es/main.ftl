@@ -257,6 +257,7 @@ plugin-desc-no_middle_click_paste = Impide que el clic central pegue en Linux
 plugin-desc-dont_round_my_timestamps = Redondea las marcas de tiempo relativas hacia abajo, para que 7,6 años se muestren como 7 (Phoenix)
 plugin-desc-better_activities = Iconos de actividad en la lista de miembros y todas las actividades en un perfil (Phoenix)
 plugin-desc-oneko = Un gato que sigue al ratón por el cliente (Phoenix)
+plugin-desc-better_role_context = Edita un rol, copia su color o mira su icono desde su menú contextual (Phoenix: Windows, roles de un perfil y menciones de rol)
 plugin-desc-better_role_dot = Haz clic en el punto del color de un rol para copiar el color (Phoenix: puntos bajo los roles de un perfil)
 plugin-desc-always_expand_roles = Muestra todos los roles en las ventanas emergentes de perfil, sin botón «Ver todos los roles» (Phoenix)
 plugin-desc-no_f1 = Impide que F1 abra la página de ayuda de Discord (Phoenix)
