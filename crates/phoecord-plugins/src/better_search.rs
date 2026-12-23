@@ -11,8 +11,11 @@
 //! a filter typed in the search box reaches the search call as text (`content=`); the plugin takes
 //! the filters it knows out of that text (the key in any case, its value right after the colon or
 //! after a space, checked as Vencord checks it), asks Discord with them as query parameters
-//! instead, and gives the client Discord's answer. A value Vencord would not take stays text. Not
-//! ported: the filters in the search box's autocomplete.
+//! instead, and gives the client Discord's answer. A value Vencord would not take stays text.
+//!
+//! The search box's menu lists the filters as Vencord's autocomplete does ([`keys`], and the
+//! [`answers`] of those with known ones): `phoecord_loader::hooks::search_menu`, on Windows with
+//! Discord 2.0.x. Elsewhere they can be typed.
 
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::route::{query_pairs, split_query};
@@ -48,6 +51,24 @@ const FILTERS: [(&str, Answer); 10] = [
     ("commandName", Answer::Word),
     ("slop", Answer::Slop),
 ];
+
+/// The filters as they are typed, `includeNsfw:` and so on, in Vencord's order.
+pub fn keys() -> impl Iterator<Item = String> {
+    FILTERS.iter().map(|(key, _)| format!("{key}:"))
+}
+
+/// The answers Vencord's autocomplete offers, each with its filter as typed.
+pub fn answers() -> impl Iterator<Item = (String, &'static str)> {
+    const EMBEDS: &[&str] = &["image", "video", "gif", "sound", "article"];
+    FILTERS.iter().flat_map(|&(key, answer)| {
+        let known = match answer {
+            Answer::Bool => &["true", "false"],
+            Answer::Word if key == "embedType" => EMBEDS,
+            _ => &[][..],
+        };
+        known.iter().map(move |known| (format!("{key}:"), *known))
+    })
+}
 
 /// Vencord's `queryKey`: `repliedToUserId` → `replied_to_user_id`.
 pub fn query_key(key: &str) -> String {
@@ -139,10 +160,16 @@ pub fn rewrite(route: &str) -> Option<String> {
     if params.is_empty() {
         return None;
     }
-    // The other parameters stay as the client wrote them (some repeat, e.g. `author_id`).
+    // The other parameters stay as the client wrote them (some repeat, e.g. `author_id`). A typed
+    // filter replaces the client's own: Phoenix can send an `include_nsfw` itself, and Discord
+    // would get two that disagree.
+    let typed = |pair: &str| {
+        let key = pair.split('=').next().unwrap_or(pair);
+        params.iter().any(|(k, _)| k == key)
+    };
     let mut pairs: Vec<String> = query
         .split('&')
-        .filter(|p| !p.is_empty() && !p.starts_with("content="))
+        .filter(|p| !p.is_empty() && !p.starts_with("content=") && !typed(p))
         .map(str::to_string)
         .collect();
     if !text.is_empty() {
@@ -271,6 +298,25 @@ mod tests {
         assert_eq!(rewrite("/guilds/1/messages/search?content=cats"), None);
         assert_eq!(rewrite("/guilds/1/messages/search?author_id=2"), None);
         assert_eq!(rewrite("/channels/5/messages?content=slop%3A3"), None);
+    }
+
+    #[test]
+    fn a_typed_filter_replaces_the_clients_own_parameter() {
+        for (own, typed) in [("true", "false"), ("false", "true"), ("true", "true")] {
+            assert_eq!(
+                rewrite(&format!(
+                    "/guilds/1/messages/search?include_nsfw={own}&offset=25&content=includeNsfw%3A%20{typed}"
+                )),
+                Some(format!(
+                    "/guilds/1/messages/search?offset=25&include_nsfw={typed}"
+                ))
+            );
+        }
+        // Without the filter typed, the client's own stays.
+        assert_eq!(
+            rewrite("/guilds/1/messages/search?include_nsfw=true&content=slop%3A3").as_deref(),
+            Some("/guilds/1/messages/search?include_nsfw=true&slop=3")
+        );
     }
 
     #[test]

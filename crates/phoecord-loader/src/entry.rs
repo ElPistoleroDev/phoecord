@@ -523,6 +523,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_super_reaction(log);
             patched |= install_no_server_emojis(log);
             patched |= install_gif_picker_start(log);
+            patched |= install_search_menu(log, sigs, text, &v);
             patched |= install_upload_button(log);
             patched |= install_stream_codecs(log);
             patched |= install_sounds(log);
@@ -2313,6 +2314,86 @@ fn install_gif_picker_start(log: &Logger) -> bool {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
+        false
+    }
+}
+
+/// BetterSearch's filters in the search box's menu (P.75), if the user switched it on, from the
+/// structural `search menu` layout. A miss leaves the client's own menu; the filters can still be
+/// typed. Returns whether the detours are in place.
+fn install_search_menu(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::search_menu;
+        use phoecord_transport::config::{Config, Paths};
+        let id = search_menu::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) || crate::hooks::skip::skipped("search_menu") {
+            return false;
+        }
+        let off = |why: &str| {
+            log.log(&format!("{id}: its filters are not in the menu ({why})"));
+            false
+        };
+        let found = match crate::structural::layouts().map(|l| &l.search_menu) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => return off(e),
+            None => return off("no structural locators on this build"),
+        };
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        let allocator = match scan.allocator() {
+            Ok(found) => found,
+            Err(e) => return off(&e.to_string()),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let parts = search_menu::Parts {
+            rows: base + found.rows,
+            draw: base + found.draw,
+            choose: base + found.choose,
+            free: base + found.free,
+            allocator: (
+                base + allocator.rva as usize,
+                base + allocator.target.dealloc_rva as usize,
+            ),
+        };
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: every function is the unique match of its locator in this image.
+            Ok(mut set) => {
+                set.install_new(|set| unsafe { search_menu::prepare(set, parts, hook_log) })
+            }
+            Err(_) => return off("hook set poisoned"),
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: its filters are in the search menu ({found:x?})"
+                ));
+                true
+            }
+            Err(e) => off(&e.to_string()),
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (log, sigs, text, v);
         false
     }
 }
