@@ -28,51 +28,59 @@ pub fn register_outside() {
     // PdfPreview shows a PDF in a window of PhoeCord's own (WebView2's viewer: Windows only).
     #[cfg(all(windows, target_arch = "x86_64"))]
     phoecord_plugins::outside::set_pdf_viewer(crate::pdf_window::open);
-    // P.26: AddAttachments asks for a file in the system's open dialog.
-    #[cfg(all(
-        feature = "dll",
-        any(windows, target_os = "linux", target_os = "macos")
-    ))]
-    phoecord_plugins::outside::set_picker(pick_file);
+    // P.26: AddAttachments asks for files in the system's open dialog.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    phoecord_plugins::outside::set_picker(pick_files);
 }
 
 /// Shows the open dialog on a thread of its own (it waits for the user) and hands `done` the
-/// file, read whole when it is at most `max` bytes.
-#[cfg(all(
-    feature = "dll",
-    any(windows, target_os = "linux", target_os = "macos")
-))]
-fn pick_file(title: &str, max: u64, done: phoecord_plugins::outside::Picked) -> bool {
-    use phoecord_plugins::outside::Pick;
+/// files, read whole when they are at most `max` bytes together.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn pick_files(title: &str, max: u64, done: phoecord_plugins::outside::Picked) -> bool {
     let title = title.to_string();
     std::thread::Builder::new()
         .name("phoecord-pick-file".into())
         .spawn(move || {
-            let pick = match crate::ui::file_dialog::open(&title, ("All files", "*.*")) {
-                None => Pick::Cancelled,
-                Some(path) => read_picked(&path, max),
-            };
-            done(pick);
+            let paths = crate::ui::file_dialog::open_many(&title, ("All files", "*.*"));
+            done(read_picked(&paths, max));
         })
         .is_ok()
 }
 
-/// The file at `path` as [`pick_file`] hands it: refused unread past `max` bytes.
-pub fn read_picked(path: &std::path::Path, max: u64) -> phoecord_plugins::outside::Pick {
+/// The files at `paths` as [`pick_files`] hands them: none is read past `max` bytes in all, and one
+/// that cannot be sent keeps the others back.
+pub fn read_picked(paths: &[std::path::PathBuf], max: u64) -> phoecord_plugins::outside::Pick {
     use phoecord_plugins::outside::Pick;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
-    match std::fs::metadata(path) {
-        Ok(meta) if meta.len() > max => Pick::TooLarge { name },
-        Ok(_) => match std::fs::read(path) {
-            // It may have grown since.
-            Ok(data) if data.len() as u64 > max => Pick::TooLarge { name },
-            Ok(data) => Pick::File { name, data },
-            Err(_) => Pick::Unreadable { name },
-        },
-        Err(_) => Pick::Unreadable { name },
+    let mut files = Vec::new();
+    let mut left = max;
+    for path in paths {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let Ok(meta) = std::fs::metadata(path) else {
+            return Pick::Unreadable { name };
+        };
+        if meta.len() > max {
+            return Pick::TooLarge { name };
+        }
+        if meta.len() > left {
+            return Pick::TooLargeTogether;
+        }
+        let Ok(data) = std::fs::read(path) else {
+            return Pick::Unreadable { name };
+        };
+        // It may have grown since.
+        let Some(rest) = left.checked_sub(data.len() as u64) else {
+            return Pick::TooLargeTogether;
+        };
+        left = rest;
+        files.push((name, data));
+    }
+    if files.is_empty() {
+        Pick::Cancelled
+    } else {
+        Pick::Files(files)
     }
 }
 
@@ -202,26 +210,31 @@ mod tests {
     use phoecord_plugins::outside::Pick;
 
     #[test]
-    fn a_picked_file_is_read_whole_unless_too_large() {
+    fn picked_files_are_read_whole_unless_too_large() {
         let dir = std::env::temp_dir().join(format!("phoecord-pick-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.txt");
         std::fs::write(&path, b"hello").unwrap();
+        let other = dir.join("b.txt");
+        std::fs::write(&other, b"you").unwrap();
+        let note = ("note.txt".to_string(), b"hello".to_vec());
+        let one = [path.clone()];
+        let both = [path.clone(), other];
+        assert_eq!(read_picked(&[], 5), Pick::Cancelled);
+        assert_eq!(read_picked(&one, 5), Pick::Files(vec![note.clone()]));
         assert_eq!(
-            read_picked(&path, 5),
-            Pick::File {
-                name: "note.txt".into(),
-                data: b"hello".to_vec()
-            }
-        );
-        assert_eq!(
-            read_picked(&path, 4),
+            read_picked(&one, 4),
             Pick::TooLarge {
                 name: "note.txt".into()
             }
         );
         assert_eq!(
-            read_picked(&dir.join("gone.txt"), 5),
+            read_picked(&both, 8),
+            Pick::Files(vec![note, ("b.txt".into(), b"you".to_vec())])
+        );
+        assert_eq!(read_picked(&both, 7), Pick::TooLargeTogether);
+        assert_eq!(
+            read_picked(&[path, dir.join("gone.txt")], 9),
             Pick::Unreadable {
                 name: "gone.txt".into()
             }

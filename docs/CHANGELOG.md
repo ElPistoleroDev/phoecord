@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- AddAttachments: "Add Attachments" opens the file dialog when Discord is started through the proxy (`phoecord launch`) too, where it only said that no dialog can be shown, and takes several files at once, up to 25 MiB together.
+
 ## [1.5.1] - 2026-12-23
 
 QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.

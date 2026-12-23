@@ -13,6 +13,23 @@ pub type Kind<'a> = (&'a str, &'a str);
 /// The existing file the user picks, `None` on cancel.
 pub fn open(title: &str, kind: Kind<'_>) -> Option<PathBuf> {
     run(&zenity(title, kind, None), &kdialog(title, kind, None))
+        .into_iter()
+        .next()
+}
+
+/// The existing files the user picks, none on cancel.
+pub fn open_many(title: &str, kind: Kind<'_>) -> Vec<PathBuf> {
+    let (first, second) = many(title, kind);
+    run(&first, &second)
+}
+
+/// `zenity`'s and `kdialog`'s arguments for several files, printed one a line.
+fn many(title: &str, kind: Kind<'_>) -> (Vec<String>, Vec<String>) {
+    let mut first = zenity(title, kind, None);
+    first.extend(["--multiple".into(), "--separator=\n".into()]);
+    let mut second = kdialog(title, kind, None);
+    second.extend(["--multiple".into(), "--separate-output".into()]);
+    (first, second)
 }
 
 /// Where the user wants a new file, offering `name`; `extension` (without the dot) is added to a
@@ -21,7 +38,9 @@ pub fn save(title: &str, kind: Kind<'_>, name: &str, extension: &str) -> Option<
     let path = run(
         &zenity(title, kind, Some(name)),
         &kdialog(title, kind, Some(name)),
-    )?;
+    )
+    .into_iter()
+    .next()?;
     Some(with_extension(path, extension))
 }
 
@@ -73,17 +92,17 @@ fn kdialog(title: &str, (kind, patterns): Kind<'_>, name: Option<&str>) -> Vec<S
 
 static NONE_SAID: AtomicBool = AtomicBool::new(false);
 
-/// The path the first program that runs prints; `None` on cancel or when neither runs.
-fn run(first: &[String], second: &[String]) -> Option<PathBuf> {
+/// The paths the first program that runs prints, one a line; none on cancel or when neither runs.
+fn run(first: &[String], second: &[String]) -> Vec<PathBuf> {
     for args in [first, second] {
         match Command::new(&args[0]).args(&args[1..]).output() {
             Ok(out) if out.status.success() => {
                 let text = String::from_utf8_lossy(&out.stdout);
-                let line = text.lines().next().unwrap_or("").trim();
-                return (!line.is_empty()).then(|| PathBuf::from(line));
+                let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+                return lines.map(PathBuf::from).collect();
             }
             // Ran, and the user cancelled.
-            Ok(_) => return None,
+            Ok(_) => return Vec::new(),
             Err(_) => continue,
         }
     }
@@ -91,7 +110,7 @@ fn run(first: &[String], second: &[String]) -> Option<PathBuf> {
         crate::log::Logger::from_env()
             .log("file dialog: neither zenity nor kdialog runs; install one to pick files");
     }
-    None
+    Vec::new()
 }
 
 /// A message, with an OK button.
@@ -153,5 +172,8 @@ mod tests {
         let k = kdialog("Save", ("Backup", "*.toml"), Some("b.toml"));
         assert_eq!(k[3], "--getsavefilename");
         assert_eq!(k[5], "*.toml|Backup");
+        let (z, k) = many("Pick", ("All files", "*.*"));
+        assert_eq!(z[z.len() - 2..], ["--multiple", "--separator=\n"]);
+        assert_eq!(k[k.len() - 2..], ["--multiple", "--separate-output"]);
     }
 }
