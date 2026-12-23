@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- SpotifyControls shows the player while your status is Invisible. Discord names no activity of yours then, so the card had nothing to draw. PhoeCord now asks Spotify what plays, with the access the card's buttons already use: about every 3 seconds during a track and every 10 while none plays, only while you are Invisible. Nothing about it is sent to Discord.
+- SpotifyControls works with every linked Spotify account. One whose id has a character other than a letter, a digit or `_` was taken for no linked account, so the card's buttons did nothing.
+
 ## [1.5.1] - 2026-12-23
 
 QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.
