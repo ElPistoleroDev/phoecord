@@ -1171,6 +1171,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_middle_click_paste.ftl"),
     ),
     (
+        "no_middle_click_paste",
+        "tr",
+        include_str!("../i18n/tr/no_middle_click_paste.ftl"),
+    ),
+    (
         "message_click_actions",
         "en",
         include_str!("../i18n/en/message_click_actions.ftl"),
@@ -1961,6 +1966,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_server_emojis.ftl"),
     ),
     (
+        "no_server_emojis",
+        "tr",
+        include_str!("../i18n/tr/no_server_emojis.ftl"),
+    ),
+    (
         "quick_switcher_filter",
         "en",
         include_str!("../i18n/en/quick_switcher_filter.ftl"),
@@ -2181,6 +2191,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/message_link_embeds.ftl"),
     ),
     (
+        "message_link_embeds",
+        "tr",
+        include_str!("../i18n/tr/message_link_embeds.ftl"),
+    ),
+    (
         "message_logger",
         "en",
         include_str!("../i18n/en/message_logger.ftl"),
@@ -2199,6 +2214,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "message_logger",
         "es",
         include_str!("../i18n/es/message_logger.ftl"),
+    ),
+    (
+        "message_logger",
+        "tr",
+        include_str!("../i18n/tr/message_logger.ftl"),
     ),
     (
         "music_rich_presence",
@@ -2221,6 +2241,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/music_rich_presence.ftl"),
     ),
     (
+        "music_rich_presence",
+        "tr",
+        include_str!("../i18n/tr/music_rich_presence.ftl"),
+    ),
+    (
         "new_guild_settings",
         "en",
         include_str!("../i18n/en/new_guild_settings.ftl"),
@@ -2239,6 +2264,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "new_guild_settings",
         "es",
         include_str!("../i18n/es/new_guild_settings.ftl"),
+    ),
+    (
+        "new_guild_settings",
+        "tr",
+        include_str!("../i18n/tr/new_guild_settings.ftl"),
     ),
     (
         "no_blocked_messages",
@@ -2261,6 +2291,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_blocked_messages.ftl"),
     ),
     (
+        "no_blocked_messages",
+        "tr",
+        include_str!("../i18n/tr/no_blocked_messages.ftl"),
+    ),
+    (
         "no_reply_mention",
         "en",
         include_str!("../i18n/en/no_reply_mention.ftl"),
@@ -2279,6 +2314,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_reply_mention",
         "es",
         include_str!("../i18n/es/no_reply_mention.ftl"),
+    ),
+    (
+        "no_reply_mention",
+        "tr",
+        include_str!("../i18n/tr/no_reply_mention.ftl"),
     ),
     (
         "override_forum_defaults",
@@ -2634,6 +2674,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_animations.ftl"),
     ),
     (
+        "no_animations",
+        "tr",
+        include_str!("../i18n/tr/no_animations.ftl"),
+    ),
+    (
         "better_settings",
         "en",
         include_str!("../i18n/en/better_settings.ftl"),
@@ -2814,6 +2859,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_pending_count.ftl"),
     ),
     (
+        "no_pending_count",
+        "tr",
+        include_str!("../i18n/tr/no_pending_count.ftl"),
+    ),
+    (
         "disable_call_idle",
         "en",
         include_str!("../i18n/en/disable_call_idle.ftl"),
@@ -2902,6 +2952,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "more_quick_reactions",
         "es",
         include_str!("../i18n/es/more_quick_reactions.ftl"),
+    ),
+    (
+        "more_quick_reactions",
+        "tr",
+        include_str!("../i18n/tr/more_quick_reactions.ftl"),
     ),
     (
         "client_theme",
@@ -3017,6 +3072,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
     ("no_mosaic", "pl", include_str!("../i18n/pl/no_mosaic.ftl")),
     ("no_mosaic", "es", include_str!("../i18n/es/no_mosaic.ftl")),
+    ("no_mosaic", "tr", include_str!("../i18n/tr/no_mosaic.ftl")),
     (
         "hide_composer_buttons",
         "en",
