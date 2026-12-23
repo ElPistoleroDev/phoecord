@@ -1339,6 +1339,20 @@ fn empty_states_say_why_and_offer_retry() {
     assert!(body_text(&m).starts_with("QuestMaster is not running"));
     assert_eq!(button_labels(&m), ["RETRY", "Close"].map(String::from));
     s.phase = Phase::Finished;
+    assert!(body_text(&ui::window(&s, &h)).starts_with("Discord has no quests"));
+    s.set_quests(&j(&quests_body(&[quest(
+        "1",
+        r#"{"SOMETHING_NEW":{"target":9}}"#,
+        false,
+        "",
+    )])));
+    assert!(body_text(&ui::window(&s, &h)).starts_with("There are open quests"));
+    s.set_quests(&j(&quests_body(&[quest(
+        "1",
+        r#"{"WATCH_VIDEO":{"target":60}}"#,
+        true,
+        r#","completed_at":"2020-01-01T00:00:00Z""#,
+    )])));
     assert!(body_text(&ui::window(&s, &h)).starts_with("All available quests"));
     s.selected.insert("1".into());
     assert!(body_text(&ui::window(&s, &h)).starts_with("Cycle finished"));

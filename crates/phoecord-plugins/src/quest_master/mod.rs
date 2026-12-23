@@ -857,7 +857,11 @@ impl Engine {
             }
         }
         if self.open_quests().is_empty() {
-            self.say(host, Lvl::Success, "qm-all-completed", &[]);
+            if self.quests.is_empty() {
+                self.say(host, Lvl::Info, "qm-no-quests", &[]);
+            } else {
+                self.say(host, Lvl::Success, "qm-all-completed", &[]);
+            }
             let (title, body) = (
                 host.t("qm-notify-title", &[]),
                 host.t("qm-notify-none", &[]),
@@ -868,9 +872,10 @@ impl Engine {
         }
         let items = self.picker_items();
         if items.is_empty() {
-            // The picker closes at once with nothing selected.
-            self.say(host, Lvl::Info, "qm-no-selection", &[]);
-            return self.stop(host);
+            // Open quests, none with a task we run: the window says so, not "not running".
+            self.say(host, Lvl::Info, "qm-none-doable", &[]);
+            self.phase = Phase::Finished;
+            return;
         }
         self.picker = items.iter().map(|i| i.0.clone()).collect();
         self.phase = Phase::Picker;

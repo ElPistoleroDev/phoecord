@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - ShowConnections and the other plugins' parts below a small profile (Windows 2.0.x): the icons stand side by side, as many as fit, and no longer one under another in a tall panel that the window's bottom cut off.
+- QuestMaster no longer says "No quests selected" or "not running" when it has nothing to run: its window and log say that Discord lists no quests, or that none of the open ones is of a type it runs.
 
 ## [1.5.2] - 2026-12-23
 

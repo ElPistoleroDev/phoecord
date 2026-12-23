@@ -457,7 +457,7 @@ pub(super) fn window(st: &Engine, host: &dyn Host) -> Modal {
         Phase::Finished if st.cards.values().any(|c| c.claimable) => dashboard(st, host),
         Phase::Finished => {
             let key = if st.selected.is_empty() {
-                "qm-ui-empty-none"
+                nothing_to_pick(st)
             } else if !st.skipped.is_empty() {
                 "qm-ui-empty-failed"
             } else {
@@ -465,6 +465,17 @@ pub(super) fn window(st: &Engine, host: &dyn Host) -> Modal {
             };
             empty_state(st, host, key)
         }
+    }
+}
+
+/// Why the picker never opened.
+fn nothing_to_pick(st: &Engine) -> &'static str {
+    if st.quests.is_empty() {
+        "qm-ui-empty-no-quests"
+    } else if !st.open_quests().is_empty() && st.picker_items().is_empty() {
+        "qm-ui-empty-unsupported"
+    } else {
+        "qm-ui-empty-none"
     }
 }
 
