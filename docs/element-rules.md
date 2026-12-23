@@ -45,9 +45,10 @@ PhoeCord's overlay containers (what it draws over Discord's window) carry elemen
 | `#phoecord-account-card` | the quick-switch card over the account panel | its corner |
 | `#phoecord-call-timer` | the call timer row on the voice panel | its row |
 | `#phoecord-spotify-card` | the SpotifyControls card at the top of the user panel's stack (inside `#user-panels-host`); its cover is `#phoecord-spotify-card::image`; without rules it takes the palette's icon colour, and from a light theme its `panel-bg` and text colours too | none (its place is a holder's) |
-| `#phoecord-spotify-title`, `#phoecord-spotify-artist` | the card's two lines of text | none |
-| `#phoecord-spotify-buttons` | the card's row of buttons, each with its own ID: `#spotify-shuffle`, `#spotify-previous`, `#spotify-toggle`, `#spotify-next`, `#spotify-repeat` (`#spotify-toggle::icon` is its icon) | none |
-| `#phoecord-spotify-times` | the row with the two times and the bar between them | none |
+| `#phoecord-spotify-cover`, `#phoecord-spotify-cover-large` | the card's cover, small or enlarged by a click, and in it the enlarged picture (behind the small one until the click) | none |
+| `#phoecord-spotify-title`, `#phoecord-spotify-artist`, `#phoecord-spotify-album` | the card's lines of text; without an album it has two | none |
+| `#phoecord-spotify-buttons` | the card's row of buttons, each with its own ID: `#spotify-shuffle`, `#spotify-previous`, `#spotify-toggle`, `#spotify-next`, `#spotify-repeat` (their icons are pictures in the palette's icon colour, so `::icon` does not reach them) | none |
+| `#phoecord-spotify-times` | the row with the two times, under the bar | none |
 | `#phoecord-spotify-track`, `#phoecord-spotify-progress` | the bar, and the part of it already played | none |
 | `#phoecord-char-counter` | the character counter row beside the composer buttons | none |
 | `#phoecord-gif-provider` | the GIF provider picker | its corner |

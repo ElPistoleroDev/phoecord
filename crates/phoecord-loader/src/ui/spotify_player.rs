@@ -30,28 +30,31 @@ pub fn wanted(config: &Config) -> bool {
 pub struct Colours {
     pub background: u32,
     pub border: u32,
-    /// The track's name.
+    /// The track's name, its artists and its album.
     pub text: u32,
-    /// The artists and the times.
+    /// The times.
     pub quiet: u32,
     /// The buttons' icons.
     pub icon: u32,
     /// The progress bar, and what is played of it.
     pub track: u32,
     pub fill: u32,
+    /// Behind shuffle and repeat while they are on, faint.
+    pub on: u32,
 }
 
 impl Colours {
-    /// The card's own look, with no theme: dark, with Discord's interactive gray and Spotify's
-    /// green.
+    /// The card's own look, with no theme: Vencord's player in Discord's dark theme, with the
+    /// blurple of Discord's own sliders.
     pub const DEFAULT: Self = Self {
-        background: 0x16_16_18,
-        border: 0x2b_2b_2e,
-        text: 0xf2_f3_f5,
-        quiet: 0xb5_ba_c1,
-        icon: 0xb5_ba_c1,
-        track: 0x3f_41_45,
-        fill: 0x1d_b9_54,
+        background: 0x20_20_24,
+        border: 0x002e_2e32,
+        text: 0xfb_fb_fb,
+        quiet: 0xef_ef_f1,
+        icon: 0xab_ac_b2,
+        track: 0x47_48_51,
+        fill: 0x58_65_f2,
+        on: 0x1d_b9_54,
     };
 
     /// The colours for `theme`'s palette. The icons take its icon colour; the rest stays
@@ -163,29 +166,59 @@ pub fn filled(position: u64, length: u64, full: f32) -> f32 {
     (position.min(length) as f32 / length as f32) * full
 }
 
-/// The pieces of `secs` as a player writes a time, drawn side by side with no gap: `2:13`, or
-/// `1:02:13` from an hour on (Vencord's). Each piece is one of the fixed strings of
-/// [`crate::ui::call_timer`].
+/// The characters of `secs` as Vencord's player writes a time: `02:13`, or `01:02:13` from an hour
+/// on. One by one, so that each can have a cell of the same width and the time does not shift
+/// while it runs.
 pub fn clock(secs: u64) -> Vec<&'static str> {
-    use crate::ui::call_timer::{padded, plain};
-    let (hours, minutes, seconds) = (secs / 3600, secs / 60 % 60, secs % 60);
-    if hours > 0 {
-        vec![plain(hours), ":", padded(minutes), ":", padded(seconds)]
-    } else {
-        vec![plain(minutes), ":", padded(seconds)]
+    const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    let (hours, minutes, seconds) = (secs / 3600 % 100, secs / 60 % 60, secs % 60);
+    let mut out = Vec::with_capacity(8);
+    for part in [(hours > 0).then_some(hours), Some(minutes), Some(seconds)]
+        .into_iter()
+        .flatten()
+    {
+        if !out.is_empty() {
+            out.push(":");
+        }
+        out.extend([part / 10, part % 10].map(|digit| DIGITS[digit as usize]));
+    }
+    out
+}
+
+/// How wide `letter` is in the client's font, for one pixel of its size: by groups, measured on
+/// screenshots of the card (2026-12-23; a line comes out up to 3 % too wide, none too narrow).
+fn letter_width(letter: char) -> f32 {
+    match letter {
+        ' ' => 0.236,
+        'i' | 'j' | 'l' | 'I' | '\'' | '!' | '|' | '.' | ',' | ':' | ';' => 0.255,
+        'f' | 'r' | 't' | '(' | ')' | '[' | ']' | '-' | '"' | '/' | '\\' | '`' | '*' => 0.36,
+        'c' | 'k' | 'v' | 'x' | 'y' | 's' | 'z' | 'J' | '?' | '_' => 0.473,
+        'm' | 'M' | 'W' | '@' | '%' => 0.85,
+        'w' | 'O' | 'Q' | 'G' | 'D' | 'N' | 'H' | '&' | '+' | '=' | '<' | '>' | '~' | '#' => 0.7,
+        'A'..='Z' => 0.586,
+        '…' => 0.756,
+        '\u{0}'..='\u{24f}' => 0.54,
+        // Greek and Cyrillic have more wide letters; the scripts of East Asia and emoji fill the
+        // square.
+        '\u{250}'..='\u{10ff}' => 0.65,
+        _ => 1.0,
     }
 }
 
 /// `text` cut to fit `width` pixels at `size` pixels a letter, ending in `…` when it was cut
 /// (GPUI's text has no ellipsis of its own here, and a long title would otherwise wrap and push
-/// the card's rows). Counted in letters at an average width, so a wide script may still run a
-/// little over: the line's block clips that.
+/// the card's rows).
 pub fn ellipsize(text: &str, width: f32, size: f32) -> String {
-    let fits = ((width / (size * 0.56)).floor() as usize).max(1);
-    if text.chars().count() <= fits {
+    let long = |text: &str| text.chars().map(letter_width).sum::<f32>() * size;
+    if long(text) <= width {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(fits.saturating_sub(1)).collect();
+    let mut left = width - letter_width('…') * size;
+    let fits = |letter: &char| {
+        left -= letter_width(*letter) * size;
+        left >= 0.0
+    };
+    let mut cut: String = text.chars().take_while(fits).collect();
     let kept = cut.trim_end().len();
     cut.truncate(kept);
     cut.push('…');
@@ -325,11 +358,17 @@ mod tests {
     }
 
     #[test]
-    fn a_time_is_short_and_compact() {
-        assert_eq!(clock(133).concat(), "2:13");
-        assert_eq!(clock(291).concat(), "4:51");
-        assert_eq!(clock(5).concat(), "0:05");
-        assert_eq!(clock(3725).concat(), "1:02:05");
+    fn a_time_is_written_as_vencords() {
+        for (secs, time) in [
+            (0, "00:00"),
+            (62, "01:02"),
+            (133, "02:13"),
+            (3599, "59:59"),
+            (3733, "01:02:13"),
+        ] {
+            assert_eq!(clock(secs).concat(), time);
+        }
+        assert!(clock(3733).iter().all(|part| part.len() == 1));
     }
 
     #[test]
@@ -341,7 +380,14 @@ mod tests {
             14.0,
         );
         assert!(cut.ends_with('…'), "{cut}");
-        assert!(cut.chars().count() <= 25, "{cut}");
+        assert!((26..=32).contains(&cut.chars().count()), "{cut}");
+        // As far as Vencord's in the same card, within a few letters.
+        let album = "Goodbye Yellow Brick Road (40th Anniversary Celebration / Super Deluxe)";
+        let vencords = "Goodbye Yellow Brick Road (40th Anniversary Celebration / S…";
+        let count = ellipsize(album, 326.0, 12.0).chars().count();
+        assert!(vencords.chars().count().abs_diff(count) <= 2, "{count}");
+        // Wide scripts get fewer letters.
+        assert_eq!(ellipsize("音楽音楽音楽", 50.0, 12.0), "音楽音…");
         assert_eq!(ellipsize("ééééé", 1.0, 14.0), "…");
     }
 

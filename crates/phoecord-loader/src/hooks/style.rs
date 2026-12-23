@@ -190,6 +190,8 @@ pub struct Style {
     pub text_color: Option<Hsla>,
     /// In pixels, inherited by the text inside.
     pub text_size: Option<f32>,
+    /// The text's weight (400 regular, 600 semibold), inherited by the text inside.
+    pub text_weight: Option<f32>,
     /// From 0 (invisible) to 1; inherited by everything inside (2.4.9's motion fades with it).
     pub opacity: Option<f32>,
     /// A line through the text inside, in the text's colour, 1 px.
@@ -205,6 +207,8 @@ pub struct Style {
     pub as_drawn: bool,
 }
 
+/// `Option<FontWeight>`, a `f32` as GPUI keeps it.
+const FONT_WEIGHT: usize = 0x30;
 const FONT_SIZE: usize = 0x38;
 const TEXT_COLOR: usize = 0x88;
 const GROW: usize = 0xf0;
@@ -270,6 +274,7 @@ pub fn moved(at: &StyleOffsets) -> Option<String> {
     let single = [
         ("whole size", Some(at.bytes), SIZE),
         ("font size", Some(at.font_size), FONT_SIZE),
+        ("font weight", at.font_weight, FONT_WEIGHT),
         ("text colour", Some(at.text_color), TEXT_COLOR),
         ("flex grow", at.flex_grow, GROW),
         ("flex shrink", Some(at.flex_shrink), SHRINK),
@@ -502,6 +507,10 @@ impl Style {
             self.text_size
                 .map(|px| absolute(FONT_SIZE, NO_ABSOLUTE, px)),
         );
+        fields.extend(
+            self.text_weight
+                .map(|w| words(FONT_WEIGHT, NONE, SOME, &[w])),
+        );
         fields
     }
 }
@@ -605,6 +614,16 @@ fn describe_length(bytes: &[u8], at: usize) -> String {
     }
 }
 
+/// The width a style sets in pixels; `None` for another unit or none.
+pub fn width_in(style: &[u8]) -> Option<f32> {
+    let word = |at: usize| Some(u32::from_le_bytes(style.get(at..at + 4)?.try_into().ok()?));
+    let value = f32::from_bits(word(WIDTH + 4)?);
+    match word(WIDTH)? {
+        PIXELS => Some(value),
+        REMS => Some(value * ZOOM_REM),
+        _ => None,
+    }
+}
 /// The layout fields of the `StyleRefinement` read into `bytes`, as one line for the log
 /// (SpotifyControls: which element the card went above): position, display and direction,
 /// insets (top right bottom left), width, height, margins and grow.
@@ -815,6 +834,7 @@ mod tests {
             radius: Some(12.0),
             text_color: Some(color),
             text_size: Some(14.0),
+            text_weight: Some(600.0),
             opacity: Some(0.25),
             strike: false,
             pointer: true,
@@ -823,6 +843,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_width_is_read_back_in_pixels_only() {
+        for (width, read) in [
+            (Some(Length::Px(406.0)), Some(406.0)),
+            (Some(Length::Dpx(406.0)), Some(406.0)),
+            (Some(Length::Fraction(1.0)), None),
+            (Some(Length::Auto), None),
+            (None, None),
+        ] {
+            let mut style = fresh();
+            let wide = Style {
+                width,
+                ..Style::default()
+            };
+            // SAFETY: a stand-in `StyleRefinement`.
+            assert!(unsafe { write(style.0.as_mut_ptr(), &wide) });
+            assert_eq!(width_in(&style.0), read, "{width:?}");
+        }
+        assert_eq!(width_in(&[]), None);
+    }
     #[test]
     fn a_hairline_and_sizes_as_drawn_do_not_follow_the_zoom() {
         let color = Hsla::rgb(0, 1.0);
@@ -900,6 +940,7 @@ mod tests {
             (0x130, 1, 0.75),
             (0x148, 1, 0.75),
             (FONT_SIZE, 1, 0.875),
+            (FONT_WEIGHT, 1, 600.0),
         ] {
             assert_eq!(
                 (word(&style, at), float(&style, at + 4)),

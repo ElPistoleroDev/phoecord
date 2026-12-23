@@ -152,6 +152,46 @@ pub fn open_url(url: &str) -> bool {
     may_open(url) && shell_open(url)
 }
 
+/// Opens the `track`, `artist` or `album` (`kind`) with this Spotify ID in Spotify's app, or on its
+/// website where Windows knows no app for it (elsewhere always there: whether there is one cannot
+/// be told). `false` when it failed.
+#[cfg(feature = "dll")]
+pub fn open_spotify(kind: &str, id: &str) -> bool {
+    let (app, page) = spotify_links(kind, id);
+    (has_spotify() && shell_open(&app)) || open_url(&page)
+}
+
+#[cfg(feature = "dll")]
+fn spotify_links(kind: &str, id: &str) -> (String, String) {
+    (
+        format!("spotify:{kind}:{id}"),
+        format!("https://open.spotify.com/{kind}/{id}"),
+    )
+}
+
+/// Whether an app is registered for `spotify:` links.
+#[cfg(feature = "dll")]
+fn has_spotify() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{
+            HKEY_CLASSES_ROOT, KEY_READ, RegCloseKey, RegOpenKeyExW,
+        };
+        let name: Vec<u16> = "spotify".encode_utf16().chain([0]).collect();
+        let mut key = std::ptr::null_mut();
+        // SAFETY: the name is NUL-terminated and lives through the call; the key is closed once.
+        unsafe {
+            let found = RegOpenKeyExW(HKEY_CLASSES_ROOT, name.as_ptr(), 0, KEY_READ, &mut key) == 0;
+            if found {
+                RegCloseKey(key);
+            }
+            found
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Hands `url` to the shell; `false` when it failed.
 fn shell_open(url: &str) -> bool {
     #[cfg(windows)]
@@ -208,6 +248,15 @@ fn shell_open(url: &str) -> bool {
 mod tests {
     use super::*;
     use phoecord_plugins::outside::Pick;
+
+    #[cfg(feature = "dll")]
+    #[test]
+    fn a_spotify_link_opens_the_app_or_the_same_page() {
+        let (app, page) = spotify_links("album", "A1");
+        assert_eq!(app, "spotify:album:A1");
+        assert_eq!(page, "https://open.spotify.com/album/A1");
+        assert!(may_open(&page) && !may_open(&app));
+    }
 
     #[test]
     fn picked_files_are_read_whole_unless_too_large() {

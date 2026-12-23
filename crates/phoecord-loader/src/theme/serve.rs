@@ -24,6 +24,8 @@ pub const MAX_PICTURE: u64 = 32 * 1024 * 1024;
 /// The longest request head read.
 pub const MAX_REQUEST: usize = 8 * 1024;
 const PREFIX: &str = "/phoecord/background/";
+/// Where [`serve_icons`] answers.
+const ICONS: &str = "/phoecord/icons/";
 
 #[derive(Clone)]
 struct Served {
@@ -68,25 +70,16 @@ impl PictureServer {
     /// Binds `127.0.0.1:0` and answers on a thread of its own, serving nothing until
     /// [`PictureServer::set`].
     pub fn start() -> std::io::Result<PictureServer> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let port = listener.local_addr()?.port();
-        let server = PictureServer {
-            port,
-            current: Arc::default(),
-        };
-        let current = server.current.clone();
-        std::thread::Builder::new()
-            .name("phoecord-background".into())
-            .spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    let served = current
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone();
-                    let _ = answer(stream, served.as_ref());
-                }
-            })?;
-        Ok(server)
+        let current: Arc<Mutex<Option<Served>>> = Arc::default();
+        let served = current.clone();
+        let port = listen("phoecord-background", move |target| {
+            served
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .filter(|s| s.path == target)
+        })?;
+        Ok(PictureServer { port, current })
     }
 
     /// Serves the picture at `path` from now on (`None`: nothing), and returns its URL.
@@ -133,7 +126,42 @@ impl PictureServer {
     }
 }
 
-/// Whether `url` is one [`PictureServer`] hands out: loopback HTTP on a port, under its prefix.
+/// Binds `127.0.0.1:0` and answers there, on a thread called `name`, with what `find` has for a
+/// request's path. Returns the port.
+fn listen(
+    name: &str,
+    find: impl Fn(&str) -> Option<Served> + Send + 'static,
+) -> std::io::Result<u16> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let _ = answer(stream, &find);
+            }
+        })?;
+    Ok(port)
+}
+
+/// Serves the small pictures PhoeCord draws itself: `icon` makes the PNG of a file name, or
+/// `None` (`404`). Returns what their URLs begin with.
+pub fn serve_icons(
+    icon: impl Fn(&str) -> Option<Vec<u8>> + Send + 'static,
+) -> std::io::Result<String> {
+    let port = listen("phoecord-icons", move |target| {
+        let bytes = icon(target.strip_prefix(ICONS)?)?;
+        Some(Served {
+            path: target.to_string(),
+            mime: "image/png",
+            bytes: Arc::new(bytes),
+        })
+    })?;
+    Ok(format!("http://127.0.0.1:{port}{ICONS}"))
+}
+
+/// Whether `url` is one [`PictureServer`] or [`serve_icons`] hands out: loopback HTTP on a port,
+/// under its prefix.
 pub fn is_served_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://127.0.0.1:") else {
         return false;
@@ -144,14 +172,16 @@ pub fn is_served_url(url: &str) -> bool {
     !port.is_empty()
         && port.len() <= 5
         && port.bytes().all(|b| b.is_ascii_digit())
-        && format!("/{path}").starts_with(PREFIX)
+        && [PREFIX, ICONS]
+            .iter()
+            .any(|prefix| format!("/{path}").starts_with(prefix))
         && url.len() <= 256
         && path
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
 }
 
-fn answer(stream: TcpStream, served: Option<&Served>) -> std::io::Result<()> {
+fn answer(stream: TcpStream, find: &impl Fn(&str) -> Option<Served>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut reader = BufReader::new(stream.try_clone()?).take(MAX_REQUEST as u64);
@@ -167,7 +197,7 @@ fn answer(stream: TcpStream, served: Option<&Served>) -> std::io::Result<()> {
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let mut stream = stream;
-    let found = served.filter(|s| s.path == target);
+    let found = find(target);
     match (method, found) {
         ("GET" | "HEAD", Some(s)) => {
             write!(
@@ -247,6 +277,23 @@ mod tests {
 
         assert_eq!(server.set(None).unwrap(), None);
         assert!(get(&next, "GET").0.starts_with("HTTP/1.1 404"));
+    }
+
+    #[test]
+    fn icons_are_made_by_name_and_only_under_their_own_path() {
+        let base = serve_icons(|name| (name == "a.png").then(|| b"icon".to_vec())).unwrap();
+        let url = format!("{base}a.png");
+        assert!(is_served_url(&url), "{url}");
+        let (head, body) = get(&url, "GET");
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert!(head.contains("image/png"));
+        assert_eq!(body, b"icon");
+        for other in [
+            format!("{base}b.png"),
+            url.replace("/icons/", "/background/"),
+        ] {
+            assert!(get(&other, "GET").0.starts_with("HTTP/1.1 404"), "{other}");
+        }
     }
 
     #[test]

@@ -1851,6 +1851,34 @@ impl Builders {
             .then(|| style::describe(&bytes))
     }
 
+    /// The width in pixels the style of the `Div` at `div` sets, when it sets one.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn width_of(&self, mem: &dyn Memory, div: usize) -> Option<f32> {
+        let styling = self.styling?;
+        // SAFETY: the caller's contract: `div` is a live `Div`.
+        let at = unsafe { (styling.style)(div) };
+        let mut bytes = vec![0u8; STYLE_SIZE];
+        (mem.read(at, &mut bytes) && style::looks_like_refinement(&bytes))
+            .then(|| style::width_in(&bytes))?
+    }
+
+    /// A picture of PhoeCord's own ([`crate::theme::serve::serve_icons`]), `size` pixels square;
+    /// `None` without the image builders or for another URL.
+    ///
+    /// # Safety
+    /// As [`Builders::image`].
+    pub unsafe fn own_icon(&self, url: &str, size: f32) -> Option<Child> {
+        let images = self.images?;
+        let size = crate::hooks::image::Size::Pixels {
+            width: size,
+            height: size,
+        };
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { images.served_image(url, size) }.map(|image| image.element)
+    }
+
     /// Finds how the client keeps a `Div`'s children, from its own push: a fresh `Div` of ours
     /// gets four elements (one at a time) and its children's field is read after each, to see
     /// where the count and the elements' address are, and whether the first ones are kept inline.
