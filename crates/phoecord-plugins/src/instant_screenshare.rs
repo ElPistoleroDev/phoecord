@@ -1,12 +1,14 @@
-//! InstantScreenshare (P.94): Go Live of the main screen without the picker, by a hotkey (again:
-//! stop) and, only when you switch it on, on joining a voice channel (Equicord:
+//! InstantScreenshare (P.94): Go Live of a screen, a window or a camera without the picker, by a
+//! hotkey (again: stop) and, only when you switch it on, on joining a voice channel (Equicord:
 //! InstantScreenshare).
 //!
 //! Adapted from Equicord `src/equicordplugins/instantScreenshare` (GPL-3.0-or-later, Copyright
 //! (c) 2025 Vendicated and contributors; authors HAHALOSAH, thororen, mart). Equicord dispatches
 //! the client's `STREAM_START` with a source, its quality and sound taken from Discord's own
 //! settings, and `STREAM_STOP` when you stream already; it starts on your first voice state with
-//! a channel and not again before you left. Its source list is not ported yet.
+//! a channel and not again before you left. Its setting is a list of the sources open at that
+//! moment; here you choose a kind and, for a window or a camera, a name, which still fit after a
+//! restart. When the source is gone Equicord takes the first one; here nothing is shared.
 //!
 //! On Phoenix the stream is started and stopped by the loader with the client's own Go Live
 //! (`phoecord_loader::hooks::go_live`, found by `phoecord_sigs::locate::go_live`), so Discord
@@ -22,7 +24,8 @@
 //! state seen after the plugin was switched on in a call are no joins.
 //!
 //! `[plugins.instant_screenshare]`, off by default: `hotkey` (default `ctrl+alt+shift+g`, empty
-//! for none), `startOnJoin`, `autoMute` and `autoDeafen` (default off). All are read again while
+//! for none), `source` (default `main`, the main screen) with `sourceName`, `startOnJoin`,
+//! `autoMute` and `autoDeafen` (default off). All are read again while
 //! Discord runs. The last two mute or deafen you when a stream of yours starts, however it was
 //! started, and undo that after it (Equicord does it for its own starts only and leaves you
 //! muted); with both on you are deafened, which mutes too, as in Equicord.
@@ -39,6 +42,32 @@ pub const PLUGIN_ID: &str = "instant_screenshare";
 pub const HOTKEY: &str = "hotkey";
 /// The hotkey when the setting is not there: three modifiers, which common programs leave alone.
 pub const DEFAULT_HOTKEY: &str = "ctrl+alt+shift+g";
+/// The setting that chooses what is shared, one of [`SOURCES`].
+pub const SOURCE: &str = "source";
+/// The setting with a part of the window's title or the camera's name, for [`SOURCE_TITLE`] and
+/// [`SOURCE_CAMERA`].
+pub const SOURCE_NAME: &str = "sourceName";
+/// The main screen, the default.
+pub const SOURCE_MAIN: &str = "main";
+/// The screens, counted from left to right.
+pub const SOURCE_SCREENS: [&str; 4] = ["screen1", "screen2", "screen3", "screen4"];
+/// The window in front.
+pub const SOURCE_FRONT: &str = "window";
+/// The window with [`SOURCE_NAME`] in its title.
+pub const SOURCE_TITLE: &str = "title";
+/// The camera or capture card called [`SOURCE_NAME`], or the first one.
+pub const SOURCE_CAMERA: &str = "camera";
+/// Every value of [`SOURCE`], as the settings tab lists them.
+pub const SOURCES: [&str; 8] = [
+    SOURCE_MAIN,
+    SOURCE_SCREENS[0],
+    SOURCE_SCREENS[1],
+    SOURCE_SCREENS[2],
+    SOURCE_SCREENS[3],
+    SOURCE_FRONT,
+    SOURCE_TITLE,
+    SOURCE_CAMERA,
+];
 /// The setting that starts the stream on joining a voice channel.
 pub const START_ON_JOIN: &str = "startOnJoin";
 /// The settings that mute or deafen you while you stream.
@@ -140,7 +169,7 @@ impl InstantScreenshare {
             PLUGIN_ID,
             "InstantScreenshare",
             env!("CARGO_PKG_VERSION"),
-            "Share your main screen without the picker, by a hotkey or on joining a voice channel",
+            "Share a screen, a window or a camera without the picker, by a hotkey or on joining a voice channel",
         );
         m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["HAHALOSAH".into(), "thororen".into(), "mart".into()];

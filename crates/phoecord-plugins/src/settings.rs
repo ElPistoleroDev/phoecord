@@ -2048,6 +2048,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Str("ctrl+alt+shift+g".into()),
                 "setting-instant-screenshare-hotkey",
             ),
+            SettingSpec::choice(
+                crate::instant_screenshare::SOURCE,
+                crate::instant_screenshare::SOURCES
+                    .iter()
+                    .map(|&s| Val::Str(s.into()))
+                    .collect(),
+                Val::Str(crate::instant_screenshare::SOURCE_MAIN.into()),
+                "setting-instant-screenshare-source",
+            ),
+            SettingSpec::new(
+                crate::instant_screenshare::SOURCE_NAME,
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-instant-screenshare-source-name",
+            ),
             SettingSpec::new(
                 "startOnJoin",
                 SettingKind::Bool,
