@@ -90,7 +90,10 @@ pub enum Shown {
     Off,
     /// The user's own `upstream` proxy wins.
     Upstream,
-    /// No PhoeCord runs, or its last status is old.
+    /// Not known yet: PhoeCord has not been looked for, or it runs and has not written a fresh
+    /// status.
+    Unknown,
+    /// No PhoeCord runs.
     NotRunning,
     Live(File),
 }
@@ -109,12 +112,13 @@ pub fn shown(
     if upstream.is_some_and(|u| !u.trim().is_empty()) {
         return Shown::Upstream;
     }
-    match file {
+    match (proxy, file) {
+        // A fresh file may be left by a PhoeCord that was closed a moment ago: look first.
+        (None, _) => Shown::Unknown,
+        (Some(false), _) => Shown::NotRunning,
         // `abs_diff`: a time in the future (the clock was set back) is as wrong as an old one.
-        Some(f) if proxy != Some(false) && f.at.abs_diff(now) <= STATUS_STALE_SECS => {
-            Shown::Live(f)
-        }
-        _ => Shown::NotRunning,
+        (Some(true), Some(f)) if f.at.abs_diff(now) <= STATUS_STALE_SECS => Shown::Live(f),
+        (Some(true), _) => Shown::Unknown,
     }
 }
 
@@ -146,6 +150,7 @@ pub fn words(s: &Shown, more: bool) -> Words {
                 "gui-bypass-upstream-sub",
             );
         }
+        Shown::Unknown => return w(Mood::Busy, "gui-bypass-unknown", "gui-bypass-unknown-sub"),
         Shown::NotRunning => {
             return w(
                 Mood::Quiet,
@@ -356,6 +361,10 @@ pub fn flow_card<'a>(
         (Mood::Quiet, ("gui-bypass-flow-unused", ""))
     } else if let Some(name) = running(now) {
         (Mood::Good, ("gui-bypass-flow-running", name))
+    } else if matches!(now, Shown::Unknown)
+        || matches!(now, Shown::Live(f) if f.phase == Known::Is(Phase::Off))
+    {
+        (Mood::Busy, ("gui-bypass-flow-checking", ""))
     } else if matches!(now, Shown::Live(f) if f.phase == Known::Is(Phase::PausedForGame)) {
         (Mood::Warn, ("gui-bypass-flow-paused", ""))
     } else {
@@ -369,6 +378,18 @@ pub fn flow_card<'a>(
         },
         remove: true,
         ..card(mood, ("gui-bypass-flow-installed", version), sub)
+    }
+}
+
+/// The Flow card before this PC was looked at: whether Flow is there is not known.
+pub fn flow_card_unknown() -> Card<'static> {
+    Card {
+        mood: Mood::Busy,
+        title: ("gui-bypass-unknown", ""),
+        sub: ("gui-bypass-flow-checking", ""),
+        offer: Offer::Nothing,
+        remove: false,
+        progress: None,
     }
 }
 
@@ -522,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_or_no_phoecord_is_not_running() {
+    fn not_running_is_said_only_when_no_phoecord_is_found() {
         let file = |at| parse(&format!(r#"{{"phase":"working","at":{at}}}"#));
         let s = on();
         assert!(matches!(
@@ -533,10 +554,13 @@ mod tests {
             (Some(true), file(NOW - STATUS_STALE_SECS - 1)),
             (Some(true), file(NOW + STATUS_STALE_SECS + 1)),
             (Some(true), None),
-            (Some(false), file(NOW)),
             (None, file(0)),
+            (None, file(NOW)),
         ] {
-            assert_eq!(shown(&s, None, proxy, f, NOW), Shown::NotRunning);
+            assert_eq!(shown(&s, None, proxy, f, NOW), Shown::Unknown);
+        }
+        for f in [file(NOW), None] {
+            assert_eq!(shown(&s, None, Some(false), f, NOW), Shown::NotRunning);
         }
         assert_eq!(
             shown(&Settings::default(), None, Some(true), file(NOW), NOW),
@@ -555,7 +579,12 @@ mod tests {
     #[test]
     fn every_state_has_words_in_every_language() {
         let at = |phase: &str| live(&format!(r#"{{"phase":"{phase}","at":{NOW}}}"#));
-        let mut states = vec![Shown::Off, Shown::Upstream, Shown::NotRunning];
+        let mut states = vec![
+            Shown::Off,
+            Shown::Upstream,
+            Shown::Unknown,
+            Shown::NotRunning,
+        ];
         states.extend(
             [
                 "off",
@@ -712,6 +741,13 @@ mod tests {
                 .0,
             "gui-bypass-flow-idle"
         );
+        for s in [
+            Shown::Unknown,
+            live(&format!(r#"{{"phase":"off","at":{NOW}}}"#)),
+        ] {
+            let c = flow_card(Job::None, Some("1"), true, None, &s);
+            assert_eq!(c.sub.0, "gui-bypass-flow-checking");
+        }
     }
 
     #[test]

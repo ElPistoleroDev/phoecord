@@ -322,7 +322,11 @@ impl App {
             self.backend.flow_size();
         }
         let failed = self.bypass.failed.clone();
-        let c = bypass::flow_card(self.bypass.job, installed, allowed, failed.as_ref(), shown);
+        let c = if self.status.is_none() && self.bypass.job == Job::None {
+            bypass::flow_card_unknown()
+        } else {
+            bypass::flow_card(self.bypass.job, installed, allowed, failed.as_ref(), shown)
+        };
         let title = self.tr.f(c.title.0, &[("x", c.title.1)]);
         let sub = self.tr.f(c.sub.0, &[("x", c.sub.1)]);
         card_frame().show(ui, |ui| {
