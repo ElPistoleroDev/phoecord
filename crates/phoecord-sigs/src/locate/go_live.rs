@@ -27,7 +27,7 @@
 //! calls: the client's list of devices, and the choice of the sound that goes with one.
 //!
 //! Windows x64 only: Stable 2.0.101989, Canary 2.0.102037, 2.0.102113, 2.0.102155 and 2.0.102168
-//! (the cameras: the first and the last two were looked at); on Stable 2.0.101652
+//! (the cameras: all but 2.0.102113, which was not looked at); on Stable 2.0.101652
 //! the start takes other arguments, a miss. On a build whose code has another shape every part is a miss.
 
 use crate::{
