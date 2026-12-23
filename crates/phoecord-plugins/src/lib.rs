@@ -600,6 +600,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_role_context.ftl"),
     ),
     (
+        "better_role_context",
+        "tr",
+        include_str!("../i18n/tr/better_role_context.ftl"),
+    ),
+    (
         "better_role_dot",
         "en",
         include_str!("../i18n/en/better_role_dot.ftl"),

@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - BetterRoleContext is back (`better_role_context`, off by default, Windows, Discord 2.0.x, restart after switching it on), now in the client's own role menus: a right click on a role in a profile has "Edit Role" (for who may manage roles), "Copy Role Color" and "View Role Icon" (in Discord's own picture viewer) around "Copy Role ID", as Vencord's does; a role mention's menu gets the colour and the icon. `roleIconFileFormat` picks png, webp or jpg.
+- Turkish: the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
 
 ## [1.5.5] - 2026-12-23
 
@@ -15,9 +16,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - AppIcon (`[plugins.app_icon]`, off by default, Windows, needs a client restart): Phoenix's icon in one of ten colours, in a colour of your own or as your own picture, on the taskbar, in Alt+Tab, in the Start menu and on the desktop shortcut. PhoeCord recolours the client's own icon on your PC; nothing of Discord's is shipped or changed, and with the plugin off the icon goes back. English, Russian, Polish and Spanish.
 - FakeDeafen on Linux (x86-64), as on Windows since 1.4.4: while it is on, your own row under the voice channel shows Discord's muted and deafened icons, and a right click on that row has "Turn fake deafen on" (or "off"). Found on Linux 2.0.101989, 2.0.102028 and 2.0.102037; not seen live on Linux yet. On Windows it does not show in Discord's new channel list (seen on Stable 2.0.101989); others do see you deafened. (P.98)
 - InstantScreenshare: choose what is shared (`source`, Windows x64): the main screen (the default, as before), a screen by its number from the left, the window in front, a window with your text in its title, or a camera or capture card by name (`sourceName`). When it is not there nothing is shared and a message says so. No restart needed. Seen live on Stable 2.0.101989: both screens, the window in front, a window by its title and one that is not there; a camera was found and chosen, but not seen sending a picture.
-- FakeDeafen on Linux (x86-64), as on Windows since 1.4.4: while it is on, your own row under the voice channel shows Discord's muted and deafened icons, and a right click on that row has "Turn fake deafen on" (or "off"). Found on Linux 2.0.101989, 2.0.102028 and 2.0.102037; not seen live yet. (P.98)
-- InstantScreenshare: choose what is shared (`source`, Windows x64): the main screen (the default, as before), a screen by its number from the left, the window in front, a window with your text in its title, or a camera or capture card by name (`sourceName`). When it is not there nothing is shared and a message says so. No restart needed. Not seen live yet.
-- Turkish: the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
 
 ### Fixed
 
