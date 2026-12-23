@@ -7,10 +7,9 @@ menu-user-permissions = Permisos
 menu-server-permissions = Permisos del servidor
 menu-channel-permissions = Permisos del canal
 menu-view-permissions = Ver permisos
-window-owner = Propietario del servidor
+window-owner = @owner
 window-unknown = Desconocido ({ $id })
 window-close = Cerrar
-window-is-owner = El propietario del servidor tiene todos los permisos.
 perm-no-server = Abre el menú de usuario en un servidor para ver sus permisos allí.
 perm-not-known = Aún no se conoce: abre el servidor o el perfil del miembro una vez y vuelve a intentarlo.
 perm-no-window = La ventana de permisos necesita PhoeCord dentro de Phoenix.
@@ -73,6 +72,7 @@ perm-name-send-polls = Crear encuestas
 perm-name-use-external-apps = Usar apps externas
 perm-name-pin-messages = Fijar mensajes
 perm-name-bypass-slowmode = Omitir el modo lento
+perm-name-manage-official-messages = Gestionar mensajes oficiales
 
 # What a permission is for (behind the info button)
 perm-desc-create-instant-invite = Permite a los miembros invitar a personas nuevas a este servidor.
@@ -127,3 +127,4 @@ perm-desc-send-polls = Permite a los miembros crear encuestas.
 perm-desc-use-external-apps = Permite a los miembros usar apps que no se han añadido al servidor y mostrar sus respuestas a todos en el canal.
 perm-desc-pin-messages = Permite a los miembros fijar y desfijar mensajes.
 perm-desc-bypass-slowmode = Permite a los miembros enviar mensajes y crear hilos sin estar limitados por el modo lento.
+perm-desc-manage-official-messages = Permite a los miembros marcar mensajes como oficiales en servidores verificados.

@@ -7,10 +7,9 @@ menu-user-permissions = Права
 menu-server-permissions = Права сервера
 menu-channel-permissions = Права канала
 menu-view-permissions = Посмотреть права
-window-owner = Владелец сервера
+window-owner = @owner
 window-unknown = Неизвестно ({ $id })
 window-close = Закрыть
-window-is-owner = У владельца сервера есть все права.
 perm-no-server = Откройте меню пользователя на сервере, чтобы увидеть его права там.
 perm-not-known = Пока неизвестно: откройте сервер или профиль участника, затем попробуйте снова.
 perm-no-window = Окну прав нужен PhoeCord внутри Phoenix.
@@ -73,6 +72,7 @@ perm-name-send-polls = Создавать опросы
 perm-name-use-external-apps = Использовать внешние приложения
 perm-name-pin-messages = Закреплять сообщения
 perm-name-bypass-slowmode = Обходить медленный режим
+perm-name-manage-official-messages = Управлять официальными сообщениями
 
 # Для чего право (за кнопкой «i»)
 perm-desc-create-instant-invite = Позволяет участникам приглашать на сервер новых людей.
@@ -127,3 +127,4 @@ perm-desc-send-polls = Позволяет создавать опросы.
 perm-desc-use-external-apps = Позволяет использовать приложения, не добавленные на сервер, и показывать их ответы всем в канале.
 perm-desc-pin-messages = Позволяет закреплять и откреплять сообщения.
 perm-desc-bypass-slowmode = Позволяет отправлять сообщения и создавать ветки без ограничений медленного режима.
+perm-desc-manage-official-messages = Позволяет отмечать сообщения как официальные на проверенных серверах.

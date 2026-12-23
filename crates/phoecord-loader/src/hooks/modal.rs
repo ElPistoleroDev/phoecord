@@ -32,6 +32,8 @@
 //! thread that may lead to one ([`watch`]) asks for the next frames, and [`redraw_if_wanted`]
 //! marks the root view dirty once the flag is up.
 
+mod listing;
+
 use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Block, Builders, Child, Click, intern};
@@ -393,6 +395,43 @@ pub unsafe fn scrim(
     builders: &Builders,
     mem: &dyn Memory,
     view: &ModalView,
+    inputs: Option<InputDraw<'_>>,
+) -> Option<Child> {
+    // SAFETY (both calls): forwarded from the caller's contract.
+    let panel = if listing::fits(view) {
+        unsafe { listing::panel(builders, view) }
+    } else {
+        unsafe { form(builders, mem, view, inputs) }
+    }?;
+    let key = KEYS + click_key(view.seq, Slot::Outside);
+    let click = Click {
+        id: "phoecord-modal-outside",
+        key,
+    };
+    let shade = Style {
+        width: Some(Length::Fraction(1.0)),
+        height: Some(Length::Fraction(1.0)),
+        background: Some(Hsla::rgb(0x000000, 0.7)),
+        align: Some(Align::Center),
+        justify: Some(Justify::Center),
+        blocks_hits: true,
+        ..Style {
+            flex: Some(Direction::Column),
+            ..Style::default()
+        }
+    };
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { block(builders, shade, Some(click), &[panel]) }
+}
+
+/// The panel of any other modal than a [`listing`].
+///
+/// # Safety
+/// As [`scrim`].
+unsafe fn form(
+    builders: &Builders,
+    mem: &dyn Memory,
+    view: &ModalView,
     mut inputs: Option<InputDraw<'_>>,
 ) -> Option<Child> {
     let mut parts: Vec<Child> = Vec::new();
@@ -514,26 +553,7 @@ pub unsafe fn scrim(
         ..column(PANEL_GAP)
     };
     // SAFETY: forwarded from the caller's contract.
-    let panel = unsafe { block(builders, panel, None, &parts) }?;
-    let key = KEYS + click_key(view.seq, Slot::Outside);
-    let click = Click {
-        id: "phoecord-modal-outside",
-        key,
-    };
-    let shade = Style {
-        width: Some(Length::Fraction(1.0)),
-        height: Some(Length::Fraction(1.0)),
-        background: Some(Hsla::rgb(0x000000, 0.7)),
-        align: Some(Align::Center),
-        justify: Some(Justify::Center),
-        blocks_hits: true,
-        ..Style {
-            flex: Some(Direction::Column),
-            ..Style::default()
-        }
-    };
-    // SAFETY: forwarded from the caller's contract.
-    unsafe { block(builders, shade, Some(click), &[panel]) }
+    unsafe { block(builders, panel, None, &parts) }
 }
 
 /// A button of the panel: a block with its click; the ✕ of a Corner button.

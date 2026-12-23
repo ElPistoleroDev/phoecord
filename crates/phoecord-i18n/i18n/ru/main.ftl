@@ -1184,6 +1184,7 @@ phoenix-permission-send-polls = Создавать опросы
 phoenix-permission-use-external-apps = Использовать внешние приложения
 phoenix-permission-pin-messages = Закреплять сообщения
 phoenix-permission-bypass-slowmode = Обходить медленный режим
+phoenix-permission-manage-official-messages = Управлять официальными сообщениями
 phoenix-translate-translating = Перевод…
 phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }

@@ -3196,6 +3196,10 @@ pub fn modal_surface(
         Ok(images) => builders = builders.with_images(images),
         Err(e) => log.log(&format!("modal: pictures as links ({e})")),
     }
+    match located_icons(base) {
+        Ok(icons) => builders = builders.with_icons(icons),
+        Err(e) => log.log(&format!("modal: icons as text ({e})")),
+    }
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     // On the proxy transport the plugins run in the proxy: what the user does with their

@@ -537,6 +537,7 @@ impl VoiceStates {
 #[derive(Debug)]
 pub struct Users {
     names: HashMap<u64, String>,
+    usernames: HashMap<u64, String>,
     order: VecDeque<u64>,
     cap: usize,
 }
@@ -562,6 +563,7 @@ impl Users {
     pub fn with_capacity(cap: usize) -> Users {
         Users {
             names: HashMap::new(),
+            usernames: HashMap::new(),
             order: VecDeque::new(),
             cap: cap.max(1),
         }
@@ -606,21 +608,31 @@ impl Users {
     /// Learn one user object (`id`, `global_name`, `username`).
     pub fn learn(&mut self, u: &Val) {
         let Some(id) = u.id_at(&["id"]) else { return };
+        let username = u.str_at(&["username"]);
         let Some(name) = u
             .str_at(&["global_name"])
             .filter(|s| !s.is_empty())
-            .or_else(|| u.str_at(&["username"]))
+            .or(username)
         else {
             return;
         };
+        if let Some(username) = username {
+            self.usernames.insert(id, username.to_string());
+        }
         if self.names.insert(id, name.to_string()).is_none() {
             self.order.push_back(id);
             while self.order.len() > self.cap {
                 if let Some(old) = self.order.pop_front() {
                     self.names.remove(&old);
+                    self.usernames.remove(&old);
                 }
             }
         }
+    }
+
+    /// The account's own name (`username`), whatever name it shows.
+    pub fn username(&self, id: u64) -> Option<&str> {
+        self.usernames.get(&id).map(String::as_str)
     }
 
     pub fn name(&self, id: u64) -> Option<&str> {
