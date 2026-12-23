@@ -8,6 +8,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - BetterSearch: the search box's menu lists its ten filters (`includeNsfw:`, `embedType:`, `slop:` and the others), as Vencord's does; a click puts one in the box, and those with known answers offer them. Windows, Discord 2.0.x; restart after switching the plugin on. A typed filter replaces the client's own value for it, where the client sends one.
 
+### Fixed
+
+- FakeNitro: when PhoeCord was restarted while Discord stayed open, emoji still looked unlocked but went out as plain `:name:` until Discord was restarted (a user's report). The plugin now remembers whether the account has Nitro.
+
 ## [1.5.3] - 2026-12-23
 
 ### Added

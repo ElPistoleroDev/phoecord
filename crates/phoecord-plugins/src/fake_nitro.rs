@@ -21,7 +21,8 @@
 //! (`fake_nitro_theme`).
 //!
 //! The plugin learns your tier from `READY`, so after switching it on press Ctrl+R once; until
-//! then it does nothing.
+//! then it does nothing. The tier is also kept in the plugin's store: a client that goes on with
+//! its session after PhoeCord was restarted (`RESUME`) gets no second `READY`.
 //!
 //! What a UI draws in place of received fake emoji and sticker links (Vencord's
 //! `transformEmojis`, `transformStickers`, `transformCompoundSentence`) is kept in
@@ -53,8 +54,28 @@ impl State {
     /// The account `host` speaks for, and its real tier once known.
     fn account(&self, host: &dyn Host) -> (Option<u64>, Option<i64>) {
         let user = host.self_id().or(self.user_id);
-        (user, user.and_then(|id| self.tiers.get(&id).copied()))
+        (user, user.and_then(|id| self.tier(host, id)))
     }
+
+    /// The real tier of account `id`: seen in this run, or kept from the last one.
+    fn tier(&self, host: &dyn Host, id: u64) -> Option<i64> {
+        let kept = || host.kv_get(&tier_key(id))?.as_i64();
+        self.tiers.get(&id).copied().or_else(kept)
+    }
+
+    /// Remembers the real tier of account `id`, also for the next run.
+    fn learn(&mut self, host: &mut dyn Host, id: u64, tier: i64) {
+        self.tiers.insert(id, tier);
+        let (key, tier) = (tier_key(id), Val::Int(tier));
+        if host.kv_get(&key).as_ref() != Some(&tier) {
+            host.kv_set(&key, tier);
+        }
+    }
+}
+
+/// Where the store keeps the real tier of account `id`.
+fn tier_key(id: u64) -> String {
+    format!("tier.{id}")
 }
 
 pub struct FakeNitro {
@@ -292,7 +313,7 @@ impl Plugin for FakeNitro {
                 body,
             } if matches_self(method, route) => {
                 let unlock = unlocks(host);
-                unlock_user(&mut self.state.lock().unwrap(), unlock, body)
+                unlock_user(&mut self.state.lock().unwrap(), host, unlock, body)
             }
             Event::Dispatch {
                 name: fake_nitro_theme::UPDATE,
@@ -418,7 +439,7 @@ fn unlocks(host: &dyn Host) -> bool {
         .unwrap_or(true)
 }
 
-fn unlock_pickers(p: &FakeNitro, host: &dyn Host, name: &str, frame: &mut Val) -> Verdict {
+fn unlock_pickers(p: &FakeNitro, host: &mut dyn Host, name: &str, frame: &mut Val) -> Verdict {
     let unlock = unlocks(host);
     let mut st = p.state.lock().unwrap();
     let Some(user) = user_of(name, frame) else {
@@ -430,22 +451,23 @@ fn unlock_pickers(p: &FakeNitro, host: &dyn Host, name: &str, frame: &mut Val) -
         if let Some(id) = id {
             st.tiers.insert(id, 0); // until the user object says more
         }
-    } else if id.is_none_or(|id| !st.tiers.contains_key(&id)) {
+    } else if id.is_none_or(|id| st.tier(host, id).is_none()) {
         return Verdict::Pass; // somebody else's USER_UPDATE
     }
-    unlock_user(&mut st, unlock, user)
+    unlock_user(&mut st, host, unlock, user)
 }
 
 /// Remembers your real tier from your user object, and gives an account without Nitro the faked
 /// one. Phoenix decides every premium feature (the pickers, the client themes, the app icons) by
 /// these fields, so each copy of the object it reads has to say the same.
-fn unlock_user(st: &mut State, unlock: bool, user: &mut Val) -> Verdict {
+fn unlock_user(st: &mut State, host: &mut dyn Host, unlock: bool, user: &mut Val) -> Verdict {
     let Some(id) = user.id_at(&["id"]) else {
         return Verdict::Pass;
     };
     // Remember the real tier before anything is edited; never send it anywhere.
-    if let Some(t) = user.at(&["premium_type"]).and_then(Val::as_i64) {
-        st.tiers.insert(id, t);
+    let told = user.at(&["premium_type"]).and_then(Val::as_i64);
+    if let Some(tier) = told.or_else(|| st.tier(host, id)) {
+        st.learn(host, id, tier);
     }
     if unlock && st.tiers.get(&id) == Some(&0) {
         user.set("premium_type", Val::Int(FAKE_PREMIUM));
@@ -661,7 +683,8 @@ mod tests {
             };
             chain.dispatch(&mut host, "READY", &mut ready(tier), &mut Vec::new());
             assert_eq!(upload(&chain, &mut host, THEMED).as_str(), Some(THEMED));
-            assert!(host.kv.is_empty());
+            // No theme is kept, only the tier.
+            assert_eq!(host.kv, [(tier_key(1), Val::Int(tier))]);
             assert_eq!(
                 answer(&chain, &mut host, "GET", PLAIN).as_str(),
                 Some(PLAIN)
@@ -940,6 +963,32 @@ mod tests {
             e.image_url(48),
             "https://cdn.discordapp.com/emojis/222222.webp?size=48"
         );
+    }
+
+    #[test]
+    fn a_resumed_session_goes_by_the_tier_of_the_last_run() {
+        let (route, text) = ("/channels/11/messages", "<:other:999999>");
+        let mut host = TestHost {
+            signed_in: true,
+            ..TestHost::default()
+        };
+        let first = Chain::new(vec![Box::new(FakeNitro::new())]);
+        first.dispatch(&mut host, "READY", &mut ready(0), &mut Vec::new());
+        assert_eq!(send(&first, &mut host, route, text).0, Outcome::Changed);
+
+        // PhoeCord starts again and the client resumes: no READY, the account is known.
+        let next = Chain::new(vec![Box::new(FakeNitro::new())]);
+        assert_eq!(send(&next, &mut host, route, text).0, Outcome::Changed);
+        // Nitro bought meanwhile is noticed, and nobody else's update is taken for it.
+        let mut other = json(r#"{"op":0,"t":"USER_UPDATE","d":{"id":"7","premium_type":0}}"#);
+        next.dispatch(&mut host, "USER_UPDATE", &mut other, &mut Vec::new());
+        assert_eq!(other.at(&["d", "premium_type"]), Some(&Val::Int(0)));
+        let mut me = json(r#"{"op":0,"t":"USER_UPDATE","d":{"id":"1","premium_type":2}}"#);
+        next.dispatch(&mut host, "USER_UPDATE", &mut me, &mut Vec::new());
+        assert_eq!(send(&next, &mut host, route, text).0, Outcome::Untouched);
+        // Another account's tier says nothing about this one's.
+        host.second = true;
+        assert_eq!(send(&next, &mut host, route, text).0, Outcome::Untouched);
     }
 
     #[test]
