@@ -1,14 +1,17 @@
-//! InstantScreenshare's Go Live (P.94): the client's own, started on the main screen and stopped,
-//! by a hotkey or on joining a voice channel.
+//! InstantScreenshare's Go Live (P.94): the client's own, started on the screen, window or camera
+//! the settings name and stopped, by a hotkey or on joining a voice channel.
 //!
 //! The client does all of it ([`phoecord_sigs::locate::go_live`]): PhoeCord opens Discord's Go
-//! Live window on the screens tab and, in the same turn, picks the main screen the way a click on
-//! its tile does. The client then takes your own last quality and sound settings, closes that
+//! Live window on the screens tab and, in the same turn, picks the source the way a click on its
+//! tile does. The client then takes your own last quality and sound settings, closes that
 //! window and starts; the stream, its tile and its LIVE mark are Discord's own. Stopping is the
 //! voice panel button's own function, which does nothing when you do not stream.
 //!
-//! The main screen is named `screen-handle:{HMONITOR}`, the id Discord's own list of screens
-//! gives it, so the client captures exactly that monitor.
+//! The source is looked up at that moment ([`super::go_live_source`]) and named with the id
+//! Discord's own lists give it, so the client captures exactly that one. Screens and windows are
+//! asked of Windows. A camera is looked up in the client's list of devices, and before the start
+//! the client's own choice of a device runs too, as its tile does it: it takes the microphone
+//! named most like the camera as the stream's sound, which is how a capture card is heard.
 //!
 //! Every client function runs on the client's UI thread, after a frame, with its own window and
 //! app: a task of the watch chain ([`frames::add_task`]). The hotkey's thread and the plugin only
@@ -20,6 +23,7 @@
 //!   dropped, not kept for when the window comes back;
 //! - **starting twice**: not while the client says you stream in the channel, and not again
 //!   within [`SETTLE`] of a start, while Discord is still setting the stream up;
+//! - **showing something else**: a source that is not there is refused, never replaced by another;
 //! - **starting nowhere**: only when the client says it is in a voice channel, and for a join
 //!   only when it is the channel you joined.
 //!
@@ -31,15 +35,18 @@
 //! meanwhile, or was muted before, is left as they are.
 //!
 //! A build where a part is not found keeps all of it off, with a line in `loader.log`; without the
-//! two toggles only the two settings do nothing.
+//! two toggles only the two settings do nothing, and without the list of devices only a camera is
+//! refused.
 //!
 //! **Not run on Phoenix.**
 
 // The part that calls the client is Windows x64 only; the rest is tested everywhere.
 #![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 
+use super::go_live_source::Source;
 use phoecord_plugins::instant_screenshare::{
-    AUTO_DEAFEN, AUTO_MUTE, DEFAULT_HOTKEY, HOTKEY, PLUGIN_ID, START_ON_JOIN,
+    AUTO_DEAFEN, AUTO_MUTE, DEFAULT_HOTKEY, HOTKEY, PLUGIN_ID, SOURCE, SOURCE_MAIN, SOURCE_NAME,
+    START_ON_JOIN,
 };
 use phoecord_transport::config::Config;
 use std::time::{Duration, Instant};
@@ -116,6 +123,7 @@ pub struct Settings {
     pub on: bool,
     /// The hotkey as written, trimmed; empty for none.
     pub hotkey: String,
+    pub source: Source,
     pub start_on_join: bool,
     pub auto_mute: bool,
     pub auto_deafen: bool,
@@ -133,6 +141,14 @@ impl Settings {
                 .unwrap_or_default()
                 .trim()
                 .to_string(),
+            source: Source::of(
+                get(SOURCE)
+                    .map_or(Some(SOURCE_MAIN), toml::Value::as_str)
+                    .unwrap_or_default(),
+                get(SOURCE_NAME)
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or_default(),
+            ),
             start_on_join: on(START_ON_JOIN),
             auto_mute: on(AUTO_MUTE),
             auto_deafen: on(AUTO_DEAFEN),
@@ -148,7 +164,7 @@ pub trait Client {
     fn streams(&self, channel: u64) -> bool;
     /// Ends your stream; `false` when there was none.
     fn stop(&self) -> bool;
-    /// Starts streaming the main screen, or says why not.
+    /// Starts streaming the chosen source, or says why not.
     fn start(&self) -> Result<(), String>;
 }
 
@@ -353,17 +369,19 @@ mod win {
         due, parse_hotkey,
     };
     use crate::hooks::frames;
+    use crate::hooks::go_live_source::{Device, Source, camera, on_desktop};
     use phoecord_i18n::Localizer;
     use phoecord_plugins::instant_screenshare::{Joins, shared_joins};
-    use phoecord_sigs::locate::go_live::{CHANNEL, CONNECTED, CONNECTION_TEXT, GoLive};
+    use phoecord_sigs::locate::go_live::{
+        CAMERAS, CHANNEL, CONNECTED, CONNECTION_TEXT, Cameras, DEVICE, DEVICE_NAME, GoLive,
+        MICROPHONES, NO_SETTINGS, SETTINGS,
+    };
     use phoecord_sigs::locate::self_mute::{DEAF, MUTE, RESULT, SelfMute};
     use phoecord_transport::config::Config;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Instant, SystemTime};
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
     };
@@ -377,6 +395,12 @@ mod win {
     const HOTKEY_ID: i32 = 1;
     /// Room for what the connection getter writes (0x3c bytes on 2.0.101989).
     const CONNECTION_WORDS: usize = 32;
+    /// Room for what the device lists' getter writes (0x160 bytes on 2.0.101989).
+    const MEDIA_WORDS: usize = 128;
+    /// More devices, or a longer id or name, than any PC has: the lists are not what they were.
+    const TOO_MANY: usize = 4096;
+    /// The microphone when none is named like the camera, as the client's own click names it.
+    const DEFAULT_MICROPHONE: &str = "default";
 
     /// A line for `loader.log`.
     type Log = fn(&str);
@@ -388,6 +412,20 @@ mod win {
     type Connection = unsafe extern "C-unwind" fn(*mut usize, *const usize) -> usize;
     type Toggle = unsafe extern "C-unwind" fn(*mut usize, *const usize) -> usize;
     type OwnStream = unsafe extern "C-unwind" fn(*mut [usize; 3], *const usize, u64) -> usize;
+    type MediaOf = unsafe extern "C-unwind" fn(*mut usize, *const usize) -> usize;
+    type DropMedia = unsafe extern "C-unwind" fn(*mut usize);
+    type Select = unsafe extern "C-unwind" fn(
+        usize,
+        *mut [usize; 3],
+        *const u8,
+        usize,
+        usize,
+        usize,
+        *const u8,
+        usize,
+        usize,
+        usize,
+    );
     type Alloc = unsafe extern "C" fn(usize, usize) -> *mut u8;
     type Dealloc = unsafe extern "C" fn(*mut u8, usize, usize);
 
@@ -395,6 +433,8 @@ mod win {
     #[derive(Clone, Copy)]
     pub struct Parts {
         pub go_live: GoLive,
+        /// The list and the choice of a camera, on a build that has them.
+        pub cameras: Option<Cameras>,
         /// The mute and deafen toggles, on a build that has them.
         pub self_mute: Option<SelfMute>,
         /// `__rust_alloc` and `__rust_dealloc`.
@@ -407,6 +447,58 @@ mod win {
         parts: Parts,
         window: usize,
         app: usize,
+        source: Source,
+    }
+
+    /// The client's audio and video settings with its lists of devices, dropped by the client.
+    struct Media {
+        words: Box<[usize; MEDIA_WORDS]>,
+        drop: usize,
+    }
+
+    impl Drop for Media {
+        fn drop(&mut self) {
+            // SAFETY: the client's own drop of what its getter wrote here, once.
+            unsafe {
+                std::mem::transmute::<usize, DropMedia>(self.drop)(self.words.as_mut_ptr());
+            }
+        }
+    }
+
+    impl Media {
+        /// The address and length of the list at `at`.
+        fn list(&self, at: usize) -> (usize, usize) {
+            (self.words[at / 8 + 1], self.words[at / 8 + 2])
+        }
+
+        /// The devices of the list at `at`; `None` when it does not look like one.
+        fn devices(&self, at: usize) -> Option<Vec<Device>> {
+            let (list, len) = self.list(at);
+            if len > TOO_MANY || (len > 0 && list == 0) {
+                return None;
+            }
+            let text = |at: usize| {
+                // SAFETY: a `String` of a device in the client's list, which this holds: its
+                // place in the list was checked by the locator, its length is checked here.
+                unsafe {
+                    let [cap, ptr, len] = (at as *const [usize; 3]).read();
+                    if len > cap || len > TOO_MANY || ptr == 0 {
+                        return None;
+                    }
+                    let bytes = std::slice::from_raw_parts(ptr as *const u8, len);
+                    Some(String::from_utf8_lossy(bytes).into_owned())
+                }
+            };
+            (0..len)
+                .map(|n| {
+                    let device = list + n * DEVICE;
+                    Some(Device {
+                        id: text(device)?,
+                        name: text(device + DEVICE_NAME)?,
+                    })
+                })
+                .collect()
+        }
     }
 
     impl Live {
@@ -478,14 +570,100 @@ mod win {
                 Some([text.len(), buf as usize, text.len()])
             }
         }
-    }
 
-    /// The main screen as Discord's own list of screens names it.
-    pub(super) fn main_screen() -> Option<String> {
-        // SAFETY: a plain query; the main monitor is the one that holds the origin.
-        let monitor =
-            unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) } as isize;
-        (monitor > 0).then(|| format!("screen-handle:{monitor}"))
+        /// The client's lists of devices, as its own device menus ask for them.
+        fn media(&self, parts: Cameras) -> Media {
+            let mut words = Box::new([0usize; MEDIA_WORDS]);
+            self.with_voice(|state| {
+                // SAFETY: the client's own getter; `words` is larger than what it writes.
+                unsafe {
+                    std::mem::transmute::<usize, MediaOf>(parts.media)(words.as_mut_ptr(), state);
+                }
+            });
+            Media {
+                words,
+                drop: parts.drop_media,
+            }
+        }
+
+        /// Opens the client's Go Live window.
+        fn open(&self) {
+            // SAFETY: the client's own action, with its window and app, outside a draw, as its
+            // button's listener calls it.
+            unsafe {
+                std::mem::transmute::<usize, Open>(self.parts.go_live.open)(self.window, self.app);
+            }
+        }
+
+        /// Starts with `source` in the window [`Live::open`] opened, and closes that.
+        fn start_as(&self, mut source: [usize; 3]) {
+            // SAFETY: as in `open`, a tile's action. It takes the string over and does nothing
+            // but free it when no window opened.
+            unsafe {
+                std::mem::transmute::<usize, StartAs>(self.parts.go_live.start_as)(
+                    &mut source,
+                    0,
+                    0,
+                    self.window,
+                    self.app,
+                );
+            }
+        }
+
+        /// Starts with the camera called `name`.
+        fn start_camera(&self, name: &str) -> Result<(), String> {
+            let parts = self
+                .parts
+                .cameras
+                .ok_or("a camera cannot be shared on this version of Discord yet")?;
+            // Kept until the end: the choice reads the microphones in it.
+            let media = self.media(parts);
+            let cameras = media
+                .devices(CAMERAS)
+                .ok_or("Discord's list of cameras cannot be read")?;
+            let device = camera(&cameras, name)?;
+            let id = format!("camera:{}", device.id);
+            let no_memory = "no memory for the camera's id";
+            let source = self.string(&id).ok_or(no_memory)?;
+            let Some(mut chosen) = self.string(&id) else {
+                self.free(source);
+                return Err(no_memory.into());
+            };
+            self.open();
+            // SAFETY: the client's own getter of the window's state, with its app; the settings
+            // are read where the start itself reads them.
+            let settings = unsafe {
+                std::mem::transmute::<usize, Get>(parts.state)(self.app)
+                    .checked_add(SETTINGS)
+                    .filter(|&at| at != SETTINGS && *(at as *const usize) != NO_SETTINGS)
+            };
+            let Some(settings) = settings else {
+                self.free(source);
+                self.free(chosen);
+                return Err("Discord opened no Go Live window".into());
+            };
+            let (microphones, count) = media.list(MICROPHONES);
+            // SAFETY: the client's own choice of a device, as the click on its tile calls it, on
+            // the state's settings, which nothing else holds between two callbacks of the UI
+            // thread. It takes `chosen` over and only reads the rest. No microphone is
+            // remembered for the device, the last two arguments.
+            unsafe {
+                std::mem::transmute::<usize, Select>(parts.select)(
+                    settings,
+                    &mut chosen,
+                    device.name.as_ptr(),
+                    device.name.len(),
+                    microphones,
+                    count,
+                    DEFAULT_MICROPHONE.as_ptr(),
+                    DEFAULT_MICROPHONE.len(),
+                    0,
+                    0,
+                );
+            }
+            self.start_as(source);
+            Ok(())
+        }
     }
 
     impl Client for Live {
@@ -520,23 +698,13 @@ mod win {
         }
 
         fn start(&self) -> Result<(), String> {
-            let screen = main_screen().ok_or("Windows names no main screen")?;
-            let mut source = self
-                .string(&screen)
-                .ok_or("no memory for the screen's id")?;
-            // SAFETY: the client's own two actions, with its window and app, outside a draw, as
-            // its listeners call them: the button's, then the screen tile's. The second takes
-            // the string over and does nothing but free it when the first opened no window.
-            unsafe {
-                std::mem::transmute::<usize, Open>(self.parts.go_live.open)(self.window, self.app);
-                std::mem::transmute::<usize, StartAs>(self.parts.go_live.start_as)(
-                    &mut source,
-                    0,
-                    0,
-                    self.window,
-                    self.app,
-                );
+            if let Source::Camera(name) = &self.source {
+                return self.start_camera(name);
             }
+            let id = on_desktop(&self.source)?;
+            let source = self.string(&id).ok_or("no memory for the source's id")?;
+            self.open();
+            self.start_as(source);
             Ok(())
         }
     }
@@ -579,6 +747,7 @@ mod win {
         start_on_join: AtomicBool,
         auto_mute: AtomicBool,
         auto_deafen: AtomicBool,
+        source: Mutex<Source>,
     }
 
     /// Shows `key` of the interface's language as a toast.
@@ -620,6 +789,7 @@ mod win {
                 parts: self.parts,
                 window,
                 app,
+                source: Source::default(),
             };
             if w.look.swap(false, Ordering::AcqRel) {
                 self.joins.seed(client.channel());
@@ -647,7 +817,8 @@ mod win {
                     );
                 } else {
                     *waiting = None;
-                    self.say(driver.toggle(&client, now), false);
+                    let client = self.sourced(client);
+                    self.say(driver.toggle(&client, now), false, &client.source);
                 }
                 return;
             }
@@ -665,7 +836,9 @@ mod win {
                 Due::Now => {
                     *waiting = None;
                     if w.start_on_join.load(Ordering::Acquire) {
-                        self.say(driver.joined(&client, channel, now), true);
+                        let client = self.sourced(client);
+                        let outcome = driver.joined(&client, channel, now);
+                        self.say(outcome, true, &client.source);
                     }
                 }
             }
@@ -697,15 +870,30 @@ mod win {
             }
         }
 
-        fn say(&self, outcome: Outcome, by_join: bool) {
+        /// `client` with the source the settings name now.
+        fn sourced(&self, client: Live) -> Live {
+            let source = self.wishes.source.lock();
+            Live {
+                source: source.unwrap_or_else(PoisonError::into_inner).clone(),
+                ..client
+            }
+        }
+
+        fn say(&self, outcome: Outcome, by_join: bool, source: &Source) {
             let by = if by_join { "joining" } else { "hotkey" };
             (self.log)(&format!("instant_screenshare: {by}: {outcome:?}"));
             match outcome {
                 Outcome::NoVoice => toast(&self.config, "instant-screenshare-no-voice", ""),
                 // Nobody pressed anything: say that the screen is seen now.
                 Outcome::Started if by_join => {
-                    toast(&self.config, "instant-screenshare-started", "");
+                    let key = if *source == Source::MainScreen {
+                        "instant-screenshare-started"
+                    } else {
+                        "instant-screenshare-started-source"
+                    };
+                    toast(&self.config, key, "");
                 }
+                Outcome::Refused(_) => toast(&self.config, "instant-screenshare-no-source", ""),
                 _ => {}
             }
         }
@@ -769,6 +957,8 @@ mod win {
                             wishes.look.store(true, Ordering::Release);
                         }
                         now = next;
+                        *wishes.source.lock().unwrap_or_else(PoisonError::into_inner) =
+                            now.source.clone();
                         wishes
                             .start_on_join
                             .store(now.start_on_join, Ordering::Release);
@@ -962,11 +1152,20 @@ mod tests {
         let bare = of("");
         assert!(!bare.on && !bare.start_on_join && !bare.auto_mute && !bare.auto_deafen);
         assert_eq!(bare.hotkey, DEFAULT_HOTKEY);
+        assert_eq!(bare.source, Source::MainScreen);
         let set =
             of("[plugins.instant_screenshare]\nenabled = true\nhotkey = \" \"\nstartOnJoin = true");
         assert!(set.on && set.start_on_join && set.hotkey.is_empty());
         let mute = of("[plugins.instant_screenshare]\nautoMute = true\nautoDeafen = true");
         assert!(mute.auto_mute && mute.auto_deafen);
+        let source = |text: &str| of(&format!("[plugins.instant_screenshare]\n{text}")).source;
+        assert_eq!(source("sourceName = 'x'"), Source::MainScreen);
+        assert_eq!(
+            source("source = 'title'\nsourceName = 'x'"),
+            Source::Titled("x".into())
+        );
+        assert_eq!(source("source = 'screen2'"), Source::Screen(2));
+        assert_eq!(source("source = 2"), Source::Unknown, "not the main screen");
     }
 
     /// The client's two flags as its buttons change them.
@@ -1111,15 +1310,5 @@ mod tests {
         let did = looks(&mut h, &mic, MUTE, &mut now, &[false, true, true, false]);
         assert_eq!(did, [Hushed::Refused(Silence::Mute)]);
         assert_eq!(mic.presses.borrow().len(), 1);
-    }
-
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    #[test]
-    fn the_main_screen_is_a_monitor_handle() {
-        // A session without a screen (a service) names none.
-        if let Some(id) = win::main_screen() {
-            let handle = id.strip_prefix("screen-handle:").unwrap();
-            assert!(handle.parse::<i64>().is_ok_and(|h| h > 0), "{id}");
-        }
     }
 }

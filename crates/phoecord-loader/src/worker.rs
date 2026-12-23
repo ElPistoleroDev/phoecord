@@ -4746,8 +4746,20 @@ pub fn go_live_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &
             None
         }
     };
+    // So is a miss here: only a camera as the source is refused then.
+    let cameras = match scan.structural.map(|s| &s.targets.tweaks.go_live_cameras) {
+        Some(Ok(cameras)) => Some(cameras.map(|rva| base + rva)),
+        Some(Err(e)) => {
+            log.log(&format!(
+                "instant_screenshare: no camera as the source ({e})"
+            ));
+            None
+        }
+        None => None,
+    };
     let parts = crate::hooks::go_live::Parts {
         go_live: found.map(|rva| base + rva),
+        cameras,
         self_mute,
         alloc: base + allocator.rva as usize,
         dealloc: base + allocator.target.dealloc_rva as usize,

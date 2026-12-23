@@ -59,6 +59,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_Globalization",
     # A window class's background brush type; PictureInPicture's window (2.3.18).
     "Win32_Graphics_Gdi",
+    # Whether a window is hidden by Windows (`hooks::go_live_source`).
+    "Win32_Graphics_Dwm",
     # `ScreenToClient`: ImageZoom's wheel hook turns a taken wheel into a mouse move (2.3.18).
     "Win32_Graphics_Gdi",
     # The types of the socket calls the voice engine makes (`hooks::voice_flow`).
