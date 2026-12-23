@@ -63,6 +63,30 @@ pub trait ExportFile: Send {
     ) -> std::io::Result<String>;
 }
 
+/// What a [`Toast`] looks like: Discord's variants, and the clock Vencord gives an upload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    /// Something takes a while: a clock.
+    Wait,
+    /// It is done: a green check.
+    Success,
+    /// It was not: red.
+    Critical,
+}
+
+/// A line shown in the client for a moment, as Discord's own `showToast`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    pub kind: ToastKind,
+    pub text: String,
+    /// Titles the desktop notification it becomes where the client cannot draw it.
+    pub title: String,
+}
+
+/// Shows a toast in the client the account (if known) is signed in to; `false` when there is no
+/// client that takes one.
+pub type Toaster = fn(Option<u64>, &Toast) -> bool;
+
 /// Starts an [`ExportFile`].
 pub type Exporter = fn() -> std::io::Result<Box<dyn ExportFile>>;
 /// Shows a file in the system's file manager; `false` when it was not shown.
@@ -104,6 +128,7 @@ static PDF_VIEWER: OnceLock<PdfViewer> = OnceLock::new();
 static EXPORTER: OnceLock<Exporter> = OnceLock::new();
 static REVEALER: OnceLock<Revealer> = OnceLock::new();
 static PICKER: OnceLock<Picker> = OnceLock::new();
+static TOASTER: OnceLock<Toaster> = OnceLock::new();
 
 /// How links are opened. The first one set stays.
 pub fn set_opener(open: Opener) {
@@ -128,6 +153,11 @@ pub fn set_downloader(download: Downloader) {
 /// How files are picked. The first one set stays.
 pub fn set_picker(pick: Picker) {
     let _ = PICKER.set(pick);
+}
+
+/// How toasts are shown. The first one set stays.
+pub fn set_toaster(show: Toaster) {
+    let _ = TOASTER.set(show);
 }
 
 /// How videos are played in a window. The first one set stays.
@@ -178,6 +208,17 @@ pub fn show_pdf(pdf: Pdf) -> bool {
 /// without one) or no dialog could be shown: then `done` is never called.
 pub fn pick(title: &str, max: u64, done: Picked) -> bool {
     PICKER.get().is_some_and(|pick| pick(title, max, done))
+}
+
+/// Shows `toast` in the client, else as a notification. Whether the client took it.
+pub fn toast_or_notify(host: &mut dyn Host, toast: &Toast) -> bool {
+    let shown = TOASTER
+        .get()
+        .is_some_and(|show| show(host.self_id(), toast));
+    if !shown {
+        host.notify(&toast.title, &toast.text);
+    }
+    shown
 }
 
 /// Plays `video` in a window; `false` when there is no player or it refused.
@@ -251,6 +292,19 @@ mod tests {
             "https%3A%2F%2Fcdn.discordapp.com%2Fa%20b%2F%C3%BC.png%3Fex%3D1%26is%3D2"
         );
         assert_eq!(encode_uri_component("-_.!~*'()"), "-_.!~*'()");
+    }
+
+    #[test]
+    fn without_a_client_to_show_it_a_toast_is_a_notification() {
+        // No toaster is set in this test binary.
+        let mut host = crate::testutil::Rec::default();
+        let toast = Toast {
+            kind: ToastKind::Success,
+            text: "done".into(),
+            title: "T".into(),
+        };
+        assert!(!toast_or_notify(&mut host, &toast));
+        assert_eq!(host.notes, [("T".to_string(), "done".to_string())]);
     }
 
     #[test]

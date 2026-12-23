@@ -173,6 +173,7 @@ impl Proxy {
         let mut shared = Shared::with_network(paths.data.join("plugins"), net.clone());
         shared.config_path = paths.config.clone();
         shared.modals = modal_relay::shared();
+        phoecord_plugins::outside::set_toaster(modal_relay::toast);
         // Only Windows' clients were read for how they take a link.
         if cfg!(windows) {
             shared.client_links = modal_relay::shared();

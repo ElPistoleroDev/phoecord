@@ -24,7 +24,7 @@
 //! | `avatars.push` | proxy → loader | `users`: pairs of user id and nullable avatar hash; empty for keep-alive |
 //! | `profile.get` | loader → proxy | `id`, `user` |
 //! | `profile.data` | proxy → loader | `id`, `url?`, `body?` (JSON text) |
-//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, or a channel or message link to go to) |
+//! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed, a channel or message link to go to, or a toast) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
 //! | `rickroll.get` | loader → proxy | `id`, `message` |
@@ -1171,8 +1171,8 @@ pub fn parse_menu_action(payload: &Value) -> Option<(String, String, Click)> {
     Some((s("plugin")?, s("entry")?, click))
 }
 
-/// What a plugin in the proxy asks of the client: its window opening or closing, or a place to go
-/// to (`Host::open_link_in_client`).
+/// What a plugin in the proxy asks of the client: its window opening or closing, a place to go
+/// to (`Host::open_link_in_client`), or a toast.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum ModalOp {
@@ -1192,6 +1192,22 @@ pub enum ModalOp {
         /// Whether another account is known beside it.
         several: bool,
     },
+    /// A toast at the top of the window (`phoecord_plugins::outside::toast_or_notify`).
+    Toast {
+        kind: WireToast,
+        text: String,
+        /// Of the desktop notification it becomes where it cannot be drawn.
+        title: String,
+    },
+}
+
+/// `phoecord_plugins::outside::ToastKind` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireToast {
+    Wait,
+    Success,
+    Critical,
 }
 
 /// A [`Modal`] on the wire.

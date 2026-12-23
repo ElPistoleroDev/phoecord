@@ -8,8 +8,10 @@
 //! under the content instead ([`Builders::append`]).
 //!
 //! **What feeds it:** `Host::notify` of a plugin, in an in-process launch only
-//! ([`notifier`], put in front of the desktop notification, which stays). Through the proxy,
-//! plugins run outside the client, so nothing reaches the overlay.
+//! ([`notifier`], put in front of the desktop notification, which stays). A plugin's
+//! `outside::toast_or_notify` on both transports ([`toaster`]; through the proxy it comes as
+//! `modal.op` `toast`): it looks like Discord's own toast, at the top of the window, and there is
+//! no desktop notification beside it.
 //!
 //! **TODO(2.3.21):** the "features off" notice has no source: [`Overlay::set_features_off`] has no
 //! caller, because the degradation plan reports every UI feature as off. Also open: styles and
@@ -37,8 +39,9 @@ use crate::hooks::frames;
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use crate::ui::overlay::{Overlay, OverlayView};
+use crate::ui::overlay::{Banner, Overlay, OverlayView};
 use phoecord_i18n::Localizer;
+use phoecord_plugins::outside::{Toast, ToastKind};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
 use std::time::Instant;
@@ -75,6 +78,22 @@ pub fn notifier(
             .toast(title, body);
         then(title, body);
     }
+}
+
+/// Whether the root view's output refused the overlay: nothing added is seen.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// The [`phoecord_plugins::outside::Toaster`] of the client's process: `false` when the overlay is
+/// not drawn here (the root view is not hooked, or cannot be drawn on between its renders).
+pub fn toaster(_account: Option<u64>, toast: &Toast) -> bool {
+    if ROOT.load(Ordering::Acquire) == 0 || REFUSED.load(Ordering::Relaxed) {
+        return false;
+    }
+    shared()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .banner(toast.kind, &toast.text);
+    true
 }
 
 /// Where `DiscordApp`'s render puts the window's content element in its output: one
@@ -192,6 +211,7 @@ pub struct WrapClient<M> {
     /// Whether the watch chain's start, its refusal and the first draw have been logged.
     watch_logged: AtomicBool,
     drawn_logged: AtomicBool,
+    banner_logged: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
@@ -208,6 +228,7 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
             frames_refused: AtomicBool::new(false),
             watch_logged: AtomicBool::new(false),
             drawn_logged: AtomicBool::new(false),
+            banner_logged: AtomicBool::new(false),
         }
     }
 
@@ -224,15 +245,48 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
     }
 }
 
+impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
+    /// Draws `banner` over the top of the window, or under the content without the styles.
+    fn draw_banner(&self, at: usize, banner: &Banner) {
+        // SAFETY: the contract of `new`: this is within the root view's render that just
+        // returned; the element is used once, right here.
+        let drawn = unsafe {
+            if self.builders.styling.is_some() && self.builders.layout {
+                self::banner(&self.builders, banner)
+                    .map(|top| self.builders.cover(&self.memory, at, &[top]))
+            } else {
+                intern(&banner.text)
+                    .map(|line| self.builders.append(&self.memory, at, &[Child::Text(line)]))
+                    .map(|appended| appended.map(|()| true))
+            }
+        };
+        let shown = matches!(drawn, Some(Ok(true)));
+        if shown && !self.banner_logged.swap(true, Ordering::Relaxed) {
+            (self.log)("overlay: first toast drawn at the top of the window");
+        }
+        if !shown && !self.refused.swap(true, Ordering::Relaxed) {
+            REFUSED.store(true, Ordering::Relaxed);
+            (self.log)(&format!("overlay: a toast is not drawn ({drawn:?})"));
+        }
+    }
+}
+
 impl<M: Memory + Send + Sync + 'static> OverlayClient for WrapClient<M> {
     fn draw(&self, call: &RenderCall, view: &OverlayView) {
         let at = call.out + APP_CONTENT;
         // Nothing is built for an output that holds no element there: what is built and not
         // used would only stay in the frame's arena.
         if !is_element(&self.memory, at) {
+            REFUSED.store(true, Ordering::Relaxed);
             if !self.refused.swap(true, Ordering::Relaxed) {
                 (self.log)("overlay: the root view is left as it is (NotAnElement)");
             }
+            return;
+        }
+        if let Some(banner) = &view.banner {
+            self.draw_banner(at, banner);
+        }
+        if view.cards.is_empty() && view.more.is_none() {
             return;
         }
         // Cards pinned over the content where the client's styles are known; plain lines under
@@ -345,6 +399,70 @@ const CARD_BORDER: u32 = 0x1E1F22;
 const TITLE_TEXT: u32 = 0xF2F3F5;
 const BODY_TEXT: u32 = 0xB5BAC1;
 const MORE_TEXT: u32 = 0x949BA4;
+
+/// A banner's distance from the window's top: the title bar and Discord's 8 pixels.
+const BANNER_TOP: f32 = 40.0;
+/// The most a banner is wide, as Discord's toast: longer texts wrap.
+const BANNER_WIDTH: f32 = 280.0;
+
+/// Discord's toast (its style sheet, 2026-12-23, and a shot of Vencord's): the icon left of the
+/// text in a rounded box, in the middle of the window's top. The boxes take no clicks, so what is
+/// under them stays usable. `None` when nothing could be built.
+///
+/// # Safety
+/// As [`Builders::block`].
+unsafe fn banner(builders: &Builders, banner: &Banner) -> Option<Child> {
+    let (icon, size, color, background, border) = match banner.kind {
+        ToastKind::Wait => ("icons/Clock.svg", 24.0, 0xEFEFF1, 0x2C2D32, 0x414248),
+        ToastKind::Success => ("icons/CircleCheck.svg", 18.0, 0x43A25A, 0x1D2A24, 0x2B5138),
+        ToastKind::Critical => ("icons/CircleError.svg", 18.0, 0xDA3E44, 0x2E1F23, 0x65292F),
+    };
+    let words = Style {
+        text_size: Some(16.0),
+        text_color: Some(Hsla::rgb(0xFBFBFB, 1.0)),
+        // Without this a flex item is never narrower than its text on one line.
+        min_width: Some(Length::Px(0.0)),
+        ..Style::default()
+    };
+    // SAFETY: forwarded from the caller's contract; each part is used once.
+    let words = unsafe { block(builders, words, &[Child::Text(intern(&banner.text)?)]) }?;
+    // SAFETY: as above.
+    let parts: Vec<Child> = unsafe { builders.icon(icon, size, color) }
+        .into_iter()
+        .chain([words])
+        .collect();
+    let card = Style {
+        flex: Some(Direction::Row),
+        align: Some(Align::Center),
+        gap: Some(8.0),
+        padding: Some(Edges::xy(12.0, 12.0)),
+        max_width: Some(Length::Px(BANNER_WIDTH)),
+        background: Some(Hsla::rgb(background, 1.0)),
+        border: Some(Border {
+            width: 1.0,
+            color: Hsla::rgb(border, 1.0),
+        }),
+        radius: Some(12.0),
+        ..Style::default()
+    };
+    let row = Style {
+        flex: Some(Direction::Column),
+        align: Some(Align::Center),
+        width: Some(Length::Fraction(1.0)),
+        padding: Some(Edges {
+            top: BANNER_TOP,
+            right: 8.0,
+            bottom: 0.0,
+            left: 8.0,
+        }),
+        ..Style::default()
+    };
+    // SAFETY: as above.
+    unsafe {
+        let card = block(builders, card, &parts)?;
+        block(builders, row, &[card])
+    }
+}
 
 /// The cards in a column, newest at the bottom, with the "more" line under them: Discord's dark
 /// colours, a fixed width, the title over the body. `None` when nothing could be built.
@@ -631,6 +749,53 @@ mod tests {
             ["overlay: first drawn on the root view (1 card(s), pinned at the bottom right)"],
             "nothing refused"
         );
+    }
+
+    #[test]
+    fn a_banner_is_drawn_over_the_clients_element_with_and_without_a_card() {
+        for card in [false, true] {
+            let w = wrapping_with(BUILDERS);
+            let original = [0x10, 0x20, 0x30, 0];
+            let mut out = original;
+            let call = call_on(&mut out);
+            {
+                let mut overlay = w.overlay.lock().unwrap();
+                overlay.banner(ToastKind::Wait, "Uploading");
+                if card {
+                    overlay.toast("Quest done", "");
+                }
+            }
+            take();
+            w.hook.after(&call);
+            let calls = take();
+            let expected: &[&str] = if card {
+                &["Uploading", "Quest done"]
+            } else {
+                &["Uploading"]
+            };
+            assert_eq!(texts(&calls), expected);
+            assert!(
+                pushed(&calls).contains(&original),
+                "the client's element is kept"
+            );
+            assert_eq!(
+                w.lines.lock().unwrap()[0],
+                "overlay: first toast drawn at the top of the window"
+            );
+        }
+    }
+
+    #[test]
+    fn without_styles_a_banner_is_a_line_under_the_content() {
+        let w = wrapping();
+        w.overlay
+            .lock()
+            .unwrap()
+            .banner(ToastKind::Critical, "Too many files");
+        let mut out = [0x10, 0x20, 0x30, 0];
+        take();
+        w.hook.after(&call_on(&mut out));
+        assert_eq!(texts(&take()), ["Too many files"]);
     }
 
     #[test]

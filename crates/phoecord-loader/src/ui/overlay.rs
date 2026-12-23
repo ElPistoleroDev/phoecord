@@ -1,7 +1,8 @@
 //! The content of PhoeCord's overlay (task 2.3.21): one PhoeCord element drawn over the whole
 //! client. Pure data: what is on screen at a given moment and what its words are.
 //!
-//! Two things show there. A **toast** is one [`Host::notify`] of a plugin; it stays for
+//! Three things show there. A **banner** is a plugin's `outside::toast_or_notify`: Discord's own
+//! toast, one line at the top of the window, one at a time for [`BANNER_LIFETIME`]. A **toast** is one [`Host::notify`] of a plugin; it stays for
 //! [`TOAST_LIFETIME`] from the moment it is first on screen, at most [`VISIBLE_TOASTS`] at a time,
 //! the rest wait. A **notice** is PhoeCord's own and stays until the user closes it: so far only
 //! "some features are off on this build".
@@ -12,11 +13,14 @@
 //! [`Host::notify`]: phoecord_core::Host::notify
 
 use phoecord_i18n::{Args, Localizer};
+use phoecord_plugins::outside::ToastKind;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// How long a toast stays on screen.
 pub const TOAST_LIFETIME: Duration = Duration::from_secs(6);
+/// How long a banner stays: the default of Discord's `showToast`.
+pub const BANNER_LIFETIME: Duration = Duration::from_secs(3);
 /// Toasts on screen at once.
 pub const VISIBLE_TOASTS: usize = 3;
 /// Toasts kept, visible and waiting; beyond it the oldest waiting one is dropped.
@@ -47,6 +51,13 @@ pub struct Card {
     pub dismiss: String,
 }
 
+/// Discord's own kind of toast: an icon and one text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Banner {
+    pub kind: ToastKind,
+    pub text: String,
+}
+
 /// What the overlay shows now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverlayView {
@@ -54,12 +65,14 @@ pub struct OverlayView {
     pub cards: Vec<Card>,
     /// The line under the cards when toasts are waiting.
     pub more: Option<String>,
+    /// At the top of the window.
+    pub banner: Option<Banner>,
 }
 
 impl OverlayView {
     /// Nothing to draw: the client's own element is left as it is.
     pub fn is_empty(&self) -> bool {
-        self.cards.is_empty() && self.more.is_none()
+        self.cards.is_empty() && self.more.is_none() && self.banner.is_none()
     }
 }
 
@@ -83,6 +96,8 @@ struct FeaturesOff {
 #[derive(Debug, Default)]
 pub struct Overlay {
     toasts: VecDeque<Toast>,
+    /// The first is on screen, until its time when it has one; the others wait.
+    banners: VecDeque<(Banner, Option<Instant>)>,
     features_off: Option<FeaturesOff>,
     last_id: u64,
 }
@@ -113,6 +128,14 @@ impl Overlay {
             }
         }
         Some(id)
+    }
+
+    /// Adds a banner; an empty one, or one more than [`QUEUE_LIMIT`], is left out.
+    pub fn banner(&mut self, kind: ToastKind, text: &str) {
+        let text = clean(text, BODY_CHARS);
+        if !text.is_empty() && self.banners.len() < QUEUE_LIMIT {
+            self.banners.push_back((Banner { kind, text }, None));
+        }
     }
 
     /// How many features the degradation plan turned off. The same number again changes nothing,
@@ -146,6 +169,12 @@ impl Overlay {
     /// that come on screen.
     pub fn view(&mut self, now: Instant, tr: &Localizer) -> OverlayView {
         self.toasts.retain(|t| t.until.is_none_or(|u| u > now));
+        self.banners
+            .retain(|(_, until)| until.is_none_or(|u| u > now));
+        let banner = self.banners.front_mut().map(|(banner, until)| {
+            until.get_or_insert(now + BANNER_LIFETIME);
+            banner.clone()
+        });
         let dismiss = tr.t("overlay-dismiss");
         let mut cards = Vec::new();
         if let Some(notice) = self.features_off.filter(|n| !n.dismissed) {
@@ -171,12 +200,18 @@ impl Overlay {
         OverlayView {
             cards,
             more: (waiting > 0).then(|| counted(tr, "overlay-more", waiting)),
+            banner,
         }
     }
 
     /// When the picture changes by itself: the first toast on screen that leaves.
     pub fn next_change(&self) -> Option<Instant> {
-        self.toasts.iter().filter_map(|t| t.until).min()
+        let banner = self.banners.front().and_then(|(_, until)| *until);
+        self.toasts
+            .iter()
+            .filter_map(|t| t.until)
+            .chain(banner)
+            .min()
     }
 
     /// Whether the window has to be drawn again at `now` for the overlay to be right: a toast
@@ -186,7 +221,9 @@ impl Overlay {
         self.toasts
             .iter()
             .take(VISIBLE_TOASTS)
-            .any(|t| t.until.is_none_or(|until| until <= now))
+            .map(|t| t.until)
+            .chain(self.banners.front().map(|(_, until)| *until))
+            .any(|until| until.is_none_or(|until| until <= now))
     }
 }
 
@@ -257,6 +294,26 @@ mod tests {
         }
         overlay.view(start, &en());
         assert!(!overlay.wants_render(start + secs(1)));
+    }
+
+    #[test]
+    fn banners_show_one_after_the_other_for_three_seconds() {
+        let mut overlay = Overlay::default();
+        let start = Instant::now();
+        overlay.banner(ToastKind::Wait, " ");
+        assert!(!overlay.wants_render(start), "no text, no banner");
+        overlay.banner(ToastKind::Wait, "Uploading");
+        overlay.banner(ToastKind::Success, "Added");
+        assert!(overlay.wants_render(start));
+        let text = |overlay: &mut Overlay, at| overlay.view(at, &en()).banner.map(|b| b.text);
+        assert_eq!(text(&mut overlay, start).as_deref(), Some("Uploading"));
+        assert!(!overlay.wants_render(start + secs(2)));
+        assert_eq!(overlay.next_change(), Some(start + BANNER_LIFETIME));
+        let second = start + BANNER_LIFETIME;
+        assert!(overlay.wants_render(second));
+        assert_eq!(text(&mut overlay, second).as_deref(), Some("Added"));
+        assert_eq!(text(&mut overlay, second + BANNER_LIFETIME), None);
+        assert_eq!(overlay.next_change(), None);
     }
 
     #[test]

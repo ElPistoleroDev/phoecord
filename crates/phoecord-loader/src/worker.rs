@@ -180,6 +180,11 @@ pub fn overlay_surface(
         },
         None => builders,
     };
+    // The toasts' icons; without them a toast is its text.
+    let builders = match located_icons(base) {
+        Ok(icons) => builders.with_icons(icons),
+        Err(_) => builders,
+    };
     // The element rules' hover boxes, `::before` and `::after` and font files are made with them.
     #[cfg(native_hooks)]
     crate::hooks::element_rules::layout::set_builders(builders);
@@ -3332,6 +3337,23 @@ pub fn relay_windows() {
                     }) => {
                         if let Err(e) = open_link(&plugin, &url, account, several) {
                             Logger::from_env().log(&format!("client link: {plugin}: {e}"));
+                        }
+                    }
+                    Ok(Msg::ModalOp {
+                        op: Some(crate::ipc::ModalOp::Toast { kind, text, title }),
+                        ..
+                    }) => {
+                        use crate::ipc::WireToast;
+                        use phoecord_plugins::outside::{Toast, ToastKind};
+                        let kind = match kind {
+                            WireToast::Wait => ToastKind::Wait,
+                            WireToast::Success => ToastKind::Success,
+                            WireToast::Critical => ToastKind::Critical,
+                        };
+                        let toast = Toast { kind, text, title };
+                        // Drawn here or, where the overlay is off, a desktop notification.
+                        if !crate::hooks::overlay::toaster(None, &toast) {
+                            phoecord_transport::host::desktop_notify(&toast.title, &toast.text);
                         }
                     }
                     Ok(_) => {}
