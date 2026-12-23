@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.6] - 2026-12-23
+
 ### Added
 
 - BetterRoleContext is back (`better_role_context`, off by default, Windows, Discord 2.0.x, restart after switching it on), now in the client's own role menus: a right click on a role in a profile has "Edit Role" (for who may manage roles), "Copy Role Color" and "View Role Icon" (in Discord's own picture viewer) around "Copy Role ID", as Vencord's does; a role mention's menu gets the colour and the icon. `roleIconFileFormat` picks png, webp or jpg.

@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.5. **108 tasks: 96 done, 2 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
+23.12.2026, release 1.5.6. **108 tasks: 97 done, 2 partly done, 1 to do, 1 put off, 1 not needed, 6 removed.**
 
 | Left to do | Owner |
 |:--|:--|
@@ -67,7 +67,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.17** | ServerInfo | ⛔ removed | ctyzc | — |
 | **P.18** | FollowUser | ✅ done | ctyzc | the icon in the channel header |
 | **P.19** | PauseInvitesForever | ✅ done | ctyzc | the link in Discord's own invites dialog |
-| **P.20** | BetterRoleContext | ⛔ removed | ctyzc | — |
+| **P.20** | BetterRoleContext | ✅ done, 1.5.6 | ElPistoleroDev | Linux, macOS |
 | **P.21** | CustomRPC | ⛔ archived | ctyzc | — |
 | **P.22** | Experiments | ✅ done | ctyzc | Discord's developer menu in the toolbar |
 | **P.23** | BetterSessions | ✅ done | ctyzc | the badge and rename inside Discord's own devices page |
