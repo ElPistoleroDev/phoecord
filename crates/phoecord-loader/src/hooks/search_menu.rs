@@ -20,6 +20,8 @@
 //! Windows x64, Discord 2.0.x. The functions come from `phoecord_sigs::locate::search_menu`; a
 //! build where they are not found keeps its own menu, and the filters can still be typed.
 
+#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+
 use phoecord_plugins::better_search::{answers, keys};
 use std::sync::LazyLock;
 
