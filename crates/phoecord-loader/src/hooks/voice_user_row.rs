@@ -11,6 +11,11 @@
 //! client draw the row from other values ([`Part::record`]: the builder then gets a copy, the
 //! client's own record stays as it is) and can draw over the element the builder wrote
 //! ([`Part::after`]).
+//!
+//! Discord's new channel list has a row builder of its own, which never sees the record: another
+//! function makes the row's values out of it first (`phoecord_sigs::table::voice::list_row`, the
+//! record its sixth argument). [`install_list`] detours that one, for [`Part::record`] alone:
+//! there is no element yet.
 
 use crate::hooks::abi::Memory;
 use std::sync::OnceLock;
@@ -117,7 +122,7 @@ pub fn edited(mem: &dyn Memory, from: usize, edits: &[(usize, u8)], copy: &mut C
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub use hook::install;
+pub use hook::{install, install_list};
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod hook {
@@ -147,6 +152,7 @@ mod hook {
     ) -> usize;
 
     pub(super) static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+    pub(super) static LIST_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
     /// Prepares the hook over the row builder at `target`, unless it is prepared already; the
     /// caller installs the set.
@@ -163,6 +169,65 @@ mod hook {
         let hook = unsafe { set.add(target as *const (), row as RowFn as *const ()) }?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
         Ok(())
+    }
+
+    /// Prepares the hook over what makes the values of the new channel list's rows at `target`,
+    /// unless it is prepared already; the caller installs the set.
+    ///
+    /// # Safety
+    /// `target` must be the entry of that function, found by its locator on Windows x64, which
+    /// only reads the record its sixth argument points at.
+    pub unsafe fn install_list(set: &mut HookSet, target: usize) -> Result<(), HookError> {
+        if LIST_ORIGINAL.load(Ordering::Acquire) != 0 {
+            return Ok(());
+        }
+        // SAFETY: forwarded from the caller's contract; `list_row` passes twelve words on as they
+        // came, but for the record. The float among them is on the stack on Windows x64.
+        let hook = unsafe { set.add(target as *const (), list_row as RowFn as *const ()) }?;
+        LIST_ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe extern "C-unwind" fn list_row(
+        out: usize,
+        a2: usize,
+        flag: usize,
+        guild: usize,
+        a5: usize,
+        record: usize,
+        a7: usize,
+        a8: usize,
+        a9: usize,
+        a10: usize,
+        a11: usize,
+        a12: usize,
+    ) -> usize {
+        let mut copy = Copied([0; RECORD_MAX]);
+        let copied = catch_unwind(AssertUnwindSafe(|| {
+            let row = Row {
+                user: row_user(&ProcessMemory, record),
+                flag,
+                guild,
+                record,
+                arg6: 0,
+                arg9: 0,
+            };
+            let edits: Vec<_> = parts().flat_map(|p| p.record(&row)).collect();
+            edited(&ProcessMemory, record, &edits, &mut copy)
+        }))
+        .unwrap_or(false);
+        let drawn = if copied {
+            (&raw const copy) as usize
+        } else {
+            record
+        };
+        // SAFETY: the trampoline stored before install, called with the arguments given here;
+        // `drawn` is the caller's record or a copy of all of it, alive until this returns.
+        unsafe {
+            let original: RowFn = std::mem::transmute(LIST_ORIGINAL.load(Ordering::Acquire));
+            original(out, a2, flag, guild, a5, drawn, a7, a8, a9, a10, a11, a12)
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -345,6 +410,25 @@ mod tests {
             out
         }
 
+        #[allow(clippy::too_many_arguments)]
+        unsafe extern "C-unwind" fn list_values(
+            out: usize,
+            a2: usize,
+            a3: usize,
+            a4: usize,
+            a5: usize,
+            record: usize,
+            a7: usize,
+            a8: usize,
+            a9: usize,
+            a10: usize,
+            a11: usize,
+            a12: usize,
+        ) -> usize {
+            // SAFETY: the test's own buffers, the record where the other builder has it.
+            unsafe { builder(out, a2, a3, a4, record, a5, a7, a8, a9, a10, a11, a12) }
+        }
+
         struct Yours;
         impl Part for Yours {
             fn record(&self, row: &Row) -> Vec<(usize, u8)> {
@@ -377,6 +461,12 @@ mod tests {
             assert_eq!(ret, at);
             assert_eq!(out, [flags, 0x1000 + 68]);
             assert_eq!(SEEN.load(Ordering::SeqCst), flags + 0x1000);
+            assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
+            // The new channel list's: the record is the sixth argument.
+            hook::LIST_ORIGINAL.store(list_values as hook::RowFn as usize, Ordering::SeqCst);
+            // SAFETY: as above.
+            let ret = unsafe { hook::list_row(at, 2, 3, 0x1000, 5, record, 7, 8, 9, 10, 11, 12) };
+            assert_eq!((ret, out), (at, [flags, 0x1000 + 67]));
             assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
         }
     }

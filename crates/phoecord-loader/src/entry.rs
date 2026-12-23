@@ -1217,6 +1217,9 @@ fn install_context_menus(
                     .map_or("no structural layouts", String::as_str)
             )),
         }
+        if let Some(Ok(at)) = structural().map(|s| &s.targets.layouts.voice_menu_channel) {
+            context_menu::know_voice_channels(*at);
+        }
         let sink: std::sync::Arc<dyn MenuSink> = match crate::start::running() {
             Some(t) => {
                 crate::shell::register_outside();
@@ -4501,8 +4504,30 @@ fn voice_mark_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &L
             "fake deafen: marks on your own voice row on (mute +{:#x}, deafen +{:#x})",
             flags.self_mute, flags.self_deaf
         )),
-        Err(e) => off(&e.to_string()),
+        Err(e) => return off(&e.to_string()),
     }
+    // Discord's new channel list makes its rows elsewhere, out of the same record.
+    let list = match crate::structural::layouts().map(|l| &l.voice_list_row) {
+        Some(Ok(rva)) => base + rva,
+        miss => {
+            let why = miss.and_then(|m| m.as_ref().err());
+            let why = why.map_or("no structural layouts", String::as_str);
+            return log.log(&format!(
+                "fake deafen: no marks in the new channel list ({why})"
+            ));
+        }
+    };
+    let placed = match crate::hook::global().lock() {
+        // SAFETY: `list` is the unique match of that function's locator in this image.
+        Ok(mut set) => unsafe { crate::hooks::voice_user_row::install_list(&mut set, list) }
+            .and_then(|()| set.install_all())
+            .map_err(|e| e.to_string()),
+        Err(_) => Err("hook set poisoned".to_owned()),
+    };
+    log.log(&match placed {
+        Ok(()) => "fake deafen: marks in the new channel list on".to_owned(),
+        Err(why) => format!("fake deafen: no marks in the new channel list ({why})"),
+    });
 }
 
 /// Adds `part` to the hook on the voice row builder at `target`, placing the hook when it is the

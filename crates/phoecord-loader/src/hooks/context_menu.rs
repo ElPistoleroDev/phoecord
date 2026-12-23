@@ -1722,6 +1722,9 @@ fn insert_record(state: &State, vec: usize) {
 /// The offset of the byte that says so in a user menu's options, plus one ([`know_voice_menus`]);
 /// 0: not known on this build.
 static VOICE_MENU_AT: AtomicUsize = AtomicUsize::new(0);
+/// The offset of the word that says the options name a voice channel, plus one
+/// ([`know_voice_channels`]); 0: not known on this build.
+static VOICE_CHANNEL_AT: AtomicUsize = AtomicUsize::new(0);
 /// The user menu built last is a voice row's.
 static VOICE_MENU: AtomicBool = AtomicBool::new(false);
 
@@ -1729,6 +1732,23 @@ static VOICE_MENU: AtomicBool = AtomicBool::new(false);
 /// voice row's (`phoecord_sigs::table::voice::voice_menu`).
 pub fn know_voice_menus(at: usize) {
     VOICE_MENU_AT.store(at + 1, Ordering::Relaxed);
+}
+
+/// The options of the user menu's builder name a voice channel when the word at `+at` is 1, its id
+/// the next word: how a row of Discord's new channel list says it is a voice row's
+/// (`phoecord_sigs::table::voice::voice_menu_channel`).
+pub fn know_voice_channels(at: usize) {
+    VOICE_CHANNEL_AT.store(at + 1, Ordering::Relaxed);
+}
+
+/// Whether the `options` a user menu is built with name a voice channel; `known` is
+/// [`VOICE_CHANNEL_AT`].
+fn names_voice_channel(mem: &dyn Memory, options: usize, known: usize) -> bool {
+    let word = |at: usize| mem.word(options.checked_add(at)?);
+    options != 0
+        && known
+            .checked_sub(1)
+            .is_some_and(|at| word(at) == Some(1) && word(at + 8).is_some_and(|id| id != 0))
 }
 
 /// Whether the `options` a user menu is built with say it is a voice row's; `known` is
@@ -1767,6 +1787,10 @@ extern "C" fn on_user(user: u64, guild: u64, options: usize) {
                     &ProcessMemory,
                     options,
                     VOICE_MENU_AT.load(Ordering::Relaxed),
+                ) || names_voice_channel(
+                    &ProcessMemory,
+                    options,
+                    VOICE_CHANNEL_AT.load(Ordering::Relaxed),
                 ),
                 Ordering::Relaxed,
             );
@@ -3434,6 +3458,21 @@ mod tests {
         assert!(!voice(0x40, 0xb7), "not a bool");
         assert!(!voice(1, 0), "not known on this build");
         assert!(!is_voice_menu(&ProcessMemory, 0, 0xb7));
+    }
+
+    #[test]
+    fn a_voice_rows_menu_is_told_by_the_channel_its_options_name() {
+        let names = |tag: usize, id: usize, known| {
+            let mut options = [0usize; 0x18];
+            (options[14], options[15]) = (tag, id);
+            let options = std::hint::black_box(options);
+            names_voice_channel(&ProcessMemory, options.as_ptr() as usize, known)
+        };
+        assert!(names(1, 77, 0x71));
+        assert!(!names(0, 77, 0x71), "no channel");
+        assert!(!names(1, 0, 0x71));
+        assert!(!names(1, 77, 0), "not known on this build");
+        assert!(!names_voice_channel(&ProcessMemory, 0, 0x71));
     }
 
     #[test]

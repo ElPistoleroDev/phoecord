@@ -3027,6 +3027,9 @@ pub fn prepare_unix_menus(
                 .map_or("no structural layouts", String::as_str)
         )),
     }
+    if let Some(Ok(at)) = crate::structural::layouts().map(|l| &l.voice_menu_channel) {
+        context_menu::know_voice_channels(*at);
+    }
     let sink: std::sync::Arc<dyn MenuSink> = match pipe::current_pipe_name() {
         Ok(name) => std::sync::Arc::new(IpcMenu(name)),
         Err(e) => {
