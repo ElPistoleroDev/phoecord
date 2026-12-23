@@ -152,6 +152,7 @@ plugin-desc-export_messages = Сохраняет сообщение, канал 
 plugin-desc-pdf_preview = Открывает PDF из сообщения в отдельном окне без скачивания (Windows)
 plugin-desc-super_reaction_tweaks = Пикер реакций открывается с включённой супер-реакцией
 plugin-desc-no_server_emojis = Эмодзи серверов не показываются в автодополнении эмодзи
+plugin-desc-quick_switcher_filter = Серверы, каналы, ЛС и друзья стоят выше остальных людей в быстром поиске (Ctrl+K, Phoenix)
 plugin-desc-gif_provider_switcher = Поиск GIF в Tenor или Giphy вместо Klipy
 plugin-desc-gif_names = Дайте GIF имена, и :имя: в сообщении отправит их
 plugin-desc-server_list_indicators = Число друзей онлайн и серверов под значком «Главная» в списке серверов

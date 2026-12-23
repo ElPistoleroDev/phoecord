@@ -44,6 +44,7 @@ pub const KNOWN: &[&str] = &[
     "gif_names",
     "server_list_indicators",
     "no_server_emojis",
+    "quick_switcher_filter",
     "read_receipts",
     "spotify_controls",
     "implicit_relationships",
@@ -548,6 +549,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ],
             Val::Str("onlyUnicode".into()),
             "setting-no-server-emojis-shown",
+        )],
+        "quick_switcher_filter" => vec![SettingSpec::choice(
+            crate::quick_switcher_filter::OTHERS,
+            vec![Val::Str("lower".into()), Val::Str("hide".into())],
+            Val::Str("lower".into()),
+            "setting-quick-switcher-others",
         )],
         "server_list_indicators" => vec![SettingSpec::choice(
             "mode",

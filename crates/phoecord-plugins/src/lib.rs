@@ -137,6 +137,7 @@ pub mod preview_message;
 pub mod quest_master;
 pub mod quick_mention;
 pub mod quick_reply;
+pub mod quick_switcher_filter;
 pub mod radial_status;
 pub mod read_all_notifications;
 pub mod read_receipts;
@@ -1755,6 +1756,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/no_server_emojis.ftl"),
     ),
     (
+        "quick_switcher_filter",
+        "en",
+        include_str!("../i18n/en/quick_switcher_filter.ftl"),
+    ),
+    (
+        "quick_switcher_filter",
+        "ru",
+        include_str!("../i18n/ru/quick_switcher_filter.ftl"),
+    ),
+    (
+        "quick_switcher_filter",
+        "pl",
+        include_str!("../i18n/pl/quick_switcher_filter.ftl"),
+    ),
+    (
+        "quick_switcher_filter",
+        "es",
+        include_str!("../i18n/es/quick_switcher_filter.ftl"),
+    ),
+    (
         "server_list_indicators",
         "en",
         include_str!("../i18n/en/server_list_indicators.ftl"),
@@ -2837,6 +2858,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `anti_rickroll`: which live messages hold a rickroll link (the line under the message). For
 ///   the history the loader asks the proxy (`rickroll.get`); "Details" goes to the proxy's copy.
 ///
+/// - `quick_switcher_filter`: the ids of your friends (the order of the quick switcher's rows,
+///   P.108).
 /// - `edit_users`: what is set for each user, read from the settings, for the colour and picture
 ///   hooks. The observer's copy never touches a payload.
 ///
@@ -2889,6 +2912,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     // Which message sound is a mention's, for the loader's sounds.
     "custom_sounds",
     "edit_users",
+    "quick_switcher_filter",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -3022,6 +3046,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(sticker_paste::StickerPaste::new()),
         Box::new(super_reaction_tweaks::SuperReactionTweaks::new()),
         Box::new(no_server_emojis::NoServerEmojis::new()),
+        // P.108: the loader's hook on the quick switcher's search reads the friends it keeps.
+        Box::new(quick_switcher_filter::QuickSwitcherFilter::builtin()),
         Box::new(silent_typing::SilentTyping::with_on(
             silent_typing::shared_on(),
         )),
