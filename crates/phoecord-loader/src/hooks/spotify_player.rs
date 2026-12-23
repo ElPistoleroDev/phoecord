@@ -39,7 +39,7 @@ use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length
 use crate::hooks::user_stack::StackTop;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::spotify_player::{
-    CARD_ID, Colours, Look, clock, colours, ellipsize, filled, margins,
+    CARD_ID, Colours, Look, clock, colours, ellipsize, filled, joined, margins,
 };
 use phoecord_plugins::spotify_controls::{Links, Modes, Repeat};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -404,7 +404,21 @@ const CARD_AT: Placement = Placement {
     from_left: true,
 };
 
-/// `height` is the room's ([`room_height`]): what is outside the card is not drawn.
+/// The corners of the card and of Discord's panels.
+const RADIUS: f32 = 8.0;
+/// How far the joint reaches over the panel below: its border and its rounded corners.
+const JOINT: f32 = 1.0 + RADIUS;
+
+/// The joint's place, over the card's bottom border (see [`SpotifyPlayerHook::joint`]).
+fn joint_at(height: f32) -> Placement {
+    Placement {
+        top: height - 1.0,
+        ..CARD_AT
+    }
+}
+
+/// `height` is the room's ([`room_height`]): what is outside the card is not drawn. Joined to the
+/// panel below, its bottom is square.
 fn card_style(colours: &Colours, height: f32) -> Style {
     Style {
         flex: Some(Direction::Column),
@@ -416,10 +430,22 @@ fn card_style(colours: &Colours, height: f32) -> Style {
             width: 1.0,
             color: Hsla::rgb(colours.border, 1.0),
         }),
-        radius: Some(8.0),
+        radius: Some(RADIUS),
         clip: true,
         blocks_hits: true,
         ..Style::default()
+    }
+}
+
+/// [`card_style`] of a card joined to the panel below it.
+fn joined_style(colours: &Colours, height: f32) -> Style {
+    Style {
+        border: Some(Border {
+            width: 1.0,
+            color: Hsla::rgb(colours.side(), 1.0),
+        }),
+        corners: Some([RADIUS, RADIUS, 0.0, 0.0]),
+        ..card_style(colours, height)
     }
 }
 
@@ -605,6 +631,16 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             Ok(false) => return Err("the card cannot be pinned onto the stack".into()),
             Err(e) => return Err(format!("the card was not pinned onto the stack: {e:?}")),
         }
+        if playing.look == Look::Vencord && joined() {
+            // SAFETY: as above.
+            let pinned = unsafe {
+                let joint = self.joint(&colours(Look::Vencord))?;
+                b.pin_into_wide(stack, &[joint], joint_at(room_height(large)))
+            };
+            if !matches!(pinned, Ok(true)) {
+                return Err("the card was not joined to the panel below".into());
+            }
+        }
         if !self.told.swap(true, Ordering::AcqRel) {
             // SAFETY: as above.
             let style = unsafe { b.describe_div(&self.memory, stack) }.unwrap_or_default();
@@ -613,6 +649,45 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             ));
         }
         Ok(height_of(playing.look, large))
+    }
+
+    /// What makes the card and the panel below one box: a line across, and under it a strip of the
+    /// card's colour over the panel's upper border and round corners. It takes no hits, so the
+    /// panel's own reach it.
+    ///
+    /// # Safety
+    /// As [`StackTop::begin`].
+    unsafe fn joint(&self, colours: &Colours) -> Result<Child, String> {
+        let block = |style: Style, children: &[Child]| {
+            // SAFETY: the caller's contract.
+            match unsafe {
+                self.builders.block(&Block {
+                    style,
+                    children,
+                    ..Block::default()
+                })
+            } {
+                Ok(built) if built.styled => Ok(built.element),
+                Ok(_) => Err("the style layout is not in this client".to_string()),
+                Err(e) => Err(format!("nothing added: {e:?}")),
+            }
+        };
+        let filled = |height: f32, color: u32| Style {
+            height: Some(Length::Px(height)),
+            shrink: Some(0.0),
+            background: Some(Hsla::rgb(color, 1.0)),
+            ..Style::default()
+        };
+        let line = block(filled(1.0, colours.border), &[])?;
+        let strip = block(filled(JOINT, colours.background), &[])?;
+        block(
+            Style {
+                flex: Some(Direction::Column),
+                padding: Some(Edges::xy(1.0, 0.0)),
+                ..filled(1.0 + JOINT, colours.side())
+            },
+            &[line, strip],
+        )
     }
 
     /// The card for `playing` in a panel `panel` pixels wide, its cover `large` or small, and the
@@ -929,7 +1004,11 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
 
         let card = named(
             Some(CARD_ID),
-            card_style(&colours, room_height(large)),
+            if joined() {
+                joined_style(&colours, room_height(large))
+            } else {
+                card_style(&colours, room_height(large))
+            },
             &rows,
         )?;
         let room = block(
@@ -1243,9 +1322,9 @@ mod tests {
         assert!(drawn.iter().any(|t| t == "A song"), "{drawn:?}");
         assert!(drawn.iter().any(|t| t == "Someone"), "{drawn:?}");
         assert_eq!(drawn.concat(), "A songSomeoneAn album01:0203:20🔀⏮⏯⏭🔁");
-        // The room is first among the stack's children, the pinned card after it.
+        // The room is first among the stack's children, the pinned card and its joint after it.
         let (ptr, len) = (stack[9] as *const [u64; 4], stack[10] as usize);
-        assert_eq!(len, 2, "{:?}", lines.lock().unwrap());
+        assert_eq!(len, 3, "{:?}", lines.lock().unwrap());
         // SAFETY: the stand-in push keeps `len` elements at `ptr`.
         let first = unsafe { ptr.read() };
         assert_ne!(first, [0; 4]);
@@ -1272,6 +1351,24 @@ mod tests {
         assert_eq!(texts().concat(), "A songSomeone🔀⏮⏯⏭🔁1:023:20");
         assert_eq!(h.taken(), h.room(), "{:?}", lines.lock().unwrap());
         assert!(compact::HEIGHT < room_height(None));
+        // The room and the card: that look is not joined to the panel below.
+        assert_eq!(stack[10], 2);
+    }
+
+    #[test]
+    fn a_joined_card_is_square_at_the_panel_and_its_line_lies_on_its_last_row() {
+        let height = room_height(None);
+        let card = joined_style(&Colours::DEFAULT, height);
+        assert_eq!(card.corners, Some([8.0, 8.0, 0.0, 0.0]));
+        assert_eq!(card.height, Some(Length::Px(height)), "no taller");
+        assert!((joint_at(height).top + 1.0 - height).abs() < f32::EPSILON);
+        // The sides are the panel's; under a light theme there is one border for all.
+        assert_ne!(Colours::DEFAULT.side(), Colours::DEFAULT.border);
+        let light = Colours {
+            border: 0x00dd_dddd,
+            ..Colours::DEFAULT
+        };
+        assert_eq!(light.side(), light.border);
     }
 
     #[test]
