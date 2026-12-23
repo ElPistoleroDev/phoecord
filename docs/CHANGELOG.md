@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- FakeDeafen on Windows: in Discord's new channel list your own row had no muted and deafened icons and no "Turn fake deafen on/off" in its right-click menu. Both are there now, as in the classic list.
+
 ## [1.5.6] - 2026-12-23
 
 ### Added
