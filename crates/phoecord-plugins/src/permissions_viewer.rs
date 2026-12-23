@@ -719,6 +719,11 @@ impl Permissions {
         self.lock().user_name(guild, user)
     }
 
+    /// A member's nickname in a server; `None` when they have none or it was not heard.
+    pub fn nickname(&self, guild: u64, user: u64) -> Option<String> {
+        self.lock().nicks.get(&(guild, user)).cloned()
+    }
+
     /// A user's own name, whatever they are called in a server; `None` when it was not heard.
     pub fn username(&self, user: u64) -> Option<String> {
         self.lock().users.username(user).map(str::to_owned)
@@ -1107,9 +1112,11 @@ impl PermissionsViewer {
         match target {
             Target::User { guild, user } => {
                 let found = self.model.user(guild, user)?;
+                // As Vencord's: the nickname, else the account's name (not the display name).
                 let name = self
                     .model
-                    .username(user)
+                    .nickname(guild, user)
+                    .or_else(|| self.model.username(user))
                     .or_else(|| self.model.member_name(guild, user))
                     .unwrap_or_else(|| host.t("window-unknown", &[("id", &user.to_string())]));
                 Some((named(Some(name)), found.holders))
@@ -1592,8 +1599,8 @@ mod tests {
         assert_eq!(window.title, "ann Permissions");
         let names: Vec<String> = left(window).into_iter().map(|l| l.0).collect();
         assert_eq!(names, ["Mod", "Helper", "@everyone"]);
-        // The account's name, not the nickname ("Bobby").
-        assert_eq!(session(user(6, Some(1)), &[])[0].title, "bob Permissions");
+        // The nickname, as Vencord's title has it, not the account's name ("bob").
+        assert_eq!(session(user(6, Some(1)), &[])[0].title, "Bobby Permissions");
         // Mod: every named permission, allowed or not, one line each.
         let lines = right(window);
         assert_eq!(lines.len(), known_bits().count());

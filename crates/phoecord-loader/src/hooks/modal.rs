@@ -33,6 +33,7 @@
 //! marks the root view dirty once the flag is up.
 
 mod listing;
+mod scrollbar;
 
 use crate::found::View;
 use crate::hooks::abi::Memory;

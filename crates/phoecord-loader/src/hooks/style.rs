@@ -190,6 +190,8 @@ pub struct Style {
     pub text_color: Option<Hsla>,
     /// In pixels, inherited by the text inside.
     pub text_size: Option<f32>,
+    /// The height of each line of the text inside, in pixels, inherited by it.
+    pub text_line: Option<f32>,
     /// The text's weight (400 regular, 600 semibold), inherited by the text inside.
     pub text_weight: Option<f32>,
     /// From 0 (invisible) to 1; inherited by everything inside (2.4.9's motion fades with it).
@@ -210,6 +212,8 @@ pub struct Style {
 /// `Option<FontWeight>`, a `f32` as GPUI keeps it.
 const FONT_WEIGHT: usize = 0x30;
 const FONT_SIZE: usize = 0x38;
+/// `Option<DefiniteLength>`: the height of a line (`StyleOffsets::line_height`).
+const LINE_HEIGHT: usize = 0x58;
 const TEXT_COLOR: usize = 0x88;
 const GROW: usize = 0xf0;
 const SHRINK: usize = 0xf8;
@@ -508,6 +512,10 @@ impl Style {
                 .map(|px| absolute(FONT_SIZE, NO_ABSOLUTE, px)),
         );
         fields.extend(
+            self.text_line
+                .map(|px| absolute(LINE_HEIGHT, NO_DEFINITE, px)),
+        );
+        fields.extend(
             self.text_weight
                 .map(|w| words(FONT_WEIGHT, NONE, SOME, &[w])),
         );
@@ -713,7 +721,7 @@ pub(crate) mod stand_in {
             // SAFETY: every offset below is inside the style.
             unsafe { at.add(offset).cast::<u32>().write_unaligned(value) }
         };
-        for offset in PADDING.into_iter().chain(GAPS) {
+        for offset in PADDING.into_iter().chain(GAPS).chain([LINE_HEIGHT]) {
             word(offset, NO_DEFINITE);
         }
         for offset in MARGIN
@@ -834,6 +842,7 @@ mod tests {
             radius: Some(12.0),
             text_color: Some(color),
             text_size: Some(14.0),
+            text_line: Some(16.0),
             text_weight: Some(600.0),
             opacity: Some(0.25),
             strike: false,
