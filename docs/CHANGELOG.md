@@ -20,6 +20,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - InstantScreenshare: with `autoMute` or `autoDeafen` on, the stream often ended as soon as it started: the server deletes one when you are muted while it is set up. The mute now comes two seconds after the start. A start cut short because the hotkey's keys also mute you in Discord is made once more.
 - SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
+- Turkish: the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
 
 ## [1.5.4] - 2026-12-23
 
