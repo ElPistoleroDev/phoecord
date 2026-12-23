@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
+- InstantScreenshare: choose what is shared (`source`, Windows x64): the main screen (the default, as before), a screen by its number from the left, the window in front, a window with your text in its title, or a camera or capture card by name (`sourceName`). When it is not there nothing is shared and a message says so. No restart needed. Not seen live yet.
 
 ## [1.5.4] - 2026-12-23
 
