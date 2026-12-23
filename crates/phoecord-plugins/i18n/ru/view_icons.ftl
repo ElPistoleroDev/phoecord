@@ -11,6 +11,7 @@ setting-img-size-option-2048 = 2048 px
 setting-img-size-option-4096 = 4096 px
 menu-view-avatar = Открыть аватар
 menu-view-server-avatar = Открыть аватар на сервере
+menu-view-decoration = Открыть украшение аватара
 menu-view-banner = Открыть баннер
 menu-view-icon = Открыть значок
 notice-not-known = Это изображение ещё не встречалось: откройте профиль или сервер один раз и попробуйте снова.

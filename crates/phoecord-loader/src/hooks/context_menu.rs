@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, status_presets, timezone_db};
+use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -82,6 +82,7 @@ macro_rules! sysv_saved {
 }
 
 mod grow;
+mod place;
 
 /// Where a menu's ids come from.
 pub enum IdSource {
@@ -2464,8 +2465,17 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     let target = match click {
         MenuClick::Message { message_id, .. } => Some(*message_id),
         MenuClick::Channel { channel_id, .. } => Some(*channel_id),
-        // The one user entry with a gate: only on your own accounts.
-        MenuClick::User { user_id, .. } if slot.plugin == status_presets::ID => Some(*user_id),
+        MenuClick::User {
+            user_id,
+            guild_id,
+            channel_id,
+        } => phoecord_plugins::menu_gate::user_target(
+            &slot.plugin,
+            &slot.entry,
+            *user_id,
+            *guild_id,
+            *channel_id,
+        ),
         _ => None,
     };
     if let MenuClick::Message { message_id, .. } = click
@@ -2487,6 +2497,13 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     }
     match click {
         MenuClick::User { guild_id: None, .. } if slot.plugin == permissions_viewer::PLUGIN_ID => {
+            false
+        }
+        // Vencord has "View Banner" in a server's menu only; the profile's banner runs this entry.
+        MenuClick::User { .. }
+            if slot.plugin == phoecord_plugins::view_icons::PLUGIN_ID
+                && slot.entry == phoecord_plugins::view_icons::MENU_BANNER =>
+        {
             false
         }
         // ExportMessages' user entry is for a DM's menu; a server's channels have their own.

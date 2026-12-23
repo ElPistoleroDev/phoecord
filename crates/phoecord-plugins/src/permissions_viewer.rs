@@ -1068,9 +1068,8 @@ impl PermissionsViewer {
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("PermissionsViewer".into());
         m.menu = vec![
-            MenuEntry::new(MENU_USER, "menu-view-permissions")
-                .with_icon("ShieldLock")
-                .in_menu(MenuKind::User),
+            // Under "Roles", without an icon, as Vencord's.
+            MenuEntry::new(MENU_USER, "menu-view-permissions").in_menu(MenuKind::User),
             MenuEntry::new(MENU_SERVER, "menu-view-permissions")
                 .with_icon("ShieldLock")
                 .in_menu(MenuKind::Server),

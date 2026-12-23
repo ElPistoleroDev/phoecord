@@ -11,6 +11,7 @@ setting-img-size-option-2048 = 2048 px
 setting-img-size-option-4096 = 4096 px
 menu-view-avatar = Ver avatar
 menu-view-server-avatar = Ver avatar del servidor
+menu-view-decoration = Ver decoración del avatar
 menu-view-banner = Ver banner
 menu-view-icon = Ver icono
 notice-not-known = Esta imagen aún no se ha visto: abre el perfil o el servidor una vez y vuelve a intentarlo.

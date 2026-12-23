@@ -332,6 +332,8 @@ struct MarkMap {
     items: HashMap<u64, Mark>,
     /// The ids in `items`, the one set longest ago first.
     order: VecDeque<u64>,
+    /// Who wrote them, for the entry in their menu ([`Marks::deleted_from`]).
+    authors: HashMap<u64, u64>,
 }
 
 /// The deleted and edited messages by id, for a UI that marks their rows, as the settings show
@@ -588,9 +590,35 @@ impl Marks {
             .collect()
     }
 
+    /// Whose deleted messages are kept, as the menu gate has them
+    /// ([`pair`](crate::menu_gate::pair) of the author and the channel, and of the author and 0).
+    pub fn deleted_from(&self) -> Vec<u64> {
+        let map = self.lock();
+        let mut out = Vec::new();
+        for id in &map.order {
+            if let (Some(mark), Some(&author)) = (map.items.get(id), map.authors.get(id))
+                && mark.deleted
+            {
+                out.push(crate::menu_gate::pair(author, mark.channel_id));
+                out.push(crate::menu_gate::pair(author, 0));
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Says who wrote message `id`, before its mark is set.
+    fn set_author(&self, id: u64, author: Option<u64>) {
+        if let Some(author) = author {
+            self.lock().authors.insert(id, author);
+        }
+    }
+
     fn remove(&self, id: u64) -> Option<Mark> {
         let mark = {
             let mut map = self.lock();
+            map.authors.remove(&id);
             let mark = map.items.remove(&id)?;
             map.order.retain(|&known| known != id);
             mark
@@ -614,6 +642,7 @@ impl Marks {
                 break;
             };
             map.items.remove(&oldest);
+            map.authors.remove(&oldest);
         }
         drop(map);
         crate::menu_gate::changed();
@@ -624,6 +653,7 @@ impl Marks {
         let mut map = self.lock();
         map.items.clear();
         map.order.clear();
+        map.authors.clear();
         drop(map);
         crate::menu_gate::changed();
     }
@@ -1241,7 +1271,14 @@ impl MessageLogger {
     /// Puts the mark of `id` as the settings show it.
     fn sync_mark(&self, host: &dyn Host, s: &Settings, st: &State, id: u64) {
         match st.logged.get(&id).and_then(|e| Self::mark_of(host, s, e)) {
-            Some(mark) => self.marks.set(id, mark, LOGGED_LIMIT),
+            Some(mark) => {
+                let author = st
+                    .logged
+                    .get(&id)
+                    .and_then(|e| e.msg.id_at(&["author", "id"]));
+                self.marks.set_author(id, author);
+                self.marks.set(id, mark, LOGGED_LIMIT);
+            }
             None => {
                 self.marks.remove(id);
             }

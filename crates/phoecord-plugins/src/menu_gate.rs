@@ -11,6 +11,8 @@
 //!   `action_visible` has them;
 //! * VoiceChatUtilities' "Voice Tools" and VoiceChannelLog's entry: voice and stage channels;
 //! * StatusPresets' "Status presets…": your own user menu, of any account signed in here;
+//! * ViewIcons' "View Server Avatar" and "View Avatar Decoration": users who have one;
+//! * MessageLogger's "Clear Deleted Messages": users it kept a deleted message of in the channel;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
 //!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
 //!   image, and so on. Those are decided from the flags PhoeCord keeps of every message it saw
@@ -25,7 +27,8 @@
 //! always drawn.
 
 use crate::{
-    message_logger, status_presets, voice_channel_log, voice_chat_utilities, voice_download,
+    message_logger, status_presets, view_icons, voice_channel_log, voice_chat_utilities,
+    voice_download,
 };
 use phoecord_core::MenuWhen;
 use phoecord_core::message_facts::{self, bit};
@@ -62,13 +65,42 @@ pub enum Kind {
     OwnAccounts = 12,
     /// Messages with a PDF ([`MenuWhen::HasPdfs`]).
     WithPdfs = 13,
+    /// Members with an avatar of their own in a server ([`pair`] of the user and the server):
+    /// "View Server Avatar" is drawn on these.
+    ServerAvatars = 14,
+    /// Users with an avatar decoration: "View Avatar Decoration" is drawn on these.
+    Decorations = 15,
+    /// Users MessageLogger kept a deleted message of ([`pair`] of the user and the channel, and of
+    /// the user and 0 for any channel): "Clear Deleted Messages" is drawn on these.
+    DeletedFrom = 16,
+}
+
+/// Two ids as the one number a set holds.
+pub fn pair(a: u64, b: u64) -> u64 {
+    a.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(31) ^ b
+}
+
+/// What the set of a user menu's entry holds for this user, server and channel; `None` for an
+/// entry that is drawn for every user.
+pub fn user_target(
+    plugin: &str,
+    entry: &str,
+    user: u64,
+    guild: Option<u64>,
+    channel: Option<u64>,
+) -> Option<u64> {
+    match code(plugin, entry)? {
+        6 => Some(pair(user, guild.unwrap_or(0))),
+        8 => Some(pair(user, channel.unwrap_or(0))),
+        _ => Some(user),
+    }
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 16] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -82,6 +114,9 @@ impl Kind {
         Kind::DeletedMessages,
         Kind::OwnAccounts,
         Kind::WithPdfs,
+        Kind::ServerAvatars,
+        Kind::Decorations,
+        Kind::DeletedFrom,
     ];
 
     /// The kind of message flag this is, `None` for the sets that are not of messages' flags.
@@ -118,6 +153,9 @@ impl Kind {
             3 => Some(Kind::LoggedMessages),
             4 => Some(Kind::NonVoiceChannels),
             5 => Some(Kind::OwnAccounts),
+            6 => Some(Kind::ServerAvatars),
+            7 => Some(Kind::Decorations),
+            8 => Some(Kind::DeletedFrom),
             c if c > WHEN_CODE => Kind::from_u8(c - WHEN_CODE).filter(|k| k.flag().is_some()),
             _ => None,
         }
@@ -130,6 +168,8 @@ impl Kind {
         match self {
             Kind::VoiceMessages => 8_192,
             Kind::LoggedMessages | Kind::DeletedMessages => 20_000,
+            Kind::ServerAvatars | Kind::Decorations => 20_000,
+            Kind::DeletedFrom => 40_000,
             Kind::NonVoiceChannels => 50_000,
             Kind::OwnAccounts => 64,
             _ => message_facts::KEPT,
@@ -145,6 +185,9 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
         Kind::DeletedMessages => message_logger::shared_marks().deleted_ids(),
         Kind::NonVoiceChannels => voice_chat_utilities::non_voice_channels(),
         Kind::OwnAccounts => message_facts::accounts(),
+        Kind::ServerAvatars => view_icons::shared_icons().server_avatars(),
+        Kind::Decorations => view_icons::shared_icons().decorated(),
+        Kind::DeletedFrom => message_logger::shared_marks().deleted_from(),
         other => other
             .flag()
             .map(|f| message_facts::shared().ids(f))
@@ -188,6 +231,9 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
         (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS)
         | (voice_channel_log::PLUGIN_ID, voice_channel_log::MENU_LOG) => Some(4),
         (status_presets::ID, status_presets::MENU) => Some(5),
+        (view_icons::PLUGIN_ID, view_icons::MENU_SERVER_AVATAR) => Some(6),
+        (view_icons::PLUGIN_ID, view_icons::MENU_DECORATION) => Some(7),
+        (message_logger::PLUGIN_ID, message_logger::MENU_CLEAR_DELETED) => Some(8),
         _ => None,
     }
 }
@@ -206,6 +252,9 @@ pub fn answer(code: u8, target: u64) -> bool {
         3 => message_logger::shared_marks().get(target).is_some(),
         4 => voice_chat_utilities::is_voice_channel(target),
         5 => message_facts::is_account(target),
+        6 => snapshot(Kind::ServerAvatars).contains(&target),
+        7 => snapshot(Kind::Decorations).contains(&target),
+        8 => snapshot(Kind::DeletedFrom).contains(&target),
         c => Kind::of_code(c)
             .and_then(Kind::flag)
             .is_none_or(|f| message_facts::shared().has(target, f)),
@@ -241,6 +290,9 @@ mod tests {
             ("voice_chat_utilities", "voice_tools"),
             ("status_presets", "status_presets"),
             ("voice_channel_log", "voice_channel_log"),
+            ("view_icons", "view_server_avatar"),
+            ("view_icons", "view_avatar_decoration"),
+            ("message_logger", "clear_deleted_messages"),
         ] {
             assert!(code(p, e).is_some(), "{p}/{e}");
         }
@@ -257,6 +309,39 @@ mod tests {
             let pushed = snapshot(Kind::OwnAccounts);
             assert_eq!(answer_from(code, user, |_, id| pushed.contains(&id)), shown);
         }
+    }
+
+    #[test]
+    fn a_user_entry_is_told_by_the_user_and_where_the_menu_is() {
+        let target = |plugin, entry, guild, channel| user_target(plugin, entry, 5, guild, channel);
+        assert_eq!(
+            target("view_icons", "view_server_avatar", Some(10), Some(20)),
+            Some(pair(5, 10))
+        );
+        assert_eq!(
+            target("view_icons", "view_avatar_decoration", Some(10), None),
+            Some(5)
+        );
+        assert_eq!(
+            target(
+                "message_logger",
+                "clear_deleted_messages",
+                Some(10),
+                Some(20)
+            ),
+            Some(pair(5, 20))
+        );
+        assert_eq!(
+            target("message_logger", "clear_deleted_messages", None, None),
+            Some(pair(5, 0))
+        );
+        assert_eq!(
+            target("status_presets", "status_presets", None, None),
+            Some(5)
+        );
+        assert_eq!(target("view_icons", "view_avatar", Some(10), None), None);
+        assert_ne!(pair(5, 10), pair(10, 5));
+        assert_ne!(pair(5, 10), pair(5, 11));
     }
 
     #[test]
@@ -295,7 +380,7 @@ mod tests {
             assert_eq!(Kind::from_u8(k as u8), Some(k));
         }
         assert_eq!(Kind::from_u8(0), None);
-        for code in 1..=4 {
+        for code in 1..=8 {
             assert!(Kind::of_code(code).is_some());
         }
     }
