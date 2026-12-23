@@ -269,6 +269,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/better_sessions.ftl"),
     ),
+    (
+        "better_sessions",
+        "tr",
+        include_str!("../i18n/tr/better_sessions.ftl"),
+    ),
     ("commands", "en", include_str!("../i18n/en/commands.ftl")),
     ("commands", "ru", include_str!("../i18n/ru/commands.ftl")),
     ("commands", "pl", include_str!("../i18n/pl/commands.ftl")),
@@ -550,6 +555,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_role_dot.ftl"),
     ),
     (
+        "better_role_dot",
+        "tr",
+        include_str!("../i18n/tr/better_role_dot.ftl"),
+    ),
+    (
         "copy_user_urls",
         "en",
         include_str!("../i18n/en/copy_user_urls.ftl"),
@@ -583,6 +593,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "account_panel_server_profile",
         "es",
         include_str!("../i18n/es/account_panel_server_profile.ftl"),
+    ),
+    (
+        "account_panel_server_profile",
+        "tr",
+        include_str!("../i18n/tr/account_panel_server_profile.ftl"),
     ),
     (
         "account_panel_server_profile",
@@ -710,6 +725,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/add_attachments.ftl"),
     ),
     (
+        "add_attachments",
+        "tr",
+        include_str!("../i18n/tr/add_attachments.ftl"),
+    ),
+    (
         "export_messages",
         "en",
         include_str!("../i18n/en/export_messages.ftl"),
@@ -788,6 +808,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "active_account_notifications",
         "es",
         include_str!("../i18n/es/active_account_notifications.ftl"),
+    ),
+    (
+        "active_account_notifications",
+        "tr",
+        include_str!("../i18n/tr/active_account_notifications.ftl"),
     ),
     (
         "custom_sounds",
@@ -1214,6 +1239,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/bigger_stream_preview.ftl"),
     ),
     (
+        "bigger_stream_preview",
+        "tr",
+        include_str!("../i18n/tr/bigger_stream_preview.ftl"),
+    ),
+    (
         "show_me_your_name",
         "en",
         include_str!("../i18n/en/show_me_your_name.ftl"),
@@ -1334,6 +1364,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/anonymise_file_names.ftl"),
     ),
     (
+        "anonymise_file_names",
+        "tr",
+        include_str!("../i18n/tr/anonymise_file_names.ftl"),
+    ),
+    (
         "anti_rickroll",
         "en",
         include_str!("../i18n/en/anti_rickroll.ftl"),
@@ -1352,6 +1387,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "anti_rickroll",
         "es",
         include_str!("../i18n/es/anti_rickroll.ftl"),
+    ),
+    (
+        "anti_rickroll",
+        "tr",
+        include_str!("../i18n/tr/anti_rickroll.ftl"),
     ),
     (
         "better_activities",
@@ -1374,6 +1414,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_activities.ftl"),
     ),
     (
+        "better_activities",
+        "tr",
+        include_str!("../i18n/tr/better_activities.ftl"),
+    ),
+    (
         "ansi_colors",
         "en",
         include_str!("../i18n/en/ansi_colors.ftl"),
@@ -1392,6 +1437,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ansi_colors",
         "es",
         include_str!("../i18n/es/ansi_colors.ftl"),
+    ),
+    (
+        "ansi_colors",
+        "tr",
+        include_str!("../i18n/tr/ansi_colors.ftl"),
     ),
     (
         "clear_urls",
@@ -2426,6 +2476,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/better_settings.ftl"),
     ),
     (
+        "better_settings",
+        "tr",
+        include_str!("../i18n/tr/better_settings.ftl"),
+    ),
+    (
         "fix_spotify_embeds",
         "en",
         include_str!("../i18n/en/fix_spotify_embeds.ftl"),
@@ -2464,6 +2519,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_youtube_embeds",
         "es",
         include_str!("../i18n/es/better_youtube_embeds.ftl"),
+    ),
+    (
+        "better_youtube_embeds",
+        "tr",
+        include_str!("../i18n/tr/better_youtube_embeds.ftl"),
     ),
     (
         "instant_screenshare",
