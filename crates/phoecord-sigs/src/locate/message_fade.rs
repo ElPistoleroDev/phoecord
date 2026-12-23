@@ -20,6 +20,13 @@ const MOST: usize = 0x30;
 /// displacement, the jump skipping the displacement's last byte.
 const TRUE_X86: [u8; 4] = [0xB0, 0x01, 0xEB, 0x01];
 
+/// A near call's length, and what the client does with the answer next: `test al, al`.
+const CALL_X86: usize = 5;
+const TEST_AL: [u8; 2] = [0x84, 0xC0];
+const NOP: u8 = 0x90;
+/// `or al, 1` over that test.
+const TRUE_AFTER_X86: [u8; 2] = [0x0C, 0x01];
+
 /// `mov w0, #1` over the `bl`: the check answers true without being called.
 const TRUE_ARM64: [u8; 4] = 0x5280_0020_u32.to_le_bytes();
 
@@ -61,21 +68,44 @@ pub fn message_fade(ix: &Index<'_>) -> Found<MessageFade> {
 /// The patches that make both call sites answer true, in the order to write them.
 pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     let found = message_fade(ix)?;
-    let answer: &[u8] = if ix.isa == Isa::Aarch64 {
-        &TRUE_ARM64
-    } else {
-        &TRUE_X86
-    };
-    for site in [found.arrival, found.deletion] {
-        // The writer takes a patch inside one cache line.
-        if site / 64 != (site + answer.len() - 1) / 64 {
-            return Err(format!("the call at {site:#x} crosses a cache line"));
+    let patch = |site: usize| -> Found<CodePatch> {
+        if ix.isa == Isa::Aarch64 {
+            // Four aligned bytes never cross a line.
+            return CodePatch::at(ix, site, &TRUE_ARM64);
         }
+        let after = ix
+            .image
+            .read(site + CALL_X86, 1 + TEST_AL.len())
+            .unwrap_or_default();
+        let (at, answer) = answer_x86(site, after)?;
+        CodePatch::at(ix, at, answer)
+    };
+    Ok([patch(found.arrival)?, patch(found.deletion)?])
+}
+
+/// Where the x86-64 call at `site` is made to answer true, and with which bytes. The writer takes
+/// a patch inside one cache line only: a call that crosses one is left alone, and the `test al, al`
+/// right after it (`after`) made `or al, 1` instead, which sets the flags as for true and leaves
+/// `al` at 1 (the arrival's call on Canary 2.0.102155).
+fn answer_x86(site: usize, after: &[u8]) -> Found<(usize, &'static [u8])> {
+    let inside = |at: usize, len: usize| at / 64 == (at + len - 1) / 64;
+    if inside(site, TRUE_X86.len()) {
+        return Ok((site, &TRUE_X86));
     }
-    Ok([
-        CodePatch::at(ix, found.arrival, answer)?,
-        CodePatch::at(ix, found.deletion, answer)?,
-    ])
+    // The compiler may put a `nop` between the call and the test.
+    let gap = usize::from(after.first() == Some(&NOP));
+    let test = site + CALL_X86 + gap;
+    if !after[gap..].starts_with(&TEST_AL) {
+        return Err(format!(
+            "the call at {site:#x} crosses a cache line and no test of its answer follows ({after:02x?})"
+        ));
+    }
+    if !inside(test, TRUE_AFTER_X86.len()) {
+        return Err(format!(
+            "the call and the test at {site:#x} cross a cache line"
+        ));
+    }
+    Ok((test, &TRUE_AFTER_X86))
 }
 
 /// The one hookable call to `target` in `func` whose boolean result is branched on right after.
@@ -161,4 +191,26 @@ fn is_instant_check_arm64(ix: &Index<'_>, start: usize) -> bool {
         )
     });
     reads_globals && answers_byte
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_across_a_cache_line_is_answered_at_the_test_after_it() {
+        let test = [0x84, 0xC0, 0x74];
+        assert_eq!(answer_x86(0x1000, &test), Ok((0x1000, &TRUE_X86[..])));
+        assert_eq!(answer_x86(0x103C, &[]), Ok((0x103C, &TRUE_X86[..])));
+        // Three bytes before the line's end, as Canary 2.0.102155's, which has a `nop` after it.
+        let at = 0x1_4810_7EBD;
+        assert_eq!(answer_x86(at, &test), Ok((at + 5, &TRUE_AFTER_X86[..])));
+        assert_eq!(
+            answer_x86(at, &[0x90, 0x84, 0xC0]),
+            Ok((at + 6, &TRUE_AFTER_X86[..]))
+        );
+        assert!(answer_x86(at, &[0x89, 0xC3, 0x90]).is_err());
+        assert!(answer_x86(at, &[0x90]).is_err());
+        assert!(answer_x86(at, &[]).is_err());
+    }
 }
