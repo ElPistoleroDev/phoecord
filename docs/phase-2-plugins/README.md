@@ -6,11 +6,11 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.3. **108 tasks: 95 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
+23.12.2026, release 1.5.4. **108 tasks: 95 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
 
 | Left to do | Owner |
 |:--|:--|
-| **P.94** InstantScreenshare: the list of sources, auto mute or deafen on join | Nanda |
+| **P.94** InstantScreenshare: the list of sources | Nanda |
 | **P.96** Translate: the toolbar button on Linux | jinjer |
 | **P.98** FakeDeafen: the mark and the menu entry on Linux | Nanda |
 | **P.104** WebScreenShare ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) | meeeooooowwwwwww |
@@ -88,7 +88,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.91** | CopyUserURLs | ✅ done | meeeooooowwwwwww | — |
 | **P.92** | macOS Phoenix discovery | ✅ done | ctyzc | — |
 | **P.93** | macOS proxy-only launch | ✅ done | ctyzc | — |
-| **P.94** | InstantScreenshare | 🛠 partly done, 1.4.4 | Nanda | step 2: the list of sources (screens, windows, cameras), auto mute or deafen on join |
+| **P.94** | InstantScreenshare | 🛠 partly done, 1.5.0 | Nanda | the list of sources (screens, windows, cameras) |
 | **P.95** | FakeNitro, themes and app icons | ✅ done, 1.3.5 | ctyzc | — |
 | **P.96** | Translate, toolbar button | 🛠 partly done, 1.4.4 | jinjer | the button in Discord's own message toolbar on Linux by default (`PHOECORD_HOVER_BAR=1` turns it on, not seen live) |
 | **P.97** | RoleColorEverywhere (`voiceUsers`) | ✅ done, 1.5.1 | jinjer | Linux |

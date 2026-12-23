@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-23
+
 ### Added
 
 - A user's menu has its entries where Vencord has them (Discord 2.0.101989): "View Permissions" under "Roles" without an icon, and at the end, in a section of their own, "View Avatar", "View Server Avatar", "View Avatar Decoration" and "View Reviews". The server avatar and the decoration are listed only for someone who has one, MessageLogger's "Clear Deleted Messages" only for someone it kept a deleted message of in that channel. "View Banner" is gone from this menu, as in Vencord; a click on the banner in a profile opens it.
