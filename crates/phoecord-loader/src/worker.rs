@@ -1717,6 +1717,29 @@ pub fn media_buttons_surface(
     if !clicks.route() {
         return log.log("media buttons: off, clicks not routed");
     }
+    match scan.profile_press() {
+        // SAFETY: each address is the unique match of that function's locator in this image, and
+        // each offset was read from the client's own code.
+        Ok(press) => unsafe {
+            clicks.take_presses(media_buttons::Press {
+                hovered: std::mem::transmute::<usize, crate::hooks::account_profile::Hovered>(
+                    base + press.hitbox_is_hovered as usize,
+                ),
+                interactivity: std::mem::transmute::<usize, crate::hooks::element::Accessor>(
+                    base + styling.target.interactivity_rva as usize,
+                ),
+                alloc: std::mem::transmute::<
+                    usize,
+                    unsafe extern "C-unwind" fn(usize, usize) -> usize,
+                >(base + styling.target.alloc_rva as usize),
+                listeners: press.mouse_down_listeners as usize,
+                propagate_event: press.propagate_event as usize,
+            });
+        },
+        Err(e) => log.log(&format!(
+            "media buttons: the video's button takes clicks, not presses ({e})"
+        )),
+    }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     log.log(&format!(

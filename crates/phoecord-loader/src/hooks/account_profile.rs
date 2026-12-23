@@ -40,18 +40,18 @@ const HEIGHT: f32 = 50.0;
 const INSET: f32 = 12.0;
 
 /// GPUI's `DispatchPhase::Bubble`.
-const BUBBLE: u8 = 0;
+pub(crate) const BUBBLE: u8 = 0;
 /// In a `MouseDownEvent`: the position, two `f32`s.
 const EVENT_POSITION: usize = 0x08;
 /// In a `MouseDownEvent`: the button.
-const EVENT_BUTTON: usize = 0x10;
-const LEFT: u8 = 2;
+pub(crate) const EVENT_BUTTON: usize = 0x10;
+pub(crate) const LEFT: u8 = 2;
 const RIGHT: u8 = 3;
 
 /// One listener: the box's data pointer, then its vtable.
-const LISTENER: usize = 16;
+pub(crate) const LISTENER: usize = 16;
 /// An empty `Vec`: no capacity, a dangling pointer of the element's alignment, no length.
-const EMPTY: [usize; 3] = [0, 8, 0];
+pub(crate) const EMPTY: [usize; 3] = [0, 8, 0];
 
 /// How much of a view's state is searched for the handle, and of each box it points to.
 pub(crate) const STATE_BYTES: usize = 0x2000;
@@ -335,17 +335,17 @@ unsafe fn press(
     }
 }
 
-type Listener = unsafe extern "C-unwind" fn(usize, usize, u8, usize, usize, usize);
+pub(crate) type Listener = unsafe extern "C-unwind" fn(usize, usize, u8, usize, usize, usize);
 
 /// A Rust `dyn Fn` vtable of a closure with nothing in it: the client frees nothing.
 #[repr(C)]
-struct VTable {
-    drop_in_place: usize,
-    size: usize,
-    align: usize,
-    call_once: Listener,
-    call_mut: Listener,
-    call: Listener,
+pub(crate) struct VTable {
+    pub(crate) drop_in_place: usize,
+    pub(crate) size: usize,
+    pub(crate) align: usize,
+    pub(crate) call_once: Listener,
+    pub(crate) call_mut: Listener,
+    pub(crate) call: Listener,
 }
 
 static VTABLE: VTable = VTable {

@@ -31,20 +31,27 @@
 //! and plays a video in PictureInPicture's window (`crate::video_window`). The client's player is
 //! not paused and its position is not read.
 //!
+//! The video's button takes the **press** instead, where the client's mouse-down listeners are
+//! located ([`Press`]): blocking the pointer under it did not keep a click from starting the
+//! client's player in the chat (seen on Stable 2.0.101989), so a left press on the button runs
+//! the action and goes no further. Elsewhere it takes the click, as the voice button does.
+//!
 //! **Not run on Phoenix** (2.5.1): the views' renders, the links' places and the buttons' look
 //! want a live run on Stable.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
+use crate::hooks::account_profile::{BUBBLE, EMPTY, EVENT_BUTTON, Hovered, LEFT, LISTENER, VTable};
 use crate::hooks::element::{
-    Block, Builders, Child, Click, Composed, ElementError, Hover, Placement, holds_element, intern,
+    Accessor, Block, Builders, Child, Click, Composed, ElementError, Hover, Placement,
+    holds_element, intern,
 };
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Edges, Hsla, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The click keys of the buttons: past the other surfaces' bases.
@@ -397,14 +404,131 @@ pub type Action = Arc<dyn Fn(Kind, &str) + Send + Sync>;
 pub struct MediaClicks {
     links: Links,
     action: Action,
+    press: OnceLock<Press>,
 }
+
+/// What taking a press needs of the client.
+#[derive(Clone, Copy)]
+pub struct Press {
+    /// `Hitbox::is_hovered`.
+    pub hovered: Hovered,
+    /// A `Div`'s interactivity.
+    pub interactivity: Accessor,
+    /// The client's `__rust_alloc`.
+    pub alloc: unsafe extern "C-unwind" fn(usize, usize) -> usize,
+    /// `Interactivity` offset of the mouse-down listeners.
+    pub listeners: usize,
+    /// `App` offset of `propagate_event`.
+    pub propagate_event: usize,
+}
+
+/// The listener's data is only its slot, so the rest is here: one surface per process.
+static PRESSED: OnceLock<Arc<MediaClicks>> = OnceLock::new();
+
+/// # Safety
+/// The client calls this through [`VTABLE`] only, with its own arguments to a mouse-down
+/// listener, on its UI thread.
+unsafe extern "C-unwind" fn on_press(
+    data: usize,
+    event: usize,
+    phase: u8,
+    hitbox: usize,
+    window: usize,
+    app: usize,
+) {
+    // Nothing may unwind into the client's event dispatch.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(clicks) = PRESSED.get() {
+            // SAFETY: forwarded from the client's call.
+            unsafe { clicks.pressed(data - 1, event, phase, hitbox, window, app) };
+        }
+    }));
+}
+
+/// A closure of nothing but its slot (the data word, never read through): the client frees
+/// nothing.
+static VTABLE: VTable = VTable {
+    drop_in_place: 0,
+    size: 0,
+    align: 1,
+    call_once: on_press,
+    call_mut: on_press,
+    call: on_press,
+};
 
 impl MediaClicks {
     pub fn new(action: Action) -> Arc<MediaClicks> {
         Arc::new(MediaClicks {
             links: Links::new(),
             action,
+            press: OnceLock::new(),
         })
+    }
+
+    /// Lets the video's button take presses. Set once, before the first draw.
+    ///
+    /// # Safety
+    /// `press`'s functions and offsets must be the client's own.
+    pub unsafe fn take_presses(self: &Arc<Self>, press: Press) {
+        if PRESSED.set(self.clone()).is_ok() {
+            let _ = self.press.set(press);
+        }
+    }
+
+    /// Gives the `Div` at `div` the press listener of `slot`; `false`, leaving it as it was, when
+    /// it has one already or the client has no memory.
+    ///
+    /// # Safety
+    /// `div` must be a `Div` `div()` has just made, on the client's UI thread.
+    unsafe fn listen(press: &Press, div: usize, slot: usize) -> bool {
+        // SAFETY: the caller's contract and `take_presses`'. The list is inside the
+        // interactivity; an empty one owns nothing, and the buffer is the client's allocation of
+        // one listener, which it frees.
+        unsafe {
+            let list = ((press.interactivity)(div) + press.listeners) as *mut [usize; 3];
+            if list.read() != EMPTY {
+                return false;
+            }
+            let buffer = (press.alloc)(LISTENER, 8) as *mut [usize; 2];
+            if buffer.is_null() {
+                return false;
+            }
+            buffer.write([slot + 1, (&raw const VTABLE) as usize]);
+            list.write([1, buffer as usize, 1]);
+        }
+        true
+    }
+
+    /// A left press on the button of `slot`: stopped from going further, then the action.
+    ///
+    /// # Safety
+    /// The arguments must be a mouse-down listener's.
+    unsafe fn pressed(
+        &self,
+        slot: usize,
+        event: usize,
+        phase: u8,
+        hitbox: usize,
+        window: usize,
+        app: usize,
+    ) {
+        let Some(press) = self.press.get() else {
+            return;
+        };
+        if phase != BUBBLE || event == 0 {
+            return;
+        }
+        // SAFETY: `event` is the client's `&MouseDownEvent`; `hovered` gets the listener's own
+        // hitbox and window.
+        let ours = unsafe {
+            (event as *const u8).add(EVENT_BUTTON).read() == LEFT && (press.hovered)(hitbox, window)
+        };
+        if !ours {
+            return;
+        }
+        // SAFETY: `propagate_event` is a `bool` of the listener's `App`.
+        unsafe { ((app + press.propagate_event) as *mut u8).write(0) };
+        self.press(slot);
     }
 
     /// Runs the click of `slot` (a key less [`MEDIA_KEYS`]).
@@ -478,11 +602,37 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
             },
             ..Block::default()
         };
-        // SAFETY: forwarded from the caller's contract.
-        let button = unsafe { self.builders.block(&button)? };
-        if !button.clickable {
-            return Ok(false);
+        let mut listening = false;
+        let mut pressed = None;
+        if self.kind == Kind::Video
+            && let Some(press) = self.clicks.press.get()
+        {
+            let mut held = Block {
+                id: Some(id),
+                click: None,
+                ..button
+            };
+            held.style.pointer = true;
+            // SAFETY: forwarded from the caller's contract; the listener is written into the
+            // `div` just made.
+            let built = unsafe {
+                self.builders.block_with(&held, |div| {
+                    listening = MediaClicks::listen(press, div, slot);
+                })?
+            };
+            pressed = listening.then_some(built);
         }
+        let button = match pressed {
+            Some(built) => built,
+            None => {
+                // SAFETY: forwarded from the caller's contract.
+                let built = unsafe { self.builders.block(&button)? };
+                if !built.clickable {
+                    return Ok(false);
+                }
+                built
+            }
+        };
         let pinned = [button.element];
         let composed = Composed {
             pinned: Some((
@@ -747,6 +897,54 @@ mod tests {
         clicks.press(slot);
         clicks.press(slot + 1);
         assert_eq!(*seen.lock().unwrap(), [(Kind::Video, VIDEO.to_owned())]);
+    }
+
+    #[test]
+    fn a_left_press_on_the_button_runs_the_action_and_goes_no_further() {
+        unsafe extern "C-unwind" fn hovered(hitbox: usize, _: usize) -> bool {
+            hitbox == 1
+        }
+        unsafe extern "C-unwind" fn accessor(div: usize) -> usize {
+            div
+        }
+        unsafe extern "C-unwind" fn alloc(_: usize, _: usize) -> usize {
+            0
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let got = seen.clone();
+        let clicks = MediaClicks::new(Arc::new(move |_, url: &str| {
+            got.lock().unwrap().push(url.to_owned());
+        }));
+        assert!(
+            clicks
+                .press
+                .set(Press {
+                    hovered,
+                    interactivity: accessor,
+                    alloc,
+                    listeners: 0,
+                    propagate_event: 3,
+                })
+                .is_ok()
+        );
+        let slot = clicks.links.slot(Kind::Video, VIDEO);
+        let mut event = [0u8; 32];
+        let mut app = [1u8; 8];
+        let mut send = |button: u8, phase: u8, hitbox: usize| {
+            event[EVENT_BUTTON] = button;
+            app = [1; 8];
+            let (e, a) = (event.as_ptr() as usize, app.as_mut_ptr() as usize);
+            // SAFETY: the event and the app are the test's own buffers.
+            unsafe { clicks.pressed(slot, e, phase, hitbox, 0, a) };
+            app[3]
+        };
+        // Another button, the capture phase, the pointer elsewhere: the press goes on.
+        assert_eq!(send(LEFT + 1, BUBBLE, 1), 1);
+        assert_eq!(send(LEFT, BUBBLE + 1, 1), 1);
+        assert_eq!(send(LEFT, BUBBLE, 2), 1);
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(send(LEFT, BUBBLE, 1), 0);
+        assert_eq!(*seen.lock().unwrap(), [VIDEO.to_owned()]);
     }
 
     /// On Stable 2.0.101989 the client lays the player out in one of two ways, and the root it is
