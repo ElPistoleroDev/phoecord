@@ -71,6 +71,7 @@ pub fn engine_from(
     let notify = crate::hooks::overlay::notifier(crate::hooks::overlay::shared(), desktop_notify);
     let mut shared =
         Shared::with_network_and_notifier(paths.data.join("plugins"), net, Box::new(notify));
+    phoecord_plugins::outside::set_toaster(crate::hooks::overlay::toaster);
     shared.messages = phoecord_plugins::late::saw_frame;
     shared.config_path = paths.config.clone();
     // A plugin's modal is shown by the layer host's hook, once that is installed (2.3.12).

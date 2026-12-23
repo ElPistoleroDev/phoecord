@@ -3,10 +3,11 @@
 //! loader pipe, draws it, and sends back what the user does (`ui.event` `modal_event`). Several
 //! clients (Stable and Canary) may share the proxy: each has a queue of its own, and a window goes
 //! to the one whose click asked for it. A channel or message link a plugin opens
-//! (`Host::open_link_in_client`) takes the same way.
+//! (`Host::open_link_in_client`) takes the same way, and so does a toast ([`toast`]).
 
 use phoecord_core::Modal;
-use phoecord_loader::ipc::{self, ModalOp, Msg};
+use phoecord_loader::ipc::{self, ModalOp, Msg, WireToast};
+use phoecord_plugins::outside::{Toast, ToastKind};
 use phoecord_transport::client_link::{Asked, ClientLinkSink, on_screen};
 use phoecord_transport::modal::ModalSink;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -139,6 +140,30 @@ impl ModalRelay {
         state.drop_gone();
     }
 
+    /// Hands `toast` to the client whose click is handled now, else to the one `account` is
+    /// signed in to, else to the newest; `false` when no loader is there.
+    pub fn toast(&self, account: Option<u64>, toast: &Toast) -> bool {
+        let mut state = self.state();
+        state.drop_gone();
+        // No window has an empty id: this only asks for the place.
+        let Some(pid) = state.place(account, &Default::default()) else {
+            return false;
+        };
+        let op = ModalOp::Toast {
+            kind: match toast.kind {
+                ToastKind::Wait => WireToast::Wait,
+                ToastKind::Success => WireToast::Success,
+                ToastKind::Critical => WireToast::Critical,
+            },
+            text: toast.text.clone(),
+            title: toast.title.clone(),
+        };
+        state.push(pid, op);
+        drop(state);
+        self.added.notify_all();
+        true
+    }
+
     /// `account` did something in the client `pid`: it is signed in there.
     pub fn signed_in(&self, pid: u32, account: u64) {
         if let Some(client) = self.state().client(Some(pid)) {
@@ -235,6 +260,11 @@ pub fn shared() -> Arc<ModalRelay> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
+/// The proxy's [`phoecord_plugins::outside::Toaster`].
+pub fn toast(account: Option<u64>, toast: &Toast) -> bool {
+    shared().toast(account, toast)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +282,7 @@ mod tests {
             ModalOp::Open { .. } => "open",
             ModalOp::Close { .. } => "close",
             ModalOp::Link { .. } => "link",
+            ModalOp::Toast { .. } => "toast",
         })
     }
 
@@ -312,6 +343,33 @@ mod tests {
         relay.gone(CANARY);
         relay.open_as(Some(2), "q", window()).unwrap();
         assert_eq!(told(&relay, STABLE), Some("open"));
+    }
+
+    #[test]
+    fn a_toast_goes_to_its_accounts_client_whole_and_to_nobody_without_a_loader() {
+        let toast = Toast {
+            kind: ToastKind::Wait,
+            text: "Uploading".into(),
+            title: "Add Attachments".into(),
+        };
+        assert!(!ModalRelay::default().toast(Some(1), &toast), "no loader");
+        let relay = two();
+        relay.signed_in(10, 1);
+        assert!(relay.toast(Some(1), &toast));
+        assert_eq!(told(&relay, CANARY), None);
+        let op = relay.next(STABLE, Duration::ZERO);
+        let line = ipc::encode_line(&Msg::ModalOp { id: 1, op }).unwrap();
+        assert_eq!(
+            ipc::decode_line(&line).unwrap(),
+            Msg::ModalOp {
+                id: 1,
+                op: Some(ModalOp::Toast {
+                    kind: WireToast::Wait,
+                    text: "Uploading".into(),
+                    title: "Add Attachments".into(),
+                }),
+            }
+        );
     }
 
     fn link(relay: &ModalRelay, account: u64) -> Result<(), String> {

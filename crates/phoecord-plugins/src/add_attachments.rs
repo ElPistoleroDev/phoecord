@@ -17,11 +17,13 @@
 //! upload sends), and so are more than the message has room for.
 //! The box a message is edited in has a button for the same entry (the loader's
 //! `hooks::edit_box`). Difference from Vencord: no paste of files while editing (Phoenix's message
-//! box is native and its paste is not hooked); where no dialog can be shown a notification says so.
+//! box is native and its paste is not hooked); where no dialog can be shown a toast says so.
+//! What it says is Discord's toast at the top of the window, as in Vencord
+//! (`outside::toast_or_notify`).
 
 use crate::copy_file_contents::fetch_message;
 use crate::late::Alarm;
-use crate::outside::{self, Pick, PickedFile};
+use crate::outside::{self, Pick, PickedFile, Toast, ToastKind};
 use phoecord_core::plugin::{FilePart, HostResponse, TIMER_EVENT};
 use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -146,10 +148,19 @@ impl AddAttachments {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Says `key` in a toast of the client's, as Vencord does.
+    fn say(host: &mut dyn Host, kind: ToastKind, key: &str, args: &[(&str, &str)]) {
+        let toast = Toast {
+            kind,
+            text: host.t(key, args),
+            title: host.t("menu-add-attachments", &[]),
+        };
+        outside::toast_or_notify(host, &toast);
+    }
+
+    /// Says why nothing was added.
     fn tell(host: &mut dyn Host, key: &str, args: &[(&str, &str)]) {
-        let title = host.t("menu-add-attachments", &[]);
-        let body = host.t(key, args);
-        host.notify(&title, &body);
+        Self::say(host, ToastKind::Critical, key, args);
     }
 
     fn menu(&self, host: &mut dyn Host, channel: u64, message: u64) {
@@ -249,7 +260,7 @@ impl AddAttachments {
         let names: Vec<&str> = picked.iter().map(|(name, _)| name.as_str()).collect();
         let payload = edit_payload(&kept, &names);
         let name = names.join(", ");
-        Self::tell(host, "add-attachments-uploading", &[("name", &name)]);
+        Self::say(host, ToastKind::Wait, "add-attachments-uploading", &[]);
         let files: Vec<FilePart> = picked
             .into_iter()
             .map(|(filename, data)| FilePart {
@@ -262,7 +273,14 @@ impl AddAttachments {
         match host.rest_files("PATCH", &route, Some(&payload), &files) {
             Ok(HostResponse {
                 status: 200..=299, ..
-            }) => Self::tell(host, "add-attachments-added", &[("name", &name)]),
+            }) => {
+                let key = if files.len() == 1 {
+                    "add-attachments-added"
+                } else {
+                    "add-attachments-added-several"
+                };
+                Self::say(host, ToastKind::Success, key, &[]);
+            }
             Ok(answer) => Self::tell(
                 host,
                 "add-attachments-failed",
