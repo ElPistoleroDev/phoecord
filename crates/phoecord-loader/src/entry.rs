@@ -504,6 +504,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         if patches {
             patched = install_behaviour_patches(log, sigs, text, &v);
             patched |= install_no_unblock_to_jump(log, sigs, text, &v);
+            patched |= install_role_menus(log, sigs, text, &v);
             patched |= install_edit_last_patch(log, sigs, text, &v);
             patched |= install_emoji_command_patch(log, sigs, text, &v);
             patched |= install_list_order(log, sigs, text, &v);
@@ -910,6 +911,98 @@ fn hide_deleted_actions(
             ));
             None
         }
+    }
+}
+
+/// BetterRoleContext's entries in the client's role menus, if the user switched it on, from the
+/// structural `role menus` layout. A miss leaves the client's own menus. Returns whether the
+/// detours are in place.
+fn install_role_menus(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::role_menu;
+        use phoecord_transport::config::{Config, Paths};
+        let id = role_menu::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) || crate::hooks::skip::skipped("role_menu") {
+            return false;
+        }
+        let off = |why: &str| {
+            log.log(&format!("{id}: nothing added to the role menus ({why})"));
+            false
+        };
+        let Some(layouts) = crate::structural::layouts() else {
+            return off("no structural locators on this build");
+        };
+        let (found, size, icon) = match (
+            &layouts.role_menus,
+            &layouts.menu_item_size,
+            &layouts.menu_icon,
+        ) {
+            (Ok(found), Ok(size), Ok(icon)) => (*found, *size, icon.clone()),
+            (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => return off(e),
+        };
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        let allocator = match scan.allocator() {
+            Ok(found) => found,
+            Err(e) => return off(&e.to_string()),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let parts = role_menu::Parts {
+            copy_id: base + found.copy_id,
+            open: base + found.open,
+            mention: base + found.mention,
+            settings: base + found.settings,
+            workspace: found.workspace.map(|w| role_menu::Workspace {
+                update: base + w.update,
+                type_id: base + w.type_id,
+            }),
+            allocator: (
+                base + allocator.rva as usize,
+                base + allocator.target.dealloc_rva as usize,
+            ),
+            size,
+            icon_field: icon.field,
+            icon: Box::new(move |name| icon.id(name).unwrap_or(icon.none)),
+        };
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: every function is the unique match of its locator in this image, and the
+            // record's size and icon field were read from its own menus.
+            Ok(mut set) => {
+                set.install_new(|set| unsafe { role_menu::prepare(set, parts, hook_log) })
+            }
+            Err(_) => return off("hook set poisoned"),
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{id}: on in the role menus ({found:x?})"));
+                true
+            }
+            Err(e) => off(&e.to_string()),
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (log, sigs, text, v);
+        false
     }
 }
 
@@ -3297,7 +3390,11 @@ fn install_avatar_viewer(log: &Logger) -> bool {
         if !paths.config.is_file() {
             return false;
         }
-        if !Config::load(&paths.config).is_ok_and(|cfg| avatar_viewer::wanted(&cfg)) {
+        let Ok(cfg) = Config::load(&paths.config) else {
+            return false;
+        };
+        let unlock = avatar_viewer::wanted(&cfg);
+        if !unlock && !cfg.is_enabled(crate::hooks::role_menu::ID) {
             return false;
         }
         let Some(found) = structural().map(|s| &s.targets.avatar_viewer) else {
@@ -3316,6 +3413,7 @@ fn install_avatar_viewer(log: &Logger) -> bool {
             hide_options: v.hide_options,
             copy: v.copy,
             save: v.save,
+            size: v.size,
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -3323,8 +3421,10 @@ fn install_avatar_viewer(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the builder is the unique match of the structural locator in this image,
             // and the layout is what it read for the `ViewerStart` it builds.
-            Ok(mut set) => set
-                .install_new(|set| unsafe { avatar_viewer::prepare(set, base + v.build, layout) }),
+            Ok(mut set) => set.install_new(|set| unsafe {
+                let open = v.open.map(|open| base + open);
+                avatar_viewer::prepare(set, base + v.build, layout, unlock, open)
+            }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -3333,8 +3433,8 @@ fn install_avatar_viewer(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!(
-                    "{id}: patched (items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x})",
-                    v.items, v.hide_options, v.copy, v.save
+                    "{id}: patched (items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x}, open {:x?}, size {:x?})",
+                    v.items, v.hide_options, v.copy, v.save, v.open, v.size
                 ));
                 true
             }

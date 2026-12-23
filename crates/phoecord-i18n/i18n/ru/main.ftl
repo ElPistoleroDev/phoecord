@@ -263,6 +263,7 @@ plugin-desc-no_middle_click_paste = Средняя кнопка мыши не в
 plugin-desc-dont_round_my_timestamps = Округляет относительное время вниз: 7,6 года показывается как 7 (Phoenix)
 plugin-desc-better_activities = Иконки активностей в списке участников и все активности в профиле (Phoenix)
 plugin-desc-oneko = Кошка, которая бегает за курсором по окну клиента (Phoenix)
+plugin-desc-better_role_context = Изменить роль, скопировать её цвет или открыть значок из её контекстного меню (Phoenix: Windows, роли профиля и упоминания ролей)
 plugin-desc-better_role_dot = Клик по точке цвета роли копирует цвет (на Phoenix: точки под ролями профиля)
 plugin-desc-always_expand_roles = Показывать все роли во всплывающем профиле, без кнопки «Показать все роли» (Phoenix)
 plugin-desc-no_f1 = F1 больше не открывает справку Discord (Phoenix)

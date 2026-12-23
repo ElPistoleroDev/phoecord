@@ -96,6 +96,7 @@ pub const KNOWN: &[&str] = &[
     "global_badges",
     "usrbg",
     "spotify_tweaks",
+    "better_role_context",
     "better_role_dot",
     "disable_call_idle",
     "ignore_calls",
@@ -1967,6 +1968,14 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-strip-sensitive-data",
             ),
         ],
+        "better_role_context" => vec![SettingSpec::choice(
+            crate::better_role_context::KEY_FORMAT,
+            crate::better_role_context::FORMATS
+                .map(|v| Val::Str(v.into()))
+                .to_vec(),
+            Val::Str(crate::better_role_context::FORMATS[0].into()),
+            "setting-role-icon-file-format",
+        )],
         "better_role_dot" => vec![
             SettingSpec::new(
                 "bothStyles",

@@ -116,6 +116,8 @@ pub const AT_START: &[&str] = &[
     "member_count",
     // The account panel's clicks (`hooks::account_profile`).
     "account_panel_server_profile",
+    // The entries of the role menus (`hooks::role_menu`); switching it off is live.
+    crate::hooks::role_menu::ID,
     // The colour dots of a profile (`hooks::role_dots`).
     "better_role_dot",
     // The provider selector in the GIF picker; the answers themselves are switched live.

@@ -12,7 +12,10 @@
 //! then offer what they do for an attachment, and saving goes through the client's own save
 //! (the Downloads folder), as PhoeCord adds no path of its own.
 //!
-//! Off until `[plugins.view_icons] enabled = true`; read when the client starts, so a change
+//! BetterRoleContext opens a role's picture in the same viewer ([`show`]): it asks the client for
+//! the signed-in user's avatar, and the detour hands the original the picture's link instead.
+//!
+//! Off until `[plugins.view_icons] enabled = true` (or BetterRoleContext is on); read when the client starts, so a change
 //! needs a client restart. Any miss (the locator, the hook) is a line in `loader.log` and
 //! leaves the client's viewer as it is.
 
@@ -37,6 +40,8 @@ pub struct Layout {
     pub copy: isize,
     /// `ViewerItem::can_save`.
     pub save: isize,
+    /// The width and the height the item is drawn at, two `u32`; `None` when not found.
+    pub size: Option<isize>,
 }
 
 /// Shows the viewer's options and lets the avatar be copied and saved.
@@ -62,22 +67,61 @@ pub unsafe fn open_up(start: *mut u8, layout: Layout) {
     }
 }
 
+/// Draws the start's one item `side` pixels wide and high. Nothing is written over a size that is
+/// not a square of the client's (at most 1024).
+///
+/// # Safety
+///
+/// As [`open_up`], with two `u32` at `layout.size` in the item.
+pub unsafe fn draw_at(start: *mut u8, layout: Layout, side: u32) {
+    let Some(size) = layout.size else { return };
+    // SAFETY: the caller's contract; read and written unaligned, as the fields' alignment is not
+    // known.
+    unsafe {
+        let item = start
+            .offset(layout.items)
+            .cast::<*mut u8>()
+            .read_unaligned();
+        if item.is_null() {
+            return;
+        }
+        let at = item.offset(size).cast::<[u32; 2]>();
+        let [width, height] = at.read_unaligned();
+        if width == height && width <= 1024 {
+            at.write_unaligned([side; 2]);
+        }
+    }
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::prepare;
+pub use install::{prepare, show};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{Layout, open_up};
+    use super::{Layout, draw_at, open_up};
     use crate::hook::{HookError, HookSet};
+    use std::cell::RefCell;
     use std::sync::OnceLock;
 
     /// `build(out, url, len, animated, options) -> out`, Win64. The small arguments ride in
     /// whole registers or stack slots, so they pass through as words.
     type BuildFn = unsafe extern "C" fn(*mut u8, usize, usize, usize, usize) -> *mut u8;
 
+    /// `open(user, in_server, server, window, app)`.
+    type OpenFn = unsafe extern "C-unwind" fn(u64, usize, u64, usize, usize);
+
     struct State {
         original: BuildFn,
         layout: Layout,
+        /// ViewIcons is on: an avatar can be copied and saved.
+        unlock: bool,
+        /// The client's function that opens the viewer with an avatar.
+        open: Option<usize>,
+    }
+
+    thread_local! {
+        /// The picture [`show`] is opening instead of an avatar, and its side.
+        static PICTURE: RefCell<Option<(String, u32)>> = const { RefCell::new(None) };
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
@@ -86,11 +130,13 @@ mod install {
     ///
     /// # Safety
     /// `target` must be the builder the structural locator found in this image, and `layout`
-    /// what it read for the `ViewerStart` it builds.
+    /// what it read for the `ViewerStart` it builds; `open`, the opener it found.
     pub unsafe fn prepare(
         set: &mut HookSet,
         target: usize,
         layout: Layout,
+        unlock: bool,
+        open: Option<usize>,
     ) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; `build` has the signature and ABI of the
         // function it replaces.
@@ -98,8 +144,35 @@ mod install {
         // SAFETY: the trampoline runs the original with its signature.
         let original = unsafe { std::mem::transmute::<*const (), BuildFn>(hook.original()) };
         // A second `prepare` keeps the first state: the hook set holds one detour per target.
-        let _ = STATE.set(State { original, layout });
+        let _ = STATE.set(State {
+            original,
+            layout,
+            unlock,
+            open,
+        });
         Ok(())
+    }
+
+    /// Opens the client's viewer with the picture at `url`, drawn `side` pixels wide and high.
+    /// `me` is the signed-in user, whose avatar the client is asked for. `false`, and nothing
+    /// opened, when that is not possible on this build.
+    ///
+    /// # Safety
+    /// On the client's UI thread, in a click; `window` and `app` are its `&mut Window` and
+    /// `&mut App`.
+    pub unsafe fn show(url: &str, side: u32, me: u64, window: usize, app: usize) -> bool {
+        let Some(open) = STATE.get().and_then(|state| state.open) else {
+            return false;
+        };
+        PICTURE.set(Some((url.to_owned(), side)));
+        // SAFETY: the locator matched the function by how it uses these arguments; the rest is
+        // the caller's contract.
+        unsafe {
+            let open: OpenFn = std::mem::transmute(open);
+            open(me, 0, 0, window, app);
+        }
+        // Still there when the client made no start, so it opened nothing.
+        PICTURE.take().is_none()
     }
 
     /// The detour: the original, then the flags turned around (see the module docs).
@@ -115,9 +188,21 @@ mod install {
             // original there is nothing to call, so no start.
             return std::ptr::null_mut();
         };
-        // SAFETY: the original with the client's own arguments.
+        let picture = PICTURE.take();
+        let (url, len, animated) = match &picture {
+            Some((link, _)) => (link.as_ptr() as usize, link.len(), 0),
+            None => (url, len, animated),
+        };
+        // SAFETY: the original with the client's own arguments, or with a link that outlives the
+        // call, which copies it.
         let returned = unsafe { (state.original)(out, url, len, animated, options) };
-        if !returned.is_null() {
+        if let Some((_, side)) = &picture
+            && !returned.is_null()
+        {
+            // SAFETY: as below.
+            unsafe { draw_at(returned, state.layout, *side) };
+        }
+        if !returned.is_null() && (state.unlock || picture.is_some()) {
             // SAFETY: `returned` is the `ViewerStart` the builder just wrote into `out`, whose
             // one item it allocated, at the offsets the locator read from the builder's stores.
             unsafe { open_up(returned, state.layout) };
@@ -135,6 +220,7 @@ mod tests {
         hide_options: 0x31,
         copy: 0x21,
         save: 0x22,
+        size: Some(0x24),
     };
 
     /// A `ViewerStart` whose items pointer holds `item`, and every flag as the client builds an
@@ -169,6 +255,21 @@ mod tests {
         assert_eq!(start[0x31], 0);
         start[0x31] = 1;
         assert_eq!(start, before, "only the options flag changed");
+    }
+
+    #[test]
+    fn a_picture_is_drawn_at_its_own_size() {
+        let size = |item: &[u8]| item[0x24..0x2c].to_vec();
+        for (was, now) in [([1024u32; 2], [128u32; 2]), ([0, 1 << 20], [0, 1 << 20])] {
+            let mut item = vec![0u8; 0x30];
+            item[0x24..0x28].copy_from_slice(&was[0].to_ne_bytes());
+            item[0x28..0x2c].copy_from_slice(&was[1].to_ne_bytes());
+            let mut start = start(item.as_mut_ptr());
+            // SAFETY: `start` and `item` are writable buffers laid out as `LAYOUT` says.
+            unsafe { draw_at(start.as_mut_ptr(), LAYOUT, 128) };
+            let want: Vec<u8> = now.iter().flat_map(|v| v.to_ne_bytes()).collect();
+            assert_eq!(size(&item), want);
+        }
     }
 
     #[test]

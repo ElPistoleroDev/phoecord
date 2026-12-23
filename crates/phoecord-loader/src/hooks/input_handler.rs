@@ -177,6 +177,42 @@ pub fn entity_slot(mem: &dyn Memory, app: usize, id: usize) -> Slot {
     Slot::Live { state, vtable }
 }
 
+/// The ids of the entities in `app` whose state is of the type `kind` and in its slot (one that is
+/// being updated is left out). Reads only.
+pub fn entities_of(
+    mem: &dyn Memory,
+    image: &Range<usize>,
+    app: usize,
+    kind: &[u8; 16],
+) -> Vec<usize> {
+    let map = app.wrapping_add(APP_ENTITIES);
+    let (Some(slots), Some(len)) = (mem.word(map + MAP_SLOTS), mem.word(map + MAP_LEN)) else {
+        return Vec::new();
+    };
+    if !pointer_like(slots) || len > MAX_SLOTS {
+        return Vec::new();
+    }
+    // Few types, many entities.
+    let mut known = std::collections::HashMap::new();
+    let mut found = Vec::new();
+    for index in 0..len {
+        let mut slot = [0u8; SLOT_SIZE];
+        if !mem.read(slots + index * SLOT_SIZE, &mut slot) || slot[0] != 0 {
+            continue;
+        }
+        let vtable = word_at(&slot, SLOT_VTABLE);
+        let same = *known
+            .entry(vtable)
+            .or_insert_with(|| type_id_of(mem, image, vtable).is_some_and(|(_, id)| id == *kind));
+        let version = u32::from_le_bytes(slot[SLOT_VERSION..SLOT_VERSION + 4].try_into().unwrap());
+        let id = index << 32 | version as usize;
+        if same && matches!(entity_slot(mem, app, id), Slot::Live { .. }) {
+            found.push(id);
+        }
+    }
+    found
+}
+
 /// The 16-byte type id an `Any` vtable's `type_id` returns, and where it is loaded from, read
 /// from the function's bytes (it must be the [`TYPE_ID_FN`] shape, all of it in the image).
 pub fn type_id_of(
@@ -1156,6 +1192,20 @@ mod tests {
         assert_eq!(entity_slot(&w.mem, app, EDITOR), Slot::Busy);
         // An unreadable app.
         assert_eq!(entity_slot(&w.mem, 0x10_0000, EDITOR), Slot::Gone);
+    }
+
+    #[test]
+    fn the_entities_of_a_type_are_those_whose_state_is_in_its_slot() {
+        let mut w = World::new();
+        let image = w.image.as_ptr() as usize..w.image.as_ptr() as usize + 0x1000;
+        let of = |w: &World, kind| entities_of(&w.mem, &image, w.app(), kind);
+        assert_eq!(of(&w, &RICH_ID), [EDITOR, MENU]);
+        assert_eq!(of(&w, &OTHER_ID), [CHAT_INPUT]);
+        assert_eq!(of(&w, &[9; 16]), [0usize; 0]);
+        let (state, vtable) = (w.menu.as_ptr() as usize, image.start + 0x100);
+        w.slot(MENU, state, vtable, true);
+        assert_eq!(of(&w, &RICH_ID), [EDITOR], "one being updated");
+        assert_eq!(entities_of(&w.mem, &image, 0x10, &RICH_ID), [0usize; 0]);
     }
 
     #[test]
