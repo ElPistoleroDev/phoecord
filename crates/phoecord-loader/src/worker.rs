@@ -5482,6 +5482,7 @@ pub fn spotify_player_surface(
     #[cfg(all(windows, target_arch = "x86_64"))]
     panel_room(log);
     hooks.add(crate::found::View::AccountPanel, hook);
+    crate::hooks::spotify_feed::start();
 }
 
 /// The lists' room for the Spotify card ([`crate::hooks::panel_room`]): without its fields the
