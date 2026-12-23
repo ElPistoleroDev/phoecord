@@ -487,11 +487,12 @@ pub struct Layouts {
     #[serde(default = "not_decoded")]
     pub dm_name: Found<views::DmName>,
     /// Where a voice row's member record keeps the mute and deafen flags its icons are drawn by
-    /// (`hooks::voice_user_row`, FakeDeafen's mark on your own row) on 2.0.x Windows.
+    /// (`hooks::voice_user_row`, FakeDeafen's mark on your own row) on 2.0.x Windows and Linux.
     #[serde(default = "not_decoded")]
     pub voice_row: Found<voice::VoiceRowFlags>,
     /// Where the options of the user menu's builder (its fifth argument) say that the menu is a
-    /// voice row's (`hooks::context_menu`, FakeDeafen's entry in your own) on 2.0.x Windows.
+    /// voice row's (`hooks::context_menu`, FakeDeafen's entry in your own) on 2.0.x Windows and
+    /// Linux.
     #[serde(default = "not_decoded")]
     pub voice_menu: Found<usize>,
 }
