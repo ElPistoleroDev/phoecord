@@ -15,3 +15,6 @@ review_db-bad-page = `page` debe ser un número, 1 o más.
 setting-show-warning = Mostrar los avisos de ReviewDB
 setting-hide-blocked-users = Ocultar reseñas de usuarios bloqueados
 setting-hide-timestamps = Ocultar marcas de tiempo
+review_db-menu = Ver reseñas
+review_db-close = Cerrar
+review_db-more = { $count } más: /phoecord reviews user:{ $user }

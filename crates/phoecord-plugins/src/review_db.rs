@@ -19,18 +19,32 @@
 //! blocked users come from `READY` and the `RELATIONSHIP_*` events here, so no extra Discord call
 //! is made. A user is asked for again after ten minutes at the earliest.
 //!
+//! Menu: "View Reviews" in a user's menu opens the first page of their reviews in a window, as
+//! Vencord's does (read again when the kept ones are older than ten minutes).
+//!
 //! Not ported: writing, voting, reporting and deleting, and `notifyReviews`. They need the
 //! ReviewDB token in an `Authorization` header, which `Host::fetch_with` refuses.
 
 use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer, snowflake_arg};
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, ModalItem, Plugin,
+    TIMER_EVENT, UiEvent, Val, Verdict,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-const PLUGIN_ID: &str = "review_db";
+pub const PLUGIN_ID: &str = "review_db";
+/// "View Reviews" in a user's menu.
+pub const MENU_REVIEWS: &str = "view_reviews";
+const WINDOW: &str = "reviews";
+/// Reviews the window shows: two parts each, within a window's
+/// [`MAX_PARTS`](phoecord_core::modal::MAX_PARTS).
+const WINDOW_REVIEWS: usize = 15;
+/// Characters of one review in the window.
+const WINDOW_TEXT: usize = 1000;
 const SUB: &str = "reviews";
 const HOST: &str = "manti.vendicated.dev";
 const PER_PAGE: u64 = 50;
@@ -123,6 +137,11 @@ impl ReviewDb {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ReviewDB".into());
                 m.fetch = vec![HOST.into()];
+                m.menu = vec![
+                    MenuEntry::new(MENU_REVIEWS, "review_db-menu")
+                        .with_icon("WindowLaunch")
+                        .in_menu(MenuKind::User),
+                ];
                 m
             },
             kept: Kept::default(),
@@ -176,8 +195,58 @@ impl ReviewDb {
         }
     }
 
-    /// Reads the first page of `user`'s reviews into the model.
-    fn fetch_profile(&self, host: &mut dyn Host, user: u64) {
+    /// "View Reviews": the first page of `user`'s reviews in a window, or why there is none.
+    fn show(&self, host: &mut dyn Host, user: u64) {
+        let kept = self.model.fresh(user).then(|| self.model.user(user));
+        let reviews = match kept.flatten() {
+            Some(reviews) => Ok(reviews),
+            None => self
+                .fetch_profile(host, user)
+                .map(|()| self.model.user(user).unwrap_or_default()),
+        };
+        let title = host.t("review_db-menu", &[]);
+        let mut window = Modal::new(WINDOW, title.clone());
+        match &reviews {
+            Err(why) => window = window.with(ModalItem::Alert(host.t(why, &[]))),
+            Ok(none) if none.is_empty() => {
+                window = window.with(ModalItem::Muted(host.t("review_db-none", &[])));
+            }
+            Ok(some) => {
+                for r in some.iter().take(WINDOW_REVIEWS) {
+                    window = window
+                        .with(ModalItem::Muted(r.author.clone()))
+                        .with(ModalItem::Text(
+                            r.text.chars().take(WINDOW_TEXT).collect::<String>(),
+                        ));
+                }
+                if some.len() > WINDOW_REVIEWS {
+                    let count = (some.len() - WINDOW_REVIEWS).to_string();
+                    window = window.with(ModalItem::Muted(host.t(
+                        "review_db-more",
+                        &[("count", &count), ("user", &user.to_string())],
+                    )));
+                }
+            }
+        }
+        let window = window.button(ModalButton::new("close", host.t("review_db-close", &[])));
+        // No window on this host: what it would say, short.
+        let said = match &window.body[..] {
+            [ModalItem::Alert(t) | ModalItem::Muted(t)] => t.clone(),
+            _ => reviews
+                .iter()
+                .flatten()
+                .take(3)
+                .map(|r| format!("{}: {}", r.author, r.text))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        if host.open_modal(window).is_err() {
+            host.notify(&title, &said);
+        }
+    }
+
+    /// Reads the first page of `user`'s reviews into the model; the text that says why not, else.
+    fn fetch_profile(&self, host: &mut dyn Host, user: u64) -> Result<(), &'static str> {
         let mut url = format!("https://{HOST}/api/reviewdb/users/{user}/reviews?limit={PER_PAGE}");
         if !flag(host, "showWarning", true) {
             url.push_str(&format!("&flags={WARNING_FLAG}"));
@@ -188,7 +257,8 @@ impl ReviewDb {
                 body: Some(b),
                 ..
             }) => b,
-            _ => return,
+            Ok(HostResponse { status: 429, .. }) => return Err("review_db-too-fast"),
+            _ => return Err("review_db-failed"),
         };
         let hide = flag(host, "hideBlockedUsers", true);
         let blocked = self
@@ -220,6 +290,7 @@ impl ReviewDb {
                 .collect()
         };
         self.model.set(user, reviews);
+        Ok(())
     }
 
     /// `/phoecord reviews`.
@@ -401,6 +472,7 @@ impl Plugin for ReviewDb {
             EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::RestResponse { method, route } => profile_user(method, route).is_some(),
             EventKind::Dispatch { name } => *name == TIMER_EVENT || is_relationship(name),
+            EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,
         }
     }
@@ -411,6 +483,14 @@ impl Plugin for ReviewDb {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_REVIEWS,
+                user_id,
+                ..
+            }) => {
+                self.show(host, user_id);
+                return Verdict::Pass;
+            }
             Event::RestResponse {
                 method,
                 route,
@@ -433,7 +513,8 @@ impl Plugin for ReviewDb {
                 if let Some(user) = user
                     && !self.model.fresh(user)
                 {
-                    self.fetch_profile(host, user);
+                    // A profile without its reviews is asked for again when it is next opened.
+                    let _ = self.fetch_profile(host, user);
                 }
                 return Verdict::Pass;
             }
@@ -574,6 +655,73 @@ mod tests {
         let out = run(&p, &mut h, r#"{"type":3,"name":"user","value":"5"}"#);
         assert!(out.chars().count() <= MAX_LEN, "{}", out.len());
         assert!(out.contains("(cut") && out.ends_with("page:2`"), "{out}");
+    }
+
+    fn view(p: &ReviewDb, h: &mut Rec) {
+        let click = UiEvent::UserMenuAction {
+            entry: MENU_REVIEWS,
+            user_id: 5,
+            guild_id: None,
+            channel_id: None,
+        };
+        assert!(p.wants(&EventKind::Ui { name: click.name() }));
+        p.on_event(h, Event::Ui(click));
+    }
+
+    #[test]
+    fn view_reviews_opens_a_window_and_reads_them_once() {
+        let p = ReviewDb::with_model(Arc::default());
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
+        .answer_fetch("GET", URL, 200, PAGE);
+        view(&p, &mut h);
+        let window = &h.modals[0];
+        assert_eq!(
+            (window.id.as_str(), window.title.as_str()),
+            (WINDOW, "View Reviews")
+        );
+        assert_eq!(window.body.len(), 6, "an author and a text each");
+        assert_eq!(window.body[2], ModalItem::Muted("ann".into()));
+        assert_eq!(window.body[3], ModalItem::Text("nice\nperson".into()));
+        view(&p, &mut h);
+        assert_eq!((h.modals.len(), h.fetch_calls.len()), (2, 1), "kept");
+        // Where no window is drawn, a notification says it.
+        let mut h = Rec::default();
+        view(&p, &mut h);
+        assert!(h.notes[0].1.contains("ann: nice"), "{:?}", h.notes);
+    }
+
+    #[test]
+    fn view_reviews_says_when_there_are_none_too_many_or_no_answer() {
+        let window = |status, page: &str| {
+            let mut h = Rec {
+                draws_modals: true,
+                ..Rec::default()
+            }
+            .answer_fetch("GET", URL, status, page);
+            view(&ReviewDb::with_model(Arc::default()), &mut h);
+            let window = h.modals.remove(0);
+            window.check().unwrap();
+            window
+        };
+        let none = window(200, r#"{"reviews":[]}"#);
+        assert_eq!(none.body, [ModalItem::Muted("No reviews yet.".into())]);
+        let busy = window(429, "{}");
+        assert!(matches!(&busy.body[..], [ModalItem::Alert(t)] if t.contains("too fast")));
+        let many: Vec<String> = (0..50)
+            .map(|_| {
+                let text = "x".repeat(5000);
+                format!(r#"{{"comment":"{text}","sender":{{"username":"ann"}}}}"#)
+            })
+            .collect();
+        let many = window(200, &format!(r#"{{"reviews":[{}]}}"#, many.join(",")));
+        assert!(
+            matches!(many.body.last(), Some(ModalItem::Muted(t)) if t.contains("35")),
+            "{:?}",
+            many.body.last()
+        );
     }
 
     #[test]

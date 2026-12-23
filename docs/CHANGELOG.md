@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- A user's menu has its entries where Vencord has them (Discord 2.0.101989): "View Permissions" under "Roles" without an icon, and at the end, in a section of their own, "View Avatar", "View Server Avatar", "View Avatar Decoration" and "View Reviews". The server avatar and the decoration are listed only for someone who has one, MessageLogger's "Clear Deleted Messages" only for someone it kept a deleted message of in that channel. "View Banner" is gone from this menu, as in Vencord; a click on the banner in a profile opens it.
+- ReviewDB: "View Reviews" in a user's menu opens their reviews in a window. ViewIcons: "View Avatar Decoration".
 - BetterSearch: the search box's menu lists its ten filters (`includeNsfw:`, `embedType:`, `slop:` and the others), as Vencord's does; a click puts one in the box, and those with known answers offer them. Windows, Discord 2.0.x; restart after switching the plugin on. A typed filter replaces the client's own value for it, where the client sends one.
 
 ### Fixed

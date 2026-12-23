@@ -15,11 +15,12 @@
 // macOS has no grow-mode entries yet (`prepare` refuses its targets there).
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
+use super::place::{self, Native, Place, Step};
 use super::{Menu, STATE, State};
 use crate::hooks::ProcessMemory;
 #[cfg(windows)]
 use crate::hooks::abi::Memory;
-use crate::ui::context_menu::ITEM_MAX;
+use crate::ui::context_menu::{self as layout, ITEM_MAX};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -121,6 +122,33 @@ pub unsafe fn move_after(vec: usize, anchor: usize, n: usize, size: usize) {
         let bytes = std::slice::from_raw_parts_mut(ptr as *mut u8, len * size);
         bytes[from..].rotate_right(n * size);
     }
+}
+
+/// Puts the records of the `Vec` header at `vec` (`size` bytes each) in `order`: record `order[i]`
+/// comes to index `i`. `false`, with nothing moved, when `order` does not name each record once.
+///
+/// # Safety
+/// `vec` must be a live `Vec` header whose buffer holds `size`-byte records.
+pub unsafe fn reorder(vec: usize, order: &[usize], size: usize) -> bool {
+    let header = vec as *const usize;
+    // SAFETY: forwarded from the caller's contract.
+    let (ptr, len) = unsafe { (*header.add(1), *header.add(2)) };
+    let mut named = vec![false; len];
+    if order.len() != len
+        || !order
+            .iter()
+            .all(|&i| i < len && !std::mem::replace(&mut named[i], true))
+    {
+        return false;
+    }
+    // SAFETY: as in `move_after`: `len * size` bytes of the buffer are the records. Each is
+    // written back once, so they are moved as Rust moves values and none is dropped or doubled.
+    let bytes = unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, len * size) };
+    let before = bytes.to_vec();
+    for (to, &from) in order.iter().enumerate() {
+        bytes[to * size..][..size].copy_from_slice(&before[from * size..][..size]);
+    }
+    true
 }
 
 /// The append function grow-mode menus get as their `append`: [`push_with`] through the client's
@@ -334,13 +362,101 @@ fn insert_at_anchor(state: &State, menu: &Menu, vec: usize) -> Result<(), Skip> 
     super::append_from(state, menu, vec, Some(anchor));
     let after = mem.word(vec + 0x10).unwrap_or(len);
     let n = after.saturating_sub(len);
-    if n > 0 && after > anchor + 1 {
+    if n > 0 && after > anchor + 1 && !place_user_rows(state, menu, vec, len, anchor) {
         // SAFETY: `vec` is the finished menu Vec the hook was handed on the client's UI thread;
         // its last `n` records are the ones just appended, after the anchor at `anchor < len`.
         unsafe { move_after(vec, anchor, n, size) };
     }
     Ok(())
 }
+
+/// Puts the rows PhoeCord just appended to the user menu Vec at `vec` (after its `len` own records)
+/// where Vencord has them ([`place::arrange`]), with the separators that takes. `false`, with the
+/// Vec as it was, where nothing goes elsewhere than after the anchor, or this build's separator
+/// record is not known ([`super::section_boundary`]).
+fn place_user_rows(state: &State, menu: &Menu, vec: usize, len: usize, anchor: usize) -> bool {
+    if menu.kind != phoecord_core::MenuKind::User {
+        return false;
+    }
+    let mem = ProcessMemory;
+    let size = menu.shape.size;
+    let (Some(ptr), Some(after)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
+        return false;
+    };
+    if after > super::SCAN_MAX {
+        return false;
+    }
+    let Ok(shown) = state.shown.try_read() else {
+        return false;
+    };
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..size];
+    let mut own = Vec::with_capacity(after - len);
+    for i in len..after {
+        if !mem.read(ptr + i * size, record) {
+            return false;
+        }
+        // A submenu row of PhoeCord's has its id elsewhere: it stays at the anchor.
+        let id = menu.shape.id_of(record);
+        own.push(
+            shown
+                .iter()
+                .find(|s| id.is_some() && layout::inline_id(id.unwrap_or_default()) == Some(s.id))
+                .map_or(Place::Anchor, |s| place::place_of(&s.plugin, &s.entry)),
+        );
+    }
+    drop(shown);
+    if own.iter().all(|p| *p == Place::Anchor) {
+        return false;
+    }
+    let Some(tags) = (0..len)
+        .map(|i| mem.word(ptr + i * size))
+        .collect::<Option<Vec<usize>>>()
+    else {
+        return false;
+    };
+    let Some((separator, _)) = super::section_boundary(&tags, anchor, size) else {
+        return false;
+    };
+    // `section_boundary` checked that the anchor is a plain entry: every other kind of record but
+    // the separator opens a submenu ("Roles" is of another kind than PhoeCord's submenu rows).
+    let plain = tags[anchor];
+    let native: Vec<Native> = tags
+        .iter()
+        .map(|&t| match t {
+            t if t == phoecord_sigs::layout::MENU_ITEM_SEPARATOR_TAG as usize => Native::Separator,
+            t if t == plain => Native::Entry,
+            _ => Native::Submenu,
+        })
+        .collect();
+    let steps = place::arrange(&native, anchor, &own);
+    let mut lines = after;
+    let order: Vec<usize> = steps
+        .iter()
+        .map(|step| match step {
+            Step::Native(i) => *i,
+            Step::Own(k) => len + k,
+            Step::Separator => {
+                grow_push(vec, separator.as_ptr());
+                lines += 1;
+                lines - 1
+            }
+        })
+        .collect();
+    // SAFETY: `vec` is the finished menu Vec the hook was handed on the client's UI thread; its
+    // records are the menu's own, PhoeCord's rows and the separators just pushed.
+    let placed = unsafe { reorder(vec, &order, size) };
+    if PLACED_SAID.fetch_add(1, Ordering::Relaxed) == 0 {
+        (state.log)(&format!(
+            "context menu: user menu rows put in Vencord's places: {placed} ({steps:?})"
+        ));
+    }
+    // With separators pushed the rows cannot go back to one place after the anchor.
+    placed || lines > after
+}
+
+/// How often [`place_user_rows`] placed rows, for its one log line.
+static PLACED_SAID: AtomicUsize = AtomicUsize::new(0);
 
 /// The (menu, reason) pairs whose skip was logged ([`say_skip`]).
 static SKIPS_SAID: Mutex<Vec<(phoecord_core::MenuKind, Skip)>> = Mutex::new(Vec::new());
@@ -1060,6 +1176,21 @@ mod tests {
                 "delete"
             ]
         );
+        free(&h);
+    }
+
+    #[test]
+    fn records_are_put_in_an_order_that_names_each_once_and_in_no_other() {
+        let h = header(&["a", "b", "c", "d"].map(|id| record(Some(id), 0)));
+        let vec = &*h as *const Header as usize;
+        for wrong in [&[0, 1, 2][..], &[0, 1, 2, 2], &[0, 1, 2, 4]] {
+            // SAFETY: a live stand-in header.
+            assert!(!unsafe { reorder(vec, wrong, SIZE) });
+            assert_eq!(ids(&h), ["a", "b", "c", "d"]);
+        }
+        // SAFETY: as above.
+        assert!(unsafe { reorder(vec, &[2, 0, 3, 1], SIZE) });
+        assert_eq!(ids(&h), ["c", "a", "d", "b"]);
         free(&h);
     }
 

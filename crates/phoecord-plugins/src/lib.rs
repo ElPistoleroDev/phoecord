@@ -3441,8 +3441,14 @@ mod tests {
             let m = p.manifest();
             for e in m.menu.iter().filter(|e| menus.contains(&e.menu)) {
                 let icon = e.icon.as_deref();
+                // Vencord's has none in a user's menu, under "Roles".
+                let bare = (m.id.as_str(), e.id.as_str())
+                    == (
+                        crate::permissions_viewer::PLUGIN_ID,
+                        crate::permissions_viewer::MENU_USER,
+                    );
                 assert!(
-                    icon.is_some_and(|i| CLIENT_ICONS.contains(&i)),
+                    icon.map_or(bare, |i| CLIENT_ICONS.contains(&i)),
                     "{}/{}: icon {icon:?}",
                     m.id,
                     e.id

@@ -11,6 +11,7 @@ setting-img-size-option-2048 = 2048 px
 setting-img-size-option-4096 = 4096 px
 menu-view-avatar = Pokaż awatar
 menu-view-server-avatar = Pokaż awatar serwerowy
+menu-view-decoration = Pokaż dekorację awatara
 menu-view-banner = Pokaż baner
 menu-view-icon = Pokaż ikonę
 notice-not-known = Ten obraz nie był jeszcze widziany: otwórz raz profil lub serwer, a potem spróbuj ponownie.

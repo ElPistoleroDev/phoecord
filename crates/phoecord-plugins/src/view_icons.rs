@@ -18,8 +18,9 @@
 //! Settings (`[plugins.view_icons]`): `format` (`webp`, `png`, `jpg`; still pictures only,
 //! animated ones are always animated WebP), `imgSize` (`128` to `4096`, default `1024`).
 //!
-//! Menu entries (task 2.4.11): "View Avatar", "View Server Avatar" and "View Banner" in a user's
-//! menu, "View Icon" and "View Banner" in a server's. A click opens the picture at full size
+//! Menu entries (task 2.4.11): "View Avatar", and for who has one "View Server Avatar" and "View
+//! Avatar Decoration", in a user's menu, "View Icon" and "View Banner" in a server's (the user's
+//! banner entry is run by the profile alone, as Vencord has it in no user menu). A click opens the picture at full size
 //! through the opener a UI in the same process registers ([`set_opener`]: the browser, as the
 //! profile's buttons do); with none, or when the opener refuses, the link is shown as a
 //! notification. A picture nothing was heard about yet gives a notification saying so.
@@ -52,7 +53,7 @@ use phoecord_core::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-const PLUGIN_ID: &str = "view_icons";
+pub const PLUGIN_ID: &str = "view_icons";
 const EVENTS: &[&str] = &[
     "READY",
     "READY_SUPPLEMENTAL",
@@ -87,6 +88,7 @@ const GROUP_DM: i64 = 3;
 pub const MENU_AVATAR: &str = "view_avatar";
 pub const MENU_SERVER_AVATAR: &str = "view_server_avatar";
 pub const MENU_BANNER: &str = "view_banner";
+pub const MENU_DECORATION: &str = "view_avatar_decoration";
 const MENU_ICON: &str = "view_icon";
 const MENU_SERVER_BANNER: &str = "view_server_banner";
 /// The image window's modal id and its buttons.
@@ -328,6 +330,8 @@ struct State {
     members: Bounded<(u64, u64), Member>,
     servers: Bounded<u64, Server>,
     groups: Bounded<u64, Option<String>>,
+    /// Someone got or lost a server avatar or a decoration: the menu gate's sets changed.
+    gate_changed: bool,
 }
 
 impl Default for State {
@@ -338,6 +342,7 @@ impl Default for State {
             members: Bounded::new(USERS),
             servers: Bounded::new(SERVERS),
             groups: Bounded::new(GROUPS),
+            gate_changed: false,
         }
     }
 }
@@ -355,7 +360,9 @@ impl State {
         }
         patch_text(&mut user.banner, u, "banner");
         if let Some(data) = u.get("avatar_decoration_data") {
+            let had = user.decoration.is_some();
             user.decoration = data.str_at(&["asset"]).map(str::to_string);
+            self.gate_changed |= had != user.decoration.is_some();
         }
     }
 
@@ -368,7 +375,9 @@ impl State {
             return;
         }
         let member = self.members.or_default((guild, user));
+        let had = member.avatar.is_some();
         patch_text(&mut member.avatar, m, "avatar");
+        self.gate_changed |= had != member.avatar.is_some();
         patch_text(&mut member.banner, m, "banner");
     }
 
@@ -528,6 +537,39 @@ impl Icons {
         ])
     }
 
+    /// The members with a server avatar, as the menu gate has them ([`pair`](crate::menu_gate::pair)
+    /// of the user and the server).
+    pub fn server_avatars(&self) -> Vec<u64> {
+        self.lock()
+            .members
+            .oldest_first()
+            .filter(|(_, m)| m.avatar.is_some())
+            .map(|(&(guild, user), _)| crate::menu_gate::pair(user, guild))
+            .collect()
+    }
+
+    /// The users with an avatar decoration.
+    pub fn decorated(&self) -> Vec<u64> {
+        self.lock()
+            .users
+            .oldest_first()
+            .filter(|(_, u)| u.decoration.is_some())
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
+    /// Changes the model, and tells the menu gate when its sets changed with it.
+    fn learn(&self, change: impl FnOnce(&mut State)) {
+        let changed = {
+            let mut state = self.lock();
+            change(&mut state);
+            std::mem::take(&mut state.gate_changed)
+        };
+        if changed {
+            crate::menu_gate::changed();
+        }
+    }
+
     /// A server's icon and banner.
     pub fn server(&self, guild: u64) -> Vec<Entry> {
         let state = self.lock();
@@ -573,7 +615,8 @@ fn window(host: &dyn Host, kind: Kind, picture: &Picture) -> Modal {
         Kind::ServerAvatar => "menu-view-server-avatar",
         Kind::Banner | Kind::ServerBanner => "menu-view-banner",
         Kind::ServerIcon | Kind::GroupIcon => "menu-view-icon",
-        Kind::Avatar | Kind::Decoration => "menu-view-avatar",
+        Kind::Avatar => "menu-view-avatar",
+        Kind::Decoration => "menu-view-decoration",
     };
     let (width, height) = match kind {
         Kind::Banner | Kind::ServerBanner => WINDOW_BANNER,
@@ -645,10 +688,13 @@ impl ViewIcons {
         m.vencord = Some("ViewIcons".into());
         m.menu = vec![
             MenuEntry::new(MENU_AVATAR, "menu-view-avatar")
-                .with_icon("UserCircle")
+                .with_icon("Image")
                 .in_menu(MenuKind::User),
             MenuEntry::new(MENU_SERVER_AVATAR, "menu-view-server-avatar")
-                .with_icon("UserSquare")
+                .with_icon("Image")
+                .in_menu(MenuKind::User),
+            MenuEntry::new(MENU_DECORATION, "menu-view-decoration")
+                .with_icon("Image")
                 .in_menu(MenuKind::User),
             MenuEntry::new(MENU_BANNER, "menu-view-banner")
                 .with_icon("Image")
@@ -679,6 +725,7 @@ impl ViewIcons {
                 let kind = match entry {
                     MENU_AVATAR => Kind::Avatar,
                     MENU_SERVER_AVATAR => Kind::ServerAvatar,
+                    MENU_DECORATION => Kind::Decoration,
                     MENU_BANNER => Kind::Banner,
                     _ => return None,
                 };
@@ -735,9 +782,10 @@ impl Plugin for ViewIcons {
         match event {
             Event::Dispatch { name, payload, .. } if is_one_of(name, EVENTS) => {
                 let options = Options::read(host);
-                let mut state = self.model.lock();
-                state.options = options;
-                state.observe(name, dispatch_data(payload));
+                self.model.learn(|state| {
+                    state.options = options;
+                    state.observe(name, dispatch_data(payload));
+                });
             }
             Event::RestResponse {
                 method,
@@ -754,9 +802,10 @@ impl Plugin for ViewIcons {
                         .ok()
                 });
                 let options = Options::read(host);
-                let mut state = self.model.lock();
-                state.options = options;
-                state.profile(body, guild);
+                self.model.learn(|state| {
+                    state.options = options;
+                    state.profile(body, guild);
+                });
             }
             Event::Ui(UiEvent::ModalAction {
                 modal: WINDOW,
@@ -1184,6 +1233,7 @@ mod tests {
             [
                 (MENU_AVATAR, MenuKind::User),
                 (MENU_SERVER_AVATAR, MenuKind::User),
+                (MENU_DECORATION, MenuKind::User),
                 (MENU_BANNER, MenuKind::User),
                 (MENU_ICON, MenuKind::Server),
                 (MENU_SERVER_BANNER, MenuKind::Server),
@@ -1192,6 +1242,31 @@ mod tests {
         assert!(!plugin.wants(&EventKind::Ui {
             name: "menu_action"
         }));
+    }
+
+    #[test]
+    fn the_menu_gate_has_who_has_a_server_avatar_or_a_decoration() {
+        let (model, chain, mut h) = setup();
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"10","members":[
+                {"user":{"id":"2","avatar":"av","avatar_decoration_data":{"asset":"deco"}},"avatar":"srv"},
+                {"user":{"id":"3","avatar":"av","avatar_decoration_data":null},"avatar":null}]}"#,
+        );
+        assert_eq!(model.server_avatars(), [crate::menu_gate::pair(2, 10)]);
+        assert_eq!(model.decorated(), [2]);
+        assert!(!model.lock().gate_changed, "told");
+        // Both taken off again.
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_MEMBER_UPDATE",
+            r#"{"guild_id":"10","user":{"id":"2","avatar":"av","avatar_decoration_data":null},"avatar":null}"#,
+        );
+        assert!(model.server_avatars().is_empty());
+        assert!(model.decorated().is_empty());
     }
 
     #[test]
