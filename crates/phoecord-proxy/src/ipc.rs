@@ -351,6 +351,10 @@ pub fn serve_connection<R: BufRead, W: Write>(
             Msg::NamesGet { id } => {
                 let facts = phoecord_plugins::names::shared_names().facts();
                 let facts = facts.iter().filter_map(|f| serde_json::to_value(f).ok());
+                // Your friends' ids (QuickSwitcherFilter) come from the same `READY`s.
+                let friends = phoecord_plugins::quick_switcher_filter::shared_friends().told();
+                let friends = friends.iter().filter_map(|f| serde_json::to_value(f).ok());
+                let facts = facts.chain(friends);
                 let lines = ipc::names_lines(id, facts.collect());
                 if let Err(e) = lines.iter().try_for_each(|m| reply_to(&mut writer, m)) {
                     break format!("write failed: {e}");

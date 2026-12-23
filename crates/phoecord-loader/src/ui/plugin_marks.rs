@@ -56,6 +56,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("voice_channel_log", "1.5.0"),
     ("voice_rejoin", "1.5.0"),
     ("read_receipts", "1.5.2"),
+    ("quick_switcher_filter", "1.5.3"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

@@ -235,8 +235,8 @@ pub enum Msg {
     #[serde(rename = "names.value")]
     NamesValue {
         id: u64,
-        /// `phoecord_plugins::names::Fact`s as JSON, each read on its own: a kind this side does
-        /// not know is skipped.
+        /// `phoecord_plugins::names::Fact`s and `quick_switcher_filter::Told`s as JSON, each read
+        /// on its own: a kind this side does not know is skipped.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         facts: Vec<Value>,
         /// Another `names.value` of this `id` follows.

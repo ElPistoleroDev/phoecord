@@ -36,6 +36,8 @@ pub const AT_START: &[&str] = &[
     tweaks::COLOR_SIGHTED_ID,
     crate::hooks::no_mosaic::ID,
     crate::hooks::no_server_emojis::ID,
+    // The detour on the quick switcher's search (`hooks::quick_switcher`); its setting is live.
+    crate::hooks::quick_switcher::ID,
     // The picker's first tab and the upload button's clicks (`hooks::gif_picker_start`,
     // `hooks::upload_button`).
     crate::hooks::gif_picker_start::ID,

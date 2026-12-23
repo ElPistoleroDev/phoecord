@@ -323,6 +323,8 @@ pub mod portable_env;
 pub mod profile;
 /// A log-only probe of `ProfileView`'s state where the viewed user's offset is not known.
 pub mod profile_probe;
+/// QuickSwitcherFilter (P.108): people who are no friends go last in the quick switcher's list.
+pub mod quick_switcher;
 /// Phoenix's own restart (Ctrl+R) goes through `phoecord launch`, so it keeps PhoeCord.
 #[cfg(windows)]
 pub mod restart;
