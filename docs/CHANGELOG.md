@@ -11,6 +11,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SpotifyControls' shuffle and repeat buttons have a green background while they are on, and repeat a small 1 for the one track. Discord does not say whether they are on, so PhoeCord asks Spotify, while you are visible once at the start of each track.
 - SpotifyControls' player stays for five minutes when you pause, with a play button; it used to vanish. Pause, play, shuffle, repeat and a click on the bar show at once. On Windows so does a pause in Spotify's own app while you are Invisible, and a new track there comes sooner: Windows tells PhoeCord. Discord does not tell a pause from a closed Spotify, so PhoeCord asks Spotify once when the track is gone.
 
+### Fixed
+
+- ShowConnections and the other plugins' parts below a small profile (Windows 2.0.x): the icons stand side by side, as many as fit, and no longer one under another in a tall panel that the window's bottom cut off.
+
 ## [1.5.2] - 2026-12-23
 
 ### Added

@@ -693,15 +693,62 @@ fn footer_site(
     None
 }
 
-/// Turns every row that wraps into a column, so that nothing is wider than one chip.
-fn narrow(node: &mut Node) {
-    if let Node::Box(boxed) = node {
-        if boxed.wrap {
-            boxed.wrap = false;
-            boxed.axis = Axis::Column;
+/// The room for a line in the panel below a popout, in pixels: the popout is 278 wide, and the
+/// panel's border and padding take 26. A little is left for text that comes out wider.
+const LINE: f32 = 246.0;
+
+/// About how wide `node` is drawn, rather too wide than too narrow.
+fn width_of(node: &Node) -> f32 {
+    match node {
+        Node::Text { text, size, .. } => crate::ui::spotify_player::text_width(text, size.px()),
+        Node::Image { width, .. } => *width,
+        Node::Icon { size, .. } => *size,
+        Node::Box(b) => {
+            let style = crate::hooks::kit_draw::surface_style(b.surface, b.axis, b.gap);
+            if let Some(crate::hooks::style::Length::Px(width)) = style.width {
+                return width;
+            }
+            let inside = b.children.iter().map(width_of);
+            let inside = match b.axis {
+                Axis::Row => {
+                    inside.sum::<f32>() + b.gap * b.children.len().saturating_sub(1) as f32
+                }
+                Axis::Column => inside.fold(0.0, f32::max),
+            };
+            inside + style.padding.map_or(0.0, |p| p.left + p.right)
         }
-        boxed.children.iter_mut().for_each(narrow);
     }
+}
+
+/// Lays every row that wraps out as lines of at most [`LINE`] pixels. The client gives such a row
+/// all the width its children want and the popout grows with it, so the lines are broken here.
+fn narrow(node: &mut Node) {
+    let Node::Box(boxed) = node else {
+        return;
+    };
+    if !boxed.wrap {
+        boxed.children.iter_mut().for_each(narrow);
+        return;
+    }
+    let gap = boxed.gap;
+    let mut lines: Vec<Vec<Node>> = Vec::new();
+    let mut left = 0.0;
+    for child in std::mem::take(&mut boxed.children) {
+        let width = width_of(&child);
+        match lines.last_mut() {
+            Some(line) if gap + width <= left => {
+                left -= gap + width;
+                line.push(child);
+            }
+            _ => {
+                left = LINE - width;
+                lines.push(vec![child]);
+            }
+        }
+    }
+    boxed.wrap = false;
+    boxed.axis = Axis::Column;
+    boxed.children = lines.into_iter().map(|line| Node::row(gap, line)).collect();
 }
 
 /// Where in a profile the sections are drawn.
@@ -1427,15 +1474,30 @@ mod tests {
     }
 
     #[test]
-    fn in_a_frame_a_wrapping_row_becomes_a_column() {
+    fn in_a_frame_a_wrapping_row_is_broken_into_lines_that_fit() {
+        let lines = |children: Vec<Node>, gap: f32| {
+            let mut all = Node::column(12.0, vec![Node::row(gap, children).wrap_children()]);
+            narrow(&mut all);
+            let rows = all.boxed().unwrap().children[0].boxed().unwrap();
+            assert_eq!((rows.axis, rows.wrap), (Axis::Column, false));
+            rows.children
+                .iter()
+                .map(|line| {
+                    let line = line.boxed().unwrap();
+                    assert_eq!((line.axis, line.gap), (Axis::Row, gap));
+                    line.children.len()
+                })
+                .collect::<Vec<_>>()
+        };
+        // ShowConnections' icons: as many as fit side by side.
+        let icons = |n| vec![Node::row(0.0, vec![Node::image("u", 32.0, 32.0)]); n];
+        assert_eq!(lines(icons(5), 6.0), [5]);
+        assert_eq!(lines(icons(10), 6.0), [6, 4]);
+        // Chips of text too, and one wider than the line has it to itself.
         let chip = |text: &str| Node::pill(text, crate::ui::kit::Tone::Muted);
-        let row = Node::row(6.0, vec![chip("a"), chip("b")]).wrap_children();
-        let mut all = Node::column(12.0, vec![row]);
-        narrow(&mut all);
-        let row = all.boxed().unwrap().children[0].boxed().unwrap();
-        assert_eq!((row.axis, row.wrap), (Axis::Column, false));
-        // A chip's own row stays one.
-        assert_eq!(row.children[0].boxed().unwrap().axis, Axis::Row);
+        let long = "a very long name of a badge that no line of the panel could ever hold";
+        assert_eq!(lines(vec![chip("a"), chip("b"), chip(long)], 6.0), [2, 1]);
+        assert_eq!(lines(Vec::new(), 6.0), [0; 0]);
     }
 
     #[test]

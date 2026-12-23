@@ -246,6 +246,11 @@ fn letter_width(letter: char) -> f32 {
     }
 }
 
+/// How wide `text` comes out in the client's font at `size` pixels, a little too wide if anything.
+pub fn text_width(text: &str, size: f32) -> f32 {
+    text.chars().map(letter_width).sum::<f32>() * size
+}
+
 /// `text` cut to fit `width` pixels at `size` pixels a letter, ending in `…` when it was cut
 /// (GPUI's text has no ellipsis of its own here, and a long title would otherwise wrap and push
 /// the card's rows).
