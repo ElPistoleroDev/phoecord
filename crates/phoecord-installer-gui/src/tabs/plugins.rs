@@ -103,12 +103,12 @@ impl App {
         }
         ui.add_space(theme::S4);
 
-        let q = self.search.trim().to_lowercase();
+        let q = phoecord_i18n::fold(self.search.trim());
         let matches = |r: &Row| {
             q.is_empty()
-                || r.name.to_lowercase().contains(&q)
+                || phoecord_i18n::fold(&r.name).contains(&q)
                 || r.id.contains(&q)
-                || r.desc.to_lowercase().contains(&q)
+                || phoecord_i18n::fold(&r.desc).contains(&q)
         };
         let packages: Vec<Row> = self
             .packages
