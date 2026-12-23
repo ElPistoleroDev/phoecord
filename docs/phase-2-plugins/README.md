@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.2. **108 tasks: 95 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
+23.12.2026, release 1.5.3. **108 tasks: 95 done, 3 partly done, 1 to do, 1 put off, 1 not needed, 7 removed.**
 
 | Left to do | Owner |
 |:--|:--|
@@ -15,7 +15,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 | **P.98** FakeDeafen: the mark and the menu entry on Linux | Nanda |
 | **P.104** WebScreenShare ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) | meeeooooowwwwwww |
 
-Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.94, P.95, P.96, P.97 (new channel list), P.98, P.100, P.101, P.103, P.105, P.106, P.108. A bug there is reported as any other.
+Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.94, P.95, P.96, P.97 (new channel list), P.98, P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
 
 **Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do. The history of each task is in [the archive](../re/notes/plan-phase-2-plugins-2026-12-22.md).
 

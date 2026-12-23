@@ -4,9 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-23
+
 ### Added
 
-- QuickSwitcherFilter (built-in plugin `quick_switcher_filter`, off by default, Windows x64, needs a Discord restart): in the quick switcher (Ctrl+K) servers, channels, your friends and everyone you have a DM with stay on top, and other people from shared servers go to the end of the list, or are not shown (setting `others`: `lower`, the default, or `hide`). A search for people (`@name`) stays as Discord makes it. Not seen live yet.
+- QuickSwitcherFilter (built-in plugin `quick_switcher_filter`, off by default, Windows x64, needs a Discord restart): in the quick switcher (Ctrl+K) servers, channels, your friends and everyone you have a DM with stay on top, and other people from shared servers go to the end of the list, or are not shown (setting `others`: `lower`, the default, or `hide`). A search for people (`@name`) stays as Discord makes it.
 - SpotifyControls: the plugin's settings have "The player's look": like Vencord's (the default), or PhoeCord's own smaller card, as it was up to 1.5.2 but with the same icons (its previous and next said "10"). Both looks checked live on Stable 2.0.101989 with a made-up track.
 - SpotifyControls' player looks like Vencord's: the same sizes, colours and icons, the album under the artists, the progress bar with a handle above the times, and the buttons at the bottom, lit under the pointer. The previous and next buttons no longer say "10". A long title is cut to the sidebar's real width. A click on the bar goes to that part of the track, and one on the cover makes it as wide as the player, or small again. A click on the title, an artist or the album opens it in Spotify's app, or on its website without the app.
 - SpotifyControls' shuffle and repeat buttons have a green background while they are on, and repeat a small 1 for the one track. Discord does not say whether they are on, so PhoeCord asks Spotify, while you are visible once at the start of each track.
@@ -16,7 +18,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - QuestMaster no longer says "No quests selected" or "not running" when it has nothing to run: its window and log say that Discord lists no quests, or that none of the open ones is of a type it runs.
 - Setup window, Bypass tab: it no longer says "PhoeCord is not running" or that Flow is not downloaded while it has not found out yet; it says it is checking.
-- PictureInPicture: a click on its ⧉ button on a video no longer starts that video in the chat too. The button now acts on the press and stops it there. Not checked live yet.
+- PictureInPicture: a click on its ⧉ button on a video no longer starts that video in the chat too. The button now acts on the press and stops it there.
 - ShowConnections' icons in a small profile (Windows 2.0.x) stand side by side, as many as fit, and no longer one under another. They and the other plugins' parts are inside the card again, above its button or message box, as in Vencord; on Discord 2.0.101989 they stood in a panel of their own below the card, which the window's bottom could cut off.
 
 ## [1.5.2] - 2026-12-23

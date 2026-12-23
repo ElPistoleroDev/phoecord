@@ -74,7 +74,7 @@ pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
         .source("quick_switcher.rs")
         .filter(|func| {
             let code = decode(ix, func);
-            [b'!', b'$', b'*']
+            b"!$*"
                 .iter()
                 .all(|&c| code.iter().any(|ins| compares(ins) == Some(u64::from(c))))
         })
