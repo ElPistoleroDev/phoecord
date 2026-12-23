@@ -4381,7 +4381,7 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
 /// restart.
 #[cfg(target_arch = "x86_64")]
 fn voice_mark_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
-    use crate::hooks::{voice_mark, voice_user_row};
+    use crate::hooks::voice_mark;
     if crate::hooks::skip::skipped("voice_mark") {
         return;
     }
@@ -4390,19 +4390,10 @@ fn voice_mark_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &L
             "fake deafen: no marks on your own voice row ({why})"
         ))
     };
-    let row = match scan.voice_user_row() {
-        Ok(row) => base + row.rva as usize,
-        Err(e) => return off(&e.to_string()),
+    let (row, flags) = match voice_mark::locate(scan, base) {
+        Ok(found) => found,
+        Err(why) => return off(&why),
     };
-    let flags = match crate::structural::layouts().map(|l| &l.voice_row) {
-        Some(Ok(flags)) => *flags,
-        Some(Err(e)) => return off(e),
-        None => return off("no structural layouts"),
-    };
-    // A copy of the record is this long; what the row reads past it would be lost.
-    if flags.last >= voice_user_row::RECORD_MIN {
-        return off(&format!("the record is longer: read at +{:#x}", flags.last));
-    }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     match voice_row_part(row, Box::new(voice_mark::Marks::new(flags, out))) {

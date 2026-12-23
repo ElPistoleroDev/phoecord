@@ -405,6 +405,9 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     if unsafe { crate::hooks::reaction_nodes::prepare(log, &mut set, scan, base) } {
         views.push("reaction_nodes");
     }
+    if voice_marks(log, &mut set, scan, base) {
+        views.push("voice_user_row");
+    }
     let theme = if crate::hooks::skip::skipped("theme") {
         None
     } else {
@@ -536,6 +539,46 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             false
         }
     }
+}
+
+/// FakeDeafen's marks on your own voice row (P.98), prepared in `set`: wherever the row builder and
+/// the flags in its record are found, whether the plugin is on or not, as it is switched on without
+/// a restart.
+fn voice_marks(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::found::Scan<'_>,
+    base: usize,
+) -> bool {
+    use crate::hooks::{voice_mark, voice_user_row};
+    if crate::hooks::skip::skipped("voice_mark") {
+        return false;
+    }
+    let off = |why: &str| {
+        log.log(&format!(
+            "fake deafen: no marks on your own voice row ({why})"
+        ));
+        false
+    };
+    let (row, flags) = match voice_mark::locate(scan, base) {
+        Ok(found) => found,
+        Err(why) => return off(&why),
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: `row` is the unique match of the row builder's locator in this image, which checked
+    // where its record keeps the user and that it takes no more than the hook passes on.
+    if let Err(e) = unsafe { voice_user_row::install(set, row) } {
+        return off(&e.to_string());
+    }
+    if !voice_user_row::add(Box::new(voice_mark::Marks::new(flags, out))) {
+        return off("no room in the voice row's hook");
+    }
+    log.log(&format!(
+        "fake deafen: marks on your own voice row prepared (mute +{:#x}, deafen +{:#x})",
+        flags.self_mute, flags.self_deaf
+    ));
+    true
 }
 
 /// Which network entry points this build has, as on Windows (`entry::report_network_plan`).

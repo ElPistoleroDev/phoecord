@@ -1193,12 +1193,13 @@ unsafe extern "C" fn build_entry() {
     );
 }
 
-/// Linux: the user menu's builder takes the user's id in `rsi` and the server's in `rcx`.
+/// Linux: the user menu's builder takes the user's id in `rsi`, the server's in `rcx` and its
+/// options in `r8`.
 #[cfg(target_os = "linux")]
 #[unsafe(naked)]
 unsafe extern "C" fn user_entry() {
     std::arch::naked_asm!(
-        sysv_saved!("mov rdi, rsi", "mov rsi, rcx", "xor edx, edx"; "{hook}"),
+        sysv_saved!("mov rdi, rsi", "mov rsi, rcx", "mov rdx, r8"; "{hook}"),
         "jmp qword ptr [rip + {original}]",
         hook = sym on_user,
         original = sym USER_ORIGINAL,

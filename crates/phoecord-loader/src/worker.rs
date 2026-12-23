@@ -3018,6 +3018,15 @@ pub fn prepare_unix_menus(
         .map(|t| t.kind.name())
         .collect::<Vec<_>>()
         .join(", ");
+    // Which user menus are a voice row's: FakeDeafen's entry is only in your own (P.98).
+    match crate::structural::layouts().map(|l| &l.voice_menu) {
+        Some(Ok(at)) => context_menu::know_voice_menus(*at),
+        miss => log.log(&format!(
+            "context menu: no Fake deafen entry in your own voice row's menu ({})",
+            miss.and_then(|m| m.as_ref().err())
+                .map_or("no structural layouts", String::as_str)
+        )),
+    }
     let sink: std::sync::Arc<dyn MenuSink> = match pipe::current_pipe_name() {
         Ok(name) => std::sync::Arc::new(IpcMenu(name)),
         Err(e) => {

@@ -116,10 +116,10 @@ pub fn edited(mem: &dyn Memory, from: usize, edits: &[(usize, u8)], copy: &mut C
     true
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use hook::install;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod hook {
     use super::*;
     use crate::hook::{HookError, HookSet};
@@ -127,9 +127,10 @@ mod hook {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Windows x64: the row builder takes four registers and at least five stack words. Twelve
-    /// words are passed on, so that none it reads is lost; the spare ones are the caller's own
-    /// stack, which it never looks at.
+    /// The row builder takes nine words: on Windows x64 four in registers and five on the stack,
+    /// on Linux (System V, 2.0.101989 to 2.0.102037) six and three. Twelve are passed on, so that
+    /// none it reads is lost; the spare ones are the caller's own stack, which it never looks at.
+    /// On Linux the locator refuses a builder with more, or with a float among them.
     pub(super) type RowFn = unsafe extern "C-unwind" fn(
         usize,
         usize,
@@ -229,13 +230,13 @@ mod hook {
 mod tests {
     use super::*;
     use crate::hooks::ProcessMemory;
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     use std::sync::{Mutex, PoisonError};
 
     const USER: u64 = 1_315_719_335_662_190_733;
 
     /// The original and the parts are the process's: the tests that call the detour take turns.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     static TURN: Mutex<()> = Mutex::new(());
 
     /// Readable up to `len` bytes past `at`.
@@ -310,7 +311,7 @@ mod tests {
 
     /// The detour over a stand-in builder: the builder draws from the edited copy, gets every
     /// other argument as it came, and the parts then see the element.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[test]
     fn the_builder_draws_from_the_copy_and_the_parts_see_its_element() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -381,7 +382,7 @@ mod tests {
     }
     /// What [`Part::during`] returns lives exactly as long as the builder runs: it is given back
     /// before any [`Part::after`], and also when the builder unwinds.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[test]
     fn what_a_part_holds_is_given_back_right_after_the_builder() {
         use std::panic::{AssertUnwindSafe, catch_unwind};

@@ -7,8 +7,9 @@
 //! state update joined the call, so with two accounts signed in the other's row stays as it is.
 //! Your real flags are never cleared, only set.
 
+use crate::hooks::found::Scan;
 use crate::hooks::guard::LogFn;
-use crate::hooks::voice_user_row::{Part, Row};
+use crate::hooks::voice_user_row::{Part, RECORD_MIN, Row};
 use phoecord_plugins::fake_deafen::{self, OwnVoice};
 use phoecord_sigs::table::voice::VoiceRowFlags;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +29,22 @@ impl Marks {
             said: AtomicBool::new(false),
         }
     }
+}
+
+/// The voice row builder's address and where its record keeps the flags, or why there are no marks
+/// on this build. `base` is where the client's image is mapped.
+pub fn locate(scan: &Scan<'_>, base: usize) -> Result<(usize, VoiceRowFlags), String> {
+    let row = scan.voice_user_row().map_err(|e| e.to_string())?;
+    let flags = match crate::structural::layouts().map(|l| &l.voice_row) {
+        Some(Ok(flags)) => *flags,
+        Some(Err(e)) => return Err(e.clone()),
+        None => return Err("no structural layouts".to_owned()),
+    };
+    // A copy of the record is this long; what the row reads past it would be lost.
+    if flags.last >= RECORD_MIN {
+        return Err(format!("the record is longer: read at +{:#x}", flags.last));
+    }
+    Ok((base + row.rva as usize, flags))
 }
 
 /// Has the window drawn again when the marks on your row changed since the last call: the row is
