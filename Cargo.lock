@@ -3957,6 +3957,7 @@ dependencies = [
  "toml",
  "tracing",
  "webpki-roots",
+ "windows 0.61.3",
  "windows-sys 0.101.0",
  "zstd",
 ]
