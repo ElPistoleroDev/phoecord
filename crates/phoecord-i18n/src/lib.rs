@@ -37,6 +37,13 @@ pub fn normalize(tag: &str) -> Option<String> {
     SUPPORTED.contains(&lang).then(|| lang.to_string())
 }
 
+/// `text` for a search that ignores case in every language: lower case, with Turkish `İ` and `ı`
+/// as a plain `i`. `str::to_lowercase` alone turns `İ` into `i` and a combining dot, so "ingilizce"
+/// would not find "İngilizce". Fold both the text and the query.
+pub fn fold(text: &str) -> String {
+    text.to_lowercase().replace('\u{307}', "").replace('ı', "i")
+}
+
 /// Where the language in effect came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -347,6 +354,14 @@ mod tests {
         assert_eq!(Localizer::new("ru-RU").language(), "ru");
         assert_eq!(Localizer::new("ru_RU.UTF-8").language(), "ru");
         assert_eq!(normalize("de-DE"), None);
+    }
+
+    #[test]
+    fn a_search_finds_turkish_text_in_any_case() {
+        assert!(fold("İngilizce").contains(&fold("ingilizce")));
+        assert!(fold("Bağlantı").contains(&fold("BAĞLANTI")));
+        assert!(fold("İzinler").contains(&fold("İZİN")));
+        assert_eq!(fold("Русский, Español"), "русский, español");
     }
 
     #[test]
