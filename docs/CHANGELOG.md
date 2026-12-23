@@ -9,6 +9,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - AppIcon (`[plugins.app_icon]`, off by default, Windows, needs a client restart): Phoenix's icon in one of ten colours, in a colour of your own or as your own picture, on the taskbar, in Alt+Tab, in the Start menu and on the desktop shortcut. PhoeCord recolours the client's own icon on your PC; nothing of Discord's is shipped or changed, and with the plugin off the icon goes back. English, Russian, Polish and Spanish.
 - FakeDeafen on Linux (x86-64), as on Windows since 1.4.4: while it is on, your own row under the voice channel shows Discord's muted and deafened icons, and a right click on that row has "Turn fake deafen on" (or "off"). Found on Linux 2.0.101989, 2.0.102028 and 2.0.102037; not seen live yet. (P.98)
 
+### Fixed
+
+- SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
+
 ## [1.5.4] - 2026-12-23
 
 ### Added
@@ -20,7 +24,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- SpotifyControls: a title with a curly apostrophe or quotes is no longer cut too early; each counted as a whole square.
 - FakeNitro: when PhoeCord was restarted while Discord stayed open, emoji still looked unlocked but went out as plain `:name:` until Discord was restarted (a user's report). The plugin now remembers whether the account has Nitro.
 
 ### Changed
