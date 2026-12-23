@@ -128,7 +128,7 @@ fn confirm(l: &Localizer, c: &Candidate, author: &str, yes: bool) -> Result<bool
     std::io::stdin().lock().read_line(&mut line)?;
     Ok(matches!(
         line.trim().to_lowercase().as_str(),
-        "y" | "yes" | "д" | "да" | "t" | "tak" | "s" | "sí" | "si"
+        "y" | "yes" | "д" | "да" | "t" | "tak" | "s" | "sí" | "si" | "e" | "evet"
     ))
 }
 

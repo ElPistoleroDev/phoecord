@@ -2359,7 +2359,8 @@ fn ask_terms(l10n: &Localizer, lang: &str, flag: bool) -> Result<()> {
         if !(a == "yes"
             || (lang == "ru" && a == "да")
             || (lang == "pl" && a == "tak")
-            || (lang == "es" && matches!(a.as_str(), "sí" | "si" | "s")))
+            || (lang == "es" && matches!(a.as_str(), "sí" | "si" | "s"))
+            || (lang == "tr" && matches!(a.as_str(), "evet" | "e")))
         {
             anyhow::bail!(l10n.t("terms-declined"));
         }
