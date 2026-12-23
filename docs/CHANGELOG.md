@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SpotifyControls shows the player while your status is Invisible. Discord names no activity of yours then, so the card had nothing to draw. PhoeCord now asks Spotify what plays, with the access the card's buttons already use: about every 3 seconds during a track and every 10 while none plays, only while you are Invisible. Nothing about it is sent to Discord.
 - SpotifyControls works with every linked Spotify account. One whose id has a character other than a letter, a digit or `_` was taken for no linked account, so the card's buttons did nothing.
 - AddAttachments: "Add Attachments" opens the file dialog when Discord is started through the proxy (`phoecord launch`) too, where it only said that no dialog can be shown, and takes several files at once, up to 25 MiB together.
+- AddAttachments: while you edit a message, a button left of the emoji button adds files to it, as in Vencord (Discord 2.0.x). Checked live with one file and with three at once on Stable 2.0.101989.
 
 ## [1.5.1] - 2026-12-23
 

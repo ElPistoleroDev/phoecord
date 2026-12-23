@@ -132,6 +132,9 @@ pub mod detour;
 pub mod draft;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
+/// AddAttachments' button in the box a message is edited in (P.26).
+#[cfg(feature = "dll")]
+pub mod edit_box;
 pub mod element;
 /// Plugins' scripts in the client's embedded web pages, through WebView2.
 #[cfg(feature = "dll")]

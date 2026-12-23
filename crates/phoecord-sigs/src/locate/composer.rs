@@ -21,6 +21,19 @@ pub fn composer_buttons(ix: &Index<'_>) -> Found<usize> {
         .map(|func| func.start)
 }
 
+/// The render of the box a message is edited in
+/// (`discord_desktop_chat_editor_view::edit_field::EditField`), the one
+/// function naming its text `edit-field-text`.
+///
+/// `(out, &mut field, window, app)`: GPUI's component closures move the field
+/// into their own frame and call this with it. What goes right of the text
+/// comes with the field, as an `AnyElement`.
+pub fn edit_field(ix: &Index<'_>) -> Found<usize> {
+    ix.literal(b"edit-field-text")
+        .one("edit field render")
+        .map(|func| func.start)
+}
+
 /// The branch that leaves the composer's Nitro gift button out, and the
 /// patch jumping there unconditionally.
 ///

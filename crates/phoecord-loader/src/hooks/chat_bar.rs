@@ -353,6 +353,7 @@ impl ChatBar {
         let Some(items) = sink.try_items() else {
             return;
         };
+        crate::hooks::edit_box::offer(&items);
         let buttons = buttons_of(items);
         chat_buttons::offer(
             buttons
