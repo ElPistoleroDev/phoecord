@@ -727,8 +727,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         }
         Cmd::ResumeLaunch => upgrade::resume_launch(&paths, l10n),
         Cmd::WarmClient { exe } => {
-            warm_client(&paths, exe);
-            Ok(())
+            std::process::exit(warm_client(&paths, exe).exit_code());
         }
         Cmd::Uninstall => uninstall(l10n),
         Cmd::Stop => upgrade::stop(l10n),
@@ -1756,13 +1755,14 @@ fn launch_transport(l: &Launch, cfg: &Config) -> PhoenixTransport {
 }
 
 /// `phoecord warm-client` ([`phoecord_installer::warm`]).
-fn warm_client(paths: &Paths, exes: Vec<std::path::PathBuf>) {
-    let exes = if exes.is_empty() {
-        warmable(paths)
-    } else {
-        exes
-    };
-    phoecord_installer::warm::warm(&exes);
+fn warm_client(paths: &Paths, exes: Vec<std::path::PathBuf>) -> phoecord_installer::warm::Outcome {
+    use phoecord_installer::{update, warm};
+    if !exes.is_empty() {
+        return warm::warm(&exes);
+    }
+    let outcome = warm::warm(&warmable(paths));
+    warm::finish(&paths.data.join(update::DIR), outcome);
+    outcome
 }
 
 /// The client exes the next start may open; none on a system where nothing is read ahead.

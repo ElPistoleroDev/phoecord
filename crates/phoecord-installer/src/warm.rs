@@ -11,14 +11,23 @@
 //! - for a build the update of Discord brought: `phoecord phoenix-update` does it for the builds
 //!   PhoeCord downloads, the loader (`phoecord_loader::next_build`) for the ones Discord installs.
 //!
-//! A search that fails or is ended costs nothing but the wait it would have saved.
+//! A search that fails or is ended costs nothing but the wait it would have saved. None starts on
+//! battery, behind a full-screen program or with little free memory
+//! ([`phoecord_loader::search::put_off`]); it is left to the next occasion.
 
 use crate::discover::Client;
 use crate::{Channel, update};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// In `<data>/updates`: the update and the clients [`before_update`] was last run for.
+/// In `<data>/updates`: the update and the clients [`before_update`] was last run for ([`Warmed`]).
 const DONE_FILE: &str = "warmed";
+
+/// How often an update is started for the same clients without telling that it is through.
+const TRIES: u32 = 3;
+
+/// How long one is given before it counts as failed, in seconds.
+const TIME: u64 = 15 * 60;
 
 /// The client exes the next start may open: every Phoenix that is installed, then the last one
 /// that was started (a build kept beside the installed one is in no list).
@@ -35,27 +44,81 @@ pub fn clients(installed: &[Client], started: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// Searches `exes`, one after the other, in the background: for a process of its own.
-pub fn warm(exes: &[PathBuf]) {
-    for exe in exes {
-        // For each: a start that waited for the one before took it out of the background.
-        phoecord_loader::search::in_background();
-        let began = std::time::Instant::now();
-        let mut searched = false;
-        let ready = phoecord_loader::check::structurally_ready_with(exe, || searched = true);
-        if searched {
-            tracing::info!(
-                "{} was read ahead of its next start in {} ms (every hook target: {ready})",
-                exe.display(),
-                began.elapsed().as_millis()
-            );
+/// How [`warm`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The next start of every exe has nothing left to read.
+    Done,
+    /// The PC is needed now ([`phoecord_loader::search::put_off`]): another time.
+    PutOff,
+    /// An exe could not be read, or changed meanwhile.
+    Failed,
+}
+
+impl Outcome {
+    /// What `phoecord warm-client` exits with.
+    #[must_use]
+    pub fn exit_code(self) -> i32 {
+        match self {
+            Outcome::Done => 0,
+            Outcome::PutOff => phoecord_loader::search::PUT_OFF_EXIT,
+            Outcome::Failed => 1,
         }
     }
 }
 
-/// What [`DONE_FILE`] holds once `version` was warmed for `exes` as they are now.
-fn done_for(version: &str, exes: &[PathBuf]) -> String {
-    let mut out = format!("{version}\n");
+/// Searches `exes`, one after the other, in the background: for a process of its own.
+#[must_use]
+pub fn warm(exes: &[PathBuf]) -> Outcome {
+    let known = phoecord_loader::check::structurally_known;
+    warm_with(exes, known, phoecord_loader::search::put_off, search)
+}
+
+/// [`warm`] with what tells that an exe was read before, why not to start now, and the search.
+fn warm_with(
+    exes: &[PathBuf],
+    known: impl Fn(&Path) -> bool,
+    put_off: impl Fn() -> Option<&'static str>,
+    search: impl Fn(&Path),
+) -> Outcome {
+    let mut outcome = Outcome::Done;
+    for exe in exes {
+        if known(exe) {
+            continue;
+        }
+        if let Some(why) = put_off() {
+            tracing::info!("{} is read ahead another time: {why}", exe.display());
+            return match outcome {
+                Outcome::Failed => outcome,
+                _ => Outcome::PutOff,
+            };
+        }
+        search(exe);
+        if !known(exe) {
+            outcome = Outcome::Failed;
+        }
+    }
+    outcome
+}
+
+fn search(exe: &Path) {
+    // For each: a start that waited for the one before took it out of the background.
+    phoecord_loader::search::in_background();
+    let began = std::time::Instant::now();
+    let mut searched = false;
+    let ready = phoecord_loader::check::structurally_ready_with(exe, || searched = true);
+    if searched {
+        tracing::info!(
+            "{} was read ahead of its next start in {} ms (every hook target: {ready})",
+            exe.display(),
+            began.elapsed().as_millis()
+        );
+    }
+}
+
+/// `exes` as they are now.
+fn state_of(exes: &[PathBuf]) -> String {
+    let mut out = String::new();
     for exe in exes {
         let meta = std::fs::metadata(exe).ok();
         let len = meta.as_ref().map_or(0, std::fs::Metadata::len);
@@ -65,26 +128,99 @@ fn done_for(version: &str, exes: &[PathBuf]) -> String {
     out
 }
 
-/// Has the downloaded update of `u` search `exes`, before it is put in; once per update and
-/// client. The setup is hashed again ([`update::Updater::ready`]) and only started, never waited
+/// What [`DONE_FILE`] holds. The PhoeCord that is running counts the starts, and the update says
+/// with [`finish`] how its search ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Warmed {
+    version: String,
+    /// [`state_of`] the clients.
+    clients: String,
+    tries: u32,
+    /// When it was last started, in seconds since 1970; 0 after a search that was put off.
+    started: u64,
+    done: bool,
+}
+
+impl Warmed {
+    fn load(file: &Path) -> Option<Warmed> {
+        serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+    }
+
+    fn save(&self, file: &Path) -> std::io::Result<()> {
+        std::fs::write(file, serde_json::to_vec(self)?)
+    }
+
+    /// What to write before `version` is started for `clients` at `now`; `None`: not (again).
+    fn next(old: Option<Warmed>, version: &str, clients: String, now: u64) -> Option<Warmed> {
+        let tries = match old {
+            Some(w) if w.version == version && w.clients == clients => {
+                if w.done || w.tries >= TRIES || now.abs_diff(w.started) < TIME {
+                    return None;
+                }
+                w.tries
+            }
+            _ => 0,
+        };
+        Some(Warmed {
+            version: version.to_string(),
+            clients,
+            tries: tries + 1,
+            started: now,
+            done: false,
+        })
+    }
+
+    /// After a search that ended so. A failed one stays counted, as one that was ended does.
+    fn after(mut self, outcome: Outcome) -> Warmed {
+        match outcome {
+            Outcome::Done => self.done = true,
+            Outcome::PutOff => {
+                self.tries = self.tries.saturating_sub(1);
+                self.started = 0;
+            }
+            Outcome::Failed => {}
+        }
+        self
+    }
+}
+
+/// Tells the PhoeCord that started this one for its update ([`before_update`], in the updates
+/// folder `dir`) how the search ended.
+pub fn finish(dir: &Path, outcome: Outcome) {
+    finish_as(dir, env!("CARGO_PKG_VERSION"), outcome);
+}
+
+fn finish_as(dir: &Path, version: &str, outcome: Outcome) {
+    let file = dir.join(DONE_FILE);
+    if let Some(w) = Warmed::load(&file).filter(|w| w.version == version) {
+        let _ = w.after(outcome).save(&file);
+    }
+}
+
+/// Has the downloaded update of `u` search `exes`, before it is put in, until that is done once
+/// for these clients (at most [`TRIES`] starts that fail). The setup is hashed again ([`update::Updater::ready`]) and only started, never waited
 /// for. `false`: nothing to do.
 pub fn before_update(u: &update::Updater<'_>, exes: &[PathBuf]) -> bool {
     if u.kind != update::Kind::Nsis || exes.is_empty() {
         return false;
     }
     let done = u.dir.join(DONE_FILE);
-    let already = |version: &str| {
-        std::fs::read_to_string(&done).is_ok_and(|text| text == done_for(version, exes))
-    };
-    // Before the file is hashed: this is asked at every look for an update.
-    if u.state().pending.is_none_or(|p| already(&p.version)) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let next = |version: &str| Warmed::next(Warmed::load(&done), version, state_of(exes), now);
+    // Before the file is hashed: this is asked at every look for an update. The update asks
+    // whether the PC is needed too; here it saves unpacking it for nothing.
+    if u.state().pending.is_none_or(|p| next(&p.version).is_none())
+        || phoecord_loader::search::put_off().is_some()
+    {
         return false;
     }
     let Ok(Some((p, setup))) = u.ready() else {
         return false;
     };
-    // Written first: a search that is ended is not started again and again.
-    if std::fs::write(&done, done_for(&p.version, exes)).is_err() {
+    // Counted first: a search that crashes is not started again and again.
+    if next(&p.version).is_none_or(|w| w.save(&done).is_err()) {
         return false;
     }
     match start_setup(&setup) {
@@ -161,10 +297,76 @@ mod tests {
         let exe = t.path().join("Discord.exe");
         std::fs::write(&exe, b"one").unwrap();
         let exes = [exe.clone()];
-        let first = done_for("1.6.0", &exes);
-        assert_eq!(first, done_for("1.6.0", &exes));
-        assert_ne!(first, done_for("1.6.1", &exes));
+        let next = |old: &Warmed, version: &str| {
+            Warmed::next(Some(old.clone()), version, state_of(&exes), TIME * 9)
+        };
+        let done = Warmed::next(None, "1.6.0", state_of(&exes), TIME)
+            .unwrap()
+            .after(Outcome::Done);
+        assert_eq!(next(&done, "1.6.0"), None);
+        assert!(next(&done, "1.6.1").is_some());
         std::fs::write(&exe, b"another").unwrap();
-        assert_ne!(first, done_for("1.6.0", &exes));
+        assert!(next(&done, "1.6.0").is_some());
+    }
+
+    #[test]
+    fn an_update_whose_search_did_not_end_is_tried_again_a_few_times() {
+        let mut now = TIME * 10;
+        let mut tries = 0;
+        let mut w = None;
+        while let Some(next) = Warmed::next(w.clone(), "1.6.0", "c".into(), now) {
+            tries += 1;
+            assert!(!next.done);
+            // Still running, for all this one knows.
+            assert_eq!(
+                Warmed::next(Some(next.clone()), "1.6.0", "c".into(), now + 1),
+                None
+            );
+            // One that was put off costs no try and may come at once.
+            let off = next.clone().after(Outcome::PutOff);
+            assert_eq!(off.tries, tries - 1);
+            assert!(Warmed::next(Some(off), "1.6.0", "c".into(), now + 1).is_some());
+            w = Some(next);
+            now += TIME;
+        }
+        assert_eq!(tries, TRIES);
+    }
+
+    #[test]
+    fn only_the_update_that_was_started_says_how_it_ended() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join(DONE_FILE);
+        finish_as(t.path(), "1.6.0", Outcome::Done);
+        assert!(!file.exists(), "nobody asked");
+        let w = Warmed::next(None, "1.6.0", "c".into(), TIME).unwrap();
+        w.save(&file).unwrap();
+        finish_as(t.path(), "1.5.9", Outcome::Done);
+        assert_eq!(Warmed::load(&file), Some(w.clone()));
+        finish_as(t.path(), "1.6.0", Outcome::Failed);
+        assert_eq!(Warmed::load(&file), Some(w));
+        finish_as(t.path(), "1.6.0", Outcome::Done);
+        assert!(Warmed::load(&file).unwrap().done);
+        // A file that is no JSON counts as none.
+        std::fs::write(&file, "1.6.0\nC:/Discord.exe 1 None\n").unwrap();
+        assert_eq!(Warmed::load(&file), None);
+    }
+
+    #[test]
+    fn a_needed_pc_puts_the_search_off_and_a_known_client_needs_none() {
+        use std::cell::RefCell;
+        let exes = ["a.exe", "b.exe", "c.exe"].map(PathBuf::from);
+        let read = RefCell::new(vec![exes[0].clone()]);
+        let known = |exe: &Path| read.borrow().iter().any(|e| e == exe);
+        let run = |exe: &Path| read.borrow_mut().push(exe.to_path_buf());
+        let busy = || Some("busy");
+        let none = |_: &Path| panic!("no search");
+        assert_eq!(warm_with(&exes[..1], known, busy, none), Outcome::Done);
+        assert_eq!(warm_with(&exes, known, busy, none), Outcome::PutOff);
+        // Someone starts a game after the second one.
+        let later = || known(&exes[1]).then_some("busy");
+        assert_eq!(warm_with(&exes, known, later, run), Outcome::PutOff);
+        assert_eq!(warm_with(&exes, known, || None, |_| ()), Outcome::Failed);
+        assert_eq!(warm_with(&exes, known, || None, run), Outcome::Done);
+        assert_eq!(read.borrow().len(), 3);
     }
 }

@@ -13,6 +13,9 @@ use std::time::{Duration, SystemTime};
 /// How often the folder is looked at.
 const POLL: Duration = Duration::from_secs(60);
 
+/// How often an exe is searched whose search ended without an answer (a crash, an unreadable file).
+const TRIES: u32 = 3;
+
 /// An exe and what tells whether it changed: its size and modification time.
 type Seen = (PathBuf, u64, Option<SystemTime>);
 
@@ -51,19 +54,42 @@ fn newer(running: &Path) -> Option<Seen> {
 #[derive(Default)]
 struct Settled {
     last: Option<Seen>,
+    /// The state handed over last, how often its search failed and whether it is through.
     handed: Option<Seen>,
+    failed: u32,
+    done: bool,
 }
 
 impl Settled {
-    /// `now` is what this look found; the exe to search, once for each state it has.
+    /// `now` is what this look found; the exe to search, at every look until [`Settled::ended`]
+    /// says that it is done with.
     fn look(&mut self, now: Option<Seen>) -> Option<PathBuf> {
         let same = now.is_some() && now == self.last;
         self.last.clone_from(&now);
-        if !same || now == self.handed {
+        if !same {
             return None;
         }
-        self.handed = now;
+        if now != self.handed {
+            self.handed = now;
+            self.failed = 0;
+            self.done = false;
+        }
+        if self.done || self.failed >= TRIES {
+            return None;
+        }
         self.handed.as_ref().map(|(exe, ..)| exe.clone())
+    }
+}
+
+impl Settled {
+    /// How the search of the exe handed over last ended: the program's exit code. One that was put
+    /// off ([`crate::search::put_off`]) is no failure and comes again.
+    fn ended(&mut self, code: Option<i32>) {
+        match code {
+            Some(0) => self.done = true,
+            Some(crate::search::PUT_OFF_EXIT) => {}
+            _ => self.failed += 1,
+        }
     }
 }
 
@@ -85,11 +111,29 @@ pub fn watch(launcher: PathBuf, log: impl Fn(&str) + Send + 'static) {
     }
     let watch = move || {
         let mut settled = Settled::default();
+        let mut search: Option<std::process::Child> = None;
+        let mut told = None;
         loop {
             std::thread::sleep(POLL);
+            if let Some(child) = &mut search {
+                match child.try_wait() {
+                    Ok(None) => continue,
+                    ended => settled.ended(ended.ok().flatten().and_then(|s| s.code())),
+                }
+                search = None;
+            }
             let Some(exe) = settled.look(newer(&running)) else {
                 continue;
             };
+            // `warm-client` asks the same; this saves starting it every minute of a game.
+            if let Some(why) = crate::search::put_off() {
+                if told != Some(why) {
+                    log(&format!("next build: read later, {why}"));
+                    told = Some(why);
+                }
+                continue;
+            }
+            told = None;
             let started = std::process::Command::new(&launcher)
                 .arg("warm-client")
                 .arg(&exe)
@@ -99,11 +143,17 @@ pub fn watch(launcher: PathBuf, log: impl Fn(&str) + Send + 'static) {
                 .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | IDLE_PRIORITY_CLASS)
                 .spawn();
             match started {
-                Ok(_) => log(&format!(
-                    "next build: {} is read ahead of its first start",
-                    exe.display()
-                )),
-                Err(e) => log(&format!("next build: phoecord did not start ({e})")),
+                Ok(child) => {
+                    search = Some(child);
+                    log(&format!(
+                        "next build: {} is read ahead of its first start",
+                        exe.display()
+                    ));
+                }
+                Err(e) => {
+                    settled.ended(None);
+                    log(&format!("next build: phoecord did not start ({e})"));
+                }
             }
         }
     };
@@ -149,8 +199,28 @@ mod tests {
         assert_eq!(s.look(seen(1)), None);
         assert_eq!(s.look(seen(2)), None, "still written");
         assert!(s.look(seen(2)).is_some());
+        s.ended(Some(0));
         assert_eq!(s.look(seen(2)), None, "once");
         assert_eq!(s.look(seen(3)), None);
         assert!(s.look(seen(3)).is_some(), "replaced by another");
+    }
+
+    #[test]
+    fn a_search_put_off_comes_again_and_a_failing_one_only_a_few_times() {
+        let seen = |len| Some((PathBuf::from("Discord.exe"), len, None));
+        let mut s = Settled::default();
+        s.look(seen(1));
+        for _ in 0..50 {
+            assert!(s.look(seen(1)).is_some());
+            s.ended(Some(crate::search::PUT_OFF_EXIT));
+        }
+        for code in [Some(1), Some(101), None] {
+            assert!(s.look(seen(1)).is_some());
+            s.ended(code);
+        }
+        assert_eq!(s.look(seen(1)), None);
+        // Another exe there starts anew.
+        s.look(seen(2));
+        assert!(s.look(seen(2)).is_some());
     }
 }
