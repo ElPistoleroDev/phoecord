@@ -177,6 +177,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
     let access = s.targets.clone();
     crate::structural::set_current(s, &build);
     patch_access(log, running.bias, &access);
+    message_alerts(log, running.bias, &access);
     middle_paste(log, running.bias, &access);
     let (text_rva, text) = match running.code() {
         Ok(c) => c,
@@ -256,8 +257,8 @@ fn access_gate_enabled() -> bool {
 /// - `ClientAccessGate`'s read to [`phoecord_sigs::locate::X86_NO_GATE`] (`mov al, 2; ret`), so the
 ///   path always sees "no gate";
 /// - `client_access::enforced` to [`phoecord_sigs::locate::X86_RETURN_FALSE`] (`xor eax, eax;
-///   ret`), so a gated account past the screen still gets its message alerts, which that function
-///   drops while it is true.
+///   ret`), so what asks it takes a gated account past the screen for one with access. The
+///   message alerts' hold has that read inlined and is [`message_alerts`]'s.
 ///
 /// Both are whole-function overwrites, not detours: each reads no argument and its result is all
 /// its caller sees, so a self-contained constant is a complete stand-in. The sign-in path re-reads
@@ -284,6 +285,31 @@ fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
         &targets.access_enforced,
         &X86_RETURN_FALSE,
     );
+}
+
+/// Lets message alerts through on an account the client holds them back for
+/// (`hooks::message_alerts`, #1096), as on Windows. `[phoenix] access_gate = false` leaves the
+/// client's answer; so does a build where the hold is not found.
+#[cfg(target_arch = "x86_64")]
+fn message_alerts(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
+    use crate::hooks::message_alerts;
+    if !access_gate_enabled() || crate::hooks::skip::skipped("message_alerts") {
+        return log.log("message_alerts: left as they are (access_gate = false or PHOECORD_SKIP)");
+    }
+    let rva = match &targets.alert_hold {
+        Ok(rva) => *rva,
+        Err(e) => return log.log(&format!("message_alerts: off (not found: {e})")),
+    };
+    let installed = match crate::hook::global().lock() {
+        // SAFETY: `base + rva` is the unique match of the structural locator in this image: the
+        // access module's function in the client's table of "are alerts held?" functions.
+        Ok(mut set) => set.install_new(|set| unsafe { message_alerts::prepare(set, base + rva) }),
+        Err(_) => return log.log("message_alerts: off (hook set poisoned)"),
+    };
+    log.log(&match installed {
+        Ok(()) => format!("message_alerts: hook in at rva {rva:#x}, held alerts are let through"),
+        Err(e) => format!("message_alerts: off (rva {rva:#x}: {e})"),
+    });
 }
 
 /// NoMiddleClickPaste (P.38), when the user switched it on: with `pasteScope = "always"`

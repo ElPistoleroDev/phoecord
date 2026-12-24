@@ -271,7 +271,7 @@ pub mod member_nodes;
 #[cfg(feature = "dll")]
 pub mod member_row;
 /// Message alerts for an account the client holds them back for (#1096).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub mod message_alerts;
 pub mod message_body;
 pub mod message_click;

@@ -5,7 +5,8 @@
 //! whether alerts are held (`phoecord_sigs::locate::alert_hold`) and drops them silently while
 //! the answer is not 0. This detour asks the client's own function, so its answer can be logged,
 //! and tells the caller 0. The user's settings, mutes and focus are checked after it as always.
-//! macOS and Linux do their part of this in `entry.rs::patch_access` (`access_enforced`).
+//! Linux has the same hold and the same hook (`linux::entry`), beside `access_enforced`, whose read
+//! the hold has inlined; macOS does its part in `entry.rs::patch_access` (`access_enforced`) alone.
 //!
 //! Follows `[phoenix] access_gate`: `false` leaves the hook out. On a gate-only start it goes in
 //! too, beside the access gate: that start runs no structural locators, so [`gate_only_rva`] runs
@@ -38,7 +39,7 @@ fn first_time(seen: &std::sync::atomic::AtomicU8, answer: u8) -> bool {
     seen.fetch_or(bit, std::sync::atomic::Ordering::Relaxed) & bit == 0
 }
 
-/// The hold's RVA for a gate-only start: what `cache` holds for this exact exe and PhoeCord
+/// The hold's RVA for a gate-only start (Windows only): what `cache` holds for this exact exe and PhoeCord
 /// release (`build`) while `read` still reads the same code there, else what `locate` finds,
 /// remembered there. A miss is not remembered.
 /// `true` when it came from the cache.
@@ -64,10 +65,10 @@ pub fn gate_only_rva(
     Ok((rva, false))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use detour::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod detour {
     use super::{answer_line, first_time};
     use crate::hook::{HookError, HookSet};
@@ -96,8 +97,8 @@ mod detour {
     /// Adds the detour on `hold` to `set`. Not installed until the set is.
     ///
     /// # Safety
-    /// `hold` must be the entry of the access module's "are alerts held?" (Win64: `rcx` the
-    /// client, the answer in `al`), as the structural locator finds it in this image.
+    /// `hold` must be the entry of the access module's "are alerts held?" (the client in the
+    /// first argument's register, the answer in `al`), as the structural locator finds it in this image.
     pub unsafe fn prepare(set: &mut HookSet, hold: usize) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract.
         let hook = unsafe { set.add(hold as *const (), entry as *const ()) }?;
