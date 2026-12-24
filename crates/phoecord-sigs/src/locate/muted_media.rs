@@ -11,6 +11,9 @@
 //! into the mute test. Of that check's callers, the summary is the one that tells a stage channel
 //! (type 13) apart. The patch turns the `test al, al` behind the call into `xor al, al`, so the
 //! branch that leaves a muted server is never taken. Seen on Stable 2.0.101989.
+//!
+//! The Linux build has the same three functions, with the kind in System V's second argument, the
+//! calls through the GOT and the check's last jump too. Read on 2.0.101989 to 2.0.102198.
 
 use crate::{
     Found,
@@ -23,8 +26,11 @@ use crate::{
 const TOOLTIP: &[u8] = b"GUILD_JOIN_REQUEST_STATUS_TOOLTIP_STARTED";
 /// The most bytes the mute check itself takes (77 on Stable 2.0.101989).
 const CHECK_MOST: usize = 0x80;
-/// `mov edx, 1`: the settings are a server's.
+/// `mov edx, 1` on Windows, `mov esi, 1` on Linux: the settings are a server's.
 const GUILD_KIND: [u8; 5] = [0xBA, 1, 0, 0, 0];
+const GUILD_KIND_SYSV: [u8; 5] = [0xBE, 1, 0, 0, 0];
+/// `jmp qword ptr [rip + rel32]`, how the Linux build leaves for a function in another crate.
+const SLOT_JUMP: [u8; 2] = [0xFF, 0x25];
 /// `ChannelType::GuildStageVoice`.
 const STAGE: u8 = 13;
 /// How far behind the call its `test al, al; jne` may be: the registers of the empty answer are
@@ -37,9 +43,9 @@ const NEVER: [u8; 2] = [0x30, 0xC0];
 
 /// The patch that makes a muted server's activity count like any other's.
 pub fn muted_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("the muted activity badge is only located on Windows x86-64".into());
-    }
+    let Isa::X86_64 { win64 } = ix.isa else {
+        return Err("the muted activity badge is only located on x86-64".into());
+    };
     let tooltip = ix.func(rail::loader(ix, TOOLTIP)?)?;
     let code = |func: &Func<'_>| ix.image.read(func.start, func.size());
 
@@ -47,9 +53,9 @@ pub fn muted_patch(ix: &Index<'_>) -> Found<CodePatch> {
         .calls()
         .into_iter()
         .filter(|&callee| {
-            ix.func(callee)
-                .ok()
-                .is_some_and(|f| f.size() <= CHECK_MOST && code(&f).is_some_and(is_mute_check))
+            ix.func(callee).ok().is_some_and(|f| {
+                f.size() <= CHECK_MOST && code(&f).is_some_and(|code| is_mute_check(code, win64))
+            })
         })
         .collect();
     checks.sort_unstable();
@@ -71,8 +77,7 @@ pub fn muted_patch(ix: &Index<'_>) -> Found<CodePatch> {
         .into_iter()
         .filter(|&(_, callee)| callee == check.start)
         .filter_map(|(site, _)| {
-            // `call rel32` is five bytes.
-            let after = site + 5;
+            let after = site + call_len(ix.image.read(site, 2)?)?;
             let tail = ix
                 .image
                 .read(after, BRANCH_WITHIN.min(summary.end - after))?;
@@ -85,12 +90,27 @@ pub fn muted_patch(ix: &Index<'_>) -> Found<CodePatch> {
 
 /// Whether `code` is the check: a server's settings looked up and, where there are any, a jump
 /// into the mute test.
-fn is_mute_check(code: &[u8]) -> bool {
-    memchr::memmem::find(code, &GUILD_KIND).is_some()
+fn is_mute_check(code: &[u8], win64: bool) -> bool {
+    let (kind, jumps) = if win64 {
+        (GUILD_KIND, code.contains(&0xE9))
+    } else {
+        let slot = memchr::memmem::find(code, &SLOT_JUMP).is_some();
+        (GUILD_KIND_SYSV, slot || code.contains(&0xE9))
+    };
+    memchr::memmem::find(code, &kind).is_some()
         && code
             .windows(4)
             .any(|w| w[..3] == [0x48, 0x85, 0xC0] && w[3] == 0x74)
-        && code.contains(&0xE9)
+        && jumps
+}
+
+/// The length of the call `code` starts with: `call rel32`, or `call qword ptr [rip + rel32]`.
+fn call_len(code: &[u8]) -> Option<usize> {
+    match code {
+        [0xE8, ..] => Some(5),
+        [0xFF, 0x15, ..] => Some(6),
+        _ => None,
+    }
 }
 
 /// Whether `code` compares a 16-bit field with a stage channel's type: `cmp word ptr
@@ -125,12 +145,32 @@ mod tests {
     #[test]
     fn the_mute_check_is_told_by_its_shape() {
         let code = bytes(CHECK);
-        assert!(is_mute_check(&code));
+        assert!(is_mute_check(&code, true));
+        assert!(!is_mute_check(&code, false), "the kind is Win64's");
         let mut other_kind = code;
         let at = memchr::memmem::find(&other_kind, &GUILD_KIND).unwrap();
         other_kind[at + 1] = 0;
-        assert!(!is_mute_check(&other_kind));
-        assert!(!is_mute_check(&[0xC3]));
+        assert!(!is_mute_check(&other_kind, true));
+        assert!(!is_mute_check(&[0xC3], true));
+    }
+
+    #[test]
+    fn a_system_v_mute_check_leaves_through_a_slot() {
+        // mov esi, 1; call [rip]; test rax, rax; je +9; mov rdi, rax; jmp [rip]; xor eax, eax; ret
+        let mut code = bytes("be01000000ff15000000004885c074094889c7ff250000000031c0c3");
+        assert!(is_mute_check(&code, false));
+        assert!(!is_mute_check(&code, true), "the kind is System V's");
+        // The same answer given back instead of asked on: no jump out.
+        let jump = memchr::memmem::find(&code, &SLOT_JUMP).unwrap();
+        code[jump..jump + 6].fill(0x90);
+        assert!(!is_mute_check(&code, false));
+    }
+
+    #[test]
+    fn a_calls_length_is_told_by_its_opcode() {
+        assert_eq!(call_len(&[0xE8, 0]), Some(5));
+        assert_eq!(call_len(&[0xFF, 0x15]), Some(6));
+        assert_eq!(call_len(&[0xFF, 0xD0]), None, "call rax");
     }
 
     #[test]
