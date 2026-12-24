@@ -14,11 +14,12 @@
 //!
 //! Located by that shape: a function of a few calls that opens on "load a flag of the first
 //! argument, flip it, `and` another flag of the same argument" and packs flags at bits 8, 16, 24
-//! and 32. One match on Stable 2.0.101989.
+//! and 32. One match on Stable 2.0.101989 and, with System V's first argument register, on Linux
+//! x86-64 from 2.0.101989 to 2.0.102198.
 
 use crate::{
     Found,
-    index::{Index, Isa, Op},
+    index::{Index, Isa, Op, Reg},
     locate::CodePatch,
     one,
 };
@@ -32,8 +33,8 @@ const PACKED_AT: [u8; 4] = [8, 16, 24, 32];
 
 /// The patch that shows every button of a message's hover bar without Shift.
 pub fn expanded_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("the hover bar's extra buttons are only located on Windows x86-64".into());
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("the hover bar's extra buttons are only located on x86-64".into());
     }
     let state = ix.isa.arg(0).ok_or("no first argument register")?;
     let sites: Vec<usize> = ix
@@ -46,7 +47,7 @@ pub fn expanded_patch(ix: &Index<'_>) -> Found<CodePatch> {
         .filter_map(|func| {
             let code = ix.image.read(func.start, func.size())?;
             packs_flags(code)
-                .then(|| shift_mark(code))
+                .then(|| shift_mark(code, state))
                 .flatten()
                 .map(|at| func.start + at)
         })
@@ -73,11 +74,11 @@ fn is_rex(byte: u8) -> bool {
     byte & 0xF0 == 0x40
 }
 
-/// Where `code` has the `and r8, [rcx + mark]` of `mov r8, [rcx + open]; xor r8, 1; and r8, [rcx +
-/// mark]`, all of one register.
-fn shift_mark(code: &[u8]) -> Option<usize> {
-    // `[rcx + disp8]` with the register of `modrm`.
-    let field = |modrm: u8| modrm & 0xC7 == 0x41;
+/// Where `code` has the `and r8, [state + mark]` of `mov r8, [state + open]; xor r8, 1; and r8,
+/// [state + mark]`, all of one register. `state` is `rcx`, on Linux `rdi`.
+fn shift_mark(code: &[u8], state: Reg) -> Option<usize> {
+    // `[state + disp8]` with the register of `modrm`.
+    let field = |modrm: u8| modrm & 0xC7 == 0x40 | state;
     (0..code.len()).find_map(|start| {
         let rest = &code[start..];
         // `44` for r8b to r15b as the register of a load or an `and`, `41` as `xor`'s operand.
@@ -124,6 +125,15 @@ mod tests {
                          c6400fb6c5c1e0104c09f00fb6cbc1e1084809c1410fb6c74809c84883c4285b5d5f5e41\
                          5e415fc3";
 
+    /// Linux 2.0.102170's function, 154 bytes.
+    const FLAGS_SYSV: &str = "554157415641554154535049 89d74989f6448a6f3c4180f50144226f41488dbaf8670000\
+                              ff15f47e4d0789c34d8ba6e80100004c89ff4c89e6ff157fec570789c54c89ff4c89e6ff\
+                              15c98858074531e44885c0410f95c44c89ff4c89f6ff15636161070fb6c048c1e02041c1\
+                              e4184909c4400fb6c5c1e0104c09e00fb6cbc1e1084809c1410fb6c54809c84883c4085b\
+                              415c415d415e415f5dc3";
+    const RCX: Reg = 1;
+    const RDI: Reg = 7;
+
     fn bytes(hex: &str) -> Vec<u8> {
         let hex: String = hex.split_whitespace().collect();
         (0..hex.len())
@@ -137,31 +147,44 @@ mod tests {
         let code = bytes(FLAGS);
         assert_eq!(code.len(), 0x95);
         assert!(packs_flags(&code));
-        let at = shift_mark(&code).unwrap();
+        let at = shift_mark(&code, RCX).unwrap();
         assert_eq!(at, 0x1A);
         assert_eq!(code[at..at + 4], [0x44, 0x22, 0x79, 0x41]);
         assert_eq!(skipped(&code[at..]), [0x0F, 0x1F, 0x40, 0x00]);
     }
 
     #[test]
+    fn linux_has_the_row_in_rdi() {
+        let code = bytes(FLAGS_SYSV);
+        assert_eq!(code.len(), 0x9A);
+        assert!(packs_flags(&code));
+        let at = shift_mark(&code, RDI).unwrap();
+        assert_eq!(code[at..at + 4], [0x44, 0x22, 0x6F, 0x41]);
+        assert_eq!(skipped(&code[at..]), [0x0F, 0x1F, 0x40, 0x00]);
+        // The other system's register holds something else there.
+        assert_eq!(shift_mark(&code, RCX), None);
+        assert_eq!(shift_mark(&bytes(FLAGS), RDI), None);
+    }
+
+    #[test]
     fn a_low_register_keeps_the_byte_after_the_and() {
         // `mov bl, [rcx + 0x3c]; xor bl, 1; and bl, [rcx + 0x41]; push rsi`.
         let code = [0x8A, 0x59, 0x3C, 0x80, 0xF3, 1, 0x22, 0x59, 0x41, 0x56];
-        assert_eq!(shift_mark(&code), Some(6));
+        assert_eq!(shift_mark(&code, RCX), Some(6));
         assert_eq!(skipped(&code[6..]), [0x0F, 0x1F, 0x00, 0x56]);
     }
 
     #[test]
     fn another_register_base_or_packing_is_not_it() {
         let code = bytes(FLAGS);
-        let at = shift_mark(&code).unwrap();
+        let at = shift_mark(&code, RCX).unwrap();
         // Another register is flipped; the `and` reads through `rdx`.
         for (byte, value) in [(at - 2, 0xF6), (at + 2, 0x7A)] {
             let mut other = code.clone();
             other[byte] = value;
-            assert_eq!(shift_mark(&other), None);
+            assert_eq!(shift_mark(&other, RCX), None);
         }
-        assert_eq!(shift_mark(&code[..at + 2]), None);
+        assert_eq!(shift_mark(&code[..at + 2], RCX), None);
         assert!(!packs_flags(&code[..0x60]));
     }
 }
