@@ -434,6 +434,25 @@ LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being install
   ${EndIf}
 !macroend
 
+; PhoeCord: `/WARMCLIENT` installs nothing. The PhoeCord that downloaded this setup starts it while
+; Discord runs, so this version's phoecord.exe reads the client ahead of its own first start: it is
+; unpacked into the setup's temporary folder, under a name that a setup which comes meanwhile does
+; not end, and the folder goes when it is done. nsExec: no console window.
+!macro PhoeCordWarmClient
+  ClearErrors
+  ${GetOptions} $CMDLINE "/WARMCLIENT" $R0
+  ${IfNot} ${Errors}
+    InitPluginsDir
+    {{#each binaries}}
+      File /a "/oname=$PLUGINSDIR\warm-{{this}}" "{{@key}}"
+    {{/each}}
+    nsExec::Exec '"$PLUGINSDIR\warm-phoecord.exe" warm-client'
+    Pop $R0
+    Quit
+  ${EndIf}
+  ClearErrors
+!macroend
+
 ; PhoeCord: one setup at a time. Two at once (two starts that found the same update, from a
 ; PhoeCord that has no lock of its own yet) ended each other's phoecord.exe. The mutex goes with the
 ; process, so a setup that crashed blocks nobody. A silent second setup waits for the first and
@@ -459,6 +478,8 @@ LangString phoecordSetupRunning ${LANG_ENGLISH} "${PRODUCTNAME} is being install
 
 Var PassiveMode
 Function .onInit
+  !insertmacro PhoeCordWarmClient
+
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   IfErrors +2 0
     StrCpy $PassiveMode 1
@@ -755,6 +776,13 @@ Function .onInstSuccess
   ; PhoeCord: `/LAUNCHCLIENT` (an update `phoecord launch` handed over to) starts Discord the way
   ; that click asked, through the new phoecord.exe.
   !insertmacro PhoeCordResumeLaunch
+
+  ; PhoeCord: read Discord Phoenix now, in the background, so its first start does not have to. A
+  ; client that was started just now ($R1, set above) does it itself.
+  ${If} $R1 <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\phoecord.exe"
+    ExecShell "open" '$INSTDIR\phoecord.exe' 'warm-client' SW_HIDE
+  ${EndIf}
 FunctionEnd
 
 ; PhoeCord: an update that fails still ends the user's click with Discord open, through the

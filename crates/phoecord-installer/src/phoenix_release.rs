@@ -180,8 +180,17 @@ pub fn passes_check(exe: &Path, signatures: &Path) -> bool {
     if !cfg!(windows) {
         return true;
     }
-    let checked = fs::read(exe)
-        .ok()
+    // Without a table for its version the whole check would only read the exe a second time.
+    let (set, _) = phoecord_loader::signatures::SignatureSet::load_with_builtin(
+        Some(signatures).filter(|d| d.is_dir()),
+    );
+    let table = crate::pe_version::file_version(exe).is_none_or(|version| {
+        set.builds()
+            .any(|(key, _)| key.split('+').next() == Some(version.as_str()))
+    });
+    let checked = table
+        .then(|| fs::read(exe).ok())
+        .flatten()
         .and_then(|bytes| phoecord_loader::check::check(&bytes, signatures).ok());
     match checked {
         Some(r) if r.table.is_some() => r.passed() && r.locators_passed(),

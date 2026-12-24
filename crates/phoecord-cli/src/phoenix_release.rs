@@ -612,6 +612,8 @@ pub(crate) fn update_command(
     let result = download(release, &client, paths, l10n);
     report(l10n, release, &result);
     let signatures = signatures();
+    // Nobody waits for this one: the start after it does, or takes what it found.
+    phoecord_loader::search::in_background();
     for build in rules::builds_of(release, installed(&client), &client.root)
         .iter()
         .take(1)

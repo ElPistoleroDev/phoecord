@@ -168,17 +168,32 @@ pub fn install_now(mode: &Mode) -> Result<(), String> {
     apply_ready(&Updater::system(&mode.paths().data, &proxy_exe(), &fetch))
 }
 
+/// Lets a downloaded update read the client before it is put in ([`phoecord_installer::warm`]).
+fn read_ahead(u: &Updater<'_>, clients: &[std::path::PathBuf]) {
+    use phoecord_installer::{discover::discover_with, warm};
+    let exes = warm::clients(
+        &discover_with(clients),
+        &phoecord_loader::check::recent_exes(),
+    );
+    warm::before_update(u, &exes);
+}
+
 /// Once the window is open: check (at most once an hour) and download in the background.
 pub fn check_in_background(backend: &Backend) {
     if backend.mode.is_dry() || !auto_enabled(&backend.mode) {
         return;
     }
     let data = backend.mode.paths().data;
+    let clients =
+        Config::load(&backend.mode.paths().config).map_or_else(|_| Vec::new(), |c| c.clients);
     backend.spawn_job("update-check", move || {
         let fetch = HttpFetch;
         let u = Updater::system(&data, &proxy_exe(), &fetch);
         match u.check(update::now(), false) {
-            Ok(Checked::Ready(p)) => Some(Msg::Update(Note::Ready(p.version))),
+            Ok(Checked::Ready(p)) => {
+                read_ahead(&u, &clients);
+                Some(Msg::Update(Note::Ready(p.version)))
+            }
             Ok(Checked::Manual { version, page }) => {
                 Some(Msg::Update(Note::Manual { version, page }))
             }

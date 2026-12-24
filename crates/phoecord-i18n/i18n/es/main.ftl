@@ -958,6 +958,7 @@ cli-phoenix-installed = Discord Phoenix { $version } está instalado en { $path 
 cli-arg-release = Qué versión de Discord Phoenix seguir: stable (predeterminado) o canary; sobrescribe [phoenix] release en config.toml
 cmd-phoenix-update = Descarga la compilación más reciente de una versión de Discord Phoenix para el próximo inicio
 cmd-resume-launch = Inicia Discord tal como lo pidió el inicio que cedió el paso a una actualización de PhoeCord (lo ejecuta el instalador)
+cmd-warm-client = Lee Discord Phoenix antes de su próximo inicio, en segundo plano (lo ejecuta PhoeCord)
 cli-phoenix-update-downloading = Discord Phoenix: descargando la compilación más reciente de { $release } ({ $pct }%)
 cli-phoenix-update-done = Discord Phoenix: compilación { $release } { $version } descargada y comprobada con el SHA-256 de Discord
 cli-phoenix-update-current = Discord Phoenix: { $release } ya tiene su compilación más reciente, { $version }

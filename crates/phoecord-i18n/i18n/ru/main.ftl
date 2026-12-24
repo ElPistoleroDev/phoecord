@@ -964,6 +964,7 @@ cli-phoenix-installed = Discord Phoenix { $version } установлен в { $
 cli-arg-release = Какой релиз Discord Phoenix брать: stable (по умолчанию) или canary; важнее, чем [phoenix] release в config.toml
 cmd-phoenix-update = Скачать самую новую сборку релиза Discord Phoenix для следующего запуска
 cmd-resume-launch = Запустить Discord так, как просил запуск, уступивший место обновлению PhoeCord (его вызывает установщик)
+cmd-warm-client = Прочитать Discord Phoenix заранее, до следующего запуска, в фоне (это запускает сам PhoeCord)
 cli-phoenix-update-downloading = Discord Phoenix: скачивается самая новая сборка { $release } ({ $pct }%)
 cli-phoenix-update-done = Discord Phoenix: сборка { $release } { $version } скачана и сверена с SHA-256 от Discord
 cli-phoenix-update-current = Discord Phoenix: у { $release } уже самая новая сборка, { $version }

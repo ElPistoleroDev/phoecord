@@ -271,6 +271,12 @@ enum Cmd {
     /// Starts the launch that handed over to a PhoeCord update again (the setup runs it).
     #[command(hide = true)]
     ResumeLaunch,
+    /// Reads Discord Phoenix ahead of its next start, in the background: the given exes, else the
+    /// ones the next start may open.
+    #[command(hide = true)]
+    WarmClient {
+        exe: Vec<std::path::PathBuf>,
+    },
     Uninstall,
     Stop,
     Upgrade,
@@ -720,6 +726,10 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             phoenix_release::update_command(&paths, release.map(Into::into), l10n)
         }
         Cmd::ResumeLaunch => upgrade::resume_launch(&paths, l10n),
+        Cmd::WarmClient { exe } => {
+            warm_client(&paths, exe);
+            Ok(())
+        }
         Cmd::Uninstall => uninstall(l10n),
         Cmd::Stop => upgrade::stop(l10n),
         Cmd::Upgrade => upgrade::run(&paths, l10n),
@@ -1743,6 +1753,29 @@ fn launch_transport(l: &Launch, cfg: &Config) -> PhoenixTransport {
         }
     }
     transport
+}
+
+/// `phoecord warm-client` ([`phoecord_installer::warm`]).
+fn warm_client(paths: &Paths, exes: Vec<std::path::PathBuf>) {
+    phoecord_loader::search::in_background();
+    let exes = if exes.is_empty() {
+        warmable(paths)
+    } else {
+        exes
+    };
+    phoecord_installer::warm::warm(&exes);
+}
+
+/// The client exes the next start may open; none on a system where nothing is read ahead.
+fn warmable(paths: &Paths) -> Vec<std::path::PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let clients = Config::load(&paths.config).map_or_else(|_| Vec::new(), |c| c.clients);
+    phoecord_installer::warm::clients(
+        &phoecord_installer::discover::discover_with(&clients),
+        &phoecord_loader::check::recent_exes(),
+    )
 }
 
 /// The start of the Phoenix in `client`: gate-only, or the transport [`phoenix::choose`] picks.

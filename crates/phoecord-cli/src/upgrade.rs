@@ -129,6 +129,7 @@ fn watch_updates(paths: Paths) {
             Ok(Checked::Ready(p)) => {
                 tracing::info!("PhoeCord {} is downloaded", p.version);
                 apply_while_idle(&paths, &u);
+                read_ahead(&paths, &u);
             }
             Ok(Checked::Manual { version, page }) => {
                 tracing::info!("PhoeCord {version} is out: {page}")
@@ -137,6 +138,13 @@ fn watch_updates(paths: Paths) {
             Err(e) => tracing::warn!("update check: {e:#}"),
         }
         std::thread::sleep(std::time::Duration::from_secs(update::RECHECK_EVERY));
+    }
+}
+
+/// Lets a downloaded update read the client before it is put in ([`phoecord_installer::warm`]).
+fn read_ahead(paths: &Paths, u: &Updater<'_>) {
+    if auto_enabled(paths) {
+        phoecord_installer::warm::before_update(u, &crate::warmable(paths));
     }
 }
 
@@ -366,7 +374,10 @@ pub fn spawn_launch_check(paths: &Paths) -> std::thread::JoinHandle<()> {
         let quick = update::LaunchFetch::new();
         let q = updater(&paths, &quick);
         match q.check(update::now(), false) {
-            Ok(Checked::Ready(p)) => tracing::info!("PhoeCord {} is downloaded", p.version),
+            Ok(Checked::Ready(p)) => {
+                tracing::info!("PhoeCord {} is downloaded", p.version);
+                read_ahead(&paths, &q);
+            }
             Ok(Checked::Manual { version, page }) => {
                 tracing::info!("PhoeCord {version} is out: {page}")
             }

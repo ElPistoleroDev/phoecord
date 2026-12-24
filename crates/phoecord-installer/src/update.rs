@@ -977,6 +977,10 @@ pub const NSIS_RUN_PROXY: &str = "/LAUNCHPROXY";
 /// Start `phoecord resume-launch` afterwards (and after a failed install too): the launch that
 /// handed over to the setup, with the arguments [`save_relaunch`] kept.
 pub const NSIS_RUN_CLIENT: &str = "/LAUNCHCLIENT";
+/// Install nothing: unpack this setup's `phoecord.exe` into a temporary folder and run its
+/// `warm-client` ([`crate::warm`]). Every later setup must know it, since the release before
+/// starts the setup it downloaded with it while Discord runs.
+pub const NSIS_WARM: &str = "/WARMCLIENT";
 /// Do not create the desktop shortcut (#1137): an update never puts back one the user removed.
 pub const NSIS_NO_DESKTOP: &str = "/NODESKTOP";
 
@@ -2403,6 +2407,7 @@ mod tests {
             NSIS_RELAUNCH,
             NSIS_RUN_PROXY,
             NSIS_RUN_CLIENT,
+            NSIS_WARM,
             NSIS_NO_DESKTOP,
         ];
         for a in all {
@@ -2419,6 +2424,7 @@ mod tests {
             NSIS_RELAUNCH,
             NSIS_RUN_PROXY,
             NSIS_RUN_CLIENT,
+            NSIS_WARM,
             NSIS_NO_DESKTOP,
         ] {
             assert!(
@@ -2429,6 +2435,12 @@ mod tests {
         // The console programs are started hidden (a plain `Exec` opens a visible console).
         assert!(nsi.contains("phoecord.exe' 'resume-launch' SW_HIDE"));
         assert!(nsi.contains("phoecord.exe' 'run' SW_HIDE"));
+        assert!(nsi.contains("phoecord.exe' 'warm-client' SW_HIDE"));
+        // Reading ahead ends the setup before anything else of it runs, the lock of a setup too.
+        let init = &nsi[nsi.find("Function .onInit").unwrap()..];
+        let warm = init.find("!insertmacro PhoeCordWarmClient").unwrap();
+        assert!(warm < init.find("!insertmacro PhoeCordOneSetup").unwrap());
+        assert!(warm < init.find("!insertmacro SetContext").unwrap());
         assert!(nsi.contains("Function .onInstFailed"));
     }
 

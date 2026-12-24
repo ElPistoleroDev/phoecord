@@ -61,3 +61,4 @@ pub mod uninstall;
 pub mod update;
 pub mod update_splash;
 pub mod vencord;
+pub mod warm;

@@ -959,6 +959,7 @@ cli-phoenix-installed = Discord Phoenix { $version } şu klasöre kuruldu: { $pa
 cli-arg-release = Hangi Discord Phoenix sürüm kanalının izleneceği: stable (varsayılan) veya canary; config.toml dosyasındaki [phoenix] release ayarının yerine geçer
 cmd-phoenix-update = Bir Discord Phoenix sürüm kanalının en yeni sürümünü sonraki başlatma için indirir
 cmd-resume-launch = Discord'u, yerini PhoeCord güncellemesine bırakan başlatmanın istediği şekilde başlatır (kurulum çalıştırır)
+cmd-warm-client = Discord Phoenix'i bir sonraki başlatmadan önce arka planda okur (PhoeCord çalıştırır)
 cli-phoenix-update-downloading = Discord Phoenix: en yeni { $release } sürümü indiriliyor (%{ $pct })
 cli-phoenix-update-done = Discord Phoenix: { $release } { $version } sürümü indirildi ve Discord'un SHA-256 değeriyle karşılaştırıldı
 cli-phoenix-update-current = Discord Phoenix: { $release } zaten en yeni sürümünde: { $version }
