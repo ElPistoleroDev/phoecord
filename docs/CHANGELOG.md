@@ -10,7 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
-- `phoecord sigs` on a Linux build no longer counts as missing what only PhoeCord on Windows has a use for (Go Live's sources, self mute, BetterUploadButton's button, Windows' modifier keys): it lists them as optional. The new channel list's voice names and the quick switcher's search are counted there now.
+- `phoecord sigs` on a Linux build no longer counts as missing what only PhoeCord on Windows has a use for (Go Live's sources, self mute, BetterUploadButton's button, Windows' modifier keys, WebScreenShare's stream, CallTimer's card in the new channel list): it lists them as optional. The new channel list's voice names and the quick switcher's search are counted there now.
 
 ### Fixed
 

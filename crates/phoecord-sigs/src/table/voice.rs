@@ -19,7 +19,8 @@ use std::collections::BTreeSet;
 use crate::{
     Found,
     index::{Index, Isa},
-    locate, one,
+    locate::{self, floats::floats_taken},
+    one,
 };
 
 /// The string keys of the four icons, and whether each is a deafened one.
@@ -252,36 +253,6 @@ fn passed_on(ix: &Index<'_>, at: usize, code: &[Instruction]) -> Found<()> {
         return Err("the voice row takes a float, which its hook does not pass on".to_owned());
     }
     Ok(())
-}
-
-/// Those of `xmm0` to `xmm7` that `code` reads before it writes them or calls anything: the floats
-/// a System V function takes.
-fn floats_taken(code: &[Instruction]) -> Vec<Register> {
-    let mut written = Vec::new();
-    let mut taken = Vec::new();
-    for insn in code {
-        if insn.mnemonic() == Mnemonic::Call {
-            break;
-        }
-        let xmm = |op: u32| {
-            (op < insn.op_count() && insn.op_kind(op) == OpKind::Register)
-                .then(|| insn.op_register(op))
-                .filter(|reg| (Register::XMM0..=Register::XMM7).contains(reg))
-        };
-        // `xorps xmm0, xmm0` makes a zero of whatever was there.
-        let zeroes = xmm(0).is_some() && xmm(0) == xmm(1);
-        if !zeroes {
-            taken.extend(
-                (1..insn.op_count())
-                    .filter_map(xmm)
-                    .filter(|reg| !written.contains(reg)),
-            );
-        }
-        written.extend(xmm(0));
-    }
-    taken.sort_unstable();
-    taken.dedup();
-    taken
 }
 
 /// The instructions of the function at `start`.

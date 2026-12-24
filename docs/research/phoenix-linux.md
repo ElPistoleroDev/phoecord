@@ -120,11 +120,7 @@ GPUI's Linux platform (`gpui_linux::linux::{x11, wayland}`) is in the binary, wi
 
 `phoecord sigs bin/discord-phoenix` reads the ELF with the System V convention since 3.4.2 and finds **107 of the 111** structural locators the Windows build passes (the Windows-only "Windows restart" row is replaced by "va scaler lookup", which only an ELF build has), and **53 of the 70** signature-table names found structurally (65 on Windows). Every target a full start rests on (`Targets::core_found`: the HTTP transport and its layouts, the host allocator, the gateway's inflater, frame handler, encoder and `send_text`, `frame_schedule` and `App::notify`, `ClientState`, the switch row and settings page layouts) is found, as are the GPUI builders, the settings sidebar's rows and click closure, `overlay_render` and the Mana theme.
 
-On 2.0.101989, 2.0.102113, 2.0.102170 and 2.0.102198 (2026-12-24, task 2.4.34) it finds **323 of 325** needed targets. Read from the files; none of the hooks added in that task was seen in a running client yet. What still misses, and why:
-
-| Locator | Why |
-|:---|:---|
-| voice menu channel, voice list row | needed for FakeDeafen's marks in the new channel list; located in #1270 |
+On 2.0.101989, 2.0.102113, 2.0.102170 and 2.0.102198 (2026-12-24, task 2.4.34) it finds every needed target, **325 of 325**. Read from the files; none of the hooks added in that task was seen in a running client yet.
 
 What the Linux loader has no use for is listed as optional and not counted:
 
@@ -134,6 +130,7 @@ What the Linux loader has no use for is listed as optional and not counted:
 | self mute | only InstantScreenshare uses it, and its Go Live does not run there |
 | attach button | BetterUploadButton picks "Upload a File" with Windows key presses; the client's file dialog opener is not located |
 | modifier state, `modifier_update` | Windows only: it asks `GetKeyState`; Linux reads XKB |
+| stream policy, voice row over | WebScreenShare and CallTimer's card in the new channel list are read and hooked on Windows only so far |
 | `settings_sidebar_list` | the render makes the list's `dyn` call itself, so there is no such function; the call is found (`sidebar list call`) and the loader redirects it |
 
 On System V a float argument has a register of its own, so a hook that passes on integers only would lose it: the locators of such hooks refuse a function that takes one (`locate::floats`).

@@ -31,9 +31,9 @@ pub(crate) fn no_floats(ix: &Index<'_>, at: usize) -> Found<()> {
     ))
 }
 
-/// Which of `xmm0` to `xmm7` `code` reads before it writes them or calls anything: the floats it
-/// is given on System V, in the order it reads them.
-fn floats_taken(code: &[Instruction]) -> Vec<Register> {
+/// Those of `xmm0` to `xmm7` that `code` reads before it writes them or calls anything: the floats
+/// a System V function takes.
+pub(crate) fn floats_taken(code: &[Instruction]) -> Vec<Register> {
     let mut written = Vec::new();
     let mut taken = Vec::new();
     for insn in code {
@@ -48,14 +48,16 @@ fn floats_taken(code: &[Instruction]) -> Vec<Register> {
         // `xorps xmm0, xmm0` makes a zero of whatever was there.
         let zeroes = xmm(0).is_some() && xmm(0) == xmm(1);
         if !zeroes {
-            for reg in (1..insn.op_count()).filter_map(xmm) {
-                if !written.contains(&reg) && !taken.contains(&reg) {
-                    taken.push(reg);
-                }
-            }
+            taken.extend(
+                (1..insn.op_count())
+                    .filter_map(xmm)
+                    .filter(|reg| !written.contains(reg)),
+            );
         }
         written.extend(xmm(0));
     }
+    taken.sort_unstable();
+    taken.dedup();
     taken
 }
 
