@@ -1,5 +1,6 @@
 //! What LoadingQuotes hooks (P.78): the function that gives the connecting screen its tip. Read on
-//! Stable 2.0.101652 (Windows x64, probe v29).
+//! Stable 2.0.101652 (Windows x64, probe v29), and on Linux x86-64 from 2.0.101989 to 2.0.102198,
+//! where the code is the same with System V's argument registers.
 //!
 //! While the client connects it draws "Did you know" with one of its tips under it. The function
 //! that builds that text is the one loading `LOADING_DID_YOU_KNOW`; for the tip it calls
@@ -49,8 +50,8 @@ pub struct LoadingTip {
 /// Locates [`LoadingTip`].
 pub fn loading_tip(ix: &Index<'_>) -> Found<LoadingTip> {
     let isa = ix.isa;
-    if isa != (Isa::X86_64 { win64: true }) {
-        return Err("read on Windows x86-64 only".to_owned());
+    if !matches!(isa, Isa::X86_64 { .. }) {
+        return Err("read on x86-64 only".to_owned());
     }
     let screen = ix.literal(DID_YOU_KNOW).one("connecting screen's text")?;
     let pick = ix.literal(A_TIP).one("connecting screen's tips")?;
@@ -150,6 +151,9 @@ mod tests {
     /// `cmp dword ptr [rcx], 1`, `cmp byte ptr [rbp-50h], 19h`: what the drawing function checks.
     const DRAWS: &[u8] = &[0x83, 0x39, 0x01, 0x80, 0x7D, 0xB0, 0x19];
 
+    const WIN64: Isa = Isa::X86_64 { win64: true };
+    const SYSV: Isa = Isa::X86_64 { win64: false };
+
     fn steps(code: &[&[u8]]) -> Vec<Step> {
         let code = code.concat();
         let end = TEXT + code.len();
@@ -170,11 +174,14 @@ mod tests {
             function_starts: None,
             data_hits: DataHits::default(),
         };
-        crate::index::op::decode_head(&image, Isa::X86_64 { win64: true }, TEXT, end, 100)
+        crate::index::op::decode_head(&image, WIN64, TEXT, end, 100)
     }
 
     fn args() -> (Reg, Reg) {
-        let isa = Isa::X86_64 { win64: true };
+        args_of(WIN64)
+    }
+
+    fn args_of(isa: Isa) -> (Reg, Reg) {
         (isa.arg(0).unwrap(), isa.arg(1).unwrap())
     }
 
@@ -182,6 +189,21 @@ mod tests {
     fn the_tips_are_counted_where_the_index_is_compared() {
         let (out, index) = args();
         assert_eq!(tips(&steps(&[OPENS, WRITES]), out, index), Some(58));
+    }
+
+    #[test]
+    fn linux_hands_the_tip_and_the_index_in_other_registers() {
+        // `mov rbx, rdi`, `cmp rsi, 39h`; `mov [rbx+18h], r14`, `mov [rbx], rax`: 2.0.102170.
+        let opens: &[u8] = &[0x48, 0x89, 0xFB, 0x48, 0x83, 0xFE, 0x39];
+        let writes: &[u8] = &[0x4C, 0x89, 0x73, 0x18, 0x48, 0x89, 0x03];
+        let (out, index) = args_of(SYSV);
+        assert_eq!(tips(&steps(&[opens, writes]), out, index), Some(58));
+        // Windows' registers are no arguments there.
+        assert_eq!(tips(&steps(&[OPENS, WRITES]), out, index), None);
+        // `cmp dword ptr [rdi], 1`, `cmp byte ptr [rsp+8], 19h`.
+        let draw: &[u8] = &[0x83, 0x3F, 0x01, 0x80, 0x7C, 0x24, 0x08, 0x19];
+        assert!(draws(&steps(&[draw]), out));
+        assert!(!draws(&steps(&[DRAWS]), out));
     }
 
     #[test]
