@@ -153,6 +153,8 @@ pub mod sticker;
 #[cfg(desktop_locators)]
 pub mod stream;
 #[cfg(desktop_locators)]
+pub mod stream_policy;
+#[cfg(desktop_locators)]
 pub mod streamer_mode;
 #[cfg(desktop_locators)]
 pub mod svg;

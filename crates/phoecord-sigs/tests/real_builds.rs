@@ -970,6 +970,28 @@ fn go_live_on_the_given_builds() {
     }
 }
 
+/// WebScreenShare (P.104): what a stream's quality and sound go through is found on each given build.
+#[test]
+fn the_stream_policy_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().unwrap_or_else(|| panic!("{name}"));
+        if isa != (Isa::X86_64 { win64: true }) {
+            continue;
+        }
+        let ix = Index::new(parsed.image(), isa);
+        let found = phoecord_sigs::locate::stream_policy::stream_policy(&ix);
+        eprintln!("{name}: {found:x?}");
+        assert!(found.is_ok(), "{name}: {found:?}");
+    }
+}
+
 /// Message alerts (#1096): the access module's hold is found on each given build. Prints it; a
 /// build without it keeps the client's own answer.
 #[test]

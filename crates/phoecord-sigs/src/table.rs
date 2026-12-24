@@ -488,6 +488,10 @@ pub struct Layouts {
     /// serializer of Phoenix's `Vec<Codec>` as an RVA and the codec struct's field offsets.
     #[serde(default = "not_decoded")]
     pub codec_list: Found<locate::codecs::CodecList>,
+    /// What a stream's quality and sound go through on their way to the engine and the voice
+    /// server (`locate::stream_policy`, `hooks::stream_policy`, WebScreenShare), as RVAs.
+    #[serde(default = "not_decoded")]
+    pub stream_policy: Found<locate::stream_policy::StreamPolicy>,
     /// The DM list's name call and the recipient in the row's frame, for the marks after a DM's
     /// name (`hooks::dm_name`, UserVoiceShow's badge) on 2.0.x Windows; the call as an RVA.
     #[serde(default = "not_decoded")]
@@ -613,6 +617,7 @@ impl Layouts {
             search_menu: Err(why.to_owned()),
             attach_button: Err(why.to_owned()),
             codec_list: Err(why.to_owned()),
+            stream_policy: Err(why.to_owned()),
             dm_name: Err(why.to_owned()),
             voice_row: Err(why.to_owned()),
             voice_menu: Err(why.to_owned()),
@@ -720,6 +725,7 @@ impl Layouts {
                 serialize: rva(c.serialize),
                 ..c
             }),
+            stream_policy: locate::stream_policy::stream_policy(ix).map(|p| p.map(rva)),
             dm_name: views::dm_name(ix, rva),
             voice_menu: voice::voice_menu(ix),
             voice_menu_channel: voice::voice_menu_channel(ix),
@@ -917,6 +923,13 @@ impl Layouts {
             (
                 "codec list",
                 self.codec_list
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "stream policy",
+                self.stream_policy
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

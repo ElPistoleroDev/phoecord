@@ -367,6 +367,12 @@ fn opens_on_screens(steps: &[Step]) -> bool {
 /// The arguments a function loads from its caller's stack before its first call, as offsets
 /// from the stack pointer at entry (0x28 is the fifth argument).
 fn stack_args_before_first_call(steps: &[Step]) -> Vec<isize> {
+    stack_args(steps, true)
+}
+
+/// The arguments a function loads from its caller's stack through its frame pointer, up to its
+/// first call or in all of it.
+pub(super) fn stack_args(steps: &[Step], to_first_call: bool) -> Vec<isize> {
     let win64 = Isa::X86_64 { win64: true };
     let sp = win64.sp();
     // The stack pointer now, and the frame pointer once set, against the entry's.
@@ -375,7 +381,7 @@ fn stack_args_before_first_call(steps: &[Step]) -> Vec<isize> {
     let mut args = Vec::new();
     for step in steps {
         match step.op {
-            Op::Call(_) => break,
+            Op::Call(_) if to_first_call => break,
             Op::Offset { reg, base, offset } if base == sp => {
                 if reg == sp {
                     depth += offset;
