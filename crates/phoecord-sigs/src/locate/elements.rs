@@ -135,6 +135,10 @@ const REQUEST_LAYOUT: &[u8] = b"must call request_layout only once";
 /// in a cold function two calls away. The window is followed from the push down to
 /// `with_image_cache`, the first function to take it first.
 pub fn element_layout(ix: &Index<'_>) -> Found<ElementLayout> {
+    ix.memo("element_layout", || element_layout_now(ix))
+}
+
+fn element_layout_now(ix: &Index<'_>) -> Found<ElementLayout> {
     let names = names(ix)?;
     let candidates = ix
         .heads(CHILDREN_HEAD, |head| takes_children(ix, head))

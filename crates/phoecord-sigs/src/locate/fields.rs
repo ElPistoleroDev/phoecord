@@ -19,7 +19,7 @@ use crate::{
 
 const RICH_TEXT_STATE: &[u8] = b"mana_gpui::components::rich_text::state::RichTextState";
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TextFields {
     pub cx_new_single: usize,
     pub cx_new_multiline: usize,
@@ -97,6 +97,10 @@ struct SetValue {
 /// member most others call, and `set_value` the one calling
 /// `SharedString::from` and then `text_get`.
 pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
+    ix.memo("text_fields", || text_fields_now(ix))
+}
+
+fn text_fields_now(ix: &Index<'_>) -> Found<TextFields> {
     let (ctor_single, ctor_multi, inner, slots) = field_state_new(ix)?;
     let single = cx_new(ix, ctor_single, inner, "cx.new(FieldState::new)")?;
     let multi = cx_new(ix, ctor_multi, inner, "cx.new(FieldState::new_multiline)")?;

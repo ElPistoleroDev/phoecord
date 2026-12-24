@@ -1008,6 +1008,12 @@ fn style_bytes(ix: &Index<'_>, div_new: usize) -> Found<usize> {
 /// its buffer. A layout that does not decode turns the settings page and
 /// accessories off.
 pub fn gpui_layouts(ix: &Index<'_>, gpui: &Gpui) -> Found<GpuiLayout> {
+    ix.memo(&format!("gpui_layouts {gpui:?}"), || {
+        gpui_layouts_now(ix, gpui)
+    })
+}
+
+fn gpui_layouts_now(ix: &Index<'_>, gpui: &Gpui) -> Found<GpuiLayout> {
     let div = div_layout(ix, gpui)?;
 
     let (on_change, switch_size) =

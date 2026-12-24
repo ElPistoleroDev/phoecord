@@ -276,6 +276,10 @@ pub(crate) fn anchored<'ix>(
 /// Canary 2.0.102196 describes the Desaturate row as data as well; the overlay page's
 /// "Enable overlay clickable regions" row is still built in place.
 pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
+    ix.memo("gpui", || gpui_now(ix))
+}
+
+fn gpui_now(ix: &Index<'_>) -> Found<Gpui> {
     // Just the id, not `"set-devmodeDeveloper Mode"`: Canary 2.0.101441 no longer packs an
     // English fallback right after the id (its own neighbour is `developer_mode`, the i18n key,
     // not `"Developer Mode"`), so the two are no longer one literal to search for. The id alone

@@ -92,6 +92,10 @@ const fn frame_reg(isa: Isa) -> Reg {
 
 /// Locates [`MessageHeader`].
 pub fn message_header(ix: &Index<'_>) -> Found<MessageHeader> {
+    ix.memo("message_header", || message_header_now(ix))
+}
+
+fn message_header_now(ix: &Index<'_>) -> Found<MessageHeader> {
     // `ix.literal_bases`, not `ix.text`: the compiler can pack this template right after another
     // literal's own start, so nothing loads its own address directly, only that earlier one's
     // (seen live on Canary 2.0.101441, where `ix.text` alone finds a loader for neither).
@@ -231,12 +235,10 @@ fn name_site(
     };
     // How many builders call `producer`, when only builders do.
     let only_builders = |producer: usize| {
-        let callers = ix.func(producer).ok()?.flat_callers();
-        let only = !callers.is_empty()
-            && callers
-                .iter()
-                .all(|caller| builders.contains(&caller.start));
-        only.then_some(callers.len())
+        ix.func(producer)
+            .ok()?
+            .only_flat_callers(builders)
+            .filter(|&callers| callers > 0)
     };
     // `(producer, callers)` for the producer whose result is `child` there. With `wrapped`
     // (the second route, tried only when the first finds no name at all), the result went
@@ -278,8 +280,7 @@ fn name_site(
             let Ok(helper) = ix.func(helper) else {
                 continue;
             };
-            let callers = helper.flat_callers();
-            if callers.is_empty() || callers.iter().any(|caller| caller.start != builder) {
+            if helper.only_flat_callers(&[builder]) != Some(1) {
                 continue;
             }
             let Some((producer, users)) = source(at, wrapped) else {

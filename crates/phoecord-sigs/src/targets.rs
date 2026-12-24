@@ -1150,6 +1150,28 @@ impl Targets {
             _ => return Targets::missed_all("not an x86-64 Windows or Linux image"),
         };
         let rva = |addr: usize| addr.wrapping_sub(base);
+        // The costly groups run at once: each asks the index its own questions, and what they
+        // share is worked out once (`Index::memo`).
+        let (((tweaks, view_renders), (table, layouts)), (element_rules, window_refresh)) =
+            crate::both(
+                || {
+                    crate::both(
+                        || crate::both(|| Tweaks::locate(ix, rva), || view_renders(ix, rva)),
+                        || {
+                            crate::both(
+                                || crate::table::locate(ix, &rva),
+                                || crate::table::Layouts::locate(ix, &rva),
+                            )
+                        },
+                    )
+                },
+                || {
+                    crate::both(
+                        || crate::locate::elements::element_rules(ix),
+                        || crate::locate::frames::window_refresh(ix),
+                    )
+                },
+            );
         let http = crate::locate::http::http_transport(ix);
         let allocator = match &http {
             Ok(found) => match (found.host_alloc, found.host_dealloc) {
@@ -1206,7 +1228,7 @@ impl Targets {
                 render: rva(o.render),
                 ..o
             }),
-            tweaks: Tweaks::locate(ix, rva),
+            tweaks,
             calls: crate::locate::calls::call_buttons(ix).map(|c| CallButtons {
                 func: rva(c.func),
                 video: c.video,
@@ -1371,8 +1393,8 @@ impl Targets {
             }),
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
-            view_renders: view_renders(ix, rva),
-            table: crate::table::locate(ix, &rva),
+            view_renders,
+            table,
             settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
                 SettingsPageFns {
                     render: rva(s.render),
@@ -1403,11 +1425,11 @@ impl Targets {
                 },
                 ..e
             }),
-            element_rules: crate::locate::elements::element_rules(ix).map(|e| e.map_code(rva)),
+            element_rules: element_rules.map(|e| e.map_code(rva)),
             add_fonts: crate::locate::add_fonts(ix).map(rva),
             name_font: crate::locate::name_font(ix)
                 .and_then(|func| crate::locate::hookable(ix, func).map(|_| rva(func))),
-            window_refresh: crate::locate::frames::window_refresh(ix).map(|w| WindowRefresh {
+            window_refresh: window_refresh.map(|w| WindowRefresh {
                 set_dirty: rva(w.set_dirty),
                 ..w
             }),
@@ -1426,7 +1448,7 @@ impl Targets {
                     ..p
                 }
             }),
-            layouts: crate::table::Layouts::locate(ix, &rva),
+            layouts,
         }
     }
 
