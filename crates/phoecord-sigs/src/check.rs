@@ -514,11 +514,18 @@ fn text_field(table: &dyn Fn(&str) -> Found<usize>, targets: &Targets) -> Found<
         .allocator
         .as_ref()
         .map_err(|e| format!("no allocator ({e})"))?;
-    targets
+    let field = targets
         .layouts
         .text_field
         .as_ref()
         .map_err(|e| format!("no text field layout ({e})"))?;
+    if field.bar_len > crate::table::TEXT_FIELD_MAX {
+        return Err(format!(
+            "the text field takes {:#x} bytes, more than the loader's {:#x}",
+            field.bar_len,
+            crate::table::TEXT_FIELD_MAX
+        ));
+    }
     Ok("constructor, read and value, bar, into_any, allocator".to_owned())
 }
 

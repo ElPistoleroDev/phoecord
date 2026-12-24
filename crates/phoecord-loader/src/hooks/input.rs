@@ -33,8 +33,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering, fence};
 
 /// The most bytes of element any checked build's constructor writes: the buffer's size
-/// (`TextInput` on 2.0.101321 and 2.0.101329).
-const BAR_MAX: usize = 0x310;
+/// with room for it to grow; `phoecord check` holds a build's field against the same number.
+const BAR_MAX: usize = phoecord_sigs::table::TEXT_FIELD_MAX;
 /// `TextInput`'s size (0.1.0.2498). Its constructor takes the same two arguments as the search
 /// bar's, and it has no id to set.
 const TEXT_INPUT_LEN: usize = 0x2f8;

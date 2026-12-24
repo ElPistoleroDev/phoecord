@@ -300,6 +300,10 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
     found
 }
 
+/// The most bytes a text field may take: the buffer `hooks::input` has the client build one in
+/// (0x310 on 2.0.101321, 0x328 on Canary 2.0.102196, with room for it to grow).
+pub const TEXT_FIELD_MAX: usize = 0x400;
+
 /// The text field as `hooks::input` builds and reads one: `TextInput`'s size (what its
 /// constructor writes), its placeholder and the `FieldState`'s `pending_value`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
