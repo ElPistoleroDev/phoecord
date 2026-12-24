@@ -12,7 +12,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 |:--|:--|
 | **P.96** Translate: the toolbar button on Linux | jinjer |
 
-Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.96, P.97 (new channel list), P.100, P.101, P.103, P.104, P.105, P.106. A bug there is reported as any other.
+Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.96, P.97 (new channel list), P.100, P.101, P.103, P.104 (the sound), P.105, P.106. A bug there is reported as any other.
 
 **Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do. The history of each task is in [the archive](../re/notes/plan-phase-2-plugins-2026-12-22.md).
 
