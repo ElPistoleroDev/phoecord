@@ -791,7 +791,7 @@ impl Translate {
                     "Translate messages, and optionally everything you send",
                 );
                 m.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
-                m.authors = vec!["Cheterin Group".into(), "KAVALDi".into()];
+                m.authors = vec!["Cheterin Group".into(), "KAVALDi".into(), "Vrunnx".into()];
                 m.vencord = Some("Translate".into());
                 m.fetch = vec![HOST.into()];
                 m.menu = vec![
