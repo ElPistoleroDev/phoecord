@@ -294,6 +294,23 @@ type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 pub const PLUGIN_REST_BURST: usize = 5;
 pub const PLUGIN_REST_WINDOW: Duration = Duration::from_secs(5);
 
+/// WhoReacted reads the reactors of each reaction on screen, one call each, as Vencord's does with
+/// a pause of 250 ms between them. These reads have a budget of their own, for that plugin and
+/// that route only; [`GLOBAL_PER_SECOND`] still covers them.
+const REACTORS_PLUGIN: &str = "who_reacted";
+pub const REACTORS_BURST: usize = 3;
+pub const REACTORS_WINDOW: Duration = Duration::from_secs(1);
+
+/// `GET /channels/{id}/messages/{id}/reactions/{emoji}`.
+fn reads_reactors(method: &str, route: &str) -> bool {
+    let path = route.split('?').next().unwrap_or_default();
+    method == "GET"
+        && matches!(
+            path.trim_matches('/').split('/').collect::<Vec<_>>()[..],
+            ["channels", _, "messages", _, "reactions", _]
+        )
+}
+
 /// Links one plugin may open in the client (`Host::open_link_in_client`) per
 /// [`CLIENT_LINK_WINDOW`]: a person clicking about, not a loop.
 pub const CLIENT_LINK_BURST: usize = 5;
@@ -306,6 +323,7 @@ pub struct Shared {
     /// supplied by the transport.
     pub net: Arc<dyn Network>,
     rest_global: Mutex<RateLimiter>,
+    reactors_limit: Mutex<RateLimiter>,
     kv: Mutex<KvStore>,
     plugins_dir: PathBuf,
     /// `config.toml`, for `Host::set_plugin_enabled` (empty in tests that never toggle).
@@ -497,6 +515,7 @@ impl Shared {
             notify_limit: Mutex::new(RateLimiter::new(5, Duration::from_secs(60))),
             // Discord API calls per plugin: 1 a second on average, in bursts of up to 5.
             rest_limit: Mutex::new(RateLimiter::new(PLUGIN_REST_BURST, PLUGIN_REST_WINDOW)),
+            reactors_limit: Mutex::new(RateLimiter::new(REACTORS_BURST, REACTORS_WINDOW)),
             client_link_limit: Mutex::new(RateLimiter::new(CLIENT_LINK_BURST, CLIENT_LINK_WINDOW)),
             notifier,
             timers: Arc::new(Timers::default()),
@@ -950,7 +969,7 @@ impl Host for ProxyHost<'_> {
         route: &str,
         body: Option<&Val>,
     ) -> Result<HostResponse, String> {
-        self.rest_gate()?;
+        self.rest_gate(self.plugin == REACTORS_PLUGIN && reads_reactors(method, route))?;
         let account = self.self_id();
         self.shared
             .net
@@ -964,7 +983,7 @@ impl Host for ProxyHost<'_> {
         payload: Option<&Val>,
         files: &[FilePart],
     ) -> Result<HostResponse, String> {
-        self.rest_gate()?;
+        self.rest_gate(false)?;
         let account = self.self_id();
         self.shared
             .net
@@ -1033,25 +1052,30 @@ impl Host for ProxyHost<'_> {
 
 impl ProxyHost<'_> {
     /// Sign-in and the per-plugin and global caps shared by `rest` and `rest_files`.
-    fn rest_gate(&mut self) -> Result<(), String> {
+    fn rest_gate(&mut self, reactors: bool) -> Result<(), String> {
         if !self.shared.net.signed_in() {
             return Err("client not signed in yet".into());
         }
-        self.rest_limits(Instant::now())
+        self.limits(reactors, Instant::now())
     }
 
     /// The per-plugin and global caps at `now`. A refusal says how long to wait, like a 429.
-    fn rest_limits(&mut self, now: Instant) -> Result<(), String> {
-        let per_plugin = self
-            .shared
-            .rest_limit
-            .lock()
-            .unwrap()
-            .check(&self.plugin, now);
+    /// `reactors`: one of WhoReacted's lookups, on its own budget.
+    fn limits(&mut self, reactors: bool, now: Instant) -> Result<(), String> {
+        let (limiter, burst, window) = if reactors {
+            (&self.shared.reactors_limit, REACTORS_BURST, REACTORS_WINDOW)
+        } else {
+            (
+                &self.shared.rest_limit,
+                PLUGIN_REST_BURST,
+                PLUGIN_REST_WINDOW,
+            )
+        };
+        let per_plugin = limiter.lock().unwrap().check(&self.plugin, now);
         if let Err(wait) = per_plugin {
             return Err(format!(
-                "rate limited: at most {PLUGIN_REST_BURST} Discord API calls per {} s per plugin, retry in {:.1}s",
-                PLUGIN_REST_WINDOW.as_secs(),
+                "rate limited: at most {burst} Discord API calls per {} s per plugin, retry in {:.1}s",
+                window.as_secs(),
                 wait.as_secs_f32()
             ));
         }
@@ -1077,6 +1101,12 @@ impl ProxyHost<'_> {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    impl ProxyHost<'_> {
+        fn rest_limits(&mut self, now: Instant) -> Result<(), String> {
+            self.limits(false, now)
+        }
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("phoecord-test-{name}-{}", std::process::id()));
@@ -1618,6 +1648,34 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
             ),
             "{err}"
         );
+    }
+
+    #[test]
+    fn only_a_reactors_lookup_has_the_reactors_budget() {
+        let route = "/channels/1/messages/2/reactions/party:5?limit=100&type=0";
+        assert!(reads_reactors("GET", route));
+        for (method, route) in [
+            ("PUT", route),
+            ("GET", "/channels/1/messages/2"),
+            ("GET", "/channels/1/messages?limit=50"),
+            ("GET", "/channels/1/messages/2/reactions/party:5/@me"),
+        ] {
+            assert!(!reads_reactors(method, route), "{method} {route}");
+        }
+        let shared = Shared::new(temp("reactors-limit"));
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin(REACTORS_PLUGIN);
+        let t = Instant::now();
+        for _ in 0..REACTORS_BURST {
+            h.limits(true, t).unwrap();
+        }
+        assert!(h.limits(true, t).is_err());
+        h.limits(true, t + REACTORS_WINDOW).unwrap();
+        // Its other calls keep the budget every plugin has.
+        for _ in 0..PLUGIN_REST_BURST - 1 {
+            h.rest_limits(t + Duration::from_secs(2)).unwrap();
+        }
     }
 
     #[test]

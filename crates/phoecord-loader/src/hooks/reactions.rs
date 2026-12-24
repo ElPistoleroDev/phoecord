@@ -4,9 +4,7 @@
 
 use crate::ipc::{self, Msg, Read1};
 use phoecord_plugins::state::Bounded;
-use phoecord_plugins::who_reacted::{
-    Emoji, MAX_AVATARS, MAX_NAME, MAX_REACTIONS, Shown, TICK_MS, WAIT,
-};
+use phoecord_plugins::who_reacted::{Emoji, MAX_AVATARS, MAX_NAME, MAX_REACTIONS, Shown, WAIT};
 use std::io::{BufReader, Read, Write};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -15,7 +13,18 @@ use std::time::{Duration, Instant};
 const ROWS: usize = 256;
 const TIMEOUT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
-pub const REFRESH: Duration = Duration::from_millis(TICK_MS);
+/// The pause of a reaction button after a request that failed.
+const FAILED: Duration = Duration::from_secs(1);
+/// How often a reaction button that waits for faces looks again.
+pub const REFRESH: Duration = Duration::from_millis(200);
+/// The same for the line under a message, where each look draws the view again.
+const LINE_REFRESH: Duration = Duration::from_millis(750);
+/// How long a complete answer is taken as current.
+const SETTLED: Duration = Duration::from_millis(1500);
+/// How long a reaction button asks about a message the proxy has not seen. The client draws a
+/// channel from its own cache first; the history that tells the proxy comes a moment later, and
+/// a button whose reactions it does not change is not drawn again.
+const HISTORY: Duration = Duration::from_secs(10);
 
 type Snapshot = (Vec<Shown>, bool);
 type Request = (u64, Instant);
@@ -25,6 +34,8 @@ pub type Redraw = fn(u64, Instant);
 #[derive(Default)]
 struct Row {
     shown: Vec<Shown>,
+    /// The proxy has known reactions of this message.
+    known: bool,
     /// A series of partial answers has one deadline, not a new one on every draw.
     pending_until: Option<Instant>,
     asked: Option<Instant>,
@@ -87,15 +98,31 @@ impl Remote {
         };
         row.asked = None;
         let before = row.shown.clone();
+        let soon = match self.redraw {
+            Some(_) => LINE_REFRESH / 2,
+            None => REFRESH / 2,
+        };
         let delay = if let Some((shown, pending)) = answer {
             row.shown = shown;
+            if !row.known && (pending || !row.shown.is_empty()) {
+                row.known = true;
+                row.pending_until = None;
+            }
             if pending {
                 row.pending_until.get_or_insert(at + WAIT);
-                REFRESH / 2
+                soon
+            } else if !row.known && self.redraw.is_none() {
+                // A button is drawn for a reaction, so there is one to be told about.
+                row.pending_until.get_or_insert(at + HISTORY);
+                soon
             } else {
                 row.pending_until = None;
-                REFRESH * 2
+                SETTLED
             }
+        } else if self.redraw.is_none() {
+            // Nothing else draws a button again: it goes on asking, at a pause.
+            row.pending_until.get_or_insert(at + WAIT);
+            FAILED
         } else {
             row.pending_until = None;
             row.shown.clear();
@@ -237,7 +264,7 @@ mod tests {
         );
         assert_eq!(remote.show(2, next + REFRESH), Some((shown.clone(), false)));
         assert!(requests.try_recv().is_err());
-        let later = next + 3 * REFRESH;
+        let later = next + SETTLED;
         assert_eq!(remote.show(2, later), Some((shown, true)));
         remote.answer(requests.try_recv().unwrap(), Some((vec![], false)), later);
         assert_eq!(remote.show(2, later + REFRESH), None);
@@ -253,7 +280,7 @@ mod tests {
         remote.show(2, now);
         assert_eq!(remote.show(2, now + TIMEOUT), None);
         remote.answer(requests.try_recv().unwrap(), None, now);
-        assert_eq!(remote.show(2, now + REFRESH), None);
+        assert_eq!(remote.show(2, now + REFRESH), Some((vec![], true)));
         assert!(requests.try_recv().is_err());
         for id in 3..(3 + 2 * ROWS as u64) {
             remote.show(id, now);
@@ -287,8 +314,8 @@ mod tests {
         }];
         remote.show(2, start);
         remote.answer(requests.try_recv().unwrap(), Some((vec![], true)), start);
-        assert_eq!(taken(), [(2, start + REFRESH / 2)], "pending: look again");
-        let next = start + REFRESH;
+        let next = start + LINE_REFRESH / 2;
+        assert_eq!(taken(), [(2, next)], "pending: look again");
         remote.show(2, next);
         remote.answer(
             requests.try_recv().unwrap(),
@@ -297,11 +324,37 @@ mod tests {
         );
         assert_eq!(taken(), [(2, next)], "the faces came");
         assert_eq!(remote.show(2, next), Some((shown.clone(), false)));
-        assert_eq!(taken(), [(2, next + REFRESH * 2)], "too soon to ask");
-        let later = next + REFRESH * 2;
+        assert_eq!(taken(), [(2, next + SETTLED)], "too soon to ask");
+        let later = next + SETTLED;
         remote.show(2, later);
         remote.answer(requests.try_recv().unwrap(), Some((shown, false)), later);
         assert!(taken().is_empty(), "nothing new: it rests");
+    }
+
+    /// A channel drawn from the client's cache: its history reaches the proxy after the draw.
+    #[test]
+    fn who_reacted_asks_again_until_the_history_tells_the_proxy_of_the_message() {
+        let (remote, requests) = Remote::new(None);
+        let start = Instant::now();
+        assert_eq!(remote.show(2, start), Some((vec![], true)));
+        remote.answer(requests.try_recv().unwrap(), Some((vec![], false)), start);
+        let next = start + REFRESH;
+        assert_eq!(remote.show(2, next), Some((vec![], true)));
+        remote.answer(requests.try_recv().unwrap(), Some((vec![], true)), next);
+        // Known now: its lookup has the whole wait, not what is left of the first one.
+        let later = start + HISTORY + REFRESH;
+        assert_eq!(remote.show(2, later), Some((vec![], true)));
+        // One the proxy never hears of is given up.
+        remote.show(3, start);
+        while let Ok(request) = requests.try_recv() {
+            remote.answer(request, Some((vec![], false)), start);
+        }
+        assert_eq!(remote.show(3, start + HISTORY), None);
+        // A row of its own is drawn for every message, with reactions or not: it does not wait.
+        let (rows, requests) = Remote::new(Some(|_, _| {}));
+        rows.show(2, start);
+        rows.answer(requests.try_recv().unwrap(), Some((vec![], false)), start);
+        assert_eq!(rows.show(2, next), None);
     }
 
     struct Pipe<'a> {

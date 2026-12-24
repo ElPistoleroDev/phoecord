@@ -679,9 +679,17 @@ impl ipc::UiHost for Proxy {
     }
 
     fn reactions(&self, message: u64) -> Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)> {
-        use phoecord_plugins::who_reacted::{PLUGIN_ID, shared_reactors};
-        self.runs(PLUGIN_ID)
-            .then(|| shared_reactors().show(message))?
+        use phoecord_plugins::who_reacted::{PLUGIN_ID, TICK_TAG, shared_reactors};
+        let reactors = shared_reactors();
+        let idle = !reactors.waiting();
+        let shown = self.runs(PLUGIN_ID).then(|| reactors.show(message))?;
+        // The first row to ask does not wait for the idle tick.
+        if idle && reactors.waiting() {
+            self.shared
+                .timers
+                .hasten(PLUGIN_ID, TICK_TAG, std::time::Instant::now());
+        }
+        shown
     }
 
     fn rickroll(&self, message: u64) -> Option<phoecord_plugins::anti_rickroll::Rickroll> {

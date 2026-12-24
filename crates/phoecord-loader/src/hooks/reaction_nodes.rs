@@ -23,7 +23,10 @@ use std::{
     time::Instant,
 };
 
-const SIDE: f32 = 16.;
+/// Vencord's: a 24 px user summary, scaled by 0.9.
+const SIDE: f32 = 21.6;
+/// Between the count and the first picture, with the button's own spacing about Vencord's 0.5em.
+const GAP: f32 = 6.;
 type Render = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 type Contents = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 
@@ -172,6 +175,11 @@ unsafe extern "C-unwind" fn contents(row: usize, parts: usize) -> usize {
     // SAFETY: the client consumes its own parts and returns the row to continue building.
     let mut node = unsafe { (state.contents)(row, parts) };
     if let Some(button) = button {
+        if node != 0 && !button.avatars.is_empty() {
+            // SAFETY: as for the pictures below. An image without a source takes its place and
+            // draws nothing.
+            node = unsafe { state.images.append(node, "", GAP, false) };
+        }
         for url in button.avatars {
             if node == 0 {
                 break;

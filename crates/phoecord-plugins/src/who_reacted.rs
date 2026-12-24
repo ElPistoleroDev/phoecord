@@ -20,9 +20,10 @@
 //!
 //! **The avatars (P.7).** Up to five avatars beside the count in the native reaction
 //! button on Linux x86-64, or on a separate line under the message with "+N" elsewhere. As in Vencord the reactors are fetched for the
-//! reactions on screen only: the row asks ([`Reactors::show`]) and the plugin fetches them a few
-//! at a time on its own timer ([`TICK_MS`]), within the host's limit of five calls in five
-//! seconds; a message with more than ten reaction groups gets none. On proxy launches the
+//! reactions on screen only: the row asks ([`Reactors::show`]) and the plugin fetches them on its
+//! own timer, the newest asked first, one every [`BUSY_MS`] while any wait, within the host's
+//! budget for these lookups (three a second, about what Vencord's 250 ms pauses give); a message
+//! with more than ten reaction groups gets none. On proxy launches the
 //! loader requests only drawn rows over IPC, leaving all fetches here. The plugin learns
 //! the reactions from the history pages and messages the client loads, and keeps them current
 //! with `MESSAGE_REACTION_ADD` / `REMOVE` / `REMOVE_ALL` / `REMOVE_EMOJI`. Super reactions
@@ -31,7 +32,7 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::Bounded;
-use phoecord_core::plugin::TIMER_EVENT;
+use phoecord_core::plugin::{HostResponse, TIMER_EVENT};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -42,15 +43,16 @@ pub const PLUGIN_ID: &str = "who_reacted";
 const SHOW: usize = 40;
 /// Reactions listed for one message.
 const MAX_EMOJIS: usize = 30;
-/// How often the plugin fetches what the rows asked for.
+/// How often the plugin looks for what the rows asked for while nothing waits. The proxy hastens
+/// the tick when a row asks.
 pub const TICK_MS: u64 = 750;
-const TICK_TAG: &str = "fetch";
+/// How often it fetches while lookups wait, and how often a row waiting for faces looks again.
+pub const BUSY_MS: u64 = 150;
+pub const TICK_TAG: &str = "fetch";
 /// A tick that did not come by now is lost (the plugin was off when it was due).
 const TICK_LOST: Duration = Duration::from_millis(10 * TICK_MS);
-/// How long after a lookup that failed a row on screen asks again.
+/// How long a lookup that failed is left alone; a row drawn after that asks again.
 const RETRY: Duration = Duration::from_secs(60);
-/// The most fetches per tick (the host allows five in five seconds).
-const PER_TICK: usize = 2;
 /// Vencord's limits: no avatars on a message with more reactions, and this many per reaction.
 pub const MAX_REACTIONS: usize = 10;
 pub const MAX_AVATARS: usize = 5;
@@ -61,8 +63,11 @@ const MAX_MESSAGES: usize = 5000;
 const MAX_USERS: usize = 20_000;
 /// Scrolling through history must not leave an unbounded backlog of REST calls.
 const MAX_QUEUE: usize = 128;
-/// How long a row waits for asked reactors before it stops asking for frames.
-pub const WAIT: Duration = Duration::from_secs(15);
+/// How long a row waits for asked reactors before it stops asking for frames. Long enough for a
+/// full queue at the host's pace.
+pub const WAIT: Duration = Duration::from_secs(60);
+/// While Discord holds the lookups for longer than this, no row waits for them.
+const LONG_PAUSE: Duration = Duration::from_secs(5);
 
 /// A reaction's emoji.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,7 +120,17 @@ struct Reaction {
     count: u32,
     /// Who reacted; `None` until fetched.
     users: Option<Vec<u64>>,
+    /// Queued or being fetched since.
     asked: Option<Instant>,
+    /// The last lookup failed: nothing is pending, and none is made for [`RETRY`].
+    failed: Option<Instant>,
+}
+
+impl Reaction {
+    fn fail(&mut self, now: Instant) {
+        self.asked = None;
+        self.failed = Some(now);
+    }
 }
 
 struct Note {
@@ -128,6 +143,8 @@ struct Store {
     /// user -> avatar hash (`None`: the default avatar).
     avatars: Bounded<u64, Option<String>>,
     queue: VecDeque<(u64, Emoji)>,
+    /// No lookup before this: a limit covers all of them, whatever the emoji.
+    paused: Option<Instant>,
 }
 
 impl Store {
@@ -150,7 +167,7 @@ impl Store {
     /// The list can change between a draw and a tick. Never fetch a removed, expired or
     /// already answered reaction, even when the same message has since been loaded again.
     fn next(&mut self) -> Option<(u64, Emoji, u64, Instant)> {
-        while let Some((id, emoji)) = self.queue.pop_front() {
+        while let Some((id, emoji)) = self.queue.pop_back() {
             let Some(note) = self.messages.get_mut(&id) else {
                 continue;
             };
@@ -164,10 +181,17 @@ impl Store {
                 if !too_many && at.elapsed() < WAIT {
                     return Some((id, emoji, note.channel, at));
                 }
-                r.asked = None;
+                r.fail(Instant::now());
             }
         }
         None
+    }
+
+    /// How long the lookups still have to wait.
+    fn pause(&self, now: Instant) -> Option<Duration> {
+        self.paused
+            .map(|until| until.saturating_duration_since(now))
+            .filter(|left| !left.is_zero())
     }
 }
 
@@ -185,6 +209,7 @@ impl Default for Reactors {
                 messages: Bounded::new(MAX_MESSAGES),
                 avatars: Bounded::new(MAX_USERS),
                 queue: VecDeque::new(),
+                paused: None,
             }),
             ticking: Mutex::default(),
         }
@@ -216,33 +241,36 @@ impl Reactors {
     }
 
     /// What `message`'s row shows, and whether reactors it asked for are still coming (the row
-    /// then asks for frames). The first call for a reaction asks for its reactors. `None`: no
-    /// reactions known, or more than [`MAX_REACTIONS`].
+    /// then asks for frames). The first call for a reaction asks for its reactors; one whose lookup
+    /// failed is not pending. `None`: no reactions known, or more than [`MAX_REACTIONS`].
     pub fn show(&self, message: u64) -> Option<(Vec<Shown>, bool)> {
+        let now = Instant::now();
         let mut st = self.lock();
+        let held = st.pause(now).is_some_and(|left| left > LONG_PAUSE);
         let Store {
             messages,
             avatars,
             queue,
+            ..
         } = &mut *st;
         let note = messages.get_mut(&message)?;
         if note.reactions.is_empty() || note.reactions.len() > MAX_REACTIONS {
             return None;
         }
-        let now = Instant::now();
         let mut pending = false;
         let mut shown = Vec::new();
         for r in &mut note.reactions {
             let Some(users) = &r.users else {
-                let asked = r.asked.filter(|at| now.duration_since(*at) < RETRY);
-                match asked {
-                    None if queue.len() < MAX_QUEUE => {
+                let failed = r.failed.is_some_and(|at| now.duration_since(at) < RETRY);
+                match r.asked {
+                    Some(at) if now.duration_since(at) < WAIT => pending |= !held,
+                    Some(_) => r.fail(now),
+                    None if failed || held => {}
+                    None => {
                         r.asked = Some(now);
                         queue.push_back((message, r.emoji.clone()));
                         pending = true;
                     }
-                    None => {}
-                    Some(at) => pending |= now.duration_since(at) < WAIT,
                 }
                 continue;
             };
@@ -261,7 +289,25 @@ impl Reactors {
                 avatars: faces,
             });
         }
+        // The rows asked for longest ago are the ones scrolled away: they ask again when drawn.
+        while queue.len() > MAX_QUEUE {
+            let Some((id, emoji)) = queue.pop_front() else {
+                break;
+            };
+            if let Some(r) = messages
+                .get_mut(&id)
+                .and_then(|n| n.reactions.iter_mut().find(|r| r.emoji == emoji))
+                && r.users.is_none()
+            {
+                r.asked = None;
+            }
+        }
         (!shown.is_empty() || pending).then_some((shown, pending))
+    }
+
+    /// Whether lookups wait for the next tick.
+    pub fn waiting(&self) -> bool {
+        !self.lock().queue.is_empty()
     }
 
     /// Notes a message object's reactions; reactors already fetched stay when the count did not
@@ -291,6 +337,7 @@ impl Reactors {
                 Reaction {
                     users: kept.and_then(|r| r.users.clone()),
                     asked: kept.and_then(|r| r.asked),
+                    failed: kept.and_then(|r| r.failed),
                     emoji,
                     count,
                 }
@@ -342,6 +389,7 @@ impl Reactors {
                 count: 1,
                 users: user.map(|u| vec![u]),
                 asked: None,
+                failed: None,
             }),
             ("MESSAGE_REACTION_REMOVE", Some(i)) => {
                 let r = &mut note.reactions[i];
@@ -371,47 +419,89 @@ impl Reactors {
         due
     }
 
-    /// Fetches up to [`PER_TICK`] asked reactors; a refusal (the host's limit) waits for the
-    /// next tick, a failure that may pass (no network, 429, 5xx) for [`RETRY`].
+    /// Fetches the reactors asked for last. A limit (the host's or a 429) puts the lookup back and
+    /// pauses all of them, so none uses up a call that would be refused; a failure that may pass
+    /// (no network, 5xx) settles the reaction for [`RETRY`].
     fn fetch(&self, host: &mut dyn Host) {
-        for _ in 0..PER_TICK {
-            let Some((message, emoji, channel, asked)) = self.lock().next() else {
-                return;
-            };
-            let route = format!(
-                "/channels/{channel}/messages/{message}/reactions/{}?limit=100&type=0",
-                encode(&emoji.key())
-            );
-            let users = match host.rest("GET", &route, None) {
-                Ok(r) if r.status == 200 => {
-                    r.body.map(|b| b.as_list().to_vec()).unwrap_or_default()
-                }
-                Ok(r) if r.status == 429 || r.status >= 500 => continue,
-                Ok(_) => Vec::new(),
-                Err(e) if e.contains("rate limited") => {
-                    let mut st = self.lock();
-                    if st.queue.len() < MAX_QUEUE {
-                        st.queue.push_front((message, emoji));
-                    } else if let Some(r) = st.requested(message, &emoji, asked) {
-                        r.asked = None;
-                    }
-                    return;
-                }
-                Err(_) => continue,
-            };
+        let (message, emoji, channel, asked) = {
             let mut st = self.lock();
-            let mut ids = Vec::new();
-            for u in &users {
-                if let Some(id) = u.id_at(&["id"]) {
-                    ids.push(id);
-                    st.avatar(id, u.str_at(&["avatar"]));
-                }
+            if st.pause(Instant::now()).is_some() {
+                return;
             }
-            if let Some(r) = st.requested(message, &emoji, asked) {
-                r.users = Some(ids);
+            let Some(next) = st.next() else { return };
+            next
+        };
+        let route = format!(
+            "/channels/{channel}/messages/{message}/reactions/{}?limit=100&type=0",
+            encode(&emoji.key())
+        );
+        let users = match host.rest("GET", &route, None) {
+            Ok(r) if r.status == 200 => r.body.map(|b| b.as_list().to_vec()).unwrap_or_default(),
+            Ok(r) if r.status == 429 => return self.hold(message, emoji, retry_after(&r)),
+            Err(e) if e.contains("rate limited") => {
+                return self.hold(message, emoji, retry_in(&e));
+            }
+            Ok(r) if r.status >= 500 => return self.failed(message, &emoji, asked),
+            Err(_) => return self.failed(message, &emoji, asked),
+            Ok(_) => Vec::new(),
+        };
+        let mut st = self.lock();
+        let mut ids = Vec::new();
+        for u in &users {
+            if let Some(id) = u.id_at(&["id"]) {
+                ids.push(id);
+                st.avatar(id, u.str_at(&["avatar"]));
             }
         }
+        if let Some(r) = st.requested(message, &emoji, asked) {
+            r.users = Some(ids);
+        }
     }
+
+    fn hold(&self, message: u64, emoji: Emoji, wait: Option<Duration>) {
+        let mut st = self.lock();
+        st.queue.push_back((message, emoji));
+        st.paused = Instant::now().checked_add(wait.unwrap_or(Duration::from_secs(1)));
+    }
+
+    fn failed(&self, message: u64, emoji: &Emoji, asked: Instant) {
+        if let Some(r) = self.lock().requested(message, emoji, asked) {
+            r.fail(Instant::now());
+        }
+    }
+
+    /// When the next tick is due: soon while lookups wait, after the pause when there is one.
+    fn next_tick(&self) -> u64 {
+        let st = self.lock();
+        if st.queue.is_empty() {
+            return TICK_MS;
+        }
+        st.pause(Instant::now()).map_or(BUSY_MS, |left| {
+            (left.as_millis() as u64).clamp(BUSY_MS, TICK_MS)
+        })
+    }
+}
+
+fn seconds(s: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(s).ok()
+}
+
+/// The wait a 429 asks for, from its header or its body.
+fn retry_after(r: &HostResponse) -> Option<Duration> {
+    let header = r.headers.iter().find(|(name, _)| name == "retry-after");
+    header
+        .and_then(|(_, v)| v.trim().parse().ok())
+        .or_else(|| match r.body.as_ref()?.get("retry_after")? {
+            Val::Float(s) => Some(*s),
+            whole => whole.as_i64().map(|s| s as f64),
+        })
+        .and_then(seconds)
+}
+
+/// The wait in the host's refusal, `... retry in 1.5s`.
+fn retry_in(refusal: &str) -> Option<Duration> {
+    let (_, wait) = refusal.rsplit_once("retry in ")?;
+    seconds(wait.trim_end_matches('s').parse().ok()?)
 }
 
 /// The reactors of the built-in plugin in this process.
@@ -674,7 +764,8 @@ impl Plugin for WhoReacted {
             _ => {}
         }
         // The rows ask between events: keep a tick coming to fetch what they asked for.
-        if self.reactors.tick_due(Instant::now()) && host.schedule(TICK_MS, TICK_TAG).is_err() {
+        let after = self.reactors.next_tick();
+        if self.reactors.tick_due(Instant::now()) && host.schedule(after, TICK_TAG).is_err() {
             *self.reactors.ticking() = None;
         }
         Verdict::Pass
@@ -835,8 +926,14 @@ mod tests {
         // The first look asks for both reactions (not the super reaction).
         assert_eq!(store.show(9), Some((Vec::new(), true)));
         assert!(h.rest_calls.is_empty());
-        dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"fetch"}"#);
-        assert_eq!(h.rest_calls.len(), 2);
+        for calls in 1..=2 {
+            assert!(store.waiting());
+            dispatch(&p, &mut h, TIMER_EVENT, r#"{"tag":"fetch"}"#);
+            assert_eq!(h.rest_calls.len(), calls);
+        }
+        assert!(!store.waiting());
+        let delays: Vec<u64> = h.scheduled.iter().map(|(ms, _)| *ms).collect();
+        assert_eq!(delays, [TICK_MS, BUSY_MS, TICK_MS], "fast while one waits");
         let (shown, pending) = store.show(9).unwrap();
         assert!(!pending);
         assert_eq!(shown.len(), 2);
@@ -941,6 +1038,10 @@ mod tests {
             store.show(id);
         }
         assert_eq!(store.lock().queue.len(), MAX_QUEUE);
+        // The newest row is served first; the oldest gave way and asks again when it is drawn.
+        assert_eq!(store.lock().next().unwrap().0, MAX_QUEUE as u64);
+        assert_eq!(store.show(1), Some((vec![], true)));
+        assert_eq!(store.lock().next().unwrap().0, 1);
     }
 
     #[test]
@@ -1040,13 +1141,74 @@ mod tests {
         history(&p, &mut h, page);
         store.show(9);
         dispatch(&p, &mut h, TIMER_EVENT, "{}");
-        store.show(9);
+        assert_eq!(store.show(9), None, "settled: the row asks for no frames");
         dispatch(&p, &mut h, TIMER_EVENT, "{}");
         assert_eq!(h.rest_calls.len(), 1, "not at once");
         let long_ago = Instant::now().checked_sub(RETRY).unwrap();
-        store.lock().messages.get_mut(&9).unwrap().reactions[0].asked = Some(long_ago);
+        store.lock().messages.get_mut(&9).unwrap().reactions[0].failed = Some(long_ago);
         assert_eq!(store.show(9), Some((vec![], true)));
         dispatch(&p, &mut h, TIMER_EVENT, "{}");
         assert_eq!(store.show(9).unwrap().0[0].avatars, [(5, None)]);
+    }
+
+    #[test]
+    fn a_limit_on_one_emoji_stops_the_others_and_loses_none() {
+        let store = Arc::new(Reactors::default());
+        let p = WhoReacted::with_reactors(store.clone());
+        let resume = || store.lock().paused = None;
+        let mut h = Rec::default()
+            .answer_once("GET", PARTY, 429, r#"{"retry_after":2.5}"#)
+            .answer("GET", PARTY, 200, r#"[{"id":"5"}]"#)
+            .answer("GET", THUMBS, 200, r#"[{"id":"6"}]"#);
+        history(&p, &mut h, PAGE);
+        store.show(9);
+        for _ in 0..3 {
+            dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        }
+        assert_eq!(h.rest_calls.len(), 1, "the other emoji waits too");
+        let left = store.lock().pause(Instant::now()).unwrap();
+        assert!(left > Duration::from_secs(2) && left <= Duration::from_millis(2500));
+        assert_eq!(h.scheduled.last().unwrap().0, TICK_MS);
+        assert_eq!(store.show(9), Some((vec![], true)));
+        // The host's refusal is a limit as well.
+        resume();
+        h.rest_refused = Some("rate limited by Discord: retry in 30.0s".into());
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(store.show(9), None, "a long pause: no row waits for it");
+        h.rest_refused = None;
+        resume();
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert_eq!(h.rest_calls.len(), 3);
+        let (shown, pending) = store.show(9).unwrap();
+        assert!(!pending && shown.len() == 2);
+    }
+
+    #[test]
+    fn a_lookup_that_never_gets_its_turn_settles() {
+        let store = Reactors::default();
+        store.note(1, &crate::testutil::j(MSG));
+        assert_eq!(store.show(9), Some((vec![], true)));
+        let long_ago = Instant::now().checked_sub(WAIT).unwrap();
+        for r in &mut store.lock().messages.get_mut(&9).unwrap().reactions {
+            r.asked = Some(long_ago);
+        }
+        assert_eq!(store.show(9), None);
+        assert_eq!(store.show(9), None, "not asked again at once");
+        assert!(store.lock().next().is_none());
+    }
+
+    #[test]
+    fn the_wait_is_read_from_the_answer_and_the_refusal() {
+        let mut r = HostResponse::new(429);
+        assert_eq!(retry_after(&r), None);
+        r.body = Some(crate::testutil::j(r#"{"retry_after":0.5}"#));
+        assert_eq!(retry_after(&r), Some(Duration::from_millis(500)));
+        r.headers = vec![("retry-after".into(), "3".into())];
+        assert_eq!(retry_after(&r), Some(Duration::from_secs(3)));
+        let refusal = "rate limited: at most 3 Discord API calls per 1 s per plugin, retry in 0.5s";
+        assert_eq!(retry_in(refusal), Some(Duration::from_millis(500)));
+        assert_eq!(retry_in("rate limited, retry in -1s"), None);
+        assert_eq!(retry_in("rate limited"), None);
     }
 }

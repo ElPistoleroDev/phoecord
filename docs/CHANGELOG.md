@@ -7,6 +7,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
+- WhoReacted (Linux x86-64): a button whose message was drawn from Discord's own cache, before its history was loaded, never got its faces. It now asks until the history is there, and again after a request that failed.
+- WhoReacted: faces come sooner. The first lookup starts at once, the newest reactions go first, up to three a second as in Vencord (was one), and reactions that waited longer than 15 s are no longer given up.
+- WhoReacted: Discord's rate limit on one emoji now stops the lookups of the others too, for every plugin that reads reactors, and a lookup that failed no longer keeps its row waiting and drawing.
+- WhoReacted (Linux x86-64): the faces have Vencord's size (21.6 px, was 16) and its space after the count.
 - Discord Canary 2.0.102201: CtrlEnterSend, ComposerSelect and NoMaskedUrlPaste did not work there, as Discord dropped the code PhoeCord found the message box by. It now reads the message box from the code that draws it, and the build is supported. BetterRoleContext's "View Role Icon" opens PhoeCord's own window there, as Discord changed how its picture viewer is asked for a picture. Not seen live yet.
 - Translate names Vrunnx among its authors.
 - Linux: Discord could start without a window and stay so. The loader freed memory while it held the client's other threads, and waited for ever when one of them was stopped inside the allocator.
