@@ -739,6 +739,7 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: self.key_base,
+            secondary: None,
         };
         // Under the header, right above the message's text, as Vencord has them: the body's
         // element holds the header too, so above the body they went over the name (live on

@@ -223,6 +223,7 @@ impl<M: Memory + Send + Sync + 'static> EditBoxHook<M> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: EDIT_BOX_KEYS,
+            secondary: None,
         };
         // SAFETY: forwarded from the caller's contract.
         let element = unsafe { kit.draw(&button(key, group, label)?) }?;

@@ -271,6 +271,7 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: TITLE_BAR_KEYS,
+            secondary: None,
         };
         let mut children = Vec::with_capacity(nodes.len());
         for n in nodes {

@@ -326,6 +326,7 @@ pub unsafe fn decorate(
     let kit = KitDraw {
         builders,
         key_base: RAIL_KEYS,
+        secondary: None,
     };
     let mut drawn = Vec::with_capacity(nodes.len());
     for (index, (node, name)) in nodes.iter().enumerate() {

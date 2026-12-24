@@ -141,6 +141,7 @@ impl<M: Memory + Send + Sync + 'static, S: ProviderSource> GifProviderHook<M, S>
         let kit = KitDraw {
             builders: &self.builders,
             key_base: GIF_PROVIDER_KEYS,
+            secondary: None,
         };
         let mut children = Vec::with_capacity(PROVIDERS.len());
         for node in buttons(current) {

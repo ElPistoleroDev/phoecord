@@ -987,6 +987,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
+            secondary: None,
         };
         let nodes: Vec<Node> = marks
             .iter()
@@ -1165,6 +1166,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
+            secondary: None,
         };
         let mut before = Vec::new();
         let mut after = Vec::new();
@@ -1542,6 +1544,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
+            secondary: None,
         };
         // Under the message's content (or above its body), else first under the row (in the
         // text's column, as the lines below are): never above the row. When `plan.hide` hides the

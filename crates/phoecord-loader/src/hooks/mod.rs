@@ -344,6 +344,9 @@ pub mod role_menu;
 pub mod row_ui;
 /// BetterSearch: its filters in the search box's menu (P.75).
 pub mod search_menu;
+/// A right press on a `Div` PhoeCord built, through GPUI's mouse-down listeners (Translate's
+/// composer button flips auto-translate on a right click).
+pub mod secondary;
 /// PhoeCord's settings pages as the client's elements (task 2.3.24).
 pub mod section_draw;
 /// Plugin buttons under Home in the server list (task 2.4.24).

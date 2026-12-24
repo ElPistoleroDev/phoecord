@@ -314,6 +314,26 @@ fn dispatch(key: usize, app: usize) {
     }
 }
 
+/// Runs the routed handler of `key` from a listener other than a click's (a mouse-down
+/// listener, [`super::secondary`]): the client's window and `&mut App`, and a click detail with
+/// no modifiers, so `last_click()` inside the handler never reads a previous click's.
+pub(crate) fn dispatch_routed(key: usize, window: usize, app: usize) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        LAST.with(|l| {
+            l.set(Some(Detail {
+                count: 1,
+                ..Detail::default()
+            }))
+        });
+        POSITION.with(|p| p.set(None));
+        CONTEXT.with(|c| c.set(Some((window, app))));
+        dispatch(key, app);
+    }));
+    CONTEXT.with(|c| c.set(None));
+    POSITION.with(|p| p.set(None));
+    LAST.with(|l| l.set(None));
+}
+
 unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: usize, app: usize) {
     // SAFETY: the callback box or toolbar shim keeps this key live through dispatch.
     let key = unsafe { *data };

@@ -203,6 +203,7 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ToolboxHook<M, S> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: TOOLBOX_KEYS,
+            secondary: None,
         };
         // SAFETY: forwarded from the caller's contract.
         let Some(button) = (unsafe { kit.draw(&button(open)) }) else {

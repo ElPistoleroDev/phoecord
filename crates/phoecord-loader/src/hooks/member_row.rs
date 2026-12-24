@@ -154,6 +154,7 @@ where
             builders: &self.builders,
             // The member list has no clickable accessory; keep it clear of the routed ranges.
             key_base: 0,
+            secondary: None,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
         let Some(pinned) = (unsafe { kit.draw(&pills(&indicators)) }) else {

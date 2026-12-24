@@ -155,6 +155,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for ServerTooltipHook<M> {
             builders: &self.builders,
             // Nothing here is clickable; keep it clear of the routed ranges.
             key_base: 0,
+            secondary: None,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
         let Some(child) = (unsafe { kit.draw(&node) }) else {

@@ -323,6 +323,7 @@ where
             builders: &self.builders,
             // Nothing in the line is clickable.
             key_base: 0,
+            secondary: None,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
         let Some(drawn) = (unsafe { kit.draw(&row(&parts, self.images, lit_now(now_ms()))) })

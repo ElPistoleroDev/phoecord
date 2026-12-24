@@ -309,6 +309,7 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: DM_HEADER_KEYS,
+            secondary: None,
         };
         // A DM row has a fixed height: a header line above an open category's first DM pushed
         // its content onto the next row (seen live, 2026-12-11). So an open category's header
@@ -371,6 +372,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
             builders: &self.builders,
             // Nothing here is clickable; keep it clear of the routed ranges.
             key_base: 0,
+            secondary: None,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
         let Some(pinned) = (unsafe { kit.draw(&Node::text(glyph, Tone::Text, Size::Caption)) })

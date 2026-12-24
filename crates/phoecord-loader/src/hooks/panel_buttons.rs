@@ -534,6 +534,7 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: PANEL_BUTTON_KEYS,
+            secondary: None,
         };
         // SAFETY: the trait's contract: the live stack `Div` of the running render, on the UI
         // thread; the builders are the client's own (`new`). The element is used once, here.

@@ -1421,6 +1421,7 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
         let draw = crate::hooks::kit_draw::KitDraw {
             builders: &kit.builders,
             key_base: PROFILE_KEYS,
+            secondary: None,
         };
         // SAFETY: `new`'s contract: the builders are the client's own, and this runs on the UI
         // thread from `ProfileView`'s render: from its wrap, or from a redirected frame call.

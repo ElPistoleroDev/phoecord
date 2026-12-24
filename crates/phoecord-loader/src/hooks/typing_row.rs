@@ -267,6 +267,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for TypingRowHook<M> {
             builders: &self.builders,
             // Nothing here is clickable.
             key_base: 0,
+            secondary: None,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
         let Some(pinned) = (unsafe { kit.draw(&node(&indicator, lit, self.images)) }) else {
