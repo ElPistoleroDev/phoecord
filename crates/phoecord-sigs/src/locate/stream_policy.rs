@@ -22,8 +22,10 @@
 //! and **change**, one that runs, which goes on to `start` when none does. Both are
 //! `(out, &mut connection, source, kind, sound, &quality)`, the last two on the stack. `sound` is
 //! an `Option` of a process and a flag in one word: the process id in the low half, [`SOUND_SOME`]
-//! for "there is sound" and [`SOUND_ALL`] for everything the PC plays but Discord, which is what
-//! the client asks for when a screen is shared. The engine's `SetSoundshareSource` is made of it.
+//! for "there is sound" and [`SOUND_LIVE`] for the flag, without which the engine plays nothing;
+//! the client sets both for a window and for a screen. For a screen the process is
+//! [`crate::soundshare::SYSTEM`], everything the PC plays but Discord. The engine's
+//! `SetSoundshareSource` is made of it.
 //!
 //! A voice connection is a call or a stream; the byte at [`StreamPolicy::is_stream`] says which,
 //! and `limit` and `bitrate` leave a call's camera as it is by it.
@@ -58,8 +60,8 @@ pub const KEEP_BOTH: u32 = 3;
 
 /// In a stream's sound: there is some.
 pub const SOUND_SOME: u64 = 1 << 32;
-/// In a stream's sound: all of the PC's but Discord's, whatever the process.
-pub const SOUND_ALL: u64 = 1 << 40;
+/// In a stream's sound: the flag the engine wants with every process.
+pub const SOUND_LIVE: u64 = 1 << 40;
 
 /// The `kind` of a source that is a camera or a capture card, whose sound is a microphone's.
 pub const KIND_CAMERA: u8 = 2;
@@ -274,9 +276,9 @@ fn stream_flag(steps: &[Step]) -> Option<usize> {
 }
 
 /// Whether these are the steps of `start`: it takes the sound and the quality from the stack, asks
-/// for a camera, and tests [`SOUND_SOME`] and [`SOUND_ALL`] at once.
+/// for a camera, and tests [`SOUND_SOME`] and [`SOUND_LIVE`] at once.
 fn begins(steps: &[Step]) -> bool {
-    has_imms(steps, &[SOUND_SOME | SOUND_ALL])
+    has_imms(steps, &[SOUND_SOME | SOUND_LIVE])
         && steps
             .iter()
             .any(|s| matches!(s.op, Op::Cmp { value, .. } if value == u64::from(KIND_CAMERA)))
@@ -363,7 +365,7 @@ mod tests {
             code.extend(at.to_le_bytes());
         }
         code.extend([0x48, 0xba]);
-        code.extend((SOUND_SOME | SOUND_ALL).to_le_bytes());
+        code.extend((SOUND_SOME | SOUND_LIVE).to_le_bytes());
         code.extend([0x41, 0x80, 0xfd, kind]);
         code
     }

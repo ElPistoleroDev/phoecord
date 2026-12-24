@@ -9,7 +9,13 @@
 //! - `bitrate` writes the most bits a second for what is left of it, by Discord's rule. For a
 //!   chosen size or rate that rule was not made for, it is raised by Vencord's ([`most_bits`]),
 //!   and the chosen hint is written here, after everything that sets one;
-//! - `start` and `change` take the stream's sound, which is replaced before they run.
+//! - `start` and `change` take the stream's sound, which is replaced before they run: by none, or
+//!   by the process number that the engine takes for everything the PC plays but Discord, as the
+//!   client itself names a screen's. That number is the engine's, so it is used only once the
+//!   engine loaded here is seen to have that rule (`phoecord_sigs::soundshare`); without it
+//!   "system" leaves the sound as it is, and the rest of the plugin works.
+//!
+//! Each stream has one line in `loader.log` with the sound asked for and the sound passed on.
 //!
 //! What they make goes to the engine and to the voice server alike, so both are told the same. A
 //! connection that is no stream (a call and its camera) is left alone, and so is the sound of a
@@ -32,9 +38,11 @@ use phoecord_plugins::web_screen_share::{
     RESOLUTION, RESOLUTIONS, SOURCE,
 };
 use phoecord_sigs::locate::stream_policy::{
-    KEEP_BOTH, KEEP_FRAME_RATE, KEEP_RESOLUTION, KIND_CAMERA, QUALITY, SOUND_ALL, SOUND_SOME,
+    KEEP_BOTH, KEEP_FRAME_RATE, KEEP_RESOLUTION, KIND_CAMERA, QUALITY, SOUND_LIVE, SOUND_SOME,
 };
+use phoecord_sigs::soundshare::SYSTEM;
 use phoecord_transport::config::Config;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 /// WebScreenShare's table in `config.toml`.
@@ -133,6 +141,15 @@ fn choice_in(config: &Config) -> Choice {
     }
 }
 
+/// What is known of the engine's rule for [`SYSTEM`], one of the three below.
+static ENGINE: AtomicU8 = AtomicU8::new(ENGINE_UNREAD);
+/// The engine is not loaded yet, or not read yet.
+const ENGINE_UNREAD: u8 = 0;
+/// The engine takes [`SYSTEM`] for everything but Discord.
+const ENGINE_KNOWS: u8 = 1;
+/// The rule was not found in this engine.
+const ENGINE_UNKNOWN: u8 = 2;
+
 /// Takes the settings of `config`: at start and after an edit on the settings page.
 pub fn apply(config: &Config) {
     *CHOICE.write().unwrap_or_else(PoisonError::into_inner) = choice_in(config);
@@ -204,15 +221,47 @@ fn finished(choice: Choice, made: Quality) -> Quality {
     quality
 }
 
+/// The process whose sound the word `sound` asks for; `None` for no sound.
+fn process_of(sound: u64) -> Option<u32> {
+    let live = SOUND_SOME | SOUND_LIVE;
+    let process = sound as u32;
+    (sound & live == live && process != 0).then_some(process)
+}
+
 /// The stream's sound in place of the client's `sound`. Sound that is off in Discord stays off.
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
-fn sound(choice: Choice, kind: u8, sound: u64) -> u64 {
+fn sound(choice: Choice, engine: u8, kind: u8, sound: u64) -> u64 {
     match choice.sound {
-        _ if kind == KIND_CAMERA || sound & SOUND_SOME == 0 => sound,
+        _ if kind == KIND_CAMERA || process_of(sound).is_none() => sound,
         Sound::AsDiscord => sound,
-        Sound::System => sound | SOUND_ALL,
+        Sound::System if engine != ENGINE_KNOWS => sound,
+        // As the client asks for a screen's.
+        Sound::System => SOUND_SOME | SOUND_LIVE | u64::from(SYSTEM),
+        // As the client asks for none when a stream stops.
         Sound::Off => 0,
     }
+}
+
+/// The log's line for a stream of `kind` whose sound was `asked` and is `passed`.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+fn sound_line(choice: Choice, engine: u8, kind: u8, asked: u64, passed: u64) -> String {
+    let name = |word| match process_of(word) {
+        None => "no sound".to_owned(),
+        Some(SYSTEM) => "all but Discord's".to_owned(),
+        Some(process) => format!("process {process}"),
+    };
+    let why = match (choice.sound, engine) {
+        (Sound::System, ENGINE_UNREAD) => ", the engine is not read yet",
+        (Sound::System, ENGINE_UNKNOWN) => ", the engine's rule was not found",
+        _ => "",
+    };
+    format!(
+        "{ID}: the stream's sound: asked {} ({asked:#x}), passed on {} ({passed:#x}); kind {kind}, \
+         streamAudio {:?}{why}",
+        name(asked),
+        name(passed),
+        choice.sound
+    )
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -220,12 +269,14 @@ pub use install::prepare_configured;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{ID, Quality, SOUND_ALL, SOUND_SOME};
+    use super::{ENGINE, ENGINE_KNOWS, ENGINE_UNKNOWN, ID, Quality};
     use crate::hook::{HookError, HookSet};
     use crate::log::Logger;
     use phoecord_sigs::locate::stream_policy::StreamPolicy;
     use phoecord_transport::config::Config;
+    use std::cell::Cell;
     use std::panic::{self, AssertUnwindSafe};
+    use std::sync::atomic::Ordering;
     use std::sync::{Mutex, OnceLock};
 
     /// `limit` and `bitrate`: `(out, &connection, &quality) -> out`.
@@ -245,6 +296,11 @@ mod install {
     static STATE: OnceLock<State> = OnceLock::new();
     /// The quality last logged: the client asks for the same one several times in a row.
     static LOGGED: Mutex<Option<Quality>> = Mutex::new(None);
+
+    thread_local! {
+        /// Whether this thread is in `change`, which goes on to `start` when no stream runs.
+        static IN_CHANGE: Cell<bool> = const { Cell::new(false) };
+    }
 
     /// Prepares the detours in `set` when `config` switches the plugin on, from the structural
     /// `stream_policy` layout of the client at `base`, and takes the settings. Logs why not;
@@ -282,6 +338,7 @@ mod install {
             log.log(&format!("{ID}: not installed ({e})"));
             return None;
         }
+        read_engine();
         Some(format!(
             "{ID}: on (quality rva {:#x} and {:#x}, streams rva {:#x} and {:#x}, {:?})",
             found.limit,
@@ -290,6 +347,39 @@ mod install {
             found.change,
             super::choice()
         ))
+    }
+
+    /// Reads the engine's rule for the sound on a thread of its own, once its library is loaded.
+    fn read_engine() {
+        let read = || {
+            let log = Logger::from_env();
+            let found = panic::catch_unwind(|| {
+                let base = super::super::engine_module::wait_for_engine();
+                // SAFETY: a module of this process, pinned.
+                let engine = unsafe { super::super::engine_module::read(base) }?;
+                phoecord_sigs::soundshare::system_sound(&engine.spans).map(|at| at - base)
+            })
+            .unwrap_or_else(|_| Err("the search panicked".into()));
+            ENGINE.store(
+                if found.is_ok() {
+                    ENGINE_KNOWS
+                } else {
+                    ENGINE_UNKNOWN
+                },
+                Ordering::Relaxed,
+            );
+            match found {
+                Ok(rva) => log.log(&format!("{ID}: the engine's sound rule is at rva {rva:#x}")),
+                Err(e) => log.log(&format!("{ID}: streamAudio \"system\" is off ({e})")),
+            }
+        };
+        let thread = std::thread::Builder::new().name("phoecord-soundshare".into());
+        if let Err(e) = thread.spawn(read) {
+            ENGINE.store(ENGINE_UNKNOWN, Ordering::Relaxed);
+            Logger::from_env().log(&format!(
+                "{ID}: streamAudio \"system\" is off (no thread: {e})"
+            ));
+        }
     }
 
     /// # Safety
@@ -403,16 +493,17 @@ mod install {
             if !unsafe { is_stream(state, connection) } {
                 return asked;
             }
-            let sound = super::sound(super::choice(), kind, asked);
-            if sound != asked {
-                Logger::from_env().log(&format!(
-                    "{ID}: the stream's sound is {}",
-                    match sound & (SOUND_SOME | SOUND_ALL) {
-                        0 => "off",
-                        _ => "all but Discord's",
-                    }
-                ));
+            // `change` had its turn: the word is its own already.
+            if IN_CHANGE.get() {
+                return asked;
             }
+            // The quality that follows is this stream's: said again, also when it is the same.
+            if let Ok(mut logged) = LOGGED.try_lock() {
+                *logged = None;
+            }
+            let (choice, engine) = (super::choice(), ENGINE.load(Ordering::Relaxed));
+            let sound = super::sound(choice, engine, kind, asked);
+            Logger::from_env().log(&super::sound_line(choice, engine, kind, asked, sound));
             sound
         }))
         .unwrap_or(asked)
@@ -438,6 +529,21 @@ mod install {
         }
     }
 
+    /// [`IN_CHANGE`] while it lives, also when the client unwinds.
+    struct InChange(bool);
+
+    impl InChange {
+        fn enter() -> InChange {
+            InChange(IN_CHANGE.replace(true))
+        }
+    }
+
+    impl Drop for InChange {
+        fn drop(&mut self) {
+            IN_CHANGE.set(self.0);
+        }
+    }
+
     unsafe extern "C-unwind" fn change(
         out: usize,
         connection: *const u8,
@@ -453,6 +559,7 @@ mod install {
         unsafe {
             let sound = sound(state, connection, kind, asked);
             let original: StreamFn = std::mem::transmute(state.change);
+            let _in_change = InChange::enter();
             original(out, connection, source, kind, sound, quality)
         }
     }
@@ -530,7 +637,7 @@ mod install {
                     ..asked
                 }
             );
-            let word = SOUND_SOME | 1452;
+            let word = super::super::SOUND_SOME | super::super::SOUND_LIVE | 1452;
             for detour in [start as StreamFn, change as StreamFn] {
                 // SAFETY: as above.
                 let sent = |connection: &[u8; 4], kind| unsafe {
@@ -549,6 +656,17 @@ mod tests {
 
     fn config(text: &str) -> Config {
         toml::from_str(&format!("[plugins.web_screen_share]\n{text}")).unwrap()
+    }
+
+    /// A window's sound and a screen's, as the client asks for them.
+    const GAME: u64 = SOUND_SOME | SOUND_LIVE | 1452;
+    const SCREEN: u64 = 0x101_0000_0001;
+
+    fn of(sound: Sound) -> Choice {
+        Choice {
+            sound,
+            ..Choice::default()
+        }
     }
 
     /// 720p at 30 as the client makes it.
@@ -570,8 +688,8 @@ mod tests {
             assert_eq!(choice, Choice::default());
             assert_eq!(chosen(choice, HD), HD);
             assert_eq!(finished(choice, HD), HD);
-            for word in [0, SOUND_SOME | 7, SOUND_SOME | SOUND_ALL] {
-                assert_eq!(sound(choice, 0, word), word);
+            for word in [0, GAME, SCREEN] {
+                assert_eq!(sound(choice, ENGINE_KNOWS, 0, word), word);
             }
         }
     }
@@ -704,23 +822,44 @@ mod tests {
     }
 
     #[test]
-    fn the_sound_is_turned_off_or_widened_but_never_on() {
-        let of = |sound| Choice {
-            sound,
-            ..Choice::default()
-        };
-        let game = SOUND_SOME | 1452;
-        assert_eq!(sound(of(Sound::System), 0, game), game | SOUND_ALL);
-        assert_eq!(sound(of(Sound::Off), 0, game), 0);
-        for choice in [of(Sound::System), of(Sound::Off)] {
-            assert_eq!(sound(choice, 0, 0), 0, "off in Discord");
-            assert_eq!(sound(choice, KIND_CAMERA, game), game, "a capture card");
-            let changed = sound(choice, 0, game);
-            assert_eq!(
-                sound(choice, 0, changed),
-                changed,
-                "change goes on to start"
-            );
+    fn a_windows_sound_becomes_a_screens() {
+        // Both as the client passes them: seen live, a window's has the flag as well.
+        assert_eq!(process_of(GAME), Some(1452));
+        assert_eq!(sound(of(Sound::System), ENGINE_KNOWS, 1, GAME), SCREEN);
+        assert_eq!(sound(of(Sound::System), ENGINE_KNOWS, 0, SCREEN), SCREEN);
+        assert_eq!(sound(of(Sound::Off), ENGINE_KNOWS, 1, GAME), 0);
+    }
+
+    #[test]
+    fn an_engine_without_the_rule_loses_only_the_system_sound() {
+        for engine in [ENGINE_UNREAD, ENGINE_UNKNOWN] {
+            assert_eq!(sound(of(Sound::System), engine, 1, GAME), GAME);
+            assert_eq!(sound(of(Sound::Off), engine, 1, GAME), 0);
         }
+    }
+
+    #[test]
+    fn sound_that_is_off_stays_off_and_a_camera_keeps_its_own() {
+        for choice in [of(Sound::System), of(Sound::Off)] {
+            for silent in [0, SOUND_SOME | 1452, SOUND_SOME | SOUND_LIVE] {
+                assert_eq!(sound(choice, ENGINE_KNOWS, 0, silent), silent);
+                assert_eq!(process_of(silent), None);
+            }
+            assert_eq!(sound(choice, ENGINE_KNOWS, KIND_CAMERA, GAME), GAME);
+        }
+    }
+
+    #[test]
+    fn the_line_says_what_was_asked_and_passed_on() {
+        let line = sound_line(of(Sound::System), ENGINE_KNOWS, 1, GAME, SCREEN);
+        assert!(
+            line.contains("asked process 1452 (0x101000005ac)"),
+            "{line}"
+        );
+        assert!(line.contains("passed on all but Discord's (0x10100000001)"));
+        let line = sound_line(of(Sound::Off), ENGINE_KNOWS, 1, GAME, 0);
+        assert!(line.contains("passed on no sound (0x0); kind 1, streamAudio Off"));
+        let line = sound_line(of(Sound::System), ENGINE_UNKNOWN, 1, GAME, GAME);
+        assert!(line.ends_with("the engine's rule was not found"));
     }
 }

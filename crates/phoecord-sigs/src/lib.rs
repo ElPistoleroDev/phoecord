@@ -28,6 +28,8 @@ pub mod pattern;
 pub mod registry;
 pub mod sorted;
 #[cfg(desktop_locators)]
+pub mod soundshare;
+#[cfg(desktop_locators)]
 pub mod table;
 #[cfg(desktop_locators)]
 pub mod targets;

@@ -14,20 +14,18 @@
 //! unknown gate value, a null, unaligned or oddly sized block) leaves the samples as they are.
 
 use crate::hook::{self, HookError, HookSet};
+use crate::hooks::engine_module::{read, wait_for_engine};
 use crate::log::Logger;
 use crate::mic_mixer::Mixer;
 use phoecord_plugins::soundboard_to_voice::{self, PLUGIN_ID};
 use phoecord_sigs::{
-    media_gain::{MODULE, Span},
+    media_gain::MODULE,
     mic_block::{self, FRAMES, Library, MAX_CHANNELS, MicBlock},
 };
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
-use windows_sys::Win32::System::LibraryLoader::{
-    GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW, GetModuleHandleW,
-};
+use std::time::Instant;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
 /// `fn(out, processor, block, samples, input) -> out`.
@@ -45,8 +43,6 @@ static STATE: OnceLock<State> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// A panic in the mixer switches it off for good.
 static BROKEN: AtomicBool = AtomicBool::new(false);
-
-const EVERY: Duration = Duration::from_secs(1);
 
 fn now_ms() -> u64 {
     // SAFETY: no arguments; reads a counter the system keeps mapped, without a lock.
@@ -100,29 +96,6 @@ pub fn watch(log: &dyn Fn(&str), plugins: Plugins) {
     }
 }
 
-/// The engine library's base, once it is loaded; it then stays loaded.
-fn wait_for_engine() -> usize {
-    let name: Vec<u16> = MODULE.encode_utf16().chain(Some(0)).collect();
-    loop {
-        // SAFETY: a NUL-terminated module name; only asks whether it is loaded.
-        let seen = unsafe { GetModuleHandleW(name.as_ptr()) };
-        std::thread::sleep(EVERY);
-        if seen.is_null() {
-            continue;
-        }
-        // A second later its loading is over.
-        let mut module = std::ptr::null_mut();
-        // SAFETY: as above, and a place for the handle; pinning keeps the module mapped for the
-        // life of the process, which the detour needs.
-        let pinned = unsafe {
-            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, name.as_ptr(), &mut module)
-        };
-        if pinned != 0 && !module.is_null() {
-            return module as usize;
-        }
-    }
-}
-
 /// Finds the place in the library mapped at `base` and puts the detour in.
 fn install(base: usize, mixer: Arc<Mixer>) -> Result<(), String> {
     let at = locate(base)?;
@@ -138,41 +111,15 @@ fn install(base: usize, mixer: Arc<Mixer>) -> Result<(), String> {
 }
 
 fn locate(base: usize) -> Result<MicBlock, String> {
-    // SAFETY: `base` is a module mapped in this process; its first page holds the headers, and
-    // `SizeOfImage` bytes from the base are mapped. Only its sections are read, through the
-    // headers' own table.
-    let image = unsafe {
-        let len = crate::pe::Pe::image_size(std::slice::from_raw_parts(base as *const u8, 0x1000))
-            .map_err(|e| e.to_string())?;
-        std::slice::from_raw_parts(base as *const u8, len)
-    };
-    let pe = crate::pe::Pe::parse_mapped(image).map_err(|e| e.to_string())?;
-    const EXECUTE: u32 = 0x2000_0000;
-    const READ: u32 = 0x4000_0000;
-    const WRITE: u32 = 0x8000_0000;
-    let spans: Vec<Span<'_>> = pe
-        .sections
-        .iter()
-        .filter(|s| s.characteristics & READ != 0)
-        .filter(|s| s.characteristics & EXECUTE != 0 || s.characteristics & WRITE == 0)
-        .filter_map(|s| {
-            Some(Span {
-                addr: base + s.virtual_address as usize,
-                bytes: pe.section_data(s)?,
-                executable: s.characteristics & EXECUTE != 0,
-            })
+    // SAFETY: `base` is a module mapped in this process, and it stays mapped.
+    unsafe { read(base) }.and_then(|library| {
+        mic_block::mic_block(&Library {
+            spans: &library.spans,
+            base,
+            functions: library.functions,
         })
-        .collect();
-    let (rva, size) = pe.exception_dir;
-    let functions = image
-        .get(rva as usize..rva as usize + size as usize)
-        .ok_or("no exception directory")?;
-    mic_block::mic_block(&Library {
-        spans: &spans,
-        base,
-        functions,
+        .map_err(|e| format!("not located: {e}"))
     })
-    .map_err(|e| format!("not located: {e}"))
 }
 
 /// Prepares the detour in `set`.

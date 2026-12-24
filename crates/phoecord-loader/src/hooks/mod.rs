@@ -214,6 +214,9 @@ pub mod dm_name;
 pub mod element_ids;
 #[cfg(native_hooks)]
 pub mod element_rules;
+/// The media engine's library in this process: waiting for it, and its sections.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod engine_module;
 /// FakeNitro's received emoji and stickers pushed by the proxy for message rows.
 #[cfg(feature = "dll")]
 pub mod fake_pictures;

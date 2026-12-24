@@ -70,3 +70,34 @@ fn the_microphones_block_is_found_in_the_given_libraries() {
         );
     }
 }
+
+/// WebScreenShare (P.104): the engine's rule for a stream's sound is in each given library.
+#[test]
+fn the_sound_rule_is_found_in_the_given_libraries() {
+    let Some(paths) = std::env::var_os("PHOECORD_MEDIA_DLL") else {
+        eprintln!("PHOECORD_MEDIA_DLL is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let pe = PeFile64::parse(&*data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let spans: Vec<Span<'_>> = pe
+            .sections()
+            .filter_map(|section| {
+                let SectionFlags::Coff { characteristics } = section.flags() else {
+                    return None;
+                };
+                Some(Span {
+                    addr: section.address() as usize,
+                    bytes: section.data().ok()?,
+                    executable: characteristics.0 & IMAGE_SCN_MEM_EXECUTE.0 != 0,
+                })
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let found = phoecord_sigs::soundshare::system_sound(&spans);
+        eprintln!("{name}: {found:x?} in {} ms", started.elapsed().as_millis());
+        assert!(found.is_ok(), "{name}: {found:?}");
+    }
+}
