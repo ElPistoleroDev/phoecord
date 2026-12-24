@@ -87,7 +87,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.93** | macOS proxy-only launch | ✅ done | ctyzc | — |
 | **P.94** | InstantScreenshare | ✅ done, 1.5.5 | Nanda | Linux, macOS |
 | **P.95** | FakeNitro, themes and app icons | ✅ done, 1.3.5 | ctyzc | — |
-| **P.96** | Translate, toolbar button | 🛠 partly done, 1.4.4 | jinjer | the button in Discord's own message toolbar on Linux by default (`PHOECORD_HOVER_BAR=1` turns it on, not seen live) |
+| **P.96** | Translate, toolbar button | 🛠 partly done, 1.4.4 | jinjer | the button in Discord's own message toolbar on Linux by default (checked live on Phoenix 2.0.102170; `PHOECORD_HOVER_BAR=0` turns it off) |
 | **P.97** | RoleColorEverywhere (`voiceUsers`) | ✅ done, 1.5.1 | jinjer | Linux |
 | **P.98** | FakeDeafen, voice list mark and menu | ✅ done, 1.5.7 | Nanda | Linux: new channel list built, not seen live |
 | **P.99** | ShowVoiceInMutedServers | ✅ not needed | Nanda | nothing to build: Discord 2.0.101989 and later do it themselves |

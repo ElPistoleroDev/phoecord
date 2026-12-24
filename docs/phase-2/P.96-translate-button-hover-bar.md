@@ -2,7 +2,7 @@
 
 ## Status
 
-The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. On Linux x86-64 the same action replaced the legacy hook; it is opt-in (`PHOECORD_HOVER_BAR=1`) until it is seen live. The Windows path is PR #1215 by an outside contributor (KAVALDi), who ran it on Stable 2.0.101989, with our changes on top (2026-12-22); the result needs a live check. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
+The Windows toolbar action uses a component with message-specific translate and restore handlers. It is installed at startup when Translate and `quickTranslate` are enabled and both client layouts are verified. If either layout is missing, the row or context menu remains available where supported. On Linux x86-64 the same action replaced the legacy hook; it is on by default and was checked live on Phoenix 2.0.102170 (2026-12-23): the button translates and Undo restores; `PHOECORD_HOVER_BAR=0` keeps the row's own button. The Windows path is PR #1215 by an outside contributor (KAVALDi), who ran it on Stable 2.0.101989, with our changes on top (2026-12-22); the result needs a live check. The task's row: P.96 in [`docs/phase-2-plugins/README.md`](../phase-2-plugins/README.md).
 
 ## Linux
 
@@ -13,7 +13,7 @@ The Windows toolbar action uses a component with message-specific translate and 
 
 The bar's rows and buttons are Leyline nodes, not GPUI `Div`s. The legacy hook wrote a GPUI click listener into the client's own button node, which is the likely cause of its crash (not proven: no core dump was read). The toolbar action writes into nothing of the client's: it moves a component of its own into the row and draws a normal GPUI button inside it.
 
-To check it live: start Phoenix with `PHOECORD_HOVER_BAR=1`, hover a message, press the button, then Undo. `loader.log` should have `translate: toolbar node bridge ready`, `hooks installed`, `component rendered` and `action inserted`. When a call is not found it says `toolbar unsupported node ABI` and the floating button stays.
+To check it live: start Phoenix (the toolbar is on by default; `PHOECORD_HOVER_BAR=0` leaves the row's own button), hover a message, press the button, then Undo. `loader.log` should have `translate: toolbar node bridge ready`, `hooks installed`, `component rendered` and `action inserted`. When a call is not found it says `toolbar unsupported node ABI` and the floating button stays. Checked live on Phoenix 2.0.102170 (2026-12-23): translation and Undo worked; the floating button is not shown.
 
 ## Earlier floating action and legacy hook
 
