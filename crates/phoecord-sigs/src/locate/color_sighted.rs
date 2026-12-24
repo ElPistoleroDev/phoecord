@@ -33,6 +33,14 @@
 //! Located from code flow: among the functions that can panic in `components/avatar_status.rs`,
 //! the one with that opening and the jump table on `bl`.
 //!
+//! The Linux build has both functions with System V's arguments. The hole takes the status in `sil`,
+//! the size in `xmm0` and the VR flag in `dl`, and spills the size between the table's read and its
+//! jump; `movzx eax, sil` becomes `xor eax, eax` and a two-byte nop. The geometry takes the status in
+//! `edx` and opens on `mov ebp, edx; mov rbx, rdi; test bpl, bpl; sete r15b; movzx eax, byte ptr
+//! [rsi]`: the test reads the kept copy, so `mov ebp, edx` turned into `xor ebp, ebp` answers it and
+//! the later table on `bpl` alike, and one patch does what takes two on Windows. Read on 2.0.101989 to
+//! 2.0.102198 (offline).
+//!
 //! On arm64 (macOS 2.0.101321) the function takes the status in `w2` (`x0` is the result slot, `w1`
 //! the size): it opens on `tst w2, #0xff` (the "online" test) and keeps the status with `mov xN,
 //! x2` for a jump table read later. The patches are the same two: `tst w2, #0xff` becomes `tst wzr,
@@ -71,8 +79,10 @@ const MORPH_ID: &[u8] = b"status-morph";
 const EIGHTHS: [u8; 4] = [0xF3, 0x0F, 0x59, 0xFA];
 /// `movzx eax, dl; lea rcx, [rip + rel32]`: the table of the holes, indexed by the status.
 const HOLE_INDEX: [u8; 6] = [0x0F, 0xB6, 0xC2, 0x48, 0x8D, 0x0D];
-/// `movsxd rax, [rcx + rax*4]; add rax, rcx; jmp rax`, after the `lea`'s displacement.
-const HOLE_JUMP: [u8; 9] = [0x48, 0x63, 0x04, 0x81, 0x48, 0x01, 0xC8, 0xFF, 0xE0];
+/// `movsxd rax, [rcx + rax*4]; add rax, rcx`, after the `lea`'s displacement.
+const HOLE_READ: [u8; 7] = [0x48, 0x63, 0x04, 0x81, 0x48, 0x01, 0xC8];
+/// `jmp rax`, the jump to the hole's case.
+const HOLE_JUMP: [u8; 2] = [0xFF, 0xE0];
 /// `test r9b, r9b`: what the online case opens on.
 const VR_TESTED: [u8; 3] = [0x45, 0x84, 0xC9];
 /// Online, idle, do not disturb, offline, streaming.
@@ -80,15 +90,53 @@ const STATUSES: usize = 5;
 /// `xor eax, eax; nop`, and the unchanged first byte of the `lea`.
 const STATUS_INDEXED: [u8; 4] = [0x31, 0xC0, 0x90, HOLE_INDEX[3]];
 
+/// `mov ebp, edx; mov rbx, rdi; test bpl, bpl; sete r15b; movzx eax, byte ptr [rsi]`.
+const OPENING_SYSV: [u8; 15] = [
+    0x89, 0xD5, 0x48, 0x89, 0xFB, 0x40, 0x84, 0xED, 0x41, 0x0F, 0x94, 0xC7, 0x0F, 0xB6, 0x06,
+];
+/// `movzx eax, bpl; lea rcx, [rip + rel32]`: [`TABLE`] on Linux.
+const TABLE_SYSV: [u8; 7] = [0x40, 0x0F, 0xB6, 0xC5, 0x48, 0x8D, 0x0D];
+/// `xor ebp, ebp`, over the opening's `mov ebp, edx`.
+const STATUS_KEPT_SYSV: [u8; 2] = [0x31, 0xED];
+/// `xor eax, eax; xchg ax, ax`, over `movzx eax, sil`.
+const STATUS_INDEXED_SYSV: [u8; 4] = [0x31, 0xC0, 0x66, 0x90];
+
+/// How a build's hole function reads its arguments.
+struct Hole {
+    /// The size multiplied into eighths.
+    eighths: [u8; 4],
+    /// The status moved into the table's index, then the opcode of the table's `lea`.
+    index: &'static [u8],
+    /// The most bytes of spills between the table's read and its jump.
+    spills: usize,
+    /// What the online case opens on: the test of the VR flag.
+    vr: &'static [u8],
+}
+
+const HOLE_WIN64: Hole = Hole {
+    eighths: EIGHTHS,
+    index: &HOLE_INDEX,
+    spills: 0,
+    vr: &VR_TESTED,
+};
+
+/// `mulss xmm2, xmm0`; `movzx eax, sil; lea rcx, [rip + rel32]`; `test dl, dl`. Between the read and
+/// the jump: `movss [rsp], xmm0; movaps [rsp + 0x10], xmm2`.
+const HOLE_SYSV: Hole = Hole {
+    eighths: [0xF3, 0x0F, 0x59, 0xD0],
+    index: &[0x40, 0x0F, 0xB6, 0xC6, 0x48, 0x8D, 0x0D],
+    spills: 10,
+    vr: &[0x84, 0xD2],
+};
+
 /// The patches that make every status mark the online one, all or none: on x86-64 the hole of a
-/// mark at rest and the two of the animation's geometry, on arm64 the geometry's two.
+/// mark at rest and the one (Linux) or two (Windows) of the animation's geometry, on arm64 the
+/// geometry's two.
 pub fn shape_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     if ix.isa == Isa::Aarch64 {
         return shape_patches_arm64(ix).map(Vec::from);
     }
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("the status shape is patched on Windows x86-64 only".into());
-    }
+    let win64 = matches!(ix.isa, Isa::X86_64 { win64: true });
     let mut sites = Vec::new();
     for func in ix.source(SOURCE).iter() {
         if func.end - func.start > MAX_SIZE {
@@ -97,7 +145,7 @@ pub fn shape_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
         let Some(code) = ix.image.read(func.start, func.end - func.start) else {
             continue;
         };
-        if let Some(at) = geometry_opening(code) {
+        if let Some(at) = geometry_opening(code, win64) {
             sites.push(func.start + at);
         }
     }
@@ -109,15 +157,21 @@ pub fn shape_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
             sites.len()
         ));
     };
+    if !win64 {
+        return Ok(vec![
+            CodePatch::at(ix, hole_index(ix, &HOLE_SYSV)?, &STATUS_INDEXED_SYSV)?,
+            CodePatch::at(ix, site, &STATUS_KEPT_SYSV)?,
+        ]);
+    }
     Ok(vec![
-        CodePatch::at(ix, hole_index(ix)?, &STATUS_INDEXED)?,
+        CodePatch::at(ix, hole_index(ix, &HOLE_WIN64)?, &STATUS_INDEXED)?,
         CodePatch::at(ix, site, &STATUS_KEPT)?,
         CodePatch::at(ix, site + 6, &STATUS_TESTED)?,
     ])
 }
 
-/// The `movzx eax, dl` of the function that cuts the hole of a mark at rest.
-fn hole_index(ix: &Index<'_>) -> Found<usize> {
+/// The status moved into the table's index, in the function that cuts the hole of a mark at rest.
+fn hole_index(ix: &Index<'_>, hole: &Hole) -> Found<usize> {
     let callees = |starts: Vec<usize>| {
         let mut all: Vec<usize> = starts
             .into_iter()
@@ -134,7 +188,8 @@ fn hole_index(ix: &Index<'_>) -> Found<usize> {
         .filter_map(|start| {
             let func = ix.func(start).ok()?;
             let code = ix.image.read(func.start, func.size())?;
-            hole_opening(code, func.start, |at| ix.image.read_u32(at)).map(|at| func.start + at)
+            hole_opening(code, func.start, hole, |at| ix.image.read_u32(at))
+                .map(|at| func.start + at)
         })
         .collect();
     match sites[..] {
@@ -149,13 +204,20 @@ fn hole_index(ix: &Index<'_>) -> Found<usize> {
 /// Where the status indexes the table of the holes in `code`, the whole function at `start`:
 /// after the size is taken in eighths, with a case inside the function for every status, no two
 /// the same, and the online one reading the VR flag. `word` reads the table.
-fn hole_opening(code: &[u8], start: usize, word: impl Fn(usize) -> Option<u32>) -> Option<usize> {
+fn hole_opening(
+    code: &[u8],
+    start: usize,
+    hole: &Hole,
+    word: impl Fn(usize) -> Option<u32>,
+) -> Option<usize> {
     let head = code.get(..OPENS_WITHIN.min(code.len()))?;
-    let sized = memchr::memmem::find(head, &EIGHTHS)?;
-    let at = sized + memchr::memmem::find(&head[sized..], &HOLE_INDEX)?;
-    let next = at + HOLE_INDEX.len() + 4;
+    let sized = memchr::memmem::find(head, &hole.eighths)?;
+    let at = sized + memchr::memmem::find(&head[sized..], hole.index)?;
+    let next = at + hole.index.len() + 4;
     let rel = i32::from_le_bytes(code.get(next - 4..next)?.try_into().ok()?);
-    if !code.get(next..)?.starts_with(&HOLE_JUMP) {
+    let read = code.get(next..)?.strip_prefix(&HOLE_READ)?;
+    let jump = memchr::memmem::find(read, &HOLE_JUMP)?;
+    if jump > hole.spills {
         return None;
     }
     let table = (start + next).checked_add_signed(isize::try_from(rel).ok()?)?;
@@ -168,7 +230,7 @@ fn hole_opening(code: &[u8], start: usize, word: impl Fn(usize) -> Option<u32>) 
             .filter(|&case| case < code.len() && !cases.contains(&case))?;
         cases.push(case);
     }
-    code[cases[0]..].starts_with(&VR_TESTED).then_some(at)
+    code[cases[0]..].starts_with(hole.vr).then_some(at)
 }
 
 /// `tst w2, #0xff`: the status argument tested against online (0).
@@ -241,10 +303,15 @@ fn arm64_opening(code: &[u8]) -> Option<(usize, usize)> {
 
 /// Where the status mark's geometry function opens in `code`, which holds the whole function:
 /// the opening within [`OPENS_WITHIN`] and the shape table's index somewhere after it.
-fn geometry_opening(code: &[u8]) -> Option<usize> {
-    let head = code.get(..OPENS_WITHIN + OPENING.len())?;
-    let at = memchr::memmem::find(head, &OPENING)?;
-    memchr::memmem::find(&code[at + OPENING.len()..], &TABLE)?;
+fn geometry_opening(code: &[u8], win64: bool) -> Option<usize> {
+    let (opening, table): (&[u8], &[u8]) = if win64 {
+        (&OPENING, &TABLE)
+    } else {
+        (&OPENING_SYSV, &TABLE_SYSV)
+    };
+    let head = code.get(..OPENS_WITHIN + opening.len())?;
+    let at = memchr::memmem::find(head, opening)?;
+    memchr::memmem::find(&code[at + opening.len()..], table)?;
     Some(at)
 }
 
@@ -266,15 +333,18 @@ mod tests {
 
     #[test]
     fn the_opening_is_found_with_its_table() {
-        assert_eq!(geometry_opening(&function(0x60, true)), Some(0x60));
-        assert_eq!(geometry_opening(&function(0, true)), Some(0));
+        assert_eq!(geometry_opening(&function(0x60, true), true), Some(0x60));
+        assert_eq!(geometry_opening(&function(0, true), true), Some(0));
     }
 
     #[test]
     fn a_function_without_the_table_or_with_a_late_opening_is_not_it() {
-        assert_eq!(geometry_opening(&function(0x60, false)), None);
-        assert_eq!(geometry_opening(&function(OPENS_WITHIN + 1, true)), None);
-        assert_eq!(geometry_opening(&[]), None);
+        assert_eq!(geometry_opening(&function(0x60, false), true), None);
+        assert_eq!(
+            geometry_opening(&function(OPENS_WITHIN + 1, true), true),
+            None
+        );
+        assert_eq!(geometry_opening(&[], true), None);
     }
 
     /// A function at 0x1000 that cuts the holes, and its table at 0x3000: `cases` are the offsets
@@ -285,6 +355,7 @@ mod tests {
         code.extend(HOLE_INDEX);
         let next = code.len() + 4;
         code.extend((0x3000 - (0x1000 + next) as i32).to_le_bytes());
+        code.extend(HOLE_READ);
         code.extend(HOLE_JUMP);
         code.extend(VR_TESTED);
         code.resize(0x100, 0x90);
@@ -299,7 +370,7 @@ mod tests {
     fn the_hole_of_a_mark_at_rest_is_found_by_its_table() {
         let online = 0x40 + 4 + 6 + 4 + 9;
         let (code, word) = hole([online, 0x80, 0x90, 0xA0, 0xB0]);
-        let at = hole_opening(&code, 0x1000, word).unwrap();
+        let at = hole_opening(&code, 0x1000, &HOLE_WIN64, word).unwrap();
         assert_eq!(at, 0x44);
         // What the patch rewrites, and the byte it writes back.
         assert_eq!(code[at..at + 3], [0x0F, 0xB6, 0xC2]);
@@ -317,15 +388,66 @@ mod tests {
             [online, 0x80, 0x90, 0xA0, 0x100],
         ] {
             let (code, word) = hole(cases);
-            assert_eq!(hole_opening(&code, 0x1000, word), None, "{cases:x?}");
+            assert_eq!(
+                hole_opening(&code, 0x1000, &HOLE_WIN64, word),
+                None,
+                "{cases:x?}"
+            );
         }
         // No table, no size before it, or no code.
         let (mut code, _) = hole([online, 0x80, 0x90, 0xA0, 0xB0]);
-        assert_eq!(hole_opening(&code, 0x1000, |_| None), None);
+        assert_eq!(hole_opening(&code, 0x1000, &HOLE_WIN64, |_| None), None);
         code[0x40] = 0x90;
         let (_, word) = hole([online, 0x80, 0x90, 0xA0, 0xB0]);
-        assert_eq!(hole_opening(&code, 0x1000, word), None);
-        assert_eq!(hole_opening(&[], 0x1000, |_| None), None);
+        assert_eq!(hole_opening(&code, 0x1000, &HOLE_WIN64, word), None);
+        assert_eq!(hole_opening(&[], 0x1000, &HOLE_WIN64, |_| None), None);
+    }
+
+    #[test]
+    fn the_linux_openings_read_system_vs_arguments() {
+        let mut code = vec![0x90; 0x20];
+        code.extend(OPENING_SYSV);
+        code.extend([0x90; 40]);
+        code.extend(TABLE_SYSV);
+        code.resize(0x200, 0x90);
+        assert_eq!(geometry_opening(&code, false), Some(0x20));
+        assert_eq!(geometry_opening(&code, true), None, "not Win64's");
+        assert_eq!(geometry_opening(&function(0x20, true), false), None);
+        // `mov ebp, edx` is what the patch rewrites, at its own width.
+        assert_eq!(code[0x20..0x22], [0x89, 0xD5]);
+        assert_eq!(STATUS_KEPT_SYSV.len(), 2);
+        assert_eq!(&HOLE_SYSV.index[..4], [0x40, 0x0F, 0xB6, 0xC6]);
+        assert_eq!(STATUS_INDEXED_SYSV.len(), 4);
+    }
+
+    #[test]
+    fn the_linux_hole_spills_between_the_read_and_the_jump() {
+        let build = |spills: usize| {
+            let mut code = vec![0x56; 0x20];
+            code.extend(HOLE_SYSV.eighths);
+            code.extend(HOLE_SYSV.index);
+            let next = code.len() + 4;
+            code.extend((0x3000 - (0x1000 + next) as i32).to_le_bytes());
+            code.extend(HOLE_READ);
+            code.extend(vec![0x90; spills]);
+            code.extend(HOLE_JUMP);
+            let online = code.len();
+            code.extend(HOLE_SYSV.vr);
+            code.resize(0x100, 0x90);
+            let cases = [online, 0x80, 0x90, 0xA0, 0xB0];
+            let word = move |at: usize| {
+                let case = cases.get(at.checked_sub(0x3000)? / 4)?;
+                Some((0x1000 + *case as i32 - 0x3000).cast_unsigned())
+            };
+            (code, word)
+        };
+        let (code, word) = build(10);
+        assert_eq!(hole_opening(&code, 0x1000, &HOLE_SYSV, word), Some(0x24));
+        let (code, word) = build(10);
+        assert_eq!(hole_opening(&code, 0x1000, &HOLE_WIN64, word), None);
+        // A jump too far behind the read is another table's.
+        let (code, word) = build(11);
+        assert_eq!(hole_opening(&code, 0x1000, &HOLE_SYSV, word), None);
     }
 
     fn words(ws: &[u32]) -> Vec<u8> {
