@@ -22,8 +22,10 @@
 //! REST hook (`POST /channels/{id}/messages`), as SilentMessageToggle's flag does.
 //!
 //! Needs the style functions (to pin and colour) and the click functions; without either nothing
-//! is drawn. Translate has no button here since 2026-12-13 (owner's ruling): its entry is in the
-//! message's right-click menu only.
+//! is drawn. Translate's button ([`crate::hooks::chat_bar::TRANSLATE`]) is Vencord's chat bar
+//! button: its left click opens Translate's window, a Shift+click or right click flips
+//! `autoTranslate` (the channel menu's entry), and it is green while on, the client's icon colour
+//! while off. The right click comes through a mouse-down listener ([`super::secondary`]).
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -44,6 +46,9 @@ use std::time::{Duration, Instant};
 
 /// The click keys of the chat bar: past the modals'.
 pub const CHAT_BAR_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (3 << 20);
+
+/// The routed keys of a right press on a plugin button ([`ChatBar::right_press`]).
+pub const CHAT_BAR_RIGHT_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (19 << 20);
 
 /// The prefix of an icon's tooltip hover group (the icon's key follows).
 const TIP_GROUP: &str = "phoecord-chat-bar-tip";
@@ -118,6 +123,17 @@ pub fn placement(gift_hidden: bool) -> Placement {
 /// client's own input buttons sit 14 px above it at 80 % zoom, with or without a "Replying to" bar).
 const BOTTOM: f32 = 14.0 / SEEN_ZOOM;
 
+/// Where a right press on a plugin button goes (the mouse-down listener), set once before the
+/// first draw; `None` without the press functions.
+static SECONDARY: std::sync::OnceLock<crate::hooks::secondary::Secondary> =
+    std::sync::OnceLock::new();
+
+/// Sets where a right press on the bar's buttons goes; before the first draw.
+pub fn set_secondary(secondary: crate::hooks::secondary::Secondary) {
+    crate::hooks::secondary::set_press(secondary.press);
+    let _ = SECONDARY.set(secondary);
+}
+
 /// A button's tone: accent when on, muted when off, the text colour when the state is unknown.
 fn tone(on: Option<bool>) -> Tone {
     match on {
@@ -147,6 +163,10 @@ const SILENT: &str = "silent_message_toggle";
 const DEAFEN: &str = "fake_deafen";
 /// SilentTyping's plugin id: a keyboard, with a red slash over it while on.
 const SILENT_TYPING: &str = "silent_typing";
+/// Translate's plugin id: the Language icon, green while `autoTranslate` is on.
+pub const TRANSLATE: &str = "translate";
+/// Translate's icon while auto-translate is on: Discord's green (Vencord's `--green-360`).
+const TRANSLATE_ON: u32 = 0x23A55A;
 /// The size of a plugin icon, and so of the slash over it: the client's own.
 const ICON_SIZE: f32 = 20.0;
 /// A plugin's icon while its state is on (the blurple, lightened for the dark background).
@@ -182,8 +202,15 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         // A plugin's own icon, drawn as the client's: the label is its tooltip.
         if let Some(path) = b.icon.as_deref().and_then(crate::ui::kit::icon_path) {
             let text = crate::ui::kit::icon_fallback(&b.label);
+            // Translate is green while auto-translate is on (Vencord's colour), the client's
+            // icon colour while off; the other plugins keep the blurple.
+            let lit = if b.plugin == TRANSLATE {
+                TRANSLATE_ON
+            } else {
+                ICON_ON
+            };
             let icon = match on {
-                Some(true) => icon(path, ICON_ON, text),
+                Some(true) => icon(path, lit, text),
                 _ => glyph(index, path, text),
             };
             return Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
@@ -481,6 +508,12 @@ impl ChatBar {
 
     /// The click of `key` (less [`CHAT_BAR_KEYS`]); the entity to notify.
     pub fn press(&self, key: usize) -> Option<u64> {
+        self.press_with(key, false)
+    }
+
+    /// As [`ChatBar::press`], with whether Shift was held on the click. Shift on Translate's
+    /// button flips `autoTranslate` (Vencord's Shift+click), as a right press does.
+    pub fn press_with(&self, key: usize, shift: bool) -> Option<u64> {
         let index = key.checked_sub(KEY_PLUGIN)?;
         let button = self
             .buttons
@@ -489,9 +522,15 @@ impl ChatBar {
             .get(index)?
             .clone();
         let sink = self.sink.clone()?;
+        let translate = is_translate(&button);
+        let flip = shift && translate;
         let read = (self.states)(&button.plugin, &button.entry);
         let showing = self.state(key, read);
-        if let Some(on) = showing {
+        // Every other button flips its shown state at once; Translate's left click sits on its
+        // button opens its window and changes nothing.
+        if !(translate && !shift)
+            && let Some(on) = showing
+        {
             self.shown
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -515,26 +554,53 @@ impl ChatBar {
             None => "-",
         };
         crate::log::Logger::from_env().log(&format!(
-            "chat bar: click {} {} (key {key}, at {at}, plugin read {}, shown {} -> {})",
+            "chat bar: click {} {} (key {key}, at {at}, plugin read {}, shown {} -> {}{})",
             button.plugin,
             button.entry,
             state(read),
             state(showing),
             state(showing.map(|on| !on)),
+            if flip { ", toggle" } else { "" },
         ));
+        let (entry, click) = if flip {
+            (
+                phoecord_plugins::translate::MENU_AUTO_TRANSLATE.to_string(),
+                MenuClick::Channel {
+                    channel_id: 0,
+                    guild_id: None,
+                },
+            )
+        } else {
+            (button.entry.clone(), MenuClick::ChatBar)
+        };
+        let plugin = button.plugin.clone();
         // The plugin may take its time (kv store, IPC): never on the UI thread.
         let _ = std::thread::Builder::new()
             .name("phoecord-chat-bar-click".into())
-            .spawn(move || sink.click(&button.plugin, &button.entry, MenuClick::ChatBar));
+            .spawn(move || sink.click(&plugin, &entry, click));
         let entity = self.entity.load(Ordering::Acquire);
         (entity != 0).then_some(entity)
     }
 
-    /// Routes the chat bar's clicks here.
+    /// A right press on the button of `key` (less [`KEY_PLUGIN`]): only Translate's button takes
+    /// one, flipping `autoTranslate`; the entity to notify.
+    pub fn right_press(&self, key: usize) -> Option<u64> {
+        let index = key.checked_sub(KEY_PLUGIN)?;
+        let translate = self
+            .buttons
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(index)
+            .is_some_and(is_translate);
+        translate.then(|| self.press_with(key, true)).flatten()
+    }
+
+    /// Routes the chat bar's clicks (and right presses) here.
     pub fn route(self: &Arc<ChatBar>) -> bool {
         let bar = self.clone();
         crate::hooks::click::route(CHAT_BAR_KEYS, move |key, app| {
-            if let Some(entity) = bar.press(key) {
+            let shift = crate::hooks::click::last_click().is_some_and(|d| d.shift);
+            if let Some(entity) = bar.press_with(key, shift) {
                 // SAFETY: a click runs on the UI thread with the client's own app, outside a
                 // draw.
                 unsafe { crate::hooks::frames::notify(app, entity) };
@@ -542,8 +608,23 @@ impl ChatBar {
             // The plugin may open a window from its own thread or from the proxy.
             // SAFETY: as above.
             unsafe { crate::hooks::modal::watch(0) };
-        })
+        });
+        let bar = self.clone();
+        crate::hooks::click::route(CHAT_BAR_RIGHT_KEYS, move |key, app| {
+            if let Some(entity) = bar.right_press(key) {
+                // SAFETY: as above; a mouse-down listener runs on the UI thread with the app.
+                unsafe { crate::hooks::frames::notify(app, entity) };
+            }
+            // SAFETY: as above.
+            unsafe { crate::hooks::modal::watch(0) };
+        });
+        true
     }
+}
+
+/// Whether `b` is Translate's composer button.
+fn is_translate(b: &Button) -> bool {
+    b.plugin == TRANSLATE && b.entry == phoecord_plugins::translate::BUTTON
 }
 
 /// The chat bar surface.
@@ -610,6 +691,7 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
         let kit = KitDraw {
             builders: &self.builders,
             key_base: CHAT_BAR_KEYS,
+            secondary: SECONDARY.get().copied(),
         };
         let (icons, rest) = self.bar.split();
         let mut elements = Vec::with_capacity(icons.len() + 1);
@@ -933,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn there_is_no_translate_button() {
+    fn without_plugin_buttons_nothing_is_drawn_or_pressed() {
         let _guard = shared();
         let bar = ChatBar::new(None, no_states());
         assert_eq!(bar.now(), None);
@@ -1051,6 +1133,97 @@ mod tests {
         // A key past the buttons does nothing.
         assert_eq!(bar.press(KEY_PLUGIN + 2), None);
         assert!(clicks.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn translate_button_is_green_while_auto_translate_is_on() {
+        let b = Button {
+            plugin: TRANSLATE.into(),
+            entry: phoecord_plugins::translate::BUTTON.into(),
+            label: "Translate".into(),
+            icon: Some("Language".into()),
+        };
+        let off = format!("{:?}", plugin_button(0, &b, Some(false)));
+        let on = format!("{:?}", plugin_button(0, &b, Some(true)));
+        for shown in [&off, &on] {
+            assert!(shown.contains("icons/Language.svg"), "{shown}");
+            assert!(shown.contains("IconButton"), "{shown}");
+        }
+        assert!(
+            off.contains(&format!("color: {},", icon_colour::rest())),
+            "{off}"
+        );
+        assert!(!off.contains(&format!("color: {},", TRANSLATE_ON)), "{off}");
+        assert!(on.contains(&format!("color: {},", TRANSLATE_ON)), "{on}");
+        assert!(!on.contains(&format!("color: {},", ICON_ON)), "{on}");
+    }
+
+    #[test]
+    fn translate_button_opens_its_window_and_shift_or_right_flips_auto_translate() {
+        let _guard = shared();
+        let auto = Arc::new(AtomicBool::new(false));
+        let (tx, clicks) = mpsc::channel();
+        let mut button = item(
+            TRANSLATE,
+            phoecord_plugins::translate::BUTTON,
+            "Translate",
+            "chat_bar",
+        );
+        button.icon = Some("Language".into());
+        let sink: Arc<dyn MenuSink> = Arc::new(Sink {
+            items: vec![button],
+            clicks: Mutex::new(tx),
+        });
+        let flag = auto.clone();
+        let states: States = Box::new(move |p, e| {
+            (p == TRANSLATE && e == phoecord_plugins::translate::BUTTON)
+                .then(|| flag.load(Ordering::SeqCst))
+        });
+        let bar = ChatBar::new(Some(sink), states);
+        bar.refresh();
+        bar.entity.store(9, Ordering::SeqCst);
+
+        // A left click sends the chat bar entry (the plugin opens its window) and changes no state.
+        assert_eq!(bar.press(KEY_PLUGIN), Some(9));
+        let got = clicks.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            got,
+            (
+                TRANSLATE.into(),
+                phoecord_plugins::translate::BUTTON.into(),
+                MenuClick::ChatBar
+            )
+        );
+        assert_eq!(
+            bar.state(KEY_PLUGIN, Some(false)),
+            Some(false),
+            "opening the window does not flip auto-translate"
+        );
+
+        // Shift+click is Vencord's toggle: the channel menu's auto_translate entry, flipped at once.
+        let auto_click = (
+            TRANSLATE.to_string(),
+            phoecord_plugins::translate::MENU_AUTO_TRANSLATE.to_string(),
+            MenuClick::Channel {
+                channel_id: 0,
+                guild_id: None,
+            },
+        );
+        assert_eq!(bar.press_with(KEY_PLUGIN, true), Some(9));
+        assert_eq!(
+            clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
+            auto_click
+        );
+        assert_eq!(bar.state(KEY_PLUGIN, Some(false)), Some(true));
+
+        // A right press does the same.
+        assert_eq!(bar.right_press(KEY_PLUGIN), Some(9));
+        assert_eq!(
+            clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
+            auto_click
+        );
+        // Only Translate's button takes a right press.
+        assert_eq!(bar.right_press(KEY_PLUGIN + 1), None);
     }
 
     #[test]

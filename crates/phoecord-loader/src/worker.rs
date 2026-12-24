@@ -1947,6 +1947,7 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
                                 "spoiler_mode" => phoecord_plugins::spoiler_mode::shared_armed(),
                                 "fake_deafen" => phoecord_plugins::fake_deafen::shared_on(),
                                 "silent_typing" => phoecord_plugins::silent_typing::shared_on(),
+                                "translate" => phoecord_plugins::translate::shared_auto(),
                                 _ => return,
                             };
                             flag.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -4206,10 +4207,30 @@ pub fn chat_bar_surface(
             builders
         }
     };
+    // A right press on a plugin button (Translate's flips auto-translate): a mouse-down listener
+    // on the button's `Div`, the same the media buttons use.
+    match scan.press_offsets() {
+        // SAFETY: the function is the located `Hitbox::is_hovered` of this image, on the client's
+        // UI thread; the offsets were read from its layout.
+        Ok(press) => chat_bar::set_secondary(crate::hooks::secondary::Secondary {
+            base: chat_bar::CHAT_BAR_RIGHT_KEYS,
+            press: crate::hooks::secondary::Press {
+                listeners: press.mouse_down_listeners as usize,
+                hovered: unsafe {
+                    std::mem::transmute::<usize, crate::hooks::account_profile::Hovered>(
+                        base + press.hitbox_is_hovered as usize,
+                    )
+                },
+                propagate_event: press.propagate_event as usize,
+            },
+        }),
+        Err(e) => log.log(&format!("chat bar: no right presses ({e})")),
+    }
     // The states the loader can read: the built-in plugins' own, in this process.
     let silent = phoecord_plugins::silent_message_toggle::shared_armed();
     let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
     let deafen = phoecord_plugins::fake_deafen::shared_on();
+    let translate_auto = phoecord_plugins::translate::shared_auto();
     // `showButton = false` hides FakeDeafen's button, as in the userplugin; the settings page
     // switches it at once.
     crate::ui::show_button::apply(&config);
@@ -4237,6 +4258,7 @@ pub fn chat_bar_surface(
             ("spoiler_mode", phoecord_plugins::spoiler_mode::BUTTON) => Some(on(&spoiler)),
             ("fake_deafen", phoecord_plugins::fake_deafen::BUTTON) => Some(on(&deafen)),
             ("silent_typing", phoecord_plugins::silent_typing::BUTTON) => Some(on(&typing)),
+            ("translate", phoecord_plugins::translate::BUTTON) => Some(on(&translate_auto)),
             _ => None,
         }
     });
