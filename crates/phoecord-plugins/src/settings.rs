@@ -1405,6 +1405,13 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-quick-translate",
             ),
+            // The loader's: the chat bar button.
+            SettingSpec::new(
+                "showButton",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-show-button",
+            ),
             SettingSpec::new(
                 "sentInput",
                 SettingKind::Text,

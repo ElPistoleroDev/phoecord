@@ -223,7 +223,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 151.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 58.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 59.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -283,6 +283,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 58.
 - Ruling: GameActivityToggle comes back as task P.105, reversing its removal of 2026-12-13 (owner Nanda, 2026-12-19, "возвращай" (translated: "bring it back"), then "возвращаем полностью" (translated: "bring it back fully")) - why: a user asks for it in #1159 and Vencord has it - risk: none known; the account panel has no hook for a button between mute and deafen, the quick toggles card stands in
 - Ruling: P.86 ChannelTabs is deferred, with no owner (owner Nanda, 2026-12-22, "ChannelTabs пока отложи" (translated: "put ChannelTabs off for now")) - why: it is weeks of work (a new bar in the main window and the client's channel navigation) while fixes and live checks wait - risk: none; the row stays and can be taken up later
 - Ruling: P.104 WebScreenShare goes from meeeooooowwwwwww to Nanda (owner Nanda, 2026-12-24)
+- Ruling: Translate's chat bar button is back as a setting, `showButton`, off by default; replaces the ruling of 2026-12-13 that removed it (owner Nanda, 2026-12-24, "yes to all" (translated) to exactly this proposal) — why: a contributor ported it from Vencord and some users want it, the chat bar stays free of it for everyone else — risk: none
 
 ## Phase 3. After v1.0
 

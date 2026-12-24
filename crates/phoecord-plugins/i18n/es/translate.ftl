@@ -35,6 +35,7 @@ window-close = Cerrar
 window-not-here = La ventana de Traducir necesita PhoeCord dentro de Phoenix; usa la pestaña de ajustes o /phoecord translate en su lugar.
 setting-replace-text = Sustituir el texto del mensaje por la traducción cuando sea seguro; al editar un mensaje tuyo se partirá de la traducción
 setting-quick-translate = Botón de traducción al pasar el cursor
+setting-show-button = Mostrar un botón en la barra de chat
 
 # The composer button (Vencord's chat bar button)
 chat-bar-translate = Traducir

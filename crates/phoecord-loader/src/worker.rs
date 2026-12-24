@@ -4231,8 +4231,8 @@ pub fn chat_bar_surface(
     let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
     let deafen = phoecord_plugins::fake_deafen::shared_on();
     let translate_auto = phoecord_plugins::translate::shared_auto();
-    // `showButton = false` hides FakeDeafen's button, as in the userplugin; the settings page
-    // switches it at once.
+    // `showButton` hides FakeDeafen's button (`false`, as in the userplugin) and shows
+    // Translate's (`true`, off by default); the settings page switches them at once.
     crate::ui::show_button::apply(&config);
     let typing = phoecord_plugins::silent_typing::shared_on();
     let typing_setting = |key: &str| {
@@ -4265,7 +4265,7 @@ pub fn chat_bar_surface(
     // QuickReply's button shows the message picked ("↩ name") and is hidden while none is.
     let reply = phoecord_plugins::quick_reply::shared_reply();
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
-        if (plugin == "fake_deafen" && crate::ui::show_button::off(plugin))
+        if (matches!(plugin, "fake_deafen" | "translate") && crate::ui::show_button::off(plugin))
             || (typing_hidden && plugin == "silent_typing")
         {
             return Some(None);

@@ -91,7 +91,8 @@ pub const MENU_DISMISS: &str = "dismiss_translation";
 pub const MENU_AUTO_TRANSLATE: &str = "auto_translate";
 /// The channel menu entry that opens the window (2.4.10).
 pub const MENU_WINDOW: &str = "translate_window";
-/// The composer's Translate button (Vencord's chat bar button): a click opens the window,
+/// The composer's Translate button (Vencord's chat bar button), shown with `showButton` (the
+/// loader's setting, off by default): a click opens the window,
 /// Shift+click or a right click flips `autoTranslate` (the loader sends [`MENU_AUTO_TRANSLATE`]).
 pub const BUTTON: &str = "translate_button";
 /// The window's modal id and its buttons.
