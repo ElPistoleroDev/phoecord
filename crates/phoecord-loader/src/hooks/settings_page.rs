@@ -209,7 +209,7 @@ pub unsafe fn prepare(
             )));
         }
         // These builds (Canary since 2.0.102020) leave both pages PhoeCord's have been shown on to
-        // views of their own, so PhoeCord's rows would open a page of the client's.
+        // views of their own: without another one PhoeCord's rows would open a page of the client's.
         if let Err(why) = super::settings_sidebar::carrier_known() {
             return Err(HookError::Detour(format!(
                 "no client page to show PhoeCord's pages on ({why}); for a live test name one with \

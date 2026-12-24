@@ -988,3 +988,24 @@ fn the_alert_hold_on_the_given_builds() {
         assert!(hold.is_ok(), "{name}: {hold:?}");
     }
 }
+
+/// The client page PhoeCord's settings pages are shown on is found on each given build (28 on
+/// Stable 2.0.101989 and 2.0.102170, 25 on Canary 2.0.102020 to 2.0.102196).
+#[test]
+fn the_settings_carrier_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let section = phoecord_sigs::locate::settings::settings_section(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let carrier = phoecord_sigs::locate::settings::settings_carrier(&ix, &section);
+        eprintln!("{name}: {carrier:?}");
+        assert!(carrier.is_ok(), "{name}: {carrier:?}");
+    }
+}

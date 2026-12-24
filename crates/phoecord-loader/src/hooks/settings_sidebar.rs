@@ -45,7 +45,7 @@ const CARRIER_MAX: u8 = 30;
 
 /// The client page PhoeCord's rows navigate to: [`CARRIER`] on the builds whose section render
 /// draws it, the page the locator picks from the render's page table elsewhere (Stable
-/// 2.0.101989: 28, System, checked live), unless [`CARRIER_VAR`] or `settings_carrier` under
+/// 2.0.101989: 28, checked live; Canary since 2.0.102020: 25, "Phoenix Dev"), unless [`CARRIER_VAR`] or `settings_carrier` under
 /// `[phoenix]` in `config.toml` names another one (a live test). Read once.
 pub fn carrier() -> u8 {
     // The tests never depend on the machine's variable, config or build.
