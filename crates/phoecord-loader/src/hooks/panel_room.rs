@@ -14,8 +14,8 @@
 //! ([`crate::hooks::element_rules::refresh`]).
 //!
 //! Where the fields are is read from the render (`phoecord_sigs::locate::panel_height`, Windows
-//! x86-64). Where that misses, or a field is not as expected at run time, nothing is written and
-//! the card stays as it was.
+//! and Linux x86-64; no Linux build was seen running with it yet). Where that misses, or a field
+//! is not as expected at run time, nothing is written and the card stays as it was.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::guard::LogFn;

@@ -5651,7 +5651,6 @@ pub fn spotify_player_surface(
     };
     let hook = std::sync::Arc::new(hook);
     crate::hooks::user_stack::set_top(hook.clone());
-    #[cfg(all(windows, target_arch = "x86_64"))]
     panel_room(log);
     hooks.add(crate::found::View::AccountPanel, hook);
     crate::hooks::spotify_feed::start();
@@ -5659,7 +5658,7 @@ pub fn spotify_player_surface(
 
 /// The lists' room for the Spotify card ([`crate::hooks::panel_room`]): without its fields the
 /// card is drawn as before, over the end of the channel list.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn panel_room(log: &Logger) {
     use crate::hooks::{element_rules::refresh, panel_room, user_stack};
     if crate::hooks::skip::skipped("panel_room") {
