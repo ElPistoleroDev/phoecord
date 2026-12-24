@@ -322,6 +322,7 @@ pub unsafe fn write_code(at: usize, bytes: &[u8]) -> Result<(), DetourError> {
 /// # Safety
 /// `at..at + bytes.len()` must be code of this process whose new bytes keep the code around them
 /// valid.
+#[cfg(feature = "dll")]
 pub unsafe fn patch_code(at: usize, bytes: &[u8]) -> Result<(), crate::hook::HookError> {
     let sites: Vec<usize> = (at..at + bytes.len()).step_by(16).collect();
     crate::hook::while_suspended(&sites, || {
