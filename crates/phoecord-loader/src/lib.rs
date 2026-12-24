@@ -62,6 +62,7 @@ pub mod pe;
 pub mod plan;
 /// Portable mode's credential store (M8).
 pub mod portable_store;
+pub mod search;
 pub mod signatures;
 pub mod structural;
 pub mod supported;

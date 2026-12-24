@@ -465,12 +465,7 @@ impl Cache {
 
     /// Writes through a temporary file, so a crash never leaves half a file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, path)
+        crate::search::write_whole(path, &serde_json::to_vec_pretty(self)?)
     }
 
     /// What `source` (a locator source hash) found on `build`, written by this release; nothing
@@ -495,7 +490,13 @@ impl Cache {
         phoecord: &str,
         read: &ReadProbe<'_>,
     ) -> Lookup<'_> {
-        let Some(e) = self.entries.iter().find(|e| e.build == build) else {
+        // The entry of this very PhoeCord when there is one: an update that is still to be put in
+        // may have added its own.
+        let of_build = || self.entries.iter().filter(|e| e.build == build);
+        let Some(e) = of_build()
+            .find(|e| e.check_release(source, phoecord).is_ok())
+            .or_else(|| of_build().next_back())
+        else {
             return Lookup::Miss(match self.entries.last() {
                 Some(last) => format!(
                     "no entry for build {build}: a new Discord build, last cached {}",
@@ -539,8 +540,9 @@ impl Cache {
         hits.next().is_none().then_some(first)
     }
 
-    /// Remembers `targets` for `build` and `source`, replacing that build's older entry; no
-    /// fingerprint.
+    /// Remembers `targets` for `build` and `source`, replacing what this release found there
+    /// before; no fingerprint. Another release's entry stays until it is among the oldest: a
+    /// PhoeCord update searches the client while the release before it still starts it.
     pub fn put(&mut self, build: &str, source: &str, targets: Targets) {
         self.put_with(build, source, targets, Vec::new());
     }
@@ -553,7 +555,8 @@ impl Cache {
         targets: Targets,
         fingerprint: Vec<Probe>,
     ) {
-        self.entries.retain(|e| e.build != build);
+        self.entries
+            .retain(|e| e.build != build || e.check_release(source, PHOECORD).is_err());
         self.entries.push(Entry {
             build: build.to_string(),
             source: source.to_string(),

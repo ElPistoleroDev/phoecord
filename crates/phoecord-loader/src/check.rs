@@ -21,11 +21,12 @@ use crate::found::{HookPlan, Scan};
 use crate::locators::{self, Image, LocatorError};
 use crate::pe::Pe;
 use crate::plan::Plan;
+use crate::search::SearchLock;
 use crate::signatures::{ResolveError, SignatureError, SignatureSet, resolve_all};
 use crate::structural::Structural;
 use crate::version::{self, ClientVersion, VersionError};
 use phoecord_sigs::targets::Targets;
-use std::{fmt, io, path::Path};
+use std::{ffi::OsStr, fmt, io, path::Path};
 
 #[derive(Debug)]
 pub enum CheckError {
@@ -201,17 +202,46 @@ impl Report {
 /// when this locator code already ran on the same build, else located now (seconds) and
 /// remembered there.
 pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
+    let local = phoecord_core::portable::local_app_data();
+    structural_in(local.as_deref(), exe, version, &locate)
+}
+
+/// The real search: [`crate::structural::locate`] on the file's own addresses.
+fn locate(pe: &Pe<'_>) -> Option<Targets> {
+    crate::structural::locate(pe, pe.image_base as usize, None)
+}
+
+/// [`structural`] with its cache under `local` and the search `run`. Only one process searches at
+/// a time ([`SearchLock`]): the others wait and take what it found.
+fn structural_in(
+    local: Option<&OsStr>,
+    exe: &[u8],
+    version: &ClientVersion,
+    run: &dyn Fn(&Pe<'_>) -> Option<Targets>,
+) -> Option<Targets> {
+    use crate::structural::{Cache, Lookup, build_key, cached_checked, pe_probes};
     let pe = Pe::parse(exe).ok()?;
-    let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data());
+    let cache = Cache::default_path(local.map(OsStr::to_os_string));
+    let build = build_key(version);
     // The fingerprint is read from the file: the same bytes the loader reads in memory (#1160).
-    let probes = crate::structural::pe_probes(&pe, None);
-    crate::structural::cached_checked(
-        cache.as_deref(),
-        &crate::structural::build_key(version),
-        &probes,
-        || crate::structural::locate(&pe, pe.image_base as usize, None),
-    )
-    .map(|(t, _)| t)
+    let probes = pe_probes(&pe, None);
+    let search = || {
+        cached_checked(cache.as_deref(), &build, &probes, || run(&pe)).map(|(targets, _)| targets)
+    };
+    let Some(path) = cache.as_deref() else {
+        return search();
+    };
+    if let Lookup::Hit(t) = Cache::load(path).lookup(&build, phoecord_sigs::SOURCE, &probes) {
+        return Some(t.clone());
+    }
+    let Some(dir) = path.parent() else {
+        return search();
+    };
+    // Looked up once more with the lock: the process before may have found it.
+    match SearchLock::wait(dir, crate::search::WAIT) {
+        Some(lock) => lock.run(dir, search),
+        None => search(),
+    }
 }
 
 /// Whether the structural locators find on the exe at `exe` everything a full start rests on
@@ -231,35 +261,81 @@ pub fn structurally_ready(exe: &Path) -> bool {
 /// the answer (seconds of work follow: the caller can say so on screen).
 pub fn structurally_ready_with(exe: &Path, slow: impl FnOnce()) -> bool {
     let local = phoecord_core::portable::local_app_data();
-    let memo = ready_memo_path(local.as_deref());
+    structurally_ready_in(local.as_deref(), exe, slow, &locate)
+}
+
+/// [`structurally_ready_with`] with its files under `local` and the search `run`.
+fn structurally_ready_in(
+    local: Option<&OsStr>,
+    exe: &Path,
+    slow: impl FnOnce(),
+    run: &dyn Fn(&Pe<'_>) -> Option<Targets>,
+) -> bool {
+    let source = ready_source();
+    let memo = ready_memo_path(local);
     let stamp = file_stamp(exe);
     if let (Some(memo), Some(stamp)) = (&memo, &stamp)
-        && let Some(ready) = ReadyMemo::load(memo).get(exe, *stamp, phoecord_sigs::SOURCE)
+        && let Some((ready, build)) = ReadyMemo::load(memo).get(exe, *stamp, &source)
+        // The loader reads the targets themselves: an answer whose targets are gone (a cache file
+        // that broke or was deleted) is worked out again, not only remembered.
+        && (!ready || cached_here(local, build))
     {
         return ready;
     }
     slow();
-    let ready = structurally_ready_read(exe);
+    let (ready, build) = structurally_ready_read(local, exe, run);
     if let (Some(memo), Some(stamp)) = (&memo, stamp) {
-        // Only an answer about an exe that could be read: an unreadable one is asked again.
+        // Only an answer about an exe that could be read and is still the same file: Discord's
+        // updater may have replaced it meanwhile.
         if std::fs::metadata(exe).is_ok() && file_stamp(exe).as_ref() == Some(&stamp) {
             let mut m = ReadyMemo::load(memo);
-            m.put(exe, stamp, phoecord_sigs::SOURCE, ready);
+            m.put(exe, stamp, &source, ready, &build);
             let _ = m.save(memo);
         }
     }
     ready
 }
 
-/// [`structurally_ready`] reading the whole exe.
-fn structurally_ready_read(exe: &Path) -> bool {
+/// What an answer in the memo was given by: the locator code and the release, as the targets'
+/// own cache asks for both.
+fn ready_source() -> String {
+    format!("{}+{}", crate::structural::PHOECORD, phoecord_sigs::SOURCE)
+}
+
+/// Whether `locators.json` holds what this PhoeCord found on `build`.
+fn cached_here(local: Option<&OsStr>, build: &str) -> bool {
+    use crate::structural::Cache;
+    Cache::default_path(local.map(OsStr::to_os_string)).is_some_and(|path| {
+        Cache::load(&path)
+            .get(build, phoecord_sigs::SOURCE)
+            .is_some()
+    })
+}
+
+/// [`structurally_ready`] reading the whole exe, with the key of its build.
+fn structurally_ready_read(
+    local: Option<&OsStr>,
+    exe: &Path,
+    run: &dyn Fn(&Pe<'_>) -> Option<Targets>,
+) -> (bool, String) {
     let Ok(bytes) = std::fs::read(exe) else {
-        return false;
+        return (false, String::new());
     };
     let Ok(version) = version::detect(&bytes) else {
-        return false;
+        return (false, String::new());
     };
-    structural(&bytes, &version).is_some_and(|t| t.core_found())
+    (
+        structural_in(local, &bytes, &version, run).is_some_and(|t| t.core_found()),
+        crate::structural::build_key(&version),
+    )
+}
+
+/// The client exes a start asked about, the last one first.
+pub fn recent_exes() -> Vec<std::path::PathBuf> {
+    let local = phoecord_core::portable::local_app_data();
+    let memo = ready_memo_path(local.as_deref()).map(|path| ReadyMemo::load(&path));
+    let entries = memo.unwrap_or_default().entries;
+    entries.into_iter().rev().map(|e| e.path).collect()
 }
 
 /// `(length, modification time in ns)` of a file: it is the same file while both are the same.
@@ -296,9 +372,12 @@ struct ReadyEntry {
     path: std::path::PathBuf,
     len: u64,
     modified: u64,
-    /// The locator code ([`phoecord_sigs::SOURCE`]) that gave the answer.
+    /// The PhoeCord that gave the answer ([`ready_source`]).
     source: String,
     ready: bool,
+    /// The build's key in `locators.json`.
+    #[serde(default)]
+    build: String,
 }
 
 impl ReadyMemo {
@@ -313,29 +392,33 @@ impl ReadyMemo {
     }
 
     fn save(&self, path: &Path) -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
-        std::fs::rename(&tmp, path)
+        crate::search::write_whole(path, &serde_json::to_vec(self)?)
     }
 
-    fn get(&self, exe: &Path, (len, modified): FileStamp, source: &str) -> Option<bool> {
+    fn get(&self, exe: &Path, (len, modified): FileStamp, source: &str) -> Option<(bool, &str)> {
         self.entries
             .iter()
             .find(|e| e.path == exe && e.len == len && e.modified == modified && e.source == source)
-            .map(|e| e.ready)
+            .map(|e| (e.ready, e.build.as_str()))
     }
 
-    fn put(&mut self, exe: &Path, (len, modified): FileStamp, source: &str, ready: bool) {
-        self.entries.retain(|e| e.path != exe);
+    /// Another PhoeCord's answer stays, as its targets do ([`crate::structural::Cache::put`]).
+    fn put(
+        &mut self,
+        exe: &Path,
+        (len, modified): FileStamp,
+        source: &str,
+        ready: bool,
+        build: &str,
+    ) {
+        self.entries.retain(|e| e.path != exe || e.source != source);
         self.entries.push(ReadyEntry {
             path: exe.to_path_buf(),
             len,
             modified,
             source: source.to_string(),
             ready,
+            build: build.to_string(),
         });
         let extra = self.entries.len().saturating_sub(Self::KEEP);
         self.entries.drain(..extra);
@@ -424,8 +507,8 @@ mod tests {
         let exe = Path::new("C:/Discord/Discord.exe");
         let mut m = ReadyMemo::default();
         assert_eq!(m.get(exe, (10, 20), "src"), None);
-        m.put(exe, (10, 20), "src", true);
-        assert_eq!(m.get(exe, (10, 20), "src"), Some(true));
+        m.put(exe, (10, 20), "src", true, "b");
+        assert_eq!(m.get(exe, (10, 20), "src"), Some((true, "b")));
         assert_eq!(m.get(exe, (11, 20), "src"), None, "another size");
         assert_eq!(
             m.get(exe, (10, 21), "src"),
@@ -435,11 +518,15 @@ mod tests {
         assert_eq!(m.get(exe, (10, 20), "new"), None, "other locator code");
         assert_eq!(m.get(Path::new("other.exe"), (10, 20), "src"), None);
         // A new answer for the same exe replaces the old one, and the memo stays small.
-        m.put(exe, (12, 30), "src", false);
+        m.put(exe, (12, 30), "src", false, "c");
         assert_eq!(m.get(exe, (10, 20), "src"), None);
-        assert_eq!(m.get(exe, (12, 30), "src"), Some(false));
+        assert_eq!(m.get(exe, (12, 30), "src"), Some((false, "c")));
+        // The answer of an update that is still to be put in stands beside this one's.
+        m.put(exe, (12, 30), "next", true, "c");
+        assert_eq!(m.get(exe, (12, 30), "src"), Some((false, "c")));
+        assert_eq!(m.get(exe, (12, 30), "next"), Some((true, "c")));
         for i in 0..20 {
-            m.put(Path::new(&format!("{i}.exe")), (1, 1), "src", true);
+            m.put(Path::new(&format!("{i}.exe")), (1, 1), "src", true, "");
         }
         assert_eq!(m.entries.len(), ReadyMemo::KEEP);
     }
@@ -449,17 +536,110 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("PhoeCord").join("structural-ready.json");
         let mut m = ReadyMemo::default();
-        m.put(Path::new("a.exe"), (1, 2), "src", true);
+        m.put(Path::new("a.exe"), (1, 2), "src", true, "b");
         m.save(&file).unwrap();
         assert_eq!(
             ReadyMemo::load(&file).get(Path::new("a.exe"), (1, 2), "src"),
-            Some(true)
+            Some((true, "b"))
         );
         assert!(
             ReadyMemo::load(&dir.path().join("none.json"))
                 .entries
                 .is_empty()
         );
+    }
+
+    /// A client exe in a folder of its own, and the folder its answers are kept in.
+    fn client() -> (tempfile::TempDir, PathBuf, std::ffi::OsString) {
+        let t = tempfile::tempdir().unwrap();
+        let exe_file = t.path().join("Discord.exe");
+        std::fs::write(&exe_file, exe()).unwrap();
+        let local = t.path().join("local").into_os_string();
+        (t, exe_file, local)
+    }
+
+    /// A search that counts how often it ran and finds what a full start rests on.
+    fn counting(ran: &std::sync::atomic::AtomicUsize) -> impl Fn(&Pe<'_>) -> Option<Targets> {
+        move |_| {
+            ran.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Some(crate::structural::tests::targets(0x1000))
+        }
+    }
+
+    #[test]
+    fn a_search_runs_once_and_again_when_its_cache_file_broke() {
+        let (_t, exe, local) = client();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let ask = |run: &dyn Fn(&Pe<'_>) -> Option<Targets>| {
+            structurally_ready_in(Some(&local), &exe, || {}, run)
+        };
+        let first = ask(&counting(&ran));
+        assert_eq!(ask(&|_| panic!("remembered")), first);
+        let folder = Path::new(&local).join("PhoeCord");
+        // The memo, the targets or both are broken files: the search runs again and mends them.
+        for (broken, text) in [
+            (
+                vec!["locators.json", "structural-ready.json"],
+                "{ \"entries\": [ {",
+            ),
+            (vec!["structural-ready.json", "locators.json"], ""),
+        ] {
+            let before = ran.load(std::sync::atomic::Ordering::Relaxed);
+            for file in broken {
+                std::fs::write(folder.join(file), text).unwrap();
+            }
+            assert_eq!(ask(&counting(&ran)), first);
+            assert_eq!(ran.load(std::sync::atomic::Ordering::Relaxed), before + 1);
+            assert_eq!(ask(&|_| panic!("mended")), first);
+        }
+    }
+
+    #[test]
+    fn a_ready_answer_without_its_targets_is_worked_out_again() {
+        let (_t, exe, local) = client();
+        let memo = ready_memo_path(Some(&local)).unwrap();
+        let mut m = ReadyMemo::default();
+        m.put(&exe, file_stamp(&exe).unwrap(), &ready_source(), true, "x");
+        m.save(&memo).unwrap();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        structurally_ready_in(Some(&local), &exe, || {}, &counting(&ran));
+        assert_eq!(ran.into_inner(), 1);
+    }
+
+    #[test]
+    fn a_client_replaced_while_it_is_read_is_not_remembered() {
+        let (_t, exe_file, local) = client();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let mut other = exe();
+        other.extend([0; 64]);
+        // Discord's updater puts another build there while the search runs.
+        let run = |pe: &Pe<'_>| {
+            std::fs::write(&exe_file, &other).unwrap();
+            counting(&ran)(pe)
+        };
+        structurally_ready_in(Some(&local), &exe_file, || {}, &run);
+        let memo = ReadyMemo::load(&ready_memo_path(Some(&local)).unwrap());
+        assert!(memo.entries.is_empty());
+        // The next start reads the new one.
+        structurally_ready_in(Some(&local), &exe_file, || {}, &counting(&ran));
+        let memo = ReadyMemo::load(&ready_memo_path(Some(&local)).unwrap());
+        assert_eq!(memo.entries.len(), 1);
+        assert_eq!(memo.entries[0].len, other.len() as u64);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn two_starts_at_once_search_once() {
+        let (_t, exe, local) = client();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        let run = counting(&ran);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| structurally_ready_in(Some(&local), &exe, || {}, &run));
+            }
+        });
+        assert_eq!(ran.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     /// A fresh folder with the given signature files; removed on drop.

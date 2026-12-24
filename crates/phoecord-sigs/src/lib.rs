@@ -39,9 +39,10 @@ pub mod x86;
 /// The most threads one search may use, 0 for one per core.
 static THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Keeps every search of this process to `most` threads, for one that runs in the background.
+/// Keeps every search of this process to `most` threads, for one that runs in the background; 0
+/// lifts the limit, also for a search that is under way.
 pub fn limit_threads(most: usize) {
-    THREADS.store(most.max(1), std::sync::atomic::Ordering::Relaxed);
+    THREADS.store(most, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// How many threads a search splits its work over.
