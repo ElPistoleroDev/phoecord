@@ -18,6 +18,9 @@ const FOLDERS: &[(&str, &str)] = &[
     ("Vesktop", "Vesktop"),
 ];
 
+const TEXT_REPLACE_ID: &str = "text_replace";
+const TEXT_REPLACE_KEYS: &[&str] = &["string_rules", "regex_rules"];
+
 /// Candidate `settings.json` files that exist, as `(client name, path)`. `config` is the OS config
 /// directory (`%APPDATA%`, `~/.config`, `~/Library/Application Support`); `home` adds the Flatpak
 /// location of Vesktop.
@@ -171,6 +174,45 @@ fn convert(spec: &SettingSpec, v: &serde_json::Value) -> Option<toml::Value> {
     }
 }
 
+fn str_field(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
+    match obj.get(key) {
+        None | Some(serde_json::Value::Null) => Some(String::new()),
+        Some(serde_json::Value::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn convert_text_replace_rules(v: &serde_json::Value) -> Option<toml::Value> {
+    let items = v.as_array()?;
+    let mut out = Vec::new();
+    for item in items {
+        let map = item.as_object()?;
+        let name = str_field(map, "name")?;
+        let find = str_field(map, "find")?;
+        let replace = str_field(map, "replace")?;
+        let only_snake = str_field(map, "only_if_includes")?;
+        let only_camel = str_field(map, "onlyIfIncludes")?;
+        let only_if_includes = if only_snake.is_empty() {
+            only_camel
+        } else {
+            only_snake
+        };
+        if name.is_empty() && find.is_empty() && replace.is_empty() && only_if_includes.is_empty() {
+            continue;
+        }
+        let mut t = toml::Table::new();
+        t.insert("name".into(), toml::Value::String(name));
+        t.insert("find".into(), toml::Value::String(find));
+        t.insert("replace".into(), toml::Value::String(replace));
+        t.insert(
+            "only_if_includes".into(),
+            toml::Value::String(only_if_includes),
+        );
+        out.push(toml::Value::Table(t));
+    }
+    (!out.is_empty()).then_some(toml::Value::Array(out))
+}
+
 /// Work out the import of a Vencord `settings.json` text against the PhoeCord plugins. Nothing is
 /// switched off; settings of a type that does not fit are skipped without a word.
 pub fn import(text: &str, known: &[Known]) -> Result<Imported> {
@@ -201,6 +243,18 @@ pub fn import(text: &str, known: &[Known]) -> Result<Imported> {
             });
             if let Some(t) = value.and_then(|v| convert(spec, v)) {
                 out.settings.push((k.id.clone(), spec.key.clone(), t));
+            }
+        }
+        if k.id == TEXT_REPLACE_ID {
+            for &key in TEXT_REPLACE_KEYS {
+                let value = obj.get(key).or_else(|| {
+                    obj.iter()
+                        .find(|(n, _)| n.as_str() != "enabled" && snake(n) == key)
+                        .map(|(_, v)| v)
+                });
+                if let Some(t) = value.and_then(convert_text_replace_rules) {
+                    out.settings.push((k.id.clone(), key.to_string(), t));
+                }
             }
         }
     }
@@ -388,5 +442,68 @@ mod tests {
     fn snake_case_names_match() {
         assert_eq!(snake("enableEmojiBypass"), "enable_emoji_bypass");
         assert_eq!(snake("size"), "size");
+    }
+
+    #[test]
+    fn imports_text_replace_rules() {
+        let mut known = known(false);
+        known.push(Known {
+            id: "text_replace".into(),
+            name: "TextReplace".into(),
+            vencord: Some("TextReplace".into()),
+            on: false,
+            settings: vec![],
+        });
+        let t = r#"{"plugins":{"TextReplace":{
+            "enabled":true,
+            "stringRules":[
+                {"find":"brb","replace":"be right back","onlyIfIncludes":"chat","id":"uuid-1","name":"BRB"},
+                {"find":"","replace":"","onlyIfIncludes":"","id":"uuid-empty","name":""}
+            ],
+            "regexRules":[
+                {"find":"","replace":"","onlyIfIncludes":"","name":""}
+            ]
+        }}}"#;
+        let i = import(t, &known).unwrap();
+        assert_eq!(
+            i.enable,
+            [("text_replace".to_string(), "TextReplace".to_string())]
+        );
+        assert_eq!(i.settings.len(), 1);
+        assert_eq!(i.settings[0].0, "text_replace");
+        assert_eq!(i.settings[0].1, "string_rules");
+
+        let mut cfg = Config::default();
+        apply(&mut cfg, &i).unwrap();
+        assert!(cfg.is_enabled("text_replace"));
+        let arr = cfg.plugins["text_replace"]["string_rules"]
+            .as_array()
+            .unwrap();
+        assert_eq!(arr.len(), 1);
+        let row = arr[0].as_table().unwrap();
+        assert_eq!(row["name"].as_str(), Some("BRB"));
+        assert_eq!(row["find"].as_str(), Some("brb"));
+        assert_eq!(row["replace"].as_str(), Some("be right back"));
+        assert_eq!(row["only_if_includes"].as_str(), Some("chat"));
+        assert!(!row.contains_key("id"));
+        assert!(!cfg.plugins["text_replace"].contains_key("regex_rules"));
+    }
+
+    #[test]
+    fn mismatched_text_replace_rules_are_skipped() {
+        let known = vec![Known {
+            id: "text_replace".into(),
+            name: "TextReplace".into(),
+            vencord: Some("TextReplace".into()),
+            on: true,
+            settings: vec![],
+        }];
+        let t = r#"{"plugins":{"TextReplace":{
+            "enabled":true,
+            "stringRules":"not an array",
+            "regexRules":[{"find":123,"replace":"x"}]
+        }}}"#;
+        let i = import(t, &known).unwrap();
+        assert!(i.settings.is_empty(), "{:?}", i.settings);
     }
 }
