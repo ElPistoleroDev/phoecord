@@ -290,13 +290,12 @@ pub const OPTIONAL_TABLE: &[&str] = &[
 /// layout) instead of `MemberRowView`.
 pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 
-/// Plugin targets of one platform only: the taskbar, tray, held message alerts, the new channel
-/// list's voice names and the quick switcher's search (Windows), the access screen's patches
-/// (macOS); elsewhere their misses are listed apart.
+/// Plugin targets of one platform only: the taskbar, tray, the new channel list's voice names and
+/// the quick switcher's search (Windows), the access screen's patches (macOS); elsewhere their
+/// misses are listed apart.
 const WINDOWS_ONLY: &[&str] = &[
     "taskbar_overlay",
     "tray_icon",
-    "alert_hold",
     "voice_name_view",
     "quick_switcher",
 ];

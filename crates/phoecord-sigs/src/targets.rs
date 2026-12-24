@@ -277,8 +277,8 @@ pub struct Targets {
     #[serde(default = "access_gate_not_run")]
     pub access_enforced: Found<usize>,
     /// The access module's "are message alerts held?" (`locate::alert_hold`), an RVA: on Windows
-    /// the loader answers it with "no", so an account past the access screen still gets its
-    /// alerts (#1096). Kept apart from [`Targets::report`] like `access_gate`.
+    /// and Linux the loader answers it with "no", so an account past the access screen still gets
+    /// its alerts (#1096). Kept apart from [`Targets::report`] like `access_gate`.
     #[serde(default = "access_gate_not_run")]
     pub alert_hold: Found<usize>,
     /// The inlined copies of `client_access::enforced` when it has no function of its own

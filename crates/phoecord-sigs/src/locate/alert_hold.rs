@@ -15,6 +15,10 @@
 //! `message alert` to the log: of its callees, the decision walks the table. The record's size, the
 //! pointer's place in it and the number of records are read from that walk. Seen on Stable
 //! 2.0.101989.
+//!
+//! Linux keeps the same table and the same walk, but calls the pointer where it lies in the record
+//! (`call qword ptr [r12 + 0B0h]`) instead of loading it first. Read on 2.0.101989 to 2.0.102198
+//! (offline).
 
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
@@ -46,8 +50,8 @@ struct Walk {
 
 /// The entry of the access module's "are alerts held?", `fn(client) -> u8`: 0 lets them through.
 pub fn alert_hold(ix: &Index<'_>) -> Found<usize> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("the alert hold is only located on Windows x86-64".into());
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("the alert hold is only located on x86-64".into());
     }
     let alert = ix.literal(ALERT).one("message alert")?;
     let mut walks: Vec<Walk> = alert
@@ -86,6 +90,13 @@ fn walk(ix: &Index<'_>, func: &Func<'_>) -> Option<Walk> {
         .iter()
         .enumerate()
         .filter_map(|(at, step)| {
+            if let Some(slot) = calls_field(ix, step) {
+                let asked = steps[at + 1..]
+                    .iter()
+                    .take(3)
+                    .any(|step| tests_al(ix, step));
+                return asked.then_some(slot);
+            }
             let Op::Load {
                 size: 8, offset, ..
             } = step.op
@@ -126,6 +137,19 @@ fn walk(ix: &Index<'_>, func: &Func<'_>) -> Option<Walk> {
             slot,
         },
     )
+}
+
+/// The offset of `call qword ptr [reg + slot]`, a pointer called where it lies.
+fn calls_field(ix: &Index<'_>, step: &Step) -> Option<usize> {
+    let insn = insn(ix, step)?;
+    (insn.mnemonic() == Mnemonic::Call
+        && insn.op0_kind() == OpKind::Memory
+        && !insn.is_ip_rel_memory_operand()
+        && insn.memory_base() != Register::None
+        && insn.memory_index() == Register::None)
+        .then(|| usize::try_from(insn.memory_displacement64().cast_signed()).ok())
+        .flatten()
+        .filter(|&slot| slot > 0)
 }
 
 /// The table a getter answers with: `lea rax, [table]; mov edx, count; ret`.
@@ -214,8 +238,13 @@ mod tests {
         bytes
     }
 
-    /// An image whose alert decision asks `records`, the table's functions.
+    /// An image whose alert decision asks `records`, the table's functions, as Windows does.
     fn find(records: &[usize]) -> Found<usize> {
+        find_as(records, true, &[0x84, 0xC0])
+    }
+
+    /// [`find`] on either system; `answer` is what follows the call of the pointer.
+    fn find_as(records: &[usize], win64: bool, answer: &[u8]) -> Found<usize> {
         let mut text = vec![0xCC; 0x1000];
         let mut funcs = Vec::new();
         let mut put = |at: usize, code: &[u8], bounded: bool| {
@@ -235,8 +264,15 @@ mod tests {
         // test al, al; jne next; ret`.
         let mut code = rel(DECIDE, &[0xE8], GETTER);
         code.extend([0x48, 0x69, 0xFA, SIZE as u8, 0, 0, 0]);
-        code.extend([0x48, 0x8B, 0x43, SLOT as u8]);
-        code.extend([0x48, 0x89, 0xF1, 0xFF, 0xD0, 0x84, 0xC0, 0x75, 0xF3, 0xC3]);
+        if win64 {
+            code.extend([0x48, 0x8B, 0x43, SLOT as u8]);
+            code.extend([0x48, 0x89, 0xF1, 0xFF, 0xD0]);
+        } else {
+            // `next: mov rdi, rsi; call qword ptr [r12 + SLOT]`.
+            code.extend([0x48, 0x89, 0xF7, 0x41, 0xFF, 0x54, 0x24, SLOT as u8]);
+        }
+        code.extend(answer);
+        code.extend([0x75, 0xF3, 0xC3]);
         put(DECIDE, &code, true);
 
         // A hold names a location of its own file: `lea rdx, location; ret`.
@@ -303,7 +339,16 @@ mod tests {
             function_starts: None,
             data_hits: DataHits::default(),
         };
-        alert_hold(&Index::new(&image, Isa::X86_64 { win64: true }))
+        alert_hold(&Index::new(&image, Isa::X86_64 { win64 }))
+    }
+
+    #[test]
+    fn a_pointer_called_where_it_lies_is_the_linux_walk() {
+        let tested = [0x84, 0xC0];
+        assert_eq!(find_as(&[NO, HOLD, NO], false, &tested), Ok(HOLD));
+        assert!(find_as(&[NO, NO], false, &tested).is_err());
+        // `mov ecx, eax` instead of the test: a walk that does not ask for a yes or no.
+        assert!(find_as(&[NO, HOLD, NO], false, &[0x89, 0xC1]).is_err());
     }
 
     #[test]
