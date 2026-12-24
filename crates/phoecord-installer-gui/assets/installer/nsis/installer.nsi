@@ -645,13 +645,22 @@ Section Install
     File /a "/oname={{this}}" "{{@key}}"
     IfErrors 0 phoecord_copied_{{@index}}
     IntOp $R2 $R2 + 1
-    IntCmp $R2 20 phoecord_copied_{{@index}} 0 phoecord_copied_{{@index}}
+    IntCmp $R2 20 phoecord_held_{{@index}} 0 phoecord_held_{{@index}}
     nsis_tauri_utils::KillProcess "{{this}}"
     Pop $R0
     Sleep 250
     !insertmacro PhoeCordMoveAside "$INSTDIR\\{{this}}"
     Goto phoecord_copy_{{@index}}
+    phoecord_held_{{@index}}:
+    ; Still held after all tries: the plain copy, which asks (Abort, Retry, Ignore) in a setup with
+    ; windows. A silent one cannot ask and ends with 3, so a caller can see that it is incomplete.
+    SetOverwrite on
+    ClearErrors
+    File /a "/oname={{this}}" "{{@key}}"
+    IfErrors 0 phoecord_copied_{{@index}}
+    SetErrorLevel 3
     phoecord_copied_{{@index}}:
+    SetOverwrite try
   {{/each}}
   SetOverwrite on
 
