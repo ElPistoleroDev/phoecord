@@ -1034,3 +1034,24 @@ fn the_settings_carrier_on_the_given_builds() {
         assert!(carrier.is_ok(), "{name}: {carrier:?}");
     }
 }
+
+/// The message box (CtrlEnterSend, P.87) read from the field's render alone, as on Canary
+/// 2.0.102201, which has no mention action any more: on every build that still has the action,
+/// both ways name the same render and editor.
+#[test]
+fn the_message_box_is_read_from_its_render_on_the_given_builds() {
+    use phoecord_sigs::locate::gpui::composer_input::{message_box, message_box_drawn};
+    let builds = ["PHOECORD_PHOENIX_EXE", "PHOECORD_PHOENIX_ELF"].map(std::env::var_os);
+    for path in builds.iter().flatten().flat_map(std::env::split_paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        let found = message_box(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!("{name}: {found:x?}");
+        if !found.bar {
+            assert_eq!(message_box_drawn(&ix), Ok(found), "{name}");
+        }
+    }
+}
