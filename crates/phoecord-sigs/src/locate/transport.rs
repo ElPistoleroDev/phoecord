@@ -460,23 +460,8 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     found.sort_unstable();
     found.dedup();
     let (schedule, callbacks) = match found[..] {
-        // Canary 2.0.102198 (Linux) compiles it twice, each copy with a closure vtable of its
-        // own. They are one function only if they read the same list and their closures make the
-        // same calls; the first is taken then.
-        [first, ref copies @ ..]
-            if !copies.is_empty()
-                && frame_closure(ix, first.0).is_ok_and(|(_, call_once)| {
-                    let calls = callees(ix, &call_once);
-                    calls.len() > 1
-                        && copies.iter().all(|&(copy, callbacks)| {
-                            callbacks == first.1
-                                && frame_closure(ix, copy)
-                                    .is_ok_and(|(_, other)| callees(ix, &other) == calls)
-                        })
-                }) =>
-        {
-            first
-        }
+        [one] => one,
+        [first, ..] if are_copies(ix, &found) => first,
         _ => one("frame_schedule", &found).map_err(|why| {
             let at = found
                 .iter()
@@ -486,7 +471,59 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
         })?,
     };
     let (closure_vtable, call_once) = frame_closure(ix, schedule)?;
-    let outer = *callees(ix, &call_once)
+    let notify = closure_notify(ix, &call_once)?;
+    Ok(FrameRequests {
+        schedule,
+        callbacks,
+        closure_vtable,
+        notify,
+    })
+}
+
+/// Whether the `(function, callbacks offset)` candidates are copies of one `frame_schedule`:
+/// the same list, and closures that call the same functions in the same order and lead to one
+/// `App::notify`.
+fn are_copies(ix: &Index<'_>, found: &[(usize, usize)]) -> bool {
+    let leads_to = |&(schedule, callbacks): &(usize, usize)| {
+        let (_, call_once) = frame_closure(ix, schedule).ok()?;
+        let notify = closure_notify(ix, &call_once).ok()?;
+        Some((callbacks, callees(ix, &call_once), notify))
+    };
+    let mut all = found.iter().map(leads_to);
+    let Some(Some(first)) = all.next() else {
+        return false;
+    };
+    all.all(|other| other.as_ref() == Some(&first))
+}
+
+/// The vtable `schedule` gives its closure, and the closure's `call_once`.
+fn frame_closure<'ix>(ix: &'ix Index<'_>, schedule: usize) -> Found<(usize, Func<'ix>)> {
+    let image = ix.image;
+    let vtables = ix
+        .func(schedule)?
+        .loads()
+        .into_iter()
+        .filter(|&vtable| {
+            let read = |at: usize| image.read_usize(vtable.checked_add(at)?);
+            read(8) == Some(0x10)
+                && read(16) == Some(8)
+                && read(24).is_some_and(|call| image.is_function(call))
+        })
+        .collect::<Vec<_>>();
+    let mut vtables = vtables;
+    vtables.sort_unstable();
+    vtables.dedup();
+    let closure_vtable = one("frame closure vtable", &vtables)?;
+    let call_once = image
+        .read_usize(closure_vtable + 24)
+        .ok_or("closure vtable unreadable")?;
+    Ok((closure_vtable, ix.func(call_once)?))
+}
+
+/// `App::notify`, from the closure's `call_once`.
+fn closure_notify(ix: &Index<'_>, call_once: &Func<'_>) -> Found<usize> {
+    let win64 = matches!(ix.isa, crate::index::Isa::X86_64 { win64: true });
+    let outer = *callees(ix, call_once)
         .get(1)
         .ok_or_else(|| format!("call_once {call_once:?} makes no second call"))?;
     let outer = ix.func(outer)?;
@@ -524,29 +561,6 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
         sysv_notify(ix, &outer, index, version)
     };
     one("App::notify", &notifies)
-}
-
-/// The vtable of the 16-byte closure `schedule` boxes, and the closure's `call_once`.
-fn frame_closure<'i>(ix: &'i Index<'_>, schedule: usize) -> Found<(usize, Func<'i>)> {
-    let image = ix.image;
-    let mut vtables = ix
-        .func(schedule)?
-        .loads()
-        .into_iter()
-        .filter(|&vtable| {
-            let read = |at: usize| image.read_usize(vtable.checked_add(at)?);
-            read(8) == Some(0x10)
-                && read(16) == Some(8)
-                && read(24).is_some_and(|call| image.is_function(call))
-        })
-        .collect::<Vec<_>>();
-    vtables.sort_unstable();
-    vtables.dedup();
-    let vtable = one("frame closure vtable", &vtables)?;
-    let call_once = image
-        .read_usize(vtable + 24)
-        .ok_or("closure vtable unreadable")?;
-    Ok((vtable, ix.func(call_once)?))
 }
 
 /// `App::notify` as macOS arm64 2.0.101321 calls it (P.89): in a loop over `(index, version)`

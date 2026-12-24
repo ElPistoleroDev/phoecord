@@ -14,6 +14,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- `phoecord sigs` finds the hover bar's buttons (Canary 2.0.102113 and 2.0.102198) and the favourite button (2.0.102198) on Linux again.
+- macOS: the command line builds again.
 - Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
 - WhoReacted (Linux x86-64): a button whose message was drawn from Discord's own cache, before its history was loaded, never got its faces. It now asks until the history is there, and again after a request that failed.
 - WhoReacted: faces come sooner. The first lookup starts at once, the newest reactions go first, up to three a second as in Vencord (was one), and reactions that waited longer than 15 s are no longer given up.
@@ -53,9 +55,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - Translate's button in Discord's own message toolbar is on by default on Linux too (by Vrunnx, #1269), seen live there on Stable 2.0.102170. `PHOECORD_HOVER_BAR=0` keeps the floating button. (P.96)
-- Discord Canary (2.0.102020 and later): PhoeCord's own section was missing from Discord's settings on Windows, and on Linux its pages had no page of Discord's to open on. PhoeCord now finds a page to show them on by itself, so `settings_carrier` under `[phoenix]` is no longer needed. Not seen live yet.
-- `phoecord sigs` finds the hover bar's buttons (Canary 2.0.102113 and 2.0.102198), and the favourite button and the frame requests (2.0.102198), on Linux again.
-- macOS: the command line builds again.
 
 ## [1.5.7] - 2026-12-24
 

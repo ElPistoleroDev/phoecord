@@ -470,6 +470,13 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_sounds(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let member_header = prepare_linux_member_header(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        dm_name_surface(scan, base, log);
+        image_zoom_surface(&mut hooks, Some(scan.build), Ok(()), log);
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_chat_and_menus(log, set, scan, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
