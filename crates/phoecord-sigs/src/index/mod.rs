@@ -15,7 +15,14 @@ pub mod flow;
 pub mod op;
 mod thumb;
 
-use std::{borrow::Cow, marker::PhantomData, ops::Range, sync::OnceLock};
+use std::{
+    any::Any,
+    borrow::Cow,
+    collections::HashMap,
+    marker::PhantomData,
+    ops::Range,
+    sync::{Arc, Mutex, OnceLock, PoisonError},
+};
 
 use crate::{arm64::Insn, image::Image, sorted};
 
@@ -37,6 +44,9 @@ struct Tables {
     calls: Refs,
     addrs: Refs,
 }
+
+/// What [`Index::memo`] keeps, by name: empty while the first caller works it out.
+type Memos = Mutex<HashMap<String, Arc<OnceLock<Arc<dyn Any + Send + Sync>>>>>;
 
 /// A `&'static str` stored in data: the slot holding its pointer, and the
 /// bytes it points at.
@@ -97,6 +107,7 @@ pub struct Index<'img> {
     tables: OnceLock<Tables>,
     strs: OnceLock<Cow<'static, [StrSlot]>>,
     registry: OnceLock<Found<GatewayRegistry>>,
+    memos: Memos,
 }
 
 impl<'img> Index<'img> {
@@ -204,6 +215,7 @@ impl<'img> Index<'img> {
             tables: OnceLock::new(),
             strs: OnceLock::new(),
             registry: OnceLock::new(),
+            memos: Memos::default(),
         };
         index.add_leaves();
         index
@@ -532,6 +544,7 @@ impl<'img> Index<'img> {
             tables: OnceLock::new(),
             strs: OnceLock::new(),
             registry: OnceLock::new(),
+            memos: Memos::default(),
         };
         drop(index.tables.set(Tables {
             calls: Refs(Cow::Borrowed(calls)),
@@ -539,6 +552,25 @@ impl<'img> Index<'img> {
         }));
         drop(index.strs.set(Cow::Borrowed(strs)));
         Ok(index)
+    }
+
+    /// What `find` answers, worked out once per index and `name`, which holds every input of
+    /// `find` besides the index. Locators rest on each other, and the costly ones are asked for
+    /// several times. A second thread asking meanwhile waits for the first one's answer.
+    #[cfg(desktop_locators)]
+    pub(crate) fn memo<T: Clone + Send + Sync + 'static>(
+        &self,
+        name: &str,
+        find: impl Fn() -> T,
+    ) -> T {
+        let slot = {
+            let mut memos = self.memos.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(memos.entry(name.to_owned()).or_default())
+        };
+        slot.get_or_init(|| Arc::new(find()))
+            .downcast_ref::<T>()
+            .cloned()
+            .unwrap_or_else(find)
     }
 
     /// `(site, target)` for every reference in `refs` landing in `targets`.
@@ -854,7 +886,7 @@ fn across<T: Send>(
     functions: &[(usize, usize)],
     work: impl Fn(&[(usize, usize)]) -> T + Sync,
 ) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = crate::threads();
     if threads <= 1 {
         return vec![work(functions)];
     }
@@ -1110,6 +1142,35 @@ impl<'ix> Func<'ix> {
     #[must_use]
     pub fn flat_callers(&self) -> Funcs<'ix> {
         self.ix.funcs(self.flat_call_sites())
+    }
+
+    /// How many functions [`Func::flat_callers`] has when each is one of `allowed`, else `None`.
+    /// Stops at the first other one: the allocator has hundreds of thousands of callers.
+    #[must_use]
+    pub fn only_flat_callers(&self, allowed: &[usize]) -> Option<usize> {
+        if self.ix.isa == Isa::Aarch64 {
+            let callers = self.flat_callers();
+            return callers
+                .iter()
+                .all(|caller| allowed.contains(&caller.start))
+                .then_some(callers.len());
+        }
+        let mut callers = Vec::new();
+        for (site, _) in self
+            .ix
+            .range(&self.ix.tables().calls, self.start..self.start + 1)
+        {
+            let Some(caller) = self.ix.function(site) else {
+                continue;
+            };
+            if !allowed.contains(&caller.start) {
+                return None;
+            }
+            callers.push(caller.start);
+        }
+        callers.sort_unstable();
+        callers.dedup();
+        Some(callers.len())
     }
 
     /// The sites calling this function, each arm64 outlined stub that ends in

@@ -752,7 +752,7 @@ pub fn code_refs(image: &Image<'_>, targets: &[Range<usize>]) -> Vec<(usize, usi
             .get(targets.partition_point(|range| range.end <= *target))
             .is_some_and(|range| range.contains(target))
     };
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = crate::threads();
     let veneer = |target: usize| veneer_target(image, target);
     let veneer: &(dyn Fn(usize) -> Option<usize> + Sync) = &veneer;
     let mut found = Vec::new();

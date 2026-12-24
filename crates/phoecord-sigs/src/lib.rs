@@ -36,6 +36,39 @@ pub mod targets;
 #[cfg(desktop_locators)]
 pub mod x86;
 
+/// The most threads one search may use, 0 for one per core.
+static THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Keeps every search of this process to `most` threads, for one that runs in the background.
+pub fn limit_threads(most: usize) {
+    THREADS.store(most.max(1), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How many threads a search splits its work over.
+pub(crate) fn threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    match THREADS.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => cores,
+        most => cores.min(most),
+    }
+}
+
+/// `one` and `two` at once, or one after the other where there is no second thread.
+#[cfg(desktop_locators)]
+pub(crate) fn both<A: Send, B>(one: impl FnOnce() -> A + Send, two: impl FnOnce() -> B) -> (A, B) {
+    if threads() <= 1 {
+        return (one(), two());
+    }
+    std::thread::scope(|scope| {
+        let one = scope.spawn(one);
+        let two = two();
+        let one = one
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (one, two)
+    })
+}
+
 /// What a locator found, or why this build does not match it.
 pub type Found<T> = Result<T, String>;
 

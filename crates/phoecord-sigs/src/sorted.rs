@@ -14,7 +14,7 @@ pub fn join(mut runs: Vec<Vec<u64>>) -> Vec<u64> {
         return runs.pop().unwrap_or_default();
     }
     let total = runs.iter().map(Vec::len).sum::<usize>();
-    let buckets = std::thread::available_parallelism().map_or(1, usize::from);
+    let buckets = crate::threads();
     if total < SERIAL || buckets == 1 {
         let mut out = runs.concat();
         out.sort_unstable();
