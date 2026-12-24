@@ -217,6 +217,35 @@ fn use_build(client: &mut Client, exe: PathBuf) {
     client.exe = exe;
 }
 
+/// Says that `--release` is not followed: the Phoenix ordinary Discord installed (early access) is
+/// the build Discord chose, and it starts whatever release was asked for.
+pub(crate) fn say_not_followed(l: &Launch, client: &Client, l10n: &Localizer) {
+    let version = client.version.as_deref().unwrap_or_default();
+    let has = rules::release_of(&client.exe, version);
+    if let Some(asked) = not_followed(l.release, has) {
+        eprintln!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-release-not-followed",
+                &[
+                    ("release", asked.name()),
+                    ("has", has.api_name()),
+                    ("version", version)
+                ]
+            )
+        );
+    }
+}
+
+/// The release asked for when the installed one is another.
+fn not_followed(
+    asked: Option<PhoenixRelease>,
+    has: discord_build::Release,
+) -> Option<PhoenixRelease> {
+    asked.filter(|&asked| rules::channel(asked) != has)
+}
+
 /// The data folder of the build `client` kept beside `installed`; `None`: the installed one's.
 pub(crate) fn data_dir(
     cfg: &Config,
@@ -694,6 +723,16 @@ mod install_tests {
                 "progress: unpack 100",
             ]
         );
+    }
+
+    #[test]
+    fn only_another_release_than_the_installed_one_is_not_followed() {
+        use PhoenixRelease::{Canary, Stable};
+        use discord_build::Release;
+        assert_eq!(not_followed(Some(Canary), Release::Stable), Some(Canary));
+        assert_eq!(not_followed(Some(Stable), Release::Canary), Some(Stable));
+        assert_eq!(not_followed(Some(Stable), Release::Stable), None);
+        assert_eq!(not_followed(None, Release::Stable), None);
     }
 
     #[test]

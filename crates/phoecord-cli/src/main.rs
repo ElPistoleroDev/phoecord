@@ -1588,6 +1588,17 @@ fn client_start_for(
         if l.transport == Some(PhoenixTransport::InProcess) {
             anyhow::bail!(l10n.t("cli-err-transport-phoenix-only"));
         }
+        if let Some(release) = l.release.filter(|_| l.command.is_empty()) {
+            let name = release.name();
+            eprintln!(
+                "{}",
+                tf(
+                    l10n,
+                    "cli-phoenix-release-phoenix-only",
+                    &[("release", name)]
+                )
+            );
+        }
         return Ok(ClientStart::Command(phoecord_installer::launch::command(
             &l.command, l.channel, &clients, listen,
         )?));
@@ -1668,6 +1679,7 @@ fn early_access_start(
             );
         }
     }
+    phoenix_release::say_not_followed(l, client, l10n);
     phoenix_start(l, l.gate_only, cfg, client, listen, paths, l10n)
 }
 
