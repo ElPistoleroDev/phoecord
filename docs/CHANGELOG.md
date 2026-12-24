@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- WebScreenShare (`web_screen_share`, off by default, Windows x64, restart after switching it on; Vencord's plugin, #1130): your streams with a resolution (480p to 2160p or the source's size), frame rate (15 to 120), encoding hint (smoother video or cleaner text) and sound (all the PC plays but Discord, or none) of your choice instead of the ones picked in Discord's window. Each is as in Discord until you change it, and holds from the next stream. A chosen size or frame rate gets up to 20 Mbit/s. The quality is seen live on Stable 2.0.102170, the sound not yet.
+- WebScreenShare (`web_screen_share`, off by default, Windows x64, restart after switching it on; Vencord's plugin, #1130): your streams with a resolution (480p to 2160p or the source's size), frame rate (15 to 120), encoding hint (smoother video or cleaner text) and sound (all the PC plays but Discord, or none) of your choice instead of the ones picked in Discord's window. Each is as in Discord until you change it, and holds from the next stream. A chosen size or frame rate gets up to 20 Mbit/s. Seen live on Stable 2.0.102170.
 
 ### Fixed
 
