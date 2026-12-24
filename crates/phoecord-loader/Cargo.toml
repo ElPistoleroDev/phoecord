@@ -88,6 +88,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_IO",
     "Win32_System_Memory",
     "Win32_System_Pipes",
+    # Whether the PC runs on battery (`search::put_off`).
+    "Win32_System_Power",
     # Finding the WebView2 runtime for PictureInPicture's window (2.3.18).
     "Win32_System_Registry",
     "Win32_System_SystemInformation",

@@ -18,6 +18,7 @@
 //! it does for the loader.
 
 use crate::found::{HookPlan, Scan};
+use crate::kept::Kept;
 use crate::locators::{self, Image, LocatorError};
 use crate::pe::Pe;
 use crate::plan::Plan;
@@ -274,12 +275,7 @@ fn structurally_ready_in(
     let source = ready_source();
     let memo = ready_memo_path(local);
     let stamp = file_stamp(exe);
-    if let (Some(memo), Some(stamp)) = (&memo, &stamp)
-        && let Some((ready, build)) = ReadyMemo::load(memo).get(exe, *stamp, &source)
-        // The loader reads the targets themselves: an answer whose targets are gone (a cache file
-        // that broke or was deleted) is worked out again, not only remembered.
-        && (!ready || cached_here(local, build))
-    {
+    if let Some(ready) = remembered(local, exe) {
         return ready;
     }
     slow();
@@ -288,12 +284,25 @@ fn structurally_ready_in(
         // Only an answer about an exe that could be read and is still the same file: Discord's
         // updater may have replaced it meanwhile.
         if std::fs::metadata(exe).is_ok() && file_stamp(exe).as_ref() == Some(&stamp) {
-            let mut m = ReadyMemo::load(memo);
-            m.put(exe, stamp, &source, ready, &build);
-            let _ = m.save(memo);
+            let _ = ReadyMemo::change(memo, |m| m.put(exe, stamp, &source, ready, &build));
         }
     }
     ready
+}
+
+/// Whether [`structurally_ready`] answers for `exe` without reading it.
+pub fn structurally_known(exe: &Path) -> bool {
+    let local = phoecord_core::portable::local_app_data();
+    remembered(local.as_deref(), exe).is_some()
+}
+
+/// The answer the memo under `local` holds for `exe` as it is now.
+fn remembered(local: Option<&OsStr>, exe: &Path) -> Option<bool> {
+    let memo = ReadyMemo::load(&ready_memo_path(local)?);
+    let (ready, build) = memo.get(exe, file_stamp(exe)?, &ready_source())?;
+    // The loader reads the targets themselves: an answer whose targets are gone (a cache file
+    // that broke or was deleted) is worked out again, not only remembered.
+    (!ready || cached_here(local, build)).then_some(ready)
 }
 
 /// What an answer in the memo was given by: the locator code and the release, as the targets'
@@ -335,7 +344,8 @@ pub fn recent_exes() -> Vec<std::path::PathBuf> {
     let local = phoecord_core::portable::local_app_data();
     let memo = ready_memo_path(local.as_deref()).map(|path| ReadyMemo::load(&path));
     let entries = memo.unwrap_or_default().entries;
-    entries.into_iter().rev().map(|e| e.path).collect()
+    let read = entries.iter().rev().filter_map(Kept::read);
+    read.map(|e| e.path.clone()).collect()
 }
 
 /// `(length, modification time in ns)` of a file: it is the same file while both are the same.
@@ -364,7 +374,7 @@ fn ready_memo_path(local_app_data: Option<&std::ffi::OsStr>) -> Option<std::path
 /// What [`structurally_ready`] answered for an exe, remembered by the exe's stamp.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct ReadyMemo {
-    entries: Vec<ReadyEntry>,
+    entries: Vec<Kept<ReadyEntry>>,
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -385,19 +395,28 @@ impl ReadyMemo {
     const KEEP: usize = 8;
 
     fn load(path: &Path) -> ReadyMemo {
-        std::fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+        ReadyMemo::parse(std::fs::read(path).ok().as_deref())
+    }
+
+    fn parse(bytes: Option<&[u8]>) -> ReadyMemo {
+        bytes
+            .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or_default()
     }
 
-    fn save(&self, path: &Path) -> io::Result<()> {
-        crate::search::write_whole(path, &serde_json::to_vec(self)?)
+    /// Changes the file at `path` as it is now, as [`crate::structural::Cache::change`] does.
+    fn change(path: &Path, change: impl Fn(&mut ReadyMemo)) -> io::Result<()> {
+        crate::search::change_whole(path, |old| {
+            let mut memo = ReadyMemo::parse(old);
+            change(&mut memo);
+            Ok(serde_json::to_vec(&memo)?)
+        })
     }
 
     fn get(&self, exe: &Path, (len, modified): FileStamp, source: &str) -> Option<(bool, &str)> {
         self.entries
             .iter()
+            .filter_map(Kept::read)
             .find(|e| e.path == exe && e.len == len && e.modified == modified && e.source == source)
             .map(|e| (e.ready, e.build.as_str()))
     }
@@ -411,15 +430,17 @@ impl ReadyMemo {
         ready: bool,
         build: &str,
     ) {
-        self.entries.retain(|e| e.path != exe || e.source != source);
-        self.entries.push(ReadyEntry {
+        let path = exe.to_string_lossy();
+        let own = [("path", path.as_ref()), ("source", source)];
+        self.entries.retain(|e| !e.says(&own));
+        self.entries.extend(Kept::new(ReadyEntry {
             path: exe.to_path_buf(),
             len,
             modified,
             source: source.to_string(),
             ready,
             build: build.to_string(),
-        });
+        }));
         let extra = self.entries.len().saturating_sub(Self::KEEP);
         self.entries.drain(..extra);
     }
@@ -535,9 +556,10 @@ mod tests {
     fn the_memo_survives_a_save_and_a_load() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("PhoeCord").join("structural-ready.json");
-        let mut m = ReadyMemo::default();
-        m.put(Path::new("a.exe"), (1, 2), "src", true, "b");
-        m.save(&file).unwrap();
+        ReadyMemo::change(&file, |m| {
+            m.put(Path::new("a.exe"), (1, 2), "src", true, "b");
+        })
+        .unwrap();
         assert_eq!(
             ReadyMemo::load(&file).get(Path::new("a.exe"), (1, 2), "src"),
             Some((true, "b"))
@@ -547,6 +569,24 @@ mod tests {
                 .entries
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn an_answer_of_an_unknown_shape_survives_a_save() {
+        let (_t, exe, local) = client();
+        let memo = ready_memo_path(Some(&local)).unwrap();
+        std::fs::create_dir_all(memo.parent().unwrap()).unwrap();
+        let foreign = serde_json::json!({ "path": exe, "source": "99.0.0+x", "answer": [1, "y"] });
+        let file = serde_json::json!({ "entries": [foreign] });
+        std::fs::write(&memo, file.to_string()).unwrap();
+        let ran = std::sync::atomic::AtomicUsize::new(0);
+        assert_eq!(remembered(Some(&local), &exe), None);
+        let ready = structurally_ready_in(Some(&local), &exe, || {}, &counting(&ran));
+        assert_eq!(remembered(Some(&local), &exe), Some(ready));
+        let now: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&memo).unwrap()).unwrap();
+        assert_eq!(now["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(now["entries"][0], foreign);
     }
 
     /// A client exe in a folder of its own, and the folder its answers are kept in.
@@ -599,9 +639,10 @@ mod tests {
     fn a_ready_answer_without_its_targets_is_worked_out_again() {
         let (_t, exe, local) = client();
         let memo = ready_memo_path(Some(&local)).unwrap();
-        let mut m = ReadyMemo::default();
-        m.put(&exe, file_stamp(&exe).unwrap(), &ready_source(), true, "x");
-        m.save(&memo).unwrap();
+        ReadyMemo::change(&memo, |m| {
+            m.put(&exe, file_stamp(&exe).unwrap(), &ready_source(), true, "x");
+        })
+        .unwrap();
         let ran = std::sync::atomic::AtomicUsize::new(0);
         structurally_ready_in(Some(&local), &exe, || {}, &counting(&ran));
         assert_eq!(ran.into_inner(), 1);
@@ -625,7 +666,7 @@ mod tests {
         structurally_ready_in(Some(&local), &exe_file, || {}, &counting(&ran));
         let memo = ReadyMemo::load(&ready_memo_path(Some(&local)).unwrap());
         assert_eq!(memo.entries.len(), 1);
-        assert_eq!(memo.entries[0].len, other.len() as u64);
+        assert_eq!(memo.entries[0].read().unwrap().len, other.len() as u64);
     }
 
     #[cfg(windows)]

@@ -13,6 +13,7 @@
 //! locator misses here is looked up in the AOB table, and a miss in both turns off only the
 //! feature that needs it.
 
+use crate::kept::Kept;
 use crate::pe::Pe;
 use phoecord_sigs::{
     image::{DataHits, Format, Image, Pdata, Segment},
@@ -439,10 +440,11 @@ impl Lookup<'_> {
 /// The per-build cache, `%LOCALAPPDATA%\PhoeCord\locators.json`.
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Cache {
-    entries: Vec<Entry>,
+    /// One that another release wrote and this one cannot read stays as it is ([`Kept`]).
+    entries: Vec<Kept<Entry>>,
 }
 
-/// The most builds kept; the oldest go first.
+/// The most builds kept, unreadable entries among them; the oldest go first.
 const KEEP: usize = 8;
 
 impl Cache {
@@ -457,10 +459,28 @@ impl Cache {
 
     /// The cache at `path`; a missing or unreadable file is an empty cache.
     pub fn load(path: &Path) -> Cache {
-        std::fs::read(path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+        Cache::parse(std::fs::read(path).ok().as_deref())
+    }
+
+    fn parse(bytes: Option<&[u8]>) -> Cache {
+        bytes
+            .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or_default()
+    }
+
+    /// The entries this release can read, the oldest first.
+    fn read(&self) -> impl DoubleEndedIterator<Item = &Entry> {
+        self.entries.iter().filter_map(Kept::read)
+    }
+
+    /// Changes the file at `path` as it is now: another process (the loader inside Discord takes no
+    /// [`crate::search::SearchLock`]) may have written it since it was last read.
+    pub fn change(path: &Path, change: impl Fn(&mut Cache)) -> std::io::Result<()> {
+        crate::search::change_whole(path, |old| {
+            let mut cache = Cache::parse(old);
+            change(&mut cache);
+            Ok(serde_json::to_vec_pretty(&cache)?)
+        })
     }
 
     /// Writes through a temporary file, so a crash never leaves half a file.
@@ -471,8 +491,7 @@ impl Cache {
     /// What `source` (a locator source hash) found on `build`, written by this release; nothing
     /// otherwise. The fingerprint is not checked here ([`Cache::lookup`] does).
     pub fn get(&self, build: &str, source: &str) -> Option<&Targets> {
-        self.entries
-            .iter()
+        self.read()
             .find(|e| e.build == build && e.check_release(source, PHOECORD).is_ok())
             .map(|e| &e.targets)
     }
@@ -492,12 +511,12 @@ impl Cache {
     ) -> Lookup<'_> {
         // The entry of this very PhoeCord when there is one: an update that is still to be put in
         // may have added its own.
-        let of_build = || self.entries.iter().filter(|e| e.build == build);
+        let of_build = || self.read().filter(|e| e.build == build);
         let Some(e) = of_build()
             .find(|e| e.check_release(source, phoecord).is_ok())
             .or_else(|| of_build().next_back())
         else {
-            return Lookup::Miss(match self.entries.last() {
+            return Lookup::Miss(match self.read().next_back() {
                 Some(last) => format!(
                     "no entry for build {build}: a new Discord build, last cached {}",
                     last.build
@@ -533,8 +552,7 @@ impl Cache {
     fn one_of_version(&self, version: &str, source: &str) -> Option<&Entry> {
         let prefix = format!("{version}+");
         let mut hits = self
-            .entries
-            .iter()
+            .read()
             .filter(|e| e.build.starts_with(&prefix) && e.check_release(source, PHOECORD).is_ok());
         let first = hits.next()?;
         hits.next().is_none().then_some(first)
@@ -555,15 +573,15 @@ impl Cache {
         targets: Targets,
         fingerprint: Vec<Probe>,
     ) {
-        self.entries
-            .retain(|e| e.build != build || e.check_release(source, PHOECORD).is_err());
-        self.entries.push(Entry {
+        let own = [("build", build), ("source", source), ("phoecord", PHOECORD)];
+        self.entries.retain(|e| !e.says(&own));
+        self.entries.extend(Kept::new(Entry {
             build: build.to_string(),
             source: source.to_string(),
             phoecord: PHOECORD.to_string(),
             fingerprint,
             targets,
-        });
+        }));
         let extra = self.entries.len().saturating_sub(KEEP);
         self.entries.drain(..extra);
     }
@@ -624,7 +642,7 @@ pub fn cached_checked(
     run: impl FnOnce() -> Option<Targets>,
 ) -> Option<(Targets, Source)> {
     let source = phoecord_sigs::SOURCE;
-    let mut stored = cache.map(Cache::load).unwrap_or_default();
+    let stored = cache.map(Cache::load).unwrap_or_default();
     let lookup = match stored.lookup(build, source, read) {
         Lookup::Hit(t) => return Some((t.clone(), Source::Cached)),
         other if cache.is_none() => format!("{} (no place to keep it)", other.describe()),
@@ -633,8 +651,10 @@ pub fn cached_checked(
     let targets = run()?;
     if let Some(path) = cache {
         let fingerprint = fingerprint(&targets, read);
-        stored.put_with(build, source, targets.clone(), fingerprint);
-        let _ = stored.save(path);
+        // Into the file as it is after the search, seconds later.
+        let _ = Cache::change(path, |stored| {
+            stored.put_with(build, source, targets.clone(), fingerprint.clone());
+        });
     }
     Some((targets, Source::Located { lookup }))
 }
@@ -779,6 +799,85 @@ pub(crate) mod tests {
         std::fs::write(&path, b"{not json").unwrap();
         let (_, hit) = cached_or(Some(&path), "0.1.0.2498+ab", || Some(targets(0x3000))).unwrap();
         assert!(!hit);
+    }
+
+    /// What 1.5.10 finds must outlive a save by 1.5.11, whatever shape it has.
+    #[test]
+    fn an_entry_of_an_unknown_shape_survives_a_save_beside_a_readable_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locators.json");
+        let mut c = Cache::default();
+        c.put("2.0.1+aa", phoecord_sigs::SOURCE, targets(0x1000));
+        let mut file = serde_json::to_value(&c).unwrap();
+        // One without anything this release knows, one with targets it cannot read, and a readable
+        // one of another release with a field this one does not know.
+        let mut newer = file["entries"][0].clone();
+        newer["phoecord"] = "99.0.0".into();
+        newer["more"] = serde_json::json!({ "n": [1, 2.5, null] });
+        let foreign = [
+            serde_json::json!({ "v": 9, "what": ["else", { "x": 1 }] }),
+            serde_json::json!({ "build": "2.0.1+aa", "source": "s", "phoecord": "99.0.0", "targets": 7 }),
+            newer,
+        ];
+        file["entries"]
+            .as_array_mut()
+            .unwrap()
+            .extend(foreign.clone());
+        std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
+        let (t, hit) = cached_or(Some(&path), "2.0.1+aa", || panic!("cached")).unwrap();
+        assert!(hit && t == targets(0x1000));
+        let (_, hit) = cached_or(Some(&path), "2.0.2+bb", || Some(targets(0x2000))).unwrap();
+        assert!(!hit);
+        let saved = || -> Vec<serde_json::Value> {
+            let text = std::fs::read(&path).unwrap();
+            let file: serde_json::Value = serde_json::from_slice(&text).unwrap();
+            file["entries"].as_array().unwrap().clone()
+        };
+        let now = saved();
+        assert_eq!(now.len(), 5);
+        assert_eq!(now[1..4], foreign, "as they were");
+        let c = Cache::load(&path);
+        for (build, send) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
+            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(send)));
+        }
+        // They count, and go when they are the oldest.
+        for i in 0..KEEP - 3 {
+            cached_or(Some(&path), &format!("3.{i}+cc"), || Some(targets(i))).unwrap();
+        }
+        let now = saved();
+        assert_eq!(now.len(), KEEP);
+        assert_eq!(now[0], foreign[1]);
+    }
+
+    /// An own entry this release cannot read is replaced, not kept beside the new one.
+    #[test]
+    fn a_broken_entry_of_this_release_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locators.json");
+        let broken = serde_json::json!({ "entries": [{
+            "build": "2.0.1+aa", "source": phoecord_sigs::SOURCE, "phoecord": PHOECORD,
+        }]});
+        std::fs::write(&path, broken.to_string()).unwrap();
+        cached_or(Some(&path), "2.0.1+aa", || Some(targets(0x1000))).unwrap();
+        assert_eq!(Cache::load(&path).entries.len(), 1);
+    }
+
+    /// The loader inside Discord writes the file while another process still searches.
+    #[test]
+    fn what_another_process_saved_during_a_search_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("locators.json");
+        cached_or(Some(&path), "2.0.1+aa", || {
+            let mut other = Cache::load(&path);
+            other.put("2.0.2+bb", phoecord_sigs::SOURCE, targets(0x2000));
+            other.save(&path).unwrap();
+            Some(targets(0x1000))
+        })
+        .unwrap();
+        let c = Cache::load(&path);
+        for (build, send) in [("2.0.1+aa", 0x1000), ("2.0.2+bb", 0x2000)] {
+            assert_eq!(c.get(build, phoecord_sigs::SOURCE), Some(&targets(send)));
+        }
     }
 
     /// `DllMain` knows the version only: one cached build of it is used, two are not told apart.

@@ -5,7 +5,8 @@
 //! PhoeCord update, for a build Discord just installed. It says so with [`in_background`]: idle
 //! priority and at most [`BACKGROUND_THREADS`] threads. A launch that comes meanwhile waits for
 //! that search instead of starting its own ([`SearchLock::wait`]) and asks it to hurry: the search
-//! then goes on with every core at normal priority.
+//! then goes on with every core at normal priority. On battery, behind a full-screen program or
+//! with little free memory it does not start at all ([`put_off`]).
 //!
 //! The lock is the open file `locators.lock` in PhoeCord's local folder: Windows lets go of it with
 //! the process that held it, however that ended. On other systems nothing searches ahead of time
@@ -24,10 +25,87 @@ pub const HURRY_FILE: &str = "locators.hurry";
 pub const BACKGROUND_THREADS: usize = 2;
 
 /// How long a start waits for another process's search before it runs its own.
-pub const WAIT: Duration = Duration::from_secs(120);
+pub const WAIT: Duration = Duration::from_secs(40);
 
 /// How often a waiting process looks again, and a search in the background for one waiting.
 const POLL: Duration = Duration::from_millis(100);
+
+/// What `phoecord warm-client` exits with when it put its search off ([`put_off`]).
+pub const PUT_OFF_EXIT: i32 = 75;
+
+/// Free memory a search in the background leaves alone: it reads an exe of over 500 MB whole.
+#[cfg(any(windows, test))]
+const FREE_MEMORY: u64 = 2 << 30;
+
+/// What decides whether a search ahead of time may start now.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug)]
+struct Pc {
+    on_battery: bool,
+    /// A game, a film or a presentation is in front.
+    full_screen: bool,
+    /// Physical memory, in bytes.
+    free_memory: u64,
+}
+
+#[cfg(any(windows, test))]
+impl Pc {
+    fn needed(self) -> Option<&'static str> {
+        if self.on_battery {
+            Some("the PC runs on battery")
+        } else if self.full_screen {
+            Some("a full-screen program is in front")
+        } else if self.free_memory < FREE_MEMORY {
+            Some("less than 2 GB of memory is free")
+        } else {
+            None
+        }
+    }
+
+    /// What Windows does not tell counts as no obstacle.
+    #[cfg(windows)]
+    fn now() -> Pc {
+        use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        use windows_sys::Win32::UI::Shell::{
+            QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+            SHQueryUserNotificationState,
+        };
+        /// `ACLineStatus` without mains power; 255 is unknown.
+        const OFFLINE: u8 = 0;
+        // SAFETY: plain integers, for which all zeros is a value.
+        let mut power: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+        // SAFETY: the pointer is to a live struct of the type the call fills.
+        let on_battery =
+            unsafe { GetSystemPowerStatus(&mut power) } != 0 && power.ACLineStatus == OFFLINE;
+        let mut state = 0;
+        // SAFETY: the pointer is to a live integer of the type the call fills.
+        let full_screen = unsafe { SHQueryUserNotificationState(&mut state) } >= 0
+            && matches!(
+                state,
+                QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
+            );
+        // SAFETY: plain integers, for which all zeros is a value.
+        let mut memory: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        memory.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: the pointer is to a live struct whose length field is set, as the call asks for.
+        let told = unsafe { GlobalMemoryStatusEx(&mut memory) } != 0;
+        Pc {
+            on_battery,
+            full_screen,
+            free_memory: if told { memory.ullAvailPhys } else { u64::MAX },
+        }
+    }
+}
+
+/// Why a search ahead of time should not start now, as someone needs the PC; `None`: it may.
+#[must_use]
+pub fn put_off() -> Option<&'static str> {
+    #[cfg(windows)]
+    return Pc::now().needed();
+    #[cfg(not(windows))]
+    None
+}
 
 static BACKGROUND: AtomicBool = AtomicBool::new(false);
 
@@ -157,22 +235,56 @@ fn alone(file: &Path) -> io::Result<Option<std::fs::File>> {
     }
 }
 
-/// Puts `bytes` at `path` through a temporary file, so a process that ends meanwhile leaves the
-/// old file, never half a new one. Two processes doing so at once: one of them fails.
+/// Puts `bytes` at `path` ([`change_whole`]).
 pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
+    change_whole(path, |_| Ok(bytes.to_vec()))
+}
+
+/// Puts what `change` makes of the file at `path` (`None`: there is none) in its place, through a
+/// temporary file, so a process that ends meanwhile leaves the old file, never half a new one. On
+/// Windows two processes doing so at once take turns, and neither loses what the other wrote.
+pub(crate) fn change_whole(
+    path: &Path,
+    change: impl Fn(Option<&[u8]>) -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    let began = Instant::now();
+    loop {
+        match change_once(path, &change) {
+            Err(e) if in_use(&e) && began.elapsed() < Duration::from_secs(1) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn change_once(
+    path: &Path,
+    change: &impl Fn(Option<&[u8]>) -> io::Result<Vec<u8>>,
+) -> io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let mut options = std::fs::File::options();
     options.write(true).create(true).truncate(true);
+    // Until it has its final name nobody else can write it; it may be read and renamed.
     #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+        let share = FILE_SHARE_READ | FILE_SHARE_DELETE;
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, share);
+    }
     let mut file = options.open(&tmp)?;
-    file.write_all(bytes)?;
-    drop(file);
+    let old = std::fs::read(path).ok();
+    file.write_all(&change(old.as_deref())?)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Another process has the file open: a sharing violation, or access denied for a rename.
+fn in_use(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
 }
 
 #[cfg(test)]
@@ -190,6 +302,64 @@ mod tests {
         write_whole(&file, b"two").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"two");
         assert!(!file.with_extension("json.tmp").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn changes_at_the_same_time_are_all_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("locators.json");
+        std::thread::scope(|s| {
+            for n in 0..4u8 {
+                let file = &file;
+                s.spawn(move || {
+                    for _ in 0..10 {
+                        change_whole(file, |old| {
+                            let mut all = old.unwrap_or_default().to_vec();
+                            all.push(n);
+                            Ok(all)
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let all = std::fs::read(&file).unwrap();
+        for n in 0..4u8 {
+            assert_eq!(all.iter().filter(|b| **b == n).count(), 10);
+        }
+    }
+
+    #[test]
+    fn a_search_ahead_of_time_is_put_off_while_the_pc_is_needed() {
+        let idle = Pc {
+            on_battery: false,
+            full_screen: false,
+            free_memory: 8 << 30,
+        };
+        assert_eq!(idle.needed(), None);
+        for pc in [
+            Pc {
+                on_battery: true,
+                ..idle
+            },
+            Pc {
+                full_screen: true,
+                ..idle
+            },
+            Pc {
+                free_memory: (2 << 30) - 1,
+                ..idle
+            },
+        ] {
+            assert!(pc.needed().is_some(), "{pc:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn this_pc_can_be_asked() {
+        assert!(Pc::now().free_memory > 0);
     }
 
     #[cfg(windows)]

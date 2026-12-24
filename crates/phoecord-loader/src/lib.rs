@@ -42,6 +42,7 @@ pub mod iat;
 #[cfg(windows)]
 pub mod inject;
 pub mod ipc;
+mod kept;
 /// The Linux loader (3.4.3): its constructor, memory, image and the stop-the-world of the hooks.
 /// The parsing parts build on every OS.
 pub mod linux;
