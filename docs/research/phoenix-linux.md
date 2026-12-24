@@ -120,14 +120,23 @@ GPUI's Linux platform (`gpui_linux::linux::{x11, wayland}`) is in the binary, wi
 
 `phoecord sigs bin/discord-phoenix` reads the ELF with the System V convention since 3.4.2 and finds **107 of the 111** structural locators the Windows build passes (the Windows-only "Windows restart" row is replaced by "va scaler lookup", which only an ELF build has), and **53 of the 70** signature-table names found structurally (65 on Windows). Every target a full start rests on (`Targets::core_found`: the HTTP transport and its layouts, the host allocator, the gateway's inflater, frame handler, encoder and `send_text`, `frame_schedule` and `App::notify`, `ClientState`, the switch row and settings page layouts) is found, as are the GPUI builders, the settings sidebar's rows and click closure, `overlay_render` and the Mana theme.
 
-On Stable 2.0.101989 (2026-12-22, #1216) it finds **297 of 309** needed targets. What still misses there, and why:
+On 2.0.101989, 2.0.102113, 2.0.102170 and 2.0.102198 (2026-12-24, task 2.4.34) it finds **323 of 325** needed targets. Read from the files; none of the hooks added in that task was seen in a running client yet. What still misses, and why:
 
 | Locator | Why |
 |:---|:---|
-| `settings_sidebar_list` | the render makes the list's `dyn` call itself, so there is no such function; the call is found (`sidebar list call`) and the loader redirects it, so `phoecord sigs` lists the name as optional |
+| voice menu channel, voice list row | needed for FakeDeafen's marks in the new channel list; located in #1270 |
+
+What the Linux loader has no use for is listed as optional and not counted:
+
+| Locator | Why |
+|:---|:---|
+| go live, go live cameras | the client has the functions, but the hook cannot name a source: the engine (`libdiscord_media_core.so`, not read yet) splits the ids, on Wayland the desktop's own picker chooses, and the hotkey and the window lists are Windows calls |
+| self mute | only InstantScreenshare uses it, and its Go Live does not run there |
+| attach button | BetterUploadButton picks "Upload a File" with Windows key presses; the client's file dialog opener is not located |
 | modifier state, `modifier_update` | Windows only: it asks `GetKeyState`; Linux reads XKB |
-| `link_protocol_trusted` | 2.0.101989 has no such function: the link classifier hands the check's address to a function shared with the website check, and the check itself takes other arguments |
-| viewer layout, status shape, relative timestamps, muted badge, member header, GIF picker start, attach button, DM name | read or patched on Windows x86-64 only so far |
+| `settings_sidebar_list` | the render makes the list's `dyn` call itself, so there is no such function; the call is found (`sidebar list call`) and the loader redirects it |
+
+On System V a float argument has a register of its own, so a hook that passes on integers only would lose it: the locators of such hooks refuse a function that takes one (`locate::floats`).
 
 ## Not known (the VM tests to run)
 

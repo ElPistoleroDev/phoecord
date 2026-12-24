@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Linux, Discord 2.0.x: more plugins do there what they do on Windows. RoleColorEverywhere colours the member list's role headers and the people in voice channels, UserVoiceShow marks direct messages, the lists leave room for SpotifyControls' card, ImageZoom keeps the viewer's zoom, and AlwaysTrust skips all three of its warnings. ColorSighted, MutedServersActivityBadge, DontRoundMyTimestamps, ShowAllMessageButtons, BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterRoleContext and BetterSearch's filters in the search menu work there as well, and so do message alerts. In BetterRoleContext a profile's role menu has no "Edit Role" on Linux, and "View Role Icon" opens PhoeCord's own window. Not seen live yet.
+
+### Changed
+
+- `phoecord sigs` on a Linux build no longer counts as missing what only PhoeCord on Windows has a use for (Go Live's sources, self mute, BetterUploadButton's button, Windows' modifier keys): it lists them as optional. The new channel list's voice names and the quick switcher's search are counted there now.
+
 ### Fixed
 
 - Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
@@ -45,6 +53,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - Translate's button in Discord's own message toolbar is on by default on Linux too (by Vrunnx, #1269), seen live there on Stable 2.0.102170. `PHOECORD_HOVER_BAR=0` keeps the floating button. (P.96)
+- Discord Canary (2.0.102020 and later): PhoeCord's own section was missing from Discord's settings on Windows, and on Linux its pages had no page of Discord's to open on. PhoeCord now finds a page to show them on by itself, so `settings_carrier` under `[phoenix]` is no longer needed. Not seen live yet.
+- `phoecord sigs` finds the hover bar's buttons (Canary 2.0.102113 and 2.0.102198), and the favourite button and the frame requests (2.0.102198), on Linux again.
+- macOS: the command line builds again.
 
 ## [1.5.7] - 2026-12-24
 
