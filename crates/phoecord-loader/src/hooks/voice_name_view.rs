@@ -14,7 +14,7 @@
 //! * **Not coloured:** a highlighted or hovered name, which takes other slots.
 //! * This list keeps its rows, so a role colour learned later may only show once a row is rebuilt.
 //!
-//! Not run on Phoenix yet.
+//! The Linux builds from 2.0.101989 on have the same render. Not run on Phoenix yet.
 
 use crate::hooks::abi::Memory;
 use phoecord_sigs::locate::voice_name_view::{SERVER_AT, USER_AT};
@@ -31,10 +31,10 @@ pub fn subject(mem: &impl Memory, view: usize) -> (Option<u64>, Option<u64>) {
     (id(USER_AT), id(SERVER_AT))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use hook::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod hook {
     use super::{ID, subject};
     use crate::hook::{HookError, HookSet};
@@ -126,7 +126,7 @@ mod tests {
 
     /// The detour over a stand-in render: the name's slot holds the role's colour while the render
     /// runs and the client's own after it, and the arguments and the result pass through.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[test]
     fn the_slot_is_lent_only_while_the_render_runs() {
         use crate::hooks::voice_user_color::Lender;

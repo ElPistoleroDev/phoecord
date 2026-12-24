@@ -28,6 +28,9 @@
 //! Discord's new channel list draws its voice names elsewhere: [`super::voice_name_view`], which
 //! lends the slot with this module's `Lender` too.
 //!
+//! On Linux the row builder and the theme lookup are the same functions with System V's registers
+//! (2.0.101989 to 2.0.102198), so the hook is the same code.
+//!
 //! Not run on Phoenix yet: the live check needs a server with coloured roles and someone in one
 //! of its voice channels.
 
@@ -71,10 +74,10 @@ pub fn begin<'a, M: MemoryWrite>(
     })
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use install::{Lender, prepare};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod install {
     use super::{ID, begin, context_of, guild_of};
     use crate::hook::{HookError, HookSet};

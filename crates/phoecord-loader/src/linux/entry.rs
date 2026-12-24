@@ -438,6 +438,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     if voice_marks(log, &mut set, scan, base) {
         views.push("voice_user_row");
     }
+    views.extend(voice_colours(log, &mut set, base));
     let theme = if crate::hooks::skip::skipped("theme") {
         None
     } else {
@@ -625,6 +626,63 @@ fn voice_marks(
         Err(why) => format!("fake deafen: no marks in the new channel list ({why})"),
     });
     true
+}
+
+/// RoleColorEverywhere's voice users (P.97), prepared in `set` when the user switched the plugin on
+/// with `voiceUsers`, as on Windows: the classic channel list's rows and the new one's names, each
+/// on its own. The names of those prepared.
+fn voice_colours(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> Vec<&'static str> {
+    use crate::hooks::{voice_name_view, voice_user_color};
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    let on = paths.config.is_file()
+        && Config::load(&paths.config).is_ok_and(|cfg| {
+            cfg.is_enabled("role_color_everywhere")
+                && crate::worker::plugin_flag(&cfg, "role_color_everywhere", "voiceUsers", true)
+        });
+    if !on {
+        return Vec::new();
+    }
+    let Some(targets) = crate::structural::current().map(|s| &s.targets) else {
+        log.log("role colours: no voice users (no structural locators on this build)");
+        return Vec::new();
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let mut on = Vec::new();
+    let mut say = |id: &'static str, prepared: Result<(), String>| match prepared {
+        Ok(()) => {
+            log.log(&format!("{id}: prepared"));
+            on.push(id);
+        }
+        Err(why) => log.log(&format!("{id}: off ({why})")),
+    };
+    let row = targets.voice_user_row.clone().and_then(|v| {
+        // SAFETY: the row builder and its theme lookup are the matches of the structural locator
+        // in this image, with the arguments and the palette offset it read.
+        unsafe {
+            voice_user_color::prepare(
+                set,
+                base + v.builder,
+                base + v.theme,
+                v.args,
+                v.name_at,
+                out.clone(),
+            )
+        }
+        .map_err(|e| e.to_string())
+    });
+    say(voice_user_color::ID, row);
+    let view = targets.voice_name_view.clone().and_then(|v| {
+        // SAFETY: the render and its theme lookup are the matches of the structural locator in
+        // this image, which checked the arguments, the ids and the palette offset there.
+        unsafe {
+            voice_name_view::prepare(set, base + v.render, base + v.theme, v.name_at, out.clone())
+        }
+        .map_err(|e| e.to_string())
+    });
+    say(voice_name_view::ID, view);
+    on
 }
 
 /// Which network entry points this build has, as on Windows (`entry::report_network_plan`).
