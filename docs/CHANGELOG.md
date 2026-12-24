@@ -11,6 +11,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - `phoecord sigs` on a Linux build no longer counts as missing what only PhoeCord on Windows has a use for (Go Live's sources, self mute, BetterUploadButton's button, Windows' modifier keys, WebScreenShare's stream, CallTimer's card in the new channel list): it lists them as optional. The new channel list's voice names and the quick switcher's search are counted there now.
+### Changed
+
+- The first start of Discord Phoenix after a PhoeCord or Discord update is much faster: reading the client takes about a quarter of the work (4 s instead of 18 s on a fast PC, 14 s instead of 45 s with a single core). On Windows PhoeCord also does it ahead of time in the background, at the lowest priority: after an install, for a downloaded PhoeCord update before it is put in, and for a new Discord build before it is started. A start that comes meanwhile waits for that instead of reading everything a second time.
 
 ### Fixed
 
