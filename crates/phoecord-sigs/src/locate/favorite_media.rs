@@ -841,13 +841,15 @@ fn clickable_wrapper(ix: &Index<'_>, abi: Abi, render: usize) -> Found<usize> {
 /// wrapper's body itself, which reads `!playing` through its second argument
 /// rather than as a byte argument. The body is what this returns there.
 fn inlined_clickable(ix: &Index<'_>, render: Func<'_>) -> Found<usize> {
+    // 0x3a0 bytes on Linux Stable 2.0.102170, 0x4c6 on Linux Canary 2.0.102198.
+    const CLOSURE: usize = 2048;
     let found = render
         .calls()
         .into_iter()
         .filter_map(|callee| {
             let code = ix
                 .function(callee)
-                .filter(|func| func.size() <= 1024)
+                .filter(|func| func.size() <= CLOSURE)
                 .and_then(|func| decode(ix, func))?;
             code.iter().enumerate().find_map(|(at, load)| {
                 let loads_byte = load.op0_kind() == OpKind::Register
