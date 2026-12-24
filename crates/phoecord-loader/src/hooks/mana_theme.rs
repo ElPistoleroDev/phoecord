@@ -166,6 +166,15 @@ impl Shape {
             && (l.gradient_tag < l.colors_ref || l.gradient_tag >= l.colors_ref + 16)
             && (l.gradient_tag < l.pre_filter || l.gradient_tag >= l.pre_filter + 16)
             && (l.gradient_tag < l.theme_ref || l.gradient_tag >= l.theme_ref + 16)
+            && l.other_arc.is_none_or(|at| {
+                fits(at, 8)
+                    && at.is_multiple_of(8)
+                    && !(at..at + 8).contains(&l.gradient_tag)
+                    && !(at..at + 8).contains(&l.base_theme)
+                    && [l.theme_ref, l.colors_ref, l.pre_filter]
+                        .iter()
+                        .all(|&r| at + 8 <= r || at >= r + 16)
+            })
             && (0x10..0x200).contains(&l.arc_theme_colors)
             && (0x10..0x200).contains(&l.arc_colors_data);
         if ok {
@@ -770,8 +779,9 @@ impl Engine {
     }
 
     /// Installs a copy of the global at `at` (the value the client installed, its tables painted
-    /// now) through the client's own `set_global`: its theme, colours and pre-filter references
-    /// are counted once more for the copy, and the client drops the value it replaces.
+    /// now) through the client's own `set_global`: its theme, colours and pre-filter references,
+    /// and the further `Arc` some builds keep in it, are counted once more for the copy, and the
+    /// client drops the value it replaces.
     ///
     /// # Safety
     /// As [`Engine::flush`]; `at` is the installed global.
@@ -786,6 +796,9 @@ impl Engine {
             if matches!(copy.word(r), Some(1 | 2)) {
                 arcs.extend(copy.word(r + 8));
             }
+        }
+        if let Some(at) = l.other_arc {
+            arcs.extend(copy.word(at).filter(|&arc| arc != 0));
         }
         let arcs: Vec<usize> = arcs.into_iter().map(|p| p as usize).collect();
         if let Some(bad) = arcs
@@ -1427,6 +1440,7 @@ mod tests {
         base_theme: 0xb8,
         gradient_tag: 0xa0,
         gradient_none: 2,
+        other_arc: None,
     };
     const SHAPE: Shape = Shape {
         size: 0xc0,
@@ -1497,6 +1511,13 @@ mod tests {
             Shape {
                 layout: ManaThemeLayout {
                     gradient_tag: 0x14,
+                    ..LAYOUT
+                },
+                ..SHAPE
+            },
+            Shape {
+                layout: ManaThemeLayout {
+                    other_arc: Some(0x28),
                     ..LAYOUT
                 },
                 ..SHAPE
@@ -1873,6 +1894,33 @@ background-surface-highest = \"#ff0000\"
             (2, 2),
             "counted once, whatever the flushes"
         );
+    }
+
+    /// Canary 2.0.102200's theme owns one more `Option<Arc<_>>`: the copy that goes in again
+    /// counts it too, or the client would free it under the copy; a `None` is left alone.
+    #[test]
+    fn the_further_arc_of_a_theme_is_counted_for_the_copy() {
+        const OTHER: usize = 0xa8;
+        let shape = Shape {
+            layout: ManaThemeLayout {
+                other_arc: Some(OTHER),
+                ..LAYOUT
+            },
+            ..SHAPE
+        };
+        assert_eq!(shape.check(), Ok(()));
+        let further = Box::new([1u64, 1, 0, 0]);
+        for (word, counted) in [(further.as_ptr() as u64, 2), (0, 2)] {
+            let client = Client0::new();
+            let fake = Fake::new();
+            let mut value = client.value();
+            value.set_word(OTHER, word);
+            fake.install(value.clone());
+            let mut engine = Engine::new(shape, tokens().resolve(&theme(BRAND)));
+            assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
+            assert_eq!(fake.current(), value);
+            assert_eq!(fake.strong(further.as_ptr() as usize), Some(counted));
+        }
     }
 
     /// ClientTheme alone, with no colour of a theme file's, waits for the first flush too: the

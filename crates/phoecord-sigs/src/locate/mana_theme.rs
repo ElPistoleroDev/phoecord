@@ -47,6 +47,10 @@ pub struct ManaThemeLayout {
     pub gradient_tag: usize,
     /// `Option<GradientTheme>::None` discriminant value.
     pub gradient_none: u8,
+    /// An `Option<Arc<_>>` (null = `None`) past the ones above that `ManaTheme` also owns, on the
+    /// builds that have one (Canary 2.0.102200): whoever copies a `ManaTheme` counts it too.
+    #[serde(default)]
+    pub other_arc: Option<usize>,
 }
 
 /// Everything the desktop theming engine needs to hook `ManaTheme` and mutate
@@ -111,7 +115,12 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
     let sync_pool = locate_sync_pool(ix, set_global, sync_theme, readers)?;
     let get_mut = locate_get_mut(ix)?;
     let colors_size = decode_colors_size(ix, get_mut)?;
-    let (theme_ref, colors_ref, pre_filter) = decode_drop_layout(ix, drop_in_place, size)?;
+    let DropLayout {
+        theme_ref,
+        colors_ref,
+        pre_filter,
+        other_arc,
+    } = decode_drop_layout(ix, drop_in_place, size)?;
     let (base_theme, arc_theme_colors, arc_colors_data, gradient_tag, gradient_none) =
         decode_eq_layout(ix, global, size)?;
     Ok(ManaTheme {
@@ -132,6 +141,7 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
             base_theme,
             gradient_tag,
             gradient_none,
+            other_arc,
         },
     })
 }
@@ -548,13 +558,25 @@ fn collect_self_regs(steps: &[crate::index::Step], arg0: u8) -> (Vec<u8>, Vec<(u
     (regs, spills)
 }
 
-/// Decodes `(theme_ref, colors_ref, pre_filter)` offsets from
-/// `drop_in_place::<ManaTheme>` and its tail-called inner drop helper.
-fn decode_drop_layout(
-    ix: &Index<'_>,
-    drop_in_place: usize,
-    size: usize,
-) -> Found<(usize, usize, usize)> {
+/// What `drop_in_place::<ManaTheme>` says of the fields it releases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DropLayout {
+    theme_ref: usize,
+    colors_ref: usize,
+    pre_filter: usize,
+    other_arc: Option<usize>,
+}
+
+/// The size of a reference enum in a `ManaTheme`: its tag, then its payload.
+const REF_SIZE: usize = 16;
+
+/// Decodes the offsets of the fields `drop_in_place::<ManaTheme>` releases.
+///
+/// It drops the theme reference in place, hands the colour references (`self + colors_ref`) to a
+/// drop helper of their own, and since Canary 2.0.102200 releases one `Option<Arc<_>>` more
+/// after them, so the helper is no longer always the closing tail call. A field released any
+/// other way is refused: a copy of the theme would not count it.
+fn decode_drop_layout(ix: &Index<'_>, drop_in_place: usize, size: usize) -> Found<DropLayout> {
     let arg0 = ix
         .isa
         .arg(0)
@@ -588,59 +610,123 @@ fn decode_drop_layout(
         })
         .ok_or_else(|| format!("ManaTheme::theme_ref offset not found in {drop_in_place:#x}"))?;
 
-    // `colors_ref` + `inner_drop`: offset added to `self` before the tail jump.
+    // Each call or tail jump out given `self + offset`: the drop of the field there.
     let mut last_off: Option<usize> = None;
-    let mut colors_and_inner: Option<(usize, usize)> = None;
+    let mut drops: Vec<(usize, usize)> = Vec::new();
     for step in &steps {
         match step.op {
             Op::Offset { base, offset, .. } if self_regs.contains(&base) => {
                 if let Ok(off) = usize::try_from(offset)
-                    && off > theme_ref
+                    && off >= theme_ref + REF_SIZE
                     && off < size
                     && off.is_multiple_of(8)
                 {
                     last_off = Some(off);
                 }
             }
+            Op::Call(target) => {
+                drops.extend(last_off.take().map(|off| (off, target)));
+            }
             Op::Jump(target) if !(func.start..func.end).contains(&target) => {
-                if let Some(off) = last_off {
-                    colors_and_inner = Some((off, target));
-                    break;
-                }
+                drops.extend(last_off.take().map(|off| (off, target)));
             }
             _ => {}
         }
     }
-    let (colors_ref, inner_addr) = colors_and_inner.ok_or_else(|| {
-        format!("ManaTheme::colors_ref offset and inner drop not found in {drop_in_place:#x}")
-    })?;
-
-    // `pre_filter`: first positive 8-byte load from `inner_self` in `inner_drop`.
-    let inner = ix.func(inner_addr)?;
-    let inner_steps = inner.steps();
-    let (inner_regs, _) = collect_self_regs(&inner_steps, arg0);
-    let pre_filter_rel = inner_steps
+    if drops.is_empty() {
+        return Err(format!(
+            "ManaTheme::colors_ref offset and inner drop not found in {drop_in_place:#x}"
+        ));
+    }
+    // The colours' helper is the one that reads a second reference past the first.
+    let (colors_ref, pre_filter) = drops
         .iter()
-        .find_map(|step| {
-            let Op::Load {
-                base,
-                offset,
-                size: 8,
-                ..
-            } = step.op
-            else {
-                return None;
-            };
-            let off = usize::try_from(offset).ok()?;
-            (inner_regs.contains(&base)
-                && off > 0
-                && colors_ref + off < size
-                && off.is_multiple_of(8))
-            .then_some(off)
+        .find_map(|&(off, target)| {
+            let rel = second_ref(ix, target, arg0)?;
+            (off + rel + REF_SIZE <= size).then_some((off, off + rel))
         })
-        .ok_or_else(|| format!("ManaTheme::pre_filter offset not found in {inner_addr:#x}"))?;
+        .ok_or_else(|| {
+            let targets = drops
+                .iter()
+                .map(|(off, target)| format!("{target:#x} (+{off:#x})"))
+                .collect::<Vec<_>>();
+            format!(
+                "ManaTheme::pre_filter offset not found in {}, dropped by {drop_in_place:#x}",
+                targets.join(", ")
+            )
+        })?;
 
-    Ok((theme_ref, colors_ref, colors_ref + pre_filter_rel))
+    let mut arcs = arc_fields(&steps, &self_regs);
+    arcs.retain(|&off| off != theme_ref + 8);
+    let known = |off: usize| off == colors_ref || arcs.contains(&off);
+    if let Some((off, target)) = drops.iter().find(|&&(off, _)| !known(off)) {
+        return Err(format!(
+            "ManaTheme's field +{off:#x}, dropped by {target:#x}, is of an unknown kind"
+        ));
+    }
+    let other_arc = match arcs[..] {
+        [] => None,
+        [one] if one + 8 <= size => Some(one),
+        _ => return Err(format!("ManaTheme owns more than one Arc more: {arcs:x?}")),
+    };
+    Ok(DropLayout {
+        theme_ref,
+        colors_ref,
+        pre_filter,
+        other_arc,
+    })
+}
+
+/// The offset of the second reference the drop helper at `helper` releases: its first 8-byte
+/// load from its argument past the first reference.
+fn second_ref(ix: &Index<'_>, helper: usize, arg0: Reg) -> Option<usize> {
+    let steps = ix.func(helper).ok()?.steps();
+    let (regs, _) = collect_self_regs(&steps, arg0);
+    steps.iter().find_map(|step| {
+        let Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+        } = step.op
+        else {
+            return None;
+        };
+        let off = usize::try_from(offset).ok()?;
+        (regs.contains(&base) && off >= REF_SIZE && off.is_multiple_of(8)).then_some(off)
+    })
+}
+
+/// The fields of `self` holding a pointer whose strong count (`[pointer]`) `steps` decrements.
+fn arc_fields(steps: &[Step], self_regs: &[Reg]) -> Vec<usize> {
+    let mut fields = Vec::new();
+    for (at, step) in steps.iter().enumerate() {
+        let Op::Atomic {
+            base: arc,
+            offset: 0,
+        } = step.op
+        else {
+            continue;
+        };
+        let loaded = steps[..at]
+            .iter()
+            .rev()
+            .find(|step| step.writes & (1 << arc) != 0);
+        if let Some(Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+        }) = loaded.map(|step| step.op)
+            && self_regs.contains(&base)
+            && let Ok(off) = usize::try_from(offset)
+        {
+            fields.push(off);
+        }
+    }
+    fields.sort_unstable();
+    fields.dedup();
+    fields
 }
 
 /// The type name of GPUI's component theme, which replacing that global loads.
@@ -874,6 +960,10 @@ fn find_gradient_tag(
     })
 }
 
+/// The largest global observer comparing two themes: 0x3df bytes on Linux 2.0.102196, 0x43f on
+/// Linux 2.0.102200.
+const OBSERVER_MAX: usize = 0x800;
+
 /// Decodes `(base_theme, arc_theme_colors, arc_colors_data, gradient_tag, gradient_none)`
 /// from `PartialEq::eq::<ManaTheme>`, called by GPUI's `ManaTheme` global observers.
 fn decode_eq_layout(
@@ -892,7 +982,7 @@ fn decode_eq_layout(
 
     let mut callees = Vec::new();
     for caller in global.callers() {
-        if caller.size() > 1024 {
+        if caller.size() > OBSERVER_MAX {
             continue;
         }
         callees.extend(caller.calls());
@@ -1636,4 +1726,136 @@ fn find_arm64_quads_offset(ix: &Index<'_>, func: Func<'_>) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::{DataHits, Image, Pdata, Segment};
+    use std::borrow::Cow;
+
+    const BASE: usize = 0x1_4000_0000;
+    const TEXT: usize = BASE + 0x1000;
+    const PDATA: usize = BASE + 0x9000;
+    const SLOT: usize = 0x80;
+    /// The functions of the stand-in: the theme's drop, the colours' drop helper, `drop_slow`.
+    const DROP: usize = TEXT;
+    const COLOURS: usize = TEXT + SLOT;
+    const SLOW: usize = TEXT + 2 * SLOT;
+
+    /// `opcode rel32` at the end of `code`, a function at `at`, reaching `target`.
+    fn rel(code: &mut Vec<u8>, at: usize, opcode: u8, target: usize) {
+        code.push(opcode);
+        let next = at + code.len() + 4;
+        code.extend(&(target as i64 - next as i64).to_le_bytes()[..4]);
+    }
+
+    /// An image whose theme drop is `drop`, one function per slot.
+    fn image(drop: Vec<u8>) -> Image<'static> {
+        // test qword of the first reference, then the second's tag: mov rax, [rcx];
+        // test rax, rax; mov rax, [rcx + 0x10]; cmp rax, -1; ret
+        let colours = vec![
+            0x48, 0x8B, 0x01, 0x48, 0x85, 0xC0, 0x48, 0x8B, 0x41, 0x10, 0x48, 0x83, 0xF8, 0xFF,
+            0xC3,
+        ];
+        // mov rcx, [rcx]; lock dec qword [rcx + 8]; ret
+        let slow = vec![0x48, 0x8B, 0x09, 0xF0, 0x48, 0xFF, 0x49, 0x08, 0xC3];
+        let mut text = vec![0xCCu8; 3 * SLOT];
+        let mut pdata = Vec::new();
+        for (slot, code) in [drop, colours, slow].into_iter().enumerate() {
+            let start = slot * SLOT;
+            text[start..start + code.len()].copy_from_slice(&code);
+            pdata.extend(((0x1000 + start) as u32).to_le_bytes());
+            pdata.extend(((0x1000 + start + code.len()) as u32).to_le_bytes());
+            pdata.extend(0u32.to_le_bytes());
+        }
+        let len = pdata.len();
+        let seg = |addr, bytes: Vec<u8>, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        Image {
+            path: "mock.exe".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![seg(TEXT, text, true), seg(PDATA, pdata, false)],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: Pdata::new(0x8664, BASE, PDATA, len),
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        }
+    }
+
+    /// The drop's start: `mov rbx, rcx; cmp qword [rbx], 0; je +19; mov rax, [rbx + 8]; lock dec
+    /// qword [rax]; jne +9; lea rcx, [rbx + 8]; call drop_slow`.
+    fn theme_dropped() -> Vec<u8> {
+        let mut code = vec![0x48, 0x89, 0xCB, 0x48, 0x83, 0x3B, 0x00, 0x74, 0x13];
+        code.extend([0x48, 0x8B, 0x43, 0x08, 0xF0, 0x48, 0xFF, 0x08, 0x75, 0x09]);
+        code.extend([0x48, 0x8D, 0x4B, 0x08]);
+        rel(&mut code, DROP, 0xE8, SLOW);
+        code
+    }
+
+    /// Canary 2.0.102200's: the colours by a call, then one more `Option<Arc<_>>` at `+0xa8`.
+    /// `counted`: whether its strong count is decremented here.
+    fn with_another_field(counted: bool) -> Vec<u8> {
+        let mut code = theme_dropped();
+        // lea rcx, [rbx + 0x10]; call colours
+        code.extend([0x48, 0x8D, 0x4B, 0x10]);
+        rel(&mut code, DROP, 0xE8, COLOURS);
+        // mov rax, [rbx + 0xa8]; test rax, rax; lock dec qword [rax]
+        code.extend([0x48, 0x8B, 0x83, 0xA8, 0, 0, 0, 0x48, 0x85, 0xC0]);
+        if counted {
+            code.extend([0xF0, 0x48, 0xFF, 0x08]);
+        }
+        // lea rcx, [rbx + 0xa8]; jmp drop_slow
+        code.extend([0x48, 0x8D, 0x8B, 0xA8, 0, 0, 0]);
+        rel(&mut code, DROP, 0xE9, SLOW);
+        code
+    }
+
+    fn decode(drop: Vec<u8>, size: usize) -> Found<DropLayout> {
+        let image = image(drop);
+        decode_drop_layout(&Index::new(&image, Isa::X86_64 { win64: true }), DROP, size)
+    }
+
+    #[test]
+    fn the_colours_are_dropped_by_the_closing_tail_call() {
+        let mut code = theme_dropped();
+        // add rbx, 0x10; mov rcx, rbx; jmp colours
+        code.extend([0x48, 0x83, 0xC3, 0x10, 0x48, 0x89, 0xD9]);
+        rel(&mut code, DROP, 0xE9, COLOURS);
+        assert_eq!(
+            decode(code, 0xc0),
+            Ok(DropLayout {
+                theme_ref: 0,
+                colors_ref: 0x10,
+                pre_filter: 0x20,
+                other_arc: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_field_dropped_after_the_colours_is_reported() {
+        assert_eq!(
+            decode(with_another_field(true), 0xc8),
+            Ok(DropLayout {
+                theme_ref: 0,
+                colors_ref: 0x10,
+                pre_filter: 0x20,
+                other_arc: Some(0xa8),
+            })
+        );
+    }
+
+    #[test]
+    fn a_field_dropped_some_other_way_is_refused() {
+        let why = decode(with_another_field(false), 0xc8).unwrap_err();
+        assert!(why.contains("+0xa8"), "{why}");
+    }
 }
