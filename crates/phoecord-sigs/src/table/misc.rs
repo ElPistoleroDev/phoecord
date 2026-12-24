@@ -116,12 +116,11 @@ fn suspicious_download(ix: &Index<'_>) -> Found<usize> {
 /// [`suspicious_download`] that also loads `/quest-preview`; of its callees, the protocol check is
 /// the one that a small "open unless trusted" wrapper also calls first, testing its answer.
 ///
-/// The Linux build (2.0.101989) has no such function. The classifier and the wrapper hand the
-/// check's address to one function shared with the website check, and the check itself takes
-/// `(url, len, defaults, count, …)` and also answers a caller outside the link dialog, so neither
-/// can stand for this one: the name misses there.
+/// The Linux build has the same three functions (read on 2.0.101989 to 2.0.102198); its check is
+/// 0x9b bytes with its unwinding code, where Windows' is 0x74.
 fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
     const WRAPPER: usize = 0x80;
+    let small = if through_got(ix) { 0xC0 } else { WRAPPER };
     let classifiers = ix
         .func(download)?
         .callers()
@@ -137,7 +136,7 @@ fn protocol_trusted(ix: &Index<'_>, download: usize) -> Found<usize> {
         .into_iter()
         .filter(|&callee| {
             ix.func(callee).is_ok_and(|check| {
-                check.size() <= WRAPPER
+                check.size() <= small
                     && check.callers().len() == 2
                     && check.callers().iter().any(|wrapper| {
                         wrapper.start != classifier.start
