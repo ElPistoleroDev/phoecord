@@ -464,15 +464,36 @@ fn plain_writes(instruction: &iced_x86::Instruction) -> Option<u32> {
         | Mnemonic::And
         | Mnemonic::Or
         | Mnemonic::Xor
-        | Mnemonic::Pop => Some(match instruction.op0_kind() {
-            OpKind::Register => gpr(instruction.op0_register())
-                .filter(|&reg| reg != SP)
-                .map_or(0, |reg| 1 << reg),
-            _ => 0,
-        }),
+        | Mnemonic::Shl
+        | Mnemonic::Shr
+        | Mnemonic::Sar
+        | Mnemonic::Inc
+        | Mnemonic::Dec
+        | Mnemonic::Sete
+        | Mnemonic::Setne
+        | Mnemonic::Cmove
+        | Mnemonic::Cmovne
+        | Mnemonic::Movd
+        | Mnemonic::Movq
+        | Mnemonic::Movss
+        | Mnemonic::Movsd
+        | Mnemonic::Pop => match instruction.op0_kind() {
+            OpKind::Register => Some(
+                gpr(instruction.op0_register())
+                    .filter(|&reg| reg != SP)
+                    .map_or(0, |reg| 1 << reg),
+            ),
+            OpKind::Memory => Some(0),
+            _ => None,
+        },
         Mnemonic::Cmp
         | Mnemonic::Test
         | Mnemonic::Push
+        | Mnemonic::Call
+        | Mnemonic::Jmp
+        | Mnemonic::Ret
+        | Mnemonic::Int3
+        | Mnemonic::Ud2
         | Mnemonic::Nop
         | Mnemonic::Movups
         | Mnemonic::Movaps
@@ -511,7 +532,8 @@ fn x86(
     let addr = |value: u64| usize::try_from(value).ok();
     let mut decoder = Decoder::with_ip(64, code, ip as u64, DecoderOptions::NONE);
     let mut instruction = Instruction::default();
-    let mut info = InstructionInfoFactory::new();
+    // Made for the first instruction that needs it: most functions' openings have none.
+    let mut info = None;
     // x86 instructions average about four bytes.
     steps.reserve(limit.min(code.len() / 4 + 1));
     // The immediate the previous instruction pushed: `push 1; pop rsi` is how
@@ -732,10 +754,16 @@ fn x86(
             }),
         };
         let writes = if registers {
+            let mut all = || {
+                all_writes(
+                    info.get_or_insert_with(InstructionInfoFactory::new),
+                    &instruction,
+                )
+            };
             let quick = plain_writes(&instruction);
             // Every debug run holds the short answer against the full one.
-            debug_assert!(quick.is_none_or(|w| w == all_writes(&mut info, &instruction)));
-            quick.unwrap_or_else(|| all_writes(&mut info, &instruction))
+            debug_assert!(quick.is_none_or(|w| w == all()));
+            quick.unwrap_or_else(all)
         } else {
             0
         };
