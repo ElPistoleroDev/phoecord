@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows setup: a phoecord.exe in use while the setup copied files (started again, or read by a scanner) was skipped without a word, and the old program stayed beside the new loader. The setup now ends it, moves it aside and copies again, for up to 5 s. The copy step was tried with a held and with a running file. Seen once in eight update tests of 1.5.8.
+
 ## [1.5.8] - 2026-12-24
 
 ### Added

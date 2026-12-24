@@ -634,9 +634,26 @@ Section Install
   {{/each}}
 
   ; Copy external binaries
+  ; PhoeCord: seconds have passed since phoecord.exe was moved aside, and one started or opened in
+  ; the meantime (sign-in, a scanner) locks it again. A silent setup would skip the file and leave
+  ; the old phoecord.exe beside the new loader: end it, move it aside and copy again.
+  SetOverwrite try
   {{#each binaries}}
+    StrCpy $R2 0
+    phoecord_copy_{{@index}}:
+    ClearErrors
     File /a "/oname={{this}}" "{{@key}}"
+    IfErrors 0 phoecord_copied_{{@index}}
+    IntOp $R2 $R2 + 1
+    IntCmp $R2 20 phoecord_copied_{{@index}} 0 phoecord_copied_{{@index}}
+    nsis_tauri_utils::KillProcess "{{this}}"
+    Pop $R0
+    Sleep 250
+    !insertmacro PhoeCordMoveAside "$INSTDIR\\{{this}}"
+    Goto phoecord_copy_{{@index}}
+    phoecord_copied_{{@index}}:
   {{/each}}
+  SetOverwrite on
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
