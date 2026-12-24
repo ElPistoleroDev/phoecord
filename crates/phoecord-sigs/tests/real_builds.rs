@@ -988,7 +988,10 @@ fn the_stream_policy_on_the_given_builds() {
         let ix = Index::new(parsed.image(), isa);
         let found = phoecord_sigs::locate::stream_policy::stream_policy(&ix);
         eprintln!("{name}: {found:x?}");
-        assert!(found.is_ok(), "{name}: {found:?}");
+        assert!(
+            found.as_ref().is_ok_and(|found| found.sound.is_ok()),
+            "{name}: {found:?}"
+        );
     }
 }
 

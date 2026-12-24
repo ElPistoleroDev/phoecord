@@ -13,7 +13,7 @@
 //!   by the process number that the engine takes for everything the PC plays but Discord, as the
 //!   client itself names a screen's. That number is the engine's, so it is used only once the
 //!   engine loaded here is seen to have that rule (`phoecord_sigs::soundshare`); without it
-//!   "system" leaves the sound as it is, and the rest of the plugin works.
+//!   "system" leaves the sound as it is. The quality works without either of the two.
 //!
 //! Each stream has one line in `loader.log` with the sound asked for and the sound passed on.
 //!
@@ -42,7 +42,7 @@ use phoecord_sigs::locate::stream_policy::{
 };
 use phoecord_sigs::soundshare::SYSTEM;
 use phoecord_transport::config::Config;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::AtomicU8;
 use std::sync::{PoisonError, RwLock};
 
 /// WebScreenShare's table in `config.toml`.
@@ -272,7 +272,7 @@ mod install {
     use super::{ENGINE, ENGINE_KNOWS, ENGINE_UNKNOWN, ID, Quality};
     use crate::hook::{HookError, HookSet};
     use crate::log::Logger;
-    use phoecord_sigs::locate::stream_policy::StreamPolicy;
+    use phoecord_sigs::locate::stream_policy::{StreamPolicy, StreamSound};
     use phoecord_transport::config::Config;
     use std::cell::Cell;
     use std::panic::{self, AssertUnwindSafe};
@@ -288,12 +288,18 @@ mod install {
     struct State {
         limit: usize,
         bitrate: usize,
-        start: usize,
-        change: usize,
         is_stream: usize,
     }
 
+    /// The client's own `start` and `change`.
+    struct SoundState {
+        start: usize,
+        change: usize,
+    }
+
     static STATE: OnceLock<State> = OnceLock::new();
+    /// Set only when the two detours of the sound are in as well.
+    static SOUND: OnceLock<SoundState> = OnceLock::new();
     /// The quality last logged: the client asks for the same one several times in a row.
     static LOGGED: Mutex<Option<Quality>> = Mutex::new(None);
 
@@ -318,7 +324,7 @@ mod install {
             return None;
         }
         let found = match crate::structural::layouts().map(|l| &l.stream_policy) {
-            Some(Ok(found)) => *found,
+            Some(Ok(found)) => found.clone(),
             Some(Err(e)) => {
                 log.log(&format!("{ID}: off ({e})"));
                 return None;
@@ -332,19 +338,39 @@ mod install {
         let before = set.len();
         // SAFETY: the functions are the unique matches of their locator in this image, which also
         // read there what they take.
-        if let Err(e) = unsafe { prepare(set, found.map(|rva| base + rva)) } {
-            // The four go in together or not at all; none is live yet.
+        if let Err(e) = unsafe { prepare(set, &found.clone().map(|rva| base + rva)) } {
+            // The two go in together or not at all; none is live yet.
             let _ = set.roll_back(before);
             log.log(&format!("{ID}: not installed ({e})"));
             return None;
         }
-        read_engine();
+        let before = set.len();
+        let sound = found.sound.and_then(|at| {
+            let absolute = StreamSound {
+                start: base + at.start,
+                change: base + at.change,
+            };
+            // SAFETY: as above.
+            match unsafe { prepare_sound(set, absolute) } {
+                Ok(()) => Ok(at),
+                Err(e) => {
+                    // The quality's two stay.
+                    let _ = set.roll_back(before);
+                    Err(e.to_string())
+                }
+            }
+        });
+        let streams = match sound {
+            Ok(at) => {
+                read_engine();
+                format!("streams rva {:#x} and {:#x}", at.start, at.change)
+            }
+            Err(e) => format!("streamAudio is off: {e}"),
+        };
         Some(format!(
-            "{ID}: on (quality rva {:#x} and {:#x}, streams rva {:#x} and {:#x}, {:?})",
+            "{ID}: on (quality rva {:#x} and {:#x}, {streams}, {:?})",
             found.limit,
             found.bitrate,
-            found.start,
-            found.change,
             super::choice()
         ))
     }
@@ -384,7 +410,7 @@ mod install {
 
     /// # Safety
     /// `at`'s functions (absolute) must be those of `locate::stream_policy` in this image.
-    unsafe fn prepare(set: &mut HookSet, at: StreamPolicy) -> Result<(), HookError> {
+    unsafe fn prepare(set: &mut HookSet, at: &StreamPolicy) -> Result<(), HookError> {
         let mut add = |target: usize, detour: *const ()| {
             // SAFETY: forwarded from the caller; each detour has its target's signature.
             unsafe { set.add(target as *const (), detour) }.map(|hook| hook.original() as usize)
@@ -392,11 +418,24 @@ mod install {
         let state = State {
             limit: add(at.limit, limit as QualityFn as *const ())?,
             bitrate: add(at.bitrate, bitrate as QualityFn as *const ())?,
-            start: add(at.start, start as StreamFn as *const ())?,
-            change: add(at.change, change as StreamFn as *const ())?,
             is_stream: at.is_stream,
         };
         let _ = STATE.set(state);
+        Ok(())
+    }
+
+    /// # Safety
+    /// As [`prepare`], which came first.
+    unsafe fn prepare_sound(set: &mut HookSet, at: StreamSound) -> Result<(), HookError> {
+        let mut add = |target: usize, detour: *const ()| {
+            // SAFETY: forwarded from the caller; both detours have their target's signature.
+            unsafe { set.add(target as *const (), detour) }.map(|hook| hook.original() as usize)
+        };
+        let state = SoundState {
+            start: add(at.start, start as StreamFn as *const ())?,
+            change: add(at.change, change as StreamFn as *const ())?,
+        };
+        let _ = SOUND.set(state);
         Ok(())
     }
 
@@ -517,14 +556,14 @@ mod install {
         asked: u64,
         quality: *const Quality,
     ) -> usize {
-        let Some(state) = STATE.get() else {
+        let (Some(state), Some(own)) = (STATE.get(), SOUND.get()) else {
             return out;
         };
         // SAFETY: stored by `prepare` before the hooks were installed; the client's own arguments
         // but for the sound, a word of the client's own making.
         unsafe {
             let sound = sound(state, connection, kind, asked);
-            let original: StreamFn = std::mem::transmute(state.start);
+            let original: StreamFn = std::mem::transmute(own.start);
             original(out, connection, source, kind, sound, quality)
         }
     }
@@ -552,13 +591,13 @@ mod install {
         asked: u64,
         quality: *const Quality,
     ) -> usize {
-        let Some(state) = STATE.get() else {
+        let (Some(state), Some(own)) = (STATE.get(), SOUND.get()) else {
             return out;
         };
         // SAFETY: as in `start`.
         unsafe {
             let sound = sound(state, connection, kind, asked);
-            let original: StreamFn = std::mem::transmute(state.change);
+            let original: StreamFn = std::mem::transmute(own.change);
             let _in_change = InChange::enter();
             original(out, connection, source, kind, sound, quality)
         }
@@ -599,9 +638,11 @@ mod install {
             let _ = STATE.set(State {
                 limit: copy as QualityFn as usize,
                 bitrate: copy as QualityFn as usize,
+                is_stream: 3,
+            });
+            let _ = SOUND.set(SoundState {
                 start: stream as StreamFn as usize,
                 change: stream as StreamFn as usize,
-                is_stream: 3,
             });
             let config = "[plugins.web_screen_share]\nenabled = true\nresolution = \"1080\"\n\
                 fps = \"60\"\ncontentHint = \"detail\"\nstreamAudio = \"off\"";

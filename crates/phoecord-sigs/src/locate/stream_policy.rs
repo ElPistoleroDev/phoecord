@@ -35,7 +35,7 @@
 
 use crate::{
     Found,
-    index::{Index, Isa, Op, Step, Value, op},
+    index::{Funcs, Index, Isa, Op, Step, Value, op},
     locate::go_live::stack_args,
 };
 use std::collections::BTreeSet;
@@ -98,18 +98,26 @@ const SOUND_ARG: isize = 0x28;
 const QUALITY_ARG: isize = 0x30;
 
 /// The client's functions a stream's quality and sound go through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StreamPolicy {
     /// `limit(out, &connection, &quality) -> out`.
     pub limit: usize,
     /// `bitrate(out, &connection, &quality) -> out`; `out` starts with the quality.
     pub bitrate: usize,
+    /// Where a voice connection says that it is a stream's: a `bool`.
+    pub is_stream: usize,
+    /// The functions the sound goes through, or why they were not found: the quality does not
+    /// need them.
+    pub sound: Found<StreamSound>,
+}
+
+/// The client's functions a stream's sound goes through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StreamSound {
     /// `start(out, &mut connection, source, kind, sound, &quality) -> out`.
     pub start: usize,
     /// `change(..)`, as `start`.
     pub change: usize,
-    /// Where a voice connection says that it is a stream's: a `bool`.
-    pub is_stream: usize,
 }
 
 impl StreamPolicy {
@@ -119,9 +127,11 @@ impl StreamPolicy {
         StreamPolicy {
             limit: rva(self.limit),
             bitrate: rva(self.bitrate),
-            start: rva(self.start),
-            change: rva(self.change),
             is_stream: self.is_stream,
+            sound: self.sound.map(|sound| StreamSound {
+                start: rva(sound.start),
+                change: rva(sound.change),
+            }),
         }
     }
 }
@@ -164,6 +174,16 @@ pub fn stream_policy(ix: &Index<'_>) -> Found<StreamPolicy> {
         .collect::<Vec<_>>();
     let bitrate = crate::one("stream policy: the most bits a second", &rates)?;
 
+    Ok(StreamPolicy {
+        limit: limits.start,
+        bitrate,
+        is_stream,
+        sound: stream_sound(&users),
+    })
+}
+
+/// The start and the change of a stream among the `users` of the quality's limit.
+fn stream_sound(users: &Funcs<'_>) -> Found<StreamSound> {
     let begins = users
         .iter()
         .filter(|f| begins(&f.steps()))
@@ -176,13 +196,7 @@ pub fn stream_policy(ix: &Index<'_>) -> Found<StreamPolicy> {
         .map(|f| f.start)
         .collect::<Vec<_>>();
     let change = crate::one("stream policy: the change of a stream", &changes)?;
-    Ok(StreamPolicy {
-        limit: limits.start,
-        bitrate,
-        start,
-        change,
-        is_stream,
-    })
+    Ok(StreamSound { start, change })
 }
 
 /// The function that looks its pair up in [`PRESETS`]. It calls nothing and has no unwind entry,
