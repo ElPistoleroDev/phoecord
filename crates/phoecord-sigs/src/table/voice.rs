@@ -265,7 +265,7 @@ fn takes_float(code: &[Instruction]) -> bool {
 }
 
 /// The instructions of the function at `start`.
-fn code(ix: &Index<'_>, start: usize) -> Found<Vec<Instruction>> {
+pub(super) fn code(ix: &Index<'_>, start: usize) -> Found<Vec<Instruction>> {
     let func = ix.func(start)?;
     let bytes = ix
         .image

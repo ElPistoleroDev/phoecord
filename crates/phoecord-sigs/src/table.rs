@@ -16,6 +16,7 @@ pub mod pictures;
 pub mod settings;
 pub mod views;
 pub mod voice;
+pub mod voice_over;
 pub mod volume;
 
 /// The table names [`locate`] covers, in the order it reports them.
@@ -513,6 +514,10 @@ pub struct Layouts {
     /// ([`voice::list_row`], `hooks::voice_user_row`) on 2.0.x Windows, as an RVA.
     #[serde(default = "not_decoded")]
     pub voice_list_row: Found<usize>,
+    /// The layer over a voice row of the new channel list ([`voice_over::voice_row_over`],
+    /// `hooks::voice_row_over`, CallTimer's hover card) on 2.0.x Windows, its render as an RVA.
+    #[serde(default = "not_decoded")]
+    pub voice_row_over: Found<voice_over::VoiceRowOver>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -623,6 +628,7 @@ impl Layouts {
             voice_menu: Err(why.to_owned()),
             voice_menu_channel: Err(why.to_owned()),
             voice_list_row: Err(why.to_owned()),
+            voice_row_over: Err(why.to_owned()),
         }
     }
 
@@ -730,6 +736,10 @@ impl Layouts {
             voice_menu: voice::voice_menu(ix),
             voice_menu_channel: voice::voice_menu_channel(ix),
             voice_list_row: voice::list_row(ix, &voice_row).map(rva),
+            voice_row_over: voice_over::voice_row_over(ix).map(|o| voice_over::VoiceRowOver {
+                render: rva(o.render),
+                ..o
+            }),
             voice_row,
         }
     }
@@ -951,6 +961,13 @@ impl Layouts {
             ("voice menu flag", hex(&self.voice_menu)),
             ("voice menu channel", hex(&self.voice_menu_channel)),
             ("voice list row", hex(&self.voice_list_row)),
+            (
+                "voice row over",
+                self.voice_row_over
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
         ]
     }
 }
