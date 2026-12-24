@@ -424,8 +424,8 @@ pub struct ModifierState {
 
 /// Why [`modifier_update`] is never there on Linux: a fact of the platform, not a drifted locator.
 const NO_KEY_STATE: &str = "no such function on Linux: it is the one calling Win32's GetKeyState, \
-     and the Linux client takes its modifiers from X11 and Wayland events (no hook needs it: \
-     ShowAllMessageButtons patches message_buttons)";
+     and the Linux client takes its modifiers from X11 and Wayland events (nothing hooks it: \
+     ShowAllMessageButtons's target is message_buttons)";
 
 /// [`ModifierUpdate`]: the function that opens by asking `GetKeyState` for Control (`0x11`), Alt
 /// (`0x12`), Shift (`0x10`) and the left Windows key (`0x5b`), in that order. The client compiles
