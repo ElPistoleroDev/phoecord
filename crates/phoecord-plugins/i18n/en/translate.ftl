@@ -35,3 +35,12 @@ window-close = Close
 window-not-here = The Translate window needs PhoeCord inside Phoenix; use the settings tab or /phoecord translate instead.
 setting-replace-text = Replace the message text with its translation where safe; editing your own message then starts from the translation
 setting-quick-translate = Translation button on hover
+
+# The composer button (Vencord's chat bar button)
+chat-bar-translate = Translate
+
+# The window's language dropdowns
+window-received-input = Language incoming messages are translated from
+window-received-output = Language incoming messages are translated to
+window-sent-input = Language your messages are translated from
+window-sent-output = Language your messages are translated to

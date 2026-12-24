@@ -35,3 +35,12 @@ window-close = Kapat
 window-not-here = Çeviri penceresi için PhoeCord'un Phoenix içinde çalışması gerekir; bunun yerine ayarlar sekmesini veya /phoecord translate komutunu kullan.
 setting-replace-text = Güvenli olduğunda mesaj metnini çevirisiyle değiştir; bu durumda kendi mesajını düzenlemek çeviriden başlar
 setting-quick-translate = Üzerine gelince çeviri düğmesi
+
+# The composer button (Vencord's chat bar button)
+chat-bar-translate = Çevir
+
+# The window's language dropdowns
+window-received-input = Gelen mesajların çevrildiği dil
+window-received-output = Gelen mesajların çevrildiği hedef dil
+window-sent-input = Mesajlarınızın çevrildiği dil
+window-sent-output = Mesajlarınızın çevrildiği hedef dil

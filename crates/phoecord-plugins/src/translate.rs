@@ -91,6 +91,9 @@ pub const MENU_DISMISS: &str = "dismiss_translation";
 pub const MENU_AUTO_TRANSLATE: &str = "auto_translate";
 /// The channel menu entry that opens the window (2.4.10).
 pub const MENU_WINDOW: &str = "translate_window";
+/// The composer's Translate button (Vencord's chat bar button): a click opens the window,
+/// Shift+click or a right click flips `autoTranslate` (the loader sends [`MENU_AUTO_TRANSLATE`]).
+pub const BUTTON: &str = "translate_button";
 /// The window's modal id and its buttons.
 const WINDOW: &str = "settings";
 const WINDOW_SAVE: &str = "save";
@@ -98,10 +101,10 @@ const WINDOW_AUTO: &str = "auto";
 const WINDOW_CLOSE: &str = "close";
 /// The language settings the window edits: (setting, default, label key).
 const LANGUAGES: [(&str, &str, &str); 4] = [
-    ("receivedInput", "auto", "setting-received-input"),
-    ("receivedOutput", "interface", "setting-received-output"),
-    ("sentInput", "auto", "setting-sent-input"),
-    ("sentOutput", "en", "setting-sent-output"),
+    ("receivedInput", "auto", "window-received-input"),
+    ("receivedOutput", "interface", "window-received-output"),
+    ("sentInput", "auto", "window-sent-input"),
+    ("sentOutput", "en", "window-sent-output"),
 ];
 const MESSAGES: usize = 2_000;
 /// Auto-translated sends whose message id has not come back yet.
@@ -747,6 +750,13 @@ pub fn shared_translations() -> Arc<Translations> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
+/// Whether `autoTranslate` is on, shared with the chat bar in this process (and sent to the
+/// loader by the proxy's menu list).
+pub fn shared_auto() -> Arc<AtomicBool> {
+    static SHARED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
 pub struct Translate {
     manifest: Manifest,
     kept: Kept,
@@ -754,6 +764,8 @@ pub struct Translate {
     /// Where the settings window was opened. Never infer this from the
     /// last rendered row, which can change while the window is open.
     scope: Mutex<(u64, Option<u64>)>,
+    /// Which language dropdown of the window is open (`None`: all closed).
+    open: Mutex<Option<&'static str>>,
     /// What the user typed in the open window's fields, until its button says what to do.
     typed: Mutex<Vec<(String, String)>>,
     /// Whether no `lang.<setting>` entry waits for its setting any more.
@@ -790,6 +802,9 @@ impl Translate {
                     MenuEntry::new(MENU_WINDOW, "menu-translate-window")
                         .with_icon("Language")
                         .in_menu(MenuKind::Channel),
+                    MenuEntry::new(BUTTON, "chat-bar-translate")
+                        .with_icon("Language")
+                        .in_menu(MenuKind::ChatBar),
                 ];
                 m
             },
@@ -799,6 +814,7 @@ impl Translate {
             settled: AtomicBool::new(false),
             moving: Mutex::default(),
             scope: Mutex::default(),
+            open: Mutex::default(),
         }
     }
 
@@ -892,6 +908,24 @@ fn setting(host: &dyn Host, key: &str, default: &str) -> String {
     } else {
         value
     }
+}
+
+/// The options a language setting's dropdown lists: `(code, shown name)`. Outputs start with
+/// Discord's interface language (`interface`), inputs and outputs list Google's languages; only
+/// inputs offer "Detect language" (`auto`).
+fn language_options(key: &str, host: &dyn Host) -> Vec<(&'static str, String)> {
+    let mut options = Vec::with_capacity(GOOGLE_LANGUAGES.len() + 1);
+    if key.ends_with("Output") {
+        options.push(("interface", host.t("language-interface", &[])));
+    }
+    let input = key.ends_with("Input");
+    for (code, name) in GOOGLE_LANGUAGES {
+        if *code == "auto" && !input {
+            continue;
+        }
+        options.push((code, (*name).to_string()));
+    }
+    options
 }
 
 /// Vencord's `googleTranslate`.
@@ -1166,42 +1200,58 @@ impl Translate {
     fn flip_auto(&self, host: &mut dyn Host) -> bool {
         let on = !auto_on(host);
         host.kv_set(KV_AUTO, Val::Bool(on));
+        self.remember_auto(on);
         on
     }
 
-    /// The window: auto-translate's state and the four languages ([`MENU_WINDOW`]).
+    /// Tells the loader's chat bar that `autoTranslate` is `on`, for the built-in plugin only
+    /// (the one over [`shared_translations`]; a test's own model leaves the shared one alone).
+    fn remember_auto(&self, on: bool) {
+        if Arc::ptr_eq(&self.translations, &shared_translations()) {
+            shared_auto().store(on, Ordering::Relaxed);
+        }
+    }
+
+    /// The window: auto-translate's state and the four languages as dropdowns ([`MENU_WINDOW`]),
+    /// Vencord's Translate modal.
     fn window(&self, host: &mut dyn Host) {
-        self.typed_now().clear();
         let auto = if auto_on(host) {
             "window-auto-on"
         } else {
             "window-auto-off"
         };
-        let mut modal = Modal::new(WINDOW, host.t("window-title", &[]))
-            .text(host.t(auto, &[]))
-            .with(ModalItem::Muted(host.t("window-hint", &[])));
+        let mut modal = Modal::new(WINDOW, host.t("window-title", &[])).text(host.t(auto, &[]));
+        let open = *self.open.lock().unwrap_or_else(|e| e.into_inner());
         for (key, default, label) in LANGUAGES {
-            let now = setting(host, key, default);
-            let mut name = language_name(&now).unwrap_or(&now).to_string();
-            if configured(host, key, default) == "interface" {
-                name = format!("{} · {now}", host.t("language-interface", &[]));
-            }
-            let label = format!("{} ({name})", host.t(label, &[]));
-            modal = modal.field(key, label);
+            let choices = language_options(key, host);
+            let configured = configured(host, key, default);
+            let picked = choices.iter().position(|(code, _)| *code == configured);
+            let options: Vec<String> = choices.into_iter().map(|(_, name)| name).collect();
+            modal = modal.with(ModalItem::Choice {
+                action: format!("lang:{key}"),
+                label: host.t(label, &[]),
+                open: open == Some(key),
+                options,
+                picked,
+            });
         }
         let (channel, guild) = *self.scope.lock().unwrap_or_else(|e| e.into_inner());
-        modal = modal.with(ModalItem::Muted(host.t("window-scope-hint", &[])));
+        let mut scoped = false;
         for (field, id, label) in [
             ("channel", Some(channel), "window-channel"),
             ("guild", guild, "window-guild"),
         ] {
             if let Some(id) = id.filter(|&id| id != 0) {
+                scoped = true;
                 let now = host
                     .kv_get(&format!("target.{field}.{id}"))
                     .and_then(|v| language_code(v.as_str()?))
                     .unwrap_or("-");
                 modal = modal.field(field, format!("{} ({now})", host.t(label, &[])));
             }
+        }
+        if scoped {
+            modal = modal.with(ModalItem::Muted(host.t("window-scope-hint", &[])));
         }
         let modal = modal
             .button(
@@ -1216,6 +1266,42 @@ impl Translate {
             host.log(&format!("translate: no window ({e})"));
             let body = host.t("window-not-here", &[]);
             host.notify("Translate", &body);
+        }
+    }
+
+    /// A click on a language dropdown: its bar (`lang:<key>`) opens or closes its list; an
+    /// option (`lang:<key>:<i>`) sets the language at once and closes the list, as Vencord's
+    /// window does.
+    fn pick_language(&self, host: &mut dyn Host, rest: &str) {
+        let (key, index) = match rest.split_once(':') {
+            Some((key, index)) => (key, index.parse::<usize>().ok()),
+            None => (rest, None),
+        };
+        let Some((key, ..)) = LANGUAGES.iter().find(|(k, ..)| *k == key) else {
+            return;
+        };
+        match index {
+            None => {
+                let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+                *open = (*open != Some(*key)).then_some(*key);
+                drop(open);
+                self.window(host);
+            }
+            Some(i) => {
+                let choices = language_options(key, host);
+                let Some((code, _)) = choices.get(i) else {
+                    return;
+                };
+                {
+                    let mut moving = self.moving.lock().unwrap_or_else(|e| e.into_inner());
+                    moving.remove(*key);
+                    self.settled.store(false, Ordering::Release);
+                }
+                host.kv_set(&format!("lang.{key}"), Val::Str((*code).into()));
+                *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                self.settle(host);
+                self.window(host);
+            }
         }
     }
 
@@ -1661,6 +1747,7 @@ impl Plugin for Translate {
                 *name,
                 "menu_action"
                     | "channel_menu_action"
+                    | "chat_bar_action"
                     | "modal_field"
                     | "modal_action"
                     | "modal_closed"
@@ -1676,6 +1763,7 @@ impl Plugin for Translate {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         self.settle(host);
+        self.remember_auto(auto_on(host));
         match event {
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_TRANSLATE,
@@ -1709,6 +1797,16 @@ impl Plugin for Translate {
             }) => {
                 *self.scope.lock().unwrap_or_else(|e| e.into_inner()) =
                     (channel_id, host.channel_guild(channel_id).or(guild_id));
+                *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                self.typed_now().clear();
+                self.window(host);
+            }
+            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => {
+                // The composer's button opens the window for the global settings (no channel or
+                // server override, as Vencord's modal), not wherever the channel menu last was.
+                *self.scope.lock().unwrap_or_else(|e| e.into_inner()) = (0, None);
+                *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                self.typed_now().clear();
                 self.window(host);
             }
             Event::Ui(UiEvent::ModalField {
@@ -1719,17 +1817,28 @@ impl Plugin for Translate {
             Event::Ui(UiEvent::ModalAction {
                 modal: WINDOW,
                 action,
-            }) => match action {
-                WINDOW_SAVE => self.save(host),
-                WINDOW_AUTO => {
-                    // The languages typed so far are kept too; the window reopens with both.
-                    self.save(host);
-                    self.flip_auto(host);
-                    self.window(host);
+            }) => {
+                if let Some(rest) = action.strip_prefix("lang:") {
+                    self.pick_language(host, rest);
+                } else {
+                    match action {
+                        WINDOW_SAVE => self.save(host),
+                        WINDOW_AUTO => {
+                            // The overrides typed so far are kept too; the window reopens with
+                            // both.
+                            self.save(host);
+                            self.flip_auto(host);
+                            *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                            self.window(host);
+                        }
+                        _ => self.typed_now().clear(),
+                    }
                 }
-                _ => self.typed_now().clear(),
-            },
-            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => self.typed_now().clear(),
+            }
+            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => {
+                self.typed_now().clear();
+                *self.open.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
             Event::Dispatch { name, payload, .. } => match name {
                 DELETED_MESSAGES => self.translations.deleted(dispatch_data(payload)),
                 LOCAL_UPDATE => return self.translations.going_out(payload),
@@ -2268,6 +2377,74 @@ mod tests {
     }
 
     #[test]
+    fn the_composer_button_opens_the_global_window_and_auto_stays_shared() {
+        let (_model, p) = with_model();
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        let button = p
+            .manifest()
+            .menu
+            .iter()
+            .find(|e| e.id == BUTTON && e.menu == MenuKind::ChatBar)
+            .expect("the composer's chat bar entry");
+        assert_eq!(button.icon.as_deref(), Some("Language"));
+        assert!(p.wants(&EventKind::Ui {
+            name: "chat_bar_action"
+        }));
+        // A channel menu opened first keeps its server and channel overrides; the composer's
+        // button opens the global window (Vencord's modal) without them.
+        let channel = UiEvent::ChannelMenuAction {
+            entry: MENU_WINDOW,
+            channel_id: 8,
+            guild_id: Some(3),
+        };
+        assert_eq!(p.on_event(&mut h, Event::Ui(channel)), Verdict::Pass);
+        let click = UiEvent::ChatBarAction { entry: BUTTON };
+        assert_eq!(p.on_event(&mut h, Event::Ui(click)), Verdict::Pass);
+        let window = h.modals.last().unwrap();
+        assert_eq!(window.id, WINDOW);
+        assert!(window.body.iter().all(|item| !matches!(
+            item,
+            ModalItem::Field { id, .. } if id == "channel" || id == "guild"
+        )));
+        // The window's auto button flips the same switch the channel menu's entry does.
+        let auto = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: WINDOW_AUTO,
+        };
+        assert_eq!(p.on_event(&mut h, Event::Ui(auto)), Verdict::Pass);
+        assert_eq!(h.kv_get(KV_AUTO).and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            h.modals.last().unwrap().body[0],
+            ModalItem::Text(tr("", "window-auto-on", &[]))
+        );
+        let flip = UiEvent::ChannelMenuAction {
+            entry: MENU_AUTO_TRANSLATE,
+            channel_id: 0,
+            guild_id: None,
+        };
+        assert_eq!(p.on_event(&mut h, Event::Ui(flip)), Verdict::Pass);
+        assert_eq!(h.kv_get(KV_AUTO).and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn the_builtin_model_carries_auto_translate_to_the_chat_bar() {
+        let p = Translate::with_model(shared_translations());
+        let mut h = Rec::default();
+        let flip = UiEvent::ChannelMenuAction {
+            entry: MENU_AUTO_TRANSLATE,
+            channel_id: 0,
+            guild_id: None,
+        };
+        assert_eq!(p.on_event(&mut h, Event::Ui(flip)), Verdict::Pass);
+        assert!(shared_auto().load(Ordering::Relaxed));
+        assert_eq!(p.on_event(&mut h, Event::Ui(flip)), Verdict::Pass);
+        assert!(!shared_auto().load(Ordering::Relaxed));
+    }
+
+    #[test]
     fn the_window_and_the_settings_page_set_the_same_language() {
         const KEY: &str = "receivedOutput";
         let (_model, p) = with_model();
@@ -2327,7 +2504,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_shows_the_languages_and_save_keeps_the_typed_ones() {
+    fn the_window_shows_language_dropdowns_and_picks_them_at_once() {
         let (_model, p) = with_model();
         let mut h = Rec {
             draws_modals: true,
@@ -2348,55 +2525,125 @@ mod tests {
         ui(&p, &mut h, open);
         let window = h.modals.last().unwrap().clone();
         assert_eq!(window.id, WINDOW);
-        let fields: Vec<(String, String)> = window
+        type ChoiceOf = (String, String, bool, Vec<String>, Option<usize>);
+        let choices = |modal: &Modal| -> Vec<ChoiceOf> {
+            modal
+                .body
+                .iter()
+                .filter_map(|item| match item {
+                    ModalItem::Choice {
+                        action,
+                        label,
+                        open,
+                        options,
+                        picked,
+                    } => Some((
+                        action.clone(),
+                        label.clone(),
+                        *open,
+                        options.clone(),
+                        *picked,
+                    )),
+                    _ => None,
+                })
+                .collect()
+        };
+        let list = choices(&window);
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].0, "lang:receivedInput");
+        assert_eq!(list[0].1, tr("", "window-received-input", &[]));
+        assert_eq!(list[1].1, tr("", "window-received-output", &[]));
+        assert_eq!(list[2].1, tr("", "window-sent-input", &[]));
+        assert_eq!(list[3].1, tr("", "window-sent-output", &[]));
+        assert!(
+            list.iter()
+                .all(|(_, _, open, options, _)| !open && options.len() >= 130)
+        );
+        // Inputs offer "Detect language"; outputs start with Discord's interface language and
+        // offer no "detect" as a target.
+        assert_eq!(list[0].3[0], "Detect language");
+        assert_eq!(list[1].3[0], tr("", "language-interface", &[]));
+        assert!(!list[1].3.iter().any(|o| o == "Detect language"));
+        assert_eq!(list[3].4.map(|i| list[3].3[i].as_str()), Some("Spanish"));
+        // One text field stays for the channel override (the window was opened from a channel).
+        let fields: Vec<String> = window
             .body
             .iter()
             .filter_map(|item| match item {
-                ModalItem::Field { id, label } => Some((id.clone(), label.clone())),
+                ModalItem::Field { id, .. } => Some(id.clone()),
                 _ => None,
             })
             .collect();
-        assert_eq!(fields.len(), 5);
-        assert!(fields[3].1.ends_with("(Spanish)"), "{:?}", fields[3]);
-        // Typed: a name, a code, an unknown one and "detect" as a target (refused).
-        for (field, value) in [
-            ("receivedOutput", "German"),
-            ("sentInput", "fr"),
-            ("receivedInput", "klingon"),
-            ("sentOutput", "auto"),
-        ] {
-            let typed = UiEvent::ModalField {
-                modal: WINDOW,
-                field,
-                value,
-            };
-            ui(&p, &mut h, typed);
-        }
+        assert_eq!(fields, ["channel"]);
+        // A click on a bar opens just that list; the window is replaced with it open.
+        let bar = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: "lang:receivedInput",
+        };
+        ui(&p, &mut h, bar);
+        let opened = h.modals.last().unwrap().clone();
+        let lists = choices(&opened);
+        assert!(lists[0].2 && !lists[1].2 && !lists[2].2 && !lists[3].2);
+        // An option applies the language at once (through the setting) and closes the list.
+        let german = lists[1]
+            .3
+            .iter()
+            .position(|o| o == "German")
+            .expect("German in the list");
+        let pick_action = format!("lang:receivedOutput:{german}");
+        let pick = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: &pick_action,
+        };
+        ui(&p, &mut h, pick);
+        assert_eq!(setting(&h, "receivedOutput", "interface"), "de");
+        let picked = choices(h.modals.last().unwrap());
+        assert!(!picked[1].2, "the list closed");
+        assert_eq!(picked[1].4, Some(german));
+        // An option out of range changes nothing.
+        let before = h.modals.len();
+        let bad_action = format!("lang:receivedOutput:{}", 99_999);
+        let bad = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: &bad_action,
+        };
+        ui(&p, &mut h, bad);
+        assert_eq!(h.modals.len(), before);
+        // The typed channel override is kept when a dropdown is used, and Save writes it.
+        let typed = UiEvent::ModalField {
+            modal: WINDOW,
+            field: "channel",
+            value: "fr",
+        };
+        ui(&p, &mut h, typed);
+        let bar = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: "lang:sentInput",
+        };
+        ui(&p, &mut h, bar);
         let save = UiEvent::ModalAction {
             modal: WINDOW,
             action: WINDOW_SAVE,
         };
         ui(&p, &mut h, save);
-        assert_eq!(setting(&h, "receivedOutput", "interface"), "de");
-        assert_eq!(setting(&h, "sentInput", "auto"), "fr");
-        assert_eq!(setting(&h, "receivedInput", "auto"), "auto");
-        assert_eq!(setting(&h, "sentOutput", "interface"), "es");
-        assert_eq!(h.notes.len(), 2, "{:?}", h.notes);
-        // The switch button flips auto-translate and reopens the window with it.
+        assert_eq!(
+            h.kv_get("target.channel.8")
+                .and_then(|v| v.as_str().map(str::to_string)),
+            Some("fr".into())
+        );
+        // The switch button flips auto-translate and reopens the window with it, lists closed.
         let auto = UiEvent::ModalAction {
             modal: WINDOW,
             action: WINDOW_AUTO,
         };
         ui(&p, &mut h, auto);
-        assert_eq!(h.modals.len(), 2);
-        assert_eq!(
-            h.modals[1].body[0],
-            ModalItem::Text(tr("", "window-auto-on", &[]))
-        );
-        // Typing then closing keeps nothing.
+        let last = h.modals.last().unwrap();
+        assert_eq!(last.body[0], ModalItem::Text(tr("", "window-auto-on", &[])));
+        assert!(choices(last).iter().all(|(_, _, open, ..)| !open));
+        // Closing clears what was typed.
         let typed = UiEvent::ModalField {
             modal: WINDOW,
-            field: "sentOutput",
+            field: "channel",
             value: "ja",
         };
         ui(&p, &mut h, typed);
@@ -2406,7 +2653,12 @@ mod tests {
         };
         ui(&p, &mut h, closed);
         ui(&p, &mut h, save);
-        assert_eq!(setting(&h, "sentOutput", "interface"), "es");
+        assert_eq!(
+            h.kv_get("target.channel.8")
+                .and_then(|v| v.as_str().map(str::to_string)),
+            Some("fr".into()),
+            "typed after close is not saved"
+        );
     }
 
     #[test]
