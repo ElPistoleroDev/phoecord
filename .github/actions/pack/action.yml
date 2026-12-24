@@ -65,6 +65,12 @@ runs:
         if grep -E '(^|[ \/])version\.dll$' listing.txt | grep -v loader; then
           echo "::error::version.dll next to the binaries"; exit 1
         fi
+    - name: The setup replaces a phoecord.exe that is in use
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $setup = (Get-ChildItem target/packages/*-setup.exe | Select-Object -First 1).FullName
+        scripts/package/setup-locked-check.ps1 -Setup $setup -Expect target/release/phoecord.exe -Loader target/release/phoecord_loader.dll
     - name: Sign the app (ad hoc) and refresh the .dmg
       if: runner.os == 'macOS'
       shell: bash
