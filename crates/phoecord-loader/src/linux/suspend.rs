@@ -379,6 +379,9 @@ pub fn left_running() -> Vec<String> {
 pub(crate) struct Suspended {
     round: u64,
     tids: Vec<i32>,
+    /// What stopping them used, freed with the rest of this, after `drop` has released them:
+    /// `free` waits for the heap's lock, which a stopped thread may hold.
+    _used: Option<(Vec<i32>, Vec<i32>, Tasks)>,
 }
 
 impl Suspended {
@@ -408,8 +411,9 @@ impl Suspended {
         let mut guard = Suspended {
             round,
             tids: Vec::with_capacity(MAX_THREADS),
+            _used: None,
         };
-        for tid in candidates {
+        for &tid in &candidates {
             if !guard.stop(tid, sig) {
                 drop(guard);
                 return Err(HookError::Stuck(format!("tgkill {tid} refused")));
@@ -443,6 +447,7 @@ impl Suspended {
                 }));
             }
             if !new {
+                guard._used = Some((candidates, running, tasks));
                 return Ok(guard);
             }
         }
@@ -548,6 +553,25 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
+
+    /// Threads stopped inside `free` of blocks from this thread's own heap arena hold its lock:
+    /// a round that allocates or frees while they are stopped never ends.
+    #[test]
+    fn a_round_never_waits_for_the_heap_of_a_stopped_thread() {
+        let _serial = crate::hook::serial();
+        const BLOCK: usize = 6000;
+        for _ in 0..60 {
+            let blocks: Vec<Vec<Vec<u8>>> = (0..4)
+                .map(|_| (0..4000).map(|_| Vec::with_capacity(BLOCK)).collect())
+                .collect();
+            std::thread::scope(|s| {
+                for blocks in blocks {
+                    s.spawn(move || drop(blocks));
+                }
+                let _held = hold();
+            });
+        }
+    }
 
     /// A round, tried again a few times as `hook::while_suspended` does: the test harness's own
     /// threads come and go.
