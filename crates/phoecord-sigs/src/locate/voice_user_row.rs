@@ -17,6 +17,9 @@
 //! - its third argument is a flag and, when it is set, its fourth is the server's id; the user's
 //!   id is behind its fifth (seen live by CallTimer's hook).
 //!
+//! The Linux builds (2.0.101989 to 2.0.102198) have the same code: the same calls in the same
+//! order, nine arguments (six in registers, three on the stack) and the colour at `+0x1fc`.
+//!
 //! All addresses are image addresses; [`crate::targets::Targets`] turns them into RVAs.
 
 use crate::{
@@ -55,16 +58,18 @@ pub struct VoiceUserRow {
 /// The voice user row builder, its theme lookup and the palette offset of the name's colour (read
 /// in the name style closure, [`name_style`]).
 ///
-/// x86-64 Windows only: the arguments are read as Win64 passes them.
+/// x86-64 only: the theme lookup is asked with the context in the first argument register, which
+/// the hook calls it with too.
 pub fn voice_user_row(ix: &Index<'_>) -> Found<VoiceUserRow> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("read on Windows x86-64 only".into());
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("read on x86-64 only".into());
     }
     let func = ix
         .literal(NAME_LEAF)
         .and(&ix.literal(NAME_BOX))
         .one("voice user row builder (voice-user-name-leaf and voice-user-name-box)")?;
     let builder = func.start;
+    super::floats::no_floats(ix, builder)?;
     let args = stack_arity(ix, &func).ok_or_else(|| {
         format!("the voice user row builder {builder:#x} reads no stack argument")
     })?;

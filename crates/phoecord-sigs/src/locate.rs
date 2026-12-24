@@ -43,6 +43,8 @@ pub mod favorite_media;
 #[cfg(desktop_locators)]
 pub mod fields;
 #[cfg(desktop_locators)]
+mod floats;
+#[cfg(desktop_locators)]
 pub mod folder_icon;
 #[cfg(desktop_locators)]
 pub mod forward;
