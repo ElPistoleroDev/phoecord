@@ -501,7 +501,7 @@ const fn loaded_slot(step: &Step) -> Option<isize> {
     }
 }
 
-/// Functions that call a `slots` method with a field of `self` and then
+/// Functions that call a `slots` (sorted) method with a field of `self` and then
 /// clear (or, with [`Cleared::Set`], set) an `Rc<Cell<bool>>` field, with that field's offset.
 fn presents(
     ix: &Index<'_>,
@@ -511,20 +511,21 @@ fn presents(
 ) -> Vec<(usize, usize)> {
     // Build 2498 clears `needs_present` about 80 steps in.
     const HEAD: usize = 128;
+    // The store first: few functions have one, and the slots are thousands.
     let shaped = |head: &[Step]| {
-        head.iter()
-            .any(|step| slot_call(ix, step).is_some_and(|slot| slots.contains(&slot)))
-            && head.iter().any(|step| {
-                matches!(
-                    step.op,
-                    Op::Store {
-                        value,
-                        offset: RC_VALUE,
-                        size: 1,
-                        ..
-                    } if cleared.takes(value)
-                )
-            })
+        head.iter().any(|step| {
+            matches!(
+                step.op,
+                Op::Store {
+                    value,
+                    offset: RC_VALUE,
+                    size: 1,
+                    ..
+                } if cleared.takes(value)
+            )
+        }) && head
+            .iter()
+            .any(|step| slot_call(ix, step).is_some_and(|slot| slots.binary_search(&slot).is_ok()))
     };
     let mut found = ix
         .heads(HEAD, shaped)
