@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-24
+
 ### Fixed
 
 - Windows: PhoeCord's sections and icons in profiles (badges, reviews, mutual groups, pictures and others) were gone on Stable 2.0.102170, whose place for the viewed user's id nobody had read by hand. The place now comes from the client's own code, so a new Discord build keeps them.
