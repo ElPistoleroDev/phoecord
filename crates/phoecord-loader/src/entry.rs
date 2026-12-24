@@ -674,6 +674,8 @@ fn configure_taskbar(log: &Logger) {
     else {
         return log.log("taskbar: off (not started by phoecord launch)");
     };
+    #[cfg(windows)]
+    crate::next_build::watch(launcher.clone(), |line| Logger::from_env().log(line));
     // The window may not exist yet: the thread waits for it and logs the result itself.
     crate::taskbar::start(launcher);
 }

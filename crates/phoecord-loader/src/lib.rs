@@ -53,6 +53,8 @@ pub mod macos;
 /// The servers, roles and names of the logins the observer missed, asked of the proxy.
 #[cfg(feature = "dll")]
 pub mod names_fetch;
+/// The next build Discord installs, searched before its first start.
+pub mod next_build;
 /// oneko's cat window (P.79).
 pub mod oneko_window;
 /// A server's owner the gateway never told, asked of the proxy.
