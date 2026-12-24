@@ -456,6 +456,91 @@ mod install {
             original(out, connection, source, kind, sound, quality)
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Stands in for the client's `limit` and `bitrate`: a plain copy.
+        unsafe extern "C-unwind" fn copy(
+            out: *mut Quality,
+            _: *const u8,
+            quality: *const Quality,
+        ) -> usize {
+            // SAFETY: the test's own quality and room for one.
+            unsafe { *out = *quality };
+            out as usize
+        }
+
+        /// The client's `start`: what it was given, folded into its answer.
+        unsafe extern "C-unwind" fn stream(
+            out: usize,
+            _: *const u8,
+            source: usize,
+            kind: u8,
+            sound: u64,
+            quality: *const Quality,
+        ) -> usize {
+            // SAFETY: the test's own quality.
+            assert_eq!(unsafe { (*quality).height }, 720);
+            assert_eq!((out, source), (1, 2));
+            usize::try_from(sound).unwrap() + usize::from(kind)
+        }
+
+        #[test]
+        fn the_detours_change_a_stream_and_leave_a_call() {
+            let _ = STATE.set(State {
+                limit: copy as QualityFn as usize,
+                bitrate: copy as QualityFn as usize,
+                start: stream as StreamFn as usize,
+                change: stream as StreamFn as usize,
+                is_stream: 3,
+            });
+            let config = "[plugins.web_screen_share]\nenabled = true\nresolution = \"1080\"\n\
+                fps = \"60\"\ncontentHint = \"detail\"\nstreamAudio = \"off\"";
+            crate::hooks::web_screen_share::apply(&toml::from_str(config).unwrap());
+            let asked = Quality {
+                degradation: 1,
+                width: 1280,
+                height: 720,
+                fps: 30,
+                min_bits: 500_000,
+                first_bits: 600_000,
+                max_bits: 3_500_000,
+            };
+            let through = |connection: &[u8; 4]| {
+                let (mut limited, mut made) = (Quality::default(), Quality::default());
+                // SAFETY: the detours with live arguments, as the client calls them.
+                unsafe {
+                    limit(&raw mut limited, connection.as_ptr(), &raw const asked);
+                    bitrate(&raw mut made, connection.as_ptr(), &raw const limited);
+                }
+                made
+            };
+            let (call, streams) = ([0, 0, 0, 0], [0, 0, 0, 1]);
+            assert_eq!(through(&call), asked);
+            assert_eq!(
+                through(&streams),
+                Quality {
+                    degradation: 0,
+                    width: 1920,
+                    height: 1080,
+                    fps: 60,
+                    max_bits: 9_953_280,
+                    ..asked
+                }
+            );
+            let word = SOUND_SOME | 1452;
+            for detour in [start as StreamFn, change as StreamFn] {
+                // SAFETY: as above.
+                let sent = |connection: &[u8; 4], kind| unsafe {
+                    detour(1, connection.as_ptr(), 2, kind, word, &raw const asked)
+                };
+                assert_eq!(sent(&streams, 1), 1);
+                assert_eq!(sent(&call, 1), usize::try_from(word).unwrap() + 1);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
