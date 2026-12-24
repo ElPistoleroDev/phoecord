@@ -52,8 +52,9 @@ pub enum ModalItem {
         tag: String,
     },
     /// A dropdown: a bar with `label` that, `open`, lists `options` under it, `picked` marked. A
-    /// click on the bar comes back as `action`, one on option `i` as `action:i`. Drawn by a
-    /// settings page; a modal shows its label as text.
+    /// click on the bar comes back as `action`, one on option `i` as `action:i`. Drawn as a
+    /// scrollable list when open; the plugin updates `open` and `picked` by opening the modal
+    /// again (`Host::open_modal` replaces one of the same id).
     Choice {
         action: String,
         label: String,
@@ -221,14 +222,32 @@ impl Modal {
         self
     }
 
-    /// The actions of the items that take clicks ([`ModalItem::click_action`]): the side pane's
-    /// first, then the body's, in order. A host numbers its clicks by this list.
-    pub fn item_actions(&self) -> Vec<&str> {
-        self.side
-            .iter()
-            .chain(&self.body)
-            .filter_map(ModalItem::click_action)
-            .collect()
+    /// The actions of the items that take clicks: the side pane's first, then the body's, in
+    /// order. A host numbers its clicks by this list. An entry reports its action, a flag its ⓘ,
+    /// a choice its bar's (`action`) and, while open, each option's (`action:i`).
+    pub fn item_actions(&self) -> Vec<String> {
+        let mut actions = Vec::new();
+        for item in self.side.iter().chain(&self.body) {
+            match item {
+                ModalItem::Entry { action, .. } => actions.push(action.clone()),
+                ModalItem::Flag {
+                    info: Some(action), ..
+                } => actions.push(action.clone()),
+                ModalItem::Choice {
+                    action,
+                    open,
+                    options,
+                    ..
+                } => {
+                    actions.push(action.clone());
+                    if *open {
+                        actions.extend((0..options.len()).map(|i| format!("{action}:{i}")));
+                    }
+                }
+                _ => {}
+            }
+        }
+        actions
     }
 
     pub fn with(mut self, item: ModalItem) -> Modal {
@@ -286,7 +305,7 @@ impl Modal {
                     title, detail, tag, ..
                 } => long(title) || long(detail) || long(tag),
                 ModalItem::Choice { label, options, .. } => {
-                    long(label) || options.len() > MAX_PARTS || options.iter().any(|o| long(o))
+                    long(label) || options.len() > MAX_ROWS || options.iter().any(|o| long(o))
                 }
                 ModalItem::Entry {
                     action,
@@ -467,7 +486,10 @@ mod tests {
         // Clicks are numbered side first, then body, only for what takes them.
         let actions = modal.item_actions();
         assert_eq!(actions.len(), 2 * MAX_ROWS);
-        assert_eq!((actions[0], actions[MAX_ROWS]), ("pick:0", "info:0"));
+        assert_eq!(
+            (actions[0].as_str(), actions[MAX_ROWS].as_str()),
+            ("pick:0", "info:0")
+        );
         let quiet = ModalItem::Flag {
             label: "x".into(),
             state: None,
