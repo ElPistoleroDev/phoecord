@@ -133,6 +133,47 @@ fn search_threads() -> usize {
 pub struct DataHits {
     needles: std::sync::Mutex<HashMap<Box<[u8]>, Vec<usize>>>,
     pointers: OnceLock<Option<Pointers>>,
+    grams: OnceLock<Vec<Block>>,
+}
+
+/// Which 4-byte sequences start in one block of a segment, or a little past its end: a search for
+/// a string skips the blocks that miss one of the string's. Without it each of some 300 strings
+/// takes a read of the whole image, 600 MB, as fast as the memory gives it.
+struct Block {
+    /// The segment, and the block's bytes in it.
+    segment: usize,
+    start: usize,
+    end: usize,
+    /// A bit per hash of a sequence.
+    seen: Box<[u64; Self::WORDS]>,
+}
+
+impl Block {
+    /// Bytes of a block, and the bits kept for it.
+    const LEN: usize = 1 << 16;
+    const WORDS: usize = Self::LEN / 64;
+    /// How far past the block's end the sequences of a string starting in it are kept.
+    const PAST: usize = 256;
+
+    const fn bit(gram: [u8; 4]) -> (usize, u64) {
+        let hash = u32::from_le_bytes(gram).wrapping_mul(0x9E37_79B1) >> 16;
+        ((hash / 64) as usize, 1 << (hash % 64))
+    }
+
+    fn new(segment: usize, bytes: &[u8], start: usize) -> Self {
+        let end = (start + Self::LEN).min(bytes.len());
+        let mut seen = Box::new([0; Self::WORDS]);
+        for gram in bytes[start..(end + Self::PAST + 3).min(bytes.len())].windows(4) {
+            let (word, bit) = Self::bit([gram[0], gram[1], gram[2], gram[3]]);
+            seen[word] |= bit;
+        }
+        Self {
+            segment,
+            start,
+            end,
+            seen,
+        }
+    }
 }
 
 /// Every pointer into the image that data keeps in an aligned slot, as `(target << 32 | slot)`
@@ -272,9 +313,14 @@ impl Image<'_> {
         if let Some(hits) = lock().get(needle) {
             return hits.clone();
         }
-        let hits = self.find_in(needle, |segment| {
-            self.format != Format::MachO || !segment.executable
-        });
+        let keep = |segment: &Segment<'_>| self.format != Format::MachO || !segment.executable;
+        // A few strings are found sooner than the blocks are read.
+        const FEW: usize = 4;
+        let hits = if lock().len() < FEW {
+            self.find_in(needle, keep)
+        } else {
+            self.find_in_blocks(needle, keep)
+        };
         lock().insert(needle.into(), hits.clone());
         hits
     }
@@ -384,6 +430,86 @@ impl Image<'_> {
     fn find_in(&self, needle: &[u8], keep: impl Fn(&Segment<'_>) -> bool) -> Vec<usize> {
         const PIECE: usize = 8 << 20;
         self.find_in_pieces(needle, keep, PIECE)
+    }
+
+    /// [`Image::find_in`], reading only the blocks that can hold `needle`.
+    fn find_in_blocks(&self, needle: &[u8], keep: impl Fn(&Segment<'_>) -> bool) -> Vec<usize> {
+        /// More blocks than this are read on several threads instead.
+        const MOST: usize = 256;
+        if needle.len() < 4 {
+            return self.find_in(needle, keep);
+        }
+        let blocks = self.data_hits.grams.get_or_init(|| self.blocks());
+        let bits = needle
+            .windows(4)
+            .take(Block::PAST)
+            .map(|gram| Block::bit([gram[0], gram[1], gram[2], gram[3]]))
+            .collect::<Vec<_>>();
+        let hold = blocks
+            .iter()
+            .filter(|block| {
+                bits.iter().all(|&(word, bit)| block.seen[word] & bit != 0)
+                    && keep(&self.segments[block.segment])
+            })
+            .take(MOST + 1)
+            .collect::<Vec<_>>();
+        if hold.len() > MOST {
+            return self.find_in(needle, keep);
+        }
+        let finder = memmem::Finder::new(needle);
+        let mut out = Vec::new();
+        // Past the last match, as one search over the whole segment goes on from there.
+        let mut next = (0, 0);
+        for block in hold {
+            let segment = &self.segments[block.segment];
+            let from = match next {
+                (at, next) if at == block.segment => block.start.max(next),
+                _ => block.start,
+            };
+            let to = (block.end + needle.len() - 1).min(segment.bytes.len());
+            for at in finder.find_iter(segment.bytes.get(from..to).unwrap_or_default()) {
+                out.push(segment.addr + from + at);
+                next = (block.segment, from + at + needle.len());
+            }
+        }
+        out
+    }
+
+    /// Every [`Block`] of the image, in order.
+    fn blocks(&self) -> Vec<Block> {
+        let starts = self
+            .segments
+            .iter()
+            .enumerate()
+            .flat_map(|(index, segment)| {
+                (0..segment.bytes.len())
+                    .step_by(Block::LEN)
+                    .map(move |start| (index, start))
+            })
+            .collect::<Vec<_>>();
+        let chunk = starts.len().div_ceil(crate::threads()).max(1);
+        let read = |part: &[(usize, usize)]| {
+            part.iter()
+                .map(|&(index, start)| Block::new(index, &self.segments[index].bytes, start))
+                .collect::<Vec<_>>()
+        };
+        if chunk >= starts.len() {
+            return read(&starts);
+        }
+        std::thread::scope(|scope| {
+            let read = &read;
+            let parts = starts
+                .chunks(chunk)
+                .map(|part| scope.spawn(move || read(part)))
+                .collect::<Vec<_>>();
+            parts
+                .into_iter()
+                .flat_map(|part| {
+                    part.join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect()
+        })
     }
 
     /// [`Image::find_in`] with the kept segments cut into `piece`-byte pieces
