@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Canary (2.0.102020 and later): PhoeCord's own section was missing from Discord's settings on Windows, and on Linux its pages had no page of Discord's to open on. PhoeCord now finds a page to show them on by itself, so `settings_carrier` under `[phoenix]` is no longer needed. Not seen live yet.
+- Discord Canary 2.0.102200: themes, AlwaysAnimate and PhoeCord's own animations did not work there. All of it is found again, and the build is supported. Not seen live yet.
 - CallTimer on Windows: in Discord's new channel list, pointing at someone under a voice channel did not show how long they have been there. The card is there now, as in the classic list.
 - FakeDeafen on Linux (x86-64): in Discord's new channel list your own row gets the muted and deafened icons and "Turn fake deafen on/off" in its right-click menu, as on Windows since 1.5.7. Read from Linux 2.0.101989 to 2.0.102196, not seen running yet.
 - Translate can have a button in the chat bar again (by Vrunnx, #1269): switch on **Show a button in the chat bar** in its settings (`showButton`, off by default, applies at once). It is green while auto-translate is on. A click opens Translate's window; Shift+click or a right click turns auto-translate on or off. Seen live on Windows, Stable 2.0.102170.
