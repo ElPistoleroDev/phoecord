@@ -141,11 +141,15 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
 /// flush_effects: mov rsi, [app + REF_COUNTS]; ..; lock cmpxchg [rsi + 0x10], rcx
 /// ```
 ///
+/// Linux keeps the release of the dropped entities as a function of its own, one call below
+/// `flush_effects`, which itself locks the focus handles (`app.focus_handles.clone().write()`).
+/// That map is told apart by the clone: its strong count goes up before the lock.
+///
 /// Only calls handed the `App` as their first argument are followed, and each function counts for
-/// the first such lock; all that have one must agree.
+/// the first such lock. The nearest level that has one answers, and all on it must agree.
 fn ref_counts(ix: &Index<'_>, handler: usize) -> Option<usize> {
-    /// `update_entity`, `finish_update`, `flush_effects`.
-    const DEPTH: usize = 3;
+    /// `update_entity`, `finish_update`, `flush_effects`, `release_dropped_entities`.
+    const DEPTH: usize = 4;
     let app = ix.isa.arg(0)?;
     let mut level = ix.function(handler)?.calls();
     let mut seen = std::collections::HashSet::new();
@@ -168,6 +172,9 @@ fn ref_counts(ix: &Index<'_>, handler: usize) -> Option<usize> {
                     next.push(target);
                 }
             });
+        }
+        if !found.is_empty() {
+            break;
         }
         level = next;
     }
@@ -208,6 +215,8 @@ fn locked_field(isa: Isa, steps: &[Step], entry: Reg) -> Option<usize> {
         let mut value = None;
         for step in steps[from..].iter().take(NEAR) {
             match step.op {
+                // A clone of the `Arc`: some other shared map the update locks for itself.
+                Op::Atomic { base, offset: 0 } if base == reg => return None,
                 Op::Atomic {
                     base,
                     offset: VALUE,
@@ -263,6 +272,13 @@ fn the_counts_field_is_the_first_whose_arc_is_locked_right_after_its_load() {
     let mut strong = flush;
     strong[20] = 0x00;
     assert_eq!(field(&strong), None);
+    // The focus handles are cloned before they are locked, as Linux's flush does:
+    // mov rsi, [rcx+0x3b0]; lock inc [rsi]; lea rbx, [rsi+0x10]; lock cmpxchg [rsi+0x10], rcx
+    let focus = [
+        0x48, 0x8b, 0xb1, 0xb0, 0x03, 0x00, 0x00, 0xf0, 0x48, 0xff, 0x06, 0x48, 0x8d, 0x5e, 0x10,
+        0xf0, 0x48, 0x0f, 0xb1, 0x4e, 0x10,
+    ];
+    assert_eq!(field(&focus), None);
 }
 
 /// Linux GPUI's selectable text listener, not the editor or the window's event dispatch.

@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Discord Canary 2.0.102201: CtrlEnterSend, ComposerSelect and NoMaskedUrlPaste did not work there, as Discord dropped the code PhoeCord found the message box by. It now reads the message box from the code that draws it, and the build is supported. BetterRoleContext's "View Role Icon" opens PhoeCord's own window there, as Discord changed how its picture viewer is asked for a picture. Not seen live yet.
 - Translate names Vrunnx among its authors.
 - Linux: Discord could start without a window and stay so. The loader freed memory while it held the client's other threads, and waited for ever when one of them was stopped inside the allocator.
+- MessageClickActions (Linux x86-64): a double click did nothing any more. The place read for the app's reference counts was that of its focus handles, so every chat pane was refused. Seen live on Stable 2.0.102170.
 
 ## [1.5.9] - 2026-12-24
 
