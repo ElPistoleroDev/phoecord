@@ -86,6 +86,7 @@ impl Mode {
                 start_menu: s.join("start-menu"),
                 applications_dir: s.join("applications"),
                 portable: false,
+                loader_dir: s.join("local/PhoeCord"),
             },
             None => Env::system()?,
         };

@@ -189,6 +189,12 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
     }
     let mut failed: Vec<Entry> = Vec::new(); // newest first
     remove_own_ca_files(env, &entries, &mut report);
+    // A search that still runs holds its lock and would write its result after it was removed. One
+    // that cannot be ended leaves that behind, nothing else.
+    let ended = sys
+        .stop_warming(&proxy_exes(env, &entries))
+        .is_ok_and(|pids| !pids.is_empty());
+    remove_loader_files(env, ended, &mut report);
     // The Phoenix check cache (2.2.8) is written by `launch`, never logged: PhoeCord's by definition.
     if crate::phoenix::remove_cache(&env.data_dir) {
         report.removed.push(Step::File {
@@ -316,14 +322,6 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         phoecord_proxy::trust::BUNDLE_FILE,
         crate::phoenix_release::LOCK_FILE,
         crate::loader::PRELOAD_LINK,
-        // The loader inside Discord: its log, what it found in a build, what is off there.
-        "loader.log",
-        "loader.log.old",
-        "locators.json",
-        "structural-ready.json",
-        phoecord_loader::search::LOCK_FILE,
-        phoecord_loader::search::HURRY_FILE,
-        "parts-off.json",
         "launch.log",
         "proxy.log",
         "proxy.log.old",
@@ -363,6 +361,53 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
         let path = env.data_dir.join(name);
         if std::fs::remove_dir(&path).is_ok() {
             report.removed.push(Step::Dir { path });
+        }
+    }
+}
+
+/// What the loader inside Discord and the search ahead of its start write, all of it PhoeCord's own
+/// and by name: the log, what was found in a build, what is off there. The folder goes with them
+/// when it is empty; with the program in it, the setup's uninstaller removes it last.
+fn remove_loader_files(env: &Env, ended: bool, report: &mut UninstallReport) {
+    for name in [
+        "loader.log",
+        "loader.log.old",
+        "locators.json",
+        "locators.json.tmp",
+        "structural-ready.json",
+        "structural-ready.json.tmp",
+        phoecord_loader::search::LOCK_FILE,
+        phoecord_loader::search::HURRY_FILE,
+        "access-gate.json",
+        "alert-hold.json",
+        "parts-off.json",
+    ] {
+        // `parts-off.json` is in the data folder everywhere; on Linux and macOS all of them are.
+        for dir in [&env.loader_dir, &env.data_dir] {
+            let path = dir.join(name);
+            if remove_file_of(&path, ended) {
+                report.removed.push(Step::File { path });
+            }
+        }
+    }
+    if env.loader_dir != env.data_dir && std::fs::remove_dir(&env.loader_dir).is_ok() {
+        report.removed.push(Step::Dir {
+            path: env.loader_dir.clone(),
+        });
+    }
+}
+
+/// Removes `path`; `ended`: its holder was just ended, and Windows takes a moment to let go of it.
+fn remove_file_of(path: &Path, ended: bool) -> bool {
+    let began = std::time::Instant::now();
+    loop {
+        match std::fs::remove_file(path) {
+            Ok(()) => return true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+            Err(_) if ended && began.elapsed() < std::time::Duration::from_secs(2) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(_) => return false,
         }
     }
 }
@@ -561,6 +606,40 @@ mod tests {
         let sys = FakeSystem::default();
         restart_proxies(&env(Os::Linux, t.path()), &sys).unwrap();
         assert_eq!(sys.calls().len(), 1);
+    }
+
+    #[test]
+    fn what_the_loader_and_the_search_wrote_goes_from_the_folder_it_is_in() {
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        let sys = FakeSystem::default();
+        install(&e, &sys).unwrap();
+        std::fs::create_dir_all(&e.loader_dir).unwrap();
+        for f in [
+            "locators.json",
+            "structural-ready.json",
+            "locators.lock",
+            "locators.hurry",
+            "loader.log",
+            "access-gate.json",
+        ] {
+            std::fs::write(e.loader_dir.join(f), b"x").unwrap();
+        }
+        // The program is in the same folder by default: that is the setup's.
+        let program = e.loader_dir.join("phoecord.exe");
+        std::fs::write(&program, b"x").unwrap();
+        *sys.warming.borrow_mut() = vec![7];
+        let r = uninstall_all(&e, &sys).unwrap();
+        assert!(r.is_clean(), "{:?}", r.failed);
+        assert!(sys.calls().contains(&"stop_warming".to_string()));
+        assert_eq!(
+            tree(t.path()),
+            ["local", "local/PhoeCord", "local/PhoeCord/phoecord.exe"]
+        );
+        // Installed somewhere else, the folder goes too.
+        std::fs::remove_file(&program).unwrap();
+        uninstall_all(&e, &sys).unwrap();
+        assert!(!e.loader_dir.exists());
     }
 
     #[test]
