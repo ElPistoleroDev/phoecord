@@ -282,6 +282,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 57.
 - Ruling: WebScreenShare (issue #1130) becomes task P.104 for meeeooooowwwwwww (owner Nanda, 2026-12-19, "1130 на меов" (translated: "1130 to meow")) - why: a user asks for it; Pinky has free capacity - risk: Go Live parameters are in the client's native code, a locator per build
 - Ruling: GameActivityToggle comes back as task P.105, reversing its removal of 2026-12-13 (owner Nanda, 2026-12-19, "возвращай" (translated: "bring it back"), then "возвращаем полностью" (translated: "bring it back fully")) - why: a user asks for it in #1159 and Vencord has it - risk: none known; the account panel has no hook for a button between mute and deafen, the quick toggles card stands in
 - Ruling: P.86 ChannelTabs is deferred, with no owner (owner Nanda, 2026-12-22, "ChannelTabs пока отложи" (translated: "put ChannelTabs off for now")) - why: it is weeks of work (a new bar in the main window and the client's channel navigation) while fixes and live checks wait - risk: none; the row stays and can be taken up later
+- Ruling: P.104 WebScreenShare goes from meeeooooowwwwwww to Nanda (owner Nanda, 2026-12-24)
 
 ## Phase 3. After v1.0
 

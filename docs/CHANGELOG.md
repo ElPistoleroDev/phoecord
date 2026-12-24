@@ -7,6 +7,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Canary (2.0.102020 and later): PhoeCord's own section was missing from Discord's settings on Windows, and on Linux its pages had no page of Discord's to open on. PhoeCord now finds a page to show them on by itself, so `settings_carrier` under `[phoenix]` is no longer needed. Not seen live yet.
+### Added
+
+- WebScreenShare (`web_screen_share`, off by default, Windows x64, restart after switching it on; Vencord's plugin, #1130): your streams with a resolution (480p to 2160p or the source's size), frame rate (15 to 120), encoding hint (smoother video or cleaner text) and sound (all the PC plays but Discord, or none) of your choice instead of the ones picked in Discord's window. Each is as in Discord until you change it, and holds from the next stream. A chosen size or frame rate gets up to 20 Mbit/s. Not seen live yet.
 
 ## [1.5.7] - 2026-12-24
 

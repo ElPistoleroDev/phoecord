@@ -6,14 +6,13 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-24.12.2026, release 1.5.7. **108 tasks: 98 done, 1 partly done, 1 to do, 1 put off, 1 not needed, 6 removed.**
+24.12.2026, release 1.5.7. **108 tasks: 99 done, 1 partly done, 1 put off, 1 not needed, 6 removed.**
 
 | Left to do | Owner |
 |:--|:--|
 | **P.96** Translate: the toolbar button on Linux | jinjer |
-| **P.104** WebScreenShare ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) | meeeooooowwwwwww |
 
-Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.96, P.97 (new channel list), P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
+Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.96, P.97 (new channel list), P.100, P.101, P.103, P.104, P.105, P.106. A bug there is reported as any other.
 
 **Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do. The history of each task is in [the archive](../re/notes/plan-phase-2-plugins-2026-12-22.md).
 
@@ -21,9 +20,9 @@ Released, tested on stand-ins and found in the client's code, but nobody of the 
 
 | Developer | Area | Done | Open |
 |:--|:--|:--|:--|
-| Nanda | loader, sounds, themes, everything not assigned | P.1, P.13, P.27, P.29, P.33, P.46, P.71, P.72, P.74, P.76, P.81, P.84, P.85, P.87, P.88, P.94, P.99, P.100, P.103, P.98, P.105, P.108 | — |
+| Nanda | loader, sounds, themes, everything not assigned | P.1, P.13, P.27, P.29, P.33, P.46, P.71, P.72, P.74, P.76, P.81, P.84, P.85, P.87, P.88, P.94, P.99, P.100, P.103, P.98, P.104, P.105, P.108 | — |
 | ken | profile, Friends, the Linux locators (Phase 2's 2.4.34) | P.2, P.3, P.4, P.32, P.61, P.63, P.70, P.73, P.79 | — |
-| meeeooooowwwwwww | message rows, chat input, server rail, DM list | P.6, P.7, P.8, P.9, P.10, P.11, P.14, P.26, P.35, P.36, P.40, P.42, P.45, P.62, P.64, P.69, P.90, P.91, P.101, P.102, P.106 | P.104 |
+| meeeooooowwwwwww | message rows, chat input, server rail, DM list | P.6, P.7, P.8, P.9, P.10, P.11, P.14, P.26, P.35, P.36, P.40, P.42, P.45, P.62, P.64, P.69, P.90, P.91, P.101, P.102, P.106 | — |
 | jinjer | media, pictures, stickers, role colours in voice; the main session runs his Windows checks | P.16, P.28, P.34, P.44, P.47, P.48, P.49, P.50, P.51, P.52, P.53, P.55, P.56, P.78, P.83, P.97 | P.96 |
 | ctyzc | macOS, plugin windows, settings pages | P.18, P.19, P.22, P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.66, P.68, P.75, P.77, P.89, P.92, P.93, P.95 | — |
 | buslan | voice, channel list | P.12, P.25, P.80, P.82 | — |
@@ -96,7 +95,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.101** | MessageLogger: remove deleted messages | ✅ done, 1.3.9 | meeeooooowwwwwww | — |
 | **P.102** | RoleColorEverywhere (`chatMentions`) | ✅ done, 1.3.9 | meeeooooowwwwwww | the message box; Linux |
 | **P.103** | NotificationVolume | ✅ done, 1.4.4 | Nanda | — |
-| **P.104** | WebScreenShare | 🛠 to do | meeeooooowwwwwww | all of it: Go Live's resolution, frame rate, encoding hints and system audio ([#1130](https://github.com/Nanda070/phoecord/issues/1130)) |
+| **P.104** | WebScreenShare | ✅ done, 1.5.8 | Nanda | Linux, macOS; a choice per stream |
 | **P.105** | GameActivityToggle | ✅ done, 1.4.1 | Nanda | — |
 | **P.106** | TimezoneDB | ✅ done, 1.4.3 | meeeooooowwwwwww | the line in the profile popout |
 | **P.107** | ReadReceipts | ✅ done | ibryew | group DMs, servers ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) |
