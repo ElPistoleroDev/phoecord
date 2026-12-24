@@ -27,6 +27,10 @@ const SLOT: std::ops::Range<isize> = 0x100..0x1_0000;
 /// The instructions of the head searched for `cmp dword [rcx], 1` (the 12th on 2.0.101652).
 const HEAD: usize = 32;
 
+/// Why the button is not looked for on Linux: its hook would have nothing to do there.
+const NOT_ON_LINUX: &str = "not on Linux yet: BetterUploadButton picks \"Upload a File\" with \
+     Windows key presses, and the client's own file dialog opener is not located";
+
 /// The click handler and where its pane keeps the open menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AttachButton {
@@ -38,8 +42,10 @@ pub struct AttachButton {
 
 /// Locates [`AttachButton`].
 pub fn attach_button(ix: &crate::index::Index<'_>) -> Found<AttachButton> {
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("only Windows x86-64 is supported".to_owned());
+    match ix.isa {
+        Isa::X86_64 { win64: true } => {}
+        Isa::X86_64 { win64: false } => return Err(NOT_ON_LINUX.to_owned()),
+        _ => return Err("only Windows x86-64 is supported".to_owned()),
     }
     let composer = ix
         .source("composer.rs")
@@ -169,5 +175,12 @@ mod tests {
                 .any(tests_first_word)
         ); // [rcx+8]
         assert!(!steps(&[0x80, 0x39, 0x01]).iter().any(tests_first_word)); // byte
+    }
+
+    #[test]
+    fn linux_says_why_it_is_missing() {
+        let img = image(Format::Elf, vec![0xC3]);
+        let ix = crate::index::Index::new(&img, Isa::X86_64 { win64: false });
+        assert_eq!(attach_button(&ix), Err(NOT_ON_LINUX.to_owned()));
     }
 }
