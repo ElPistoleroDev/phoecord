@@ -93,7 +93,7 @@ pub struct Rule {
 }
 
 impl Rule {
-    fn to_toml(&self) -> toml::Value {
+    pub(crate) fn to_toml(&self) -> toml::Value {
         let mut t = toml::Table::new();
         t.insert("name".into(), toml::Value::String(self.name.clone()));
         t.insert("find".into(), toml::Value::String(self.find.clone()));

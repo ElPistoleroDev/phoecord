@@ -21,7 +21,7 @@
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
 
 mod languages;
-mod text_replace;
+pub(super) mod text_replace;
 
 pub use text_replace::{
     Edit as TextReplaceEdit, Field as TextReplaceField, Press as TextReplacePress,
