@@ -104,6 +104,35 @@ fn loader_of_any<'ix>(
     }
 }
 
+/// The one function reading a stored list of strings with every one of `parts` in it, the first
+/// one first: `[(part, part), …]` kept as data, which the code copies whole.
+fn loader_of_list<'ix>(ix: &'ix Index<'ix>, parts: &[&[u8]], what: &str) -> Found<Func<'ix>> {
+    let pair = 2 * ix.image.pointer_width;
+    let slots = |part: &[u8]| -> Vec<usize> {
+        ix.text(part)
+            .into_iter()
+            .flat_map(|at| ix.strs_over(at).filter(move |slot| slot.ptr == at))
+            .filter(|slot| slot.len == part.len())
+            .map(|slot| slot.slot)
+            .collect()
+    };
+    let mut lists = parts.first().map_or_else(Vec::new, |part| slots(part));
+    for (nth, part) in parts.iter().enumerate().skip(1) {
+        let next = slots(part);
+        lists.retain(|list| next.contains(&(list + nth * pair)));
+    }
+    let mut loaders = lists
+        .into_iter()
+        .flat_map(|list| {
+            let funcs = ix.loaders(list..list + 1);
+            funcs.iter().map(|func| func.start).collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    loaders.sort_unstable();
+    loaders.dedup();
+    ix.func(one(what, &loaders)?)
+}
+
 /// Distinct callees of `func` that are functions, in call order.
 fn callees(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
     let mut seen = Vec::new();
@@ -240,11 +269,19 @@ fn writes_op_key(func: &Func<'_>) -> bool {
 /// The connection loop's `send_text(out, session, frame)`: the only caller of the text sender that
 /// logs the redacted [`TOKEN_REDACTED`] URL, which it calls once.
 ///
+/// Canary 2.0.102196 redacts the installation id too, and keeps what to replace with what as a
+/// list ([`loader_of_list`]).
+///
 /// The Linux build inlines that logging into `send_text`, so the function loading the URL is
 /// `send_text` itself and its only caller is the connection loop, which hands it a frame at many
 /// sites.
 pub fn gateway_send_text(ix: &Index<'_>) -> Found<usize> {
-    let sender = loader_of_any(ix, TOKEN_REDACTED, &TOKEN_PARTS, "redacted token sender")?;
+    let sender = loader_of_any(ix, TOKEN_REDACTED, &TOKEN_PARTS, "redacted token sender").or_else(
+        |why| {
+            loader_of_list(ix, &TOKEN_PARTS, "redacted token sender")
+                .map_err(|list| format!("{why}; as a list: {list}"))
+        },
+    )?;
     let callers = sender
         .callers()
         .iter()
@@ -945,6 +982,29 @@ mod tests {
         );
         assert_eq!(gateway_send(&ix), Ok(TEXT + 0x300));
         assert_eq!(gateway_send_text(&ix), Ok(TEXT + 0x400));
+    }
+
+    #[test]
+    fn the_text_sender_is_found_by_the_list_it_copies() {
+        // Canary 2.0.102196: `[("/d/token", "<token>"), …]` as data, read, not two literals.
+        let listed = |second: usize| {
+            let mut m = gateway();
+            m.string(0x80, b"/d/properties/x");
+            let path = m.string(0xA0, b"/d/token<token>/d/properties/x<x>");
+            let list = 0x100;
+            for (nth, (ptr, len)) in [(path, 8), (second, 7), (path + 15, 15)].iter().enumerate() {
+                m.string(list + 16 * nth, &ptr.to_le_bytes());
+                m.string(list + 16 * nth + 8, &(*len as usize).to_le_bytes());
+            }
+            m.func(TEXT + 0x500, 0x20, &[Insn::MovRbpRip(RDATA + list)]);
+            let image = m.image();
+            let ix = Index::new(&image, Isa::X86_64 { win64: true });
+            gateway_send_text(&ix)
+        };
+        assert_eq!(listed(RDATA + 0xA8), Ok(TEXT + 0x400));
+        // Something else next to the path.
+        let why = listed(RDATA + 0xA1).unwrap_err();
+        assert!(why.contains("as a list"), "{why}");
     }
 
     #[test]

@@ -273,6 +273,8 @@ pub(crate) fn anchored<'ix>(
 /// Third route: Canary 2.0.101722 describes that page as data too, and neither page calls
 /// `div_new` any more. The Desaturate row still builds its `Switch` in place, and the Upload
 /// Debug Logs page its flex columns ([`flex_column`]).
+/// Canary 2.0.102196 describes the Desaturate row as data as well; the overlay page's
+/// "Enable overlay clickable regions" row is still built in place.
 pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
     // Just the id, not `"set-devmodeDeveloper Mode"`: Canary 2.0.101441 no longer packs an
     // English fallback right after the id (its own neighbour is `developer_mode`, the i18n key,
@@ -286,7 +288,12 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
         // blob, before the id, next to `USER_SETTINGS_START_MINIMIZED_TITLE`.
         gpui_from(ix, b"system-start-minimized", None).or_else(|second| {
             flex_column(ix)
-                .and_then(|column| gpui_from(ix, b"a11y-desaturate", Some(column)))
+                .and_then(|column| {
+                    gpui_from(ix, b"a11y-desaturate", Some(column)).or_else(|row| {
+                        gpui_from(ix, b"overlay-clickable-regions", Some(column))
+                            .map_err(|overlay| format!("{row}; the overlay page's: {overlay}"))
+                    })
+                })
                 .map_err(|third| format!("{first}; second route: {second}; third route: {third}"))
         })
     })
