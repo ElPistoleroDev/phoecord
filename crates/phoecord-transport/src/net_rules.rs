@@ -411,7 +411,8 @@ impl NetState {
 }
 
 /// `GET /channels/123/messages/456` → `GET /channels/123/messages/:id`: channel, guild and webhook
-/// ids are Discord's major parameters (own bucket each), other ids share one.
+/// ids are Discord's major parameters (own bucket each), other ids share one, and so do the emoji of
+/// a reactions route.
 pub fn bucket_key(method: &str, path: &str) -> String {
     let mut out = String::from(method);
     let mut prev = "";
@@ -423,6 +424,8 @@ pub fn bucket_key(method: &str, path: &str) -> String {
         let numeric = seg.bytes().all(|b| b.is_ascii_digit());
         if numeric && !matches!(prev, "channels" | "guilds" | "webhooks") {
             out.push_str(":id");
+        } else if prev == "reactions" {
+            out.push_str(":emoji");
         } else {
             out.push_str(seg);
         }
@@ -755,6 +758,11 @@ mod tests {
             "GET/channels/5/messages/:id"
         );
         assert_eq!(bucket_key("GET", "/users/7"), "GET/users/:id");
+        let reactors = "GET/channels/5/messages/:id/reactions/:emoji";
+        for emoji in ["party:555", "%F0%9F%91%8D"] {
+            let route = format!("/channels/5/messages/6/reactions/{emoji}?limit=100");
+            assert_eq!(bucket_key("GET", &route), reactors);
+        }
     }
 
     #[test]
