@@ -14,7 +14,7 @@
 //! | MutedServersActivityBadge | (enabled) | a muted server's activity summary no longer answers empty: its icon keeps the voice, stream, stage and activity badge (the `test al, al` behind the mute check becomes `xor al, al`, two bytes) |
 //! | NoPendingCount | `hideFriendRequestsCount` | the friend requests count answers 0: the DM list's Friends row and badge, the inbox's Friends tab and the Home button's count and badge |
 //! | NoOnboardingDelay | (enabled) | the onboarding page's two 3-second waits are zero (two patches, written together) |
-//! | DontRoundMyTimestamps | (enabled) | relative timestamps round down: `relativeTime`'s six rounds and the next-change one call `floor`, whose `+ 0.5` becomes `+ 1.0` (eight patches, written together) |
+//! | DontRoundMyTimestamps | (enabled) | relative timestamps round down: `relativeTime`'s six rounds and the next-change one call `floor`, whose `+ 0.5` becomes `+ 1.0` (eight patches, three on Linux, written together) |
 //! | FakeNitro | `enableStreamQualityBypass` | every gated row of Phoenix's Go Live requirements tables is opened (four bytes per row, the premium tier, Source-only and premium-feature gates cleared), so any account passes the client's own quality check for every resolution and frame rate |
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
@@ -232,8 +232,7 @@ impl Switch {
         if self == Switch::RoundDown {
             return tweaks
                 .round_down
-                .as_ref()
-                .map(|all| all.to_vec())
+                .clone()
                 .map_err(|e| format!("locator missed: {e}"));
         }
         if self == Switch::SettingsFade {
@@ -287,7 +286,7 @@ impl Switch {
                 return Err("a switch of two patches".into());
             }
             Switch::RoundDown => {
-                return Err("a switch of eight patches".into());
+                return Err("a switch of several patches".into());
             }
             Switch::SettingsFade => {
                 return Err("a switch of three patches".into());
@@ -846,7 +845,7 @@ enabled = true"
         let mut t = Tweaks::missed("not found");
         assert!(Switch::RoundDown.patches(&t).is_err());
         let call = patch(&[0xe2, 0xbe, 0xee, 0x10], &[0xe2, 0x35, 0xee, 0x10]);
-        t.round_down = Ok([call; 8]);
+        t.round_down = Ok(vec![call; 8]);
         assert_eq!(Switch::RoundDown.patches(&t), Ok(vec![call; 8]));
         assert_eq!(
             wanted(&config(

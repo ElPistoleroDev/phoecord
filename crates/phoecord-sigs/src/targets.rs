@@ -586,9 +586,9 @@ pub struct Tweaks {
     /// its animation; on arm64 the animation's two only.
     pub status_shape: Found<Vec<Patch>>,
     /// DontRoundMyTimestamps: relative timestamps rounded down (`locate::relative_time`), the
-    /// six rounds of `relativeTime` and the next-change one made `floor`, then its `0.5` read at
-    /// a `1.0`, in that order.
-    pub round_down: Found<[Patch; 8]>,
+    /// six rounds of `relativeTime` (on Linux their one load of `round`) and the next-change one
+    /// made `floor`, then its `0.5` read at a `1.0`, in that order.
+    pub round_down: Found<Vec<Patch>>,
     /// MutedServersActivityBadge: the server activity summary made to treat a muted server as any
     /// other (`locate::muted_media`).
     #[serde(default = "muted_badge_not_run")]
@@ -792,7 +792,8 @@ impl Tweaks {
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             status_shape: color_sighted::shape_patches(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
-            round_down: relative_time::floor_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            round_down: relative_time::floor_patches(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),

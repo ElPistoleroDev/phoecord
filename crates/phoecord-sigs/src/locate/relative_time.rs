@@ -6,11 +6,18 @@
 //! `round(x / unit) + 0.5` units. Vencord's plugin sets moment's `relativeTimeRounding` to
 //! `Math.floor`; here the seven calls to `round` are pointed at the runtime's `floor` and the
 //! `0.5` read at `1.0`, so the label changes when the floored value does.
+//!
+//! Linux x86-64 calls the C library's functions compiled into the client through GOT slots:
+//! `relativeTime` loads `round` once into a register it calls six times, so one patch changes all
+//! six. No slot that the dynamic linker fills is known to hold `floor`, so the load and the
+//! next-change function's call are made direct ones, the way a linker relaxes them.
 
 use crate::{
     Found,
-    index::{Index, Isa, Op},
+    index::{Func, Index, Isa, Op},
     locate::CodePatch,
+    only,
+    pattern::Pattern,
 };
 
 /// The source file both functions are written in, as Windows builds name it.
@@ -40,18 +47,21 @@ pub struct RelativeTime {
     pub next_addsd: usize,
 }
 
-/// Eight patches, in this order: the six `call round` of `relativeTime` and the next-change
-/// function's one made `call floor`, then its `0.5` read at a `1.0`.
-pub fn floor_patches(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
-    if ix.isa == Isa::Aarch64 {
-        return floor_patches_arm64(ix);
+/// The patches, in this order: the rounds of `relativeTime` (six `call round`, or on Linux the one
+/// load of `round`) and the next-change function's one made `floor`, then its `0.5` read at a
+/// `1.0`.
+pub fn floor_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
+    match ix.isa {
+        Isa::Aarch64 => return floor_patches_arm64(ix).map(Vec::from),
+        Isa::X86_64 { win64: false } => return floor_patches_sysv(ix),
+        _ => {}
     }
     let found = relative_time(ix)?;
     let rounds = round_calls(ix, found.relative, found.round)?;
     let call = |site: usize| CodePatch::at(ix, site + 1, &rel32(site + 5, found.floor)?);
     let one = one_near(ix, found.next_addsd)?;
     let addsd_disp = rel32(found.next_addsd + 8, one)?;
-    Ok([
+    Ok(vec![
         call(rounds[0])?,
         call(rounds[1])?,
         call(rounds[2])?,
@@ -61,6 +71,137 @@ pub fn floor_patches(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
         call(found.next_round)?,
         CodePatch::at(ix, found.next_addsd + 4, &addsd_disp)?,
     ])
+}
+
+/// `floor` as the client has it on Linux, the whole function: the fraction's bits are cleared,
+/// after adding them all to a negative number, and a number below 1 gives 0 or the constant the
+/// masked `movsd xmm1, [rip + disp32]` at [`FLOOR_MINUS_ONE`] loads, which must be -1.
+const FLOOR_SYSV: Pattern = Pattern::new(
+    "66 48 0F 7E C0 48 89 C1 48 C1 E9 34 81 E1 FF 07 00 00 81 F9 32 04 00 00 77 51 81 F9 FE 03 \
+     00 00 76 3D 81 C1 01 FC FF FF 48 BA FF FF FF FF FF FF 0F 00 48 D3 EA 48 85 C2 74 31 89 C9 \
+     48 89 C6 48 C1 FE 3F 48 BF 00 00 00 00 00 00 F0 FF 48 D3 FF 48 21 D6 48 01 C6 48 21 F7 66 \
+     48 0F 6E C7 C3 66 0F 57 C9 66 0F 2E C1 75 03 7A 01 C3 48 85 C0 79 08 F2 0F 10 0D ?? ?? ?? \
+     ?? 66 0F 28 C1 C3",
+);
+/// Where [`FLOOR_SYSV`] loads its -1: the instruction, 8 bytes with its displacement last.
+const FLOOR_MINUS_ONE: usize = 0x71;
+
+/// [`floor_patches`] on Linux x86-64 (2.0.101989 to 2.0.102198): three patches.
+fn floor_patches_sysv(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
+    let next = next_change(ix, SOURCE_ARM64)?;
+    let relative = ix
+        .function(next.relative)
+        .filter(|f| f.start == next.relative)
+        .ok_or_else(|| format!("relativeTime {:#x} is no function start", next.relative))?;
+    let load = round_load(ix, &relative, next.round)?;
+    let floors = ix
+        .image
+        .scan(FLOOR_SYSV)
+        .into_iter()
+        .filter(|&at| {
+            loaded_at(ix, at + FLOOR_MINUS_ONE, 4).and_then(|c| read_f64(ix, c)) == Some(-1.0)
+        })
+        .collect();
+    let floor = only(floors, "floor")?;
+    let one = one_near(ix, next.next_addsd)?;
+    Ok(vec![
+        CodePatch::at(ix, load, &direct_load(ix, load, floor)?)?,
+        CodePatch::at(
+            ix,
+            next.next_round,
+            &direct_call(ix, next.next_round, floor)?,
+        )?,
+        CodePatch::at(ix, next.next_addsd + 4, &rel32(next.next_addsd + 8, one)?)?,
+    ])
+}
+
+/// The one `mov reg, [rip + slot]` of `round` in `relativeTime`, whose register it calls exactly
+/// [`ROUNDS`] times, and nothing else before it returns or panics.
+fn round_load(ix: &Index<'_>, relative: &Func<'_>, round: usize) -> Found<usize> {
+    let steps = relative.steps();
+    let loads = steps
+        .iter()
+        .filter_map(|step| {
+            let reg = got_load(ix, step.at)?;
+            let slot = loaded_at(ix, step.at, 3)?;
+            (ix.image.read_usize(slot) == Some(round)).then_some((step.at, reg))
+        })
+        .collect::<Vec<_>>();
+    let [(at, reg)] = loads[..] else {
+        return Err(format!(
+            "relativeTime {:#x} loads round {} times, not once",
+            relative.start,
+            loads.len()
+        ));
+    };
+    // `call reg`: `FF D0+r`, with `41` in front for r8 to r15.
+    let called = steps
+        .iter()
+        .filter(|step| {
+            let code = ix.image.read(step.at, usize::from(step.len));
+            match code {
+                Some([0xFF, modrm]) => *modrm == 0xD0 | reg,
+                Some([0x41, 0xFF, modrm]) => 0xD0 | (reg & 7) == *modrm && reg >= 8,
+                _ => false,
+            }
+        })
+        .map(|step| step.at)
+        .collect::<Vec<_>>();
+    if called.len() != ROUNDS || called[0] < at {
+        return Err(format!(
+            "relativeTime {:#x} rounds {} times, not {ROUNDS}",
+            relative.start,
+            called.len()
+        ));
+    }
+    // From the load to the last round the register holds `round` alone, and only it is called.
+    let last = called[ROUNDS - 1];
+    let other = steps
+        .iter()
+        .filter(|step| step.at > at && step.at <= last)
+        .any(|step| step.writes & (1 << reg) != 0 || matches!(step.op, Op::Call(_)));
+    if other {
+        return Err(format!(
+            "relativeTime {:#x} calls or keeps something else between its rounds",
+            relative.start
+        ));
+    }
+    Ok(at)
+}
+
+/// The register of a `mov r64, [rip + disp32]` at `at`.
+fn got_load(ix: &Index<'_>, at: usize) -> Option<u8> {
+    match ix.image.read(at, 3)? {
+        [rex @ (0x48 | 0x4C), 0x8B, modrm] if modrm & 0xC7 == 0x05 => {
+            Some((modrm >> 3 & 7) | (rex & 4) << 1)
+        }
+        _ => None,
+    }
+}
+
+/// The address an instruction at `at` reads when its `[rip + disp32]` comes last, after `before`
+/// bytes.
+fn loaded_at(ix: &Index<'_>, at: usize, before: usize) -> Option<usize> {
+    let disp = ix.image.read(at + before, 4)?;
+    let disp = i32::from_le_bytes(disp.try_into().ok()?);
+    (at + before + 4).checked_add_signed(disp as isize)
+}
+
+/// The `mov reg, [rip + slot]` at `at` as `lea reg, [rip + to]`.
+fn direct_load(ix: &Index<'_>, at: usize, to: usize) -> Found<[u8; 7]> {
+    let head = ix.image.read(at, 3).ok_or("the load is unmapped")?;
+    let [a, b, c, d] = rel32(at + 7, to)?;
+    Ok([head[0], 0x8D, head[2], a, b, c, d])
+}
+
+/// The `call [rip + slot]` at `at` as a `call to` of the same 6 bytes, with an address-size prefix
+/// that changes nothing.
+fn direct_call(ix: &Index<'_>, at: usize, to: usize) -> Found<[u8; 6]> {
+    if ix.image.read(at, 2) != Some(&[0xFF, 0x15]) {
+        return Err(format!("{at:#x} calls round in another way"));
+    }
+    let [a, b, c, d] = rel32(at + 6, to)?;
+    Ok([0x67, 0xE8, a, b, c, d])
 }
 
 /// `frinta dN, dM` (round half away from zero) is `0x1E66_4000 | M << 5 | N`; `frintm` (floor) is
@@ -167,15 +308,25 @@ fn floor_patches_arm64(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
 }
 
 /// The functions and sites [`floor_patches`] rewrites.
-pub fn relative_time(ix: &Index<'_>) -> Found<RelativeTime> {
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("relative timestamps are patched on Windows x86-64 only".into());
-    }
+fn relative_time(ix: &Index<'_>) -> Found<RelativeTime> {
+    let mut found = next_change(ix, SOURCE)?;
+    found.floor = floor_near(ix, found.round)?;
+    Ok(found)
+}
+
+/// The next-change function in `source`: its `round(x) + 0.5`, and `relativeTime`, its first
+/// callee. `floor` is left 0.
+fn next_change(ix: &Index<'_>, source: &str) -> Found<RelativeTime> {
+    // `call rel32`, or on Linux `call [rip + slot]`.
+    let call = match ix.isa {
+        Isa::X86_64 { win64: false } => 6,
+        _ => 5,
+    };
     let mut found = Vec::new();
-    for func in ix.source(SOURCE).iter() {
+    for func in ix.source(source).iter() {
         let calls = func.calls_at();
         for &(site, callee) in &calls {
-            let addsd = site + 5;
+            let addsd = site + call;
             let Some(bytes) = ix.image.read(addsd, 8) else {
                 continue;
             };
@@ -200,13 +351,12 @@ pub fn relative_time(ix: &Index<'_>) -> Found<RelativeTime> {
         }
     }
     found.dedup();
-    let [mut found] = found[..] else {
+    let [found] = found[..] else {
         return Err(format!(
             "relative time: {} `round(x) + 0.5` sites, not 1",
             found.len()
         ));
     };
-    found.floor = floor_near(ix, found.round)?;
     Ok(found)
 }
 
@@ -313,6 +463,137 @@ mod tests {
         assert_eq!(ONE | (0x1E6C_1002 & !HALF_MASK), 0x1E6E_1002);
         assert_eq!(0x1E66_4021 & FRINTA_MASK, FRINTA);
         assert_eq!(0x1E6C_1002 & HALF_MASK, HALF);
+    }
+
+    /// A made-up Linux client: the next-change function, `relativeTime`, `round` and `floor`, a
+    /// GOT slot of `round`, and the constants. `rounds` is how often `relativeTime` calls it.
+    fn sysv_patches(rounds: usize, floors: usize) -> Found<Vec<CodePatch>> {
+        use crate::image::{DataHits, Format, Image, Segment, test_eh_frame};
+        use std::borrow::Cow;
+        const TEXT: usize = 0x1000;
+        const DATA: usize = 0x4000;
+        const EH: usize = 0x6000;
+        const RELATIVE: usize = TEXT + 0x100;
+        const ROUND: usize = TEXT + 0x200;
+        const FLOOR: usize = TEXT + 0x300;
+        let (slot, half, one, minus, location, name) = (
+            DATA,
+            DATA + 8,
+            DATA + 0x10,
+            DATA + 0x18,
+            DATA + 0x20,
+            DATA + 0x40,
+        );
+        let mut text = vec![0xCC; 0x500];
+        let mut put = |at: usize, parts: &[(&[u8], usize)]| {
+            let mut to = at - TEXT;
+            for &(op, target) in parts {
+                text[to..to + op.len()].copy_from_slice(op);
+                to += op.len();
+                if target != 0 {
+                    let disp = rel32(TEXT + to + 4, target).unwrap();
+                    text[to..to + 4].copy_from_slice(&disp);
+                    to += 4;
+                }
+            }
+            TEXT + to
+        };
+        let next_end = put(
+            TEXT,
+            &[
+                (&[0xE8], RELATIVE),
+                (&[0xFF, 0x15], slot),
+                (&ADDSD_XMM0_RIP, half),
+                (&[0x48, 0x8D, 0x15], location),
+                (&[0xC3], 0),
+            ],
+        );
+        // `mov r14, [rip + slot]`, the `call r14`s, `ret`.
+        let mut relative: Vec<(&[u8], usize)> = vec![(&[0x4C, 0x8B, 0x35], slot)];
+        relative.extend(vec![(&[0x41, 0xFF, 0xD6][..], 0); rounds]);
+        relative.push((&[0xC3], 0));
+        let relative_end = put(RELATIVE, &relative);
+        put(ROUND, &[(&[0xC3], 0)]);
+        let head = "66480f7ec04889c148c1e93481e1ff07000081f932040000775181f9fe030000763d81c101fcffff\
+                    48baffffffffffff0f0048d3ea4885c2743189c94889c648c1fe3f48bf000000000000f0ff48d3ff\
+                    4821d64801c64821f766480f6ec7c3660f57c9660f2ec175037a01c34885c07908f20f100d";
+        let head = (0..head.len() / 2)
+            .map(|i| u8::from_str_radix(&head[2 * i..2 * i + 2], 16).unwrap())
+            .collect::<Vec<_>>();
+        let mut funcs = vec![
+            (TEXT, next_end, None),
+            (RELATIVE, relative_end, None),
+            (ROUND, ROUND + 1, None),
+        ];
+        for n in 0..floors {
+            let at = FLOOR + 0x100 * n;
+            let end = put(at, &[(&head, minus), (&[0x66, 0x0F, 0x28, 0xC1, 0xC3], 0)]);
+            funcs.push((at, end, None));
+        }
+        let mut data = vec![0; 0x100];
+        for (at, word) in [
+            (slot, ROUND as u64),
+            (half, 0.5f64.to_bits()),
+            (one, 1.0f64.to_bits()),
+            (minus, (-1.0f64).to_bits()),
+            (location, name as u64),
+            (location + 8, SOURCE_ARM64.len() as u64),
+            (location + 16, 676 | 16 << 32),
+        ] {
+            data[at - DATA..at - DATA + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        data[name - DATA..name - DATA + SOURCE_ARM64.len()]
+            .copy_from_slice(SOURCE_ARM64.as_bytes());
+        let segment = |addr, bytes, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let image = Image {
+            path: "mock".into(),
+            format: Format::Elf,
+            build_id: None,
+            segments: vec![
+                segment(TEXT, text, true),
+                segment(DATA, data, false),
+                segment(EH, test_eh_frame(EH, &funcs), false),
+            ],
+            eh_frame_hdr: Some(EH),
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        floor_patches(&Index::new(&image, Isa::X86_64 { win64: false }))
+    }
+
+    #[test]
+    fn on_linux_the_load_and_the_call_of_round_become_direct_ones_of_floor() {
+        let patches = sysv_patches(ROUNDS, 1).unwrap();
+        let bytes = patches
+            .iter()
+            .map(|p| (p.site, p.patched[..p.len].to_vec()))
+            .collect::<Vec<_>>();
+        // `lea r14, [rip + floor]`; `addr32 call floor`; the 1.0 eight bytes past the 0.5.
+        let disp = |next: usize| rel32(next, 0x1300).unwrap().to_vec();
+        assert_eq!(
+            bytes,
+            [
+                (0x1100, [vec![0x4C, 0x8D, 0x35], disp(0x1107)].concat()),
+                (0x1005, [vec![0x67, 0xE8], disp(0x100B)].concat()),
+                (0x100F, rel32(0x1013, 0x4010).unwrap().to_vec()),
+            ]
+        );
+    }
+
+    #[test]
+    fn on_linux_another_count_of_rounds_or_of_floors_is_a_miss() {
+        assert!(sysv_patches(ROUNDS - 1, 1).is_err());
+        assert!(sysv_patches(ROUNDS + 1, 1).is_err());
+        assert!(sysv_patches(ROUNDS, 0).is_err());
+        assert!(sysv_patches(ROUNDS, 2).is_err());
     }
 
     #[test]
