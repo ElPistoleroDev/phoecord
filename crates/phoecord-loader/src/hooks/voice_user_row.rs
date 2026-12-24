@@ -151,6 +151,14 @@ mod hook {
         usize,
     ) -> usize;
 
+    /// What makes the new channel list's row values: `make(out, app, has_guild, guild, viewer,
+    /// &record, scale)`.
+    #[cfg(windows)]
+    pub(super) type ListFn = RowFn;
+    #[cfg(target_os = "linux")]
+    pub(super) type ListFn =
+        unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize, f32) -> usize;
+
     pub(super) static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
     pub(super) static LIST_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
@@ -175,19 +183,22 @@ mod hook {
     /// unless it is prepared already; the caller installs the set.
     ///
     /// # Safety
-    /// `target` must be the entry of that function, found by its locator on Windows x64, which
-    /// only reads the record its sixth argument points at.
+    /// `target` must be the entry of that function, found by its locator, which only reads the
+    /// record its sixth argument points at and takes no more than [`ListFn`] passes on.
     pub unsafe fn install_list(set: &mut HookSet, target: usize) -> Result<(), HookError> {
         if LIST_ORIGINAL.load(Ordering::Acquire) != 0 {
             return Ok(());
         }
-        // SAFETY: forwarded from the caller's contract; `list_row` passes twelve words on as they
-        // came, but for the record. The float among them is on the stack on Windows x64.
-        let hook = unsafe { set.add(target as *const (), list_row as RowFn as *const ()) }?;
+        // SAFETY: forwarded from the caller's contract; `list_row` passes its arguments on as they
+        // came, but for the record.
+        let hook = unsafe { set.add(target as *const (), list_row as ListFn as *const ()) }?;
         LIST_ORIGINAL.store(hook.original() as usize, Ordering::Release);
         Ok(())
     }
 
+    /// The new channel list's: seven arguments, the last a float (`scale`), which goes on the stack
+    /// on Windows x64 and so is one of the words passed on.
+    #[cfg(windows)]
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe extern "C-unwind" fn list_row(
         out: usize,
@@ -204,6 +215,39 @@ mod hook {
         a12: usize,
     ) -> usize {
         let mut copy = Copied([0; RECORD_MAX]);
+        let drawn = list_record(flag, guild, record, &mut copy);
+        // SAFETY: the trampoline stored before install, called with the arguments given here;
+        // `drawn` is the caller's record or a copy of all of it, alive until this returns.
+        unsafe {
+            let original: ListFn = std::mem::transmute(LIST_ORIGINAL.load(Ordering::Acquire));
+            original(out, a2, flag, guild, a5, drawn, a7, a8, a9, a10, a11, a12)
+        }
+    }
+
+    /// The same on Linux: six words in registers and `scale` in `xmm0`, which the hook's own code
+    /// may write over and so has to be named. The locator refuses a build that takes any more.
+    #[cfg(target_os = "linux")]
+    pub(super) unsafe extern "C-unwind" fn list_row(
+        out: usize,
+        a2: usize,
+        flag: usize,
+        guild: usize,
+        a5: usize,
+        record: usize,
+        scale: f32,
+    ) -> usize {
+        let mut copy = Copied([0; RECORD_MAX]);
+        let drawn = list_record(flag, guild, record, &mut copy);
+        // SAFETY: as on Windows.
+        unsafe {
+            let original: ListFn = std::mem::transmute(LIST_ORIGINAL.load(Ordering::Acquire));
+            original(out, a2, flag, guild, a5, drawn, scale)
+        }
+    }
+
+    /// The record the new channel list's row is made of: the client's own at `record`, or `copy`
+    /// where a part draws the row from other values.
+    fn list_record(flag: usize, guild: usize, record: usize, copy: &mut Copied) -> usize {
         let copied = catch_unwind(AssertUnwindSafe(|| {
             let row = Row {
                 user: row_user(&ProcessMemory, record),
@@ -214,19 +258,13 @@ mod hook {
                 arg9: 0,
             };
             let edits: Vec<_> = parts().flat_map(|p| p.record(&row)).collect();
-            edited(&ProcessMemory, record, &edits, &mut copy)
+            edited(&ProcessMemory, record, &edits, copy)
         }))
         .unwrap_or(false);
-        let drawn = if copied {
-            (&raw const copy) as usize
+        if copied {
+            std::ptr::from_ref(copy) as usize
         } else {
             record
-        };
-        // SAFETY: the trampoline stored before install, called with the arguments given here;
-        // `drawn` is the caller's record or a copy of all of it, alive until this returns.
-        unsafe {
-            let original: RowFn = std::mem::transmute(LIST_ORIGINAL.load(Ordering::Acquire));
-            original(out, a2, flag, guild, a5, drawn, a7, a8, a9, a10, a11, a12)
         }
     }
 
@@ -410,6 +448,7 @@ mod tests {
             out
         }
 
+        #[cfg(windows)]
         #[allow(clippy::too_many_arguments)]
         unsafe extern "C-unwind" fn list_values(
             out: usize,
@@ -427,6 +466,22 @@ mod tests {
         ) -> usize {
             // SAFETY: the test's own buffers, the record where the other builder has it.
             unsafe { builder(out, a2, a3, a4, record, a5, a7, a8, a9, a10, a11, a12) }
+        }
+
+        /// The scale has to arrive in its own register: 1.25 counts as 57.
+        #[cfg(target_os = "linux")]
+        unsafe extern "C-unwind" fn list_values(
+            out: usize,
+            a2: usize,
+            a3: usize,
+            a4: usize,
+            a5: usize,
+            record: usize,
+            scale: f32,
+        ) -> usize {
+            let rest = if scale == 1.25 { 57 } else { 0 };
+            // SAFETY: the test's own buffers, the record where the other builder has it.
+            unsafe { builder(out, a2, a3, a4, record, a5, rest, 0, 0, 0, 0, 0) }
         }
 
         struct Yours;
@@ -463,9 +518,13 @@ mod tests {
             assert_eq!(SEEN.load(Ordering::SeqCst), flags + 0x1000);
             assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
             // The new channel list's: the record is the sixth argument.
-            hook::LIST_ORIGINAL.store(list_values as hook::RowFn as usize, Ordering::SeqCst);
+            hook::LIST_ORIGINAL.store(list_values as hook::ListFn as usize, Ordering::SeqCst);
             // SAFETY: as above.
+            #[cfg(windows)]
             let ret = unsafe { hook::list_row(at, 2, 3, 0x1000, 5, record, 7, 8, 9, 10, 11, 12) };
+            // SAFETY: as above.
+            #[cfg(target_os = "linux")]
+            let ret = unsafe { hook::list_row(at, 2, 3, 0x1000, 5, record, 1.25) };
             assert_eq!((ret, out), (at, [flags, 0x1000 + 67]));
             assert_eq!(r.0[0x71..0x73], [0, 0], "the client's own record");
         }

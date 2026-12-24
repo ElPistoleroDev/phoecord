@@ -578,6 +578,22 @@ fn voice_marks(
         "fake deafen: marks on your own voice row prepared (mute +{:#x}, deafen +{:#x})",
         flags.self_mute, flags.self_deaf
     ));
+    // Discord's new channel list makes its rows elsewhere, out of the same record.
+    let list = match crate::structural::layouts().map(|l| &l.voice_list_row) {
+        // SAFETY: the unique match of that function's locator in this image, which checked that it
+        // takes what the hook passes on.
+        Some(Ok(rva)) => {
+            unsafe { voice_user_row::install_list(set, base + rva) }.map_err(|e| e.to_string())
+        }
+        miss => Err(miss
+            .and_then(|m| m.as_ref().err())
+            .map_or("no structural layouts", String::as_str)
+            .to_owned()),
+    };
+    log.log(&match list {
+        Ok(()) => "fake deafen: marks in the new channel list prepared".to_owned(),
+        Err(why) => format!("fake deafen: no marks in the new channel list ({why})"),
+    });
     true
 }
 
