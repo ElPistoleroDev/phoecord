@@ -142,6 +142,7 @@ fn choice_in(config: &Config) -> Choice {
 }
 
 /// What is known of the engine's rule for [`SYSTEM`], one of the three below.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 static ENGINE: AtomicU8 = AtomicU8::new(ENGINE_UNREAD);
 /// The engine is not loaded yet, or not read yet.
 const ENGINE_UNREAD: u8 = 0;
