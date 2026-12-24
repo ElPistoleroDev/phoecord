@@ -12,8 +12,9 @@
 //!   compares the state's type with the workspace's `TypeId`, a constant of the image.
 //!
 //! Linux x86-64 (2.0.101989 to 2.0.102198) has the same functions with the same arguments. Its
-//! workspace is not looked for: the hook cannot find the one in use there (its walk of the app's
-//! entities knows the Windows code only), so the pill's menu gets no "Edit Role".
+//! workspace is not looked for yet, so the pill's menu gets no "Edit Role".
+
+use iced_x86::Register;
 
 use crate::{
     Found,
@@ -90,6 +91,7 @@ pub fn role_menus(ix: &Index<'_>) -> Found<RoleMenus> {
         crate::locate::entry_hookable(ix, hooked)?;
     }
     // The opening takes the pointer's place as two floats, which its hook passes on.
+    super::floats::only_floats(ix, open, &[Register::XMM0, Register::XMM1])?;
     for hooked in [copy_id, mention.start] {
         super::floats::no_floats(ix, hooked)?;
     }
@@ -227,6 +229,12 @@ mod tests {
     /// The menus of a made-up client, whose click's vtable says a value of `size` bytes and whose
     /// function that opens the pill's menu is called `opens` times.
     fn menus(win64: bool, size: usize, opens: usize) -> Found<RoleMenus> {
+        // unpcklps xmm0, xmm1.
+        menus_with(win64, size, opens, &[0x0F, 0x14, 0xC1])
+    }
+
+    /// [`menus`], the function that opens the pill's menu starting with `opening`.
+    fn menus_with(win64: bool, size: usize, opens: usize, opening: &[u8]) -> Found<RoleMenus> {
         const EH: usize = 0x8000;
         const MENTION: usize = BASE + 0x80;
         const ENTRY: usize = BASE + 0x180;
@@ -266,6 +274,9 @@ mod tests {
         put(OPEN, None, &[]);
         put(ENTRY, Some(DATA), &[]);
         put(CLICK, None, &[]);
+        code[OPEN - BASE..][..opening.len()].copy_from_slice(opening);
+        code[OPEN - BASE + opening.len()] = 0xC3;
+        funcs[3].1 = OPEN + opening.len() + 1;
         let mut img = image(Format::Elf, code);
         for (addr, bytes) in [(DATA, data), (EH, test_eh_frame(EH, &funcs))] {
             img.segments.push(Segment {
@@ -292,6 +303,15 @@ mod tests {
                     workspace: None,
                 })
             );
+        }
+    }
+
+    #[test]
+    fn an_opening_that_takes_other_floats_than_the_place_is_a_miss_on_linux() {
+        // Nothing; unpcklps xmm0, xmm1 and movaps xmm8, xmm2.
+        for opening in [&[][..], &[0x0F, 0x14, 0xC1, 0x44, 0x0F, 0x28, 0xC2]] {
+            assert!(menus_with(false, 16, 1, opening).is_err());
+            assert!(menus_with(true, 16, 1, opening).is_ok());
         }
     }
 

@@ -80,6 +80,7 @@ pub fn member_header(ix: &Index<'_>) -> Found<MemberHeader> {
             "the header builder {builder:#x} does not read a colour at palette +{CHANNELS_DEFAULT_AT:#x}"
         ));
     }
+    super::floats::no_floats(ix, builder)?;
     let args = stack_arity(ix, &func)
         .ok_or_else(|| format!("the header builder {builder:#x} reads no stack argument"))?;
     let theme = func
@@ -153,6 +154,11 @@ mod tests {
     /// An image whose header builder reads its last argument at `[rsp + last]` in its own frame of
     /// 0x28 bytes, and whose theme lookup is called from `callers` more places.
     fn find(win64: bool, last: u8, callers: usize) -> Found<MemberHeader> {
+        find_with(win64, last, callers, &[])
+    }
+
+    /// [`find`], the header builder starting with `first`.
+    fn find_with(win64: bool, last: u8, callers: usize, first: &[u8]) -> Found<MemberHeader> {
         let mut text = vec![0xCC; 0x2000];
         let mut funcs = Vec::new();
         let mut put = |at: usize, code: &[u8]| {
@@ -168,7 +174,8 @@ mod tests {
 
         // `sub rsp, 28h; mov r10, [rsp + last]; call theme; mov eax, [rax + 1FCh]; lea rdx, label;
         // add rsp, 28h; ret`.
-        let mut code = vec![0x48, 0x83, 0xEC, 0x28];
+        let mut code = first.to_vec();
+        code.extend([0x48, 0x83, 0xEC, 0x28]);
         code.extend([0x4C, 0x8B, 0x94, 0x24, last, 0, 0, 0]);
         code.extend(rel(BUILDER + code.len(), &[0xE8], THEME));
         code.extend([0x8B, 0x80, 0xFC, 0x01, 0, 0]);
@@ -235,6 +242,15 @@ mod tests {
                 "win64: {win64}"
             );
         }
+    }
+
+    #[test]
+    fn a_header_builder_that_takes_a_float_is_refused_on_linux() {
+        // movaps xmm8, xmm0.
+        let float = [0x44, 0x0F, 0x28, 0xC0];
+        let why = find_with(false, 0x58, THEME_CALLERS, &float).unwrap_err();
+        assert!(why.contains("takes a float"), "{why}");
+        assert!(find_with(true, 0x88, THEME_CALLERS, &float).is_ok());
     }
 
     #[test]

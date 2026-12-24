@@ -5,7 +5,9 @@
 //! row), `call_timer_stack`, `panel_buttons` (the account
 //! panel's plugin buttons), `owner_crown`, `open_server`, `element_ids` (the element ID
 //! recorder), `header_nodes` (the message header's name hooks on 2.0.x), `panel_room` (the lists' room
-//! under SpotifyControls' card), `hover_bar` (Translate's button in the client's message toolbar).
+//! under SpotifyControls' card), `hover_bar` (Translate's button in the client's message toolbar),
+//! `member_header` and `voice_colours` (RoleColorEverywhere's role headers and voice users),
+//! `dm_name` (UserVoiceShow's badge in the DM list).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";

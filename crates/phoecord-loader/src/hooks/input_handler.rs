@@ -15,7 +15,8 @@
 //!    state), the version (the id's low half) at +4, the state's `Box<dyn Any>` at +8/+0x10. The
 //!    slot index is the id's high half. A leased slot (tag 1, same version) is skipped.
 //! 2. **The type, from bytes** ([`type_id_of`]): each `Any` vtable's `type_id` (vtable+0x18) is
-//!    `mov rax,rcx; movups xmm0,[rip+X]; movups [rcx],xmm0; ret`; for `RichTextState` the
+//!    `mov rax,rcx; movups xmm0,[rip+X]; movups [rcx],xmm0; ret` (`rdi` for `rcx` on Linux,
+//!    where the map and its slots are laid out the same); for `RichTextState` the
 //!    16-byte id at `X` is followed by the type's name ([`RICH_TEXT_STATE`]). Only a state whose
 //!    vtable's `type_id` loads that id is read as a `RichTextState`.
 //! 3. **Which editor** ([`DraftReader`]): the window's input handler (a `(data, vtable)` pair
@@ -63,23 +64,30 @@ const MAX_SLOTS: usize = 1 << 22;
 
 /// `Any::type_id` in a vtable.
 const ANY_TYPE_ID: usize = 0x18;
-/// `mov rax,rcx; movups xmm0,[rip+disp32]; movups [rcx],xmm0; ret`; `None` is the displacement.
-const TYPE_ID_FN: [Option<u8>; 14] = [
-    Some(0x48),
-    Some(0x89),
-    Some(0xc8),
-    Some(0x0f),
-    Some(0x10),
-    Some(0x05),
-    None,
-    None,
-    None,
-    None,
-    Some(0x0f),
-    Some(0x11),
-    Some(0x01),
-    Some(0xc3),
-];
+/// `mov rax,rcx; movups xmm0,[rip+disp32]; movups [rcx],xmm0; ret`, the result's address being the
+/// first argument: `rcx` on Win64, `rdi` on System V (Linux 2.0.101989 to 2.0.102201). `None` is
+/// the displacement.
+const TYPE_ID_FNS: [[Option<u8>; 14]; 2] = [type_id_fn(0xc8, 0x01), type_id_fn(0xf8, 0x07)];
+
+/// The shape of a `type_id` whose `mov` and store have these operand bytes.
+const fn type_id_fn(mov: u8, store: u8) -> [Option<u8>; 14] {
+    [
+        Some(0x48),
+        Some(0x89),
+        Some(mov),
+        Some(0x0f),
+        Some(0x10),
+        Some(0x05),
+        None,
+        None,
+        None,
+        None,
+        Some(0x0f),
+        Some(0x11),
+        Some(store),
+        Some(0xc3),
+    ]
+}
 /// Where the displacement is, and the end of the `movups` load it is relative to.
 const TYPE_ID_DISP: usize = 6;
 const TYPE_ID_RIP: usize = 10;
@@ -214,7 +222,7 @@ pub fn entities_of(
 }
 
 /// The 16-byte type id an `Any` vtable's `type_id` returns, and where it is loaded from, read
-/// from the function's bytes (it must be the [`TYPE_ID_FN`] shape, all of it in the image).
+/// from the function's bytes (it must be one of the [`TYPE_ID_FNS`] shapes, all of it in the image).
 pub fn type_id_of(
     mem: &dyn Memory,
     image: &Range<usize>,
@@ -226,14 +234,15 @@ pub fn type_id_of(
     let f = mem
         .word(vtable + ANY_TYPE_ID)
         .filter(|f| image.contains(f))?;
-    let mut code = [0u8; TYPE_ID_FN.len()];
+    let mut code = [0u8; TYPE_ID_FNS[0].len()];
     if !mem.read(f, &mut code) {
         return None;
     }
-    let shaped = code
-        .iter()
-        .zip(TYPE_ID_FN)
-        .all(|(b, want)| want.is_none_or(|w| *b == w));
+    let shaped = TYPE_ID_FNS.iter().any(|shape| {
+        code.iter()
+            .zip(shape)
+            .all(|(b, want)| want.is_none_or(|w| *b == w))
+    });
     if !shaped {
         return None;
     }
@@ -938,6 +947,9 @@ pub fn image_range() -> Option<Range<usize>> {
     }
 }
 
+/// None off Windows, which keeps the [`DraftReader`] and what it feeds off there: its walk to the
+/// editor was only seen working on Windows. A caller that needs the image itself takes
+/// [`super::image_range`].
 #[cfg(not(windows))]
 pub fn image_range() -> Option<Range<usize>> {
     None

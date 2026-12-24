@@ -3657,12 +3657,14 @@ fn install_emoji_command_patch(
     }
 }
 
-/// Whether the user switched RoleColorEverywhere on with `voiceUsers` (P.97).
+/// Whether the user switched RoleColorEverywhere on with `voiceUsers` (P.97), and this launch does
+/// not leave it out (`PHOECORD_SKIP=voice_colours`).
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn voice_users_on() -> bool {
     use phoecord_transport::config::{Config, Paths};
     let paths = Paths::resolve();
-    paths.config.is_file()
+    !crate::hooks::skip::skipped("voice_colours")
+        && paths.config.is_file()
         && Config::load(&paths.config).is_ok_and(|cfg| {
             cfg.is_enabled("role_color_everywhere")
                 && crate::worker::plugin_flag(&cfg, "role_color_everywhere", "voiceUsers", true)
@@ -3818,6 +3820,10 @@ fn install_member_header(log: &Logger) -> bool {
                 && crate::worker::plugin_flag(&cfg, "role_color_everywhere", "memberList", true)
         });
         if !on {
+            return false;
+        }
+        if crate::hooks::skip::skipped("member_header") {
+            log.log(&format!("{id}: off (PHOECORD_SKIP)"));
             return false;
         }
         let Some(found) = structural().map(|s| &s.targets.member_header) else {

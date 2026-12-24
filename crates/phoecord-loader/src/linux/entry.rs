@@ -643,6 +643,10 @@ fn voice_colours(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> V
     if !on {
         return Vec::new();
     }
+    if crate::hooks::skip::skipped("voice_colours") {
+        log.log("role colours: no voice users (PHOECORD_SKIP)");
+        return Vec::new();
+    }
     let Some(targets) = crate::structural::current().map(|s| &s.targets) else {
         log.log("role colours: no voice users (no structural locators on this build)");
         return Vec::new();

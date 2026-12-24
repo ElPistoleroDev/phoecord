@@ -153,7 +153,8 @@ impl<M: MemoryWrite> ViewerZoom<M> {
             inbox: &WHEEL,
             hook_messages: true,
             layout,
-            image: crate::hooks::input_handler::image_range(),
+            // The first is Windows' own, the second is set at start on Linux.
+            image: crate::hooks::input_handler::image_range().or_else(crate::hooks::image_range),
             settings,
             session: Mutex::new(Session::new()),
             writes: AtomicBool::new(layout.zoom_writable),
@@ -583,6 +584,17 @@ mod tests {
     /// entity map and taken only when its vtable's `type_id` is the layout's.
     #[test]
     fn a_pan_kept_in_its_own_entity_is_read_and_written_through_the_entity_map() {
+        // `type_id`: mov rax,rcx; movups xmm0,[rip+0x16]; movups [rcx],xmm0; ret, and the same with
+        // rdi, as Linux passes the result's address.
+        pan_in_an_entity(&[
+            0x48, 0x89, 0xc8, 0x0f, 0x10, 0x05, 0x16, 0, 0, 0, 0x0f, 0x11, 0x01, 0xc3,
+        ]);
+        pan_in_an_entity(&[
+            0x48, 0x89, 0xf8, 0x0f, 0x10, 0x05, 0x16, 0, 0, 0, 0x0f, 0x11, 0x07, 0xc3,
+        ]);
+    }
+
+    fn pan_in_an_entity(type_id_fn: &[u8]) {
         const IMAGE: usize = 0x40_000;
         const APP: usize = 0x50_000;
         const SLOTS: usize = 0x60_000;
@@ -610,15 +622,9 @@ mod tests {
         mem.put_word(slot + 8, PAN_STATE);
         let vtable = IMAGE + 0x100;
         mem.put_word(slot + 0x10, vtable);
-        // `type_id`: mov rax,rcx; movups xmm0,[rip+0x16]; movups [rcx],xmm0; ret.
         let f = IMAGE + 0x200;
         mem.put_word(vtable + 0x18, f);
-        mem.put_bytes(
-            f,
-            &[
-                0x48, 0x89, 0xc8, 0x0f, 0x10, 0x05, 0x16, 0, 0, 0, 0x0f, 0x11, 0x01, 0xc3,
-            ],
-        );
+        mem.put_bytes(f, type_id_fn);
         mem.put_bytes(f + 0x20, &TYPE);
         mem.put(PAN_STATE + 0x28, 30.0);
         mem.put(PAN_STATE + 0x2c, 12.0);

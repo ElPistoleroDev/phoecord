@@ -6598,6 +6598,10 @@ fn prepare_linux_member_header(log: &Logger, set: &mut crate::hook::HookSet, bas
     {
         return false;
     }
+    if crate::hooks::skip::skipped("member_header") {
+        log.log(&format!("{ID}: off (PHOECORD_SKIP)"));
+        return false;
+    }
     let out: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let before = set.len();
     let prepared = found.and_then(|h| {
@@ -6790,6 +6794,9 @@ pub fn dm_name_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &
         || !plugin_flag(&config, "user_voice_show", "showInMemberList", true)
     {
         return;
+    }
+    if crate::hooks::skip::skipped("dm_name") {
+        return log.log("dm name: off (PHOECORD_SKIP)");
     }
     let Some(layouts) = crate::structural::layouts() else {
         return log.log("dm name: off (no structural layouts)");
