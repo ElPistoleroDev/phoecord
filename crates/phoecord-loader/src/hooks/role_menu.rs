@@ -19,10 +19,12 @@
 //! manage roles, come from the names model ([`phoecord_plugins::names::Names::role`]); a role it
 //! does not know gets no entry.
 //!
-//! Windows x64, Discord 2.0.x. The functions come from `phoecord_sigs::locate::role_menu`; a
-//! build where they are not found keeps its own menus.
+//! x86-64, Discord 2.0.x. On Linux "Edit Role" is not offered in a pill's menu (the client's
+//! workspace is not found there), and "View Role Icon" always opens the window. The functions
+//! come from `phoecord_sigs::locate::role_menu`; a build where they are not found keeps its own
+//! menus.
 
-#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#![cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 
 use crate::ui::context_menu::{RecordShape, inline_id, known_label_form, write_icon};
 use phoecord_plugins::better_role_context::{self as plugin, Entry};
@@ -202,17 +204,19 @@ fn element_id(entry: Entry) -> &'static str {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::{Parts, Workspace, prepare};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{Added, ID, click_of, clicked, element_id, insert, last, record};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::element::intern;
     use crate::hooks::guard::{Breaker, LogFn};
+    #[cfg(windows)]
+    use phoecord_plugins::better_role_context::SIDE;
     use phoecord_plugins::better_role_context::{
-        Entry, KEY_FORMAT, SIDE, color_text, entries, format_of, icon_url, window,
+        Entry, KEY_FORMAT, color_text, entries, format_of, icon_url, window,
     };
     use phoecord_plugins::names::shared_names;
     use phoecord_transport::modal::ModalSink;
@@ -328,6 +332,7 @@ mod install {
         window: usize,
         cx: usize,
     ) -> Result<(), &'static str> {
+        #[cfg(windows)]
         use crate::hooks::abi::Memory;
         use crate::hooks::input_handler::{entities_of, image_range};
         let mem = crate::hooks::ProcessMemory;
@@ -539,6 +544,25 @@ mod install {
         made
     }
 
+    /// Opens the picture at `url` in the client's own viewer; `false` where that is not possible.
+    ///
+    /// # Safety
+    /// On the UI thread, with the main window and the app it is drawn with.
+    #[cfg(windows)]
+    unsafe fn in_viewer(url: &str, me: u64, window: usize, app: usize) -> bool {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { crate::hooks::avatar_viewer::show(url, SIDE, me, window, app) }
+    }
+
+    /// The viewer is hooked on Windows only.
+    ///
+    /// # Safety
+    /// None; unsafe as its Windows form is.
+    #[cfg(not(windows))]
+    unsafe fn in_viewer(_url: &str, _me: u64, _window: usize, _app: usize) -> bool {
+        false
+    }
+
     /// Drop of a click's value: nothing to free (it is pinned).
     extern "C" fn keep(_value: usize) {}
 
@@ -588,10 +612,7 @@ mod install {
                     && main(&crate::hooks::modal::LAYER_APP, cx)
                     && main(&crate::hooks::modal::LAYER_WINDOW, win)
                     // SAFETY: a click runs on the UI thread; both were just checked.
-                    && unsafe {
-                        let url = icon_url(role, &hash, format);
-                        crate::hooks::avatar_viewer::show(&url, SIDE, me, win, cx)
-                    }
+                    && unsafe { in_viewer(&icon_url(role, &hash, format), me, win, cx) }
                 {
                     return;
                 }

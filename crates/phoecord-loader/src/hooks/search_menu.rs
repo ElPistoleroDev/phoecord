@@ -17,10 +17,11 @@
 //! The rows' texts live as long as the client and are handed over with a capacity of zero, which
 //! Rust never frees; a list that has to grow moves to a new buffer of the client's allocator.
 //!
-//! Windows x64, Discord 2.0.x. The functions come from `phoecord_sigs::locate::search_menu`; a
-//! build where they are not found keeps its own menu, and the filters can still be typed.
+//! x86-64, Windows and Linux, Discord 2.0.x. The functions come from
+//! `phoecord_sigs::locate::search_menu`; a build where they are not found keeps its own menu, and
+//! the filters can still be typed.
 
-#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#![cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 
 use phoecord_plugins::better_search::{answers, keys};
 use std::sync::LazyLock;
@@ -220,10 +221,10 @@ unsafe fn without_icon(nodes: *mut usize) -> Option<usize> {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::{Parts, prepare};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{GO_ON, ID, add_rows, chosen, entry, ours, without_icon};
     use crate::hook::{HookError, HookSet};

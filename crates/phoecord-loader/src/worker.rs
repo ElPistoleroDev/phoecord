@@ -470,12 +470,7 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_sounds(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let member_header = prepare_linux_member_header(log, set, base);
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        dm_name_surface(scan, base, log);
-        image_zoom_surface(&mut hooks, Some(scan.build), Ok(()), log);
-    }
+    prepare_linux_chat_and_menus(log, set, scan, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -6103,6 +6098,114 @@ fn prepare_linux_sounds(log: &Logger, set: &mut crate::hook::HookSet, base: usiz
     // SAFETY: the structural locators ran on the client's image, which is at `base`.
     if let Some(on) = unsafe { crate::hooks::sounds::prepare_configured(log, set, base, &config) } {
         log.log(&on);
+    }
+}
+
+/// Linux: the detours of BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterSearch and
+/// BetterRoleContext, each prepared in the views' hook set when its plugin is on. One that is not
+/// found, or whose prologue is refused, is taken back whole and turns off that plugin's part alone.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_chat_and_menus(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) {
+    use crate::hook::{HookError, HookSet};
+    use crate::hooks::{
+        gif_picker_start, loading_tip, quick_switcher, role_menu, search_menu, skip::skipped,
+    };
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    // SAFETY (both): the structural locators ran on the client's image, which is at `base`.
+    for on in [
+        unsafe { loading_tip::prepare_configured(log, set, base, &config) },
+        unsafe { quick_switcher::prepare_configured(log, set, base, &config) },
+    ]
+    .into_iter()
+    .flatten()
+    {
+        log.log(&on);
+    }
+    let wanted = |id: &str, hook: &str| config.is_enabled(id) && !skipped(hook);
+    let Some(layouts) = crate::structural::layouts() else {
+        return log.log("chat and menu hooks: off (no structural layouts)");
+    };
+    let mut put = |id: &str, prepare: &mut dyn FnMut(&mut HookSet) -> Result<String, String>| {
+        let before = set.len();
+        match prepare(set) {
+            Ok(on) => log.log(&format!("{id}: {on}")),
+            Err(e) => {
+                let _ = set.roll_back(before);
+                log.log(&format!("{id}: off ({e})"));
+            }
+        }
+    };
+    let hook_log = || -> crate::hooks::guard::LogFn {
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l))
+    };
+    let refused = |e: HookError| e.to_string();
+    let allocator = || {
+        let found = scan.allocator().map_err(|e| e.to_string())?;
+        Ok::<_, String>((
+            base + found.rva as usize,
+            base + found.target.dealloc_rva as usize,
+        ))
+    };
+    if wanted(gif_picker_start::ID, "gif_picker_start") {
+        put(gif_picker_start::ID, &mut |set| {
+            let found = layouts.gif_picker_start.clone()?;
+            // SAFETY: the target is the unique match of its locator in this image, and the mode
+            // byte comes from the picker's own render.
+            unsafe {
+                gif_picker_start::prepare(set, base + found.new, found.mode, found.favorites)
+            }
+            .map_err(refused)?;
+            Ok(format!(
+                "on (GifPicker::new rva {:#x}, mode byte +{:#x}, favorites {})",
+                found.new, found.mode, found.favorites
+            ))
+        });
+    }
+    if wanted(search_menu::ID, "search_menu") {
+        put(search_menu::ID, &mut |set| {
+            let found = layouts.search_menu.clone()?;
+            let parts = search_menu::Parts {
+                rows: base + found.rows,
+                draw: base + found.draw,
+                choose: base + found.choose,
+                free: base + found.free,
+                allocator: allocator()?,
+            };
+            // SAFETY: every function is the unique match of its locator in this image.
+            unsafe { search_menu::prepare(set, parts, hook_log()) }.map_err(refused)?;
+            Ok(format!("its filters are in the search menu ({found:x?})"))
+        });
+    }
+    if wanted(role_menu::ID, "role_menu") {
+        put(role_menu::ID, &mut |set| {
+            let found = layouts.role_menus.clone()?;
+            let size = layouts.menu_item_size.clone()?;
+            let icon = layouts.menu_icon.clone()?;
+            let parts = role_menu::Parts {
+                copy_id: base + found.copy_id,
+                open: base + found.open,
+                mention: base + found.mention,
+                settings: base + found.settings,
+                workspace: found.workspace.map(|w| role_menu::Workspace {
+                    update: base + w.update,
+                    type_id: base + w.type_id,
+                }),
+                allocator: allocator()?,
+                size,
+                icon_field: icon.field,
+                icon: Box::new(move |name| icon.id(name).unwrap_or(icon.none)),
+            };
+            // SAFETY: every function is the unique match of its locator in this image, and the
+            // record's size and icon field were read from its own menus.
+            unsafe { role_menu::prepare(set, parts, hook_log()) }.map_err(refused)?;
+            Ok(format!("on in the role menus ({found:x?})"))
+        });
     }
 }
 

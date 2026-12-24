@@ -9,8 +9,8 @@
 //! The text is a `SharedString` in its `&'static str` form, which the client copies and never
 //! frees; the quotes are interned, so they stay valid after an edit.
 //!
-//! Windows x64. `[plugins.loading_quotes]`, off by default: `enabled` is read when the client
-//! starts, the settings again after each edit of the settings page.
+//! x86-64, Windows and Linux. `[plugins.loading_quotes]`, off by default: `enabled` is read when
+//! the client starts, the settings again after each edit of the settings page.
 
 use crate::hooks::element::{SharedString, intern};
 use phoecord_plugins::loading_quotes::{self, DEFAULT_DELIMITER, DELIMITER, PRESETS, QUOTES};
@@ -64,7 +64,7 @@ pub fn apply(config: &Config) {
 }
 
 /// The quote for the client's tip `index`, one of `count`; `None` for the client's own.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 fn quote(index: usize, count: usize) -> Option<&'static str> {
     // The screen is being drawn: an edit in progress is not waited for.
     let lines = LINES.try_read().ok()?;
@@ -75,7 +75,7 @@ fn quote(index: usize, count: usize) -> Option<&'static str> {
 
 /// A tip that is only a text, as the client writes one.
 #[repr(C)]
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 struct Tip {
     tag: u64,
     text: SharedString,
@@ -86,7 +86,7 @@ const _: () = {
     assert!(std::mem::offset_of!(Tip, text) == TEXT_AT);
 };
 
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 impl Tip {
     fn of(quote: &'static str) -> Tip {
         Tip {
@@ -96,10 +96,10 @@ impl Tip {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::prepare_configured;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{ID, LINES, Tip};
     use crate::hook::HookSet;

@@ -17,10 +17,10 @@
 //! Everything read is checked first; the first thing that is not as the locator said turns the
 //! hook off for this run, with a line in the log.
 //!
-//! Windows x64. `[plugins.quick_switcher_filter]`, off by default: `enabled` is read when the
-//! client starts, `others` again after each edit of the settings page.
+//! x86-64, Windows and Linux. `[plugins.quick_switcher_filter]`, off by default: `enabled` is read
+//! when the client starts, `others` again after each edit of the settings page.
 
-#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#![cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 
 use crate::hooks::abi::Memory;
 use phoecord_plugins::quick_switcher_filter::{self, OTHERS, Others};
@@ -246,10 +246,10 @@ unsafe fn filter(
     Ok(Some(seen))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::prepare_configured;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{HIDE, ID, MODE, OFF, Seen};
     use crate::hook::HookSet;
@@ -263,8 +263,8 @@ mod install {
     use std::sync::{Arc, OnceLock};
 
     /// `search(out, client, text, text_len, ..) -> out`: seven arguments on the builds read, three
-    /// of them on the stack. Three more stack words are passed on as they are, so one argument
-    /// more in a later build still arrives.
+    /// of them on the stack (one on Linux). Three more stack words are passed on as they are, so
+    /// one argument more in a later build still arrives.
     type SearchFn = unsafe extern "C-unwind" fn(
         usize,
         usize,

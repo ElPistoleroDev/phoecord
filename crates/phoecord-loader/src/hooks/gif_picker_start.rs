@@ -13,8 +13,8 @@
 //! page). The byte's offset and the favourites value are read from the render by
 //! `phoecord_sigs::locate::gif_picker_start`; nothing here is a fixed address.
 //!
-//! Windows x64. The constructor takes the out pointer in the first argument register and
-//! returns it, with more arguments after (four, one on the stack on 2.0.101321): the detour
+//! x86-64, Windows and Linux. The constructor takes the out pointer in the first argument register
+//! and returns it, with more arguments after (four, one on the stack on 2.0.101321): the detour
 //! passes on eight words and returns what the original returns.
 //!
 //! `[plugins.better_gif_picker]`, off by default, read once when the loader starts.
@@ -42,10 +42,10 @@ pub unsafe fn wants_favorites(out: *const u8, mode: usize, favorites: u8) -> boo
     unsafe { out.add(mode).read() == 0 }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use crate::hook::{HookError, HookSet};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
