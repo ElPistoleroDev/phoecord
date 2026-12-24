@@ -40,6 +40,10 @@ fn on_builds(var: &str, isa: Isa, menu: Option<usize>) {
         if list.is_ok() && isa == (Isa::X86_64 { win64: true }) {
             assert_eq!(over.map(|over| over.user), Ok(0x70), "{name}");
         }
+        // Told by their options, seen live on Windows Stable 2.0.102170.
+        if list.is_ok() {
+            assert_eq!(channel, Ok(0x70), "{name}");
+        }
         if menu.is_some() {
             assert_eq!(flag.ok(), menu, "{name}");
         }

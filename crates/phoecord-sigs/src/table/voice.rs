@@ -138,12 +138,11 @@ pub fn voice_menu(ix: &Index<'_>) -> Found<usize> {
 /// the record is the classic builder's, flags included (`flags`). It is the one function a caller
 /// of that row builder calls which reads the flags through its sixth argument.
 ///
-/// Read on Stable 2.0.102170. Windows only: on System V the last argument is a float in a
-/// register, which a hook's own code may write over.
+/// Read on Stable 2.0.102170 and Canary 2.0.102196, Windows and Linux. On System V the record is
+/// in `r9` and `scale` in `xmm0`, so a hook there has to name both: a function that takes anything
+/// else, on the stack or in another float register, is refused.
 pub fn list_row(ix: &Index<'_>, flags: &Found<VoiceRowFlags>) -> Found<usize> {
-    if !win64(ix)? {
-        return Err("the new channel list's voice row is read on Windows only".to_owned());
-    }
+    let win64 = win64(ix)?;
     let flags = flags.as_ref().map_err(Clone::clone)?;
     let [row, icons] = LIST_ROW_IDS.map(|id| ix.literal(id));
     let builder = row
@@ -157,21 +156,36 @@ pub fn list_row(ix: &Index<'_>, flags: &Found<VoiceRowFlags>) -> Found<usize> {
         .collect();
     let found: Vec<usize> = called
         .into_iter()
-        .filter(|&at| code(ix, at).is_ok_and(|code| makes_row(&code, flags)))
+        .filter(|&at| code(ix, at).is_ok_and(|code| makes_row(&code, flags, win64)))
         .collect();
     let make = one("the new channel list's voice row values", &found)?;
-    if let Some(args) = locate::stack_arity(ix, &ix.func(make)?).filter(|&args| args > PASSED) {
+    let args = locate::stack_arity(ix, &ix.func(make)?);
+    // On Linux any on the stack is one more than the six in registers.
+    if let Some(args) = args.filter(|&args| !win64 || args > PASSED) {
         return Err(format!(
             "the voice row's values take {args} arguments, more than the hook passes on"
         ));
     }
+    if !win64 {
+        let floats = floats_taken(&code(ix, make)?);
+        if floats != [Register::XMM0] {
+            return Err(format!(
+                "the voice row's values take the floats {floats:?}, not the scale alone"
+            ));
+        }
+    }
     Ok(make)
 }
 
-/// Whether the Win64 function `code` only reads the member record in its sixth argument: its user
+/// Whether the function `code` only reads the member record in its sixth argument: its user
 /// and both of its own flags, nothing past what a copy holds.
-fn makes_row(code: &[Instruction], flags: &VoiceRowFlags) -> bool {
-    let Some(record) = stack_slot(code, ARG6).map(Arg::Slot) else {
+fn makes_row(code: &[Instruction], flags: &VoiceRowFlags, win64: bool) -> bool {
+    let record = if win64 {
+        stack_slot(code, ARG6).map(Arg::Slot)
+    } else {
+        Some(Arg::Register(Register::R9))
+    };
+    let Some(record) = record else {
         return false;
     };
     let read = bytes_read(code, record);
@@ -190,11 +204,13 @@ fn makes_row(code: &[Instruction], flags: &VoiceRowFlags) -> bool {
 /// The options have several such optional channels. The row's is the one the builder falls back on
 /// where either of two others is missing ([`fallbacks`]).
 pub fn voice_menu_channel(ix: &Index<'_>) -> Found<usize> {
-    if !win64(ix)? {
-        return Err("the voice menu's channel is read on Windows only".to_owned());
-    }
+    let win64 = win64(ix)?;
     let builder = code(ix, locate::menu::user_menu_builder(ix)?)?;
-    let options = fifth(&builder, true).ok_or("the user menu's options argument is not decoded")?;
+    let options =
+        fifth(&builder, win64).ok_or("the user menu's options argument is not decoded")?;
+    if !win64 && !steady(&builder) {
+        return Err("the user menu's builder moves its stack pointer past its opening".to_owned());
+    }
     one("the voice menu's channel", &fallbacks(&builder, options)).map(|at| at as usize)
 }
 
@@ -232,18 +248,20 @@ fn passed_on(ix: &Index<'_>, at: usize, code: &[Instruction]) -> Found<()> {
             "the voice row takes {args} arguments, more than its hook passes on"
         ));
     }
-    if takes_float(code) {
+    if !floats_taken(code).is_empty() {
         return Err("the voice row takes a float, which its hook does not pass on".to_owned());
     }
     Ok(())
 }
 
-/// Whether `code` reads one of `xmm0` to `xmm7` before it writes it or calls anything.
-fn takes_float(code: &[Instruction]) -> bool {
+/// Those of `xmm0` to `xmm7` that `code` reads before it writes them or calls anything: the floats
+/// a System V function takes.
+fn floats_taken(code: &[Instruction]) -> Vec<Register> {
     let mut written = Vec::new();
+    let mut taken = Vec::new();
     for insn in code {
         if insn.mnemonic() == Mnemonic::Call {
-            return false;
+            break;
         }
         let xmm = |op: u32| {
             (op < insn.op_count() && insn.op_kind(op) == OpKind::Register)
@@ -252,16 +270,18 @@ fn takes_float(code: &[Instruction]) -> bool {
         };
         // `xorps xmm0, xmm0` makes a zero of whatever was there.
         let zeroes = xmm(0).is_some() && xmm(0) == xmm(1);
-        if !zeroes
-            && (1..insn.op_count())
-                .filter_map(xmm)
-                .any(|reg| !written.contains(&reg))
-        {
-            return true;
+        if !zeroes {
+            taken.extend(
+                (1..insn.op_count())
+                    .filter_map(xmm)
+                    .filter(|reg| !written.contains(reg)),
+            );
         }
         written.extend(xmm(0));
     }
-    false
+    taken.sort_unstable();
+    taken.dedup();
+    taken
 }
 
 /// The instructions of the function at `start`.
@@ -578,15 +598,19 @@ fn loads_word(insn: &Instruction) -> bool {
 
 /// The offsets in the options `arg` of each optional id (a word of 0 or 1, then the id) that `code`
 /// takes when another one is missing, for two others or more: `mov reg, [its id]` and right after
-/// it `cmovne reg, [the other's]`, both from the frame slots the options were copied to. Windows
-/// code (its frame in `rbp`).
+/// it `cmovne reg, [the other's]`, both from the frame slots the options were copied to.
 fn fallbacks(code: &[Instruction], arg: Arg) -> Vec<u64> {
     let mut track = Track::of(arg);
+    let (base, stays) = match arg {
+        Arg::Slot(_) => (Register::RBP, [Register::RSI, Register::RDI]),
+        // `rsi` and `rdi` are lost to a call on Linux, and `rbp` is a register like any other.
+        Arg::Register(_) => (Register::RSP, [Register::RBP; 2]),
+    };
     // The registers and frame slots a word of the options is in.
     let mut held: Vec<(Register, u64)> = Vec::new();
     let mut kept: Vec<(i64, u64)> = Vec::new();
     let slot = |insn: &Instruction| {
-        (insn.memory_base() == Register::RBP && insn.memory_index() == Register::None)
+        (insn.memory_base() == base && insn.memory_index() == Register::None)
             .then(|| insn.memory_displacement64() as i64)
     };
     let mut written = Vec::new();
@@ -602,16 +626,14 @@ fn fallbacks(code: &[Instruction], arg: Arg) -> Vec<u64> {
             }
         }
         if insn.mnemonic() == Mnemonic::Call {
-            let stays = [
+            let kept = [
                 Register::RBX,
-                Register::RSI,
-                Register::RDI,
                 Register::R12,
                 Register::R13,
                 Register::R14,
                 Register::R15,
             ];
-            held.retain(|(reg, _)| stays.contains(reg));
+            held.retain(|(reg, _)| kept.contains(reg) || stays.contains(reg));
         } else if insn.op0_kind() == OpKind::Register
             && !matches!(
                 insn.mnemonic(),
@@ -908,12 +930,70 @@ mod tests {
                 0x45, 0x8a, 0x4e, 0x71, // mov r9b, [r14 + 0x71]
             ];
             code.extend(then);
-            makes_row(&insns(&code), &flags)
+            makes_row(&insns(&code), &flags, true)
         };
         assert!(makes(0x72, &[]));
         assert!(!makes(0x70, &[]), "no deafen flag");
         // mov [r14 + 0x71], dl: a copy would keep it.
         assert!(!makes(0x72, &[0x41, 0x88, 0x56, 0x71]));
+    }
+
+    /// Linux 2.0.102170's in short: the record in `r9`, then in `r12`.
+    #[test]
+    fn the_new_lists_row_is_told_on_linux_too() {
+        let flags = VoiceRowFlags {
+            self_mute: 0x71,
+            self_deaf: 0x72,
+            last: 0x78,
+        };
+        let makes = |then: &[u8]| {
+            let mut code = vec![
+                0x48, 0x81, 0xec, 0x28, 0x05, 0, 0, // sub rsp, 0x528
+                0x4d, 0x89, 0xcc, // mov r12, r9
+                0xf3, 0x0f, 0x11, 0x00, // movss [rax], xmm0
+                0x49, 0x8b, 0x49, 0x48, // mov rcx, [r9 + 0x48]
+                0xff, 0x15, 0, 0, 0, 0, // call [rip]
+                0x41, 0x8a, 0x54, 0x24, 0x72, // mov dl, [r12 + 0x72]
+                0x41, 0x8a, 0x7c, 0x24, 0x71, // mov dil, [r12 + 0x71]
+            ];
+            code.extend(then);
+            let code = insns(&code);
+            assert_eq!(floats_taken(&code), [Register::XMM0]);
+            makes_row(&code, &flags, false)
+        };
+        assert!(makes(&[]));
+        // mov [r12 + 0x71], dl: a copy would keep it.
+        assert!(!makes(&[0x41, 0x88, 0x54, 0x24, 0x71]));
+    }
+
+    #[test]
+    fn the_voice_menus_channel_is_told_on_linux_too() {
+        // Three optional ids at +0x10, +0x20 and +0x30 of `r8`, copied to [rsp + 8 * n].
+        let copied = |at: u8, slot: u8| {
+            [
+                0x49, 0x8b, 0x40, at, // mov rax, [r8 + at]
+                0x48, 0x89, 0x44, 0x24, slot, // mov [rsp + slot], rax
+            ]
+        };
+        let falls = |id: u8, other: u8| {
+            [
+                0x48, 0x8b, 0x4c, 0x24, id, // mov rcx, [rsp + id]
+                0x48, 0x0f, 0x45, 0x4c, 0x24, other, // cmovne rcx, [rsp + other]
+            ]
+        };
+        let menu = |then: &[u8]| {
+            let mut code = vec![0x48, 0x83, 0xec, 0x40]; // sub rsp, 0x40
+            for (n, at) in [0x10, 0x18, 0x20, 0x28, 0x30, 0x38].into_iter().enumerate() {
+                code.extend(copied(at, 8 * n as u8));
+            }
+            code.extend(then);
+            code.extend(falls(0x28, 0x08));
+            code.extend(falls(0x28, 0x18));
+            fallbacks(&insns(&code), R8)
+        };
+        assert_eq!(menu(&[]), [0x30]);
+        // mov [rsp + 0x28], rbx: the slot is no longer the options'.
+        assert_eq!(menu(&[0x48, 0x89, 0x5c, 0x24, 0x28]), [0u64; 0]);
     }
 
     #[test]
@@ -1052,8 +1132,14 @@ mod tests {
         let store = [0x0f, 0x11, 0x04, 0x24]; // movups [rsp], xmm0
         let zero = [0x0f, 0x57, 0xc0]; // xorps xmm0, xmm0
         let call = [0xff, 0x15, 0, 0, 0, 0]; // call [rip]
-        assert!(takes_float(&insns(&store)));
-        assert!(!takes_float(&insns(&[&zero[..], &store].concat())));
-        assert!(!takes_float(&insns(&[&call[..], &store].concat())));
+        let other = [0xf3, 0x0f, 0x11, 0x10]; // movss [rax], xmm2
+        let taken = |code: &[&[u8]]| floats_taken(&insns(&code.concat()));
+        assert_eq!(taken(&[&store]), [Register::XMM0]);
+        assert_eq!(
+            taken(&[&other, &store, &store]),
+            [Register::XMM0, Register::XMM2]
+        );
+        assert!(taken(&[&zero, &store]).is_empty());
+        assert!(taken(&[&call, &store]).is_empty());
     }
 }
