@@ -59,7 +59,7 @@ pub enum Slot {
     Outside,
     Button(usize),
     /// The n-th line that takes clicks, side pane first ([`Modal::item_actions`]): an entry, a
-    /// flag's ⓘ.
+    /// flag's ⓘ, a choice's bar or one of its options.
     Item(usize),
 }
 
@@ -256,7 +256,7 @@ impl Modals {
                 // A list line (an entry, a flag's ⓘ): the plugin hears its action and the
                 // modal stays; the plugin draws it again as it wants.
                 let n = slot - 1 - BUTTON_SLOTS;
-                let Some(action) = top.modal.item_actions().get(n).map(|a| a.to_string()) else {
+                let Some(action) = top.modal.item_actions().get(n).cloned() else {
                     return false;
                 };
                 let top = self.open.last().expect("checked above");
