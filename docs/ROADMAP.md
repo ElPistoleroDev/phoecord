@@ -159,7 +159,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 | 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
 | 5 | SilentTyping | Network | ✅ |
 | 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
-|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button was removed (ruling 2026-12-13); the button in the client's own message toolbar (P.96) is there on Windows since 1.4.4, not seen live by us; on Linux it is opt-in until a live check |
+|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button is a setting, off by default (`showButton`, 1.5.8); the button in the client's own message toolbar (P.96) is there on Windows since 1.4.4 and on Linux since 1.5.8 |
 |  8 | PlatformIndicators | Network + UI | ✅ data, pills on the profile and the member list (2.4.9); checked live 2026-12-12 |
 |  9 | PermissionsViewer | UI | ✅ data, chips on the profile, popout and two-pane window (2.4.10, 0.10.4); checked live 2026-12-12; the button beside the roles (P.1) was not seen live |
 | 10 | ViewIcons | UI | ✅ picture buttons on the profile, image window, a click on the client's own avatar (checked live 2026-12-12) and on the banner; the group DM icon is not ported (P.1, closed) |

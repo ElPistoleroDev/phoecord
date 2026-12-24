@@ -23,8 +23,8 @@ use std::{
     },
 };
 
-/// Turns the toolbar's button on in Linux Phoenix.
-const LINUX_OPT_IN: &str = "PHOECORD_HOVER_BAR";
+/// `0` keeps the row's own button in Linux Phoenix.
+const LINUX_SWITCH: &str = "PHOECORD_HOVER_BAR";
 
 pub(super) const KEY_BASE: usize = 1 << 16;
 pub(super) const CLICK_KEY: usize = super::row_ui::ROW_KEYS + KEY_BASE;
@@ -438,10 +438,10 @@ pub unsafe fn prepare(
     }
     // Linux: on by default (seen live on 2.0.102170); `PHOECORD_HOVER_BAR=0` keeps the row's own button.
     if !cfg!(windows)
-        && std::env::var(LINUX_OPT_IN).is_ok_and(|v| matches!(v.as_str(), "0" | "off" | "false"))
+        && std::env::var(LINUX_SWITCH).is_ok_and(|v| matches!(v.as_str(), "0" | "off" | "false"))
     {
         log.log(&format!(
-            "translate: toolbar off on Linux ({LINUX_OPT_IN}=0); the row's own button is used"
+            "translate: toolbar off on Linux ({LINUX_SWITCH}=0); the row's own button is used"
         ));
         return false;
     }

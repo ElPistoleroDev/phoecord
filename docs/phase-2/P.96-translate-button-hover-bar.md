@@ -71,7 +71,7 @@ Anchors on the exact `"hover-bar"` and `"hover-bar-more"` literals and reads the
 - `phoecord-sigs` locator verified against 2.0.101652 addresses; the 2.0.101989 addresses are
   read from the structural layout at run time.
 
-### Default
+### Default (history: the first Linux hook; the one of today is on by default, see the top)
 
 The native hook is OFF by default: `hover_bar::prepare` logs `hover bar: off (native hover-bar
 button disabled; using the floating button)` and returns without installing, so
