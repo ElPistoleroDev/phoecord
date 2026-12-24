@@ -879,7 +879,10 @@ fn the_member_list_header_builder_is_found_on_the_given_builds() {
         let name = path.display().to_string();
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
-        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let isa = parsed
+            .desktop_isa()
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let ix = Index::new(parsed.image(), isa);
         let stable = name.contains("phoenix-2.0.") || name.contains("2.0.");
         let found = match phoecord_sigs::locate::member_header::member_header(&ix) {
             Ok(found) => found,

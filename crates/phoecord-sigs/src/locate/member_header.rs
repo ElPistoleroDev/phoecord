@@ -12,6 +12,11 @@
 //!   colour from the client's palette (`channels-default`) while it builds, into a stack slot it
 //!   hands to the style call: so the colour is captured at build time.
 //!
+//! Linux builds it the same way: the item builder calls the header builder through the GOT with the
+//! key in the first two arguments and the count in the fourth, which are System V's registers there,
+//! and six more words on the stack, twelve arguments in all as on Windows. Read on 2.0.101989 to
+//! 2.0.102198 (offline).
+//!
 //! All addresses are image addresses; [`crate::targets::Targets`] turns them into RVAs.
 
 use crate::{
@@ -50,10 +55,10 @@ pub struct MemberHeader {
 
 /// The header builder, with the item builder it is called from.
 ///
-/// x86-64 Windows only: the arguments are read as Win64 passes them.
+/// x86-64 only: the arguments are counted as the build's own convention passes them.
 pub fn member_header(ix: &Index<'_>) -> Found<MemberHeader> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("read on Windows x86-64 only".into());
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("read on x86-64 only".into());
     }
     let items = ix
         .literal(GROUP_HOST)
@@ -113,5 +118,128 @@ fn header_builder(ix: &Index<'_>, items: &Func<'_>) -> Found<usize> {
             "the item builder calls {} functions formatting the members label: {many:#x?}",
             many.len()
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+    use crate::image::{DataHits, Format, Image, Pdata, Segment};
+
+    const BASE: usize = 0x1_4000_0000;
+    const TEXT: usize = BASE + 0x1000;
+    const RDATA: usize = BASE + 0x8000;
+    const PDATA: usize = BASE + 0x9000;
+
+    const ITEMS: usize = TEXT;
+    const BUILDER: usize = TEXT + 0x100;
+    const THEME: usize = TEXT + 0x200;
+    const VIEWS: usize = TEXT + 0x300;
+
+    /// `opcode` with a rel32 to `to` behind it, at `at`.
+    fn rel(at: usize, opcode: &[u8], to: usize) -> Vec<u8> {
+        let next = at + opcode.len() + 4;
+        let mut bytes = opcode.to_vec();
+        bytes.extend(
+            i32::try_from(to as isize - next as isize)
+                .unwrap()
+                .to_le_bytes(),
+        );
+        bytes
+    }
+
+    /// An image whose header builder reads its last argument at `[rsp + last]` in its own frame of
+    /// 0x28 bytes, and whose theme lookup is called from `callers` more places.
+    fn find(win64: bool, last: u8, callers: usize) -> Found<MemberHeader> {
+        let mut text = vec![0xCC; 0x2000];
+        let mut funcs = Vec::new();
+        let mut put = |at: usize, code: &[u8]| {
+            text[at - TEXT..at - TEXT + code.len()].copy_from_slice(code);
+            funcs.push((at, at + code.len()));
+        };
+
+        // `lea rdx, group template; call builder; ret`.
+        let mut code = rel(ITEMS, &[0x48, 0x8D, 0x15], RDATA);
+        code.extend(rel(ITEMS + 7, &[0xE8], BUILDER));
+        code.push(0xC3);
+        put(ITEMS, &code);
+
+        // `sub rsp, 28h; mov r10, [rsp + last]; call theme; mov eax, [rax + 1FCh]; lea rdx, label;
+        // add rsp, 28h; ret`.
+        let mut code = vec![0x48, 0x83, 0xEC, 0x28];
+        code.extend([0x4C, 0x8B, 0x94, 0x24, last, 0, 0, 0]);
+        code.extend(rel(BUILDER + code.len(), &[0xE8], THEME));
+        code.extend([0x8B, 0x80, 0xFC, 0x01, 0, 0]);
+        code.extend(rel(BUILDER + code.len(), &[0x48, 0x8D, 0x15], RDATA + 0x40));
+        code.extend([0x48, 0x83, 0xC4, 0x28, 0xC3]);
+        put(BUILDER, &code);
+        put(THEME, &[0xC3]);
+
+        let mut code = Vec::new();
+        for _ in 0..callers {
+            code.extend(rel(VIEWS + code.len(), &[0xE8], THEME));
+        }
+        code.push(0xC3);
+        put(VIEWS, &code);
+
+        let mut data = vec![0u8; 0x100];
+        data[..GROUP_HOST.len()].copy_from_slice(GROUP_HOST);
+        data[0x40..0x40 + LABEL.len()].copy_from_slice(LABEL);
+        let mut pdata = Vec::new();
+        for (start, end) in funcs {
+            pdata.extend(u32::try_from(start - BASE).unwrap().to_le_bytes());
+            pdata.extend(u32::try_from(end - BASE).unwrap().to_le_bytes());
+            pdata.extend(0u32.to_le_bytes());
+        }
+        let len = pdata.len();
+        let segment = |addr, bytes: Vec<u8>, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let image = Image {
+            path: "mock.exe".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![
+                segment(TEXT, text, true),
+                segment(RDATA, data, false),
+                segment(PDATA, pdata, false),
+            ],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: Pdata::new(0x8664, BASE, PDATA, len),
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        member_header(&Index::new(&image, Isa::X86_64 { win64 }))
+    }
+
+    #[test]
+    fn the_header_builder_takes_twelve_words_in_either_convention() {
+        // The twelfth word lies past the frame and the return address: after the four places of
+        // Win64's registers and seven words, or after System V's five words.
+        for (win64, last) in [(true, 0x88), (false, 0x58)] {
+            assert_eq!(
+                find(win64, last, THEME_CALLERS),
+                Ok(MemberHeader {
+                    items: ITEMS,
+                    builder: BUILDER,
+                    args: 12,
+                    theme: THEME,
+                }),
+                "win64: {win64}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_first_call_few_others_make_is_no_theme_lookup() {
+        assert!(find(false, 0x58, 3).is_err());
+        assert!(find(true, 0x88, 3).is_err());
     }
 }
