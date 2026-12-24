@@ -6,7 +6,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- Windows setup: a phoecord.exe in use while the setup copied files (started again, or read by a scanner) was skipped without a word, and the old program stayed beside the new loader. The setup now ends it, moves it aside and copies again, for up to 5 s. The copy step was tried with a held and with a running file. Seen once in eight update tests of 1.5.8.
+- Windows: PhoeCord's sections and icons in profiles (badges, reviews, mutual groups, pictures and others) were gone on Stable 2.0.102170, whose place for the viewed user's id nobody had read by hand. The place now comes from the client's own code, so a new Discord build keeps them.
+- Discord Canary 2.0.102196 and later: PhoeCord's pages and windows had no text fields (the search on the Plugins page, text settings). The client's field grew past the buffer PhoeCord builds it in; the buffer has room now.
+- `phoecord launch --release canary` started Stable without a word where Discord itself installed Phoenix. It now says that the release is not followed there, and how to start another one (`--client`). Without `--channel phoenix`, where ordinary Discord starts, it says that too.
+- Windows setup: a phoecord.exe in use while the setup copied files (started again, or read by a scanner) was skipped without a word, and the old program stayed beside the new loader. The setup now ends it, moves it aside and copies again, for up to 5 s. If the file is still held, a setup with windows asks, and a silent one ends with 3. The copy step was tried with a held and with a running file. Seen once in eight update tests of 1.5.8.
 
 ## [1.5.8] - 2026-12-24
 
@@ -39,7 +42,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - BetterRoleContext is back (`better_role_context`, off by default, Windows, Discord 2.0.x, restart after switching it on), now in the client's own role menus: a right click on a role in a profile has "Edit Role" (for who may manage roles), "Copy Role Color" and "View Role Icon" (in Discord's own picture viewer) around "Copy Role ID", as Vencord's does; a role mention's menu gets the colour and the icon. `roleIconFileFormat` picks png, webp or jpg.
-- Turkish: the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
+- Turkish (by buslan07): the installer window, the pages inside Discord, the command line, every built-in plugin and the Windows setup. Chosen from the system's language, with "Türkçe" in the language pickers or with `--lang tr`; `phoecord` takes `evet` and `e` as a yes. The plugin and language searches ignore the difference between `İ`, `I`, `ı` and `i`. The terms of use stay in English.
 
 ### Fixed
 
