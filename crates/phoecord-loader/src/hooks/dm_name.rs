@@ -1,4 +1,4 @@
-//! Marks after the recipient's name in the DM list on Discord 2.0.x (Windows x86-64), where the
+//! Marks after the recipient's name in the DM list on Discord 2.0.x (x86-64), where the
 //! DM row is no `DmRowView` but a function building GPUI `Div`s: UserVoiceShow's voice badge,
 //! through the member decorations the way Phoenix mods do (`members::install_dm`).
 //!
@@ -8,7 +8,9 @@
 //! of `Div::child(sret, div, &name)` (`phoecord_sigs::locate::rows::dm_row`, the call that also
 //! loads `dm-status`). That `call rel32` is pointed at a stub that first runs an island,
 //! `mov r9, rbp`, so [`install`]'s detour gets the row's frame as a fourth argument, and then
-//! jumps to the detour. The detour runs the client's `Div::child`, reads the recipient's
+//! jumps to the detour. Linux calls through the GOT (`call [rip + slot]`) and keeps its frame in
+//! `rsp`: there the island is `lea rcx, [rsp + 8]`, the caller's stack pointer in System V's fourth
+//! register. The detour runs the client's `Div::child`, reads the recipient's
 //! `Option<UserId>` from the frame at the decoded offsets ([`recipient`]: a group DM has none and
 //! gets nothing), and pushes the marks onto the returned `Div` as one row after the name
 //! ([`crate::hooks::name_marks`]).
@@ -32,16 +34,20 @@ pub fn recipient(mem: &dyn Memory, frame: usize, some: usize, user: usize) -> Op
     (id >= MIN_SNOWFLAKE).then_some(id)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::{Marks, install};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::recipient;
     use crate::hook::HookError;
+    #[cfg(windows)]
+    use crate::hooks::context_menu::redirect_call_through;
     use crate::hooks::element::Builders;
     use crate::hooks::guard::{Breaker, LogFn};
     use crate::hooks::name_marks::{NameMark, push_after};
+    #[cfg(target_os = "linux")]
+    use crate::linux::detour::redirect_call_through;
     use std::ffi::c_void;
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -78,8 +84,8 @@ mod install {
     /// `island`.
     ///
     /// # Safety
-    /// `site` must be the DM row's `call rel32` of `Div::child(sret, div, &child)`, `island` the
-    /// code handing the row's frame register over in `r9`, `some` and `user` the frame offsets of
+    /// `site` must be the DM row's call of `Div::child(sret, div, &child)`, `island` the code handing
+    /// the row's frame over in the fourth argument's register, `some` and `user` the frame offsets of
     /// the recipient's `Option<UserId>`, and `builders` the client's own (with text, styling and
     /// layout).
     #[allow(clippy::too_many_arguments)]
@@ -93,7 +99,7 @@ mod install {
         log: LogFn,
     ) -> Result<(), HookError> {
         let target = call_target(site).ok_or_else(|| {
-            HookError::Detour(format!("{site:#x} is not a call rel32 of the DM name"))
+            HookError::Detour(format!("{site:#x} is not the call of the DM name"))
         })?;
         // SAFETY: the caller's contract: the call's own `Div::child`, stored before the call can
         // reach the detour.
@@ -110,16 +116,11 @@ mod install {
         if STATE.set(state).is_err() {
             return Err(HookError::Detour("the DM name hook is already in".into()));
         }
-        // SAFETY: a `call rel32` of a three-argument `Div::child` (caller's contract); the island
-        // only sets `r9`, which the call does not pass, and the detour calls the target with the
+        // SAFETY: the call of a three-argument `Div::child` (caller's contract); the island only
+        // sets the fourth argument's register, which the call does not pass, and the detour calls the target with the
         // three arguments it came with.
-        let old = unsafe {
-            crate::hooks::context_menu::redirect_call_through(
-                site,
-                island,
-                child_detour as *const () as usize,
-            )
-        }?;
+        let old =
+            unsafe { redirect_call_through(site, island, child_detour as *const () as usize) }?;
         if old != target {
             return Err(HookError::Detour(format!(
                 "{site:#x} called {old:#x}, not {target:#x}"
@@ -128,7 +129,24 @@ mod install {
         Ok(())
     }
 
+    /// The target of the call at `site`: a `call rel32`, or a call through a GOT slot.
+    #[cfg(target_os = "linux")]
+    fn call_target(site: usize) -> Option<usize> {
+        use crate::hooks::abi::Memory;
+        use crate::linux::detour::CallSite;
+        let mem = crate::hooks::ProcessMemory;
+        let mut code = [0u8; 6];
+        if !Memory::read(&mem, site, &mut code) {
+            return None;
+        }
+        match CallSite::decode(&code, site)? {
+            CallSite::Direct(target) => Some(target),
+            CallSite::Slot(slot) => mem.word(slot),
+        }
+    }
+
     /// The target of the `call rel32` at `site`.
+    #[cfg(windows)]
     fn call_target(site: usize) -> Option<usize> {
         use crate::hooks::abi::Memory;
         let mut b = [0u8; 5];
@@ -140,7 +158,7 @@ mod install {
     }
 
     /// Runs the client's `Div::child`, then pushes the recipient's marks onto the `Div` it
-    /// returned. `frame` is what the island put in `r9`: the row's frame register.
+    /// returned. `frame` is what the island put in the fourth register: the row's frame.
     unsafe extern "C" fn child_detour(
         out: *mut c_void,
         div: *mut c_void,

@@ -471,6 +471,11 @@ pub fn prepare_linux_views(
     prepare_linux_sounds(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let member_header = prepare_linux_member_header(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        dm_name_surface(scan, base, log);
+        image_zoom_surface(&mut hooks, Some(scan.build), Ok(()), log);
+    }
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -6667,6 +6672,204 @@ pub fn pin_headers_on() -> bool {
         .and_then(|t| t.get(SETTING_HEADERS))
         .and_then(|v| v.as_bool())
         .unwrap_or(true)
+}
+
+/// UserVoiceShow's badge after the recipient's name in the DM list on Discord 2.0.x, where the DM
+/// row builds GPUI `Div`s ([`crate::hooks::dm_name`], the reference mod voice-indicator on the DM list).
+/// Registered when `user_voice_show` and its `showInMemberList` are on at start, the DM row's name
+/// call is decoded (`dm name` layout) and the element functions (with text, styling and layout)
+/// are found; the `Svg` builders draw the client's icon, else the glyph.
+#[cfg(target_arch = "x86_64")]
+pub fn dm_name_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{dm_name, element, name_marks::NameMark};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("user_voice_show")
+        || !plugin_flag(&config, "user_voice_show", "showInMemberList", true)
+    {
+        return;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        return log.log("dm name: off (no structural layouts)");
+    };
+    let found = match &layouts.dm_name {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    if found.children != element::CHILDREN {
+        return log.log(&format!(
+            "dm name: off (a Div keeps its children at +{:#x} on this build, not +{:#x})",
+            found.children,
+            element::CHILDREN
+        ));
+    }
+    let builders = scan.element_builders().and_then(|b| {
+        Ok((
+            b,
+            scan.element_text()?,
+            scan.element_styling()?,
+            scan.element_layout()?,
+        ))
+    });
+    let (div, text, styling) = match builders {
+        Ok((div, text, styling, _)) => (div, text, styling),
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + div.rva as usize,
+            base + div.target.push_child_rva as usize,
+            base + div.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let (builders, icons) = match located_icons(base) {
+        Ok(icons) => (builders.with_icons(icons), true),
+        Err(_) => (builders, false),
+    };
+    let voice = phoecord_plugins::user_voice_show::shared_voice();
+    let marks: dm_name::Marks = Box::new(move |user| {
+        voice
+            .badge_of(user)
+            .map(NameMark::from)
+            .into_iter()
+            .collect()
+    });
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: the site, the island and the frame offsets are `phoecord-sigs`' DM row locator's on
+    // this image, for its own convention, and the builders are the client's own.
+    let done = unsafe {
+        dm_name::install(
+            base + found.site,
+            &found.island,
+            found.some,
+            found.user,
+            builders,
+            marks,
+            hook_log,
+        )
+    };
+    match done {
+        Ok(()) => log.log(&format!(
+            "dm name: voice badge on (site +{:#x}, recipient at frame +{:#x}/+{:#x}, icons: {icons})",
+            found.site, found.some, found.user
+        )),
+        Err(e) => log.log(&format!("dm name: off ({e})")),
+    }
+}
+
+/// ImageZoom on the client's media viewer (2.3.18): registered on `Viewer`'s render only when
+/// `image_zoom` is on at start, the build is `checked` and its viewer layout has something the
+/// callback may do (`hooks::image_zoom::wanted`: the zoom write, confirmed on 0.1.0.2498 by probe
+/// v7). The message menu's zoom window stays the plugin's other way in, on every build. The wheel's zoom and the lens are Win32's: on Linux only the kept zoom
+/// (`saveZoomValues`) is written.
+#[cfg(target_arch = "x86_64")]
+pub fn image_zoom_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    build: Option<&str>,
+    checked: Result<(), String>,
+    log: &Logger,
+) {
+    use crate::hooks::image_zoom;
+    use crate::ui::image_zoom::Settings;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(settings) = Settings::from_config(&config) else {
+        return;
+    };
+    // A part left off is marked for the plugin list (#1205).
+    let off = |why: &str| {
+        phoecord_transport::parts::mark_off(phoecord_transport::parts::IMAGE_VIEWER);
+        log.log(&format!("image zoom: viewer off ({why})"));
+    };
+    if let Err(e) = checked {
+        return off(&e);
+    }
+    let Some(layout) = image_zoom::for_build(build) else {
+        return off("no viewer layout for this build, 2.5.1");
+    };
+    if !image_zoom::wanted(&layout) {
+        return off("the zoom write is not confirmed for this build");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    hooks.add(
+        crate::found::View::MediaViewer,
+        image_zoom::ViewerZoom::new(crate::hooks::ProcessMemory, layout, settings, out),
+    );
+    log.log("image zoom: on the media viewer");
+}
+
+/// The client behaviour patches the user switched on (2.3.20, AlwaysTrust). Each is located and
+/// hooked on its own. Returns whether at least one is on.
+#[cfg(target_arch = "x86_64")]
+pub fn install_behaviour_patches(
+    log: &Logger,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> bool {
+    use crate::hooks::behaviour;
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return false;
+    }
+    let wanted = match Config::load(&paths.config) {
+        Ok(cfg) => behaviour::wanted(&cfg),
+        Err(e) => {
+            log.log(&format!(
+                "{}: off ({} not readable: {e:#})",
+                behaviour::ID,
+                paths.config.display()
+            ));
+            return false;
+        }
+    };
+    if wanted.is_empty() {
+        return false;
+    }
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log(&format!("{}: off (hook set poisoned)", behaviour::ID));
+        return false;
+    };
+    let before = set.len();
+    let mut on = Vec::new();
+    for patch in wanted {
+        let name = patch.setting();
+        let prepared = match patch.locate(scan) {
+            // SAFETY: the target is the unique match of this patch's locator in this image.
+            Ok(rva) => unsafe { behaviour::prepare(&mut set, patch, base + rva as usize) }
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match prepared {
+            Ok(()) => on.push(name),
+            Err(e) => log.log(&format!("{}: {name} off ({e})", behaviour::ID)),
+        }
+    }
+    if on.is_empty() {
+        return false;
+    }
+    match set.install_since(before) {
+        Ok(()) => {
+            log.log(&format!("{}: patched ({})", behaviour::ID, on.join(", ")));
+            true
+        }
+        Err(e) => {
+            log.log(&format!("{}: not installed ({e})", behaviour::ID));
+            false
+        }
+    }
 }
 
 /// The client's `Svg` builders, for the icon buttons.

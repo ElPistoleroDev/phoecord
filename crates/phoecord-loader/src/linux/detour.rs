@@ -558,6 +558,25 @@ pub unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, crate::hook
     Ok(old)
 }
 
+/// [`redirect_call`] with `island` run in front of `to` (`hooks::context_menu`'s on Windows): the
+/// call goes to a page of ours holding `island` and a jump to `to`, so the island can hand `to` what
+/// the caller has at the call. Returns the function the call went to.
+///
+/// # Safety
+/// As [`redirect_call`], and `island` must be code that writes only caller-saved registers the call
+/// passes no arguments in, leaves the stack pointer alone and falls through.
+pub unsafe fn redirect_call_through(
+    site: usize,
+    island: &[u8],
+    to: usize,
+) -> Result<usize, crate::hook::HookError> {
+    let mut code = island.to_vec();
+    code.extend(jmp_abs(to));
+    let stub = near_page(site, &code, libc::PROT_READ | libc::PROT_EXEC)?;
+    // SAFETY: forwarded from the caller's contract; the stub only adds the island to `to`.
+    unsafe { redirect_call(site, stub) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,6 +644,43 @@ mod tests {
         assert_eq!(CALLED.load(Ordering::SeqCst), 1);
         // SAFETY: the page mapped above, not run again.
         unsafe { libc::munmap(page, PAGE) };
+    }
+
+    /// A function of ours that calls through a slot, redirected through an island that hands over
+    /// the caller's stack pointer: the detour reads the caller's frame and still gets the call's
+    /// own argument.
+    #[test]
+    fn an_island_hands_the_callers_stack_pointer_over() {
+        static FRAME: AtomicUsize = AtomicUsize::new(0);
+        use std::sync::atomic::AtomicUsize;
+        extern "C" fn old(a: usize) -> usize {
+            a
+        }
+        extern "C" fn new(a: usize, _: usize, _: usize, frame: usize) -> usize {
+            // SAFETY: `frame` is the caller's stack pointer, whose first word the code below wrote.
+            FRAME.store(unsafe { *(frame as *const usize) }, Ordering::SeqCst);
+            a + 100
+        }
+        // sub rsp, 18h; mov qword ptr [rsp], 2Ah; call [rip + 5]; add rsp, 18h; ret; <old>
+        let mut code = vec![
+            0x48, 0x83, 0xEC, 0x18, 0x48, 0xC7, 0x04, 0x24, 0x2A, 0, 0, 0,
+        ];
+        let site = code.len();
+        code.extend([0xFF, 0x15, 5, 0, 0, 0, 0x48, 0x83, 0xC4, 0x18, 0xC3]);
+        code.extend((old as extern "C" fn(usize) -> usize as usize as u64).to_le_bytes());
+        let near = redirect_call as *const () as usize;
+        let at = near_page(near, &code, libc::PROT_READ | libc::PROT_EXEC).unwrap();
+        // SAFETY: `at` is the code above: a function of one word returning one.
+        let run: extern "C" fn(usize) -> usize = unsafe { std::mem::transmute(at) };
+        assert_eq!(run(7), 7);
+        // lea rcx, [rsp + 8]
+        let island = [0x48, 0x8D, 0x4C, 0x24, 0x08];
+        let to = new as extern "C" fn(usize, usize, usize, usize) -> usize as usize;
+        // SAFETY: a slot call of a one-argument function; the island sets `rcx` only.
+        let was = unsafe { redirect_call_through(at + site, &island, to) }.unwrap();
+        assert_eq!(was, old as extern "C" fn(usize) -> usize as usize);
+        assert_eq!(run(7), 107);
+        assert_eq!(FRAME.load(Ordering::SeqCst), 0x2A);
     }
 
     #[test]

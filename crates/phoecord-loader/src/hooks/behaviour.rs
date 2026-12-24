@@ -110,15 +110,15 @@ pub fn wanted(cfg: &Config) -> Vec<Patch> {
         .collect()
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::{prepare, prepare_jump};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::Patch;
     use crate::hook::{HookError, HookSet};
 
-    /// Windows x64: `is_website_trusted(ctx, url_ptr, url_len) -> bool` and
+    /// `is_website_trusted(ctx, url_ptr, url_len) -> bool` and
     /// `is_protocol_trusted` with the same arguments.
     pub(super) extern "C" fn trusted(_ctx: *mut u8, _url: *const u8, _len: usize) -> bool {
         true
@@ -127,7 +127,7 @@ mod install {
     /// `Option<Sus>`'s `None`, in the first word of the output.
     pub(super) const NOT_SUSPICIOUS: u64 = u64::MAX;
 
-    /// Windows x64: `suspicious_download(out: *mut Option<Sus>, url_ptr, url_len)`, which returns
+    /// `suspicious_download(out: *mut Option<Sus>, url_ptr, url_len)`, which returns
     /// `out`.
     pub(super) unsafe extern "C" fn not_suspicious(
         out: *mut u64,
@@ -144,7 +144,7 @@ mod install {
     /// alone says it, as in the original.
     pub(super) const JUMP_ALLOWED: u64 = 0x8000_0000_0000_0000;
 
-    /// Windows x64: `jump_rejection(out: *mut JumpRejection, client, message)`, which returns
+    /// `jump_rejection(out: *mut JumpRejection, client, message)`, which returns
     /// `out`.
     pub(super) unsafe extern "C" fn jump_allowed(
         out: *mut u64,
@@ -255,7 +255,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
     #[test]
     fn the_detours_replace_the_checks_and_are_removed() {
         use crate::hook::HookSet;
