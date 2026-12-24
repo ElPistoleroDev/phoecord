@@ -14,7 +14,9 @@
 //! The setters were followed on 2.0.101989 through the engine's own setter: none reaches an
 //! async runtime's "no reactor running" panic, so they may run on the UI thread.
 //!
-//! Windows x64 only: Stable 2.0.101989, Canary 2.0.102113.
+//! Windows x64 only: Stable 2.0.101989, Canary 2.0.102113. The Linux builds have both toggles with
+//! the flags at the same places, but nothing to call them: only InstantScreenshare mutes you, and
+//! its Go Live does not run there ([`super::go_live::NOT_ON_LINUX`]).
 
 use crate::{
     Found,
@@ -53,8 +55,16 @@ impl SelfMute {
 
 /// The client's two toggles, or the part that was not found.
 pub fn self_mute(ix: &Index<'_>) -> Found<SelfMute> {
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("self mute: Windows x64 only".into());
+    match ix.isa {
+        Isa::X86_64 { win64: true } => {}
+        Isa::X86_64 { win64: false } => {
+            return Err(
+                "self mute: not on Linux yet: only InstantScreenshare uses it, and its Go Live \
+                 does not run there"
+                    .into(),
+            );
+        }
+        _ => return Err("self mute: Windows x64 only".into()),
     }
     let mute = ix
         .literal(b"voice: unmute refused")

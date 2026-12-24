@@ -29,12 +29,22 @@
 //! Windows x64 only: Stable 2.0.101989, Canary 2.0.102037, 2.0.102113, 2.0.102155 and 2.0.102168
 //! (the cameras: all but 2.0.102113, which was not looked at); on Stable 2.0.101652
 //! the start takes other arguments, a miss. On a build whose code has another shape every part is a miss.
+//!
+//! **Linux: left a miss on purpose** ([`NOT_ON_LINUX`]). The client has the same functions there
+//! (2.0.101989 to 2.0.102198), but the hook that calls them cannot name a source: the ids are
+//! split by the engine (`libdiscord_media_core.so`, not read yet), on Wayland the desktop's own
+//! picker chooses the source and there is no id at all, and the hotkey and the lists of screens
+//! and windows are Windows calls.
 
 use crate::{
     Found,
     index::{Func, Index, Isa, Op, Reg, Step, Value},
 };
 use std::collections::BTreeSet;
+
+/// Why Go Live is not looked for on Linux, although the client has it.
+pub const NOT_ON_LINUX: &str = "go live: not on Linux yet: the client has it, but what its engine \
+calls a screen or a window there is not known, and the hotkey is Windows only";
 
 /// Where the window's options keep the tab to open on.
 const TAB: isize = 0x60;
@@ -82,8 +92,10 @@ impl GoLive {
 
 /// The client's Go Live, or the part that was not found.
 pub fn go_live(ix: &Index<'_>) -> Found<GoLive> {
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("go live: Windows x64 only".into());
+    match ix.isa {
+        Isa::X86_64 { win64: true } => {}
+        Isa::X86_64 { win64: false } => return Err(NOT_ON_LINUX.into()),
+        _ => return Err("go live: Windows x64 only".into()),
     }
     let open = ix
         .literal(b"browser picker")
