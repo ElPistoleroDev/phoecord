@@ -1925,3 +1925,22 @@ gui-bypass-pick-hint = Забыть, что сработало в этой се�
 gui-bypass-pick-button = Подобрать заново
 gui-bypass-pick-done = PhoeCord поищет способ заново.
 gui-bypass-credit = На основе zapret-discord-youtube от Flowseal
+
+# Редактор правил TextReplace
+phoenix-text-replace-test-title = Проверка правил
+phoenix-text-replace-test-hint = Введите сообщение, чтобы увидеть, как правила изменят его перед отправкой.
+phoenix-text-replace-test-input = Тестовое сообщение
+phoenix-text-replace-test-output = Результат
+phoenix-text-replace-string-title = Простые замены
+phoenix-text-replace-regex-title = Замены по регулярным выражениям
+phoenix-text-replace-search = Поиск правил…
+phoenix-text-replace-no-match = Подходящих правил нет.
+phoenix-text-replace-unnamed = Правило №{ $n }
+phoenix-text-replace-name = Название
+phoenix-text-replace-find = Найти
+phoenix-text-replace-find-regex = Найти (регулярное выражение, например /pattern/gi)
+phoenix-text-replace-replace = Заменить на
+phoenix-text-replace-only-if = Только если содержит
+phoenix-text-replace-add = Добавить правило
+phoenix-text-replace-delete = Удалить правило
+phoenix-text-replace-bad-regex = Некорректное регулярное выражение: { $why }

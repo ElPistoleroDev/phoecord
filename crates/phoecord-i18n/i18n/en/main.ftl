@@ -1929,3 +1929,22 @@ gui-bypass-pick-hint = Forget what worked on this network and look again, for ex
 gui-bypass-pick-button = Pick again
 gui-bypass-pick-done = PhoeCord will look for a way again.
 gui-bypass-credit = Built on Flowseal’s zapret-discord-youtube
+
+# TextReplace plugin settings editor
+phoenix-text-replace-test-title = Test Rules
+phoenix-text-replace-test-hint = Type a message to see how your rules change it before sending.
+phoenix-text-replace-test-input = Test message
+phoenix-text-replace-test-output = Result
+phoenix-text-replace-string-title = Simple Replacements
+phoenix-text-replace-regex-title = Regex Replacements
+phoenix-text-replace-search = Search rules…
+phoenix-text-replace-no-match = No matching rules.
+phoenix-text-replace-unnamed = Rule #{ $n }
+phoenix-text-replace-name = Name
+phoenix-text-replace-find = Find
+phoenix-text-replace-find-regex = Find (regex, e.g. /pattern/gi)
+phoenix-text-replace-replace = Replace
+phoenix-text-replace-only-if = Only if includes
+phoenix-text-replace-add = Add Rule
+phoenix-text-replace-delete = Delete Rule
+phoenix-text-replace-bad-regex = Invalid regex: { $why }

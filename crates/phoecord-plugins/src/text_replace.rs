@@ -24,6 +24,13 @@ use regex::{Captures, Regex, RegexBuilder};
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+/// Plugin id in `config.toml` and manifests.
+pub const PLUGIN_ID: &str = "text_replace";
+/// Setting key for plain string replacement rules.
+pub const STRING_RULES: &str = "string_rules";
+/// Setting key for regex replacement rules.
+pub const REGEX_RULES: &str = "regex_rules";
+
 /// Vencord's `#textreplace-rules` channel: rules are shared there, applying them would be messy.
 const RULES_CHANNEL: u64 = 1102784112584040479;
 
@@ -38,7 +45,7 @@ impl TextReplace {
         TextReplace {
             manifest: {
                 let mut m = Manifest::new(
-                    "text_replace",
+                    PLUGIN_ID,
                     "TextReplace",
                     env!("CARGO_PKG_VERSION"),
                     "Replace text in the messages you send",
@@ -82,11 +89,17 @@ fn rules(host: &dyn Host, key: &str) -> Vec<Rule> {
     let text = |r: &Val, k: &str| r.get(k).and_then(Val::as_str).unwrap_or("").to_string();
     list.as_list()
         .iter()
-        .map(|r| Rule {
-            find: text(r, "find"),
-            // Vencord: `replace.replaceAll("\\n", "\n")`.
-            replace: text(r, "replace").replace("\\n", "\n"),
-            only_if_includes: text(r, "only_if_includes"),
+        .map(|r| {
+            let only_if_includes = match text(r, "only_if_includes") {
+                s if s.is_empty() => text(r, "onlyIfIncludes"),
+                s => s,
+            };
+            Rule {
+                find: text(r, "find"),
+                // Vencord: `replace.replaceAll("\\n", "\n")`.
+                replace: text(r, "replace").replace("\\n", "\n"),
+                only_if_includes,
+            }
         })
         .collect()
 }
@@ -207,6 +220,11 @@ fn split_regex(s: &str) -> (&str, &str) {
     (&s[start..], "g")
 }
 
+/// Why `find` is not a valid regex rule (`None` when it is empty or valid).
+pub fn regex_error(find: &str) -> Option<String> {
+    (!find.is_empty()).then(|| compile(find).err()).flatten()
+}
+
 /// A compiled regex rule and whether it replaces every match.
 fn compile(find: &str) -> Result<(Regex, bool), String> {
     let (pattern, flags) = split_regex(find);
@@ -316,7 +334,7 @@ impl Plugin for TextReplace {
         let Some(old) = content.as_str() else {
             return Verdict::Pass;
         };
-        let (strings, regexes) = (rules(host, "string_rules"), rules(host, "regex_rules"));
+        let (strings, regexes) = (rules(host, STRING_RULES), rules(host, REGEX_RULES));
         let mut problems = Vec::new();
         let new = apply_rules(old, &strings, &regexes, &mut |find, why| {
             problems.push(format!(
@@ -462,5 +480,33 @@ mod tests {
         let route = format!("/channels/{RULES_CHANNEL}/messages");
         let out = chain.rest_request(&mut h, "POST", &route, Some(&mut shared));
         assert_eq!(out, Outcome::Untouched);
+    }
+
+    #[test]
+    fn regex_error_reports_invalid_patterns_and_accepts_empty_or_valid() {
+        assert_eq!(regex_error(""), None);
+        assert_eq!(regex_error(r"/\d+/gi"), None);
+        assert!(regex_error("(unclosed").is_some());
+        assert!(regex_error("/a/y").is_some_and(|e| e.contains("flag `y` is not supported")));
+    }
+
+    #[test]
+    fn rules_fall_back_to_camel_case_only_if_includes() {
+        let mut h = Cfg::default().with(
+            STRING_RULES,
+            j(r#"[{"find":"teh","replace":"the","onlyIfIncludes":"trigger"}]"#),
+        );
+        let chain = Chain::new(vec![Box::new(TextReplace::new())]);
+        let mut skipped = j(r#"{"content":"teh cat"}"#);
+        assert_eq!(
+            chain.rest_request(&mut h, "POST", "/channels/9/messages", Some(&mut skipped)),
+            Outcome::Untouched
+        );
+        let mut matched = j(r#"{"content":"teh trigger"}"#);
+        assert_eq!(
+            chain.rest_request(&mut h, "POST", "/channels/9/messages", Some(&mut matched)),
+            Outcome::Changed
+        );
+        assert_eq!(matched.str_at(&["content"]), Some("the trigger"));
     }
 }

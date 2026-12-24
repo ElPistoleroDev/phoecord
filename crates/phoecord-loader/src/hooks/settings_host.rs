@@ -568,6 +568,7 @@ impl Host {
                     self.with_source(|src| section::typed_setting(src, &plugin, &key, &text));
                 self.save(edit);
             }
+            Effect::TextReplace(edit) => self.commit_text_replace(&edit),
             Effect::SoundPick(key) => self.background(move |host| host.pick_sound(&key)),
             Effect::SoundPlay { key, path } => {
                 self.background(move |host| host.play_sound(&key, &path));
@@ -702,6 +703,26 @@ impl Host {
             }
         }
         saved
+    }
+
+    fn commit_text_replace(&self, edit: &section::TextReplaceEdit) {
+        let saved = match &self.plugins {
+            Plugins::Engine(engine) => engine
+                .shared
+                .persist(|cfg| section::apply_text_replace(cfg, edit))
+                .map(|cfg| engine.apply(cfg)),
+            Plugins::Proxy(_) => settings::persist_file(&self.paths.config, |cfg| {
+                section::apply_text_replace(cfg, edit)
+            })
+            .map(drop),
+        };
+        match saved {
+            Ok(()) => self.apply_now(),
+            Err(why) => {
+                let tr = self.strings();
+                self.tell(true, vec![tr.t("phoenix-settings-save-failed"), why]);
+            }
+        }
     }
 
     /// The plugins that are on.

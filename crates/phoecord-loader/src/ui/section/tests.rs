@@ -1162,3 +1162,65 @@ fn a_sounds_row_names_its_file_and_plays_only_one_that_is_set() {
         assert_eq!(presses(&set), [pick, play]);
     }
 }
+
+#[test]
+fn text_replace_card_has_settings_cog_and_modal_renders_tester_and_sections() {
+    let mut cfg = Config::default();
+    let manifests = [Manifest::new(
+        phoecord_plugins::text_replace::PLUGIN_ID,
+        "TextReplace",
+        "1.0.0",
+        "Replace text",
+    )];
+    let src = Source {
+        manifests: &manifests,
+        packages: &[],
+        crashed: &Default::default(),
+        config: &cfg,
+        rights: &|_| vec![],
+        ui: &plain,
+        plugin_t: &|_, key| key.to_string(),
+    };
+    let mut state = State::default();
+    let page = plugins(&state, &src, true, &ui);
+    assert!(page.iter().any(|n| matches!(
+        n,
+        Node::Columns(cols) if cols.iter().any(|c| matches!(
+            c,
+            Node::Plugin(tile) if tile.name == "TextReplace" && tile.icon == CardIcon::Settings
+        ))
+    )));
+
+    assert!(
+        state
+            .press(
+                &Press::Cog(phoecord_plugins::text_replace::PLUGIN_ID.into()),
+                true
+            )
+            .is_none()
+    );
+    let open = plugins(&state, &src, true, &ui);
+    assert_unique(&open);
+    let modal = modal_of(&open).expect("TextReplace modal");
+    let text = words(&modal.children);
+    assert!(text.contains(&"phoenix-text-replace-test-title".to_string()));
+    assert!(text.contains(&"phoenix-text-replace-string-title".to_string()));
+    assert!(text.contains(&"phoenix-text-replace-regex-title".to_string()));
+    assert!(!text.contains(&"phoenix-plugins-settings-none".to_string()));
+
+    let Some(Effect::TextReplace(edit)) = state.press(
+        &Press::TextReplace(TextReplacePress::Add(TextReplaceRuleKind::String, 0)),
+        true,
+    ) else {
+        panic!("expected TextReplace Add effect");
+    };
+    apply_text_replace(&mut cfg, &edit).unwrap();
+    let Some(Effect::TextReplace(edit)) = state.typed(
+        &FieldId::TextReplace(TextReplaceField::Rule(TextReplaceRuleField::Find)),
+        "teh",
+    ) else {
+        panic!("expected TextReplace SetField effect");
+    };
+    apply_text_replace(&mut cfg, &edit).unwrap();
+    assert_eq!(text_replace::Rules::from_config(&cfg).string[0].find, "teh");
+}

@@ -445,8 +445,8 @@ impl Config {
     }
 }
 
-/// A setting value as TOML; `None` for shapes a setting never has (a map, `null`, a float that
-/// is not finite, an integer past `i64`).
+/// A setting value as TOML; `None` for shapes a setting never has (`null`, a float that
+/// is not finite, an integer past `i64`, or a map with a non-string key).
 /// `camelCase` as `snake_case` (`ignoreSelf` is `ignore_self`); a name without capitals is itself.
 pub fn snake_of(key: &str) -> String {
     let mut out = String::with_capacity(key.len() + 2);
@@ -495,6 +495,14 @@ pub fn toml_of(v: &phoecord_core::Val) -> Option<toml::Value> {
         Val::Float(f) if f.is_finite() => toml::Value::Float(*f),
         Val::Str(s) => toml::Value::String(s.clone()),
         Val::List(items) => toml::Value::Array(items.iter().map(toml_of).collect::<Option<_>>()?),
+        Val::Map(entries) => {
+            let mut table = toml::Table::new();
+            for (k, val) in entries {
+                let key = k.as_str()?.to_string();
+                table.insert(key, toml_of(val)?);
+            }
+            toml::Value::Table(table)
+        }
         _ => return None,
     })
 }
@@ -865,5 +873,32 @@ access_gate = false
         assert!(path.exists() && c.is_enabled("no_track"));
         std::fs::write(&path, "listen = [").unwrap();
         assert!(Config::load(&path).is_err());
+    }
+
+    #[test]
+    fn toml_of_converts_rule_maps_and_round_trips_through_config() {
+        use phoecord_core::Val;
+        let rule = Val::Map(vec![
+            (Val::Str("name".into()), Val::Str("typo".into())),
+            (Val::Str("find".into()), Val::Str("teh".into())),
+            (Val::Str("replace".into()), Val::Str("the".into())),
+            (Val::Str("only_if_includes".into()), Val::Str(String::new())),
+        ]);
+        let list = Val::List(vec![rule]);
+        let value = toml_of(&list).expect("list of rule maps converts to TOML");
+        assert!(matches!(value, toml::Value::Array(_)));
+
+        let dir = temp("cfg-rule-maps");
+        let path = dir.join("config.toml");
+        let mut cfg = Config::default();
+        cfg.set_enabled("text_replace", true).unwrap();
+        cfg.set_plugin_setting("text_replace", "string_rules", value.clone())
+            .unwrap();
+        cfg.save(&path).unwrap();
+        let loaded = Config::load(&path).unwrap();
+        assert_eq!(
+            loaded.plugins["text_replace"].get("string_rules"),
+            Some(&value)
+        );
     }
 }

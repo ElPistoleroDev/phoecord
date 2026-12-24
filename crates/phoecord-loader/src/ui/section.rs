@@ -21,6 +21,13 @@
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
 
 mod languages;
+mod text_replace;
+
+pub use text_replace::{
+    Edit as TextReplaceEdit, Field as TextReplaceField, Press as TextReplacePress,
+    RuleField as TextReplaceRuleField, RuleKind as TextReplaceRuleKind,
+    apply_edit as apply_text_replace,
+};
 
 use super::backup::{self, Plan};
 use super::chat_buttons::ChatButton;
@@ -99,6 +106,23 @@ pub const KEYS: &[&str] = &[
     "phoenix-backup-contents-theme",
     "phoenix-backup-contents-own",
     "phoenix-backup-contents-never",
+    "phoenix-text-replace-test-title",
+    "phoenix-text-replace-test-hint",
+    "phoenix-text-replace-test-input",
+    "phoenix-text-replace-test-output",
+    "phoenix-text-replace-string-title",
+    "phoenix-text-replace-regex-title",
+    "phoenix-text-replace-search",
+    "phoenix-text-replace-no-match",
+    "phoenix-text-replace-unnamed",
+    "phoenix-text-replace-name",
+    "phoenix-text-replace-find",
+    "phoenix-text-replace-find-regex",
+    "phoenix-text-replace-replace",
+    "phoenix-text-replace-only-if",
+    "phoenix-text-replace-add",
+    "phoenix-text-replace-delete",
+    "phoenix-text-replace-bad-regex",
 ];
 
 /// One of the section's pages.
@@ -160,6 +184,7 @@ pub enum FieldId {
         plugin: String,
         field: String,
     },
+    TextReplace(text_replace::Field),
 }
 
 /// The icon beside a plugin card's switch: both open the plugin's modal.
@@ -390,6 +415,7 @@ pub enum Press {
         key: String,
         text: String,
     },
+    TextReplace(text_replace::Press),
 }
 
 /// What the host has to do for a click.
@@ -442,6 +468,7 @@ pub enum Effect {
         action: String,
         fields: Vec<(String, String)>,
     },
+    TextReplace(text_replace::Edit),
 }
 
 /// A confirm step waiting for the user.
@@ -469,6 +496,7 @@ pub struct Notice {
 #[derive(Default)]
 pub struct State {
     languages: languages::Picker,
+    text_replace: text_replace::Editor,
     page: Option<SectionPage>,
     pub view: plugins_page::View,
     /// The filter's list is open.
@@ -501,6 +529,7 @@ impl State {
             self.pending = None;
             self.notice = None;
             self.languages = Default::default();
+            self.text_replace = Default::default();
             self.open = None;
             self.buttons_open = false;
             self.filter_open = false;
@@ -529,6 +558,7 @@ impl State {
     pub fn escape(&mut self) -> bool {
         let was = self.modal_open();
         self.languages = Default::default();
+        self.text_replace = Default::default();
         self.open = None;
         self.buttons_open = false;
         self.pending = None;
@@ -590,6 +620,12 @@ impl State {
                 }
                 return self.languages.press(press);
             }
+            Press::TextReplace(p) => {
+                if self.open.as_deref() != Some(phoecord_plugins::text_replace::PLUGIN_ID) {
+                    return None;
+                }
+                return self.text_replace.press(p, &mut self.opening);
+            }
             Press::FilterMenu => {
                 self.filter_open = !self.filter_open;
                 return None;
@@ -610,6 +646,7 @@ impl State {
             Press::Favorite(id) => Effect::Favorite(id.clone()),
             Press::ManageButtons => {
                 self.open = None;
+                self.text_replace = Default::default();
                 self.buttons_open = true;
                 return None;
             }
@@ -640,6 +677,7 @@ impl State {
             Press::Filter(filter) => {
                 self.view.filter = *filter;
                 self.open = None;
+                self.text_replace = Default::default();
                 return None;
             }
             // Always opens: a second click on the same icon must not close what the first
@@ -647,12 +685,14 @@ impl State {
             Press::Cog(id) => {
                 if self.open.as_ref() != Some(id) {
                     self.opening += 1;
+                    self.text_replace = Default::default();
                 }
                 self.open = Some(id.clone());
                 return None;
             }
             Press::Close => {
                 self.open = None;
+                self.text_replace = Default::default();
                 self.buttons_open = false;
                 return None;
             }
@@ -744,6 +784,12 @@ impl State {
             FieldId::LanguageSearch(key) => {
                 self.languages.search(key, text);
                 return None;
+            }
+            FieldId::TextReplace(f) => {
+                if self.open.as_deref() != Some(phoecord_plugins::text_replace::PLUGIN_ID) {
+                    return None;
+                }
+                return self.text_replace.typed(f, text);
             }
             FieldId::Search => {
                 self.view.query = text.to_string();
@@ -1369,7 +1415,14 @@ fn plugin_modal(state: &State, src: &Source<'_>, remove_label: &str, ui: Ui<'_>)
     }
     let id = state.open.as_deref()?;
     let dialog = plugins_page::dialog(src, id)?;
-    Some(settings_modal(dialog, remove_label, ui, &state.languages))
+    Some(settings_modal(
+        dialog,
+        remove_label,
+        ui,
+        &state.languages,
+        &state.text_replace,
+        src.config,
+    ))
 }
 
 /// A plugin's name as the site's URL segment, as the site's `slugOf`: runs of anything but ASCII
@@ -1403,6 +1456,8 @@ fn settings_modal(
     remove_label: &str,
     ui: Ui<'_>,
     languages: &languages::Picker,
+    text_replace: &text_replace::Editor,
+    config: &Config,
 ) -> Node {
     let plain = |key: &str| ui(key, &[]);
     let mut children = vec![Node::Text(dialog.description.clone())];
@@ -1439,7 +1494,9 @@ fn settings_modal(
         children.push(Node::Muted(plain("phoenix-section-restart-note")));
     }
     children.push(Node::Heading(plain("phoenix-plugins-settings")));
-    if dialog.fields.is_empty() {
+    if dialog.id == phoecord_plugins::text_replace::PLUGIN_ID {
+        text_replace.draw(&mut children, &text_replace::Rules::from_config(config), ui);
+    } else if dialog.fields.is_empty() {
         children.push(Node::Muted(plain("phoenix-plugins-settings-none")));
     }
     let mut read_only = false;

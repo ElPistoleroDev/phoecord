@@ -1091,8 +1091,14 @@ impl Draw<'_> {
         let key = self.presses.field_key(id);
         let input = self.input.as_mut()?;
         // A key is drawn with no value (it is hidden): only the opening tells its field to let go
-        // of what was typed before.
-        if value.is_empty() && matches!(id, FieldId::Setting { .. }) {
+        // of what was typed before. TextReplace's four shared rule fields also reset on `opening`
+        // whenever the user switches the expanded rule.
+        if (value.is_empty() && matches!(id, FieldId::Setting { .. }))
+            || matches!(
+                id,
+                FieldId::TextReplace(crate::ui::section::TextReplaceField::Rule(_))
+            )
+        {
             input.fields.opened(key, input.opening);
         }
         let mut said = None;
