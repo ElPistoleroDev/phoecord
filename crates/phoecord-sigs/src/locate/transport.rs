@@ -406,10 +406,14 @@ fn callbacks_read_arm64(steps: &[Step]) -> Option<usize> {
 /// a word and a `u32`. `App::notify` is
 /// then the callee of the closure's `call_once`'s second callee that reshuffles its two `u32`
 /// arguments (`mov r9d, r8d; mov r8d, edx`).
+///
+/// A build can hold the function more than once, compiled into two crates (Canary 2.0.102200):
+/// each copy has a closure vtable of its own, but the closures do the same calls. Copies that
+/// agree on everything they lead to are one function, and the first is taken; anything else
+/// that matches twice is refused.
 pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     const HEAD: usize = 40;
     let (size_reg, align_reg) = (arg(ix, 0)?, arg(ix, 1)?);
-    let win64 = matches!(ix.isa, crate::index::Isa::X86_64 { win64: true });
     let mut found = Vec::new();
     for site in ix.call_sites(alloc) {
         let Some(func) = ix.function(site) else {
@@ -455,13 +459,45 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     }
     found.sort_unstable();
     found.dedup();
-    let (schedule, callbacks) = one("frame_schedule", &found).map_err(|why| {
-        let at = found
-            .iter()
-            .map(|(start, callbacks)| format!("{start:#x} (+{callbacks:#x})"))
-            .collect::<Vec<_>>();
-        format!("{why}: {}", at.join(", "))
-    })?;
+    let (schedule, callbacks) = match found[..] {
+        [one] => one,
+        [first, ..] if are_copies(ix, &found) => first,
+        _ => one("frame_schedule", &found).map_err(|why| {
+            let at = found
+                .iter()
+                .map(|(start, callbacks)| format!("{start:#x} (+{callbacks:#x})"))
+                .collect::<Vec<_>>();
+            format!("{why}: {}", at.join(", "))
+        })?,
+    };
+    let (closure_vtable, call_once) = frame_closure(ix, schedule)?;
+    let notify = closure_notify(ix, &call_once)?;
+    Ok(FrameRequests {
+        schedule,
+        callbacks,
+        closure_vtable,
+        notify,
+    })
+}
+
+/// Whether the `(function, callbacks offset)` candidates are copies of one `frame_schedule`:
+/// the same list, and closures that call the same functions in the same order and lead to one
+/// `App::notify`.
+fn are_copies(ix: &Index<'_>, found: &[(usize, usize)]) -> bool {
+    let leads_to = |&(schedule, callbacks): &(usize, usize)| {
+        let (_, call_once) = frame_closure(ix, schedule).ok()?;
+        let notify = closure_notify(ix, &call_once).ok()?;
+        Some((callbacks, callees(ix, &call_once), notify))
+    };
+    let mut all = found.iter().map(leads_to);
+    let Some(Some(first)) = all.next() else {
+        return false;
+    };
+    all.all(|other| other.as_ref() == Some(&first))
+}
+
+/// The vtable `schedule` gives its closure, and the closure's `call_once`.
+fn frame_closure<'ix>(ix: &'ix Index<'_>, schedule: usize) -> Found<(usize, Func<'ix>)> {
     let image = ix.image;
     let vtables = ix
         .func(schedule)?
@@ -481,8 +517,13 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     let call_once = image
         .read_usize(closure_vtable + 24)
         .ok_or("closure vtable unreadable")?;
-    let call_once = ix.func(call_once)?;
-    let outer = *callees(ix, &call_once)
+    Ok((closure_vtable, ix.func(call_once)?))
+}
+
+/// `App::notify`, from the closure's `call_once`.
+fn closure_notify(ix: &Index<'_>, call_once: &Func<'_>) -> Found<usize> {
+    let win64 = matches!(ix.isa, crate::index::Isa::X86_64 { win64: true });
+    let outer = *callees(ix, call_once)
         .get(1)
         .ok_or_else(|| format!("call_once {call_once:?} makes no second call"))?;
     let outer = ix.func(outer)?;
@@ -519,13 +560,7 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     } else {
         sysv_notify(ix, &outer, index, version)
     };
-    let notify = one("App::notify", &notifies)?;
-    Ok(FrameRequests {
-        schedule,
-        callbacks,
-        closure_vtable,
-        notify,
-    })
+    one("App::notify", &notifies)
 }
 
 /// `App::notify` as macOS arm64 2.0.101321 calls it (P.89): in a loop over `(index, version)`
@@ -1166,6 +1201,86 @@ mod tests {
         );
         // Without the allocator's call shape nothing is picked.
         assert!(frame_requests(&ix, other).is_err());
+    }
+
+    /// `mov r14, [rsi + 0x3558]; cmp qword [r14 + 0x10], 0`.
+    const LIST: &[u8] = &[
+        0x4C, 0x8B, 0xB6, 0x58, 0x35, 0x00, 0x00, 0x49, 0x83, 0x7E, 0x10, 0x00,
+    ];
+    /// The same of the list at `+0x3560`.
+    const OTHER_LIST: &[u8] = &[
+        0x4C, 0x8B, 0xB6, 0x60, 0x35, 0x00, 0x00, 0x49, 0x83, 0x7E, 0x10, 0x00,
+    ];
+
+    /// Canary 2.0.102200 holds `frame_schedule` twice, each with a closure vtable of its own.
+    /// `second_outer`: what the second closure calls to notify.
+    fn two_schedules(second_outer: usize, second_list: &'static [u8]) -> Mock {
+        const MOV_RSI_RCX: &[u8] = &[0x48, 0x89, 0xCE];
+        const SIZE_16: &[u8] = &[0xB9, 0x10, 0x00, 0x00, 0x00, 0xBA, 0x08, 0x00, 0x00, 0x00];
+        const SHUFFLE: &[u8] = &[0x45, 0x89, 0xC1, 0x41, 0x89, 0xD0];
+        const FILL: &[u8] = &[0x48, 0x89, 0x38, 0x89, 0x58, 0x08];
+        let mut m = Mock::new();
+        m.func(TEXT + 0x100, 0x20, &[]);
+        for (n, (list, outer)) in [(LIST, TEXT + 0x500), (second_list, second_outer)]
+            .into_iter()
+            .enumerate()
+        {
+            let (schedule, call_once) = (TEXT + 0x200 + 0x100 * n, TEXT + 0x400 + 0x40 * n);
+            for (i, word) in [0, 0x10, 8, call_once].into_iter().enumerate() {
+                let at = 0x100 + 0x40 * n + 8 * i;
+                m.rdata[at..at + 8].copy_from_slice(&word.to_le_bytes());
+            }
+            m.func(
+                schedule,
+                0x60,
+                &[
+                    Insn::Raw(MOV_RSI_RCX),
+                    Insn::Raw(list),
+                    Insn::Raw(SIZE_16),
+                    Insn::Call(TEXT + 0x100),
+                    Insn::Raw(FILL),
+                    Insn::LeaRdx(RDATA + 0x100 + 0x40 * n),
+                ],
+            );
+            m.func(
+                call_once,
+                0x40,
+                &[Insn::Call(TEXT + 0x480), Insn::Call(outer)],
+            );
+        }
+        m.func(TEXT + 0x480, 0x20, &[]);
+        m.func(TEXT + 0x500, 0x40, &[Insn::Call(TEXT + 0x700)]);
+        m.func(TEXT + 0x580, 0x40, &[Insn::Call(TEXT + 0x700)]);
+        m.func(TEXT + 0x700, 0x40, &[Insn::Raw(SHUFFLE)]);
+        m
+    }
+
+    #[test]
+    fn two_copies_of_frame_schedule_are_one_and_two_others_are_not() {
+        let requests = |m: &Mock| {
+            let image = m.image();
+            frame_requests(
+                &Index::new(&image, Isa::X86_64 { win64: true }),
+                TEXT + 0x100,
+            )
+        };
+        assert_eq!(
+            requests(&two_schedules(TEXT + 0x500, LIST)),
+            Ok(FrameRequests {
+                schedule: TEXT + 0x200,
+                callbacks: 0x3558,
+                closure_vtable: RDATA + 0x100,
+                notify: TEXT + 0x700,
+            })
+        );
+        // A closure doing something else, or another list of the window's: not a copy.
+        for other in [
+            two_schedules(TEXT + 0x580, LIST),
+            two_schedules(TEXT + 0x500, OTHER_LIST),
+        ] {
+            let why = requests(&other).unwrap_err();
+            assert!(why.contains("matched 2 times"), "{why}");
+        }
     }
 
     /// The static `Bytes` vtable by its self-loading `clone`, its `false` `is_unique` and its empty
