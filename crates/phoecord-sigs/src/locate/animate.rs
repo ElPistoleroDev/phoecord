@@ -29,7 +29,9 @@
 //! Each patch is a function entry made to answer at once (`push imm8; pop rax; ret`, four bytes),
 //! located from code flow on each build, not from one build's bytes: the settings page's rows
 //! name their actions (`set-gif`, `set-anim-emoji`), and each row reads its setting's default
-//! through a helper calling the getter. x86-64 only (Windows and Linux).
+//! through a helper calling the getter. Since Canary 2.0.102200 the accessibility page draws the
+//! GIF and emoji rows with one function told which of the two it is ([`shared_row_getters`]).
+//! x86-64 only (Windows and Linux).
 
 use crate::{
     Found,
@@ -42,6 +44,10 @@ use crate::{
 pub const GIF_ACTION: &[u8] = b"set-gif";
 /// The action id of the settings page's "Play animated emoji" row.
 pub const EMOJI_ACTION: &[u8] = b"set-anim-emoji";
+/// The element ids of the accessibility page's GIF, emoji and sticker rows (Canary 2.0.102200).
+pub const GIF_ROW: &[u8] = b"a11y-animate-gifs";
+pub const EMOJI_ROW: &[u8] = b"a11y-animate-emoji";
+pub const STICKER_ROW: &[u8] = b"a11y-animate-stickers";
 /// The largest setting getter: 0x32 and 0x4b bytes on 2.0.101321.
 const GETTER_MAX: usize = 0x60;
 /// The largest default helper between a row and its getter: 0x52 bytes on 2.0.101321.
@@ -194,14 +200,37 @@ fn row_getter(ix: &Index<'_>, page: &Func<'_>, site: usize, after: usize) -> Fou
         .ok_or_else(|| format!("no setting getter is read before the action at {site:#x}"))
 }
 
-/// The three setting getters, from the settings page's rows.
+/// The one sticker-shaped getter `func` calls.
+fn sticker_callee(ix: &Index<'_>, func: &Func<'_>) -> Found<usize> {
+    let mut stickers = func
+        .calls()
+        .into_iter()
+        .filter(|&callee| {
+            ix.func(callee)
+                .is_ok_and(|g| getter_kind(ix, &g) == Some(Getter::Stickers))
+        })
+        .collect::<Vec<_>>();
+    stickers.sort_unstable();
+    stickers.dedup();
+    crate::one("the sticker setting getter", &stickers)
+}
+
+/// The three setting getters, from the settings page's rows: rows naming their actions
+/// ([`action_row_getters`]), or one function drawing both the GIF and the emoji row
+/// ([`shared_row_getters`]).
+pub fn getters(ix: &Index<'_>) -> Found<Getters> {
+    action_row_getters(ix)
+        .or_else(|actions| shared_row_getters(ix).map_err(|shared| format!("{actions}; {shared}")))
+}
+
+/// The getters where each row names its action.
 ///
 /// The page is the one function loading both [`GIF_ACTION`] and [`EMOJI_ACTION`]. Each row
 /// reads its setting's default, when the account holds none, through a small helper calling the
 /// setting's getter, a few calls before loading its action id; the emoji row comes after the GIF
 /// row. The sticker row reads the sticker getter itself: the one sticker-shaped callee of the
 /// page.
-pub fn getters(ix: &Index<'_>) -> Found<Getters> {
+fn action_row_getters(ix: &Index<'_>) -> Found<Getters> {
     let page = ix.literal(EMOJI_ACTION).one("the animated emoji row")?;
     let gif_site = action_site(ix, &page, GIF_ACTION)?;
     let emoji_site = action_site(ix, &page, EMOJI_ACTION)?;
@@ -213,17 +242,182 @@ pub fn getters(ix: &Index<'_>) -> Found<Getters> {
     if gifs == emoji {
         return Err(format!("the GIF and emoji rows read one getter {gifs:#x}"));
     }
-    let mut stickers = page
-        .calls()
+    let stickers = sticker_callee(ix, &page)?;
+    Ok(Getters {
+        emoji,
+        gifs,
+        stickers,
+    })
+}
+
+/// How many instructions around a test of the row's kind belong to the choice it makes.
+const CHOICE: usize = 8;
+
+/// The getters where one function draws the GIF and the emoji row, told by a bool which one it
+/// is (Canary 2.0.102200, Windows and Linux):
+///
+/// ```text
+/// test r15b, r15b             ; the emoji row?
+/// je gifs
+/// call animate_emoji
+/// jmp next
+/// gifs:
+/// call gif_auto_play
+/// next:
+/// ...
+/// lea rax, [a11y-animate-emoji]
+/// lea rsi, [a11y-animate-gifs]
+/// test bl, bl                 ; the same bool, from its stack slot
+/// cmovne rsi, rax
+/// ```
+///
+/// The row's id says which value of the bool is the emoji row, and so which getter is which:
+/// the two getters look alike, and their order in the code proves nothing. The sticker row is a
+/// function of its own, loading [`STICKER_ROW`]; its one sticker-shaped callee is the getter.
+fn shared_row_getters(ix: &Index<'_>) -> Found<Getters> {
+    use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("the row drawing GIFs and emoji is read on x86-64 only".into());
+    }
+    let row = ix.literal(EMOJI_ROW).one("the GIF and emoji row")?;
+    let (gif_ids, emoji_ids) = (ix.literal_bases(GIF_ROW), ix.literal_bases(EMOJI_ROW));
+    let code = ix
+        .image
+        .read(row.start, row.size())
+        .ok_or_else(|| format!("{row:?} is unmapped"))?;
+    let insns = Decoder::with_ip(64, code, row.start as u64, DecoderOptions::NONE)
         .into_iter()
-        .filter(|&callee| {
-            ix.func(callee)
-                .is_ok_and(|g| getter_kind(ix, &g) == Some(Getter::Stickers))
-        })
-        .collect::<Vec<_>>();
-    stickers.sort_unstable();
-    stickers.dedup();
-    let stickers = crate::one("the sticker setting getter", &stickers)?;
+        .collect::<Vec<Instruction>>();
+    // `test r8, r8`: the byte register tested.
+    let tested = |insn: &Instruction| {
+        (insn.mnemonic() == Mnemonic::Test
+            && insn.op0_kind() == OpKind::Register
+            && insn.op1_kind() == OpKind::Register
+            && insn.op0_register() == insn.op1_register()
+            && insn.op0_register().size() == 1)
+            .then(|| insn.op0_register())
+    };
+    let calls = row.calls_at();
+    let getter_after = |at: usize| {
+        let (_, callee) = insns[at..]
+            .iter()
+            .take(2)
+            .find_map(|insn| calls.iter().find(|call| call.0 == insn.ip() as usize))?;
+        let func = ix.func(*callee).ok()?;
+        (getter_kind(ix, &func) == Some(Getter::Bool)).then_some(*callee)
+    };
+
+    // The getter read with the bool set, the one read with it clear, and where the bool is.
+    let mut choices = Vec::new();
+    for (at, pair) in insns.windows(2).enumerate() {
+        let (Some(flag), Mnemonic::Je | Mnemonic::Jne) = (tested(&pair[0]), pair[1].mnemonic())
+        else {
+            continue;
+        };
+        let Ok(taken) = insns.binary_search_by_key(&pair[1].near_branch_target(), |i| i.ip())
+        else {
+            continue;
+        };
+        let (Some(next), Some(taken)) = (getter_after(at + 2), getter_after(taken)) else {
+            continue;
+        };
+        choices.push(if pair[1].mnemonic() == Mnemonic::Je {
+            (next, taken, flag, at)
+        } else {
+            (taken, next, flag, at)
+        });
+    }
+    let &(set, clear, flag, chosen) = match &choices[..] {
+        [one] => one,
+        _ => {
+            return Err(format!(
+                "{row:?} chooses between two getters {} times",
+                choices.len()
+            ));
+        }
+    };
+    if set == clear {
+        return Err(format!("the GIF and emoji rows read one getter {set:#x}"));
+    }
+
+    let slot = |insn: &Instruction| {
+        (
+            insn.memory_base(),
+            insn.memory_index(),
+            insn.memory_displacement64(),
+        )
+    };
+    let writes = |insn: &Instruction, reg: Register| {
+        insn.op0_kind() == OpKind::Register
+            && insn.op0_register().full_register() == reg.full_register()
+            && !matches!(insn.mnemonic(), Mnemonic::Test | Mnemonic::Cmp)
+    };
+    // Whether `reg`, tested at `at`, holds the bool: the register the getters were chosen by, or
+    // a copy read back from the slot that one was spilled to.
+    let is_flag = |reg: Register, at: usize| {
+        let Some(last) = insns[..at].iter().rev().find(|insn| writes(insn, reg)) else {
+            return false;
+        };
+        if reg == flag && last.ip() < insns[chosen].ip() {
+            return true;
+        }
+        last.mnemonic() == Mnemonic::Mov
+            && last.op1_kind() == OpKind::Memory
+            && insns[..at].iter().any(|insn| {
+                insn.mnemonic() == Mnemonic::Mov
+                    && insn.op0_kind() == OpKind::Memory
+                    && insn.op1_kind() == OpKind::Register
+                    && insn.op1_register().full_register() == flag.full_register()
+                    && slot(insn) == slot(last)
+            })
+    };
+    // Whether the row picks the emoji id (`true`) or the GIF id (`false`) with the bool set, at
+    // each place it picks one.
+    let mut set_is_emoji = Vec::new();
+    for (at, pair) in insns.windows(2).enumerate() {
+        let (Some(reg), Mnemonic::Cmovne | Mnemonic::Cmove) =
+            (tested(&pair[0]), pair[1].mnemonic())
+        else {
+            continue;
+        };
+        if pair[1].op1_kind() != OpKind::Register {
+            continue;
+        }
+        let id = |reg: Register| {
+            let load = insns[at.saturating_sub(CHOICE)..at]
+                .iter()
+                .rev()
+                .find(|insn| writes(insn, reg))?;
+            if load.mnemonic() != Mnemonic::Lea || !load.is_ip_rel_memory_operand() {
+                return None;
+            }
+            let target = load.ip_rel_memory_address() as usize;
+            match (gif_ids.contains(&target), emoji_ids.contains(&target)) {
+                (true, false) => Some(false),
+                (false, true) => Some(true),
+                _ => None,
+            }
+        };
+        let (Some(kept), Some(moved)) = (id(pair[1].op0_register()), id(pair[1].op1_register()))
+        else {
+            continue;
+        };
+        if kept == moved || !is_flag(reg, at) {
+            return Err(format!("{row:?} picks its id by something else at {at}"));
+        }
+        set_is_emoji.push(if pair[1].mnemonic() == Mnemonic::Cmovne {
+            moved
+        } else {
+            kept
+        });
+    }
+    set_is_emoji.sort_unstable();
+    set_is_emoji.dedup();
+    let (emoji, gifs) = match crate::one("the row's id", &set_is_emoji)? {
+        true => (set, clear),
+        false => (clear, set),
+    };
+    let stickers = sticker_callee(ix, &ix.literal(STICKER_ROW).one("the sticker row")?)?;
     Ok(Getters {
         emoji,
         gifs,
@@ -417,7 +611,7 @@ mod tests {
     const SLOT: usize = 0x80;
     /// The action ids, in the data segment.
     const GIF_AT: usize = DATA;
-    const EMOJI_AT: usize = DATA + 0x10;
+    const EMOJI_AT: usize = DATA + 0x11;
 
     /// Code with `rel32` operands resolved against where it sits.
     struct Code {
@@ -510,7 +704,7 @@ mod tests {
         ];
         let mut data = vec![0u8; 0x80];
         data[..GIF_ACTION.len()].copy_from_slice(GIF_ACTION);
-        data[0x10..0x10 + EMOJI_ACTION.len()].copy_from_slice(EMOJI_ACTION);
+        data[0x11..0x11 + EMOJI_ACTION.len()].copy_from_slice(EMOJI_ACTION);
         build(&funcs, data)
     }
 
@@ -598,6 +792,72 @@ mod tests {
         let ix = index(true);
         assert!(getters(ix).is_err());
         assert!(emoji_patch(ix).is_err());
+    }
+
+    /// Canary 2.0.102200: one function draws the GIF and the emoji row, the sticker row is another.
+    /// `flag_jump` is the jump over the first getter (`je` 0x74, `jne` 0x75), `cmov` the second
+    /// byte of the id's `cmovcc` (`cmovne` 0x45), `reload` the slot the bool is read back from.
+    fn shared_index(flag_jump: u8, cmov: u8, reload: u8) -> &'static Index<'static> {
+        const STICKER_AT: usize = DATA + 0x30;
+        let (gif, emoji, sticker, row, sticker_row) = (0, 1, 2, 3, 4);
+        let funcs = vec![
+            bool_getter(gif, 0x20),
+            bool_getter(emoji, 0x23),
+            sticker_getter(sticker),
+            Code::new(row)
+                // mov r15b, [rdi + 0x50]; mov [rbp + 0x79], r15b; test r15b, r15b; jcc +7
+                .raw(&[0x44, 0x8A, 0x7F, 0x50, 0x44, 0x88, 0x7D, 0x79])
+                .raw(&[0x45, 0x84, 0xFF, flag_jump, 0x07])
+                .call(emoji)
+                // jmp +5
+                .raw(&[0xEB, 0x05])
+                .call(gif)
+                // lea rax, [emoji id]; lea rsi, [gif id]
+                .rel(&[0x48, 0x8D, 0x05], EMOJI_AT)
+                .rel(&[0x48, 0x8D, 0x35], GIF_AT)
+                // mov bl, [rbp + reload]; test bl, bl; cmovcc rsi, rax; ret
+                .raw(&[0x8A, 0x5D, reload, 0x84, 0xDB])
+                .raw(&[0x48, 0x0F, cmov, 0xF0, 0xC3]),
+            Code::new(sticker_row)
+                .lea(STICKER_AT)
+                .call(sticker)
+                .raw(&[0xC3]),
+        ];
+        let mut data = vec![0u8; 0x80];
+        data[0x30..0x30 + STICKER_ROW.len()].copy_from_slice(STICKER_ROW);
+        // The ids are longer than the actions: the emoji one starts where the GIF one ends.
+        data[..GIF_ROW.len()].copy_from_slice(GIF_ROW);
+        let emoji = EMOJI_AT - DATA;
+        data[emoji..emoji + EMOJI_ROW.len()].copy_from_slice(EMOJI_ROW);
+        let image = Box::leak(Box::new(build(&funcs, data)));
+        Box::leak(Box::new(Index::new(image, Isa::X86_64 { win64: true })))
+    }
+
+    #[test]
+    fn one_row_for_gifs_and_emoji_is_told_apart_by_its_id() {
+        let (first, second, stickers) = (TEXT, TEXT + SLOT, TEXT + 2 * SLOT);
+        let found = |jump, cmov| getters(shared_index(jump, cmov, 0x79));
+        let as_built = Ok(Getters {
+            gifs: first,
+            emoji: second,
+            stickers,
+        });
+        let swapped = Ok(Getters {
+            gifs: second,
+            emoji: first,
+            stickers,
+        });
+        // je and cmovne, as Canary 2.0.102200 has them; both turned round say the same.
+        assert_eq!(found(0x74, 0x45), as_built);
+        assert_eq!(found(0x75, 0x44), as_built);
+        // One of them turned round: the other getter is the emoji one.
+        assert_eq!(found(0x75, 0x45), swapped);
+        assert_eq!(found(0x74, 0x44), swapped);
+    }
+
+    #[test]
+    fn an_id_picked_by_another_bool_says_nothing() {
+        assert!(getters(shared_index(0x74, 0x45, 0x7A)).is_err());
     }
 
     /// Where the header's id template sits.
