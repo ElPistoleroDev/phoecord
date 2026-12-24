@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Canary (2.0.102020 and later): PhoeCord's own section was missing from Discord's settings on Windows, and on Linux its pages had no page of Discord's to open on. PhoeCord now finds a page to show them on by itself, so `settings_carrier` under `[phoenix]` is no longer needed. Not seen live yet.
+- CallTimer on Windows: in Discord's new channel list, pointing at someone under a voice channel did not show how long they have been there. The card is there now, as in the classic list.
 
 ## [1.5.7] - 2026-12-24
 

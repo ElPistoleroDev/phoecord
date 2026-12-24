@@ -55,8 +55,8 @@ fn card_style() -> Style {
 }
 
 /// The hover card of a voice user (task P.25): over the row's element at `out`, while it is
-/// hovered, how long that user has been in the channel. Called by
-/// [`crate::hooks::voice_user_card`].
+/// hovered, how long that user has been in the channel. `fill` for an element as high as its slot
+/// ([`Card::fill`]). Called by [`crate::hooks::voice_user_card`].
 ///
 /// # Safety
 /// As [`hover_card::show`].
@@ -66,6 +66,7 @@ pub unsafe fn user_card(
     out: usize,
     elapsed: Duration,
     format: Format,
+    fill: bool,
 ) -> Result<bool, ElementError> {
     let children: Vec<Child> = pieces(elapsed.as_secs(), format)
         .into_iter()
@@ -76,6 +77,7 @@ pub unsafe fn user_card(
         style: card_style(),
         children: &children,
         at: CARD_AT,
+        fill,
     };
     // SAFETY: forwarded from the caller's contract.
     unsafe { hover_card::show(builders, mem, out, &card) }
@@ -383,6 +385,7 @@ mod tests {
                 at,
                 Duration::from_secs(65),
                 Format::Stopwatch,
+                false,
             )
         };
         assert_eq!(drawn, Ok(true));

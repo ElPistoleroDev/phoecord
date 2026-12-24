@@ -10,6 +10,9 @@
 //! row ever matched: seen live on 0.1.0.2498). A card is drawn only for an id the `call_timer`
 //! plugin has a join time for, so a word that is something else draws nothing.
 //!
+//! Discord's new channel list builds its rows of nodes, which take no element of PhoeCord's. There
+//! the card goes over the layer the client lays on each row ([`crate::hooks::voice_row_over`]).
+//!
 //! **Static on 0.1.0.2498** (2.5.1): the argument roles, that the card takes on the builder's
 //! `out`, and whether its time moves while the pointer rests (nothing here asks for a frame).
 //! With `PHOECORD_RE_VOICE_ROW=1` the hook also logs what it was called with ([`probe_line`]).
@@ -40,6 +43,15 @@ pub const PROBE_MAX: usize = 100;
 #[cfg(all(windows, target_arch = "x86_64"))]
 const ROW_LINES: usize = 20;
 
+/// Which of the client's channel lists a row is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum List {
+    /// The row's own element is in `out`.
+    Classic,
+    /// The layer over the row is, as high as the row.
+    New,
+}
+
 /// Draws the card over the row at `out` when `elapsed` knows the row's user.
 ///
 /// # Safety
@@ -52,12 +64,13 @@ pub unsafe fn decorate(
     user: Option<u64>,
     elapsed: impl Fn(u64) -> Option<Duration>,
     format: Format,
+    list: List,
 ) {
     let Some(time) = user.and_then(elapsed) else {
         return;
     };
     // SAFETY: forwarded. A refusal leaves the row as the client drew it.
-    let _ = unsafe { user_card(builders, mem, out, time, format) };
+    let _ = unsafe { user_card(builders, mem, out, time, format, list == List::New) };
 }
 
 /// One line of the argument log: the flag, the fourth argument, the user id behind the fifth,
@@ -151,7 +164,23 @@ impl Part for Card {
     }
 
     unsafe fn after(&self, row: &Row, out: usize) {
-        let user = row.user;
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.draw(List::Classic, row.user, out) };
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl Card {
+    /// Draws the card over the row of `user`, whose element is at `out`, while the plugin is on
+    /// and has a time for them.
+    ///
+    /// # Safety
+    /// `out` is the element the client has just written for a row of `list`, on this thread.
+    pub unsafe fn draw(&self, list: List, user: Option<u64>, out: usize) {
+        let place = match list {
+            List::Classic => "",
+            List::New => " in the new channel list",
+        };
         if let Some(user) = user {
             // The rows of the first users, once before and once after they are seen in voice.
             let seen = phoecord_plugins::call_timer::shared_call()
@@ -163,7 +192,7 @@ impl Part for Card {
                     .and_then(|e| e.shared.account.lock().ok().and_then(|a| a.user_id))
                     == Some(user);
                 (self.log)(&format!(
-                    "call timer: voice row built, seen in voice: {seen}, yours: {yours}"
+                    "call timer: voice row built{place}, seen in voice: {seen}, yours: {yours}"
                 ));
             }
         }
@@ -178,7 +207,7 @@ impl Part for Card {
         if user.and_then(|u| call.in_channel(u)).is_some()
             && !self.drawn.swap(true, Ordering::AcqRel)
         {
-            (self.log)("call timer: drawing a hover card");
+            (self.log)(&format!("call timer: drawing a hover card{place}"));
         }
         // SAFETY: `new`'s contract: the builders are the client's own; forwarded from the
         // caller's: the row's element has just been written to `out`, on this thread.
@@ -190,6 +219,7 @@ impl Part for Card {
                 user,
                 |user| call.in_channel(user),
                 self.format,
+                list,
             )
         };
     }
@@ -234,6 +264,7 @@ mod tests {
                 user,
                 |user| (user == USER).then(|| Duration::from_secs(65)),
                 Format::Stopwatch,
+                List::Classic,
             )
         };
         (out, stand_in::take())
