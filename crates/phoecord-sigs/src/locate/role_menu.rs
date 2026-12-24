@@ -89,6 +89,10 @@ pub fn role_menus(ix: &Index<'_>) -> Found<RoleMenus> {
     for hooked in [copy_id, open, mention.start] {
         crate::locate::entry_hookable(ix, hooked)?;
     }
+    // The opening takes the pointer's place as two floats, which its hook passes on.
+    for hooked in [copy_id, mention.start] {
+        super::floats::no_floats(ix, hooked)?;
+    }
     Ok(RoleMenus {
         copy_id,
         open,

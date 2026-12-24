@@ -71,6 +71,7 @@ pub fn search_menu(ix: &Index<'_>) -> Found<SearchMenu> {
     let free = node_drop(ix, [&draw, &row, &menu])?;
     for hooked in [rows.start, draw.start, choose] {
         crate::locate::entry_hookable(ix, hooked)?;
+        super::floats::no_floats(ix, hooked)?;
     }
     Ok(SearchMenu {
         rows: rows.start,

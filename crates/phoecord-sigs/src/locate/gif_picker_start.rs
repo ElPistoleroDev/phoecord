@@ -67,6 +67,7 @@ pub fn gif_picker_start(ix: &Index<'_>) -> Found<GifPickerStart> {
         .collect::<Vec<_>>();
     let new = crate::only(candidates, "GIF picker constructor")?;
     crate::locate::entry_hookable(ix, new)?;
+    super::floats::no_floats(ix, new)?;
     if ix.isa == LINUX {
         crate::locate::passes_on(ix, &ix.func(new)?)?;
     }

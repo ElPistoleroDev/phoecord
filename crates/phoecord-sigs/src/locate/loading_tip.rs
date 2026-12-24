@@ -75,6 +75,7 @@ pub fn loading_tip(ix: &Index<'_>) -> Found<LoadingTip> {
         return Err(format!("{draw:#x} does not draw a tip as expected"));
     }
     crate::locate::entry_hookable(ix, pick.start)?;
+    super::floats::no_floats(ix, pick.start)?;
     Ok(LoadingTip {
         pick: pick.start,
         count,

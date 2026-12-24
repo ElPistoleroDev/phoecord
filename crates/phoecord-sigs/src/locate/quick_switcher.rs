@@ -119,6 +119,7 @@ pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
         .filter_map(|func| result(abi, &decode(ix, &func)).map(|out| (func, out)))
         .collect::<Vec<_>>();
     let (search, out) = one("quick switcher search", &searches)?;
+    super::floats::no_floats(ix, search.start)?;
     let mut callees = search.calls();
     callees.sort_unstable();
     callees.dedup();
