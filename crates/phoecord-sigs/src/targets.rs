@@ -825,6 +825,7 @@ impl Tweaks {
                     new: rva(i.new),
                     into_any: rva(i.into_any),
                     inline_media: i.inline_media.map(rva),
+                    inline_prepaint: i.inline_prepaint.map(rva),
                     ..i
                 }),
             nav_nitro: nav(ix, Row::Nitro, rva),

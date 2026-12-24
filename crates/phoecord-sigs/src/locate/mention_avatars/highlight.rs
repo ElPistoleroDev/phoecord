@@ -21,7 +21,8 @@ pub struct Highlight {
     pub prepaint: usize,
     /// Collect the fragments for one span into a fresh SmallVec.
     pub collect: usize,
-    /// Entry in both concrete Img vtables (body and preview), not a hook.
+    /// Entry in the message body's concrete Img vtable, not a hook. The previews may use another
+    /// copy of the code (`ImgBuilders::inline_prepaint`).
     pub image_prepaint: usize,
     /// Do not overlap an interactive emoji with a clickable user mention.
     pub wrapper: Wrapper,
@@ -63,7 +64,9 @@ pub(super) fn locate(ix: &Index<'_>, chat: ChatImage) -> Option<Highlight> {
         }
     }
     let (prepaint, collect) = crate::one("InlineBox fragment collection", &pairs).ok()?;
-    let image_prepaint = image_prepaint(ix, chat)?;
+    // Follow the chat renderer's Img::into_any_element to its arena vtable.
+    let arena = ix.func(chat.render).ok()?.call(6).ok()?.call(0).ok()?;
+    let image_prepaint = image_prepaint(ix, chat.size, &arena)?;
     Some(Highlight {
         prepaint,
         collect,
@@ -207,14 +210,18 @@ fn fragment_layout(steps: &[Step]) -> bool {
         })
 }
 
-fn image_prepaint(ix: &Index<'_>, chat: ChatImage) -> Option<usize> {
-    // Follow the chat renderer's Img::into_any_element to its arena vtable.
-    let arena = ix.func(chat.render).ok()?.call(6).ok()?.call(0).ok()?;
+/// The prepaint entry of the Img vtable `arena` puts an image of `size` bytes in the arena with,
+/// when its method keeps the state layout read here.
+pub(in crate::locate) fn image_prepaint(
+    ix: &Index<'_>,
+    size: usize,
+    arena: &Func<'_>,
+) -> Option<usize> {
     let methods = arena
         .loads()
         .into_iter()
         .filter_map(|v| {
-            (ix.image.read_usize(v.checked_add(8)?)? == chat.size + 0x90
+            (ix.image.read_usize(v.checked_add(8)?)? == size + 0x90
                 && ix.image.read_usize(v + 16)? == 8)
                 .then_some(())?;
             ix.image.read_usize(v + PREPAINT_SLOT)
@@ -227,7 +234,7 @@ fn image_prepaint(ix: &Index<'_>, chat: ChatImage) -> Option<usize> {
     let steps = method.steps();
     let tag = steps.iter().position(|s| {
         matches!(s.op, Op::Store {base: 3, offset, size: 1, value: Value::Imm(v)}
-            if offset == chat.size as isize && v == u64::from(PREPAINTED))
+            if offset == size as isize && v == u64::from(PREPAINTED))
     })?;
     let saved = steps[tag..].iter().take(16).any(|s| {
         let Some(bytes) = ix.image.read(s.at, s.len as usize) else {
@@ -238,7 +245,7 @@ fn image_prepaint(ix: &Index<'_>, chat: ChatImage) -> Option<usize> {
             && ins.op0_kind() == OpKind::Memory
             && ins.memory_base() == Register::RBX
             && ins.memory_index() == Register::None
-            && ins.memory_displacement64() == (chat.size + IMAGE_BOUNDS) as u64
+            && ins.memory_displacement64() == (size + IMAGE_BOUNDS) as u64
     });
     saved.then_some(entry)
 }

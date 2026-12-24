@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Translate names Vrunnx among its authors.
 - Linux: Discord could start without a window and stay so. The loader freed memory while it held the client's other threads, and waited for ever when one of them was stopped inside the allocator.
 - MessageClickActions (Linux x86-64): a double click did nothing any more. The place read for the app's reference counts was that of its focus handles, so every chat pane was refused. Seen live on Stable 2.0.102170.
+- MentionAvatars (Linux x86-64): the highlight takes in the picture in reply previews too, on Stable 2.0.102170.
 
 ## [1.5.9] - 2026-12-24
 

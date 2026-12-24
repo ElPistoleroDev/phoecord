@@ -56,6 +56,10 @@ pub struct ImgBuilders {
     /// Optional so a change in the emoji path never disables ordinary image builders.
     #[serde(default)]
     pub inline_media: Option<usize>,
+    /// The prepaint entry of the `Img` vtable `into_any` uses, for MentionAvatars' highlight in
+    /// the previews: the compiler may give them a copy of the code apart from the bodies'.
+    #[serde(default)]
+    pub inline_prepaint: Option<usize>,
 }
 
 /// Finds `img(&str)` and `Img::into_any_element`. `interactivity` is the size
@@ -193,6 +197,12 @@ pub fn img_builders(ix: &Index<'_>, interactivity: usize) -> Found<ImgBuilders> 
         size,
         style_box,
         takes_cx: takes_cx(ix, new)?,
+        inline_prepaint: ix.func(into_any).ok().and_then(|f| {
+            let &[arena] = f.calls().as_slice() else {
+                return None;
+            };
+            super::mention_avatars::highlight::image_prepaint(ix, size, &ix.func(arena).ok()?)
+        }),
         inline_media: inline_media(ix, into_any, size, style_box),
     })
 }

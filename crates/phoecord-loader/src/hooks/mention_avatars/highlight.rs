@@ -6,6 +6,7 @@ mod wrapper;
 use crate::hook::{HookError, HookSet};
 use crate::hooks::ProcessMemory;
 use crate::log::Logger;
+use phoecord_sigs::locate::image::ImgBuilders;
 use phoecord_sigs::locate::mention_avatars::highlight::{
     Highlight, IMAGE_BOUNDS, INLINE, LEFT, LENGTH, PREPAINT_SLOT, PREPAINTED,
 };
@@ -18,7 +19,8 @@ struct Hooks {
     prepaint: Prepaint,
     collect: Collect,
     wrapper: wrapper::Interaction,
-    image_prepaint: usize,
+    /// The message bodies' and the previews'.
+    image_prepaint: [Option<usize>; 2],
     size: usize,
 }
 static HOOKS: OnceLock<Hooks> = OnceLock::new();
@@ -30,7 +32,7 @@ pub(super) unsafe fn prepare(
     log: &Logger,
     base: usize,
     found: Option<Highlight>,
-    size: usize,
+    img: &ImgBuilders,
 ) {
     let Some(h) = found else {
         log.log("mention_avatars: no matching InlineBox; keeping text-only highlight");
@@ -54,8 +56,9 @@ pub(super) unsafe fn prepare(
                     prepaint: std::mem::transmute::<*const (), Prepaint>(scope.original()),
                     collect: std::mem::transmute::<*const (), Collect>(spans.original()),
                     wrapper: wrapper::prepare(set, base, h.wrapper)?,
-                    image_prepaint: base + h.image_prepaint,
-                    size,
+                    image_prepaint: [Some(h.image_prepaint), img.inline_prepaint]
+                        .map(|at| at.map(|at| base + at)),
+                    size: img.size,
                 })
                 .map_err(|_| HookError::Detour("InlineBox already prepared".into()))
         }
@@ -107,7 +110,8 @@ pub(super) fn record(out: usize, data: usize, side: f32, diameter: f32, left: f3
             .and_then(|at| ProcessMemory.word(at))
             .and_then(|v| v.checked_add(PREPAINT_SLOT))
             .and_then(|at| ProcessMemory.word(at));
-        if slot == Some(hooks.image_prepaint)
+        if slot.is_some()
+            && hooks.image_prepaint.contains(&slot)
             && let Some(state) = data.checked_add(hooks.size)
         {
             images.push(Picture {

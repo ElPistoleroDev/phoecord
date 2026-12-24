@@ -235,9 +235,7 @@ mod install {
                         log.log("mention_avatars: prepared round message images");
                         if !crate::hooks::skip::skipped("mention_highlight") {
                             // SAFETY: InlineBox, its collector and the checked Img are from this ELF.
-                            unsafe {
-                                super::highlight::prepare(set, log, base, m.highlight, img.size)
-                            };
+                            unsafe { super::highlight::prepare(set, log, base, m.highlight, img) };
                         }
                     }
                     Err(e) => log.log(&format!("{id}: keeping native message sizing ({e})")),
