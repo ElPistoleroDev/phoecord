@@ -11,10 +11,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - `phoecord sigs` on a Linux build no longer counts as missing what only PhoeCord on Windows has a use for (Go Live's sources, self mute, BetterUploadButton's button, Windows' modifier keys, WebScreenShare's stream, CallTimer's card in the new channel list): it lists them as optional. The new channel list's voice names and the quick switcher's search are counted there now.
-- The first start of Discord Phoenix after a PhoeCord or Discord update is much faster: reading the client takes about a quarter of the work (4 s instead of 18 s on a fast PC, 14 s instead of 45 s with a single core). On Windows PhoeCord also does it ahead of time in the background, at the lowest priority: after an install, for a downloaded PhoeCord update before it is put in, and for a new Discord build before it is started. A start that comes meanwhile waits for that instead of reading everything a second time.
+- The first start of Discord Phoenix after a PhoeCord or Discord update is much faster: reading the client takes about a quarter of the work (4 s instead of 18 s on a fast PC, 14 s instead of 45 s with a single core). On Windows PhoeCord also does it ahead of time in the background, at the lowest priority: after an install, for a downloaded PhoeCord update before it is put in, and for a new Discord build before it is started, but not on battery, behind a full-screen program or with less than 2 GB of free memory. A start that comes meanwhile waits for that instead of reading everything a second time.
 
 ### Fixed
 
+- Uninstalling PhoeCord on Windows also removes what it wrote to `%LOCALAPPDATA%\PhoeCord` while Discord ran (its log and caches), so the folder goes too.
 - `phoecord sigs` finds the hover bar's buttons (Canary 2.0.102113 and 2.0.102198) and the favourite button (2.0.102198) on Linux again.
 - macOS: the command line builds again.
 - Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
