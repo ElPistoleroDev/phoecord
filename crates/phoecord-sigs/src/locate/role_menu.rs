@@ -10,6 +10,10 @@
 //! * That click is made for the client's `Workspace`. The client updates one by its type's name:
 //!   the function called with that name is `App::update_entity`, and the closure it is given
 //!   compares the state's type with the workspace's `TypeId`, a constant of the image.
+//!
+//! Linux x86-64 (2.0.101989 to 2.0.102198) has the same functions with the same arguments. Its
+//! workspace is not looked for: the hook cannot find the one in use there (its walk of the app's
+//! entities knows the Windows code only), so the pill's menu gets no "Edit Role".
 
 use crate::{
     Found,
@@ -37,7 +41,7 @@ pub struct RoleMenus {
     pub mention: usize,
     /// The vtable of the click that opens a role in the server's settings.
     pub settings: usize,
-    /// The view that click is made for.
+    /// The view that click is made for; `None` on Linux.
     #[serde(default)]
     pub workspace: Option<Workspace>,
 }
@@ -53,8 +57,8 @@ pub struct Workspace {
 
 /// Locates [`RoleMenus`].
 pub fn role_menus(ix: &Index<'_>) -> Found<RoleMenus> {
-    if !matches!(ix.isa, Isa::X86_64 { win64: true }) {
-        return Err("only Windows x86-64 is supported".to_owned());
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("only x86-64 is supported".to_owned());
     }
     let pill = ix.literal(PILL).one("role pill menu")?;
     let copies: Vec<usize> = ix.literal(COPY_ID).iter().map(|func| func.start).collect();
@@ -94,8 +98,11 @@ pub fn role_menus(ix: &Index<'_>) -> Found<RoleMenus> {
     })
 }
 
-/// Locates [`Workspace`]; `None` unless every update of one agrees.
+/// Locates [`Workspace`]; `None` unless every update of one agrees, and on Linux.
 fn workspace(ix: &Index<'_>) -> Option<Workspace> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return None;
+    }
     let name_len = ix.isa.arg(3)?;
     let mut found: Vec<(usize, usize)> = Vec::new();
     for hit in ix.text(WORKSPACE) {
@@ -197,4 +204,98 @@ fn is_click(ix: &Index<'_>, at: usize) -> bool {
         && word(4) == Some(call)
         && word(5) == Some(call)
         && ix.image.is_function(call)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::{Format, Segment, test_eh_frame},
+        index::test_image::{BASE, image},
+    };
+    use std::borrow::Cow;
+
+    const COPY: usize = BASE + 0x100;
+    const OPEN: usize = BASE + 0x140;
+    const CLICK: usize = BASE + 0x1C0;
+    const DATA: usize = 0x4000;
+
+    /// The menus of a made-up client, whose click's vtable says a value of `size` bytes and whose
+    /// function that opens the pill's menu is called `opens` times.
+    fn menus(win64: bool, size: usize, opens: usize) -> Found<RoleMenus> {
+        const EH: usize = 0x8000;
+        const MENTION: usize = BASE + 0x80;
+        const ENTRY: usize = BASE + 0x180;
+        let [pill, copy_id, settings] = [DATA + 0x100, DATA + 0x140, DATA + 0x180];
+        let mut data = vec![0; 0x200];
+        for (n, word) in [0, size, 8, CLICK, CLICK, CLICK].iter().enumerate() {
+            data[8 * n..8 * n + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        for (at, text) in [(pill, PILL), (copy_id, COPY_ID), (settings, SETTINGS)] {
+            data[at - DATA..at - DATA + text.len()].copy_from_slice(text);
+        }
+        let mut code = vec![0xCC; 0x200];
+        let mut funcs = Vec::new();
+        // Each function: `lea rax, [rip + what]`, its calls, `ret`.
+        let mut put = |at: usize, loads: Option<usize>, calls: &[usize]| {
+            let mut to = at;
+            let lea: &[u8] = &[0x48, 0x8D, 0x05];
+            let parts = loads
+                .iter()
+                .map(|&target| (lea, target))
+                .chain(calls.iter().map(|&target| (&[0xE8][..], target)));
+            for (op, target) in parts {
+                let next = to + op.len() + 4;
+                let rel = i32::try_from(target as isize - next as isize).unwrap();
+                let bytes = [op, &rel.to_le_bytes()].concat();
+                code[to - BASE..next - BASE].copy_from_slice(&bytes);
+                to = next;
+            }
+            code[to - BASE] = 0xC3;
+            funcs.push((at, to + 1, None));
+        };
+        let mut calls = vec![COPY];
+        calls.extend(vec![OPEN; opens]);
+        put(BASE, Some(pill), &calls);
+        put(MENTION, Some(settings), &[COPY, ENTRY]);
+        put(COPY, Some(copy_id), &[]);
+        put(OPEN, None, &[]);
+        put(ENTRY, Some(DATA), &[]);
+        put(CLICK, None, &[]);
+        let mut img = image(Format::Elf, code);
+        for (addr, bytes) in [(DATA, data), (EH, test_eh_frame(EH, &funcs))] {
+            img.segments.push(Segment {
+                addr,
+                bytes: Cow::Owned(bytes),
+                executable: false,
+                writable: false,
+            });
+        }
+        img.eh_frame_hdr = Some(EH);
+        role_menus(&Index::new(&img, Isa::X86_64 { win64 }))
+    }
+
+    #[test]
+    fn the_menus_are_found_on_both_systems() {
+        for win64 in [true, false] {
+            assert_eq!(
+                menus(win64, 16, 1),
+                Ok(RoleMenus {
+                    copy_id: COPY,
+                    open: OPEN,
+                    mention: BASE + 0x80,
+                    settings: DATA,
+                    workspace: None,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn another_click_or_a_second_opening_is_a_miss() {
+        for win64 in [true, false] {
+            assert!(menus(win64, 24, 1).is_err());
+            assert!(menus(win64, 16, 2).is_err());
+        }
+    }
 }
