@@ -4,9 +4,10 @@
 
 mod scenario;
 
-use phoecord_core::{Modal, ModalItem, SettingKind, UiEvent, Val};
+use phoecord_core::{Modal, ModalItem, Plugin, SettingKind, UiEvent, Val};
 use phoecord_i18n::PluginStrings;
 use phoecord_plugin_runtime::Chain;
+use phoecord_plugins::timezone_db;
 use phoecord_transport::config::Config;
 use phoecord_transport::dev::DevEntry;
 use phoecord_transport::host::{Network, Shared};
@@ -209,8 +210,21 @@ fn configured(chain: &Chain, on: &[&str], setup: Setup) -> Config {
     cfg
 }
 
+/// `builtin()`, but with a TimezoneDB of this rig's own. The built-in one shares its queue, its
+/// pause and the tick it waits for with every other in the process, so a rig run right after
+/// another's was asked for no tick and looked nobody up, until ten seconds had passed.
+fn plugins() -> Vec<Box<dyn Plugin>> {
+    let mut all = phoecord_plugins::builtin();
+    let shared = all
+        .iter_mut()
+        .find(|p| p.manifest().id == timezone_db::PLUGIN_ID)
+        .expect("TimezoneDB is built in");
+    *shared = Box::new(timezone_db::TimezoneDb::new());
+    all
+}
+
 fn rig(on: &[&str], setup: Setup, weather: Weather, data: PathBuf) -> Rig {
-    let chain = Chain::new(phoecord_plugins::builtin());
+    let chain = Chain::new(plugins());
     let net = Arc::new(Net {
         weather,
         calls: Mutex::default(),
