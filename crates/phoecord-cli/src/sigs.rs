@@ -44,19 +44,21 @@ pub fn run(exe: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
         anyhow::bail!(tf(l10n, "cli-sigs-not-windows", &[("path", &path)]));
     };
     let ix = Index::new(image, isa);
-    let (found, targets) = check::desktop(image, &ix);
+    let (mut found, targets) = check::desktop(image, &ix);
+    let mut elsewhere = check::take_elsewhere(image, &mut found);
     for line in lines(&found, addresses, l10n) {
         println!("{line}");
     }
     // What a build without a signature table of its own gets (Discord 2.0.x Stable and Canary):
     // the layouts the hooks read and the table names found from code. A missed layout is printed
     // like a missed locator, so the build watch lists it too.
-    let layouts = targets
+    let mut layouts = targets
         .layouts
         .report()
         .into_iter()
         .map(|(name, r)| (name.to_owned(), r))
         .collect::<Vec<_>>();
+    elsewhere.extend(check::take_elsewhere(image, &mut layouts));
     println!("{}", l10n.t("cli-sigs-layouts"));
     for line in rows(&layouts, addresses, l10n) {
         println!("{line}");
@@ -65,7 +67,8 @@ pub fn run(exe: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
     // cannot do without, the startup checks): counted with the locators and layouts, so "every
     // locator found" means every feature has what it needs. What a build may do without is listed
     // apart and fails nothing.
-    let runtime = check::runtime(image, &targets);
+    let mut runtime = check::runtime(image, &targets);
+    runtime.optional.extend(elsewhere);
     for (head, lines) in [
         ("cli-sigs-runtime", &runtime.required),
         ("cli-sigs-optional", &runtime.optional),
