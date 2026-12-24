@@ -54,6 +54,7 @@ pub mod macos;
 #[cfg(feature = "dll")]
 pub mod names_fetch;
 /// The next build Discord installs, searched before its first start.
+#[cfg(windows)]
 pub mod next_build;
 /// oneko's cat window (P.79).
 pub mod oneko_window;

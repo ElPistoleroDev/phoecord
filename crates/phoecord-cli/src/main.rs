@@ -1757,7 +1757,6 @@ fn launch_transport(l: &Launch, cfg: &Config) -> PhoenixTransport {
 
 /// `phoecord warm-client` ([`phoecord_installer::warm`]).
 fn warm_client(paths: &Paths, exes: Vec<std::path::PathBuf>) {
-    phoecord_loader::search::in_background();
     let exes = if exes.is_empty() {
         warmable(paths)
     } else {

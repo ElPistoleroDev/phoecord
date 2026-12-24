@@ -68,7 +68,6 @@ impl Settled {
 }
 
 /// Watches on a thread of its own, for a client that Discord updates itself.
-#[cfg(windows)]
 pub fn watch(launcher: PathBuf, log: impl Fn(&str) + Send + 'static) {
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::System::Threading::{

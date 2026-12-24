@@ -35,9 +35,11 @@ pub fn clients(installed: &[Client], started: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// Searches `exes`, one after the other. The caller is a process of its own, in the background.
+/// Searches `exes`, one after the other, in the background: for a process of its own.
 pub fn warm(exes: &[PathBuf]) {
     for exe in exes {
+        // For each: a start that waited for the one before took it out of the background.
+        phoecord_loader::search::in_background();
         let began = std::time::Instant::now();
         let mut searched = false;
         let ready = phoecord_loader::check::structurally_ready_with(exe, || searched = true);
