@@ -1,5 +1,5 @@
 //! The user panel's height as the client keeps it, for the room the channel list and the server
-//! list leave under them (Windows x86-64).
+//! list leave under them (x86-64).
 //!
 //! The panel stack (`user-panels-host`, [`crate::locate::user_panel`]) floats over the foot of
 //! the sidebar. The sidebar's `#channels` box is padded by a height kept in an
@@ -28,6 +28,10 @@
 //! lea  rcx, [rax + 18h]
 //! lea  rsi, [s] ; mov ecx, n ; rep movsq
 //! ```
+//!
+//! That is the Windows code, its locals behind `rbp`. The Linux builds (2.0.101989 to 2.0.102198)
+//! have the same refill with the locals behind `rsp`, the key in `rdi`, and the state's pointer
+//! come in a register, which the render keeps in a local ([`given`]).
 
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
@@ -67,12 +71,15 @@ const SCALE_SIZE: usize = 0x40;
 
 /// [`PanelHeight`] in the panel render at `render` (`user_panel::UserPanel::render`).
 pub fn panel_height(ix: &Index<'_>, render: usize) -> Found<PanelHeight> {
-    if ix.isa != (Isa::X86_64 { win64: true }) {
-        return Err("read on Windows x86-64 only".to_owned());
-    }
+    let Isa::X86_64 { win64 } = ix.isa else {
+        return Err("read on x86-64 only".to_owned());
+    };
     let func = ix.func(render)?;
     let code = decode(ix, func.start, func.end);
-    let found = refill(&code)?;
+    // The Linux builds call through slots, whose targets the index knows.
+    let calls = func.calls_at();
+    let through = |site: usize| calls.iter().find(|c| c.0 == site).map(|c| c.1);
+    let found = refill(&code, win64, through)?;
     // The scale's getter: short, and it returns the `f32` it read.
     let getter = decode(ix, found.scale, found.scale + SCALE_SIZE);
     let ret = getter
@@ -159,6 +166,104 @@ fn last_write(code: &[Instruction], reg: Register) -> Option<usize> {
     })
 }
 
+/// `reg` moved on by a constant, `lea reg, [base + d]` or `add reg, d`: `(base, d)`.
+fn moved_on(i: &Instruction) -> Option<(Register, i64)> {
+    let add = i.mnemonic() == Mnemonic::Add
+        && i.op0_kind() == OpKind::Register
+        && i.op0_register().is_gpr64();
+    match lea(i) {
+        Some((_, base, d)) => Some((base, d)),
+        None if add => Some((i.op0_register(), i.try_immediate(1).ok()? as i64)),
+        None => None,
+    }
+}
+
+/// The register the render addresses its locals by and how far that is from the stack pointer at
+/// entry.
+fn locals(code: &[Instruction], win64: bool) -> Found<(Register, i64)> {
+    if win64 {
+        let frame = frame(code).ok_or("the render's frame is not read")?;
+        return Ok((Register::RBP, frame));
+    }
+    // Pushes and `sub rsp, n`, a page at a time with a store to each.
+    let (mut sp, mut body) = (0i64, 0);
+    for i in code {
+        let probe = i.mnemonic() == Mnemonic::Mov
+            && i.op1_kind() == OpKind::Immediate32to64
+            && mem(i) == Some((Register::RSP, 0));
+        match i.mnemonic() {
+            Mnemonic::Push => sp -= 8,
+            Mnemonic::Sub if i.op0_register() == Register::RSP => {
+                sp -= i
+                    .try_immediate(1)
+                    .map_err(|_| "the render's frame is not read")? as i64;
+            }
+            _ if probe => {}
+            _ => break,
+        }
+        body += 1;
+    }
+    // One `[rsp + d]` is one local only while the stack pointer stays.
+    let moves = code[body..].iter().any(|i| {
+        i.mnemonic() == Mnemonic::Push
+            || i.mnemonic() == Mnemonic::Sub && i.op0_register() == Register::RSP
+    });
+    if moves {
+        return Err("the render moves its stack pointer past its opening".to_owned());
+    }
+    Ok((Register::RSP, sp))
+}
+
+/// System V's integer argument registers, the return slot's first.
+const ARGS: [Register; 6] = [
+    Register::RDI,
+    Register::RSI,
+    Register::RDX,
+    Register::RCX,
+    Register::R8,
+    Register::R9,
+];
+
+/// Which argument of a System V function waits in its local at `[rsp + slot]`: the local is
+/// written once, from a register a call keeps, itself set once from an argument register before
+/// anything changes that.
+fn given(code: &[Instruction], slot: i64) -> Option<usize> {
+    let mut writes = code.iter().enumerate().filter(|(_, i)| {
+        i.op0_kind() == OpKind::Memory
+            && !matches!(i.mnemonic(), Mnemonic::Cmp | Mnemonic::Test)
+            && mem(i).is_some_and(|(base, d)| {
+                base == Register::RSP
+                    && d < slot + 8
+                    && slot < d + (i.memory_size().size() as i64).max(1)
+            })
+    });
+    let (at, write) = writes.next()?;
+    if writes.next().is_some() {
+        return None;
+    }
+    let (_, d, reg) = store(write)?;
+    let kept = [
+        Register::RBX,
+        Register::RBP,
+        Register::R12,
+        Register::R13,
+        Register::R14,
+        Register::R15,
+    ];
+    if d != slot || !kept.contains(&reg) {
+        return None;
+    }
+    let from = last_write(&code[..at], reg)?;
+    let set = &code[from];
+    if set.mnemonic() != Mnemonic::Mov || set.op1_kind() != OpKind::Register {
+        return None;
+    }
+    let arg = ARGS.iter().position(|&arg| arg == set.op1_register())?;
+    let untouched = last_write(&code[..from], ARGS[arg]).is_none()
+        && code[..from].iter().all(|i| i.mnemonic() != Mnemonic::Call);
+    untouched.then_some(arg)
+}
+
 /// How far `[rbp + d]` is from the stack pointer at entry, less `d`, read off the prologue:
 /// pushes, `sub rsp, n` (or `mov eax, n; call __chkstk; sub rsp, rax`), `lea rbp, [rsp + m]`.
 fn frame(code: &[Instruction]) -> Option<i64> {
@@ -190,8 +295,13 @@ fn frame(code: &[Instruction]) -> Option<i64> {
 }
 
 /// The refill in the render's `code`, as the module docs show it.
-fn refill(code: &[Instruction]) -> Found<PanelHeight> {
-    let frame = frame(code).ok_or("the render's frame is not read")?;
+/// `through` is what the call at an address reaches when it goes through a slot.
+fn refill(
+    code: &[Instruction],
+    win64: bool,
+    through: impl Fn(usize) -> Option<usize>,
+) -> Found<PanelHeight> {
+    let (local_base, frame) = locals(code, win64)?;
     // `borrow_mut`: the flag tested, then set to -1.
     let borrows: Vec<(usize, Register)> = code
         .iter()
@@ -219,17 +329,24 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
     let (_, holder, 0) = load(&before[deref]).ok_or("the borrowed state is not a pointer")? else {
         return Err("the borrowed state is not what the argument points at".to_owned());
     };
-    let argument = last_write(&before[..deref], holder)
+    let kept = last_write(&before[..deref], holder)
         .and_then(|i| load(&before[i]))
-        .filter(|&(_, base, _)| base == Register::RBP)
-        .map(|(_, _, d)| d + frame)
+        .filter(|&(_, base, _)| base == local_base)
+        .map(|(_, _, d)| d)
         .ok_or("the state's pointer is not on the stack")?;
-    // Win64: the return address and 32 bytes of home space, then the fifth argument, which is the
-    // fourth after the return slot.
-    if argument < 0x28 || argument % 8 != 0 || argument >= 0x28 + 4 * 8 {
-        return Err(format!("the state is not a stack argument ({argument:#x})"));
-    }
-    let state_arg = 4 + ((argument - 0x28) / 8) as usize;
+    let argument = kept + frame;
+    let state_arg = if win64 {
+        // Win64: the return address and 32 bytes of home space, then the fifth argument, which is
+        // the fourth after the return slot.
+        if argument < 0x28 || argument % 8 != 0 || argument >= 0x28 + 4 * 8 {
+            return Err(format!("the state is not a stack argument ({argument:#x})"));
+        }
+        4 + ((argument - 0x28) / 8) as usize
+    } else {
+        given(code, kept)
+            .filter(|&arg| arg != 0)
+            .ok_or_else(|| format!("the state is not an argument ({argument:#x})"))?
+    };
 
     // The copy over the state's value: its source and length.
     if !after
@@ -244,7 +361,7 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
         .ok_or("the state is not refilled by a copy")?;
     let source = last_write(&after[..copy], Register::RSI)
         .and_then(|i| lea(&after[i]))
-        .filter(|&(_, base, _)| base == Register::RBP)
+        .filter(|&(_, base, _)| base == local_base)
         .map(|(_, _, d)| d)
         .ok_or("the refill's source is not a local")?;
     let length = last_write(&after[..copy], Register::RCX)
@@ -260,7 +377,7 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
         .iter()
         .enumerate()
         .filter_map(|(i, ins)| store_float(ins).map(|(base, d, xmm)| (i, base, d, xmm)))
-        .filter(|(_, base, d, _)| *base == Register::RBP && local.contains(d))
+        .filter(|(_, base, d, _)| *base == local_base && local.contains(d))
         .map(|(i, _, d, xmm)| (i, d, xmm))
         .collect();
     let [(put, extra, xmm)] = floats[..] else {
@@ -274,12 +391,22 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
     let call = before[..divided]
         .iter()
         .rposition(|i| i.mnemonic() == Mnemonic::Call)
-        .filter(|&i| before[i].op0_kind() == OpKind::NearBranch64)
         .ok_or("the scale is not from a call")?;
+    let scale = if before[call].op0_kind() == OpKind::NearBranch64 {
+        Some(before[call].near_branch_target() as usize)
+    } else {
+        through(before[call].ip() as usize)
+    }
+    .ok_or("the scale is not from a call")?;
     if last_write(&before[call + 1..divided], Register::XMM0).is_some() {
         return Err("the divisor is not the call's result".to_owned());
     }
-    let key = last_write(&before[..call], Register::RCX)
+    let (first, second) = if win64 {
+        (Register::RCX, Register::RDX)
+    } else {
+        (Register::RDI, Register::RSI)
+    };
+    let key = last_write(&before[..call], first)
         .filter(|&i| before[i].mnemonic() == Mnemonic::Lea && before[i].is_ip_rel_memory_operand())
         .ok_or("the scale's key is not read")?;
 
@@ -287,17 +414,19 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
     let args = code
         .iter()
         .take(60)
-        .find_map(|i| store(i).filter(|&(b, _, r)| b == Register::RBP && r == Register::RDX))
+        .take_while(|i| win64 || i.mnemonic() != Mnemonic::Call)
+        .find_map(|i| store(i).filter(|&(b, _, r)| b == local_base && r == second))
         .map(|(_, d, _)| d)
         .ok_or("the render does not keep its first argument")?;
     let mut heights = Vec::new();
     for (i, ins) in before.iter().enumerate() {
-        let Some((Register::RBP, to, reg)) = store(ins) else {
+        let Some((base, to, reg)) = store(ins) else {
             continue;
         };
-        if !local.contains(&to) {
+        if base != local_base || !local.contains(&to) {
             continue;
         }
+        let args = (local_base, args);
         let Some(field) = cloned_from(&before[..i], reg, args) else {
             continue;
         };
@@ -317,21 +446,23 @@ fn refill(code: &[Instruction]) -> Found<PanelHeight> {
         extra: field(extra),
         height: field(height),
         shared: usize::try_from(shared).map_err(|_| "the shared height's field is negative")?,
-        scale: before[call].near_branch_target() as usize,
+        scale,
         scale_key: before[key].ip_rel_memory_address() as usize,
     })
 }
 
-/// The field of the struct whose address waits at `[rbp + args]` that `reg` is a clone of at the
-/// end of `code`: `mov p, [rbp + args]; mov r, [p + field]; inc [r]`, by way of one local.
-fn cloned_from(code: &[Instruction], reg: Register, args: i64) -> Option<i64> {
+/// The field of the struct whose address waits in the local `args` (its base and displacement)
+/// that `reg` is a clone of at the end of `code`: `mov p, [args]; mov r, [p + field]; inc [r]`, by
+/// way of one local.
+fn cloned_from(code: &[Instruction], reg: Register, args: (Register, i64)) -> Option<i64> {
     let from = last_write(code, reg)?;
-    let (_, Register::RBP, slot) = load(&code[from])? else {
+    let (_, base, slot) = load(&code[from])?;
+    if base != args.0 {
         return None;
-    };
+    }
     let kept = code[..from]
         .iter()
-        .rposition(|i| store(i).is_some_and(|(b, d, _)| b == Register::RBP && d == slot))?;
+        .rposition(|i| store(i).is_some_and(|(b, d, _)| (b, d) == (base, slot)))?;
     let (_, _, rc) = store(&code[kept])?;
     let loaded = last_write(&code[..kept], rc)?;
     let (_, holder, field) = load(&code[loaded])?;
@@ -339,12 +470,12 @@ fn cloned_from(code: &[Instruction], reg: Register, args: i64) -> Option<i64> {
         .iter()
         .any(|i| i.mnemonic() == Mnemonic::Inc && mem(i) == Some((rc, 0)));
     let held = last_write(&code[..loaded], holder).and_then(|i| load(&code[i]))?;
-    (counted && held.1 == Register::RBP && held.2 == args).then_some(field)
+    (counted && (held.1, held.2) == args).then_some(field)
 }
 
-/// Whether the render reads `field` of the struct at `[rbp + args]` as an `Rc<Cell<f32>>`:
-/// `mov p, [rbp + args]; lea a, [p + field]; mov r, [a]; movss xmm, [r + 10h]`.
-fn read_as_float(code: &[Instruction], args: i64, field: i64) -> bool {
+/// Whether the render reads `field` of the struct the local `args` points at as an
+/// `Rc<Cell<f32>>`: `mov p, [args]; lea a, [p + field]; mov r, [a]; movss xmm, [r + 10h]`.
+fn read_as_float(code: &[Instruction], args: (Register, i64), field: i64) -> bool {
     code.iter().enumerate().any(|(at, i)| {
         let float = i.mnemonic() == Mnemonic::Movss && i.op0_kind() == OpKind::Register;
         let Some((rc, _)) = mem(i).filter(|&(_, d)| float && d == HEIGHT as i64) else {
@@ -358,15 +489,15 @@ fn read_as_float(code: &[Instruction], args: i64, field: i64) -> bool {
         };
         // The field's address may be taken first, to be used again.
         let code = &code[..loaded];
-        let taken = last_write(code, base).and_then(|l| Some((l, lea(&code[l])?)));
+        let taken = last_write(code, base).and_then(|l| Some((l, moved_on(&code[l])?)));
         let (code, holder, d) = match taken {
-            Some((l, (_, holder, by))) => (&code[..l], holder, d + by),
+            Some((l, (holder, by))) => (&code[..l], holder, d + by),
             None => (code, base, d),
         };
         d == field
             && last_write(code, holder)
                 .and_then(|l| load(&code[l]))
-                .is_some_and(|(_, b, slot)| b == Register::RBP && slot == args)
+                .is_some_and(|(_, b, slot)| (b, slot) == args)
     })
 }
 
@@ -414,17 +545,65 @@ mod tests {
         0xC3, // ret
     ];
 
+    /// The same render as a Linux one: the locals behind `rsp`, the state's pointer in `r8`.
+    #[rustfmt::skip]
+    const SYSV: &[u8] = &[
+        0x41, 0x56, // push r14
+        0x48, 0x81, 0xEC, 0x00, 0x10, 0x00, 0x00, // sub rsp, 0x1000
+        0x48, 0xC7, 0x04, 0x24, 0x00, 0x00, 0x00, 0x00, // mov [rsp], 0x0
+        0x48, 0x81, 0xEC, 0x00, 0x08, 0x00, 0x00, // sub rsp, 0x800
+        0x4D, 0x89, 0xC6, // mov r14, r8
+        0x48, 0x89, 0x74, 0x24, 0x60, // mov [rsp + 0x60], rsi
+        0xE8, 0x00, 0x00, 0x00, 0x00, // call the next instruction
+        0x4C, 0x89, 0xB4, 0x24, 0x70, 0x03, 0x00, 0x00, // mov [rsp + 0x370], r14
+        0x48, 0x8B, 0x44, 0x24, 0x60, // mov rax, [rsp + 0x60]
+        0x48, 0x83, 0xC0, 0x78, // add rax, 0x78
+        0x48, 0x8B, 0x00, // mov rax, [rax]
+        0xF3, 0x0F, 0x10, 0x40, 0x10, // movss xmm0, [rax + 0x10]
+        0x48, 0x8B, 0x44, 0x24, 0x60, // mov rax, [rsp + 0x60]
+        0x48, 0x8B, 0x40, 0x78, // mov rax, [rax + 0x78]
+        0x48, 0xFF, 0x00, // inc [rax]
+        0x48, 0x89, 0x84, 0x24, 0x08, 0x04, 0x00, 0x00, // mov [rsp + 0x408], rax
+        0x48, 0x8D, 0x3D, 0x00, 0x20, 0x00, 0x00, // lea rdi, [rip + 0x2000]
+        0xFF, 0x15, 0x00, 0x01, 0x00, 0x00, // call [rip + 0x100]: the scale
+        0xF3, 0x0F, 0x10, 0x94, 0x24, 0xFC, 0x00, 0x00, 0x00, // movss xmm2, [rsp + 0xFC]
+        0xF3, 0x0F, 0x5E, 0xD0, // divss xmm2, xmm0
+        0x48, 0x8B, 0x84, 0x24, 0x08, 0x04, 0x00, 0x00, // mov rax, [rsp + 0x408]
+        0x48, 0x89, 0x84, 0x24, 0x48, 0x06, 0x00, 0x00, // mov [rsp + 0x648], rax
+        0xF3, 0x0F, 0x11, 0x94, 0x24, 0x50, 0x06, 0x00, 0x00, // movss [rsp + 0x650], xmm2
+        0x48, 0x8B, 0x84, 0x24, 0x70, 0x03, 0x00, 0x00, // mov rax, [rsp + 0x370]
+        0x4C, 0x8B, 0x30, // mov r14, [rax]
+        0x49, 0xC7, 0x46, 0x10, 0xFF, 0xFF, 0xFF, 0xFF, // mov [r14 + 0x10], -0x1
+        0x49, 0x8D, 0x5E, 0x18, // lea rbx, [r14 + 0x18]
+        0x48, 0x8D, 0xB4, 0x24, 0x00, 0x06, 0x00, 0x00, // lea rsi, [rsp + 0x600]
+        0xB9, 0x0B, 0x00, 0x00, 0x00, // mov ecx, 0xb
+        0x48, 0x89, 0xDF, // mov rdi, rbx
+        0xF3, 0x48, 0xA5, // rep movsq [rdi], [rsi]
+        0xC3, // ret
+    ];
+
+    /// What a call through a slot reaches here.
+    const SCALE: usize = 0x5000;
+
     fn found(code: &[u8]) -> Found<PanelHeight> {
+        found_on(code, true)
+    }
+
+    fn found_on(code: &[u8], win64: bool) -> Found<PanelHeight> {
         let code: Vec<Instruction> = Decoder::with_ip(64, code, 0x1000, DecoderOptions::NONE)
             .into_iter()
             .collect();
-        refill(&code)
+        refill(&code, win64, |_| Some(SCALE))
     }
 
     /// [`RENDER`] with the bytes `from`, there once, made `to`.
     fn with(from: &[u8], to: &[u8]) -> Vec<u8> {
+        with_in(RENDER, from, to)
+    }
+
+    fn with_in(code: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
         assert_eq!(from.len(), to.len());
-        let mut code = RENDER.to_vec();
+        let mut code = code.to_vec();
         let at: Vec<usize> = (0..code.len())
             .filter(|&i| code[i..].starts_with(from))
             .collect();
@@ -468,5 +647,46 @@ mod tests {
             &[0xF3, 0x0F, 0x10, 0x70, 0x20],
         );
         assert!(found(&other).unwrap_err().contains("0 shared heights"));
+    }
+
+    #[test]
+    fn the_refill_is_read_on_linux_too() {
+        let height = found_on(SYSV, false).unwrap();
+        assert_eq!(
+            (height.state_arg, height.extra, height.height, height.shared),
+            (4, 0x68, 0x60, 0x78)
+        );
+        assert_eq!(height.scale, SCALE);
+        assert!(found_on(SYSV, true).is_err(), "not Windows code");
+    }
+
+    #[test]
+    fn a_linux_state_that_may_be_another_pointer_is_refused() {
+        // mov r14, r8 made mov r14, rax: no argument.
+        let other = with_in(SYSV, &[0x4D, 0x89, 0xC6], &[0x49, 0x89, 0xC6]);
+        assert!(
+            found_on(&other, false)
+                .unwrap_err()
+                .contains("not an argument")
+        );
+        // divss's operand, [rsp+0FCh], stored to the state's local instead of read.
+        let again = with_in(
+            SYSV,
+            &[0xF3, 0x0F, 0x10, 0x94, 0x24, 0xFC, 0x00, 0x00, 0x00],
+            &[0xF3, 0x0F, 0x11, 0x94, 0x24, 0x74, 0x03, 0x00, 0x00],
+        );
+        assert!(
+            found_on(&again, false)
+                .unwrap_err()
+                .contains("not an argument")
+        );
+        // sub rsp, 800h later on: [rsp+n] is no longer one local.
+        let mut moved = SYSV.to_vec();
+        moved.extend([0x48, 0x81, 0xEC, 0x00, 0x08, 0x00, 0x00]);
+        assert!(
+            found_on(&moved, false)
+                .unwrap_err()
+                .contains("stack pointer")
+        );
     }
 }

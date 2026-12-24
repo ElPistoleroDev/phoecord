@@ -319,8 +319,8 @@ pub struct Targets {
     #[serde(default = "window_refresh_not_run")]
     pub window_refresh: Found<WindowRefresh>,
     /// The user panel's height the sidebar's lists leave room for
-    /// (`locate::panel_height::panel_height`, Windows): `scale` and `scale_key` as RVAs, the rest
-    /// offsets. SpotifyControls' card adds its own height there. Kept apart from
+    /// (`locate::panel_height::panel_height`, Windows and Linux): `scale` and `scale_key` as RVAs,
+    /// the rest offsets. SpotifyControls' card adds its own height there. Kept apart from
     /// [`Targets::report`] like `element_ids`.
     #[serde(default = "panel_height_not_run")]
     pub panel_height: Found<PanelHeight>,
