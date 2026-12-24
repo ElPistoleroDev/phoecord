@@ -15,15 +15,19 @@
 //!
 //! The function that drops a row is called over the rows left out, in loops that step by one row.
 //!
-//! Read on Windows x86-64 only; elsewhere the locator misses.
+//! Read on Windows x86-64, and on Linux x86-64 from 2.0.101989 to 2.0.102198: the same functions
+//! and the same layout, with the frame at `rsp` instead of `rbp` and System V's argument registers
+//! ([`Abi`]). Elsewhere the locator misses.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{
+    Code, Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind, Register,
+};
 
 use crate::{
     Found,
-    index::{Func, Index},
+    index::{Func, Index, Isa},
     one, only,
 };
 
@@ -69,7 +73,37 @@ const QUERY_LEN: usize = 0x10;
 const ROWS: usize = 0x18;
 const PREFIX: usize = 0x30;
 
+/// The registers that differ between the two systems.
+#[derive(Clone, Copy, Debug)]
+struct Abi {
+    /// What a function reaches its frame through.
+    frame: Register,
+    /// The first argument (an out pointer, a copy's destination), the second (a copy's source) and
+    /// the low half of the third (a copy's size).
+    first: Register,
+    second: Register,
+    size: Register,
+}
+
+const WIN64: Abi = Abi {
+    frame: Register::RBP,
+    first: Register::RCX,
+    second: Register::RDX,
+    size: Register::R8D,
+};
+const SYSV: Abi = Abi {
+    frame: Register::RSP,
+    first: Register::RDI,
+    second: Register::RSI,
+    size: Register::EDX,
+};
+
 pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
+    let abi = if ix.isa == (Isa::X86_64 { win64: false }) {
+        SYSV
+    } else {
+        WIN64
+    };
     let parse = ix
         .source("quick_switcher.rs")
         .filter(|func| {
@@ -82,7 +116,7 @@ pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
     let searches = parse
         .callers()
         .into_iter()
-        .filter_map(|func| result(&decode(ix, &func)).map(|out| (func, out)))
+        .filter_map(|func| result(abi, &decode(ix, &func)).map(|out| (func, out)))
         .collect::<Vec<_>>();
     let (search, out) = one("quick switcher search", &searches)?;
     let mut callees = search.calls();
@@ -95,16 +129,16 @@ pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
         .collect::<Vec<_>>();
     let kinds = callees
         .iter()
-        .filter_map(|(_, code)| kind_field(code, out.row_size))
+        .filter_map(|(_, code)| kind_field(abi, code, out.row_size))
         .collect();
     let kind = only(kinds, "quick switcher row kind")?;
     let made = callees
         .iter()
-        .filter_map(|(_, code)| channel_row(code, out.row_size))
+        .filter_map(|(_, code)| channel_row(abi, code, out.row_size))
         // A server's row maker writes a `Some` too, its server's; what it calls makes no row.
         .filter_map(|(channel, user_row)| {
             let user_row = decode(ix, &ix.func(user_row).ok()?);
-            let (user_id, user) = user_row_layout(&user_row, out.row_size, kind).ok()?;
+            let (user_id, user) = user_row_layout(abi, &user_row, out.row_size, kind).ok()?;
             Some((channel, user_id, user))
         })
         .collect();
@@ -112,7 +146,7 @@ pub fn quick_switcher(ix: &Index<'_>) -> Found<QuickSwitcher> {
     let own = decode(ix, &search);
     let drops = callees
         .iter()
-        .filter(|(at, code)| drops_row(code, out.row_size) && looped(&own, *at, out.row_size))
+        .filter(|(at, code)| drops_row(code, out.row_size) && looped(abi, &own, *at, out.row_size))
         .map(|&(at, _)| at)
         .collect::<Vec<_>>();
     let drop_row = one("quick switcher row drop", &drops)?;
@@ -143,9 +177,26 @@ fn decode(ix: &Index<'_>, func: &Func<'_>) -> Vec<Instruction> {
     let Some(bytes) = ix.image.read(func.start, func.size()) else {
         return Vec::new();
     };
-    Decoder::with_ip(64, bytes, func.start as u64, DecoderOptions::NONE)
+    let mut code = Decoder::with_ip(64, bytes, func.start as u64, DecoderOptions::NONE)
         .into_iter()
-        .collect()
+        .collect::<Vec<_>>();
+    if ix.isa == (Isa::X86_64 { win64: false }) {
+        for ins in &mut code {
+            direct(ins, |slot| ix.image.read_usize(slot));
+        }
+    }
+    code
+}
+
+/// Makes a Linux build's `call [rip + slot]` the direct call it stands for: to what the slot holds
+/// in the file, or to 0 for one the dynamic linker fills (`memcpy`).
+fn direct(ins: &mut Instruction, slot: impl Fn(usize) -> Option<usize>) {
+    if ins.is_call_near_indirect() && ins.is_ip_rel_memory_operand() {
+        let to = slot(ins.ip_rel_memory_address() as usize).unwrap_or(0);
+        ins.set_code(Code::Call_rel32_64);
+        ins.set_op0_kind(OpKind::NearBranch64);
+        ins.set_near_branch64(to as u64);
+    }
 }
 
 /// The constant of a `cmp reg, imm`.
@@ -228,30 +279,31 @@ fn scaled(ins: &Instruction) -> Option<usize> {
 /// first, a 24-byte `String` at 0, a 24-byte `Vec` after it and a byte after that. The `Vec`'s
 /// length must be one the function multiplies by the row size, and the byte one it compares
 /// with a constant: no prefix.
-fn result(code: &[Instruction]) -> Option<Out> {
+fn result(abi: Abi, code: &[Instruction]) -> Option<Out> {
     // Where the first argument is kept.
     let saved = code.iter().take(40).find_map(|ins| {
         store(ins)
             .filter(|&(base, _, size)| {
                 size == 8
-                    && base == Register::RBP
+                    && base == abi.frame
                     && ins.op1_kind() == OpKind::Register
-                    && ins.op1_register() == Register::RCX
+                    && ins.op1_register() == abi.first
             })
             .map(|(_, disp, _)| disp)
     })?;
     let mut found = BTreeSet::new();
     for (n, ins) in code.iter().enumerate() {
-        let Some((out, Register::RBP, disp)) = load(ins) else {
+        let Some((out, _, _)) =
+            load(ins).filter(|&(_, base, disp)| (base, disp) == (abi.frame, saved))
+        else {
             continue;
         };
-        if disp != saved {
-            continue;
-        }
         // What each register was last loaded from in the frame, from a little before the pointer.
         let mut from = BTreeMap::new();
         for ins in &code[n.saturating_sub(4)..n] {
-            if let Some((reg, Register::RBP, disp)) = load(ins) {
+            if let Some((reg, base, disp)) = load(ins)
+                && base == abi.frame
+            {
                 from.insert(reg, disp);
             }
         }
@@ -264,17 +316,20 @@ fn result(code: &[Instruction]) -> Option<Out> {
                 if reg == out {
                     break;
                 }
-                if base == Register::RBP {
+                if base == abi.frame {
                     from.insert(reg, disp);
                 }
             } else if let Some((base, disp, size)) = store(ins)
                 && base == out
                 && ins.op1_kind() == OpKind::Register
             {
-                stores.insert(
-                    (disp, size),
-                    from.get(&ins.op1_register().full_register()).copied(),
-                );
+                let reg = ins.op1_register().full_register();
+                let mut kept = from.get(&reg).copied();
+                // Linux keeps the prefix in a register all along.
+                if kept.is_none() && size == 1 {
+                    kept = kept_byte(abi, code, reg);
+                }
+                stores.insert((disp, size), kept);
             }
         }
         let at = |disp: usize, size| stores.get(&(disp as i64, size)).copied().flatten();
@@ -290,9 +345,10 @@ fn result(code: &[Instruction]) -> Option<Out> {
         if stores.len() != 5 || len != rows + 0x10 {
             continue;
         }
-        let (Some(row_size), Some(no_prefix)) =
-            (length_scale(code, len), compared_byte(code, prefix))
-        else {
+        let (Some(row_size), Some(no_prefix)) = (
+            length_scale(abi, code, len),
+            compared_byte(abi, code, prefix),
+        ) else {
             continue;
         };
         found.insert((row_size, no_prefix));
@@ -307,16 +363,30 @@ fn result(code: &[Instruction]) -> Option<Out> {
     }
 }
 
-/// The size the length at `[rbp + len]` is multiplied by.
-fn length_scale(code: &[Instruction], len: i64) -> Option<usize> {
+/// The one byte of the frame `reg` is ever loaded from.
+fn kept_byte(abi: Abi, code: &[Instruction], reg: Register) -> Option<i64> {
+    let slots = code
+        .iter()
+        .filter(|ins| ins.memory_size().size() == 1)
+        .filter_map(load)
+        .filter(|&(to, base, _)| to == reg && base == abi.frame)
+        .map(|(.., disp)| disp)
+        .collect::<BTreeSet<_>>();
+    match slots.into_iter().collect::<Vec<_>>()[..] {
+        [slot] => Some(slot),
+        _ => None,
+    }
+}
+
+/// The size the length at `len` in the frame is multiplied by.
+fn length_scale(abi: Abi, code: &[Instruction], len: i64) -> Option<usize> {
     let mut sizes = BTreeSet::new();
     for (n, ins) in code.iter().enumerate() {
-        let Some((reg, Register::RBP, disp)) = load(ins) else {
+        let Some((reg, _, _)) =
+            load(ins).filter(|&(_, base, disp)| (base, disp) == (abi.frame, len))
+        else {
             continue;
         };
-        if disp != len {
-            continue;
-        }
         for ins in code[n + 1..].iter().take(16) {
             if let Some(size) = scaled(ins)
                 && ins.op1_kind() == OpKind::Register
@@ -332,14 +402,25 @@ fn length_scale(code: &[Instruction], len: i64) -> Option<usize> {
     }
 }
 
-/// The one constant the byte at `[rbp + at]` is compared with, directly or in a register.
-fn compared_byte(code: &[Instruction], at: i64) -> Option<u8> {
+/// The one constant the byte at `at` in the frame is compared with, there or in the register just
+/// loaded with it.
+fn compared_byte(abi: Abi, code: &[Instruction], at: i64) -> Option<u8> {
     let mut values = BTreeSet::new();
+    for pair in code.windows(2) {
+        let Some((reg, base, disp)) = load(&pair[0]) else {
+            continue;
+        };
+        if (base, disp, pair[0].memory_size().size()) == (abi.frame, at, 1)
+            && pair[1].op0_register().full_register() == reg
+        {
+            values.extend(compares(&pair[1]).map(|v| v as u8));
+        }
+    }
     for ins in code {
         if ins.mnemonic() == Mnemonic::Cmp
             && ins.op0_kind() == OpKind::Memory
             && ins.memory_size().size() == 1
-            && mem(ins) == Some((Register::RBP, at))
+            && mem(ins) == Some((abi.frame, at))
         {
             values.extend(imm(ins).map(|v| v as u8));
         }
@@ -351,9 +432,9 @@ fn compared_byte(code: &[Instruction], at: i64) -> Option<u8> {
 }
 
 /// The kind's offset, from a step that sorts rows by it: it copies a row up to the kind
-/// (`mov r8d, K`), reads the byte there, compares it with a constant and writes the same constant
+/// (`mov r8d, K`, on Linux `mov edx, K`), reads the byte there, compares it with a constant and writes the same constant
 /// back into the row it moved, stepping by the row size.
-fn kind_field(code: &[Instruction], row_size: usize) -> Option<usize> {
+fn kind_field(abi: Abi, code: &[Instruction], row_size: usize) -> Option<usize> {
     let steps = code.iter().any(|ins| {
         ins.mnemonic() == Mnemonic::Add
             && ins.op0_kind() == OpKind::Register
@@ -364,7 +445,7 @@ fn kind_field(code: &[Instruction], row_size: usize) -> Option<usize> {
     }
     let sizes = code
         .iter()
-        .filter(|ins| ins.mnemonic() == Mnemonic::Mov && ins.op0_register() == Register::R8D)
+        .filter(|ins| ins.mnemonic() == Mnemonic::Mov && ins.op0_register() == abi.size)
         .filter_map(imm)
         .collect::<BTreeSet<_>>();
     let compared = code.iter().filter_map(compares).collect::<BTreeSet<_>>();
@@ -395,8 +476,8 @@ fn kind_field(code: &[Instruction], row_size: usize) -> Option<usize> {
 }
 
 /// Where in the frame the rows are that `code` copies out whole: the `lea rdx, [rbp + X]` of a
-/// call with the row size in `r8d`.
-fn copied_rows(code: &[Instruction], row_size: usize) -> BTreeSet<i64> {
+/// call with the row size in `r8d` (on Linux `lea rsi, [rsp + X]` and `edx`).
+fn copied_rows(abi: Abi, code: &[Instruction], row_size: usize) -> BTreeSet<i64> {
     let mut rows = BTreeSet::new();
     for (n, _) in code
         .iter()
@@ -410,15 +491,15 @@ fn copied_rows(code: &[Instruction], row_size: usize) -> BTreeSet<i64> {
             .collect::<Vec<_>>();
         let whole = before.iter().any(|ins| {
             ins.mnemonic() == Mnemonic::Mov
-                && ins.op0_register() == Register::R8D
+                && ins.op0_register() == abi.size
                 && imm(ins) == Some(row_size as u64)
         });
         if whole {
             rows.extend(before.iter().find_map(|ins| {
-                (ins.mnemonic() == Mnemonic::Lea && ins.op0_register() == Register::RDX)
+                (ins.mnemonic() == Mnemonic::Lea && ins.op0_register() == abi.second)
                     .then(|| mem(ins))
                     .flatten()
-                    .filter(|&(base, _)| base == Register::RBP)
+                    .filter(|&(base, _)| base == abi.frame)
                     .map(|(_, disp)| disp)
             }));
         }
@@ -427,18 +508,17 @@ fn copied_rows(code: &[Instruction], row_size: usize) -> BTreeSet<i64> {
 }
 
 /// `mov qword [rbp + disp], 1` followed closely by a register into the word after it: `Some(id)`.
-fn somes(code: &[Instruction]) -> Vec<(usize, i64)> {
+fn somes(abi: Abi, code: &[Instruction]) -> Vec<(usize, i64)> {
     code.iter()
         .enumerate()
         .filter_map(|(n, ins)| {
-            let (Register::RBP, disp, 8) = store(ins).filter(|_| imm(ins) == Some(1))? else {
-                return None;
-            };
+            let (_, disp, _) = store(ins)
+                .filter(|&(base, _, size)| imm(ins) == Some(1) && (base, size) == (abi.frame, 8))?;
             code[n + 1..]
                 .iter()
                 .take(3)
                 .any(|ins| {
-                    store(ins) == Some((Register::RBP, disp + 8, 8))
+                    store(ins) == Some((abi.frame, disp + 8, 8))
                         && ins.op1_kind() == OpKind::Register
                 })
                 .then_some((n, disp))
@@ -448,10 +528,10 @@ fn somes(code: &[Instruction]) -> Vec<(usize, i64)> {
 
 /// A channel's row maker: it has another function make a row in its frame, writes `Some(channel)`
 /// into it and copies it out. The channel's offset in the row and the function that made it.
-fn channel_row(code: &[Instruction], row_size: usize) -> Option<(usize, usize)> {
-    let rows = copied_rows(code, row_size);
+fn channel_row(abi: Abi, code: &[Instruction], row_size: usize) -> Option<(usize, usize)> {
+    let rows = copied_rows(abi, code, row_size);
     let mut found = BTreeSet::new();
-    for (n, disp) in somes(code) {
+    for (n, disp) in somes(abi, code) {
         let Some(&row) = rows
             .iter()
             .find(|&&row| (row..row + row_size as i64).contains(&disp))
@@ -466,8 +546,8 @@ fn channel_row(code: &[Instruction], row_size: usize) -> Option<(usize, usize)> 
                 .take_while(|ins| ins.flow_control() == FlowControl::Next)
                 .any(|ins| {
                     ins.mnemonic() == Mnemonic::Lea
-                        && ins.op0_register() == Register::RCX
-                        && mem(ins) == Some((Register::RBP, row))
+                        && ins.op0_register() == abi.first
+                        && mem(ins) == Some((abi.frame, row))
                 })
         });
         if let Some(made) = made {
@@ -485,11 +565,18 @@ fn channel_row(code: &[Instruction], row_size: usize) -> Option<(usize, usize)> 
 
 /// The user's row maker: the user id's offset, the one constant `Some` it writes, and the kind it
 /// gives the row.
-fn user_row_layout(code: &[Instruction], row_size: usize, kind: usize) -> Found<(usize, u8)> {
-    let rows = copied_rows(code, row_size).into_iter().collect::<Vec<_>>();
+fn user_row_layout(
+    abi: Abi,
+    code: &[Instruction],
+    row_size: usize,
+    kind: usize,
+) -> Found<(usize, u8)> {
+    let rows = copied_rows(abi, code, row_size)
+        .into_iter()
+        .collect::<Vec<_>>();
     let row = one("quick switcher user row", &rows)?;
     let end = row + row_size as i64;
-    let ids = somes(code)
+    let ids = somes(abi, code)
         .into_iter()
         .filter(|(_, disp)| (row..end).contains(disp))
         .map(|(_, disp)| (disp - row) as usize)
@@ -498,7 +585,7 @@ fn user_row_layout(code: &[Instruction], row_size: usize, kind: usize) -> Found<
     let at = row + kind as i64;
     let mut kinds = Vec::new();
     for ins in code {
-        let Some((Register::RBP, disp, size)) = store(ins) else {
+        let Some((_, disp, size)) = store(ins).filter(|&(base, ..)| base == abi.frame) else {
             continue;
         };
         if !(disp..disp + size as i64).contains(&at) {
@@ -536,7 +623,7 @@ fn drops_row(code: &[Instruction], row_size: usize) -> bool {
 }
 
 /// Whether `code` calls `callee` with a pointer it then steps by one row.
-fn looped(code: &[Instruction], callee: usize, row_size: usize) -> bool {
+fn looped(abi: Abi, code: &[Instruction], callee: usize, row_size: usize) -> bool {
     code.iter().enumerate().any(|(n, ins)| {
         ins.is_call_near()
             && ins.near_branch_target() as usize == callee
@@ -544,7 +631,7 @@ fn looped(code: &[Instruction], callee: usize, row_size: usize) -> bool {
                 .iter()
                 .filter_map(copy)
                 .any(|(to, row)| {
-                    to == Register::RCX
+                    to == abi.first
                         && code[n + 1..].iter().take(12).any(|ins| {
                             ins.mnemonic() == Mnemonic::Add
                                 && ins.op0_kind() == OpKind::Register
@@ -599,14 +686,14 @@ mod tests {
         let made = at(&[0x48, 0x8d, 0x8d], ROW, &[0xe8, 0x00, 0x01, 0, 0]);
         let maker = 0x1000 + made.len() + 0x100;
         let code = [made, some(ROW), copy_out(ROW)].concat();
-        assert_eq!(channel_row(&read(&code), 0x220), Some((0, maker)));
+        assert_eq!(channel_row(WIN64, &read(&code), 0x220), Some((0, maker)));
         // No call was given the row: it was not another's.
         let code = [some(ROW), copy_out(ROW)].concat();
-        assert_eq!(channel_row(&read(&code), 0x220), None);
+        assert_eq!(channel_row(WIN64, &read(&code), 0x220), None);
         // The `Some` is outside the row.
         let made = at(&[0x48, 0x8d, 0x8d], ROW, &[0xe8, 0, 0, 0, 0]);
         let code = [made, some(ROW - 0x20), copy_out(ROW)].concat();
-        assert_eq!(channel_row(&read(&code), 0x220), None);
+        assert_eq!(channel_row(WIN64, &read(&code), 0x220), None);
     }
 
     /// A user's row maker that writes `kind` in the last byte of a dword.
@@ -626,7 +713,7 @@ mod tests {
 
     #[test]
     fn a_users_row_gives_the_id_and_the_kind() {
-        let layout = |code: &[u8]| user_row_layout(&read(code), 0x220, KIND as usize);
+        let layout = |code: &[u8]| user_row_layout(WIN64, &read(code), 0x220, KIND as usize);
         assert_eq!(layout(&user_row(0)), Ok((0x20, 0)));
         assert_eq!(layout(&user_row(3)), Ok((0x20, 3)));
         // Two constant `Some`s: which is the user's is not known.
@@ -651,9 +738,12 @@ mod tests {
 
     #[test]
     fn the_step_that_sets_a_kind_apart_gives_its_place() {
-        assert_eq!(kind_field(&read(&set_apart(KIND)), 0x220), Some(0x219));
-        assert_eq!(kind_field(&read(&set_apart(KIND - 1)), 0x220), None);
-        assert_eq!(kind_field(&read(&set_apart(KIND)), 0x228), None);
+        assert_eq!(
+            kind_field(WIN64, &read(&set_apart(KIND)), 0x220),
+            Some(0x219)
+        );
+        assert_eq!(kind_field(WIN64, &read(&set_apart(KIND - 1)), 0x220), None);
+        assert_eq!(kind_field(WIN64, &read(&set_apart(KIND)), 0x228), None);
     }
 
     /// The search's end and the reads that give the row size and the missing prefix.
@@ -682,7 +772,7 @@ mod tests {
     #[test]
     fn the_searchs_result_gives_the_row_size_and_no_prefix() {
         assert_eq!(
-            result(&read(&search(0x650))),
+            result(WIN64, &read(&search(0x650))),
             Some(Out {
                 prefix: 0x30,
                 no_prefix: 0xff,
@@ -690,6 +780,96 @@ mod tests {
             })
         );
         // The length of something else.
-        assert_eq!(result(&read(&search(0x658))), None);
+        assert_eq!(result(WIN64, &read(&search(0x658))), None);
+    }
+
+    /// Linux's shapes of the pieces above: the frame at `rsp`, the arguments in `rdi`, `rsi`, `edx`.
+    #[test]
+    fn linux_rows_are_read_through_its_own_registers() {
+        // `lea rdi, [rsp + row]; call`; `mov qword [rsp + row], 1`; `mov [rsp + row + 8], rax`;
+        // `mov edx, size; lea rsi, [rsp + row]; call`.
+        let made = at(&[0x48, 0x8d, 0xbc, 0x24], ROW, &[0xe8, 0x00, 0x01, 0, 0]);
+        let maker = 0x1000 + made.len() + 0x100;
+        let code = [
+            made,
+            at(&[0x48, 0xc7, 0x84, 0x24], ROW, &1u32.to_le_bytes()),
+            at(&[0x48, 0x89, 0x84, 0x24], ROW + 8, &[]),
+            at(&[0xba], SIZE as i32, &[]),
+            at(&[0x48, 0x8d, 0xb4, 0x24], ROW, &[0xe8, 0, 0, 0, 0]),
+        ]
+        .concat();
+        assert_eq!(channel_row(SYSV, &read(&code), 0x220), Some((0, maker)));
+        assert_eq!(channel_row(WIN64, &read(&code), 0x220), None);
+        // `movzx r12d, byte [r14 + K]; cmp r12b, 7`; `mov edx, K`; `mov byte [r15 + r13 + K], 7`;
+        // `add r14, size`.
+        let k = KIND as i32;
+        let code = [
+            at(&[0x45, 0x0f, 0xb6, 0xa6], k, &[0x41, 0x80, 0xfc, 7]),
+            at(&[0xba], k, &[]),
+            at(&[0x43, 0xc6, 0x84, 0x2f], k, &[7]),
+            at(&[0x49, 0x81, 0xc6], SIZE as i32, &[]),
+        ]
+        .concat();
+        assert_eq!(kind_field(SYSV, &read(&code), 0x220), Some(0x219));
+        assert_eq!(kind_field(WIN64, &read(&code), 0x220), None);
+    }
+
+    /// Linux's end of the search; the prefix is kept in `r12b`, loaded from `slots`.
+    fn linux_search(slots: &[i32]) -> Vec<u8> {
+        let mut code = at(&[0x48, 0x89, 0xbc, 0x24], 0x118, &[]); // mov [rsp+118h], rdi
+        for &slot in slots {
+            // movzx r12d, byte [rsp+slot]; cmp r12b, 0FFh
+            code.extend(at(
+                &[0x44, 0x0f, 0xb6, 0xa4, 0x24],
+                slot,
+                &[0x41, 0x80, 0xfc, 0xff],
+            ));
+        }
+        code.extend(
+            [
+                at(&[0x48, 0x8b, 0xb4, 0x24], 0x650, &[]), // mov rsi, [rsp+650h]
+                at(&[0x48, 0x69, 0xd6], SIZE as i32, &[]), // imul rdx, rsi, size
+                at(&[0x48, 0x8b, 0x84, 0x24], 0x550, &[]), // mov rax, [rsp+550h]
+                at(&[0x48, 0x8b, 0x8c, 0x24], 0x118, &[]), // mov rcx, [rsp+118h]
+                vec![0x48, 0x89, 0x41, 0x10],              // mov [rcx+10h], rax
+                at(&[0x0f, 0x28, 0x84, 0x24], 0x540, &[]), // movaps xmm0, [rsp+540h]
+                vec![0x0f, 0x11, 0x01],                    // movups [rcx], xmm0
+                at(&[0x0f, 0x28, 0x84, 0x24], 0x640, &[]), // movaps xmm0, [rsp+640h]
+                vec![0x0f, 0x11, 0x41, 0x18],              // movups [rcx+18h], xmm0
+                at(&[0x48, 0x8b, 0x84, 0x24], 0x650, &[]), // mov rax, [rsp+650h]
+                vec![0x48, 0x89, 0x41, 0x28],              // mov [rcx+28h], rax
+                vec![0x44, 0x88, 0x61, 0x30],              // mov [rcx+30h], r12b
+                vec![0xc3],                                // ret
+            ]
+            .concat(),
+        );
+        code
+    }
+
+    #[test]
+    fn linux_keeps_the_prefix_in_a_register() {
+        assert_eq!(
+            result(SYSV, &read(&linux_search(&[0xb]))),
+            Some(Out {
+                prefix: 0x30,
+                no_prefix: 0xff,
+                row_size: 0x220
+            })
+        );
+        // Loaded from two places: which one is the prefix is not known.
+        assert_eq!(result(SYSV, &read(&linux_search(&[0xb, 0xc]))), None);
+        assert_eq!(result(WIN64, &read(&linux_search(&[0xb]))), None);
+    }
+
+    #[test]
+    fn a_call_through_a_linux_slot_is_a_call_of_what_it_holds() {
+        // `call [rip + 10h]` at 0x1000: the slot is at 0x1016.
+        let call = read(&[0xff, 0x15, 0x10, 0, 0, 0])[0];
+        for (held, target) in [(Some(0x5000), 0x5000), (None, 0)] {
+            let mut ins = call;
+            direct(&mut ins, |slot| held.filter(|_| slot == 0x1016));
+            assert!(ins.is_call_near());
+            assert_eq!(ins.near_branch_target(), target);
+        }
     }
 }
