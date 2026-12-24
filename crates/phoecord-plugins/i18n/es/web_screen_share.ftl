@@ -1,0 +1,23 @@
+# Settings tab labels (P.104)
+setting-web-screen-share-resolution = Resolución de tus transmisiones, en lugar de la elegida en la ventana de Discord (desde la próxima transmisión)
+setting-web-screen-share-resolution-option-discord = Como en Discord
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = Tamaño de la fuente
+setting-web-screen-share-fps = Fotogramas por segundo. Por encima de 1440p y con el tamaño de la fuente son 60 como máximo
+setting-web-screen-share-fps-option-discord = Como en Discord
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = Qué conservar cuando el PC o la red no dan abasto
+setting-web-screen-share-hint-option-discord = Como en Discord
+setting-web-screen-share-hint-option-motion = Vídeo más fluido: conservar los fotogramas
+setting-web-screen-share-hint-option-detail = Texto más nítido: conservar la resolución
+setting-web-screen-share-audio = Sonido de tus transmisiones. Si quitas el sonido en Discord, sigue quitado
+setting-web-screen-share-audio-option-discord = Como en Discord
+setting-web-screen-share-audio-option-system = Todos los sonidos del PC menos Discord, también al compartir una sola ventana
+setting-web-screen-share-audio-option-off = Sin sonido

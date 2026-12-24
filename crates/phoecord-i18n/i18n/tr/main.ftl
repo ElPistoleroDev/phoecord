@@ -286,6 +286,7 @@ plugin-desc-better_youtube_embeds = YouTube gömülü içeriklerinde reklamları
 plugin-desc-disable_call_idle = Discord'un 3 dakika yalnız kalınca DM aramasından çıkmasını ve sunucu AFK ayarı yüzünden boştaki üyeleri taşımasını veya bağlantılarını kesmesini engeller (Phoenix)
 plugin-desc-ignore_calls = Seçtiğin kişilerden veya DM'lerden gelen aramaları ya da tüm aramaları sessize alır
 plugin-desc-stream_codec_selector = Yayınının sunduğu görüntü ve ses codec'lerini ve yedek görüntü codec'ini seçersin (Phoenix)
+plugin-desc-web_screen_share = Yayınının çözünürlüğünü, kare hızını, kodlama önceliğini ve sesini seçersin (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Yayın yaparken Yayıncı Modu'nu açar (Phoenix: anahtarın yeri henüz bulunmadı)
 plugin-desc-more_quick_reactions = Mesajın üzerine gelince çıkan çubukta en çok kullandığın emojilerden daha fazlasını gösterir (Phoenix)
 plugin-desc-spotify_tweaks = Sesli sohbette konuşurken Spotify çalmaya devam eder, sen boştayken etkinliği görünür kalır (Phoenix)

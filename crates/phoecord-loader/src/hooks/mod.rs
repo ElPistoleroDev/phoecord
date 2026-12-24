@@ -412,6 +412,8 @@ pub mod voice_user_card;
 pub mod voice_user_row;
 #[cfg(windows)]
 pub mod volume;
+/// WebScreenShare (P.104): the quality and sound of your stream.
+pub mod web_screen_share;
 
 use found::HookPlan;
 use gateway::{GatewayAction, GatewayOutcome};

@@ -101,6 +101,7 @@ pub const KNOWN: &[&str] = &[
     "disable_call_idle",
     "ignore_calls",
     "stream_codec_selector",
+    "web_screen_share",
     "no_f1",
     "no_pending_count",
     "no_animations",
@@ -2145,6 +2146,29 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-ignore-calls-notify",
             ),
         ],
+        "web_screen_share" => {
+            use crate::web_screen_share::{
+                AS_DISCORD, AUDIO, AUDIO_CHOICES, FPS, HINT, HINTS, RATES, RESOLUTION, RESOLUTIONS,
+            };
+            let choice = |key: &'static str, values: &[&str], label: &'static str| {
+                SettingSpec::choice(
+                    key,
+                    values.iter().map(|&v| Val::Str(v.into())).collect(),
+                    Val::Str(AS_DISCORD.into()),
+                    label,
+                )
+            };
+            vec![
+                choice(
+                    RESOLUTION,
+                    &RESOLUTIONS,
+                    "setting-web-screen-share-resolution",
+                ),
+                choice(FPS, &RATES, "setting-web-screen-share-fps"),
+                choice(HINT, &HINTS, "setting-web-screen-share-hint"),
+                choice(AUDIO, &AUDIO_CHOICES, "setting-web-screen-share-audio"),
+            ]
+        }
         "stream_codec_selector" => vec![
             SettingSpec::choice(
                 "videoCodec",

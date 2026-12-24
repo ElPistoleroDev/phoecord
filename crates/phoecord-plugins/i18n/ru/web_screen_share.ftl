@@ -1,0 +1,23 @@
+# Подписи вкладки настроек (P.104)
+setting-web-screen-share-resolution = Разрешение ваших стримов вместо выбранного в окне Discord (со следующего стрима)
+setting-web-screen-share-resolution-option-discord = Как в Discord
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = Как у источника
+setting-web-screen-share-fps = Кадров в секунду. Выше 1440p и с размером источника не больше 60
+setting-web-screen-share-fps-option-discord = Как в Discord
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = Что сохранять, когда ПК или сеть не справляются
+setting-web-screen-share-hint-option-discord = Как в Discord
+setting-web-screen-share-hint-option-motion = Плавнее видео: сохранять частоту кадров
+setting-web-screen-share-hint-option-detail = Чётче текст: сохранять разрешение
+setting-web-screen-share-audio = Звук ваших стримов. Если звук выключен в Discord, он остаётся выключенным
+setting-web-screen-share-audio-option-discord = Как в Discord
+setting-web-screen-share-audio-option-system = Все звуки ПК, кроме Discord, даже если показывается одно окно
+setting-web-screen-share-audio-option-off = Без звука

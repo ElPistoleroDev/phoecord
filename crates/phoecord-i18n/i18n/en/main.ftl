@@ -287,6 +287,7 @@ plugin-desc-better_youtube_embeds = Block ads in YouTube embeds and bypass block
 plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes alone and moving or disconnecting idle members for server AFK (Phoenix)
 plugin-desc-ignore_calls = Silences incoming calls from people or DMs you pick, or every call
 plugin-desc-stream_codec_selector = Choose the video and audio codecs your stream offers, and a fallback video codec (Phoenix)
+plugin-desc-web_screen_share = Choose the resolution, frame rate, encoding hint and sound of your stream (Phoenix, Windows)
 plugin-desc-streamer_mode_on_stream = Turn on streamer mode while you stream (Phoenix: the switch is not located yet)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)

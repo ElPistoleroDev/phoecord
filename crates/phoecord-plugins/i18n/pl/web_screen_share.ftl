@@ -1,0 +1,23 @@
+# Etykiety karty ustawień (P.104)
+setting-web-screen-share-resolution = Rozdzielczość twoich transmisji zamiast wybranej w oknie Discorda (od następnej transmisji)
+setting-web-screen-share-resolution-option-discord = Jak w Discordzie
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = Rozmiar źródła
+setting-web-screen-share-fps = Klatki na sekundę. Powyżej 1440p i przy rozmiarze źródła najwyżej 60
+setting-web-screen-share-fps-option-discord = Jak w Discordzie
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = Co zachować, gdy komputer lub sieć nie nadąża
+setting-web-screen-share-hint-option-discord = Jak w Discordzie
+setting-web-screen-share-hint-option-motion = Płynniejszy obraz: zachowaj liczbę klatek
+setting-web-screen-share-hint-option-detail = Wyraźniejszy tekst: zachowaj rozdzielczość
+setting-web-screen-share-audio = Dźwięk twoich transmisji. Jeśli wyłączysz dźwięk w Discordzie, pozostaje wyłączony
+setting-web-screen-share-audio-option-discord = Jak w Discordzie
+setting-web-screen-share-audio-option-system = Wszystkie dźwięki komputera oprócz Discorda, także przy udostępnianiu jednego okna
+setting-web-screen-share-audio-option-off = Bez dźwięku

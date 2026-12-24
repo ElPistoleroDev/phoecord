@@ -54,6 +54,9 @@ pub const AT_START: &[&str] = &[
     phoecord_plugins::app_icon::PLUGIN_ID,
     // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).
     crate::hooks::codecs::ID,
+    // The detours on a stream's quality and sound (`hooks::web_screen_share`); its settings are
+    // live.
+    crate::hooks::web_screen_share::ID,
     // The detour on the sound commands (`hooks::sounds`) of NotificationVolume,
     // SecretRingToneEnabler and CustomSounds; their other settings are live.
     crate::hooks::sounds::ID,

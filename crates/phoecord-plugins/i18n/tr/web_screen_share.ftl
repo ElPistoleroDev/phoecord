@@ -1,0 +1,23 @@
+# Settings tab labels (P.104)
+setting-web-screen-share-resolution = Discord'un penceresinde seçilenin yerine yayınlarının çözünürlüğü (sonraki yayından itibaren)
+setting-web-screen-share-resolution-option-discord = Discord'daki gibi
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = Kaynağın boyutu
+setting-web-screen-share-fps = Saniyedeki kare sayısı. 1440p üzerinde ve kaynağın boyutunda en fazla 60
+setting-web-screen-share-fps-option-discord = Discord'daki gibi
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = Bilgisayar veya ağ yetişemediğinde ne korunsun
+setting-web-screen-share-hint-option-discord = Discord'daki gibi
+setting-web-screen-share-hint-option-motion = Daha akıcı görüntü: kare hızını koru
+setting-web-screen-share-hint-option-detail = Daha net metin: çözünürlüğü koru
+setting-web-screen-share-audio = Yayınlarının sesi. Discord'da sesi kapatırsan kapalı kalır
+setting-web-screen-share-audio-option-discord = Discord'daki gibi
+setting-web-screen-share-audio-option-system = Discord dışında bilgisayarın tüm sesleri, tek bir pencere paylaşılırken de
+setting-web-screen-share-audio-option-off = Ses yok

@@ -716,7 +716,7 @@ impl Host {
 
     /// What of the config the loader itself holds follows it at once: the plugins' own buttons
     /// (`showButton`), NotificationVolume's volumes, SecretRingToneEnabler's tone, LoadingQuotes'
-    /// quotes and what QuickSwitcherFilter does with other people.
+    /// quotes, what QuickSwitcherFilter does with other people and WebScreenShare's choices.
     fn apply_now(&self) {
         lock(&self.cache).config = None;
         let config = self.config();
@@ -724,6 +724,7 @@ impl Host {
         crate::hooks::sounds::apply(&config);
         crate::hooks::loading_tip::apply(&config);
         crate::hooks::quick_switcher::apply(&config);
+        crate::hooks::web_screen_share::apply(&config);
     }
 
     /// Writes a setting of PhoeCord's own to `config.toml`; why it did not, for the user.

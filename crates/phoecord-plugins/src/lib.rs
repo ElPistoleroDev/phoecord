@@ -200,6 +200,7 @@ pub mod voice_download;
 pub mod voice_messages;
 pub mod voice_rejoin;
 pub mod volume_booster;
+pub mod web_screen_share;
 pub mod who_reacted;
 
 #[cfg(test)]
@@ -3201,6 +3202,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/ignore_calls.ftl"),
     ),
     (
+        "web_screen_share",
+        "en",
+        include_str!("../i18n/en/web_screen_share.ftl"),
+    ),
+    (
+        "web_screen_share",
+        "ru",
+        include_str!("../i18n/ru/web_screen_share.ftl"),
+    ),
+    (
+        "web_screen_share",
+        "pl",
+        include_str!("../i18n/pl/web_screen_share.ftl"),
+    ),
+    (
+        "web_screen_share",
+        "es",
+        include_str!("../i18n/es/web_screen_share.ftl"),
+    ),
+    (
+        "web_screen_share",
+        "tr",
+        include_str!("../i18n/tr/web_screen_share.ftl"),
+    ),
+    (
         "stream_codec_selector",
         "en",
         include_str!("../i18n/en/stream_codec_selector.ftl"),
@@ -3866,6 +3892,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(ignore_calls::IgnoreCalls::new()),
         Box::new(stream_codec_selector::StreamCodecSelector::new()),
+        Box::new(web_screen_share::WebScreenShare::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),

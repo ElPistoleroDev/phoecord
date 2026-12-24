@@ -527,6 +527,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_search_menu(log, sigs, text, &v);
             patched |= install_upload_button(log);
             patched |= install_stream_codecs(log);
+            patched |= install_web_screen_share(log);
             patched |= install_sounds(log);
             patched |= install_loading_tip(log);
             patched |= install_quick_switcher(log);
@@ -2705,6 +2706,48 @@ fn install_loading_tip(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("loading_quotes: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// WebScreenShare (P.104), if the user switched it on, from the structural `stream_policy` layout:
+/// the detours on a stream's quality and sound. Returns whether they are in place.
+fn install_web_screen_share(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::web_screen_share;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(config) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("web_screen_share: off (hook set poisoned)");
+            return false;
+        };
+        let before = set.len();
+        // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
+        let Some(on) =
+            (unsafe { web_screen_share::prepare_configured(log, &mut set, base, &config) })
+        else {
+            return false;
+        };
+        match set.install_since(before) {
+            Ok(()) => {
+                log.log(&on);
+                true
+            }
+            Err(e) => {
+                log.log(&format!("web_screen_share: not installed ({e})"));
                 false
             }
         }
