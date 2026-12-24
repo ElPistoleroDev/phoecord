@@ -12,6 +12,12 @@ inputs:
   name:
     description: The platform in the archive's name, e.g. linux-x86_64
     required: true
+  macos-sign-p12:
+    description: The app's signing certificate and key for macOS, base64 (sign-macos.sh); empty signs ad hoc
+    default: ""
+  macos-sign-password:
+    description: The password of macos-sign-p12
+    default: ""
 runs:
   using: composite
   steps:
@@ -71,9 +77,12 @@ runs:
       run: |
         $setup = (Get-ChildItem target/packages/*-setup.exe | Select-Object -First 1).FullName
         scripts/package/setup-locked-check.ps1 -Setup $setup -Expect target/release/phoecord.exe -Loader target/release/phoecord_loader.dll
-    - name: Sign the app (ad hoc) and refresh the .dmg
+    - name: Sign the app and refresh the .dmg
       if: runner.os == 'macOS'
       shell: bash
+      env:
+        MACOS_SIGN_P12: ${{ inputs.macos-sign-p12 }}
+        MACOS_SIGN_PASSWORD: ${{ inputs.macos-sign-password }}
       run: bash scripts/package/sign-macos.sh target/packages
     - name: Verify the signature
       if: runner.os == 'macOS'

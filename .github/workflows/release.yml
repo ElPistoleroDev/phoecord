@@ -75,6 +75,9 @@ jobs:
     name: installers
     needs: version
     uses: ./.github/workflows/package.yml
+    secrets:
+      MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+      MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
 
   # Flow is a download of its own (docs/BYPASS-FLOW.md): nothing of it may be in the other files, and
   # what Windows Defender says about all of them is in the log.

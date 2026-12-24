@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - WhoReacted (Linux x86-64): the faces have Vencord's size (21.6 px, was 16) and its space after the count.
 - Discord Canary 2.0.102201: CtrlEnterSend, ComposerSelect and NoMaskedUrlPaste did not work there, as Discord dropped the code PhoeCord found the message box by. It now reads the message box from the code that draws it, and the build is supported. BetterRoleContext's "View Role Icon" opens PhoeCord's own window there, as Discord changed how its picture viewer is asked for a picture. Not seen live yet.
 - Translate names Vrunnx among its authors.
+- macOS: the Full Disk Access given to PhoeCord was lost with every update. The app now has the same signature in every version, so it is given once more after this update and then stays. macOS still asks to allow the app at its first start, as PhoeCord has no Apple certificate. Not seen on a user's Mac yet.
 - Linux: Discord could start without a window and stay so. The loader freed memory while it held the client's other threads, and waited for ever when one of them was stopped inside the allocator.
 - MessageClickActions (Linux x86-64): a double click did nothing any more. The place read for the app's reference counts was that of its focus handles, so every chat pane was refused. Seen live on Stable 2.0.102170.
 - MentionAvatars (Linux x86-64): the highlight takes in the picture in reply previews too, on Stable 2.0.102170.

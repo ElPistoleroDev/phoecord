@@ -2,8 +2,8 @@ name: Package
 
 # Native installers for the installer window (task 2.4.5): the NSIS setup .exe on Windows (with the
 # loader in `loader\`), PhoeCord.app in a .dmg on macOS, a .deb and an .rpm on Linux. The macOS
-# app is ad-hoc signed (no certificate), so Gatekeeper says "unidentified developer" instead of
-# "damaged"; nothing else is signed. The Linux packages are installed in CI (Ubuntu runner, Fedora
+# app is signed with PhoeCord's own certificate, not Apple's: Gatekeeper says "unidentified developer",
+# and a permission the user gave stays after an update (sign-macos.sh); nothing else is signed. The Linux packages are installed in CI (Ubuntu runner, Fedora
 # container) to prove a user can install them. The files are kept as
 # workflow artifacts for 14 days. release.yml calls this workflow (workflow_call) on a `v*` tag and
 # attaches the installers to the GitHub release, so there is no tag trigger here. It no longer runs on
@@ -14,6 +14,11 @@ name: Package
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      MACOS_SIGN_P12:
+        required: false
+      MACOS_SIGN_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -123,6 +128,9 @@ jobs:
           os: ${{ matrix.os }}
           formats: ${{ matrix.formats }}
           name: ${{ matrix.name }}
+          # Given to the Mac's job only.
+          macos-sign-p12: ${{ matrix.name == 'macos-aarch64' && secrets.MACOS_SIGN_P12 || '' }}
+          macos-sign-password: ${{ matrix.name == 'macos-aarch64' && secrets.MACOS_SIGN_PASSWORD || '' }}
 
   # PhoeCord Flow, a download of its own (docs/BYPASS.md). No cache: a small program that runs
   # elevated, built while the others build.

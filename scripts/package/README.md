@@ -41,7 +41,7 @@ leaves a half-made `rw.*.dmg` and a mounted volume behind. `scripts/package/buil
 after that failure and builds again with `CI=true`, which makes create-dmg skip the Finder step: the
 .dmg is complete and opens, its window just has no background picture. CI sets `CI=true` itself, so
 the released .dmg is built this way. Then run `bash scripts/package/sign-macos.sh` (ad-hoc
-signature) like CI does.
+signature). CI signs with PhoeCord's own certificate, from the repository's secrets.
 
 Results land in `target/packages/`. cargo-packager names the `.exe` and `.deb` after the main
 binary (`phoecord-installer_…`) and cargo-generate-rpm writes `phoecord-<version>-1.x86_64.rpm`;

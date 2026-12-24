@@ -48,6 +48,7 @@ An installed PhoeCord updates itself from this repository's GitHub Releases (tas
 | **When it installs** | When you start Discord with PhoeCord's shortcut while no Discord is open, when the PhoeCord window or its background proxy starts, or in the background once Discord is closed; never in the middle of a session. The file is hashed again just before it runs |
 | **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published only after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key (finding A1 of the audit below) |
 | **What it does not protect against** | A stolen signing key. The installers themselves have no publisher certificate, so a file downloaded by hand is checked by you: against `SHA256SUMS`, and `SHA256SUMS` with `minisign -Vm SHA256SUMS -p update-key-2.pub` (`update-key.pub` for 0.10.4 and older; both are in `crates/phoecord-installer/`) |
+| **The Mac app's certificate** | Only keeps the app's identity, so macOS remembers the permissions given to it; it proves nothing about an update, which is still checked by the signature above. CI holds its key as a secret of this repository. Whoever stole it could sign an app that macOS takes for PhoeCord, with Full Disk Access where it was given |
 | **How to turn it off** | Settings in the PhoeCord window, or `[update] auto = false` in `config.toml`. `phoecord upgrade` still checks when you ask |
 
 ## Your Discord session
