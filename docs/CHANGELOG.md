@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
+
 ## [1.5.9] - 2026-12-24
 
 ### Fixed

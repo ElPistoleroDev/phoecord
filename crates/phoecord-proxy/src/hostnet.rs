@@ -294,7 +294,15 @@ impl Net {
             .enable_all()
             .build()
             .map_err(|e| format!("cannot start the network runtime: {e}"))?;
-        Ok(self.rt.get_or_init(|| rt))
+        // Plugins ask at the same time right after READY. The runtime that came second must not be
+        // dropped here: on a worker of the proxy's runtime that panics, and the plugin that asked
+        // is off for the session.
+        if let Err(second) = self.rt.set(rt) {
+            second.shutdown_background();
+        }
+        self.rt
+            .get()
+            .ok_or_else(|| "the network runtime is gone".to_string())
     }
 
     fn run(
@@ -629,5 +637,33 @@ mod tests {
         // Asleep for an hour: only the wall clock went on.
         let hour = Duration::from_secs(3600);
         assert!(!since.fresh(Since(since.0 + second, since.1 + hour)));
+    }
+
+    /// 1.5.8 dropped the runtime of whoever came second on the proxy's own worker, which panics:
+    /// SpotifyControls and GlobalBadges were off for the session.
+    #[test]
+    fn plugins_asking_at_once_share_one_runtime() {
+        let proxy = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(8)
+            .build()
+            .unwrap();
+        for _ in 0..20 {
+            let net = Arc::new(Net::new());
+            let start = Arc::new(std::sync::Barrier::new(8));
+            let asks: Vec<_> = (0..8)
+                .map(|_| {
+                    let (net, start) = (net.clone(), start.clone());
+                    proxy.spawn(async move {
+                        start.wait();
+                        net.runtime().map(|rt| std::ptr::from_ref(rt).addr())
+                    })
+                })
+                .collect();
+            let got: Vec<usize> = asks
+                .into_iter()
+                .map(|a| proxy.block_on(a).expect("no panic").unwrap())
+                .collect();
+            assert!(got.iter().all(|rt| *rt == got[0]));
+        }
     }
 }
