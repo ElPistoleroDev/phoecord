@@ -550,7 +550,9 @@ const CARRIER_LAST: usize = 30;
 /// draws itself, so a hook on it sees the page. Read from the render's jump
 /// table on the page byte: the entry most pages share is the default (pages
 /// the render leaves to views of their own); [`DEVELOPER_PAGE`] where it has
-/// its own entry, else [`SYSTEM_PAGE`] where that has.
+/// its own entry, else [`SYSTEM_PAGE`] where that has, else the development page
+/// ([`development_page`]) where that has one no other page shares: Windows Canary since
+/// 2.0.102020 leaves the first two to the default, which draws nothing.
 pub fn settings_carrier(ix: &Index<'_>, section: &Section) -> Found<u8> {
     if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
         return Err("the page table is read on x86-64 only".to_owned());
@@ -574,14 +576,83 @@ pub fn settings_carrier(ix: &Index<'_>, section: &Section) -> Found<u8> {
         .max_by_key(|&(target, count)| (*count, std::cmp::Reverse(*target)))
         .map(|(&target, _)| target)
         .ok_or("an empty page table")?;
-    [DEVELOPER_PAGE, SYSTEM_PAGE]
+    // An entry outside the render is past the end of a shorter table.
+    let own = |page: u8| {
+        let target = targets[usize::from(page)];
+        target != default && (func.start..func.end).contains(&target)
+    };
+    if let Some(page) = [DEVELOPER_PAGE, SYSTEM_PAGE]
         .into_iter()
-        // An entry outside the render is past the end of a shorter table.
-        .find(|&page| {
-            let target = targets[usize::from(page)];
-            target != default && (func.start..func.end).contains(&target)
+        .find(|&page| own(page))
+    {
+        return Ok(page);
+    }
+    let missed = "neither the developer nor the system page has its own entry";
+    let page = development_page(ix).map_err(|why| format!("{missed}; {why}"))?;
+    if own(page) && counts[&targets[usize::from(page)]] == 1 {
+        Ok(page)
+    } else {
+        Err(format!("{missed}, nor has the development page ({page})"))
+    }
+}
+
+/// The page named "Phoenix Dev" (25 on Canary 2.0.102196), which Discord lists for its own
+/// developers only and loads nothing for.
+///
+/// Read from the page-name function's jump table on the page: the one page whose arm loads the
+/// name's id.
+fn development_page(ix: &Index<'_>) -> Found<u8> {
+    const ID: &[u8] = b"DESKTOP_PHOENIX_DEV";
+    // The table's address, and at most a few instructions before the entry is read by it.
+    const NEAR: usize = 4;
+
+    let func = ix.func(settings_label(ix)?.func)?;
+    let steps = func.flat_steps();
+    let inside = |target: &usize| (func.start..func.end).contains(target);
+    let tables = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| {
+            let Op::LoadIndexed {
+                base,
+                scale: 4,
+                size: 4,
+                ..
+            } = step.op
+            else {
+                return None;
+            };
+            let set = steps[at.saturating_sub(NEAR)..at]
+                .iter()
+                .rfind(|step| step.writes & 1 << base != 0)?;
+            match set.op {
+                Op::Addr { target, .. } => Some(target),
+                _ => None,
+            }
         })
-        .ok_or_else(|| "neither the developer nor the system page has its own entry".to_owned())
+        .collect::<Vec<_>>();
+    let table = only(tables, "settings page name table")?;
+    let arms = (0..=CARRIER_LAST)
+        .map_while(|page| page_entry(ix, table, page).ok().filter(inside))
+        .collect::<Vec<_>>();
+    // An arm runs up to the next one.
+    let named = |&start: &usize| {
+        let end = arms.iter().copied().filter(|&arm| arm > start).min();
+        let end = end.unwrap_or(func.end);
+        steps
+            .iter()
+            .filter(|step| (start..end).contains(&step.at))
+            .any(|step| {
+                matches!(step.op, Op::Addr { target, .. }
+                    if ix.image.read(target, ID.len()) == Some(ID))
+            })
+    };
+    let pages = (0_u8..)
+        .zip(&arms)
+        .filter(|(_, arm)| named(arm))
+        .map(|(page, _)| page)
+        .collect::<Vec<_>>();
+    only(pages, "development page name")
 }
 
 /// The User Settings sidebar's entry list, which a mod's row joins.
@@ -1782,6 +1853,12 @@ mod section_tests {
     const OTHER: usize = TEXT + 0x200;
     const TABLE: usize = RDATA + 0x400;
     const PAGE: u32 = 0x3C8;
+    /// The page-name function, its table and the texts it loads.
+    const NAMES: usize = TEXT + 0x400;
+    const NAME_TABLE: usize = RDATA + 0x600;
+    const DEV_NAME: usize = RDATA + 0x200;
+    const DEV_ID: usize = DEV_NAME + b"Phoenix Dev".len();
+    const TIME_ID: usize = RDATA + 0x240;
 
     /// `opcode` with a rel32 to `to` behind it.
     fn rel(code: &mut Vec<u8>, at: usize, opcode: &[u8], to: usize) {
@@ -1794,6 +1871,17 @@ mod section_tests {
     /// What is found in an image whose render names `ids` and first reads the state's byte at
     /// `flag`, where one is given, and whose page table sends `own` pages to code of their own.
     fn find(ids: &[&str], flag: Option<u32>, own: &[u8]) -> Found<(Section, Found<u8>)> {
+        find_named(ids, flag, own, &[])
+    }
+
+    /// [`find`], with a page-name function that names the pages `dev` "Phoenix Dev", where any
+    /// are given.
+    fn find_named(
+        ids: &[&str],
+        flag: Option<u32>,
+        own: &[u8],
+        dev: &[u8],
+    ) -> Found<(Section, Found<u8>)> {
         let mut data = vec![0_u8; 0x800];
         let mut text = vec![0xCC_u8; 0x1000];
         let text_at = |index: usize| RDATA + 0x40 * index;
@@ -1833,8 +1921,37 @@ mod section_tests {
             let at = TABLE - RDATA + 4 * usize::from(value);
             data[at..at + 4].copy_from_slice(&entry.to_le_bytes());
         }
+        let mut funcs = vec![(RENDER, render_end), (OTHER, OTHER + code.len())];
+        if !dev.is_empty() {
+            for (at, bytes) in [
+                (DEV_NAME, &b"Phoenix DevDESKTOP_PHOENIX_DEV"[..]),
+                (TIME_ID, b"LANGUAGE_AND_TIME"),
+            ] {
+                data[at - RDATA..][..bytes.len()].copy_from_slice(bytes);
+            }
+            // `movzx eax, dl; lea rcx, [table]; movsxd rax, [rcx + rax * 4]; add rax, rcx;
+            // jmp rax`.
+            let mut code = vec![0x0F, 0xB6, 0xC2];
+            rel(&mut code, NAMES, &[0x48, 0x8D, 0x0D], NAME_TABLE);
+            code.extend([0x48, 0x63, 0x04, 0x81, 0x48, 0x01, 0xC8, 0xFF, 0xE0]);
+            let other = NAMES + code.len();
+            rel(&mut code, NAMES, &[0x48, 0x8D, 0x0D], TIME_ID);
+            code.push(0xC3);
+            let named = NAMES + code.len();
+            rel(&mut code, NAMES, &[0x48, 0x8D, 0x0D], DEV_NAME);
+            rel(&mut code, NAMES, &[0x48, 0x8D, 0x0D], DEV_ID);
+            code.push(0xC3);
+            text[NAMES - TEXT..][..code.len()].copy_from_slice(&code);
+            for value in 0..=u8::try_from(CARRIER_LAST).unwrap() {
+                let to = if dev.contains(&value) { named } else { other };
+                let entry = i32::try_from(to as isize - NAME_TABLE as isize).unwrap();
+                let at = NAME_TABLE - RDATA + 4 * usize::from(value);
+                data[at..at + 4].copy_from_slice(&entry.to_le_bytes());
+            }
+            funcs.push((NAMES, NAMES + code.len()));
+        }
         let mut pdata = Vec::new();
-        for (start, end) in [(RENDER, render_end), (OTHER, OTHER + code.len())] {
+        for (start, end) in funcs {
             for word in [start - BASE, end - BASE, 0] {
                 pdata.extend(u32::try_from(word).unwrap().to_le_bytes());
             }
@@ -1894,5 +2011,34 @@ mod section_tests {
     fn no_page_of_its_own_is_no_carrier() {
         let (_, carrier) = find(&NOW, None, &[6, 7]).unwrap();
         assert!(carrier.is_err());
+    }
+
+    #[test]
+    fn the_development_page_carries_where_the_other_two_are_not_drawn() {
+        for page in [24, 25] {
+            let (_, carrier) = find_named(&NOW, None, &[page], &[page]).unwrap();
+            assert_eq!(carrier, Ok(page));
+        }
+        // The other two come first, as before.
+        for page in [DEVELOPER_PAGE, SYSTEM_PAGE] {
+            let (_, carrier) = find_named(&NOW, None, &[page, 25], &[25]).unwrap();
+            assert_eq!(carrier, Ok(page));
+        }
+    }
+
+    #[test]
+    fn a_development_page_that_is_not_certain_is_no_carrier() {
+        for (own, dev, why) in [
+            // Left to the default.
+            (&[6][..], &[25][..], "nor has the development page (25)"),
+            // Drawn by code another page shares.
+            (&[6, 25], &[25], "nor has the development page (25)"),
+            // Two pages of that name.
+            (&[25], &[24, 25], "development page name"),
+        ] {
+            let (_, carrier) = find_named(&NOW, None, own, dev).unwrap();
+            let missed = carrier.unwrap_err();
+            assert!(missed.contains(why), "{missed}");
+        }
     }
 }
