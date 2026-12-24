@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-24
+
 ### Fixed
 
 - Discord Canary 2.0.102196: PhoeCord's own interface, the plugins that draw with Discord's elements and what they send through the gateway did not start there. All of it is found again.

@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-23.12.2026, release 1.5.6. **108 tasks: 98 done, 1 partly done, 1 to do, 1 put off, 1 not needed, 6 removed.**
+24.12.2026, release 1.5.7. **108 tasks: 98 done, 1 partly done, 1 to do, 1 put off, 1 not needed, 6 removed.**
 
 | Left to do | Owner |
 |:--|:--|

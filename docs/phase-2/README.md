@@ -6,10 +6,10 @@ The work plan from Phoenix Canary to v1.0, written 25.11.2026 at Nanda's request
 
 ## Status
 
-23.12.2026, release 1.5.6: **79 tasks: 74 closed, 3 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (2.3.18's rest, 2.4.16, 2.4.24), 1 closed without its check (2.4.8), 1 open (2.4.34).**
+24.12.2026, release 1.5.7: **79 tasks: 74 closed, 3 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (2.3.18's rest, 2.4.16, 2.4.24), 1 closed without its check (2.4.8), 1 open (2.4.34).**
 
 - **v1.0** was released as `1.0.0` on 12.12.2026 (2.4.7). What each release brought: [`docs/releases/`](../releases/) and [`docs/CHANGELOG.md`](../CHANGELOG.md).
-- **Open: 2.4.34** (ken), the locators Linux still misses (#1112, #1226): what is left there is mostly for parts built only for Windows. Windows has none left: Stable 2.0.101989 and Canary 2.0.102113 are at 328 of 328 in `phoecord sigs`. The history of each task is in [the archive](../re/notes/plan-phase-2-2026-12-22.md).
+- **Open: 2.4.34** (ken), the locators Linux still misses (#1112, #1226): what is left there is mostly for parts built only for Windows. Windows has none left: Stable 2.0.102170 and Canary 2.0.102196 are at 335 of 335 in `phoecord sigs`. The history of each task is in [the archive](../re/notes/plan-phase-2-2026-12-22.md).
 - **2.5.1**, the live checks after the release, is closed (owner, 2026-12-13 and 2026-12-15); what was not checked stays unchecked. What was seen is in the table under stage 2.5. Checks left on newer plugins stand in their row in `docs/phase-2-plugins/`.
 - **Elsewhere:** plugins written from scratch and macOS (P.89, P.92, P.93) in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md); Linux (stage 3.4) in [`docs/phase-3/`](../phase-3/README.md).
 - **Known:** Phoenix's `READY` is partial (the proxy forces a full one); Discord's access screen blocks some accounts, PhoeCord passes it itself since 2.4.26.
