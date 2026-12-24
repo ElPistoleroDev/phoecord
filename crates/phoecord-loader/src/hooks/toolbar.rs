@@ -222,6 +222,7 @@ unsafe extern "C-unwind" fn render(
         let kit = KitDraw {
             builders,
             key_base: super::row_ui::ROW_KEYS,
+            secondary: None,
         };
         let child = scoped(&DRAWING, PressData { target: b, restore }, || {
             // SAFETY: Phoenix invokes its component on the GPUI thread.
@@ -435,10 +436,12 @@ pub unsafe fn prepare(
     if super::skip::skipped("hover_bar") {
         return false;
     }
-    // Linux: opt-in until it is seen live. The hook before this one crashed 2.0.101989 there.
-    if !cfg!(windows) && std::env::var_os(LINUX_OPT_IN).is_none() {
+    // Linux: on by default (seen live on 2.0.102170); `PHOECORD_HOVER_BAR=0` keeps the row's own button.
+    if !cfg!(windows)
+        && std::env::var(LINUX_OPT_IN).is_ok_and(|v| matches!(v.as_str(), "0" | "off" | "false"))
+    {
         log.log(&format!(
-            "translate: toolbar off on Linux ({LINUX_OPT_IN}=1 turns it on); the row's own button is used"
+            "translate: toolbar off on Linux ({LINUX_OPT_IN}=0); the row's own button is used"
         ));
         return false;
     }
