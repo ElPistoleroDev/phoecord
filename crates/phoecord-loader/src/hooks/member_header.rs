@@ -29,6 +29,10 @@
 //! * **Also coloured:** whatever else that header reads from the same slot while it builds (its
 //!   member count): the whole header takes the role's colour, as Vencord's does.
 //!
+//! The same detour serves Linux: the builder takes the same twelve words there, the key in the first
+//! two and the context last (`phoecord_sigs::locate::member_header` counts them on each build), and
+//! `extern "C"` is System V's convention.
+//!
 //! Not run on Phoenix yet: the live check needs a server with coloured roles and its member list
 //! scrolled to a role group.
 
@@ -156,10 +160,10 @@ pub fn begin<'a, M: MemoryWrite>(
     Scoped::set(mem, palette, index, pack(rgb), |old| old & 0xff == 0xff)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{ID, begin, palette as palette_of, role_of};
     use crate::hook::{HookError, HookSet};

@@ -37,6 +37,30 @@ impl ProcessMemory {
         usize::try_from(done).is_ok_and(|n| n == buf.len())
     }
 
+    /// Writes `bytes` at `addr`; `false` when any byte of the range is not writable (the pages keep
+    /// their protection, as with `WriteProcessMemory` on writable memory).
+    pub fn write(self, addr: usize, bytes: &[u8]) -> bool {
+        if bytes.is_empty() {
+            return true;
+        }
+        if addr == 0 {
+            return false;
+        }
+        let local = libc::iovec {
+            iov_base: bytes.as_ptr().cast_mut().cast::<c_void>(),
+            iov_len: bytes.len(),
+        };
+        let remote = libc::iovec {
+            iov_base: addr as *mut c_void,
+            iov_len: bytes.len(),
+        };
+        // SAFETY: `local` describes `bytes`, which the kernel only reads; `remote` is checked by
+        // the kernel against our own mappings and an unmapped or read-only one fails with
+        // `EFAULT` instead of faulting. One iovec each side.
+        let done = unsafe { libc::process_vm_writev(libc::getpid(), &local, 1, &remote, 1, 0) };
+        usize::try_from(done).is_ok_and(|n| n == bytes.len())
+    }
+
     /// One little-endian word at `addr`.
     pub fn word(self, addr: usize) -> Option<usize> {
         let mut b = [0u8; 8];
@@ -49,6 +73,13 @@ impl ProcessMemory {
 impl crate::hooks::abi::Memory for ProcessMemory {
     fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
         ProcessMemory::read(*self, addr, buf)
+    }
+}
+
+#[cfg(feature = "dll")]
+impl crate::hooks::theme::MemoryWrite for ProcessMemory {
+    fn write_u32(&self, addr: usize, value: u32) -> bool {
+        self.write(addr, &value.to_le_bytes())
     }
 }
 
@@ -143,6 +174,21 @@ mod tests {
         assert_eq!(mem.word(0), None, "null");
         assert_eq!(mem.word(8), None, "the first page is never mapped");
         assert!(mem.read(0, &mut []), "an empty read always succeeds");
+    }
+
+    #[test]
+    fn plain_writes_reach_writable_memory_and_are_refused_elsewhere() {
+        static CONSTANT: u32 = 7;
+        let mut value = 1u32;
+        let mem = ProcessMemory;
+        assert!(mem.write(std::ptr::from_mut(&mut value) as usize, &5u32.to_le_bytes()));
+        assert_eq!(std::hint::black_box(value), 5);
+        assert!(!mem.write(0, &[1]), "null");
+        assert!(!mem.write(8, &[1]), "the first page is never mapped");
+        // A constant is in a read-only page.
+        let at = std::ptr::from_ref(&CONSTANT) as usize;
+        assert!(!mem.write(at, &9u32.to_le_bytes()));
+        assert_eq!(std::hint::black_box(CONSTANT), 7);
     }
 
     /// A read-only page is written through and keeps its protection afterwards.

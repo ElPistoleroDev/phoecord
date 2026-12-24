@@ -368,16 +368,12 @@ pub fn rail_surface(
 }
 
 /// The parts of plugins that are off on a Linux client ([`phoecord_transport::parts::REQUIRES`]):
-/// the hooks only the Windows loader puts (the marks and role headers of the 2.0.x member list,
-/// ImageZoom's viewer), what the view layout of the build does not know (`member`, `profile`) and
-/// the views in `failed`.
+/// the hooks only the Windows loader puts (the marks of the 2.0.x member list; ImageZoom's wheel and
+/// lens in the viewer, which are Win32's: only its kept zoom works here), what the view layout of the
+/// build does not know (`member`, `profile`) and the views in `failed`.
 pub fn linux_parts_off(member: bool, profile: bool, failed: &[&str]) -> Vec<String> {
     use phoecord_transport::parts;
-    let mut off = vec![
-        parts::MEMBER_NODES,
-        parts::MEMBER_HEADER,
-        parts::IMAGE_VIEWER,
-    ];
+    let mut off = vec![parts::MEMBER_NODES, parts::IMAGE_VIEWER];
     if !member {
         off.push(parts::MEMBER_ROW);
     }
@@ -473,6 +469,8 @@ pub fn prepare_linux_views(
     prepare_linux_stream_codecs(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_sounds(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let member_header = prepare_linux_member_header(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -529,7 +527,7 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let hover_bar = unsafe { crate::hooks::toolbar::prepare(log, set, scan, base) };
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-    let hover_bar = false;
+    let (hover_bar, member_header) = (false, false);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
@@ -547,7 +545,7 @@ pub fn prepare_linux_views(
         parts::write(&Paths::resolve().data, &status);
         parts::set_current(status);
     };
-    if hooks.is_empty() && !hover_bar {
+    if hooks.is_empty() && !hover_bar && !member_header {
         log.log("view wrap: off (no surface on this build)");
         tell_parts(&[]);
         return Vec::new();
@@ -570,6 +568,9 @@ pub fn prepare_linux_views(
     let mut failed = Vec::new();
     if hover_bar {
         on.push("hover_bar");
+    }
+    if member_header {
+        on.push("member_header");
     }
     for (view, result) in results {
         match result {
@@ -6468,6 +6469,54 @@ fn prepare_linux_body_tint(log: &Logger, set: &mut crate::hook::HookSet, base: u
     }
 }
 
+/// Linux: RoleColorEverywhere's member list headers (P.57), when the plugin is on with `memberList`,
+/// prepared in the views' hook set as [`prepare_linux_body_tint`]. Whether it is in the set. A
+/// header builder that is not located or not hooked is marked for the plugin list.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_member_header(log: &Logger, set: &mut crate::hook::HookSet, base: usize) -> bool {
+    use crate::hooks::member_header::{self, ID};
+    use phoecord_transport::config::{Config, Paths};
+    let off = |why: &str| {
+        phoecord_transport::parts::mark_off(phoecord_transport::parts::MEMBER_HEADER);
+        why.to_owned()
+    };
+    let found = match crate::structural::current().map(|s| &s.targets.member_header) {
+        Some(Ok(found)) => Ok(*found),
+        Some(Err(e)) => Err(off(e)),
+        None => Err(off("no structural locators on this build")),
+    };
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("role_color_everywhere")
+        || !plugin_flag(&config, "role_color_everywhere", "memberList", true)
+    {
+        return false;
+    }
+    let out: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let before = set.len();
+    let prepared = found.and_then(|h| {
+        // SAFETY: the header builder and its theme lookup are the matches of the structural locator
+        // in this image, with the arguments it counted.
+        unsafe { member_header::prepare(set, base + h.builder, base + h.theme, h.args, out) }
+            .map(|()| h)
+            .map_err(|e| off(&e.to_string()))
+    });
+    match prepared {
+        Ok(h) => {
+            log.log(&format!(
+                "{ID}: prepared (header builder {:#x}, {} arguments)",
+                h.builder, h.args
+            ));
+            true
+        }
+        Err(e) => {
+            // Nothing of it was live, so this cannot fail.
+            let _ = set.roll_back(before);
+            log.log(&format!("{ID}: off ({e})"));
+            false
+        }
+    }
+}
+
 /// MessageLogger's red text and earlier versions in the message row's body on 2.0.x
 /// ([`crate::hooks::message_body`]): hooks the closures that render the body, where the
 /// structural locators found them; without them the row keeps both as before.
@@ -7295,13 +7344,18 @@ mod tests {
             state("platform_indicators", &on),
             Some(State::Inactive { .. })
         ));
-        for partly in ["user_voice_show", "role_color_everywhere", "image_zoom"] {
+        for partly in ["user_voice_show", "image_zoom"] {
             assert!(
                 matches!(state(partly, &on), Some(State::Partly { .. })),
                 "{partly}"
             );
         }
-        for whole in ["picture_in_picture", "view_icons", "hide_nitro_clutter"] {
+        for whole in [
+            "picture_in_picture",
+            "view_icons",
+            "hide_nitro_clutter",
+            "role_color_everywhere",
+        ] {
             assert_eq!(state(whole, &on), None, "{whole}");
         }
         let failed = super::linux_parts_off(true, false, &[VIDEO_PLAYER]);
