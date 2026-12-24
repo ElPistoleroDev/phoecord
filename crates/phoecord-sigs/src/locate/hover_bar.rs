@@ -220,10 +220,50 @@ fn sysv_mount(
             )
         })
         && shifts_by(ix, push.start, 5)?
-        && stores(set_id, 0x70)
-        && stores(set_id, 0x78)
+        && ((stores(set_id, 0x70) && stores(set_id, 0x78)) || sets_tagged_id(ix, set_id)?)
         && marks_name)
         .then_some([*new, name.start, *test])
+}
+
+/// Whether `func(node, id, id_len)` sets the element id as Linux Canary 2.0.102113 and 2.0.102198
+/// do: the id is an enum there, built on the stack (a tag byte, then the `id` and `id_len` it was
+/// given and `-1`) and copied whole to `+0x60` of the node's boxed style, where Stable 2.0.102170
+/// writes the two words to `+0x70` and `+0x78` themselves.
+fn sets_tagged_id(ix: &Index<'_>, func: usize) -> Option<bool> {
+    const ID: isize = 0x60;
+    let (id, len) = (ix.isa.arg(1)?, ix.isa.arg(2)?);
+    let func = ix.func(func).ok()?;
+    let steps = func.steps();
+    // Only before the first call are the arguments still in their registers.
+    let head = steps
+        .iter()
+        .take_while(|s| !matches!(s.op, Op::Call(_)))
+        .collect::<Vec<_>>();
+    let stored = |base, offset, size, value: &dyn Fn(Value) -> bool| {
+        head.iter().any(|s| {
+            matches!(s.op, Op::Store { value: v, base: b, offset: o, size: n }
+                if b == base && o == offset && n == size && value(v))
+        })
+    };
+    let built = head.iter().any(|s| match s.op {
+        Op::Store {
+            value: Value::Reg(reg),
+            base,
+            offset,
+            size: 8,
+        } if reg == id => {
+            stored(base, offset - 8, 1, &|v| matches!(v, Value::Imm(_)))
+                && stored(base, offset + 8, 8, &|v| v == Value::Reg(len))
+                && stored(base, offset + 16, 8, &|v| v == Value::Imm(u64::MAX))
+        }
+        _ => false,
+    });
+    Some(
+        built
+            && steps
+                .iter()
+                .any(|s| matches!(s.op, Op::Offset { reg, base, offset: ID } if reg == base)),
+    )
 }
 
 /// Whether `func` keeps its first float argument before it calls anything: the wrapper's opacity.
@@ -487,5 +527,54 @@ mod tests {
         // Without the last word it is some other value.
         let short = [&code[..14], &code[22..]].concat();
         assert!(!returns_element(&short, Register::RDI));
+    }
+}
+
+#[cfg(all(test, desktop_locators))]
+mod tagged_id_tests {
+    use super::sets_tagged_id;
+    use crate::{
+        image::{Format, Segment, test_eh_frame},
+        index::{Index, Isa, test_image},
+    };
+
+    /// Whether `code`, read as a function of a Linux or Windows build, sets a tagged element id.
+    fn sets(code: &[u8], win64: bool) -> Option<bool> {
+        let mut image = test_image::image(Format::Elf, code.to_vec());
+        let base = test_image::BASE;
+        let eh = base + 0x1000;
+        image.segments.push(Segment {
+            addr: eh,
+            bytes: test_eh_frame(eh, &[(base, base + code.len(), None)]).into(),
+            executable: false,
+            writable: false,
+        });
+        image.eh_frame_hdr = Some(eh);
+        sets_tagged_id(&Index::new(&image, Isa::X86_64 { win64 }), base)
+    }
+
+    /// The setter as Linux Canary 2.0.102198 has it, without its calls: the tagged id on the
+    /// stack, then its copy into the style.
+    #[test]
+    fn a_tagged_id_is_built_from_the_arguments_and_put_in_the_style() {
+        let code = [
+            0x48, 0x83, 0xEC, 0x28, // sub rsp, 0x28
+            0xC6, 0x44, 0x24, 0x08, 0x18, // mov byte [rsp+8], 0x18
+            0x48, 0x89, 0x74, 0x24, 0x10, // mov [rsp+0x10], rsi
+            0x48, 0x89, 0x54, 0x24, 0x18, // mov [rsp+0x18], rdx
+            0x48, 0xC7, 0x44, 0x24, 0x20, 0xFF, 0xFF, 0xFF, 0xFF, // mov qword [rsp+0x20], -1
+            0x48, 0x83, 0xC3, 0x60, // add rbx, 0x60
+            0x48, 0x83, 0xC4, 0x28, // add rsp, 0x28
+            0xC3,
+        ];
+        assert_eq!(sets(&code, false), Some(true));
+        // Win64 passes the id elsewhere.
+        assert_eq!(sets(&code, true), Some(false));
+        // Another field of the style, no tag, and a length that is not the argument's.
+        for (at, byte) in [(31, 0x68), (7, 0x00), (16, 0x7C)] {
+            let mut other = code;
+            other[at] = byte;
+            assert_eq!(sets(&other, false), Some(false), "byte {at}");
+        }
     }
 }
