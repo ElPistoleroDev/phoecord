@@ -82,7 +82,7 @@ impl Loader {
     /// Says the channel; back once the proxy has it.
     fn shows(&self, channel: u64) {
         for msg in [Msg::ChannelShown { channel }, Msg::MenuGet { id: 1 }] {
-            let line: Vec<u8> = ipc::encode_line(&msg).unwrap().into();
+            let line: Vec<u8> = ipc::encode_line(&msg).unwrap();
             self.0.send(line).unwrap();
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -96,7 +96,7 @@ impl Loader {
 
 /// One message of `client` on a connection of its own.
 fn say(client: Option<u32>, msg: &Msg) {
-    let line: Vec<u8> = ipc::encode_line(msg).unwrap().into();
+    let line: Vec<u8> = ipc::encode_line(msg).unwrap();
     let sink: Sink = Arc::new(|_| {});
     ipc::serving(client, || {
         serve_connection(&line[..], Vec::new(), &settings(), &sink)
