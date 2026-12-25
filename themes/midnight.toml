@@ -719,3 +719,46 @@ css = '''
 /* User settings' sidebar on --bg-3. */
 #user-settings-sidebar { background: var(--app-frame-background); }
 '''
+# Read only while the HorizontalServerList plugin is on: the server list is a strip as wide as the
+# window, not an island at the left. Worked out from the rules above, not tuned live.
+server_row = '''
+/* The island at the left goes; the strip gets one of its own. */
+#workspace::before { display: none; }
+#phoecord-server-bar {
+    margin: 4px 12px;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
+/* Home stands level with the servers: the 12px over it were the island's. */
+#phoecord-server-row #home { height: 40px; min-height: 40px; padding-top: 0; }
+#phoecord-server-row #home > NativeHalfPill > div { top: 0; height: 40px; }
+#phoecord-server-row #home > #mana-tooltip-hover { top: 0; }
+#phoecord-server-row #home > HoverRegion > #hover { top: 0; height: 40px; }
+/* The channel list begins at the window's left: 12px of gap at either side of its island. */
+#sidebar-nav { margin: 0; padding: 0 12px 20px 12px; }
+#sidebar-nav::before { inset: -1px 12px 12px 12px; }
+#channel-sidebar-resize { margin-left: 0; }
+/* The user panel 8px inside that island: the room for the server list's 64px goes. */
+#user-panels-host { margin: 0; padding: 0 20px 0 4.8px; }
+#phoecord-spotify-card { margin: 0 20px 0 4.8px; }
+'''
+# At the top the strip lies between the title bar and the channel's header, so the inbox and help
+# buttons go back to Phoenix's own place in the title bar, and the header closes at its right.
+server_row_top = '''
+#title-bar {
+    top: 0;
+    right: 91px;
+    height: 32px;
+    padding: 0;
+    background: #00000000;
+    border-width: 0;
+    border-radius: 0;
+}
+#title-bar > div:not([id]) { top: 0; right: 12px; }
+#channel-header, #friends-header, #friends-main > #el {
+    margin-right: 12px;
+    border-right-width: var(--border-thickness);
+    border-radius: 16px;
+}
+'''

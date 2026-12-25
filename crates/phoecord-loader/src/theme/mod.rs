@@ -179,6 +179,24 @@ pub struct Source {
 /// The most `[elements]` problems a theme reports.
 const MOST_ELEMENT_PROBLEMS: usize = 100;
 
+/// The CSS texts of `[elements]` for the server list in a row.
+const SERVER_ROW: [&str; 3] = ["server_row", "server_row_top", "server_row_bottom"];
+
+/// Whether HorizontalServerList is on at this start, and whether it is at the bottom.
+fn server_row() -> Option<bool> {
+    #[cfg(all(native_hooks, target_arch = "x86_64", not(test)))]
+    {
+        use phoecord_transport::config::{Config, Paths};
+        static ROW: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+        *ROW.get_or_init(|| {
+            let config = Config::load(&Paths::resolve().config).ok()?;
+            crate::hooks::server_row::configured(&config)
+        })
+    }
+    #[cfg(not(all(native_hooks, target_arch = "x86_64", not(test))))]
+    None
+}
+
 /// `[elements]` of `theme.toml`:
 ///
 /// ```toml
@@ -189,12 +207,16 @@ const MOST_ELEMENT_PROBLEMS: usize = 100;
 /// '''
 /// ```
 ///
+/// `server_row`, `server_row_top` and `server_row_bottom` are CSS texts read after `css`, only
+/// while HorizontalServerList is on, the last two for its place.
+///
 /// `var()` reads `palette` (the `[colors]` tokens as `--name`) under the CSS's own variables.
 fn read_elements(
     table: &toml::Table,
     text: &str,
     base: Option<&Path>,
     palette: &BTreeMap<String, String>,
+    row: Option<bool>,
     problems: &mut Vec<Problem>,
 ) -> (Option<Arc<elements::Elements>>, Vec<String>) {
     let mut problem = |reason: String| {
@@ -205,7 +227,7 @@ fn read_elements(
     };
     for key in table
         .keys()
-        .filter(|k| !matches!(k.as_str(), "css" | "file"))
+        .filter(|k| !matches!(k.as_str(), "css" | "file") && !SERVER_ROW.contains(&k.as_str()))
     {
         problem(format!("unknown key `{key}` (only `css` and `file`)"));
     }
@@ -241,6 +263,22 @@ fn read_elements(
             sources.push((None, css_first_line(text).saturating_sub(1)));
         }
         Some(_) => problem("css: CSS text, e.g. css = '''#sidebar-nav { gap: 4px; }'''".into()),
+    }
+    for key in SERVER_ROW {
+        let wanted = match key {
+            "server_row_top" => row == Some(false),
+            "server_row_bottom" => row == Some(true),
+            _ => row.is_some(),
+        };
+        match table.get(key) {
+            None => {}
+            Some(toml::Value::String(css)) if wanted => {
+                texts.push(css.clone());
+                sources.push((Some(key.to_owned()), 0));
+            }
+            Some(toml::Value::String(_)) => {}
+            Some(_) => problem(format!("{key}: CSS text, as `css`")),
+        }
     }
     if texts.is_empty() {
         return (None, texts);
@@ -624,7 +662,9 @@ impl Theme {
         };
         let (elements, texts) = match table.get("elements") {
             None => (None, Vec::new()),
-            Some(toml::Value::Table(t)) => read_elements(t, text, base, &palette, &mut problems),
+            Some(toml::Value::Table(t)) => {
+                read_elements(t, text, base, &palette, server_row(), &mut problems)
+            }
             Some(_) => return Err(ThemeError::Format("`elements` must be a table".into())),
         };
         let elements_dir = elements.as_ref().and(base.map(Path::to_path_buf));
@@ -1370,5 +1410,38 @@ css = '''
             css_first_line("css = 1\n[elements]\n  css   = '''\n#a {}\n'''"),
             4
         );
+    }
+
+    /// The rules for the server list in a row are read after `css` while it is one, those of the
+    /// other edge not; Midnight's are all understood.
+    #[test]
+    fn a_themes_server_row_rules_are_read_only_with_the_row() {
+        let rules = |text: &str, row| {
+            let table: toml::Table = text.parse().unwrap();
+            let mut problems = Vec::new();
+            let read = read_elements(
+                table["elements"].as_table().unwrap(),
+                text,
+                None,
+                &BTreeMap::new(),
+                row,
+                &mut problems,
+            );
+            let problems: Vec<_> = problems
+                .into_iter()
+                .map(|p| p.reason)
+                .filter(|why| why.contains("server_row"))
+                .collect();
+            assert!(problems.is_empty(), "{problems:?}");
+            read.map_or(0, |e| e.dark.rules.len())
+        };
+        let own = "[elements]\ncss = '#a { gap: 1px; }'\nserver_row = '#b { gap: 1px; }'\n\
+                   server_row_top = '#c, #d { gap: 1px; }'\n";
+        assert_eq!(rules(own, None), 1);
+        assert_eq!(rules(own, Some(false)), 4);
+        assert_eq!(rules(own, Some(true)), 2);
+        let midnight = include_str!("../../../../themes/midnight.toml");
+        let [none, top, bottom] = [None, Some(false), Some(true)].map(|row| rules(midnight, row));
+        assert!(none < bottom && bottom < top, "{none} {bottom} {top}");
     }
 }
