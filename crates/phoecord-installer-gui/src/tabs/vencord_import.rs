@@ -99,6 +99,13 @@ impl App {
                 ],
             ));
         }
+        if imp.skipped_text_replace_rules > 0 {
+            out.push(' ');
+            out.push_str(&self.tr.f(
+                "gui-vencord-text-replace-skipped",
+                &[("count", &imp.skipped_text_replace_rules.to_string())],
+            ));
+        }
         if !names.is_empty() {
             out.push(' ');
             out.push_str(&self.tr.t("gui-vencord-restart"));

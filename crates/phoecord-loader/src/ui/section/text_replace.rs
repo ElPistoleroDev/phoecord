@@ -5,9 +5,10 @@ use super::{
     toned,
 };
 use phoecord_plugins::text_replace::{
-    PLUGIN_ID, REGEX_RULES, Rule as EngineRule, STRING_RULES, apply_rules, regex_error,
+    CompiledRules, PLUGIN_ID, REGEX_RULES, Rule as EngineRule, STRING_RULES,
 };
 use phoecord_transport::config::{Config, same_setting};
+use std::sync::Mutex;
 
 const SUMMARY_MAX: usize = 48;
 
@@ -235,6 +236,7 @@ pub(super) struct Editor {
     regex_search: String,
     /// Only one rule is expanded at a time so GPUI `FieldState` allocations stay bounded.
     expanded: Option<(RuleKind, usize)>,
+    compiled: Mutex<CompiledRules>,
 }
 
 impl Editor {
@@ -331,12 +333,10 @@ impl Editor {
         // Live tester card
         let string_engine: Vec<EngineRule> = rules.string.iter().map(Rule::to_engine).collect();
         let regex_engine: Vec<EngineRule> = rules.regex.iter().map(Rule::to_engine).collect();
-        let output = apply_rules(
-            &self.test_input,
-            &string_engine,
-            &regex_engine,
-            &mut |_, _| {},
-        );
+        let compiled = self.compiled.lock().unwrap_or_else(|e| e.into_inner());
+        let mut compiled = compiled;
+        compiled.update(string_engine, regex_engine);
+        let output = compiled.apply(&self.test_input, &mut |_, _| {});
         let test_shown = if self.test_input.is_empty() {
             plain("phoenix-text-replace-test-input")
         } else {
@@ -371,7 +371,7 @@ impl Editor {
             (RuleKind::String, "phoenix-text-replace-string-title"),
             (RuleKind::Regex, "phoenix-text-replace-regex-title"),
         ] {
-            self.draw_section(nodes, kind, title_key, rules.list(kind), ui);
+            self.draw_section(nodes, kind, title_key, rules.list(kind), &compiled, ui);
         }
 
         nodes.push(Node::NoInput(plain("phoenix-section-read-only")));
@@ -383,6 +383,7 @@ impl Editor {
         kind: RuleKind,
         title_key: &str,
         list: &[Rule],
+        compiled: &CompiledRules,
         ui: Ui<'_>,
     ) {
         let plain = |key: &str| ui(key, &[]);
@@ -416,7 +417,7 @@ impl Editor {
         for (orig_index, rule) in filtered {
             let expanded = self.expanded == Some((kind, orig_index));
             let err = if kind == RuleKind::Regex {
-                regex_error(&rule.find)
+                compiled.regex_error(orig_index)
             } else {
                 None
             };
@@ -473,7 +474,7 @@ impl Editor {
                 if let Some(why) = err {
                     children.push(Node::Alert(ui(
                         "phoenix-text-replace-bad-regex",
-                        &[("why", &why)],
+                        &[("why", why)],
                     )));
                 }
             } else {
@@ -507,7 +508,7 @@ impl Editor {
                 if let Some(why) = err {
                     children.push(Node::Alert(ui(
                         "phoenix-text-replace-bad-regex",
-                        &[("why", &why)],
+                        &[("why", why)],
                     )));
                 }
                 for (rf, label, val) in [
@@ -848,5 +849,41 @@ regex_rules = [{ find = "\\d+", replace = "#" }]
         ));
         assert_eq!(editor.expanded, None);
         assert_eq!(opening, 3);
+    }
+
+    #[test]
+    fn live_tester_caps_expanding_output_and_reports_oversized_regex() {
+        let rules = Rules {
+            string: vec![
+                Rule {
+                    name: String::new(),
+                    find: "a".into(),
+                    replace: "aaaa".into(),
+                    only_if_includes: String::new(),
+                };
+                20
+            ],
+            regex: vec![Rule {
+                name: "Huge".into(),
+                find: "a{1000000}".into(),
+                replace: "b".into(),
+                only_if_includes: String::new(),
+            }],
+        };
+        let mut editor = Editor::default();
+        editor.typed(&Field::Test, "a");
+        let mut nodes = Vec::new();
+        editor.draw(&mut nodes, &rules, &ui);
+        let texts = all_texts(&nodes);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.len() == phoecord_plugins::text_replace::MAX_OUTPUT)
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.starts_with("phoenix-text-replace-bad-regex["))
+        );
     }
 }

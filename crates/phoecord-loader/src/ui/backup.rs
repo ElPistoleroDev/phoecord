@@ -323,22 +323,14 @@ pub fn export(
                 .collect();
             if m.id == TEXT_REPLACE_ID {
                 let rules = TextReplaceRules::from_config(config);
-                if !rules.string.is_empty() {
-                    settings.insert(
-                        STRING_RULES.into(),
-                        toml::Value::Array(
-                            rules.string.iter().map(TextReplaceRule::to_toml).collect(),
-                        ),
-                    );
-                }
-                if !rules.regex.is_empty() {
-                    settings.insert(
-                        REGEX_RULES.into(),
-                        toml::Value::Array(
-                            rules.regex.iter().map(TextReplaceRule::to_toml).collect(),
-                        ),
-                    );
-                }
+                settings.insert(
+                    STRING_RULES.into(),
+                    toml::Value::Array(rules.string.iter().map(TextReplaceRule::to_toml).collect()),
+                );
+                settings.insert(
+                    REGEX_RULES.into(),
+                    toml::Value::Array(rules.regex.iter().map(TextReplaceRule::to_toml).collect()),
+                );
             }
             let part = PluginPart {
                 enabled: config.is_enabled(&m.id),
@@ -538,10 +530,6 @@ pub fn plan(
             continue;
         };
         let mut keys: Vec<String> = carried(m).map(|s| s.key.clone()).collect();
-        if m.id == TEXT_REPLACE_ID {
-            keys.push(STRING_RULES.into());
-            keys.push(REGEX_RULES.into());
-        }
         let mut set = toml::Table::new();
         for (key, value) in part.settings {
             let plugin = id.clone();
@@ -561,12 +549,11 @@ pub fn plan(
                     plugin,
                     key: key.clone(),
                 })?;
-                if !rules.is_empty() {
-                    set.insert(
-                        key,
-                        toml::Value::Array(rules.iter().map(TextReplaceRule::to_toml).collect()),
-                    );
-                }
+                keys.push(key.clone());
+                set.insert(
+                    key,
+                    toml::Value::Array(rules.iter().map(TextReplaceRule::to_toml).collect()),
+                );
             } else {
                 skipped.push(Skipped::Setting { plugin, key });
             }
@@ -1286,6 +1273,8 @@ regex_rules = [
         assert!(again.changes.is_empty(), "{:?}", again.changes);
 
         let empty_backup = export(&Install::new("").config(), &manifests, &a.theme()).unwrap();
+        assert!(empty_backup.text.contains("string_rules = []"));
+        assert!(empty_backup.text.contains("regex_rules = []"));
         let clear = plan(&empty_backup.text, &b.config(), &manifests, &b.theme()).unwrap();
         assert!(clear.changes.contains(&Change::Setting {
             plugin: "TextReplace".into(),
@@ -1299,6 +1288,55 @@ regex_rules = [
         let rules = TextReplaceRules::from_config(&b.config());
         assert!(rules.string.is_empty());
         assert!(rules.regex.is_empty());
+    }
+
+    #[test]
+    fn old_backup_without_text_replace_rules_keeps_existing_rules() {
+        let manifests = vec![Manifest::new("text_replace", "TextReplace", "1.0.0", "")];
+        let b = Install::new(
+            r##"
+[plugins.text_replace]
+enabled = false
+stringRules = [{ name = "BRB", find = "brb", replace = "be right back", onlyIfIncludes = "chat" }]
+regex_rules = [{ name = "Digits", find = "\\d+", replace = "#", only_if_includes = "" }]
+"##,
+        );
+        let old_backup = format!("{HEAD}[plugins.text_replace]\nenabled = true\n");
+        let keep = plan(&old_backup, &b.config(), &manifests, &b.theme()).unwrap();
+        assert!(!keep.changes.iter().any(|c| matches!(
+            c,
+            Change::Setting { plugin, .. } if plugin == "TextReplace"
+        )));
+        file_restore(&b.paths, &keep).unwrap();
+        let kept = TextReplaceRules::from_config(&b.config());
+        assert_eq!(kept.string.len(), 1);
+        assert_eq!(kept.string[0].find, "brb");
+        assert_eq!(kept.regex.len(), 1);
+        assert_eq!(kept.regex[0].find, r"\d+");
+
+        let clear_strings_only = format!(
+            "{HEAD}[plugins.text_replace]\nenabled = true\n[plugins.text_replace.settings]\nstring_rules = []\n"
+        );
+        let partial = plan(&clear_strings_only, &b.config(), &manifests, &b.theme()).unwrap();
+        assert!(partial.changes.contains(&Change::Setting {
+            plugin: "TextReplace".into(),
+            key: STRING_RULES.into(),
+        }));
+        assert!(!partial.changes.contains(&Change::Setting {
+            plugin: "TextReplace".into(),
+            key: REGEX_RULES.into(),
+        }));
+        file_restore(&b.paths, &partial).unwrap();
+        let after = b.config();
+        assert!(!after.plugins["text_replace"].contains_key("stringRules"));
+        assert_eq!(
+            after.plugins["text_replace"]["string_rules"].as_array(),
+            Some(&Vec::new())
+        );
+        let rules = TextReplaceRules::from_config(&after);
+        assert!(rules.string.is_empty());
+        assert_eq!(rules.regex.len(), 1);
+        assert_eq!(rules.regex[0].find, r"\d+");
     }
 
     #[test]

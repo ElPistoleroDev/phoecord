@@ -21,7 +21,7 @@
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use regex::{Captures, Regex, RegexBuilder};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 /// Plugin id in `config.toml` and manifests.
@@ -30,6 +30,11 @@ pub const PLUGIN_ID: &str = "text_replace";
 pub const STRING_RULES: &str = "string_rules";
 /// Setting key for regex replacement rules.
 pub const REGEX_RULES: &str = "regex_rules";
+const STRING_RULES_CAMEL: &str = "stringRules";
+const REGEX_RULES_CAMEL: &str = "regexRules";
+const REGEX_SIZE_LIMIT: usize = 1 << 20;
+/// Maximum byte length of transformed output to prevent exponential rule expansion.
+pub const MAX_OUTPUT: usize = 16 * 1024;
 
 /// Vencord's `#textreplace-rules` channel: rules are shared there, applying them would be messy.
 const RULES_CHANNEL: u64 = 1102784112584040479;
@@ -38,6 +43,7 @@ pub struct TextReplace {
     manifest: Manifest,
     /// Problems already logged.
     reported: Mutex<HashSet<String>>,
+    compiled: Mutex<CompiledRules>,
 }
 
 impl TextReplace {
@@ -55,6 +61,7 @@ impl TextReplace {
                 m
             },
             reported: Mutex::new(HashSet::new()),
+            compiled: Mutex::new(CompiledRules::default()),
         }
     }
 }
@@ -75,15 +82,15 @@ fn is_message_send(method: &str, route: &str) -> bool {
 }
 
 /// One rule of either list.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     pub find: String,
     pub replace: String,
     pub only_if_includes: String,
 }
 
-fn rules(host: &dyn Host, key: &str) -> Vec<Rule> {
-    let Some(list) = host.setting(key) else {
+fn rules(host: &dyn Host, key: &str, alias: &str) -> Vec<Rule> {
+    let Some(list) = host.setting(key).or_else(|| host.setting(alias)) else {
         return Vec::new();
     };
     let text = |r: &Val, k: &str| r.get(k).and_then(Val::as_str).unwrap_or("").to_string();
@@ -113,34 +120,71 @@ struct Match<'a> {
     caps: Option<(&'a Regex, &'a Captures<'a>)>,
 }
 
+fn floor_char_boundary(s: &str, max: usize) -> usize {
+    if max >= s.len() {
+        return s.len();
+    }
+    let mut i = max;
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// Appends `s` to `out` up to `limit` bytes. Returns `true` if all of `s` fit.
+fn push_capped(out: &mut String, s: &str, limit: usize) -> bool {
+    let rem = limit.saturating_sub(out.len());
+    if s.len() <= rem {
+        out.push_str(s);
+        true
+    } else {
+        out.push_str(&s[..floor_char_boundary(s, rem)]);
+        false
+    }
+}
+
 /// JavaScript's replacement patterns: `$$`, `$&`, `` $` ``, `$'`, `$n`, `$nn`, `$<name>`. Anything
 /// else after a `$` stays literal, as in JavaScript.
-fn expand(rep: &str, out: &mut String, m: &Match) {
+fn expand(rep: &str, out: &mut String, m: &Match, limit: usize) -> bool {
     let groups = m.caps.map_or(0, |(_, c)| c.len() - 1);
     let b = rep.as_bytes();
     let mut i = 0;
     while i < b.len() {
+        if out.len() >= limit {
+            return false;
+        }
         if b[i] != b'$' || i + 1 >= b.len() {
             let ch = rep[i..].chars().next().unwrap();
+            if out.len() + ch.len_utf8() > limit {
+                return false;
+            }
             out.push(ch);
             i += ch.len_utf8();
             continue;
         }
         match b[i + 1] {
             b'$' => {
-                out.push('$');
+                if !push_capped(out, "$", limit) {
+                    return false;
+                }
                 i += 2;
             }
             b'&' => {
-                out.push_str(&m.text[m.start..m.end]);
+                if !push_capped(out, &m.text[m.start..m.end], limit) {
+                    return false;
+                }
                 i += 2;
             }
             b'`' => {
-                out.push_str(&m.text[..m.start]);
+                if !push_capped(out, &m.text[..m.start], limit) {
+                    return false;
+                }
                 i += 2;
             }
             b'\'' => {
-                out.push_str(&m.text[m.end..]);
+                if !push_capped(out, &m.text[m.end..], limit) {
+                    return false;
+                }
                 i += 2;
             }
             d @ b'0'..=b'9' => {
@@ -153,13 +197,17 @@ fn expand(rep: &str, out: &mut String, m: &Match) {
                     Some(n) if (1..=groups).contains(&n) => (n, 3),
                     _ if (1..=groups).contains(&one) => (one, 2),
                     _ => {
-                        out.push('$');
+                        if !push_capped(out, "$", limit) {
+                            return false;
+                        }
                         i += 1;
                         continue;
                     }
                 };
-                if let Some(g) = m.caps.and_then(|(_, c)| c.get(n)) {
-                    out.push_str(g.as_str());
+                if let Some(g) = m.caps.and_then(|(_, c)| c.get(n))
+                    && !push_capped(out, g.as_str(), limit)
+                {
+                    return false;
                 }
                 i += len;
             }
@@ -169,42 +217,54 @@ fn expand(rep: &str, out: &mut String, m: &Match) {
                     (Some(name), Some((re, c)))
                         if re.capture_names().flatten().any(|n| n == name) =>
                     {
-                        if let Some(g) = c.name(name) {
-                            out.push_str(g.as_str());
+                        if let Some(g) = c.name(name)
+                            && !push_capped(out, g.as_str(), limit)
+                        {
+                            return false;
                         }
                         i += name.len() + 3;
                     }
                     _ => {
-                        out.push('$');
+                        if !push_capped(out, "$", limit) {
+                            return false;
+                        }
                         i += 1;
                     }
                 }
             }
             _ => {
-                out.push('$');
+                if !push_capped(out, "$", limit) {
+                    return false;
+                }
                 i += 1;
             }
         }
     }
+    true
 }
 
 /// JavaScript `text.replaceAll(find, replace)` for a string pattern.
-fn replace_all_str(text: &str, find: &str, replace: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+/// Returns `(result, truncated)`.
+fn replace_all_str(text: &str, find: &str, replace: &str, limit: usize) -> (String, bool) {
+    let mut out = String::with_capacity(text.len().min(limit));
     let mut last = 0;
     for (at, found) in text.match_indices(find) {
-        out.push_str(&text[last..at]);
+        if !push_capped(&mut out, &text[last..at], limit) {
+            return (out, true);
+        }
         let m = Match {
             text,
             start: at,
             end: at + found.len(),
             caps: None,
         };
-        expand(replace, &mut out, &m);
+        if !expand(replace, &mut out, &m, limit) {
+            return (out, true);
+        }
         last = m.end;
     }
-    out.push_str(&text[last..]);
-    out
+    let fit = push_capped(&mut out, &text[last..], limit);
+    (out, !fit)
 }
 
 /// Vencord's `stringToRegex` split into pattern and flags: `pattern` or `/pattern/flags`; with no
@@ -229,6 +289,7 @@ pub fn regex_error(find: &str) -> Option<String> {
 fn compile(find: &str) -> Result<(Regex, bool), String> {
     let (pattern, flags) = split_regex(find);
     let mut b = RegexBuilder::new(pattern);
+    b.size_limit(REGEX_SIZE_LIMIT);
     for f in flags.chars() {
         match f {
             'i' => b.case_insensitive(true),
@@ -242,30 +303,152 @@ fn compile(find: &str) -> Result<(Regex, bool), String> {
     Ok((re, flags.contains('g')))
 }
 
-fn replace_regex(text: &str, re: &Regex, global: bool, replace: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+fn replace_regex(
+    text: &str,
+    re: &Regex,
+    global: bool,
+    replace: &str,
+    limit: usize,
+) -> (String, bool) {
+    let mut out = String::with_capacity(text.len().min(limit));
     let mut last = 0;
     for caps in re.captures_iter(text) {
         let whole = caps.get(0).unwrap();
-        out.push_str(&text[last..whole.start()]);
+        if !push_capped(&mut out, &text[last..whole.start()], limit) {
+            return (out, true);
+        }
         let m = Match {
             text,
             start: whole.start(),
             end: whole.end(),
             caps: Some((re, &caps)),
         };
-        expand(replace, &mut out, &m);
+        if !expand(replace, &mut out, &m, limit) {
+            return (out, true);
+        }
         last = whole.end();
         if !global {
             break;
         }
     }
-    out.push_str(&text[last..]);
-    out
+    let fit = push_capped(&mut out, &text[last..], limit);
+    (out, !fit)
 }
 
 fn skipped(r: &Rule, content: &str) -> bool {
     r.find.is_empty() || (!r.only_if_includes.is_empty() && !content.contains(&r.only_if_includes))
+}
+
+type CachedRegex = Option<Result<(Regex, bool), String>>;
+
+struct CompiledRegex {
+    rule: Rule,
+    compiled: CachedRegex,
+}
+
+/// Cached compiled rules for both runtime rewriting and the live settings tester.
+#[derive(Default)]
+pub struct CompiledRules {
+    string_rules: Vec<Rule>,
+    regex_rules: Vec<CompiledRegex>,
+}
+
+impl CompiledRules {
+    /// Updates cached rules when `string_rules` or `regex_rules` changed, reusing already
+    /// compiled regexes for unchanged patterns.
+    pub fn update(&mut self, string_rules: Vec<Rule>, regex_rules: Vec<Rule>) {
+        if self.string_rules == string_rules
+            && self.regex_rules.len() == regex_rules.len()
+            && self
+                .regex_rules
+                .iter()
+                .zip(&regex_rules)
+                .all(|(c, r)| &c.rule == r)
+        {
+            return;
+        }
+        self.string_rules = string_rules;
+        let mut prev: HashMap<String, CachedRegex> = self
+            .regex_rules
+            .drain(..)
+            .map(|c| (c.rule.find, c.compiled))
+            .collect();
+        self.regex_rules = regex_rules
+            .into_iter()
+            .map(|rule| {
+                let compiled = if rule.find.is_empty() {
+                    None
+                } else {
+                    prev.remove(&rule.find)
+                        .flatten()
+                        .or_else(|| Some(compile(&rule.find)))
+                };
+                CompiledRegex { rule, compiled }
+            })
+            .collect();
+    }
+
+    /// Cached compilation error for the regex rule at `index`, if any.
+    pub fn regex_error(&self, index: usize) -> Option<&str> {
+        self.regex_rules
+            .get(index)?
+            .compiled
+            .as_ref()?
+            .as_ref()
+            .err()
+            .map(String::as_str)
+    }
+
+    /// Applies the cached rules to `content`, capping expanded output at [`MAX_OUTPUT`] bytes.
+    pub fn apply(&self, content: &str, invalid: &mut dyn FnMut(&str, &str)) -> String {
+        if content.is_empty() {
+            return String::new();
+        }
+        let mut content = content.to_string();
+        let mut capped = false;
+        for r in &self.string_rules {
+            if skipped(r, &content) {
+                continue;
+            }
+            let (padded, truncated) =
+                replace_all_str(&format!(" {content} "), &r.find, &r.replace, MAX_OUTPUT + 2);
+            // `.replace(/^\s|\s$/g, "")`: one whitespace character off each end.
+            let mut s = padded.as_str();
+            if let Some(rest) = s.strip_prefix(char::is_whitespace) {
+                s = rest;
+            }
+            if !truncated && let Some(rest) = s.strip_suffix(char::is_whitespace) {
+                s = rest;
+            }
+            let cut = floor_char_boundary(s, MAX_OUTPUT);
+            let over = cut < s.len();
+            content = s[..cut].to_string();
+            if truncated || over {
+                capped = true;
+                break;
+            }
+        }
+        if !capped {
+            for cr in &self.regex_rules {
+                if skipped(&cr.rule, &content) {
+                    continue;
+                }
+                match &cr.compiled {
+                    Some(Ok((re, global))) => {
+                        let (next, truncated) =
+                            replace_regex(&content, re, *global, &cr.rule.replace, MAX_OUTPUT);
+                        content = next;
+                        if truncated {
+                            break;
+                        }
+                    }
+                    Some(Err(e)) => invalid(&cr.rule.find, e),
+                    None => {}
+                }
+            }
+        }
+        content.trim().to_string()
+    }
 }
 
 /// Vencord's `applyRules`. `invalid` receives `(find, reason)` for every regex rule that cannot be
@@ -279,32 +462,9 @@ pub fn apply_rules(
     if content.is_empty() {
         return String::new();
     }
-    let mut content = content.to_string();
-    for r in string_rules {
-        if skipped(r, &content) {
-            continue;
-        }
-        let padded = replace_all_str(&format!(" {content} "), &r.find, &r.replace);
-        // `.replace(/^\s|\s$/g, "")`: one whitespace character off each end.
-        let mut s = padded.as_str();
-        if let Some(rest) = s.strip_prefix(char::is_whitespace) {
-            s = rest;
-        }
-        if let Some(rest) = s.strip_suffix(char::is_whitespace) {
-            s = rest;
-        }
-        content = s.to_string();
-    }
-    for r in regex_rules {
-        if skipped(r, &content) {
-            continue;
-        }
-        match compile(&r.find) {
-            Ok((re, global)) => content = replace_regex(&content, &re, global, &r.replace),
-            Err(e) => invalid(&r.find, &e),
-        }
-    }
-    content.trim().to_string()
+    let mut compiled = CompiledRules::default();
+    compiled.update(string_rules.to_vec(), regex_rules.to_vec());
+    compiled.apply(content, invalid)
 }
 
 impl Plugin for TextReplace {
@@ -334,13 +494,20 @@ impl Plugin for TextReplace {
         let Some(old) = content.as_str() else {
             return Verdict::Pass;
         };
-        let (strings, regexes) = (rules(host, STRING_RULES), rules(host, REGEX_RULES));
+        let (strings, regexes) = (
+            rules(host, STRING_RULES, STRING_RULES_CAMEL),
+            rules(host, REGEX_RULES, REGEX_RULES_CAMEL),
+        );
         let mut problems = Vec::new();
-        let new = apply_rules(old, &strings, &regexes, &mut |find, why| {
-            problems.push(format!(
-                "TextReplace: invalid regex `{find}` skipped: {why}"
-            ));
-        });
+        let new = {
+            let mut compiled = self.compiled.lock().unwrap_or_else(|e| e.into_inner());
+            compiled.update(strings, regexes);
+            compiled.apply(old, &mut |find, why| {
+                problems.push(format!(
+                    "TextReplace: invalid regex `{find}` skipped: {why}"
+                ));
+            })
+        };
         let changed = new != old;
         if changed {
             *content = content.str_like(&new);
@@ -508,5 +675,92 @@ mod tests {
             Outcome::Changed
         );
         assert_eq!(matched.str_at(&["content"]), Some("the trigger"));
+    }
+
+    #[test]
+    fn chain_reads_camel_case_rule_list_keys() {
+        let mut h = Cfg::default()
+            .with(
+                STRING_RULES_CAMEL,
+                j(r#"[{"name":"","find":"teh","replace":"the","onlyIfIncludes":""}]"#),
+            )
+            .with(
+                REGEX_RULES_CAMEL,
+                j(r#"[{"find":"\\bcolour\\b","replace":"color"}]"#),
+            );
+        let chain = Chain::new(vec![Box::new(TextReplace::new())]);
+        let mut body = j(r#"{"content":"teh colour"}"#);
+        assert_eq!(
+            chain.rest_request(&mut h, "POST", "/channels/9/messages", Some(&mut body)),
+            Outcome::Changed
+        );
+        assert_eq!(body.str_at(&["content"]), Some("the color"));
+
+        let mut edit = j(r#"{"content":"teh"}"#);
+        assert_eq!(
+            chain.rest_request(&mut h, "PATCH", "/channels/9/messages/1", Some(&mut edit)),
+            Outcome::Changed
+        );
+        assert_eq!(edit.str_at(&["content"]), Some("the"));
+    }
+
+    #[test]
+    fn regex_size_limit_rejects_oversized_pattern() {
+        let pattern = "a{1000000}";
+        assert!(regex_error(pattern).is_some());
+        let mut seen = Vec::new();
+        let out = apply_rules("aaa", &[], &[rule(pattern, "b")], &mut |f, _| {
+            seen.push(f.to_string())
+        });
+        assert_eq!(out, "aaa");
+        assert_eq!(seen, [pattern]);
+    }
+
+    #[test]
+    fn apply_rules_caps_exponential_output_growth() {
+        let s_rules = vec![rule("a", "aaaa"); 20];
+        let out = apply("a", &s_rules, &[]);
+        assert_eq!(out.len(), MAX_OUTPUT);
+        assert!(out.chars().all(|c| c == 'a'));
+
+        let r_rules = vec![rule("/a/g", "aaaa"); 20];
+        let out = apply("a", &[], &r_rules);
+        assert_eq!(out.len(), MAX_OUTPUT);
+        assert!(out.chars().all(|c| c == 'a'));
+
+        let utf8_rules = vec![rule("🦀", "🦀🦀🦀🦀"); 20];
+        let out = apply("🦀", &utf8_rules, &[]);
+        assert!(out.len() <= MAX_OUTPUT);
+        assert!(out.len() >= MAX_OUTPUT - 3);
+        assert!(out.chars().all(|c| c == '🦀'));
+    }
+
+    #[test]
+    fn compiled_rules_caches_and_updates_errors() {
+        let mut cache = CompiledRules::default();
+        cache.update(
+            vec![rule("a", "b")],
+            vec![rule("(bad", "x"), rule("", "y"), rule(r"\d+", "#")],
+        );
+        assert!(cache.regex_error(0).is_some());
+        assert_eq!(cache.regex_error(1), None);
+        assert_eq!(cache.regex_error(2), None);
+        assert_eq!(cache.regex_error(99), None);
+
+        let mut errs = Vec::new();
+        assert_eq!(
+            cache.apply("a1", &mut |f, _| errs.push(f.to_string())),
+            "b#"
+        );
+        assert_eq!(errs, ["(bad"]);
+
+        cache.update(vec![rule("a", "b")], vec![rule(r"\d+", "#")]);
+        assert_eq!(cache.regex_error(0), None);
+        errs.clear();
+        assert_eq!(
+            cache.apply("a1", &mut |f, _| errs.push(f.to_string())),
+            "b#"
+        );
+        assert!(errs.is_empty());
     }
 }

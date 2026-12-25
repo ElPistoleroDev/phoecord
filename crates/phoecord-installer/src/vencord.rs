@@ -6,8 +6,8 @@
 use anyhow::{Context, Result, bail};
 use phoecord_core::Val;
 use phoecord_core::plugin::{SettingKind, SettingSpec};
-use phoecord_proxy::config::Config;
-use std::collections::BTreeSet;
+use phoecord_proxy::config::{Config, same_setting};
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Where the Vencord family keeps `settings.json`, relative to the OS config directory.
@@ -117,6 +117,8 @@ pub struct Imported {
     pub unmatched: Vec<String>,
     /// `(plugin id, key, value)` settings to write, for every matched plugin.
     pub settings: Vec<(String, String, toml::Value)>,
+    /// Equicord-only TextReplace rules skipped (`scope = "othersMessages"` or `onlyIfNotIncludes`).
+    pub skipped_text_replace_rules: usize,
 }
 
 /// Vencord plugins that are always on or only exist inside Vencord: not worth listing as missing.
@@ -182,35 +184,71 @@ fn str_field(obj: &serde_json::Map<String, serde_json::Value>, key: &str) -> Opt
     }
 }
 
-fn convert_text_replace_rules(v: &serde_json::Value) -> Option<toml::Value> {
-    let items = v.as_array()?;
-    let mut out = Vec::new();
-    for item in items {
-        let map = item.as_object()?;
-        let name = str_field(map, "name")?;
-        let find = str_field(map, "find")?;
-        let replace = str_field(map, "replace")?;
-        let only_snake = str_field(map, "only_if_includes")?;
-        let only_camel = str_field(map, "onlyIfIncludes")?;
-        let only_if_includes = if only_snake.is_empty() {
-            only_camel
-        } else {
-            only_snake
-        };
-        if name.is_empty() && find.is_empty() && replace.is_empty() && only_if_includes.is_empty() {
-            continue;
-        }
-        let mut t = toml::Table::new();
-        t.insert("name".into(), toml::Value::String(name));
-        t.insert("find".into(), toml::Value::String(find));
-        t.insert("replace".into(), toml::Value::String(replace));
-        t.insert(
-            "only_if_includes".into(),
-            toml::Value::String(only_if_includes),
-        );
-        out.push(toml::Value::Table(t));
+enum TextReplaceRuleAction {
+    Keep(toml::Value),
+    SkipBlankOrMalformed,
+    SkipEquicordOnly,
+}
+
+fn parse_text_replace_rule(item: &serde_json::Value) -> TextReplaceRuleAction {
+    let Some(map) = item.as_object() else {
+        return TextReplaceRuleAction::SkipBlankOrMalformed;
+    };
+    let (Some(name), Some(find), Some(replace), Some(only_snake), Some(only_camel)) = (
+        str_field(map, "name"),
+        str_field(map, "find"),
+        str_field(map, "replace"),
+        str_field(map, "only_if_includes"),
+        str_field(map, "onlyIfIncludes"),
+    ) else {
+        return TextReplaceRuleAction::SkipBlankOrMalformed;
+    };
+    let only_if_includes = if only_snake.is_empty() {
+        only_camel
+    } else {
+        only_snake
+    };
+    if name.is_empty() && find.is_empty() && replace.is_empty() && only_if_includes.is_empty() {
+        return TextReplaceRuleAction::SkipBlankOrMalformed;
     }
-    (!out.is_empty()).then_some(toml::Value::Array(out))
+    let (Some(scope), Some(not_snake), Some(not_camel)) = (
+        str_field(map, "scope"),
+        str_field(map, "only_if_not_includes"),
+        str_field(map, "onlyIfNotIncludes"),
+    ) else {
+        return TextReplaceRuleAction::SkipBlankOrMalformed;
+    };
+    if scope == "othersMessages" || !not_snake.is_empty() || !not_camel.is_empty() {
+        return TextReplaceRuleAction::SkipEquicordOnly;
+    }
+    let mut t = toml::Table::new();
+    t.insert("name".into(), toml::Value::String(name));
+    t.insert("find".into(), toml::Value::String(find));
+    t.insert("replace".into(), toml::Value::String(replace));
+    t.insert(
+        "only_if_includes".into(),
+        toml::Value::String(only_if_includes),
+    );
+    TextReplaceRuleAction::Keep(toml::Value::Table(t))
+}
+
+fn convert_text_replace_rules(v: &serde_json::Value) -> (Option<toml::Value>, usize) {
+    let Some(items) = v.as_array() else {
+        return (None, 0);
+    };
+    let mut out = Vec::new();
+    let mut skipped = 0;
+    for item in items {
+        match parse_text_replace_rule(item) {
+            TextReplaceRuleAction::Keep(t) => out.push(t),
+            TextReplaceRuleAction::SkipBlankOrMalformed => {}
+            TextReplaceRuleAction::SkipEquicordOnly => skipped += 1,
+        }
+    }
+    (
+        (!out.is_empty()).then_some(toml::Value::Array(out)),
+        skipped,
+    )
 }
 
 /// Work out the import of a Vencord `settings.json` text against the PhoeCord plugins. Nothing is
@@ -252,8 +290,12 @@ pub fn import(text: &str, known: &[Known]) -> Result<Imported> {
                         .find(|(n, _)| n.as_str() != "enabled" && snake(n) == key)
                         .map(|(_, v)| v)
                 });
-                if let Some(t) = value.and_then(convert_text_replace_rules) {
-                    out.settings.push((k.id.clone(), key.to_string(), t));
+                if let Some(v) = value {
+                    let (converted, skipped) = convert_text_replace_rules(v);
+                    out.skipped_text_replace_rules += skipped;
+                    if let Some(t) = converted {
+                        out.settings.push((k.id.clone(), key.to_string(), t));
+                    }
                 }
             }
         }
@@ -266,6 +308,56 @@ pub fn import(text: &str, known: &[Known]) -> Result<Imported> {
     Ok(out)
 }
 
+fn rule_identity(v: &toml::Value) -> Option<(String, String, String)> {
+    let table = v.as_table()?;
+    let str_at = |k: &str| {
+        table
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let only_if_includes = match str_at("only_if_includes") {
+        s if s.is_empty() => str_at("onlyIfIncludes"),
+        s => s,
+    };
+    Some((str_at("find"), str_at("replace"), only_if_includes))
+}
+
+fn merge_text_replace_rules(cfg: &mut Config, key: &str, value: &toml::Value) -> Result<()> {
+    let Some(incoming) = value.as_array() else {
+        return Ok(());
+    };
+    let existing = cfg
+        .plugins
+        .get(TEXT_REPLACE_ID)
+        .and_then(|table| {
+            table.get(key).or_else(|| {
+                table
+                    .iter()
+                    .find(|(k, _)| same_setting(k, key))
+                    .map(|(_, v)| v)
+            })
+        })
+        .and_then(|v| v.as_array());
+    let mut merged: Vec<toml::Value> = existing.cloned().unwrap_or_default();
+    let mut seen: HashSet<(String, String, String)> =
+        merged.iter().filter_map(rule_identity).collect();
+    let mut added = false;
+    for item in incoming {
+        if let Some(id) = rule_identity(item)
+            && seen.insert(id)
+        {
+            merged.push(item.clone());
+            added = true;
+        }
+    }
+    if added {
+        cfg.set_plugin_setting(TEXT_REPLACE_ID, key, toml::Value::Array(merged))?;
+    }
+    Ok(())
+}
+
 /// Write an import into the config: switches plugins on and sets the settings. Keeps every other
 /// key; the caller saves.
 pub fn apply(cfg: &mut Config, imp: &Imported) -> Result<()> {
@@ -273,7 +365,11 @@ pub fn apply(cfg: &mut Config, imp: &Imported) -> Result<()> {
         cfg.set_enabled(id, true)?;
     }
     for (id, key, value) in &imp.settings {
-        cfg.set_plugin_setting(id, key, value.clone())?;
+        if id == TEXT_REPLACE_ID && TEXT_REPLACE_KEYS.contains(&key.as_str()) {
+            merge_text_replace_rules(cfg, key, value)?;
+        } else {
+            cfg.set_plugin_setting(id, key, value.clone())?;
+        }
     }
     Ok(())
 }
@@ -505,5 +601,122 @@ mod tests {
         }}}"#;
         let i = import(t, &known).unwrap();
         assert!(i.settings.is_empty(), "{:?}", i.settings);
+        assert_eq!(i.skipped_text_replace_rules, 0);
+    }
+
+    #[test]
+    fn import_merges_text_replace_rules_without_overwriting_existing() {
+        let known = vec![Known {
+            id: "text_replace".into(),
+            name: "TextReplace".into(),
+            vencord: Some("TextReplace".into()),
+            on: true,
+            settings: vec![],
+        }];
+        let mut cfg: Config = toml::from_str(
+            r##"
+[plugins.text_replace]
+enabled = true
+stringRules = [
+    { find = "brb", replace = "be right back", onlyIfIncludes = "chat" },
+]
+regex_rules = [
+    { name = "Digits", find = "\\d+", replace = "#", only_if_includes = "" },
+]
+"##,
+        )
+        .unwrap();
+        let t = r#"{"plugins":{"TextReplace":{
+            "enabled":true,
+            "stringRules":[
+                {"name":"BRB","find":"brb","replace":"be right back","onlyIfIncludes":"chat"},
+                {"name":"OMW","find":"omw","replace":"on my way","onlyIfIncludes":""}
+            ],
+            "regexRules":[
+                {"name":"Spaces","find":"\\s+","replace":" ","onlyIfIncludes":""}
+            ]
+        }}}"#;
+        let imp = import(t, &known).unwrap();
+        apply(&mut cfg, &imp).unwrap();
+
+        let strings = cfg.plugins["text_replace"]["string_rules"]
+            .as_array()
+            .unwrap();
+        assert_eq!(strings.len(), 2);
+        assert_eq!(strings[0]["find"].as_str(), Some("brb"));
+        assert_eq!(strings[1]["find"].as_str(), Some("omw"));
+        assert!(!cfg.plugins["text_replace"].contains_key("stringRules"));
+
+        let regexes = cfg.plugins["text_replace"]["regex_rules"]
+            .as_array()
+            .unwrap();
+        assert_eq!(regexes.len(), 2);
+        assert_eq!(regexes[0]["find"].as_str(), Some(r"\d+"));
+        assert_eq!(regexes[1]["find"].as_str(), Some(r"\s+"));
+
+        // Re-applying the same import does not duplicate existing rules.
+        apply(&mut cfg, &imp).unwrap();
+        assert_eq!(
+            cfg.plugins["text_replace"]["string_rules"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn skips_equicord_rules_with_others_messages_scope_or_only_if_not_includes() {
+        let known = vec![Known {
+            id: "text_replace".into(),
+            name: "TextReplace".into(),
+            vencord: Some("TextReplace".into()),
+            on: true,
+            settings: vec![],
+        }];
+        let t = r#"{"plugins":{"TextReplace":{
+            "enabled":true,
+            "stringRules":[
+                {"name":"Mine","find":"a","replace":"b","onlyIfIncludes":"","scope":"myMessages","onlyIfNotIncludes":""},
+                {"name":"All","find":"c","replace":"d","onlyIfIncludes":"","scope":"all"},
+                {"name":"Other","find":"e","replace":"f","onlyIfIncludes":"","scope":"othersMessages"},
+                {"name":"Excluded","find":"g","replace":"h","onlyIfIncludes":"","onlyIfNotIncludes":"no"},
+                {"name":"","find":"","replace":"","onlyIfIncludes":"","scope":"othersMessages"}
+            ],
+            "regexRules":[
+                {"name":"ExcludedSnake","find":"x","replace":"y","only_if_not_includes":"skip"}
+            ]
+        }}}"#;
+        let imp = import(t, &known).unwrap();
+        assert_eq!(imp.skipped_text_replace_rules, 3);
+        assert_eq!(imp.settings.len(), 1);
+        let arr = imp.settings[0].2.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["find"].as_str(), Some("a"));
+        assert_eq!(arr[1]["find"].as_str(), Some("c"));
+    }
+
+    #[test]
+    fn malformed_text_replace_rule_does_not_drop_other_rules() {
+        let known = vec![Known {
+            id: "text_replace".into(),
+            name: "TextReplace".into(),
+            vencord: Some("TextReplace".into()),
+            on: true,
+            settings: vec![],
+        }];
+        let t = r#"{"plugins":{"TextReplace":{
+            "enabled":true,
+            "stringRules":[
+                {"find":123,"replace":"x"},
+                {"name":"Valid","find":"teh","replace":"the","onlyIfIncludes":""}
+            ]
+        }}}"#;
+        let imp = import(t, &known).unwrap();
+        assert_eq!(imp.skipped_text_replace_rules, 0);
+        assert_eq!(imp.settings.len(), 1);
+        let arr = imp.settings[0].2.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["find"].as_str(), Some("teh"));
     }
 }

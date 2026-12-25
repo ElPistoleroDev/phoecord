@@ -2808,6 +2808,16 @@ fn import_vencord(paths: &Paths, path: Option<std::path::PathBuf>, l10n: &Locali
             ]
         )
     );
+    if plan.skipped_text_replace_rules > 0 {
+        println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-import-text-replace-skipped",
+                &[("count", &plan.skipped_text_replace_rules.to_string())]
+            )
+        );
+    }
     Ok(())
 }
 
