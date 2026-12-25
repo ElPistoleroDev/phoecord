@@ -41,15 +41,22 @@ mod cyberpunk_elements;
 pub mod elements;
 #[cfg(feature = "links")]
 pub mod fetch;
+#[cfg(feature = "links")]
+pub mod icon_packs;
 pub mod import;
 pub mod link;
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod looks;
 #[cfg(test)]
 mod midnight_elements;
 #[cfg(test)]
 mod modern_glass_elements;
 mod parse;
+pub mod quick;
 pub mod remap;
 pub mod serve;
+#[cfg(feature = "links")]
+pub mod svg_check;
 #[cfg(test)]
 mod system24_elements;
 pub mod tint;
@@ -156,6 +163,17 @@ pub struct Theme {
     /// The folder `[elements]`' `file` and its `@font-face` `url()`s resolve against: the theme
     /// file's own.
     pub elements_dir: Option<PathBuf>,
+    /// What the rules were read from, for the user's own over them ([`quick`]).
+    pub source: Arc<Source>,
+}
+
+/// What a theme's element rules were read from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Source {
+    /// `[elements]`' `file`, then its `css`.
+    pub texts: Vec<String>,
+    /// `[colors]` as `var()` reads them: `--token` to the colour's text.
+    pub palette: BTreeMap<String, String>,
 }
 
 /// The most `[elements]` problems a theme reports.
@@ -178,7 +196,7 @@ fn read_elements(
     base: Option<&Path>,
     palette: &BTreeMap<String, String>,
     problems: &mut Vec<Problem>,
-) -> Option<Arc<elements::Elements>> {
+) -> (Option<Arc<elements::Elements>>, Vec<String>) {
     let mut problem = |reason: String| {
         problems.push(Problem {
             key: "elements".into(),
@@ -225,7 +243,7 @@ fn read_elements(
         Some(_) => problem("css: CSS text, e.g. css = '''#sidebar-nav { gap: 4px; }'''".into()),
     }
     if texts.is_empty() {
-        return None;
+        return (None, texts);
     }
     let read = elements::Elements::parse(&texts, palette);
     for p in read.problems.iter().take(MOST_ELEMENT_PROBLEMS) {
@@ -235,7 +253,7 @@ fn read_elements(
             None => format!("line {}: {}", p.line + offset, p.why),
         });
     }
-    (!read.is_empty()).then(|| Arc::new(read))
+    ((!read.is_empty()).then(|| Arc::new(read)), texts)
 }
 
 /// The line of `theme.toml` that `[elements]`' `css` text starts on, counted from 1: the line
@@ -549,9 +567,10 @@ impl Theme {
             ) {
                 problems.push(Problem {
                     key: key.clone(),
-                    reason: "unknown key (only `name`, `author`, `[colors]`, `[remap]`, `[background]` \
+                    reason:
+                        "unknown key (only `name`, `author`, `[colors]`, `[remap]`, `[background]` \
                              and `[elements]`)"
-                        .into(),
+                            .into(),
                 });
             }
         }
@@ -603,8 +622,8 @@ impl Theme {
             Some(toml::Value::Table(t)) => Background::from_table(t, base, &mut problems),
             Some(_) => return Err(ThemeError::Format("`background` must be a table".into())),
         };
-        let elements = match table.get("elements") {
-            None => None,
+        let (elements, texts) = match table.get("elements") {
+            None => (None, Vec::new()),
             Some(toml::Value::Table(t)) => read_elements(t, text, base, &palette, &mut problems),
             Some(_) => return Err(ThemeError::Format("`elements` must be a table".into())),
         };
@@ -620,6 +639,7 @@ impl Theme {
                 veil: None,
                 elements,
                 elements_dir,
+                source: Arc::new(Source { texts, palette }),
             },
             problems,
         ))

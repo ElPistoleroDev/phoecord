@@ -10,12 +10,13 @@ PhoeCord files and modules are:
 
   crates/phoecord-loader/src/element_ids.rs
   crates/phoecord-loader/src/hooks/{element_ids,avatar_viewer,body_tint,codecs,ctrl_enter,
-    dm_name,gif_paste,header_nodes,mana_theme,member_nodes,name_marks,pending_delete,
+    dm_name,gif_paste,header_nodes,icon_pack,mana_theme,member_nodes,name_marks,pending_delete,
     server_tooltip,user_stack,voice_join}.rs
   crates/phoecord-loader/src/hooks/element_rules/{mod,fonts,layout,paint,path}.rs
   crates/phoecord-loader/src/locators/access_gate.rs
   crates/phoecord-loader/src/safe_mode.rs
   crates/phoecord-loader/src/theme/elements/{mod,props,read,rules,selector}.rs
+  crates/phoecord-loader/src/theme/icon_packs.rs
   crates/phoecord-plugins/src/{anonymise_file_names,ctrl_enter_send,ignore_calls,
     member_count,message_logger,stream_codec_selector,super_reaction_tweaks,valid_user,
     voice_chat_double_click}.rs

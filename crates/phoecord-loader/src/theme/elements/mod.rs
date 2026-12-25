@@ -9,8 +9,8 @@
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 //!
-//! PhoeCord has no Quick CSS and no `@param`; the variables `var()` reads
-//! are the theme's `[colors]` tokens under the CSS's own `:root` / `.theme-dark` /
+//! The user's own CSS over a theme ([`super::quick`]) is one more text of its sheet. There is no
+//! `@param`; the variables `var()` reads are the theme's `[colors]` tokens under the CSS's own `:root` / `.theme-dark` /
 //! `.theme-light` ones.
 
 pub mod props;

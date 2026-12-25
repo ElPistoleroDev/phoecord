@@ -171,7 +171,7 @@ const WINDOWS_RESERVED: &[&str] = &[
 /// script (so a Russian name stays readable), `_` and `-` kept, everything else turned into
 /// `-`; never empty (falls back to `"theme"`) and never a Windows device name (`"con"` becomes
 /// `"con-theme"`).
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let s: String = name
         .to_lowercase()
         .chars()

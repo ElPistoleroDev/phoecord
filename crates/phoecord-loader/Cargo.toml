@@ -33,6 +33,9 @@ sha2 = "0.11"
 toml = "1.2"
 # The in-process `Network` (`net`): HTTPS for plugins' `rest` and `fetch` inside the client.
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+# Icon packs (`theme::icon_packs`): a zip, and icons written into the manifest.
+zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
+base64 = { version = "0.23", optional = true }
 # oneko's sprite sheet (P.79), a GIF decoded once per run; animated background pictures (`webp` too).
 image = { workspace = true, optional = true, features = ["webp"] }
 
@@ -146,7 +149,7 @@ dll = [
 # the CLI's proxy runs the plugins on the proxy transport.
 player = ["dep:phoecord-plugins", "links"]
 # Themes and icon packs from a link (`theme::fetch`): the setup window, the CLI and the DLL.
-links = ["dep:ureq"]
+links = ["dep:ureq", "dep:zip", "dep:base64"]
 
 [dev-dependencies]
 phoecord-plugin-runtime.workspace = true

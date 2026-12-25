@@ -3860,6 +3860,7 @@ dependencies = [
 name = "phoecord-loader"
 version = "1.5.11"
 dependencies = [
+ "base64 0.23.1",
  "iced-x86",
  "image",
  "libc",
@@ -3882,6 +3883,7 @@ dependencies = [
  "windows 0.61.3",
  "windows-numerics 0.2.0",
  "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]
