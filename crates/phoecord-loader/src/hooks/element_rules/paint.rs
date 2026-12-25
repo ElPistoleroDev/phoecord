@@ -120,11 +120,8 @@ unsafe fn turn_marker(x: &mut [usize; 8]) -> Option<(*mut Floats, Floats)> {
     if !in_row || !quad.filled() || quad.bordered() {
         return None;
     }
-    // A quarter turn to the left: the top right corner is the top left one.
-    let mut radii = quad.get(shape.corner_radii);
-    radii.rotate_left(1);
     quad.put(shape.bounds, bounds);
-    quad.put(shape.corner_radii, radii);
+    quad.put(shape.corner_radii, [bounds[3] / 2.0; 4]);
     x[subject] = QUAD_COPY.with(|cell| {
         cell.set(quad.bytes);
         cell.as_ptr() as usize

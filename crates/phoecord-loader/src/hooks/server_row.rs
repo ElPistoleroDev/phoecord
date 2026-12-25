@@ -505,7 +505,9 @@ fn make_room(style: &Style, edge: usize, row: Row) {
 }
 
 /// Where a quad painted at `bounds` (left, top, width and height) inside `clip` goes when it is the
-/// marker of an entry: along the row's bottom edge under the icon, as in a list turned to the left.
+/// marker of an entry: along the row's bottom edge under the icon. In the list the edge cuts the
+/// marker in half; here it is whole and a little off the edge, so that the dot of unread news and
+/// the line of the server on screen stand on one line, equally thick: 5 px of the marker's 4 shown.
 /// The marker slides in from behind the left edge of its own narrow box, which is the edge of its
 /// entry's box, as wide as the list, and level with the row's middle.
 pub fn turned(bounds: [f32; 4], clip: [f32; 4]) -> Option<[f32; 4]> {
@@ -527,7 +529,15 @@ fn turned_in(
     marker.then(|| {
         let middle = clip + row.height / 2.0;
         let bottom = top + f32::midpoint(height, row.height);
-        [middle - height / 2.0, bottom - shown, height, width]
+        // The dot is 8 px high in the list: as much shorter as makes it round.
+        let long = (height - 0.75 * shown).max(0.0);
+        let thick = 1.25 * shown;
+        [
+            middle - long / 2.0,
+            bottom - 0.5 * shown - thick,
+            long,
+            thick,
+        ]
     })
 }
 
@@ -1203,8 +1213,11 @@ mod tests {
         let selected = [88.0, 46.0, 16.0, 40.0];
         assert_eq!(
             turned_in(at, selected, clip),
-            Some([116.0, 98.0, 40.0, 16.0])
+            Some([117.5, 95.0, 37.0, 5.0])
         );
+        // The dot of unread news: round, on the same line.
+        let dot = [88.0, 62.0, 16.0, 8.0];
+        assert_eq!(turned_in(at, dot, clip), Some([133.5, 95.0, 5.0, 5.0]));
         // One of a server without any news, and an icon.
         assert_eq!(turned_in(at, [84.0, 62.0, 16.0, 8.0], clip), None);
         let row = [0.0, 30.0, 1280.0, 72.0];
