@@ -292,6 +292,32 @@ impl Guilds {
     }
 }
 
+/// The direct messages and groups a login lists: `READY`'s `private_channels` and
+/// `READY_SUPPLEMENTAL`'s `lazy_private_channels`. Discord may leave the first empty and send them
+/// all in the second, so a reader takes both events, and only `READY` starts its list over.
+pub fn private_channels(d: &Val) -> impl Iterator<Item = &Val> {
+    ["private_channels", "lazy_private_channels"]
+        .into_iter()
+        .flat_map(|key| d.get(key).map(Val::as_list).unwrap_or(&[]))
+}
+
+/// The other people of a direct message or group: its `recipient_ids`, else its `recipients`
+/// (user objects, or ids).
+pub fn recipient_ids(channel: &Val) -> Vec<u64> {
+    let ids = |key: &str| -> Vec<u64> {
+        let list = channel.get(key).map(Val::as_list).unwrap_or(&[]);
+        list.iter()
+            .filter_map(|u| u.id_at(&["id"]).or_else(|| u.snowflake()))
+            .collect()
+    };
+    let found = ids("recipient_ids");
+    if found.is_empty() {
+        ids("recipients")
+    } else {
+        found
+    }
+}
+
 /// The ids of the objects in `d[key]`.
 fn listed(d: &Val, key: &str) -> BTreeSet<u64> {
     let list = d.get(key).map(Val::as_list).unwrap_or(&[]);
@@ -311,6 +337,8 @@ pub struct VoiceStates {
     users: HashMap<u64, (u64, u64)>,
     /// Who of them is muted or deafened (by themselves or by the server).
     quiet: HashMap<u64, Quiet>,
+    /// The DM calls told since the last `READY`: they go on, whatever DMs come after it.
+    calls: BTreeSet<u64>,
 }
 
 /// How someone in voice is silenced; deafened is shown over muted, as the client does.
@@ -359,9 +387,8 @@ impl VoiceStates {
             "READY" => {
                 // A call in one of this account's DMs is told anew (`CALL_CREATE`): one that ended
                 // while the connection was away is not. The other account's DMs are not listed.
-                let dms = listed(d, "private_channels");
-                self.users
-                    .retain(|_, &mut (guild, channel)| guild != 0 || !dms.contains(&channel));
+                self.calls.clear();
+                self.forget_calls(d);
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.load_guild(g);
                 }
@@ -370,6 +397,7 @@ impl VoiceStates {
             // The calls of every server of this account as of login, so it replaces what a
             // reconnect missed there. The client's other account has servers of its own.
             "READY_SUPPLEMENTAL" => {
+                self.forget_calls(d);
                 let guilds = listed(d, "guilds");
                 self.users
                     .retain(|_, &mut (guild, _)| !guilds.contains(&guild));
@@ -423,6 +451,7 @@ impl VoiceStates {
                 None
             }
             "CALL_CREATE" => {
+                self.calls.extend(d.id_at(&["channel_id"]));
                 for vs in d.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
                     self.set(vs, 0);
                 }
@@ -432,6 +461,7 @@ impl VoiceStates {
                 if d.get("unavailable").and_then(Val::as_bool) != Some(true)
                     && let Some(channel) = d.id_at(&["channel_id"])
                 {
+                    self.calls.remove(&channel);
                     self.users.retain(|_, &mut (_, c)| c != channel);
                 }
                 None
@@ -443,6 +473,9 @@ impl VoiceStates {
                 self.note_quiet(user, d);
                 match d.id_at(&["channel_id"]) {
                     Some(to) => {
+                        if guild == 0 {
+                            self.calls.insert(to);
+                        }
                         self.users.insert(user, (guild, to));
                         match before {
                             None => Some(VoiceChange::Joined { user, channel: to }),
@@ -459,6 +492,16 @@ impl VoiceStates {
             }
             _ => None,
         }
+    }
+
+    /// Drops the calls of the DMs a login lists, but the ones told since its `READY`.
+    fn forget_calls(&mut self, d: &Val) {
+        let dms: BTreeSet<u64> = private_channels(d)
+            .filter_map(|c| c.id_at(&["id"]))
+            .filter(|id| !self.calls.contains(id))
+            .collect();
+        self.users
+            .retain(|_, &mut (guild, channel)| guild != 0 || !dms.contains(&channel));
     }
 
     /// One voice state of `guild` (0: a DM call); without a channel the user left.
@@ -1326,6 +1369,30 @@ mod tests {
         assert_eq!((v.channel_of(9), v.channel_of(5)), (None, Some(99)));
         v.observe("CALL_DELETE", &val(r#"{"channel_id":"99"}"#));
         assert_eq!(v.channel_of(5), None);
+    }
+
+    #[test]
+    fn a_login_replaces_the_calls_of_the_dms_that_come_after_ready() {
+        let mut v = VoiceStates::default();
+        let call = |channel: u64, user: u64| {
+            crate::testutil::j(&format!(
+                r#"{{"channel_id":"{channel}","voice_states":[{{"user_id":"{user}","channel_id":"{channel}"}}]}}"#
+            ))
+        };
+        let j = crate::testutil::j;
+        v.observe("CALL_CREATE", &call(30, 8));
+        v.observe("CALL_CREATE", &call(31, 9));
+        v.observe("CALL_CREATE", &call(40, 10));
+        v.observe("READY", &j(r#"{"private_channels":[]}"#));
+        // Call 31 goes on: it is told again before the DMs come.
+        v.observe("CALL_CREATE", &call(31, 9));
+        v.observe(
+            "READY_SUPPLEMENTAL",
+            &j(r#"{"lazy_private_channels":[{"id":"30"},{"id":"31"}]}"#),
+        );
+        assert_eq!(v.channel_of(8), None, "ended while away");
+        assert_eq!(v.channel_of(9), Some(31));
+        assert_eq!(v.channel_of(10), Some(40), "another account's");
     }
 
     #[test]
