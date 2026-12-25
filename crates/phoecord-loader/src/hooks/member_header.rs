@@ -43,6 +43,10 @@ use crate::theme::tokens;
 /// Where the theme lookup's result keeps the palette's tag and its inner pointer.
 const TAG_AT: usize = 0x10;
 const INNER_AT: usize = 0x18;
+/// The tag of a theme that only points to another one (from Canary 2.0.102220 on), and how many of
+/// those are followed at most.
+const NESTED: usize = 3;
+const NESTED_MOST: usize = 4;
 
 /// Id in the loader log, and the name of this hook's own breaker.
 pub const ID: &str = "role_color_header";
@@ -78,11 +82,22 @@ pub fn role_of(mem: &impl Memory, ptr: usize, len: usize) -> Option<u64> {
 }
 
 /// The palette the theme lookup's result `theme` holds, as the header builder picks it: by the
-/// tag at `+0x10` (`0` the inner pointer at `+0x18`, `1` it plus `0x70`, `2` plus `0x10`). `None`
-/// for another tag or a palette whose first and last colour cannot be read.
+/// tag at `+0x10` (`0` the inner pointer at `+0x18`, `1` it plus `0x70`, `2` plus `0x10`, `3` another
+/// theme laid out the same). `None` for another tag or a palette whose first and last colour cannot be read.
 pub fn palette(mem: &impl Memory, theme: usize) -> Option<usize> {
-    let tag = mem.word(theme.checked_add(TAG_AT)?)?;
-    let inner = mem.word(theme.checked_add(INNER_AT)?)?;
+    let held = |theme: usize| {
+        Some((
+            mem.word(theme.checked_add(TAG_AT)?)?,
+            mem.word(theme.checked_add(INNER_AT)?)?,
+        ))
+    };
+    let (mut tag, mut inner) = held(theme)?;
+    for _ in 0..NESTED_MOST {
+        if tag != NESTED {
+            break;
+        }
+        (tag, inner) = held(inner)?;
+    }
     let by = match tag {
         0 => 0,
         1 => 0x70,
@@ -481,7 +496,16 @@ mod tests {
             let mem = lookup(tag, BASE, by);
             assert_eq!(palette(&mem, 0x2000), Some(BASE + by), "tag {tag}");
         }
-        assert_eq!(palette(&lookup(3, BASE, 0), 0x2000), None, "an unknown tag");
+        assert_eq!(palette(&lookup(4, BASE, 0), 0x2000), None, "an unknown tag");
+        // A theme pointing to another theme, and one pointing to itself.
+        let mem = lookup(1, BASE, 0x70);
+        mem.put_words(&[
+            (0x3000 + TAG_AT, NESTED as u64),
+            (0x3000 + INNER_AT, 0x2000),
+        ]);
+        assert_eq!(palette(&mem, 0x3000), Some(BASE + 0x70), "a nested theme");
+        mem.put_words(&[(0x3000 + INNER_AT, 0x3000)]);
+        assert_eq!(palette(&mem, 0x3000), None, "a theme inside itself");
         assert_eq!(
             palette(&lookup(2, BASE, 0), 0x2000),
             None,
