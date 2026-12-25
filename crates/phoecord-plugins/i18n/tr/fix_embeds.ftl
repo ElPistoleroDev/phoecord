@@ -23,3 +23,4 @@ setting-fix-embeds-tiktok-domain-option-tfxktok-com = tfxktok.com
 setting-fix-embeds-tiktok-domain-option-custom = Özel
 setting-fix-embeds-tiktok-custom = Özel TikTok alan adı (ayna sitenin yerine geçer)
 setting-fix-embeds-rules = Kendi değiştirme kuralların (eski=yeni, virgülle ayrılmış)
+setting-fix-embeds-received = Başkalarının gönderdiği bağlantıların önizlemesini yalnızca sana göster. Ayna site IP adresini ve sana hangi bağlantıların gönderildiğini görür: X için fixupx.com (veya yukarıda seçildiyse fxtwitter.com), Instagram için kirkstagram.com, TikTok için tnktok.com

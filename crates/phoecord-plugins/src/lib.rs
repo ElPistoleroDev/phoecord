@@ -3841,7 +3841,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
             silent_typing::shared_on(),
         )),
         Box::new(clear_urls::ClearUrls::new()),
-        Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(unindent::Unindent::new()),
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
@@ -3859,6 +3858,9 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(i_love_spam::ILoveSpam::new()),
         Box::new(no_blocked_messages),
         Box::new(block_keywords),
+        // After the plugins that take messages away: no mirror is asked about those. Before
+        // HideMedia, which empties what is added here.
+        Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(fake_profile_themes::FakeProfileThemes::new()),
         // After fake_profile_themes: with both on, it removes the fake colours of everyone else too.
         Box::new(no_profile_themes::NoProfileThemes::new()),

@@ -22,9 +22,25 @@
 //! (`tnktok.com`, `vxtiktok.com`, `tfxktok.com` or `custom`; default `tnktok.com`),
 //! `customTwitterDomain`, `customInstagramDomain`, `customTiktokDomain` (a host that, when not
 //! empty, wins over the preset; `custom` with none set falls back to the default), `customRules`
-//! (`""`).
+//! (`""`), `fixReceived` (`false`).
+//!
+//! `fixReceived`: links of the three sites in messages other people send get a preview too, made
+//! here from the mirror's page and shown on this client only (`received.rs`). The mirror then sees
+//! the user's address and the links. Only the mirrors that answer programs are asked: the chosen
+//! one of `fixupx.com` and `fxtwitter.com`, `kirkstagram.com`, `tnktok.com`, whatever other preset
+//! is chosen. With a host of the user's own, nothing is asked for that site.
 
+mod mirror;
+mod post;
+mod received;
+
+use crate::hide_media::{HiddenStore, shared_hidden};
+use crate::state::{dispatch_data_mut, is_one_of};
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use received::Received;
+pub use received::shown_channel_with;
+use std::sync::Arc;
 
 const PLUGIN_ID: &str = "fix_embeds";
 
@@ -205,13 +221,26 @@ fn is_message_send(method: &str, route: &str) -> bool {
     )
 }
 
+/// `GET /channels/{id}/messages`: a page of history.
+fn is_history(method: &str, route: &str) -> bool {
+    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
+    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
+}
+
 pub struct FixEmbeds {
     manifest: Manifest,
+    received: Received,
 }
 
 impl FixEmbeds {
     pub fn new() -> FixEmbeds {
+        FixEmbeds::with_hidden(shared_hidden())
+    }
+
+    /// `hidden`: the messages HideMedia hides, which get no preview.
+    pub fn with_hidden(hidden: Arc<HiddenStore>) -> FixEmbeds {
         FixEmbeds {
+            received: Received::new(hidden),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -220,10 +249,15 @@ impl FixEmbeds {
                     "Rewrite X, Instagram and TikTok links you send for working embeds",
                 );
                 m.authors = vec!["Cheterin Group".into()];
+                m.fetch = post::FETCH.iter().map(|h| (*h).into()).collect();
                 m
             },
         }
     }
+}
+
+fn changed(yes: bool) -> Verdict {
+    if yes { Verdict::Changed } else { Verdict::Pass }
 }
 
 impl Default for FixEmbeds {
@@ -238,17 +272,45 @@ impl Plugin for FixEmbeds {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::RestRequest { method, route } if is_message_send(method, route))
+        match event {
+            EventKind::RestRequest { method, route } => is_message_send(method, route),
+            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::Dispatch { name } => {
+                is_one_of(name, &["MESSAGE_CREATE", "MESSAGE_UPDATE", TIMER_EVENT])
+            }
+            _ => false,
+        }
+    }
+
+    fn wants_gateway(&self) -> bool {
+        true
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        let Event::RestRequest {
-            method,
-            route,
-            body: Some(body),
-        } = event
-        else {
-            return Verdict::Pass;
+        let (method, route, body) = match event {
+            Event::RestRequest {
+                method,
+                route,
+                body: Some(body),
+            } => (method, route, body),
+            Event::RestResponse {
+                method,
+                route,
+                status: 200,
+                body,
+            } if is_history(method, route) => {
+                return changed(self.received.history(host, body));
+            }
+            Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
+                if self.received.is_due(host, name, payload) {
+                    self.received.look_up(host);
+                }
+                return Verdict::Pass;
+            }
+            Event::Dispatch { payload, .. } => {
+                return changed(self.received.message(host, dispatch_data_mut(payload)));
+            }
+            _ => return Verdict::Pass,
         };
         if !is_message_send(method, route) {
             return Verdict::Pass;

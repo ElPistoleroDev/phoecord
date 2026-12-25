@@ -23,3 +23,4 @@ setting-fix-embeds-tiktok-domain-option-tfxktok-com = tfxktok.com
 setting-fix-embeds-tiktok-domain-option-custom = Custom
 setting-fix-embeds-tiktok-custom = Custom TikTok host (wins over the mirror)
 setting-fix-embeds-rules = Your own rewrites (from=to, comma-separated)
+setting-fix-embeds-received = Show previews for links other people send, only for you. The mirror then sees your IP address and which links you were sent: fixupx.com (or fxtwitter.com, if chosen above) for X, kirkstagram.com for Instagram, tnktok.com for TikTok

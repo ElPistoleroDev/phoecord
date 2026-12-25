@@ -23,3 +23,4 @@ setting-fix-embeds-tiktok-domain-option-tfxktok-com = tfxktok.com
 setting-fix-embeds-tiktok-domain-option-custom = Personalizado
 setting-fix-embeds-tiktok-custom = Host personalizado de TikTok (prevalece sobre el espejo)
 setting-fix-embeds-rules = Tus propias reescrituras (from=to, separadas por comas)
+setting-fix-embeds-received = Mostrar vistas previas de los enlaces que envían otros, solo para ti. El espejo verá tu dirección IP y qué enlaces te han enviado: fixupx.com (o fxtwitter.com, si lo elegiste arriba) para X, kirkstagram.com para Instagram, tnktok.com para TikTok

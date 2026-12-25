@@ -1829,6 +1829,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Str(String::new()),
                 "setting-fix-embeds-rules",
             ),
+            SettingSpec::new(
+                "fixReceived",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-fix-embeds-received",
+            ),
         ],
         "keyword_notify" => vec![
             SettingSpec::new(

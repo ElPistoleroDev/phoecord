@@ -23,3 +23,4 @@ setting-fix-embeds-tiktok-domain-option-tfxktok-com = tfxktok.com
 setting-fix-embeds-tiktok-domain-option-custom = Свой
 setting-fix-embeds-tiktok-custom = Свой адрес для TikTok (важнее зеркала)
 setting-fix-embeds-rules = Свои замены (откуда=куда, через запятую)
+setting-fix-embeds-received = Показывать превью ссылок, которые присылают другие, только для вас. Зеркало увидит ваш IP-адрес и какие ссылки вам прислали: fixupx.com (или fxtwitter.com, если выбрано выше) для X, kirkstagram.com для Instagram, tnktok.com для TikTok
