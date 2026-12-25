@@ -63,7 +63,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.17** | ServerInfo | ⛔ removed | ctyzc | — |
 | **P.18** | FollowUser | ✅ done | ctyzc | the icon in the channel header |
 | **P.19** | PauseInvitesForever | ✅ done | ctyzc | the link in Discord's own invites dialog |
-| **P.20** | BetterRoleContext | ✅ done, 1.5.6 | ElPistoleroDev | Linux, macOS |
+| **P.20** | BetterRoleContext | ✅ done, 1.5.6 | ElPistoleroDev | macOS; on Linux "Edit Role" in a profile's role menu |
 | **P.21** | CustomRPC | ⛔ archived | ctyzc | — |
 | **P.22** | Experiments | ✅ done | ctyzc | Discord's developer menu in the toolbar |
 | **P.23** | BetterSessions | ✅ done | ctyzc | the badge and rename inside Discord's own devices page |
@@ -71,7 +71,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.25** | CallTimer | ✅ done, 0.9.6 | buslan | — |
 | **P.80** | TypingIndicator | ✅ done, 0.9.6 | buslan | — |
 | **P.81** | MemberCount | ✅ done, 1.0.3 | Nanda | the member list's counters |
-| **P.82** | UserVoiceShow | ✅ done, 0.9.6 | buslan | the DM list's icon on Linux |
+| **P.82** | UserVoiceShow | ✅ done, 0.9.6 | buslan | — |
 | **P.83** | PictureInPicture | ✅ done, 1.4.1 | jinjer | handing over pause and seek |
 | **P.84** | PinDMs | ✅ done | Nanda | — |
 | **P.85** | RadialStatus | ✅ done | Nanda | the streaming colour |
@@ -86,7 +86,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.94** | InstantScreenshare | ✅ done, 1.5.5 | Nanda | Linux, macOS |
 | **P.95** | FakeNitro, themes and app icons | ✅ done, 1.3.5 | ctyzc | — |
 | **P.96** | Translate, toolbar button | ✅ done, 1.5.8 | jinjer | macOS |
-| **P.97** | RoleColorEverywhere (`voiceUsers`) | ✅ done, 1.5.1 | jinjer | Linux |
+| **P.97** | RoleColorEverywhere (`voiceUsers`) | ✅ done, 1.5.1 | jinjer | — |
 | **P.98** | FakeDeafen, voice list mark and menu | ✅ done, 1.5.7 | Nanda | Linux: new channel list built, not seen live |
 | **P.99** | ShowVoiceInMutedServers | ✅ not needed | Nanda | nothing to build: Discord 2.0.101989 and later do it themselves |
 | **P.100** | Windows notifications (#1096) | ✅ done, 1.4.4 | Nanda | — |
@@ -97,7 +97,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.105** | GameActivityToggle | ✅ done, 1.4.1 | Nanda | — |
 | **P.106** | TimezoneDB | ✅ done, 1.4.3 | meeeooooowwwwwww | the line in the profile popout |
 | **P.107** | ReadReceipts | ✅ done | ibryew | group DMs, servers ([#1184](https://github.com/Nanda070/phoecord/issues/1184)) |
-| **P.108** | QuickSwitcherFilter | ✅ done, 1.5.3 | Nanda | Linux, macOS |
+| **P.108** | QuickSwitcherFilter | ✅ done, 1.5.3 | Nanda | macOS |
 | **P.26** | AddAttachments | ✅ done | meeeooooowwwwwww | — |
 | **P.27** | BetterGifPicker | ✅ done | Nanda | — |
 | **P.28** | BetterUploadButton | ✅ done, 1.3.7 | jinjer | Linux |
@@ -134,7 +134,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.59** | ColorSighted | ✅ done | matvee | the mobile mark |
 | **P.60** | JumpToTop | ✅ done | ctyzc | — |
 | **P.61** | KeepCurrentChannel | ✅ done | ken | — |
-| **P.62** | MutedServersActivityBadge | ✅ done, 1.4.3 | meeeooooowwwwwww | Linux |
+| **P.62** | MutedServersActivityBadge | ✅ done, 1.4.3 | meeeooooowwwwwww | — |
 | **P.63** | NoOnboardingDelay | ✅ done, 0.10.0 | ken | — |
 | **P.64** | NoSystemBadge | ✅ done | meeeooooowwwwwww | — |
 | **P.65** | OnePingPerDM | ✅ done | ctyzc | — |
@@ -150,7 +150,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.75** | BetterSearch | ✅ done | ctyzc | — |
 | **P.76** | BetterSettings | ✅ done, 1.4.4 | Nanda | `organizeMenu` on Linux and macOS |
 | **P.77** | FullSearchContext | ✅ done | ctyzc | Discord's own menu on a result |
-| **P.78** | LoadingQuotes | ✅ done, 1.5.0 | jinjer | Linux |
+| **P.78** | LoadingQuotes | ✅ done, 1.5.0 | jinjer | — |
 | **P.79** | oneko | ✅ done, 0.10.0 | ken | — |
 
 Details and "done when" in [`ai/plan.md`](ai/plan.md). Rules in [`AGENTS.md`](AGENTS.md).
