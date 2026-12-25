@@ -33,7 +33,9 @@ fn aliases() {
     let os = env::var("CARGO_CFG_TARGET_OS").expect("set by cargo");
     let x86_desktop = arch == "x86_64" && matches!(os.as_str(), "windows" | "linux" | "macos");
     let arm64_desktop = arch == "aarch64" && matches!(os.as_str(), "macos" | "linux" | "windows");
-    let desktop_locators = arch == "x86_64" || os == "macos" || arm64_desktop;
+    // Android has none of the desktop's interface, but the locators shared with it need these items.
+    let arm64_android = arch == "aarch64" && os == "android";
+    let desktop_locators = arch == "x86_64" || os == "macos" || arm64_desktop || arm64_android;
     for (name, on) in [
         ("x86_desktop", x86_desktop),
         ("arm64_desktop", arm64_desktop),
