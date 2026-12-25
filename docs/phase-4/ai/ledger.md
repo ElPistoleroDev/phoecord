@@ -17,3 +17,4 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.2.2 | complete | Nanda (owner) | `alwaysSuper` in SuperReactionTweaks, on the network, so on every system
 2026-12-25 | 4.3.1 | complete | Nanda (owner) | the small version: one mixed track, your microphone left out, nothing on disk before you save, a red mark that cannot be hidden
 2026-12-25 | 4.4.5 | complete | Nanda (owner) | Dark Matter, Discord+ and NotAnotherAnimeTheme built in; live look before 1.6.0
+2026-12-25 | 4.1.1 | complete | Nanda (owner) | safe mode after two bad starts, with an off switch; live steps before 1.6.0

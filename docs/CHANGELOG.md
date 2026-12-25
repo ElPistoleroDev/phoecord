@@ -10,12 +10,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SuperReactionTweaks: `alwaysSuper` (off by default, every system): with Nitro, every reaction you add goes out as a super reaction, from the picker, the hover bar, the quick reactions or a click on a reaction. When Discord refuses it a normal one is added, and for a minute after that only normal ones.
 - VoiceTimeMachine (`voice_time_machine`, after the Vencord plugin by n3k4a-Edu; Windows x64, off by default): while you are in a voice channel or a call it keeps the last seconds of what Discord plays in memory (`seconds`, 120, from 30 to 600), and a button in the account panel, a global `hotkey` or `/phoecord voicereplay` saves them as an Ogg Opus file in Downloads or the `folder` you set. Everybody is in one track with Discord's own sounds; your microphone is not recorded, and nothing is written before you save. While sound is kept the button is red, or a red dot without the button (`showButton`); no setting hides that mark.
 - Three popular BetterDiscord themes built in (4.4.5): **Dark Matter** by Tropical and Hammock (MIT), **Discord+** by PlusInsta (MIT) and **NotAnotherAnimeTheme** by puckzxz (Unlicense), as palettes and element rules. Discord+ links to its author's own picture; the other two ship without theirs, whose authors are not known, and their files say how to put your own. A test holds every text to 4.5:1. Docs: `docs/themes/dark-matter.md`, `discord-plus.md`, `not-another-anime-theme.md`.
+- Safe mode (4.1.1): when Discord Phoenix crashes or freezes twice in a row right after its start, PhoeCord starts it once with every plugin off. A window in Discord, a card on PhoeCord's settings pages and a card on the Install tab say what happened, name the one plugin that was switched on or updated since the last good start, and offer "Turn my plugins back on", "Keep them off and let me choose" and "Do not do this again". `config.toml` is not changed by the safe start itself. Stable and Canary are counted apart. On by default; the "Safe mode" switch (PhoeCord's page in Discord, the window's Settings), `phoecord safe-mode on|off` or `[phoenix] safe_mode` turn it off. `phoecord launch --safe` starts one safe start by hand.
 
 ### Changed
 
 - The terms of use moved from the repository's root to `docs/TERMS.md` and `docs/TERMS.ru.md`; the text, and where the archives put it, are the same. 115 old documents were deleted.
 - The site's plugin list names the release each plugin came with and filters by it, in place of the plan for 1.0.
 - The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
+- `phoecord launch` of Discord Phoenix that leaves the proxy to another process, or needs none, stays up to 75 s after the start to see whether it went well, then exits.
+- "Turn all plugins off" and the switches on the settings pages follow the user's choice (`Config::switched_on`), not whether a plugin runs right now.
 
 ### Fixed
 
