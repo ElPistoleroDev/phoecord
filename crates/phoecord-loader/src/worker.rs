@@ -3633,6 +3633,7 @@ fn message_rows_wanted(config: &phoecord_transport::config::Config) -> bool {
         "show_timeout_duration",
         "irc_colors",
         "edit_users",
+        "staff_tags",
         "anti_rickroll",
         "fake_nitro",
         "user_messages_pronouns",
@@ -6227,6 +6228,7 @@ pub fn row_ui_surface(
                 role_colors: role_colors_on(config),
                 irc_colors: config.is_enabled("irc_colors"),
                 edit_users: config.is_enabled("edit_users"),
+                staff_tags: config.is_enabled("staff_tags"),
             },
             shared,
         );
@@ -6581,6 +6583,7 @@ fn header_frames_wanted(config: &phoecord_transport::config::Config) -> bool {
         && (config.is_enabled("irc_colors")
             || config.is_enabled("edit_users")
             || config.is_enabled("user_messages_pronouns")
+            || config.is_enabled("staff_tags")
             || marks.0
             || marks.1)
         && !crate::hooks::skip::skipped("header_nodes")
@@ -6684,11 +6687,12 @@ fn header_nodes_hook(
         role_colors: false,
         irc_colors: config.is_enabled("irc_colors"),
         edit_users: config.is_enabled("edit_users"),
+        staff_tags: config.is_enabled("staff_tags"),
     };
     let colours = plugins.irc_colors || plugins.edit_users;
     row_ui::start_edits(config);
     let pronouns = config.is_enabled("user_messages_pronouns");
-    if (!plugins.voice && !plugins.latency && !colours && !pronouns)
+    if (!plugins.voice && !plugins.latency && !plugins.staff_tags && !colours && !pronouns)
         || crate::hooks::skip::skipped("header_nodes")
     {
         return false;
@@ -6767,10 +6771,11 @@ fn header_nodes_hook(
         Ok((calls, producers)) => {
             header_nodes::set_on();
             log.log(&format!(
-                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, EditUsers {}, pronouns {pronouns}, marks {}; {authors})",
+                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, EditUsers {}, pronouns {pronouns}, marks {}, staff tags {}; {authors})",
                 plugins.irc_colors,
                 plugins.edit_users,
                 plugins.voice || plugins.latency,
+                plugins.staff_tags,
             ));
             true
         }
@@ -7920,6 +7925,7 @@ mod tests {
             "show_timeout_duration",
             "message_latency",
             "timezone_db",
+            "staff_tags",
             "anti_rickroll",
             "fake_nitro",
         ] {

@@ -92,6 +92,8 @@ pub const AT_START: &[&str] = &[
     "force_owner_crown",
     "role_color_everywhere",
     "irc_colors",
+    // Its tags after names (`hooks::header_nodes`, `hooks::member_nodes`); its settings are live.
+    "staff_tags",
     // The colour (`hooks::header_nodes`) and the pictures (`hooks::cdn`); names are live.
     "edit_users",
     "user_voice_show",
