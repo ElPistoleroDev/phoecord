@@ -59,3 +59,8 @@ tokio = { version = "1", features = ["test-util"] }
 [[bench]]
 name = "chain"
 harness = false
+
+# What `scripts/perf.sh` runs: one case, counted instead of timed.
+[[bench]]
+name = "perf"
+harness = false
