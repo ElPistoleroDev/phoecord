@@ -91,8 +91,8 @@ pub enum Surface {
     /// room.
     Over,
     /// A tooltip over the box it is in, `above` px over that box's bottom edge (its height):
-    /// takes no room.
-    Tip { above: f32 },
+    /// takes no room. Its left edge is `left` px from that box's, [`TIP_WIDTH`] px wide.
+    Tip { above: f32, left: f32 },
     /// [`Surface::IconButton`] filled with the tone: a switch that is on.
     IconSwitch(Tone),
     /// A round button of the server list, as wide as the list's own icons are tall.
@@ -156,6 +156,8 @@ pub const TYPING_LIFT: f32 = 6.0;
 pub const TYPING_INDENT: f32 = 16.0;
 /// The side of a [`Surface::IconButton`].
 pub const ICON_BUTTON: f32 = 32.0;
+/// How wide a [`Surface::Tip`] is.
+pub const TIP_WIDTH: f32 = 260.0;
 
 /// The bundled icon `icons/<name>.svg` of a client icon `name` (`Eye`, as a menu entry names it),
 /// for a [`Node::Icon`] (its path is `'static`: each name is kept once). `None` for anything but a

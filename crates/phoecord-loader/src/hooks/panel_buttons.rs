@@ -307,14 +307,24 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
 
 /// The hover group of [`replay_node`]'s tooltip.
 const REPLAY_GROUP: &str = "phoecord-panel-replay";
+/// Where [`replay_node`]'s tooltip starts, from the button's left edge: the account panel cuts what
+/// lies beyond it. In the middle over the button nearest the mute button; for one further left as
+/// much further right, up to the button's own edge.
+fn tip_left(before: usize) -> f32 {
+    let middle = (ICON_BUTTON - crate::ui::kit::TIP_WIDTH) / 2.0;
+    (middle + before as f32 * (ICON_BUTTON + GAP)).min(0.0)
+}
+
 /// The mark without the button.
 const MARK: f32 = 10.0;
 
 /// VoiceTimeMachine's button `b`, the `index`th, as `now` is; with `shown` off only the mark while
 /// sound is kept. `tip` is the tooltip's text for a key of the interface's language, `None` when
-/// it cannot be drawn. `None` when there is nothing to draw.
+/// it cannot be drawn; `before` how many buttons stand between this one and the mute button.
+/// `None` when there is nothing to draw.
 pub fn replay_node(
     index: usize,
+    before: usize,
     b: &PanelButton,
     now: voice_replay::Now,
     shown: bool,
@@ -351,7 +361,10 @@ pub fn replay_node(
         let text = Node::text(tip(key), Tone::Rgb(0x00db_dee1), Size::Caption);
         layers.push(
             Node::column(0.0, vec![text])
-                .surface(Surface::Tip { above: ICON_BUTTON })
+                .surface(Surface::Tip {
+                    above: ICON_BUTTON,
+                    left: tip_left(before),
+                })
                 .hover(Hover::Reveal {
                     group: REPLAY_GROUP,
                     until: 0.0,
@@ -601,18 +614,21 @@ impl<T: Toggles> PanelButtons<T> {
     /// are drawn.
     fn nodes(&self, now: voice_replay::Now, tips: bool) -> Vec<Node> {
         let tip = |key: &str| self.toggles.text(key, now.seconds);
+        let mut drawn = 0;
         self.buttons
             .iter()
             .enumerate()
             .filter_map(|(i, b)| {
                 let shown = self.toggles.shown(b.plugin);
-                match b.kind {
+                let node = match b.kind {
                     Kind::Switch => shown.then(|| button_node(i, b, self.state(i))),
                     Kind::Replay => {
                         let tip: &dyn Fn(&str) -> String = &tip;
-                        replay_node(i, b, now, shown, tips.then_some(tip))
+                        replay_node(i, drawn, b, now, shown, tips.then_some(tip))
                     }
-                }
+                };
+                drawn += usize::from(node.is_some());
+                node
             })
             .collect()
     }
@@ -1122,12 +1138,22 @@ mod tests {
         assert!(!wanted(&bare).contains(&VOICE_REPLAY));
     }
 
+    /// The panel is about 330 px wide and the button nearest the mute button starts 167 px in it.
+    #[test]
+    fn the_tooltip_stays_inside_the_account_panel() {
+        for before in 0..=3 {
+            let left = 167.0 - before as f32 * (ICON_BUTTON + GAP) + tip_left(before);
+            let right = left + crate::ui::kit::TIP_WIDTH;
+            assert!(left >= 0.0 && right <= 330.0, "{before}: {left} to {right}");
+        }
+    }
+
     #[test]
     fn recording_always_shows_a_red_mark() {
         let node = |state, shown, tips: bool| {
             let now = voice_replay::Now { state, seconds: 60 };
             let tip: &dyn Fn(&str) -> String = &|key| key.to_string();
-            replay_node(1, &VOICE_REPLAY, now, shown, tips.then_some(tip))
+            replay_node(1, 0, &VOICE_REPLAY, now, shown, tips.then_some(tip))
         };
         use WireReplay::{Idle, Left, Off, Recording};
         // The button: red with its tooltip, and pressed to save.

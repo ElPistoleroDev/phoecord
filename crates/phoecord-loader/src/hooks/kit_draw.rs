@@ -18,7 +18,7 @@ use crate::ui::kit::{
 const FLOATING_FILL: u32 = 0x232428;
 /// A tooltip: the client's own is near black in every dark theme.
 const TIP_FILL: u32 = 0x0011_1214;
-const TIP_WIDTH: f32 = 260.0;
+use crate::ui::kit::TIP_WIDTH;
 const TIP_GAP: f32 = 6.0;
 const CARD_FILL: f32 = 0.06;
 const CARD_EDGE: f32 = 0.22;
@@ -119,8 +119,8 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             inset: Some([Some(0.0), None, None, Some(0.0)]),
             ..base
         },
-        Surface::Tip { above } => Style {
-            inset: Some([None, None, Some(above + TIP_GAP), Some(0.0)]),
+        Surface::Tip { above, left } => Style {
+            inset: Some([None, None, Some(above + TIP_GAP), Some(left)]),
             width: Some(Length::Px(TIP_WIDTH)),
             padding: Some(Edges::xy(10.0, 6.0)),
             background: Some(Hsla::rgb(TIP_FILL, 1.0)),

@@ -492,7 +492,10 @@ fn fake_nitro(fake: &Transformed, ctx: &Ctx<'_>) -> Option<Node> {
                 Size::Caption,
             ));
             let tip = Node::column(2.0, lines)
-                .surface(Surface::Tip { above: side })
+                .surface(Surface::Tip {
+                    above: side,
+                    left: 0.0,
+                })
                 .hover(Hover::Reveal { group, until: 0.0 });
             Node::row(0.0, vec![Node::image(url, side, side), tip]).hover(Hover::Group(group))
         })
