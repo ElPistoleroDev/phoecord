@@ -14,6 +14,7 @@ PhoeCord files and modules are:
     server_tooltip,user_stack,voice_join}.rs
   crates/phoecord-loader/src/hooks/element_rules/{mod,fonts,layout,paint,path}.rs
   crates/phoecord-loader/src/locators/access_gate.rs
+  crates/phoecord-loader/src/safe_mode.rs
   crates/phoecord-loader/src/theme/elements/{mod,props,read,rules,selector}.rs
   crates/phoecord-plugins/src/{anonymise_file_names,ctrl_enter_send,ignore_calls,
     member_count,message_logger,stream_codec_selector,super_reaction_tweaks,valid_user,

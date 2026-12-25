@@ -69,6 +69,8 @@ pub mod pe;
 pub mod plan;
 /// Portable mode's credential store (M8).
 pub mod portable_store;
+/// Safe mode: every plugin off for one start after two that crashed or froze.
+pub mod safe_mode;
 pub mod search;
 pub mod signatures;
 pub mod structural;

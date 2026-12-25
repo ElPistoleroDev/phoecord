@@ -16,7 +16,8 @@ crate-type = ["cdylib", "rlib"]
 phoecord-core.workspace = true
 # The bypass's settings, status file and recipe names (`voice_flow`, `docs/BYPASS.md`).
 phoecord-bypass.workspace = true
-phoecord-transport = { workspace = true, optional = true }
+# The config (`safe_mode` reads and writes it for the window and the CLI too).
+phoecord-transport.workspace = true
 phoecord-plugin-runtime = { workspace = true, optional = true }
 phoecord-plugins = { workspace = true, optional = true }
 phoecord-i18n = { path = "../phoecord-i18n", optional = true }
@@ -118,7 +119,6 @@ default = ["dll"]
 dll = [
     "dep:retour",
     "dep:iced-x86",
-    "dep:phoecord-transport",
     "dep:phoecord-plugin-runtime",
     "dep:phoecord-plugins",
     "dep:phoecord-i18n",
@@ -128,7 +128,7 @@ dll = [
 ]
 # What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`):
 # the CLI's proxy runs the plugins on the proxy transport.
-player = ["dep:phoecord-plugins", "dep:phoecord-transport", "dep:ureq"]
+player = ["dep:phoecord-plugins", "dep:ureq"]
 
 [dev-dependencies]
 phoecord-plugin-runtime.workspace = true
