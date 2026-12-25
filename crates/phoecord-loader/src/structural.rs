@@ -702,6 +702,7 @@ pub(crate) mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("not in this test"),
             calls: miss(),
             collapse_channels: miss(),
+            sidebar_widths: miss(),
             sounds: miss(),
             loading_tip: miss(),
             gif_send: miss(),

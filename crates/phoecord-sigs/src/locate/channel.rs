@@ -153,6 +153,42 @@ pub fn channel_sidebar(ix: &Index<'_>) -> Found<ChannelSidebar> {
     })
 }
 
+/// The functions every part of the workspace sizes the two lists at its left with, for
+/// CollapsibleUI: with `rail` and `width` answering for a hidden list, the server rail's box, the
+/// channel column, the resize handle, the user panel and the views beside them all follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SidebarWidths {
+    /// [`ChannelSidebar::width`]: the rail, its 1 px border and the channel column.
+    pub width: usize,
+    /// The width getter's caller that saves the width to the settings, which must see the user's
+    /// own width.
+    pub save: usize,
+    /// [`ChannelSidebar::rail`].
+    pub rail: usize,
+}
+
+/// The largest function saving the width; `Workspace::render`, which also calls the getter where
+/// `publish` is inlined, is far larger.
+const SAVE: usize = 0x400;
+
+/// Finds [`SidebarWidths`]: of the getter's callers the column, the publish and the render (the
+/// one far too large) are known, and exactly one more is left, which saves the width.
+pub fn sidebar_widths(ix: &Index<'_>) -> Found<SidebarWidths> {
+    let found = channel_sidebar(ix)?;
+    let callers = ix.func(found.width)?.callers();
+    let saves = callers
+        .iter()
+        .filter(|func| ![found.column, found.publish].contains(&func.start) && func.size() <= SAVE)
+        .copied()
+        .collect::<Vec<_>>();
+    let save = one("sidebar width save", &saves)?;
+    Ok(SidebarWidths {
+        width: found.width,
+        save: save.start,
+        rail: found.rail,
+    })
+}
+
 /// Whether a small function calls `func`: the width getter's callers are the
 /// column and the publish, and a getter nobody small calls is something else
 /// reading the same state.

@@ -15,6 +15,7 @@ use crate::{
         CodePatch,
         autocomplete::Autocomplete,
         calls::CallButtons,
+        channel::SidebarWidths,
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
         elements::{ElementIds, ElementLayout, ElementRules},
@@ -125,6 +126,11 @@ pub struct Targets {
     /// `ChannelSidebar::column`'s RVA (`locate::channel::channel_sidebar`); CollapseChannels
     /// (2.4.23) replaces the whole function. Kept apart from [`Targets::report`] like `tweaks`.
     pub collapse_channels: Found<usize>,
+    /// What sizes the server rail and the channel column (`locate::channel::sidebar_widths`), as
+    /// RVAs; CollapsibleUI answers for a hidden list in them. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    #[serde(default = "sidebar_widths_not_run")]
+    pub sidebar_widths: Found<SidebarWidths>,
     /// The sender of the app sounds' commands and their layout (`locate::sounds`), `send` as an
     /// RVA; NotificationVolume (P.103) turns the volume down in them. Kept apart from
     /// [`Targets::report`] like `tweaks`.
@@ -393,6 +399,10 @@ fn text_selection_not_run() -> Found<TextSelection> {
 }
 
 fn burst_toggle_not_run() -> Found<BurstToggle> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn sidebar_widths_not_run() -> Found<SidebarWidths> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1172,6 +1182,7 @@ impl Targets {
             tweaks: Tweaks::missed(&not_x86()),
             calls: Err(not_x86()),
             collapse_channels: Err(not_x86()),
+            sidebar_widths: Err(not_x86()),
             sounds: Err(not_x86()),
             loading_tip: Err(not_x86()),
             gif_send: Err(not_x86()),
@@ -1334,6 +1345,11 @@ impl Targets {
                 video: c.video,
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
+            sidebar_widths: crate::locate::channel::sidebar_widths(ix).map(|w| SidebarWidths {
+                width: rva(w.width),
+                save: rva(w.save),
+                rail: rva(w.rail),
+            }),
             loading_tip: crate::locate::loading_tip::loading_tip(ix).map(|t| LoadingTip {
                 pick: rva(t.pick),
                 ..t
@@ -1708,6 +1724,18 @@ impl Targets {
                 self.collapse_channels
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "sidebar_widths",
+                self.sidebar_widths
+                    .as_ref()
+                    .map(|w| {
+                        format!(
+                            "width {:#010x}, save {:#010x}, rail {:#010x}",
+                            w.width, w.save, w.rail
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (
