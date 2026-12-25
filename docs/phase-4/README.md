@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, as I picked
 
 ## Status
 
-**I closed it on 25.12.2026** with release 1.6.0: **25 tasks: 23 closed, 1 not needed (4.2.6), 1 goes on by itself after the release (4.5.1, ChannelTabs, ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
+**I closed it on 25.12.2026** with release 1.6.0: **26 tasks: 24 closed, 1 not needed (4.2.6), 1 goes on by itself after the release (4.5.1, ChannelTabs, ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
@@ -71,3 +71,4 @@ These do not hold 1.6.0 back.
 |:--|:--|:--|:--|
 | **4.5.1** | ChannelTabs: tabs of channels above the chat, each keeping its scroll and draft, and a bar of bookmarks (was P.86) | ibryew | open |
 | **4.5.2** | BetterGifAltText: a GIF whose name says nothing (`image0.gif`, digits only) shows its file name instead of "image" (UnLedMann's report) | jinjer | ✅ closed (2026-12-25) |
+| **4.5.3** | PhoeCord badges: PhoeCord users see each other's badge on the profile; GlobalBadges is on by default, badges of other mods are a setting | Nanda | ✅ closed (2026-12-25) |
