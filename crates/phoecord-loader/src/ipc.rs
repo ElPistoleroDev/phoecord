@@ -504,6 +504,29 @@ pub enum Msg {
         #[serde(default)]
         repeat: String,
     },
+    /// The loader can draw VoiceTimeMachine's red mark in this client: only while this connection
+    /// stays open does the proxy keep the client's sound. An older proxy drops the connection.
+    #[serde(rename = "replay.sub")]
+    ReplaySub,
+    /// What the proxy keeps now (pushed on `replay.sub`), sent before a capture begins and after it
+    /// ended. The same again is a keep-alive.
+    #[serde(rename = "replay.push")]
+    ReplayPush { state: WireReplay, seconds: u32 },
+}
+
+/// What VoiceTimeMachine does for a client.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireReplay {
+    /// The plugin is off, or its notice was not shown yet.
+    #[default]
+    Off,
+    /// It waits for a call.
+    Idle,
+    /// Sound is being kept.
+    Recording,
+    /// The call ended, its last seconds can still be saved.
+    Left,
 }
 
 /// `phoecord_plugins::spotify_controls::Links` on the wire.

@@ -87,6 +87,10 @@ pub trait UiHost: Send + Sync {
     fn fake_nitro(&self) -> Option<phoecord_plugins::fake_nitro_view::Rules> {
         None
     }
+    /// How many seconds VoiceTimeMachine keeps; `None` while it is off.
+    fn voice_replay(&self) -> Option<u32> {
+        None
+    }
     /// Every plugin the settings tab lists (2.3.3), labels in the user's language.
     fn plugins(&self) -> Vec<ipc::PluginInfo> {
         Vec::new()
@@ -607,6 +611,15 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     GATE_TICK,
                 );
             }
+            Msg::ReplaySub => {
+                break crate::voice_replay::serve(
+                    &mut writer,
+                    ipc::served_client(),
+                    &|| UI.get().and_then(|ui| ui.voice_replay()),
+                    &crate::voice_replay::Windows,
+                    crate::voice_replay::TICK,
+                );
+            }
             Msg::ProfileGet { id, user } => {
                 let (url, body) = crate::profile_cache::get(user).unzip();
                 if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
@@ -634,6 +647,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::FakeNitroPush { .. }
             | Msg::SpotifyPush { .. }
             | Msg::MicPush { .. }
+            | Msg::ReplayPush { .. }
             | Msg::ProfileData { .. }
             | Msg::MessageCommands { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
@@ -1311,6 +1325,9 @@ pub(crate) fn reply_to<W: Write>(w: &mut W, m: &Msg) -> std::io::Result<()> {
 pub fn spawn(config: PathBuf) {
     // SoundboardToVoice's way to the microphone in the client (P.72).
     phoecord_plugins::soundboard_to_voice::set_mixer(crate::mic_relay::shared());
+    // VoiceTimeMachine's sound is captured here.
+    #[cfg(windows)]
+    phoecord_plugins::voice_time_machine::set_capturing(crate::voice_replay::client);
     #[cfg(any(windows, unix))]
     {
         let sink: Sink = Arc::new(|line| tracing::info!("{line}"));

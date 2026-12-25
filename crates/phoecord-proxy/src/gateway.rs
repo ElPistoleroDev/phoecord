@@ -92,7 +92,8 @@ pub async fn upgrade(
     })
     .await?;
 
-    tokio::spawn(async move {
+    let peer = crate::mic_relay::CLIENT.try_with(|peer| *peer).ok();
+    tokio::spawn(crate::mic_relay::of_client(peer, async move {
         let _counted = counted;
         let upgraded = match hyper::upgrade::on(req).await {
             Ok(u) => u,
@@ -111,7 +112,7 @@ pub async fn upgrade(
         if let Err(e) = result {
             tracing::debug!("gateway connection ended: {e:#}");
         }
-    });
+    }));
 
     let mut r = Response::new(empty());
     *r.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
@@ -276,6 +277,9 @@ where
     // connection is their account's newest one (a voice state: see `LiveGateways::push`);
     // `live` unregisters it when the bridge ends.
     let (live, mut live_rx) = app.live.register();
+    // Whether you are in voice, for VoiceTimeMachine: also while it is off.
+    let mut place = phoecord_plugins::voice_time_machine::place::shared_places()
+        .follow(crate::voice_replay::client());
 
     loop {
         tokio::select! {
@@ -312,6 +316,7 @@ where
                             session = v.id_at(&["d", "user", "id"]).or(session);
                             live.belongs_to(session);
                         }
+                        place.frame(session, name.as_deref().unwrap_or_default(), &v);
                         let d = app.on_dispatch_as(session, v);
                         if name.as_deref() == Some("READY") && !app.engine.missing_guilds(session).is_empty() {
                             app.complete_missing_guilds(session);

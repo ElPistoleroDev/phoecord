@@ -28,6 +28,14 @@ tokio::task_local! {
     pub static CLIENT: SocketAddr;
 }
 
+/// Runs `f`, a task of its own, for the connection from `peer`: what it hears is that client's.
+pub async fn of_client<F: Future>(peer: Option<SocketAddr>, f: F) -> F::Output {
+    match peer {
+        Some(peer) => CLIENT.scope(peer, f).await,
+        None => f.await,
+    }
+}
+
 /// One client's `mic.sub` connection.
 struct Loader {
     id: u64,

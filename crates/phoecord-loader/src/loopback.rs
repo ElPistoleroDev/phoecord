@@ -6,8 +6,7 @@
 //!
 //! [`Loopback::start`] opens the capture on a thread of its own and says whether that worked. The
 //! thread hands on mono samples at [`RATE`], and none after [`IDLE_MS`] without any. (Windows 11
-//! gives the silence of a process that plays nothing too, seen 2026-12-25; the volume is the one
-//! after the process's own slider in the volume mixer.) It ends with [`Loopback`]'s drop, or by
+//! gives the silence of a process that plays nothing too, seen 2026-12-25.) It ends with [`Loopback`]'s drop, or by
 //! itself on an error ([`Loopback::ended`]), as when the sound service restarts.
 //!
 //! The COM objects are called by their vtables, as in [`crate::webview`]. The way to open the

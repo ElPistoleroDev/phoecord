@@ -31,6 +31,7 @@ pub mod server;
 pub mod timers;
 pub mod timing;
 pub mod trust;
+pub mod voice_replay;
 
 pub use phoecord_transport::{DispatchResult, Effects, Engine, RequestOutcome, SendResult};
 pub use phoecord_transport::{account, config, host, queued_frame};
@@ -719,6 +720,15 @@ impl ipc::UiHost for Proxy {
         })
     }
 
+    fn voice_replay(&self) -> Option<u32> {
+        use phoecord_plugins::voice_time_machine::{PLUGIN_ID, SECONDS, seconds_of};
+        self.runs(PLUGIN_ID).then(|| {
+            let config = self.cfg();
+            let table = config.plugins.get(PLUGIN_ID);
+            seconds_of(table.and_then(|t| t.get(SECONDS)).and_then(number))
+        })
+    }
+
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {
         self.engine
             .menu_items()
@@ -821,6 +831,11 @@ impl ipc::UiHost for Proxy {
             })
             .collect()
     }
+}
+
+/// A whole number as the settings page or a hand writes it.
+fn number(v: &toml::Value) -> Option<i64> {
+    v.as_integer().or_else(|| v.as_float().map(|f| f as i64))
 }
 
 /// The rights in a package's `plugin.toml`; none when it is missing or broken (the runtime
