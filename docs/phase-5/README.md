@@ -18,7 +18,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## What is known
 
-- The app's layout, the bridge and how to get in: [`ai/android-facts.md`](ai/android-facts.md), read in another mod's open code, not checked by us yet.
+- The app's layout, the bridge and how to get in: [`ai/android-facts.md`](ai/android-facts.md), not checked by us yet.
 - Requests and the gateway seem to pass through a bridge between Rust and Java. If that holds, the network plugins need no address in Discord's library.
 
 - The interface of Phoenix on phones is the system's own, not GPUI. The logic in Rust is shared with the desktop.
