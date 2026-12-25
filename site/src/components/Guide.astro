@@ -39,17 +39,17 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
       {sec.blocks.map((b) => {
         if ("plugins" in b) return (
           <div class="wiki-table">
-            <table>
+            <table class="settings-table">
               <thead><tr><th>{w.table.plugin}</th><th>{w.table.what}</th><th>{w.table.state}</th><th>{w.table.note}</th></tr></thead>
               <tbody>
                 {b.plugins.map(({ name, note }) => {
                   const p = plugin(name);
                   return (
                     <tr>
-                      <td><a href={href(p)}>{p.name}</a></td>
-                      <td>{pluginText(lang, name) ?? p.description}</td>
-                      <td><span class={`st ${p.status}`}>{states[p.status]}</span></td>
-                      <td set:html={html(note ?? "")} />
+                      <td data-label={w.table.plugin}><a href={href(p)}>{p.name}</a></td>
+                      <td data-label={w.table.what}>{pluginText(lang, name) ?? p.description}</td>
+                      <td data-label={w.table.state}><span class={`st ${p.status}`}>{states[p.status]}</span></td>
+                      <td data-label={w.table.note} set:html={html(note ?? "")} />
                     </tr>
                   );
                 })}
@@ -59,14 +59,14 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
         );
         if ("matches" in b) return (
           <div class="wiki-table">
-            <table>
+            <table class="settings-table">
               <thead><tr><th>{w.table.theirs}</th><th>{w.table.ours}</th><th>{w.table.note}</th></tr></thead>
               <tbody>
                 {b.matches.map((m) => (
                   <tr>
-                    <td>{m.theirs}</td>
-                    <td>{m.ours.map(plugin).map((p, i) => <>{i > 0 && ", "}<a href={href(p)}>{p.name}</a></>)}</td>
-                    <td set:html={html(m.note ?? "")} />
+                    <td data-label={w.table.theirs}>{m.theirs}</td>
+                    <td data-label={w.table.ours}>{m.ours.map(plugin).map((p, i) => <>{i > 0 && ", "}<a href={href(p)}>{p.name}</a></>)}</td>
+                    <td data-label={w.table.note} set:html={html(m.note ?? "")} />
                   </tr>
                 ))}
               </tbody>

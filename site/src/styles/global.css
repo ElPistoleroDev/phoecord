@@ -334,7 +334,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .wiki-table tr:last-child td { border-bottom: 0; }
 .wiki-table th { background: var(--surface); color: var(--muted); font-size: 14.4px; font-weight: 600; }
 /* ---------- Guides: one column, the wiki's blocks ---------- */
-.guide { padding-top: 0; }
+.guide { padding-top: 50px; }
 .guide .doc-hero { padding-top: 14px; }
 .guide .doc-lead { margin-bottom: 12px; }
 .guide-meta { margin: 0; color: var(--muted); font-size: 15.5px; }
@@ -572,4 +572,5 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .settings-table td { padding: 2px 0; border: 0; }
   .settings-table td:first-child { font-weight: 600; }
   .settings-table td[data-label]:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
+  .settings-table td:empty { display: none; }
 }

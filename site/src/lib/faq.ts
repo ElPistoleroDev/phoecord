@@ -257,7 +257,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What languages does it speak?",
-          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1) and Turkish (since 1.5.6): the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site is in English and Russian.",
+          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1) and Turkish (since 1.5.6): the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site is in English and Russian, and the [guides](/guides) are in Turkish too.",
         },
       ],
     },
@@ -591,7 +591,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "На каких языках он работает?",
-          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1) и турецком (с 1.5.6): берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт на английском и русском.",
+          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1) и турецком (с 1.5.6): берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт на английском и русском, а [инструкции](/ru/guides) есть и на турецком.",
         },
       ],
     },
