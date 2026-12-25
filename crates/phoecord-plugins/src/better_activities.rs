@@ -297,11 +297,11 @@ impl State {
         let Some(id) = p.id_at(&["user", "id"]).or_else(|| p.id_at(&["user_id"])) else {
             return;
         };
-        let offline = p.str_at(&["status"]) == Some("offline");
-        let list = if offline {
-            Vec::new()
-        } else {
-            activities_of(p.get("activities"))
+        let list = match p.get("activities") {
+            _ if p.str_at(&["status"]) == Some("offline") => Vec::new(),
+            list @ Some(Val::List(_)) => activities_of(list),
+            // A presence may carry the status alone: what they do stays as known.
+            _ => return,
         };
         self.set(id, list);
     }
@@ -645,6 +645,26 @@ mod tests {
             r#"{"user":{"id":"5"},"status":"offline","activities":[]}"#,
         );
         assert!(model.of(5).is_empty());
+    }
+
+    #[test]
+    fn a_presence_without_activities_keeps_the_known_ones() {
+        let model = Arc::new(Activities::default());
+        let p = BetterActivities::with_model(model.clone());
+        let mut h = Rec::default();
+        let mut tell = |d: &str| {
+            dispatch(&p, &mut h, "PRESENCE_UPDATE", d);
+            model.of(5).len()
+        };
+        let plays = r#"{"user":{"id":"5"},"status":"online","activities":[{"type":0,"name":"G"}]}"#;
+        assert_eq!(tell(plays), 1);
+        assert_eq!(tell(r#"{"user":{"id":"5"},"status":"idle"}"#), 1);
+        assert_eq!(
+            tell(r#"{"user":{"id":"5"},"status":"idle","activities":[]}"#),
+            0
+        );
+        assert_eq!(tell(plays), 1);
+        assert_eq!(tell(r#"{"user":{"id":"5"},"status":"offline"}"#), 0);
     }
 
     #[test]
