@@ -22,3 +22,8 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.2.5 | complete | Nanda (owner) | `fixReceived` in FixEmbeds, off by default, from fixed mirrors only; the label names what the mirror sees
 2026-12-25 | 4.3.2 | complete | Nanda (owner) | a typed volume in VolumeBooster, written where Discord's own slider writes it
 2026-12-25 | 4.3.3 | complete | Nanda (owner) | WaitForSlot: a card with "Join", a sound and a notification; never joins by itself
+2026-12-25 | 4.4.1 | complete | Nanda (owner) | themes from a link, Quick CSS over any theme, icon packs (Windows, Linux x64); not seen live
+2026-12-25 | 4.4.2 | complete | Nanda (owner) | backgrounds that move, under the window on Windows, no hook; not seen live
+2026-12-25 | 4.4.3 | complete | Nanda (owner) | HorizontalServerList, top or bottom; not seen live
+2026-12-25 | 4.2.3 | complete | Nanda (owner) | SplitLargeMessages, up to 10 messages; not seen live
+2026-12-25 | 4.2.4 | complete | Nanda (owner) | FormattingBar: Phoenix has the bar already, the plugin adds the code block button and the choice of buttons; not seen live

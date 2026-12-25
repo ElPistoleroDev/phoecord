@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **22 tasks for release 1.6.0: 10 closed (4.1.1, 4.1.2, 4.1.3, 4.2.1, 4.2.2, 4.2.5, 4.3.1, 4.3.2, 4.3.3, 4.4.5), 1 not needed (4.2.6), 11 in work.** Owner of every task: Nanda.
+25.12.2026: **22 tasks for release 1.6.0: 15 closed (4.1.1, 4.1.2, 4.1.3, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.3.1, 4.3.2, 4.3.3, 4.4.1, 4.4.2, 4.4.3, 4.4.5), 1 not needed (4.2.6), 6 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -35,8 +35,8 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 |:--|:--|:--|:--|
 | **4.2.1** | A voice message button in the chat bar, with listening before sending | Nanda | ✅ closed (2026-12-25) |
 | **4.2.2** | SuperReactionTweaks: a setting that makes every reaction a super reaction | Nanda | ✅ closed (2026-12-25) |
-| **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | 🛠 in work |
-| **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | 🛠 in work |
+| **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | ✅ closed (2026-12-25) |
+| **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | ✅ closed (2026-12-25) |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | ✅ closed (2026-12-25) |
 | **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (seen live by the owner) |
 | **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | 🛠 in work |
@@ -56,8 +56,8 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **4.4.1** | Themes installed from a link, Quick CSS on top of any theme, icon packs | Nanda | 🛠 in work |
-| **4.4.2** | Animated backgrounds | Nanda | 🛠 in work |
-| **4.4.3** | HorizontalServerList: the server list as a row | Nanda | 🛠 in work |
+| **4.4.1** | Themes installed from a link, Quick CSS on top of any theme, icon packs | Nanda | ✅ closed (2026-12-25) |
+| **4.4.2** | Animated backgrounds | Nanda | ✅ closed (2026-12-25) |
+| **4.4.3** | HorizontalServerList: the server list as a row | Nanda | ✅ closed (2026-12-25) |
 | **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | 🛠 in work |
 | **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | ✅ closed (2026-12-25) |
