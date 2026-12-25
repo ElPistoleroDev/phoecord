@@ -5,7 +5,7 @@
 //! effect = "theme"        # "theme" (default: what the theme's [background] says), "none",
 //!                         # "gradient", "waves", "stars" or "aurora"
 //! fps = 30                # 10 to 60
-//! panels = 75             # how opaque Discord's panels are over an effect, 20 to 100 percent
+//! panels = 65             # how opaque Discord's panels are over an effect, 20 to 100 percent
 //! pause_unfocused = true
 //! ```
 
@@ -68,7 +68,7 @@ impl Default for Settings {
         Settings {
             choice: Choice::Theme,
             fps: 30,
-            panels: 75,
+            panels: 65,
             pause_unfocused: true,
         }
     }

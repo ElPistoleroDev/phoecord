@@ -119,7 +119,7 @@ background** is "As the theme says" by default (no built-in theme says anything,
 [background_effect]
 effect = "theme"         # "theme", "none", "gradient", "waves", "stars" or "aurora"
 fps = 30                 # the most frames a second, 10 to 60
-panels = 75              # how solid Discord's panels are over an effect picked here or by a theme, in percent
+panels = 65              # how solid Discord's panels are over an effect picked here or by a theme, in percent
 pause_unfocused = true   # stand still while another program is in use
 ```
 

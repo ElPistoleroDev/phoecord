@@ -286,10 +286,15 @@ pub fn dress(theme: &crate::theme::Theme, look: Look) -> crate::theme::Theme {
     theme
 }
 
-/// A line in the loader's log.
+/// A line in the loader's log; in a test on the screen, not in the log of this computer's PhoeCord.
 #[cfg(windows)]
 fn say(line: &str) {
-    Logger::from_env().log(&format!("animated background: {line}"));
+    let line = format!("animated background: {line}");
+    if cfg!(test) {
+        println!("{line}");
+    } else {
+        Logger::from_env().log(&line);
+    }
 }
 
 /// Reads the settings at the client's start and gives the layer its first job.
@@ -378,7 +383,7 @@ mod tests {
             assert_eq!(look(&shared), Look::default(), "{status:?}");
         }
         shared.status = Status::Showing;
-        assert_eq!(look(&shared).veil, Some(191));
+        assert_eq!(look(&shared).veil, Some(165));
         // A theme with a picture has made its own surfaces translucent.
         shared.job = Some(Job {
             scene: Scene::Movie {
