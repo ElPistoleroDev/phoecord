@@ -49,10 +49,14 @@ pub fn apply(config: &Config) {
 /// off, and when it is more than allowed. The tier FakeNitro remembers comes before the client's
 /// answer, which is then the faked one.
 pub fn parts(text: &str, limit: usize) -> Option<usize> {
-    let max = MAX_PARTS.load(Ordering::Relaxed);
     let real = shared_view().real_premium().map(|t| limit_for(Some(t)));
+    fits(text, real.unwrap_or(limit))
+}
+
+fn fits(text: &str, limit: usize) -> Option<usize> {
+    let max = MAX_PARTS.load(Ordering::Relaxed);
     (max > 0)
-        .then(|| split::parts_of(text, real.unwrap_or(limit), max))
+        .then(|| split::parts_of(text, limit, max))
         .flatten()
 }
 
@@ -235,14 +239,14 @@ mod tests {
         let apply = |text: &str| apply(&toml::from_str(text).unwrap());
         let long = "word ".repeat(1000);
         apply("[plugins.split_large_messages]\nmaxParts = 5");
-        assert_eq!(parts(&long, 2000), None, "off");
+        assert_eq!(fits(&long, 2000), None, "off");
         apply("[plugins.split_large_messages]\nenabled = true");
-        assert_eq!(parts(&long, 2000), Some(3));
-        assert_eq!(parts(&long, 4000), Some(2));
-        assert_eq!(parts("hi", 2000), Some(1));
+        assert_eq!(fits(&long, 2000), Some(3));
+        assert_eq!(fits(&long, 4000), Some(2));
+        assert_eq!(fits("hi", 2000), Some(1));
         apply("[plugins.split_large_messages]\nenabled = true\nmaxParts = 2");
-        assert_eq!(parts(&long, 2000), None, "too many");
+        assert_eq!(fits(&long, 2000), None, "too many");
         apply("[plugins.split_large_messages]\nenabled = false");
-        assert_eq!(parts(&long, 2000), None);
+        assert_eq!(fits(&long, 2000), None);
     }
 }
