@@ -34,7 +34,7 @@ Collected on 25.12.2026, from builds 356207 to 359211. Checked against 361205 th
 | The gateway's messages are already inflated | only with `zstd-stream`; on the `zlib-stream` fallback they are compressed |
 | `GuestHost.invoke`, `GuestHost.applyOps`, `WasmRuntime.nativeDispatch` | confirmed |
 | Names are numbers from a table in the dex | confirmed, on 359024 too |
-| The network plugins need no locator at all | true for NoTrack; for MessageLogger the event table in `libapp.so` is the better way |
+| The network plugins need no locator at all | true for NoTrack; for MessageLogger the event table in `libapp.so` looked the better way, 5.2.2 took the bridge after all (`android-361205.md`) |
 | `nativeDispatch` is honoured only on `wasm-guest` | Java calls it there; whether the library refuses other threads is not checked |
 | Filtering through the JNI function table | not checked |
 | Drawing operations not from the main thread; everything under "Getting in" | not checked |

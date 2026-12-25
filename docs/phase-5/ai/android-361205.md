@@ -7,7 +7,7 @@ Read on 25.12.2026 from 361.5 Alpha (`versionCode` 361205), with 359.24 Stable (
 | Need | Way | State |
 |:--|:--|:--|
 | NoTrack | the bridge, `Networking.request` | Discord's own analytics (`/science`, `/metrics/v2`) pass there |
-| MessageLogger | the table of gateway events inside `libapp.so` | create, update, delete and bulk delete found on both builds |
+| MessageLogger | the table of gateway events inside `libapp.so` | create, update, delete and bulk delete found on both builds; 5.2.2 uses the bridge instead, see below |
 | `READY`, `READY_SUPPLEMENTAL`, sending | the bridge | the path is known; the event table does not serve these two |
 | Our engine and network plugins | a separate Android crate | they pass `cargo check` for `aarch64-linux-android` unchanged |
 
@@ -59,6 +59,12 @@ Read from the host library and the app's Java; the code is built and tested on a
 - **An answer of our own.** Rust takes events only on its own thread and not from inside its call. `GuestHost.turnFailed()` queues a task that calls `nativeDispatch` with an empty array on that thread; ours exchanges the empty array for the answer. A request is held back only once the answer is queued.
 - **A miss** (a class, a method, the table of names, the engine) leaves Discord as if we were not there, with one line in the log. Requests before the first event a guest gets pass too.
 - **NoTrack** answers `/science` and `/metrics/v2` with 204, as an `@http` event with `id` and `status`. What it does not stop is below, "What passes the bridge by".
+- **MessageLogger** reads the gateway in the `@ws` events of `nativeDispatch` batches, not in the event table inside `libapp.so`: the way in is there already, it needs no address, it shows `READY`, and events of our own can go the same way. A delete goes on as a `MESSAGE_UPDATE` with the same `s`; a dropped event keeps its `s` under a name the client does not know. A loaded history is read and changed in the `@http` answers.
+- **What it shows.** "Deleted" and the earlier versions as text in the message. No red rows, menu entries or confirmation window. Phoenix's own message cache is not read: a second SQLite in the process could take away the locks Discord's holds on the file.
+- **What it does not see.** With `zlib-stream` or ETF instead of JSON every event passes as it came.
+- **Its file.** `<files>/phoecord/plugins/message_logger/messages.jsonl` in the app's private folder, one line per kept delete or edit, trimmed above 16 MB, written on Discord's `wasm-guest` thread.
+- **Cost.** While a gateway plugin is on, every dispatch is parsed, as on the desktop. A made-up `READY` of 2.9 MB takes 80 ms on a Mac, on the thread that calls `nativeDispatch`; a phone is slower.
+- Both plugins are always on until there are switches (5.2.3). Gateway messages of plugins to Discord have no way out here yet; neither of the two sends any.
 - The log is also in logcat: `adb logcat -s PhoeCord`.
 
 ## The event table
@@ -96,6 +102,7 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 
 - Does Phoenix accept our own 204 answer to a request, and a changed event?
 - Can ART's JNI table be changed, and do the rebound natives take effect?
-- Is the gateway JSON on Android? The library can do ETF too.
+- Does Phoenix take a changed event whose `rawLength` is no longer its length, and events of ours without `s`?
+- **First of all:** is the gateway JSON on Android? The library can do ETF too.
 - What do the host's checks for unexpected libraries do? Only their names were seen (`integrity_native_libs`, `unexpected_libs`).
 - Does an OTA update of `libapp.so` (now that we know how one is applied and found, "Discord's own update of `libapp.so`" above) land on top of our patched split, and does it undo the `DT_NEEDED` rename?
