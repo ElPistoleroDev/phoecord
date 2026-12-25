@@ -20,7 +20,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 moved to Phase 4 (P.86) | none |
 | [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc); 3.4.6 deferred |
 | [Phase 4](phase-4/README.md) | 25 | none for 1.6.0; after it 4.5.1 (ChannelTabs, ibryew) |
-| [Phase 5](phase-5/README.md) | 8 | 4 closed, 4 open: the Android trial (ken, Nanda) |
+| [Phase 5](phase-5/README.md) | 8 | 4 closed, 4 open: the Android trial (ken, matvee, Nanda) |
 
 ---
 

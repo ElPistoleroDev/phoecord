@@ -37,7 +37,7 @@ In this order: each task needs the one before it.
 | **5.1.1** | Discord's Android app taken apart: which library holds Phoenix, for which processors, how it is loaded, how the interface talks to it; the version written down | ken | ✅ [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.1.2** | The way for the network plugins. First the bridge between Rust and Java: do requests and the gateway pass through it, can they be read and changed there. Only if not: our locators for the gateway and the requests on that library. The answer: go on or stop | ken | ✅ go on: [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a program that patches the user's own APK and signs it with all its splits | ken | ✅ closed (2026-12-25): `phoecord-loader-android`, `phoecord-android-patcher` |
-| **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken | Nanda | open |
+| **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken | matvee | open |
 
 ### Stage 5.2. First plugins
 
