@@ -4,7 +4,7 @@ fn start(at: u64, on: &[&str]) -> Start {
     Start {
         at,
         build: "2.0.1".into(),
-        phoecord: "1.5.12".into(),
+        phoecord: "1.6.0".into(),
         on: on
             .iter()
             .map(|id| (id.to_string(), "1".to_string()))
