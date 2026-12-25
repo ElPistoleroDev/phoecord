@@ -605,6 +605,9 @@ gui-credits-simple-icons = Ikony kont: Simple Icons (CC0)
 gui-credits-midnight = Motyw Midnight: Midnight autorstwa refact0r (MIT)
 gui-credits-catppuccin = Motywy Catppuccin: Catppuccin dla Discorda (MIT)
 gui-credits-clearvision = Motyw ClearVision: ClearVision v7 autorstwa ClearVision Team (Apache-2.0)
+gui-credits-dark-matter = Motyw Dark Matter: Dark Matter autorstwa Tropical i Hammock (MIT)
+gui-credits-discord-plus = Motyw Discord+: Discord+ autorstwa PlusInsta (MIT)
+gui-credits-anime = Motyw NotAnotherAnimeTheme: autorstwa puckzxz (Unlicense)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = włączenie loadera dla Discorda { $channel }

@@ -604,6 +604,9 @@ gui-credits-simple-icons = Hesap simgeleri: Simple Icons (CC0)
 gui-credits-midnight = Midnight teması: Midnight, yapımcı: refact0r (MIT)
 gui-credits-catppuccin = Catppuccin temaları: Catppuccin for Discord (MIT)
 gui-credits-clearvision = ClearVision teması: ClearVision v7, yapımcı: ClearVision Team (Apache-2.0)
+gui-credits-dark-matter = Dark Matter teması: Dark Matter, yapımcı: Tropical ve Hammock (MIT)
+gui-credits-discord-plus = Discord+ teması: Discord+, yapımcı: PlusInsta (MIT)
+gui-credits-anime = NotAnotherAnimeTheme teması: yapımcı: puckzxz (Unlicense)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = Discord { $channel } için yükleyici tercihi

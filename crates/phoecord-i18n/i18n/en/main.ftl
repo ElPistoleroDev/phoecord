@@ -604,6 +604,9 @@ gui-credits-simple-icons = Account icons: Simple Icons (CC0)
 gui-credits-midnight = Midnight theme: Midnight by refact0r (MIT)
 gui-credits-catppuccin = Catppuccin themes: Catppuccin for Discord (MIT)
 gui-credits-clearvision = ClearVision theme: ClearVision v7 by the ClearVision Team (Apache-2.0)
+gui-credits-dark-matter = Dark Matter theme: Dark Matter by Tropical and Hammock (MIT)
+gui-credits-discord-plus = Discord+ theme: Discord+ by PlusInsta (MIT)
+gui-credits-anime = NotAnotherAnimeTheme: by puckzxz (Unlicense)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = loader opt-in for Discord { $channel }

@@ -59,7 +59,10 @@ pub struct Card {
 /// attribution), so the setup knows them by id: PhoeCord's own, Midnight and system24 by refact0r (MIT,
 /// `LICENSES/MIT-midnight-discord.txt`, `LICENSES/MIT-system24.txt`) and ClearVision by the ClearVision Team (Apache-2.0,
 /// `LICENSES/Apache-2.0-clearvision.txt`). Cyberpunk is PhoeCord's own, after bielak's look (its
-/// docs say so; nothing of that theme is copied); so is Modern Glass, after Alexis Modern.
+/// docs say so; nothing of that theme is copied); so is Modern Glass, after Alexis Modern. Dark
+/// Matter and Discord+ are MIT too (`LICENSES/MIT-dark-matter.txt`,
+/// `LICENSES/MIT-discord-plus.txt`), NotAnotherAnimeTheme is in the public domain; a theme that
+/// ships without its picture says so here.
 pub fn credit(id: &str) -> Option<&'static str> {
     match id {
         "midnight" | "system24" => Some("refact0r (MIT)"),
@@ -67,6 +70,9 @@ pub fn credit(id: &str) -> Option<&'static str> {
             Some("Catppuccin (MIT)")
         }
         "clearvision" => Some("ClearVision Team (Apache-2.0)"),
+        "dark-matter" => Some("Tropical and Hammock (MIT), without its picture"),
+        "discord-plus" => Some("PlusInsta (MIT)"),
+        "not-another-anime-theme" => Some("puckzxz (Unlicense), without its pictures"),
         "default" | "light" | "high-contrast" => Some("PhoeCord"),
         "cyberpunk" => Some("PhoeCord, after bielak's Cyberpunk 2077"),
         "modern-glass" | "modern-glass-light" => {

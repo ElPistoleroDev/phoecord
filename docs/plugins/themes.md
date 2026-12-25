@@ -141,6 +141,9 @@ In [`themes/`](../../themes/) of the repository:
 | `catppuccin-latte.toml`, `catppuccin-frappe.toml`, `catppuccin-macchiato.toml`, `catppuccin-mocha.toml` | Catppuccin's four flavours (MIT), colours only: [`docs/themes/catppuccin.md`](../themes/catppuccin.md) |
 | `cyberpunk.toml` | Cyberpunk, PhoeCord's own, inspired by bielak's "Cyberpunk 2077" BetterDiscord theme (nothing copied: it has no licence): neon red lines, cyan text, yellow mentions and selection, black and wine panels, square boxes with a cut corner, Rajdhani from `themes/fonts/`; what it does and can't: [`docs/themes/cyberpunk.md`](../themes/cyberpunk.md) |
 | `modern-glass.toml`, `modern-glass-light.toml` | Modern Glass, PhoeCord's own, inspired by Alexis Modern by AlexisJonsson and its Revamped version by hxntxihero (nothing copied: they have no licence): one flat base, the chat a rounded card, a pill message box, a floating dock, a near-white or near-black accent; the light one is for Discord's Light appearance; what matches and what can't be done: [`docs/themes/modern-glass.md`](../themes/modern-glass.md) |
+| `dark-matter.toml` | Dark Matter by Tropical and Hammock (MIT): dark blue-black panels, an ice blue accent; without its picture, whose author is not known: [`docs/themes/dark-matter.md`](../themes/dark-matter.md) |
+| `discord-plus.toml` | Discord+ by PlusInsta (MIT): plum panels with round corners and gaps over its own sunset picture (by link): [`docs/themes/discord-plus.md`](../themes/discord-plus.md) |
+| `not-another-anime-theme.toml` | NotAnotherAnimeTheme by puckzxz (Unlicense): one dark shade over the whole window, a green accent; without its pictures, whose artists are not named: [`docs/themes/not-another-anime-theme.md`](../themes/not-another-anime-theme.md) |
 
 A built-in theme an update adds is written to the themes folder at start and when the Themes page
 opens, only when PhoeCord never wrote it before: one you deleted stays deleted and an edited copy

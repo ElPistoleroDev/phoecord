@@ -1,0 +1,338 @@
+# Discord+ (built-in theme): plum panels with round corners, a gap apart, over a sunset picture.
+#
+# Discord+ 3.4.1 by PlusInsta (Paulo Ødegård), MIT (LICENSES/MIT-discord-plus.txt),
+# https://github.com/PlusInsta/discord-plus, commit 8a5628ffc6bcb284306d25c075e6a2d70463d6bf. A
+# port of its settings and src/DiscordPlus-source.theme.css, written by hand: what is the same and
+# what differs is docs/themes/discord-plus.md.
+#
+# The picture is the theme's own, "Moonlit Dusk" (2018), drawn by its author (the file they publish
+# with the theme names them as its creator). It is loaded from where the theme loads it, at 4000 x
+# 3000; PhoeCord does not ship it. Put any https link or a picture file here (next to the theme
+# file, or an absolute path) to use your own; delete [background] for none.
+#
+# Needs Discord's Dark appearance (Settings > Appearance).
+
+name = "Discord+"
+
+[background]
+image = "https://i.imgur.com/3AiL3yN.png"
+
+[colors]
+# The surfaces Phoenix fills the window with are see-through: every panel's own colour is an element
+# rule below, over the window's.
+app-frame-background = "#00000000"
+app-frame-border = "#00000000"
+background-base-low = "#00000000"
+background-base-lower = "#00000000"
+background-base-lowest = "#00000000"
+background-secondary-alt = "#00000000"
+channel-background-default = "#00000000"
+chat-background = "#00000000"
+chat-background-default = "#00000000"
+home-background = "#00000000"
+panel-bg = "#00000000"
+
+# Popouts, menus and dialogs: --dplus-bgc-popout, more solid than its 80% (Phoenix cannot blur what
+# is under them). Cards: --dplus-bgc-ui-card.
+background-surface-high = "#0a0307f5"
+background-surface-higher = "#0a0307f5"
+bg-surface-raised = "#0a0307f5"
+modal-background = "#0a0307f5"
+user-profile-overlay-background = "#0a0307f5"
+background-surface-highest = "#14050ff5"
+modal-footer-background = "#00000000"
+user-profile-toolbar-background = "#00000000"
+card-background-default = "#291623cc"
+card-secondary-bg = "#291623cc"
+embed-background = "#0a030799"
+embed-background-alternate = "#0a030799"
+background-code = "#0a0307cc"
+guild-folder-background = "#39132d87"
+background-scrim = "#000000b3"
+
+# Quiet washes and lines.
+background-mod-subtle = "#ffffff0d"
+background-mod-muted = "#ffffff0d"
+background-accent = "#ffffff0d"
+background-mod-normal = "#ffffff14"
+background-mod-strong = "#ffffff1f"
+border-muted = "#ffffff0f"
+border-subtle = "#ffffff0f"
+border-normal = "#ffffff0f"
+chat-border = "#ffffff0f"
+user-profile-border = "#ffffff0f"
+user-profile-toolbar-border = "#ffffff0f"
+border-strong = "#ffffff29"
+border-focus = "#e085c2"
+
+# Text: Discord's own light greys (the theme keeps them), the quiet ones a little lighter, so every
+# text is at least 4.5:1; links at the theme's hue, 197.
+text-strong = "#ffffff"
+redesign-channel-name-text = "#ffffff"
+interactive-text-active = "#ffffff"
+interactive-icon-active = "#ffffff"
+icon-strong = "#ffffff"
+control-icon-only-icon-active = "#ffffff"
+text-default = "#dbdee1"
+text-code = "#dbdee1"
+input-text-default = "#dbdee1"
+text-subtle = "#c4c9ce"
+app-message-embed-secondary-text = "#c4c9ce"
+text-muted = "#babfc6"
+chat-text-muted = "#babfc6"
+textbox-markdown-syntax = "#babfc6"
+text-status-offline = "#babfc6"
+channel-text-area-placeholder = "#babfc6"
+input-placeholder-text-default = "#babfc6"
+channels-default = "#b5bac1"
+channel-icon = "#b5bac1"
+interactive-text-default = "#b5bac1"
+interactive-icon-default = "#b5bac1"
+icon-default = "#b5bac1"
+icon-subtle = "#b5bac1"
+control-icon-only-icon-default = "#b5bac1"
+input-icon-default = "#b5bac1"
+interactive-text-hover = "#dbdee1"
+interactive-icon-hover = "#dbdee1"
+control-icon-only-icon-hover = "#dbdee1"
+redesign-channel-name-muted-text = "#b8bdc4"
+interactive-muted = "#b8bdc4"
+icon-muted = "#b8bdc4"
+text-link = "#3dc8ff"
+icon-link = "#3dc8ff"
+text-brand = "#e699cc"
+
+# Rows: --dplus-bgc-ui-card-hover, --dplus-bgc-radiobar-selected.
+interactive-background-hover = "#35182bcc"
+control-icon-only-background-hover = "#35182bcc"
+user-profile-background-hover = "#35182bcc"
+user-profile-overlay-background-hover = "#35182bcc"
+interactive-background-selected = "#4d193bcc"
+interactive-background-active = "#4d193bcc"
+control-icon-only-background-active = "#4d193bcc"
+message-background-hover = "#1f081799"
+
+# The accent (hue 320, 60%, 31%): --dplus-accent-ui, --dplus-accent-ui-hover; a light form of it for
+# thin marks.
+background-brand = "#7e205f"
+control-primary-background-default = "#7e205f"
+control-primary-border-default = "#7e205f"
+checkbox-background-selected-default = "#7e205f"
+radio-background-selected-default = "#7e205f"
+switch-background-selected-default = "#7e205f"
+interactive-accent-background-selected = "#7e205f"
+badge-primary-background = "#7e205f"
+badge-primary-border = "#7e205f"
+control-primary-background-hover = "#581240"
+control-primary-background-active = "#581240"
+control-primary-border-hover = "#581240"
+control-primary-border-active = "#581240"
+checkbox-background-selected-hover = "#581240"
+radio-background-selected-hover = "#581240"
+switch-background-selected-hover = "#581240"
+interactive-accent-background-hover = "#581240"
+control-primary-text-default = "#ffffff"
+control-primary-text-hover = "#ffffff"
+control-primary-text-active = "#ffffff"
+control-primary-icon-default = "#ffffff"
+control-primary-icon-hover = "#ffffff"
+control-primary-icon-active = "#ffffff"
+badge-primary-text = "#ffffff"
+checkbox-icon-active = "#ffffff"
+control-brand-foreground = "#d65cad"
+control-brand-foreground-new = "#d65cad"
+progressbar-indicator-background = "#d65cad"
+slider-indicator-background = "#d65cad"
+redesign-input-control-selected = "#d65cad"
+status-speaking = "#d65cad"
+icon-voice-speaking = "#d65cad"
+text-voice-speaking = "#d65cad"
+input-border-active = "#d65cad"
+
+# Quiet buttons and reactions.
+control-secondary-background-default = "#964079"
+control-secondary-background-hover = "#592648"
+control-secondary-background-active = "#592648"
+control-secondary-border-default = "#00000000"
+control-secondary-border-hover = "#00000000"
+control-secondary-border-active = "#00000000"
+control-secondary-text-default = "#ffffff"
+control-secondary-text-hover = "#ffffff"
+control-secondary-text-active = "#ffffff"
+control-secondary-icon-default = "#ffffff"
+control-secondary-icon-hover = "#ffffff"
+control-secondary-icon-active = "#ffffff"
+reaction-text-default = "#ffffff"
+reaction-text-hover = "#ffffff"
+reaction-text-active = "#ffffff"
+reaction-text-reacted-default = "#ffffff"
+reaction-background-default = "#291623cc"
+reaction-border-default = "#00000000"
+reaction-background-hover = "#ffffff1a"
+reaction-background-active = "#ffffff1a"
+reaction-border-hover = "#ffffff33"
+reaction-border-active = "#ffffff33"
+reaction-background-reacted-default = "#7e205f99"
+reaction-background-reacted-hover = "#7e205f99"
+reaction-border-reacted-default = "#d65cad"
+
+# The message box and inputs: --dplus-bgc-ui-base.
+channeltextarea-background = "#0a030799"
+chat-input-background = "#0a030799"
+redesign-chat-input-background = "#0a030799"
+input-background-default = "#0a030799"
+input-border-default = "#ffffff14"
+input-border-hover = "#ffffff14"
+
+# Mentions: Discord's yellow at 20%, as the theme has them.
+mention-foreground = "#ffffff"
+mention-background = "#7e205fcc"
+message-mentioned-background-default = "#f0b13226"
+message-highlight-background-default = "#f0b13226"
+message-mentioned-background-hover = "#f0b13233"
+message-highlight-background-hover = "#f0b13233"
+icon-feedback-warning = "#f0b132"
+
+# Statuses and danger; the badge with the number of mentions.
+status-online = "#43b581"
+status-positive = "#43b581"
+text-status-online = "#43b581"
+icon-status-online = "#43b581"
+text-voice-connected = "#43b581"
+icon-voice-connected = "#43b581"
+text-feedback-positive = "#43b581"
+status-warning = "#faa61a"
+text-status-idle = "#faa61a"
+icon-status-idle = "#faa61a"
+status-danger = "#f04747"
+icon-status-dnd = "#f04747"
+text-status-dnd = "#ff7a7a"
+text-feedback-critical = "#ff7a7a"
+icon-status-offline = "#8a8e94"
+badge-notification-background = "#c93333"
+control-critical-primary-background-default = "#c93333"
+notice-background-critical = "#c93333"
+control-critical-primary-background-hover = "#a82a2a"
+control-critical-primary-background-active = "#a82a2a"
+badge-notification-text = "#ffffff"
+control-critical-primary-text-default = "#ffffff"
+control-critical-primary-text-hover = "#ffffff"
+control-critical-primary-text-active = "#ffffff"
+notice-text-critical = "#ffffff"
+
+# Scrollbars.
+scrollbar-auto-thumb = "#7e205f"
+scrollbar-auto-scrollbar-color-thumb = "#7e205f"
+scrollbar-thin-thumb = "#7e205f"
+scrollbar-auto-track = "#0000004c"
+scrollbar-auto-scrollbar-color-track = "#0000004c"
+scrollbar-thin-track = "#00000000"
+
+[elements]
+# The panels, as element rules (docs/element-rules.md).
+# Selectors name element IDs recorded on Windows Stable 2.0.101989, 2.0.101652 and 2.0.101321, the
+# paths the earlier ports are held to; crates/phoecord-loader/src/theme/bd_ports.rs holds these to
+# them, and the text colours to 4.5:1.
+css = '''
+:root {
+    /* Behind the panels: nothing, so the picture shows in the gaps. */
+    --window: #00000000;
+    /* --dplus-bgc-ui-base, --dplus-bgc-chatmsg and --dplus-bgc-popout. */
+    --panel: #0a0307cc;
+    --chat: #260d1ee0;
+    --solid: #0f050c;
+    --accent: #7e205f;
+    --mark: #d65cad;
+    --server-button: #39132d87;
+    /* --dplus-radius-ui, --dplus-radius-server (20% of a 40px icon). */
+    --radius: 10px;
+    --radius-server: 8px;
+    /* The gaps between the panels (--dplus-spacing-app, 10px) are written out below. */
+}
+
+#workspace { background: var(--window); }
+/* The containers between the panels lose any background of their own, and Phoenix's frame around
+   the column right of the server list is hidden. */
+#app-body { background-tint: #00000000; }
+#app-body > div:not([id]),
+#app-body > div:not([id]) > div:not([id]),
+#app-body > div:not([id]) > div:not([id]) > div:not([id]) { background-tint: #00000000; border-width: 0; }
+#app-body > div:not([id]) > div:not([id]) > SurfaceFill > div { display: none; }
+#rail, #rail-list { background: #00000000; border-width: 0; }
+#rail-nav > div:not([id]) { background: #00000000; border-width: 0; }
+#rail-nav > SurfaceFill > div, #rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
+#sidebar-nav > SurfaceFill > div, #user-panels > SurfaceFill > div { display: none; }
+#sidebar-nav #channels, #channel-list-box, #dm-list-box, #dm-list, #guild-header-row, #dm-header { background-tint: #00000000; }
+#chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
+
+/* Title bar: a panel across the window. */
+#workspace > #app-title { background: var(--panel); border-width: 0; }
+
+/* Server list: a panel against the window's left edge; server icons as rounded squares. */
+#rail-nav { background: var(--panel); border-width: 0; border-radius: 0 var(--radius) var(--radius) 0; }
+#home-face { background: var(--server-button); border-radius: var(--radius-server); }
+#home-face:hover { background: var(--accent); }
+#guild::image { border-radius: var(--radius-server); }
+#home NativeHalfPill > div > div:nth-child(1),
+#guild NativeHalfPill > div > div:nth-child(1),
+#folder NativeHalfPill > div > div:nth-child(1) { background: var(--mark); }
+
+/* Channel list and DM list: a panel 10px from the server list and the window's bottom. The nav
+   keeps Phoenix's size; the panel is drawn inside it, and the nav's content moves with the gap. */
+#sidebar-nav { padding: 0 0 10px 10px; background-tint: #00000000; border-width: 0; }
+#sidebar-nav::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 10px 10px;
+    background: var(--panel);
+    border-radius: var(--radius);
+}
+#guild-header-row, #dm-header { border-width: 0; }
+#ch::box, #dm-wrap::box, #member::box { border-radius: var(--radius); }
+
+/* Account panel: a card. Solid, as it lies over the two lists. */
+#user-panels { background: var(--solid); border-width: 0; border-radius: var(--radius); }
+
+/* Channel header and Friends header (#friends-main's own child since 2.0.101989): a panel. */
+#channel-header, #friends-header, #friends-main > #el {
+    margin: 0 10px 10px 10px;
+    background: var(--panel);
+    border-width: 0;
+    border-radius: 0 0 var(--radius) var(--radius);
+}
+
+/* Chat and the friends list: one card in the messages' colour; the message box rounded. */
+#chat-pane, #friends-tab-panel {
+    margin: 0 10px 10px 10px;
+    background: var(--chat);
+    border-width: 0;
+    border-radius: var(--radius);
+}
+#msg, #embed-article-* { border-radius: var(--radius); }
+#chat-image-drag::image { border-radius: var(--radius); }
+#composer-area > div:not([id]):not(:nth-child(3)) { border-width: 0; border-radius: var(--radius); }
+#composer-area > div:not([id]) > ColorLayer > div,
+#composer-area > div:not([id]) > ColorLayer > Leaf > * { border-radius: var(--radius); }
+#new-messages-bar-controls::box { background: var(--accent); border-radius: var(--radius); }
+
+/* Member list: a panel. Phoenix makes it as high as its column, so the gap under it is padding and
+   the panel is drawn over the rest (as in midnight.toml). */
+#member-list-aside { margin: 0 10px 0 0; padding-bottom: 10px; background-tint: #00000000; border-width: 0; }
+#member-list-aside::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 10px 0;
+    background: var(--panel);
+    border-radius: var(--radius);
+}
+#dm-profile-aside, #friends-active-now {
+    margin: 0 10px 10px 0;
+    background: var(--panel);
+    border-width: 0;
+    border-radius: var(--radius);
+}
+
+/* User settings: solid, as the app may still be drawn under them. */
+#layer-trap-user-settings { background: var(--solid); }
+#user-settings-sidebar { background: #00000040; }
+'''

@@ -30,6 +30,8 @@
 //! loaded [`Theme`]'s colours into it by token name, from a detour on the accessor.
 
 #[cfg(test)]
+mod bd_ports;
+#[cfg(test)]
 mod builtin_101989;
 #[cfg(test)]
 mod clearvision_elements;

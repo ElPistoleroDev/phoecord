@@ -292,6 +292,18 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "modern-glass-light",
         include_str!("../../../../themes/modern-glass-light.toml"),
     ),
+    (
+        "dark-matter",
+        include_str!("../../../../themes/dark-matter.toml"),
+    ),
+    (
+        "discord-plus",
+        include_str!("../../../../themes/discord-plus.toml"),
+    ),
+    (
+        "not-another-anime-theme",
+        include_str!("../../../../themes/not-another-anime-theme.toml"),
+    ),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -533,6 +545,19 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     (
         "modern-glass-light",
         &["5913f8673fd0373908628b09acdb0ad30ce62dc384922f478f710abd52696773"],
+    ),
+    // Three BetterDiscord themes, new in 1.5.12.
+    (
+        "dark-matter",
+        &["169f90e6ba17838e257ab8c7a5d68311ad72450e72f424be81050bd9cab62b57"],
+    ),
+    (
+        "discord-plus",
+        &["d5c8e72716694ed563ddef097df59550e66ba75fd78908dcc1ad942f90929ec0"],
+    ),
+    (
+        "not-another-anime-theme",
+        &["92cf4a0259ab8739f48ec5a36686f2f00def2288166a4846d79899d46f6933ad"],
     ),
 ];
 

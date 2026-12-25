@@ -19,6 +19,12 @@ const MIDNIGHT: &str = "https://github.com/refact0r/midnight-discord";
 const CATPPUCCIN: &str = "https://github.com/catppuccin/discord";
 /// ClearVision v7, a built-in theme.
 const CLEARVISION: &str = "https://github.com/ClearVision/ClearVision-v7";
+/// Dark Matter, a built-in theme.
+const DARK_MATTER: &str = "https://github.com/DiscordStyles/DarkMatter";
+/// Discord+, a built-in theme.
+const DISCORD_PLUS: &str = "https://github.com/PlusInsta/discord-plus";
+/// NotAnotherAnimeTheme, a built-in theme.
+const ANIME: &str = "https://github.com/puckzxz/NotAnotherAnimeTheme";
 const SIMPLE_ICONS: &str = "https://github.com/simple-icons/simple-icons";
 
 impl App {
@@ -464,6 +470,20 @@ impl App {
             .clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(CLEARVISION));
+        }
+        for (line, url) in [
+            ("gui-credits-dark-matter", DARK_MATTER),
+            ("gui-credits-discord-plus", DISCORD_PLUS),
+            ("gui-credits-anime", ANIME),
+        ] {
+            ui.add_space(theme::S1);
+            if Button::new(&self.tr.t(line), Kind::Ghost)
+                .icon(icon::GITHUB_LOGO)
+                .show(ui)
+                .clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+            }
         }
         ui.add_space(theme::S1);
         if Button::new(&self.tr.t("gui-credits-simple-icons"), Kind::Ghost)

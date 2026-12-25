@@ -392,6 +392,18 @@ mod tests {
                 include_str!("../../../../themes/modern-glass-light.toml"),
             ),
             ("system24", include_str!("../../../../themes/system24.toml")),
+            (
+                "dark matter",
+                include_str!("../../../../themes/dark-matter.toml"),
+            ),
+            (
+                "discord+",
+                include_str!("../../../../themes/discord-plus.toml"),
+            ),
+            (
+                "anime",
+                include_str!("../../../../themes/not-another-anime-theme.toml"),
+            ),
         ] {
             let card = built_in(text);
             let on = |rgb| ratio(rgb, card.background);

@@ -1,0 +1,306 @@
+# Dark Matter (built-in theme): cold, dark blue-black panels with an ice blue accent.
+#
+# Dark Matter 3.0.0 by Tropical (Tropix126), a remake of the theme by Hammock (cosmicsalad), MIT
+# (LICENSES/MIT-dark-matter.txt), https://github.com/DiscordStyles/DarkMatter, commit
+# 3fe701e79d89954980c626685943180579337506. A port of its variables and src/base.css, written by
+# hand: what is the same and what differs is docs/themes/dark-matter.md.
+#
+# PhoeCord ships no picture with this theme: where its default one
+# comes from is not known.
+# To put your own behind Discord:
+#   1. take the # off the two lines under "Your picture" and name an https link or a file (next to
+#      the theme file, or an absolute path);
+#   2. in [elements] below, change --window from "#161921" to "#000000cc", so the picture shows
+#      through a dark shade.
+#
+# Needs Discord's Dark appearance (Settings > Appearance).
+
+name = "Dark Matter"
+
+# Your picture:
+# [background]
+# image = "https://example.com/picture.jpg"
+
+[colors]
+# The surfaces Phoenix fills the window with are see-through: every panel's own colour is an element
+# rule below, over the window's.
+app-frame-background = "#00000000"
+app-frame-border = "#00000000"
+background-base-low = "#00000000"
+background-base-lower = "#00000000"
+background-base-lowest = "#00000000"
+background-secondary-alt = "#00000000"
+channel-background-default = "#00000000"
+chat-background = "#00000000"
+chat-background-default = "#00000000"
+home-background = "#00000000"
+panel-bg = "#00000000"
+
+# Popouts, menus and dialogs: the theme's solid colours (--background-solid, -dark, -darker).
+background-surface-high = "#161921"
+background-surface-higher = "#161921"
+bg-surface-raised = "#161921"
+modal-background = "#161921"
+user-profile-overlay-background = "#161921"
+background-surface-highest = "#1c202a"
+modal-footer-background = "#0c0e12"
+user-profile-toolbar-background = "#0c0e12"
+card-background-default = "#ffffff0d"
+card-secondary-bg = "#ffffff0d"
+embed-background = "#ffffff0d"
+embed-background-alternate = "#ffffff0d"
+background-code = "#00000059"
+guild-folder-background = "#00000040"
+background-scrim = "#000000b3"
+
+# Quiet washes and lines.
+background-mod-subtle = "#ffffff0d"
+background-mod-muted = "#ffffff0d"
+background-accent = "#ffffff0d"
+background-mod-normal = "#ffffff14"
+background-mod-strong = "#ffffff1f"
+border-muted = "#0000004c"
+border-subtle = "#0000004c"
+border-normal = "#0000004c"
+chat-border = "#0000004c"
+user-profile-border = "#0000004c"
+user-profile-toolbar-border = "#0000004c"
+border-strong = "#ffffff29"
+border-focus = "#25ace8"
+
+# Text: white at the theme's own strengths; the channel names (30% there) and the quiet text are
+# lighter here, so every text is at least 4.5:1.
+text-strong = "#ffffff"
+redesign-channel-name-text = "#ffffff"
+interactive-text-active = "#ffffff"
+interactive-icon-active = "#ffffff"
+icon-strong = "#ffffff"
+control-icon-only-icon-active = "#ffffff"
+text-default = "#ffffffa6"
+text-code = "#ffffffa6"
+input-text-default = "#ffffffa6"
+text-subtle = "#ffffff99"
+app-message-embed-secondary-text = "#ffffff99"
+text-muted = "#abafb5"
+chat-text-muted = "#abafb5"
+textbox-markdown-syntax = "#abafb5"
+text-status-offline = "#abafb5"
+channel-text-area-placeholder = "#abafb5"
+input-placeholder-text-default = "#abafb5"
+channels-default = "#ffffff94"
+channel-icon = "#ffffff94"
+interactive-text-default = "#ffffff94"
+interactive-icon-default = "#ffffff94"
+icon-default = "#ffffff94"
+icon-subtle = "#ffffff94"
+control-icon-only-icon-default = "#ffffff94"
+input-icon-default = "#ffffff94"
+interactive-text-hover = "#ffffffbf"
+interactive-icon-hover = "#ffffffbf"
+control-icon-only-icon-hover = "#ffffffbf"
+redesign-channel-name-muted-text = "#ffffff8f"
+interactive-muted = "#ffffff8f"
+icon-muted = "#ffffff8f"
+text-link = "#3db5eb"
+icon-link = "#3db5eb"
+text-brand = "#25ace8"
+
+# Rows: darker under the pointer, darker still when open.
+interactive-background-hover = "#0000004c"
+control-icon-only-background-hover = "#0000004c"
+user-profile-background-hover = "#0000004c"
+user-profile-overlay-background-hover = "#0000004c"
+interactive-background-selected = "#00000099"
+interactive-background-active = "#00000099"
+control-icon-only-background-active = "#00000099"
+message-background-hover = "#00000040"
+
+# The accent, #25ace8, for marks and links, and its dark form, #1d6586, for what has text on it.
+background-brand = "#1d6586"
+control-primary-background-default = "#1d6586"
+control-primary-border-default = "#1d6586"
+checkbox-background-selected-default = "#1d6586"
+radio-background-selected-default = "#1d6586"
+switch-background-selected-default = "#1d6586"
+interactive-accent-background-selected = "#1d6586"
+badge-primary-background = "#1d6586"
+badge-primary-border = "#1d6586"
+control-primary-background-hover = "#22779e"
+control-primary-background-active = "#22779e"
+control-primary-border-hover = "#22779e"
+control-primary-border-active = "#22779e"
+checkbox-background-selected-hover = "#22779e"
+radio-background-selected-hover = "#22779e"
+switch-background-selected-hover = "#22779e"
+interactive-accent-background-hover = "#22779e"
+control-primary-text-default = "#ffffff"
+control-primary-text-hover = "#ffffff"
+control-primary-text-active = "#ffffff"
+control-primary-icon-default = "#ffffff"
+control-primary-icon-hover = "#ffffff"
+control-primary-icon-active = "#ffffff"
+badge-primary-text = "#ffffff"
+checkbox-icon-active = "#ffffff"
+control-brand-foreground = "#25ace8"
+control-brand-foreground-new = "#25ace8"
+progressbar-indicator-background = "#25ace8"
+slider-indicator-background = "#25ace8"
+redesign-input-control-selected = "#25ace8"
+status-speaking = "#25ace8"
+icon-voice-speaking = "#25ace8"
+text-voice-speaking = "#25ace8"
+input-border-active = "#25ace8"
+
+# Quiet buttons and reactions.
+control-secondary-background-default = "#ffffff1a"
+control-secondary-background-hover = "#ffffff29"
+control-secondary-background-active = "#ffffff29"
+control-secondary-border-default = "#00000000"
+control-secondary-border-hover = "#00000000"
+control-secondary-border-active = "#00000000"
+control-secondary-text-default = "#ffffff"
+control-secondary-text-hover = "#ffffff"
+control-secondary-text-active = "#ffffff"
+control-secondary-icon-default = "#ffffff"
+control-secondary-icon-hover = "#ffffff"
+control-secondary-icon-active = "#ffffff"
+reaction-text-default = "#ffffff"
+reaction-text-hover = "#ffffff"
+reaction-text-active = "#ffffff"
+reaction-text-reacted-default = "#ffffff"
+reaction-background-default = "#ffffff0d"
+reaction-border-default = "#00000000"
+reaction-background-hover = "#ffffff1a"
+reaction-background-active = "#ffffff1a"
+reaction-border-hover = "#ffffff33"
+reaction-border-active = "#ffffff33"
+reaction-background-reacted-default = "#25ace833"
+reaction-background-reacted-hover = "#25ace833"
+reaction-border-reacted-default = "#25ace8"
+
+# The message box: no fill, a ring (an element rule below).
+channeltextarea-background = "#00000000"
+chat-input-background = "#00000000"
+redesign-chat-input-background = "#00000000"
+input-background-default = "#00000000"
+input-border-default = "#ffffff1a"
+input-border-hover = "#ffffff1a"
+
+# Mentions: the accent.
+mention-foreground = "#5cc3f0"
+mention-background = "#25ace833"
+message-mentioned-background-default = "#25ace81a"
+message-highlight-background-default = "#25ace81a"
+message-mentioned-background-hover = "#25ace826"
+message-highlight-background-hover = "#25ace826"
+icon-feedback-warning = "#25ace8"
+
+# Statuses and danger; the badge with the number of mentions.
+status-online = "#43b581"
+status-positive = "#43b581"
+text-status-online = "#43b581"
+icon-status-online = "#43b581"
+text-voice-connected = "#43b581"
+icon-voice-connected = "#43b581"
+text-feedback-positive = "#43b581"
+status-warning = "#faa61a"
+text-status-idle = "#faa61a"
+icon-status-idle = "#faa61a"
+status-danger = "#f04747"
+icon-status-dnd = "#f04747"
+text-status-dnd = "#ff7a7a"
+text-feedback-critical = "#ff7a7a"
+icon-status-offline = "#8a8e94"
+badge-notification-background = "#c93333"
+control-critical-primary-background-default = "#c93333"
+notice-background-critical = "#c93333"
+control-critical-primary-background-hover = "#a82a2a"
+control-critical-primary-background-active = "#a82a2a"
+badge-notification-text = "#ffffff"
+control-critical-primary-text-default = "#ffffff"
+control-critical-primary-text-hover = "#ffffff"
+control-critical-primary-text-active = "#ffffff"
+notice-text-critical = "#ffffff"
+
+# Scrollbars.
+scrollbar-auto-thumb = "#1d6586"
+scrollbar-auto-scrollbar-color-thumb = "#1d6586"
+scrollbar-thin-thumb = "#1d6586"
+scrollbar-auto-track = "#0000004c"
+scrollbar-auto-scrollbar-color-track = "#0000004c"
+scrollbar-thin-track = "#00000000"
+
+[elements]
+# The panels, as element rules (docs/element-rules.md).
+# Selectors name element IDs recorded on Windows Stable 2.0.101989, 2.0.101652 and 2.0.101321, the
+# paths the earlier ports are held to; crates/phoecord-loader/src/theme/bd_ports.rs holds these to
+# them, and the text colours to 4.5:1.
+css = '''
+:root {
+    /* The window behind every panel. "#000000cc" with a picture of your own. */
+    --window: #161921;
+    /* The theme's shades of black over it. */
+    --rail: #00000073;
+    --list: #00000045;
+    --chat: #00000000;
+    --header: #00000033;
+    --members: #00000045;
+    --user: #00000080;
+    --settings: #161921;
+    --accent: #25ace8;
+    --accent-alt: #1d6586;
+    --ring: #ffffff1a;
+    --edge: #0000004d;
+}
+
+#workspace { background: var(--window); }
+/* The containers between the panels lose any background of their own, and Phoenix's frame around
+   the column right of the server list is hidden. */
+#app-body { background-tint: #00000000; }
+#app-body > div:not([id]),
+#app-body > div:not([id]) > div:not([id]),
+#app-body > div:not([id]) > div:not([id]) > div:not([id]) { background-tint: #00000000; border-width: 0; }
+#app-body > div:not([id]) > div:not([id]) > SurfaceFill > div { display: none; }
+#rail, #rail-list { background: #00000000; border-width: 0; }
+#rail-nav > div:not([id]) { background: #00000000; border-width: 0; }
+#rail-nav > SurfaceFill > div, #rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
+#sidebar-nav > SurfaceFill > div, #user-panels > SurfaceFill > div { display: none; }
+#sidebar-nav #channels, #channel-list-box, #dm-list-box, #dm-list, #guild-header-row, #dm-header { background-tint: #00000000; }
+#chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
+
+/* Server list: the darker strip with a thin dark edge; the DMs button plain; the mark of an open
+   or unread server in the accent. */
+#rail-nav { background: var(--rail); border: 1px solid var(--edge); border-width: 0 1px 0 0; }
+#home-face { background: #ffffff1a; }
+#home-face:hover { background: var(--accent-alt); }
+#home NativeHalfPill > div > div:nth-child(1),
+#guild NativeHalfPill > div > div:nth-child(1),
+#folder NativeHalfPill > div > div:nth-child(1) { background: var(--accent); }
+
+/* Channel list and DM list, with a dark line under the server's name (--elevation-low). */
+#sidebar-nav { background: var(--list); border-width: 0; }
+#guild-header-row, #dm-header { border: 1px solid var(--edge); border-width: 0 0 1px 0; }
+
+/* Account panel: the darkest. */
+#user-panels { background: #0c0e12; border-width: 0; }
+
+/* Channel header and Friends header (#friends-main's own child since 2.0.101989). */
+#channel-header, #friends-header, #friends-main > #el { background: var(--header); border: 1px solid var(--edge); border-width: 0 0 1px 0; }
+
+/* Chat and friends; messages with small round corners; the message box a 2px ring. */
+#chat-pane, #friends-tab-panel { background: var(--chat); border-width: 0; }
+#msg { border-radius: 4px; }
+#composer-area > div:not([id]):not(:nth-child(3)) { border: 2px solid var(--ring); border-radius: 5px; }
+#new-messages-bar-controls::box { background: var(--accent-alt); }
+
+/* Member list, DM profile, Active Now. */
+#member-list-aside, #dm-profile-aside, #friends-active-now { background: var(--members); border-width: 0; }
+
+/* Tooltips in the dark accent. */
+#layers-tips ScaleFade > div > div > div > div:nth-child(1) { background: var(--accent-alt); }
+#layers-tips ScaleFade > div > div > div > div:nth-child(2) svg { color: var(--accent-alt); }
+
+/* User settings: solid, as the app may still be drawn under them. */
+#layer-trap-user-settings { background: var(--settings); }
+#user-settings-sidebar { background: var(--list); }
+'''

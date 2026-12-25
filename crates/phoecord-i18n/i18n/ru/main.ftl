@@ -609,6 +609,9 @@ gui-credits-simple-icons = Значки аккаунтов: Simple Icons (CC0)
 gui-credits-midnight = Тема Midnight: Midnight от refact0r (MIT)
 gui-credits-catppuccin = Темы Catppuccin: Catppuccin для Discord (MIT)
 gui-credits-clearvision = Тема ClearVision: ClearVision v7 от ClearVision Team (Apache-2.0)
+gui-credits-dark-matter = Тема Dark Matter: Dark Matter от Tropical и Hammock (MIT)
+gui-credits-discord-plus = Тема Discord+: Discord+ от PlusInsta (MIT)
+gui-credits-anime = Тема NotAnotherAnimeTheme: от puckzxz (Unlicense)
 
 # Установка и переустановка загрузчика (1.5.6)
 cli-step-loader-wanted = выбор загрузчика для Discord { $channel }
