@@ -180,8 +180,10 @@ impl Watcher {
             .ok()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
         let switched = std::mem::replace(&mut self.on, on) != on;
+        // Switched with something in the file: that comes or goes, changed or not.
+        let turned = switched && !(self.css.trim().is_empty() && self.failed.is_none());
         if stamp == self.seen {
-            return switched && !(self.css.trim().is_empty() && self.failed.is_none());
+            return turned;
         }
         self.seen = stamp;
         let (css, failed) = match read(&self.path) {
@@ -191,7 +193,7 @@ impl Watcher {
         let changed = css != self.css || failed != self.failed;
         self.css = css;
         self.failed = failed;
-        changed && (on || switched)
+        turned || (changed && (on || switched))
     }
 
     /// `theme` with the file over it while it is on, and what of the file is left out.
@@ -295,6 +297,10 @@ mod tests {
         std::fs::write(&file, "#b { gap: 44px; }").unwrap();
         assert!(!w.poll(false), "off: a change is nothing");
         assert!(w.poll(true));
+        assert!(w.poll(false));
+        // Saved again as it was, and switched on, between two looks.
+        w.seen = None;
+        assert!(w.poll(true), "the same text counts when it is switched on");
         std::fs::write(&file, vec![b' '; MAX_BYTES as usize + 1]).unwrap();
         assert!(w.poll(true));
         assert_eq!(w.over(&Theme::default()).1[0].line, 0);
