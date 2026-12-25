@@ -1,6 +1,6 @@
 //! Locator for Phoenix's theme/palette global (task 2.3.1).
 //!
-//! `docs/research/gpui.md` predicted the shape (`cx.global::<T>()`, panicking `"no state of type
+//! The research before Phoenix predicted the shape (`cx.global::<T>()`, panicking `"no state of type
 //! {} exists"` on a miss) from Zed/GPUI's own pattern, without a Phoenix-specific name. Static
 //! read-only analysis of the installed Phoenix exe (`0.1.0.2208`, same build and hash as the
 //! private recon notes) found it: `mana_gpui::theme::ManaTheme` — read through Phoenix's own

@@ -1,6 +1,6 @@
 # Discord Phoenix on Linux: reconnaissance (task 3.4.1)
 
-Checked against: the Linux build of **Stable 2.0.101321** (the same version PhoeCord supports fully on Windows), downloaded from Discord's own manifest on 2026-12-11 and read offline on Windows with `llvm-objdump`, a string search and `phoecord sigs` (3.4.2); and one live run on an Arch Linux VM (Xfce on X11, linux-zen 7.3.8, Linux Discord 1.0.174 from the official Arch package) on 2026-12-11, whose snapshot (data folders, the process's mapped libraries, its environment and sockets) the coordinator took and keeps outside the repository. Nothing here is disassembly or a Discord binary; addresses are left out, as in [`phoenix-recon.md`](phoenix-recon.md) (Windows, stage 2.1).
+Checked against: the Linux build of **Stable 2.0.101321** (the same version PhoeCord supports fully on Windows), downloaded from Discord's own manifest on 2026-12-11 and read offline on Windows with `llvm-objdump`, a string search and `phoecord sigs` (3.4.2); and one live run on an Arch Linux VM (Xfce on X11, linux-zen 7.3.8, Linux Discord 1.0.174 from the official Arch package) on 2026-12-11, whose snapshot (data folders, the process's mapped libraries, its environment and sockets) the coordinator took and keeps outside the repository. Nothing here is disassembly or a Discord binary; addresses are left out, as in phoenix-recon.md (Windows, stage 2.1).
 
 **What could not be found statically** is marked *not known* below and listed again at the end: those are the VM tests still to run.
 

@@ -43,7 +43,7 @@ Option tags are at the field's offset. From the style-to-CSS function `0xa8ee8e0
 | `0x278` | `0x8460490` / its twin set 1 / 0 (flex direction) | | |
 | `0x27d` | mouse cursor | | `0xff` |
 
-Correction to `ken-static-2.3.3-mana-abi-2026-11-29.md`: `0x84600f0`/`0x8460490` are not cosmetic bits on an `ArenaRef`; they are `Styled` setters on `Div` (`(out, div)`, writing the base style, then moving the `0x88`-byte handle to `out`).
+Correction to the first pass on the builders (2.3.3): `0x84600f0`/`0x8460490` are not cosmetic bits on an `ArenaRef`; they are `Styled` setters on `Div` (`(out, div)`, writing the base style, then moving the `0x88`-byte handle to `out`).
 
 ## Hover
 

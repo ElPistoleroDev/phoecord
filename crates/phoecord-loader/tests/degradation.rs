@@ -1,5 +1,4 @@
-//! Task 2.3.7: the three degradation scenarios of `docs/research/phoenix-recon.md` ("Degradation"),
-//! automated with fake locator results and a fake `.text`. What these do not cover is the run
+//! Task 2.3.7: the three degradation scenarios, automated with fake locator results and a fake `.text`. What these do not cover is the run
 //! inside a real Phoenix process; that stays a manual check on Windows.
 
 use phoecord_loader::plan::{EntryPoint, Plan, Reason, Route, Target, UiFeature};

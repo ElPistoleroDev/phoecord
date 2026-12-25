@@ -121,7 +121,7 @@ pub struct Phoenix {
     pub full_ready: bool,
     /// Make `ClientAccessGate`'s reader always answer "no gate" (task 2.4.26;
     /// `hooks::access_gate`, live-verified against real Phoenix 0.1.0.2498, 2026-12-05). On by
-    /// default, like `full_ready`. The owner lifted `docs/phase-2/AGENTS.md`'s "no access-gate
+    /// default, like `full_ready`. The owner lifted Phase 2's "no access-gate
     /// bypass" rule for this task specifically (ledger, 2026-12-05).
     pub access_gate: bool,
     /// Gate-only (2.4.30): start Phoenix with the access gate's bypass (its message alerts

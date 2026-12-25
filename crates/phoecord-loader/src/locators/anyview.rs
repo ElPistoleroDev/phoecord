@@ -1,9 +1,9 @@
 //! Locator for GPUI's central `AnyView` construction dispatcher (task 2.3.10).
 //!
-//! `docs/re/gpui-lifecycle.md` names `FUN_148784dd0` as the "central `AnyView`
+//! The first notes on the client name `FUN_148784dd0` as the "central `AnyView`
 //! registration/creation dispatcher (takes the type name `&str`, size, alignment and a pointer
 //! to the render vtable)", from a pass whose own build was not recorded. Static read-only
-//! analysis of the installed Phoenix exe (`0.1.0.2208`, same hash as `phoenix-recon.md`'s Part 1)
+//! analysis of the installed Phoenix exe (`0.1.0.2208`, the build of those notes)
 //! confirms that note's addresses *are* this exact build: several of its RVAs (this one among
 //! them) resolve to real, `.pdata`-bounded function starts here, and six independent `.text`
 //! sites that construct six different concrete view types (found via their own type-name
@@ -25,7 +25,7 @@
 use super::{Found, Image, LocatorError, exactly_one};
 use crate::aob::Pattern;
 
-/// Prologue of `FUN_148784dd0` (`docs/re/gpui-lifecycle.md`), RVA `0x8784dd0` in the checked
+/// Prologue of `FUN_148784dd0`, RVA `0x8784dd0` in the checked
 /// build. Matches exactly once in `.text` — no cross-reference needed.
 const DISPATCHER_AOB: &str = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC 88 00 00 00 \
      48 8D AC 24 80 00 00 00 48 C7 45 00 FE FF FF FF 4C 89 4D D8 4D 89 C6 48 FF 81 D8 05 00";
@@ -46,7 +46,7 @@ pub fn find(image: &Image<'_>) -> Result<Found<AnyViewDispatcher>, LocatorError>
     let rva = exactly_one("AnyView construction dispatcher", matches)?;
     Ok(Found::new(
         AnyViewDispatcher { rva },
-        "masked AOB on the dispatcher's own prologue, unique alone (docs/re/gpui-lifecycle.md, \
+        "masked AOB on the dispatcher's own prologue, unique alone ( \
          FUN_148784dd0; cross-checked against 6 independent view-construction call sites, \
          phoecord-recon, 2026-11-27)",
     ))

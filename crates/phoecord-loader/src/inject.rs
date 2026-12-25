@@ -1,7 +1,7 @@
 //! Launcher injection (task 2.1.7): `CreateProcess` suspended, `QueueUserAPC` to call
 //! `LoadLibraryW` on the target's main thread before it runs any of its own code, then
 //! `ResumeThread`. This is how Phoenix is reached: it does not statically or delay-import a DLL
-//! this loader could sideload (`docs/research/phoenix-recon.md`, "Binary inspection"), and a
+//! this loader could sideload, and a
 //! live-observed third-party tool uses exactly this method (`docs/ARCHITECTURE.md`, "Phoenix is
 //! different").
 //!

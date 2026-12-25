@@ -299,7 +299,7 @@ Plugins that cannot work now (owner's ruling, 2026-12-09): not listed in PhoeCor
 ## How to read "Where"
 
 - `done`: built and merged; `done: data` means the network part.
-- `1.2.x`: a Phase 1 task in [`phase-1/ai/plan.md`](phase-1/ai/plan.md).
+- `1.2.x`: a Phase 1 task ([`phase-1/README.md`](phase-1/README.md)).
 - `2.4.13`–`2.4.17`: the v1.0 plugins that had no task left (ruling 2026-12-04).
 - `2`: Phase 2 UI work; whether it ships in v1.0 is in the **v1.0** column.
 - `1.2.x / 2`: the network part in Phase 1, the on-screen part in Phase 2.

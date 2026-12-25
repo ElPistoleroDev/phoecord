@@ -19,7 +19,7 @@ use crate::aob::Pattern;
 /// `reqwest_transport::send(&self, &Request) -> BoxFuture<..>`, RVA `0x07923400` in the checked
 /// build. 19 leading bytes with no RIP-relative operand (pushes and `sub rsp, imm32`): enough for
 /// a 5-byte relative jump, so this also satisfies the "hook targets are checked, not assumed"
-/// rule (`docs/phase-2/AGENTS.md`) for an inline entry hook.
+/// rule (`docs/phase-3/AGENTS.md`) for an inline entry hook.
 const SEND_AOB: &str = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC 58 0C 00 00 48 8D AC 24 80 00 00 00 \
      48 C7 85 D0 0B 00 00 FE FF FF FF 48 89 CE 4C 8B BA B0 00 00 00";
 

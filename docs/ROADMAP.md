@@ -9,7 +9,7 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 | **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0; its plugins written from scratch came in `1.x` ([`docs/phase-2-plugins/`](phase-2-plugins/README.md)); both plans closed 25.12.2026 | `0.7` – `1.0`, plugins in `1.x` |
 | **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the site's redesign (3.3); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); the `1.x` plugins (3.2) and macOS (P.89, P.92, P.93, closed) are in `docs/phase-2-plugins/`. Open: what new Discord builds lose (3.5) | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 
-Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)). The releases since, one file each, are in [`docs/releases/`](releases/), the long history in [`docs/CHANGELOG.md`](CHANGELOG.md).
+Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`). What each release brought is on [GitHub](https://github.com/Nanda070/phoecord/releases) and, in detail, in [`docs/CHANGELOG.md`](CHANGELOG.md).
 
 **Where things stand (25.12.2026, release 1.5.11):**
 
@@ -22,156 +22,11 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 
 ---
 
-## Phase 0. Foundation ✅
+## Closed phases
 
-- Audit of the v0 codebase and migration map: [`docs/phase-1/ai/spec.md`](phase-1/ai/spec.md)
-- Cargo workspace: `core`, `proxy`, `plugin-runtime`, `plugin-sdk`, `plugins`, `loader`, `installer`, `cli`
-- Ported `val`, `etf`, routes, `codec`, `ca`, `trust`, keeping the copyright
-- Plugin API v1 (`Manifest`, `Event`, `Verdict`, `Host`) and `Chain`
-- AOB scanner with tests
-- README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, issue and PR templates, CI on 3 OSes
-
----
-
-## Phase 1. Before the Phoenix Canary public beta ✅
-
-Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2.3.8, 2.3.9, 2.4.8). What each stage covers. Task status: the table in [`docs/phase-1/README.md`](phase-1/README.md).
-
-### 1.1 Core refactor: the proxy on the new API · `0.2`
-
-- Move `proxy.rs`, `rest.rs`, `gateway.rs` into `phoecord-proxy`, replace `App::on_*` with `Chain`
-- A proxy `Host`: settings from `config.toml`, KV in the data folder, `self_id` from READY, rate-limited `notify`
-- `config.toml`: free-form `[plugins.<id>]` sections instead of a field per plugin; keep live reload
-- Move `state.rs` (account knowledge) behind `Host`, drop the global `Mutex` held for the whole chain
-- CLI: `run`, `launch`, `setup`, `trust`, `untrust`, `plugins`, `enable`, `disable`, `toggle`, `paths`
-- `selftest`: REST + Gateway (JSON/zlib, ETF/zstd) against the real Discord without logging in
-- Recorded Gateway payloads without personal data for tests (`tests/fixtures/`)
-- Benchmark: Gateway frame latency through the chain ≤ 1 ms p99 on a 5 MB READY
-- Upstream proxy (SOCKS5 / HTTP) for the proxy's outgoing connections, so VPN and zapret setups keep working
-- A transport boundary: the proxy is one backend of the plugin chain, so an in-process backend can be added without touching plugins
-
-### 1.2 Built-in plugins on the Plugin API · `0.3`
-
-- `no_track`
-- `silent_typing`
-- `unindent`
-- `game_activity_toggle` (built in 1.2, removed on 2026-12-13, back in 1.4.1, P.105)
-- `relationship_notifier`
-- `fake_nitro` (emoji; stickers and stream quality separately)
-- `message_logger` (cache, deleted and edited, `phoecord log`)
-- New: `clear_urls`, strip tracking parameters from outgoing messages
-- New: PhoeCord slash commands (`/phoecord plugins`, `/phoecord toggle`), a local reply to `POST /interactions`
-- `phoecord import-vencord` via the `vencord` field in manifests
-- Vencord parity, network parts: every 🌐 plugin and the data part of every 🌐 + 🎨 plugin in [`docs/PLUGINS.md`](PLUGINS.md), including the owner's userplugins (tasks 1.2.10–1.2.19)
-
-### 1.3 Dynamic plugin engine (WASM) · `0.4`
-
-- `wit/phoecord.wit`: the `plugin` world (exports `on-event`, `wants`, `manifest`) and the `host` interface
-- A `wasmtime` backend in `phoecord-plugin-runtime` behind the same `Chain`
-- Limits: per-event epoch timeout, memory limit, disabling a plugin on panic
-- Package format: `plugin.toml` + `plugin.wasm`, a `plugins/` folder in PhoeCord's data, hot loading
-- Rights from the manifest (`events`, `notify`, `kv`): the host never passes a plugin what it did not subscribe to
-- `phoecord-plugin-sdk`: bindings + the `#[phoecord::plugin]` macro, example `examples/hello-plugin`
-- A TypeScript plugin template via `componentize-js`
-- `clear_urls` built as a WASM plugin: proof that an external plugin works without rebuilding PhoeCord
-
-### 1.4 GUI installer prototype · `0.5`
-
-- `phoecord-installer`: find Stable / PTB / Canary on Windows, macOS, Linux (Flatpak, Snap)
-- Install and remove the CA, autostart the proxy (service / LaunchAgent / systemd user unit)
-- GUI on egui, as easy as the BetterDiscord and Vencord installers and better-looking: dark red theme, tabs, motion animations; a client list and "Install", "Uninstall", "Repair" buttons
-- Terms of use that must be accepted before anything is installed
-- A "Plugins" tab in the GUI: install a plugin from a file or a link (rights shown before install), switch plugins on and off, remove them; no terminal and no rebuild
-- Full rollback: CA, DLL, autostart, folders, one button
-- Releases with `SHA256SUMS` on GitHub Releases (unsigned, like Vencord)
-
-### 1.5 DLL sideloading prototype · `0.6`
-
-- `phoecord-loader` as `version.dll`: forward every export to `System32\version.dll` by full path
-- `DllMain` with no work under the loader lock, a worker thread, logging to a file
-- Client version detection (exe resources + `.text` hash), the `signatures/*.toml` format
-- Inline detours + hook removal on unload
-- Loader ↔ proxy IPC (named pipe): status, settings, events for the UI
-- Reinstall after a Discord update (`app-x.y.z`)
-- Check on today's client: the loader starts and shuts down without a single crash on 3 consecutive versions
-
-### 1.6 GPUI (Zed) research
-
-- A map of GPUI: `App`, `Window`, elements, how a frame is built, where the theme palette lives
-- A test GPUI app built like Phoenix (release, LTO, strip) as a signature reference
-- Which GPUI functions survive LTO and are recognisable in the binary (strings, panics, `type_name`)
-- How Zed loads themes (JSON) and whether to expect the same from Phoenix
-- Report `docs/research/gpui.md` with hook candidates: palette, settings tab list, message render
-
-### 1.7 Localization: English and Russian · `0.6`
-
-- `phoecord-i18n` helper on Fluent: per-crate `i18n/{en,ru}/main.ftl`, fallback to English
-- `language` in `config.toml`, defaulting to the OS language
-- CLI, notifications and installer strings moved into `.ftl`; Russian translation complete
-- `Host::t()` and per-plugin `.ftl` files (Plugin API minor bump)
-- CI check: every `en` key exists in `ru`
-
-**Ready for Phase 2 when:** the network layer is stable on today's Discord, ≥ 8 plugins, a WASM plugin installs without a rebuild, the loader is proven on today's client, the GPUI report is done, the app speaks English and Russian.
-
----
-
-## Phase 2. Phoenix Canary release
-
-### 2.1 Phoenix reconnaissance · `0.7`
-
-- Does Phoenix honour `HTTPS_PROXY` / the system proxy; does it trust the system store; does it pin
-- Gateway encoding and compression in Phoenix (ETF? zstd?), new events and fields
-- Choose how to reach the proxy (ARCHITECTURE.md, "Phoenix and the proxy") and implement it as the fallback
-- Find Phoenix's network stack (TLS library, where Gateway frames and REST bodies are plain) for the in-process transport
-- Import table: `version.dll` or `winhttp.dll` for sideloading; install path and update scheme
-- `phoecord launch` and the installer find Phoenix
-
-### 2.2 Reverse engineering and AOB signatures · `0.8`
-
-- In-process transport on Phoenix: the plugin runtime linked into `version.dll`, hooks on the client's network read/write next to the UI hooks; no CA, no port, no extra process; the proxy stays as the fallback (ARCHITECTURE.md, "Two transports")
-- The installer for Phoenix: put `version.dll` and the config in place, remove them on uninstall
-
-- A Ghidra (and IDA) project on Phoenix Canary: GPUI symbols imported from the reference build (1.6)
-- Signatures: theme palette, settings tab list, message render, HTTP client creation (if 2.1 needs it)
-- Every signature is unique and verified on two adjacent builds
-- CI check of signatures on `.text` dumps (dumps kept outside the repository)
-- Signature updates without rebuilding the loader; the rule "new Canary build → signatures within 48 hours"
-
-### 2.3 UI hooks and theme engine
-
-The in-client UI exists only on Phoenix. On today's Electron client PhoeCord stays network-only (CLI and installer for control); no Electron UI is planned. · `0.9`
-
-- Theme engine: `theme.toml` → GPUI palette, live switching
-- 3 built-in themes + import of Vencord themes where they translate to a palette
-- A "PhoeCord" tab in the client's settings: enable plugins, edit their settings, install and remove plugin packages with their rights shown first (English and Russian)
-- `MessageLogger` in the UI: deleted messages struck through, edit history on hover
-- Degradation verified: unknown build → network only, no crashes
-
-### 2.4 Release v1.0 · `1.0` ✅ released 12.12.2026
-
-The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the PhoeCord settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which had to work first ("checked live": the owner's checks on Stable 2.0.101321, [2.5.1 table](phase-2/README.md)):
-
-| # | Plugin | Layer | Status |
-|---:|:---|:---|:---|
-|  1 | MessageLogger | Network + UI | ✅ network (1.2.6; Phoenix in-process 2.4.1), row and history window (2.4.9, 2.4.10); checked live 2026-12-12; its Remove button and "Clear Deleted Messages" (P.101, 1.3.9) not yet |
-|  2 | FakeNitro | Network | ✅ emoji, stickers; checked live 2026-12-12; the stream quality bypass opens the client's own gates (what is sent to the voice gateway is not changed); colour themes and App Icons (P.95, 1.3.5) wait for a check on an account without Nitro |
-| 3 | NoTrack | Network | ✅ |
-| 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
-| 5 | SilentTyping | Network | ✅ |
-| 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
-|  7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate), message menu entry, card and hover button on the row, window (2.4.9–2.4.11); checked live 2026-12-13 and on Linux 2.0.101989 (1.4.0); the chat bar button is a setting, off by default (`showButton`, 1.5.8); the button in the client's own message toolbar (P.96) is there on Windows since 1.4.4 and on Linux since 1.5.8 |
-|  8 | PlatformIndicators | Network + UI | ✅ data, pills on the profile and the member list (2.4.9); checked live 2026-12-12 |
-|  9 | PermissionsViewer | UI | ✅ data, chips on the profile, popout and two-pane window (2.4.10, 0.10.4); checked live 2026-12-12; the button beside the roles (P.1) was not seen live |
-| 10 | ViewIcons | UI | ✅ picture buttons on the profile, image window, a click on the client's own avatar (checked live 2026-12-12) and on the banner; the group DM icon is not ported (P.1, closed) |
-
-- The plugins above work on Phoenix Canary, network and UI parts (2.4.9, 2.4.10), and their network parts on today's client: every plugin of the v1.0 scope (`docs/PLUGINS.md`, release `v1.0`) is ready before the release; Decor, USRBG and the others marked `—` stay out (owner's rulings, 2026-11-30, 2026-11-26)
-- The rest of the v1.0 scope above
-- The PhoeCord app's new look: opening, onboarding, tabs, colours, backgrounds and motion (2.4.19, ken)
-- Docs for third-party developers in `docs/plugins/`: quick start (Rust and TypeScript), event reference, rights, publishing, localizing a plugin
-- Plugin API stabilization: `API_VERSION = 1` is frozen, changes are minor-only
-- Installer 1.0 for Windows; macOS and Linux with the network layer (in 1.0.0 Linux also got the UI layer on Phoenix Stable through the proxy, Phase 3 stage 3.4)
-- Security audit of the CA, the proxy and the loader before release
-- A GitHub release with binaries, `SHA256SUMS` and `docs/CHANGELOG.md`
+- **Phase 0, foundation** (November 2026): the workspace, Plugin API v1, the docs and CI.
+- **Phase 1** (closed 26.11.2026): the proxy, the network plugins, WASM plugins, the installer, English and Russian. What was done: [`phase-1/README.md`](phase-1/README.md).
+- **Phase 2** (v1.0 released 12.12.2026, closed 25.12.2026): Discord Phoenix on Windows, Linux and macOS, the hooks, themes and signed updates. What was done: [`phase-2/README.md`](phase-2/README.md) and, for the plugins written from scratch, [`phase-2-plugins/README.md`](phase-2-plugins/README.md).
 
 ---
 

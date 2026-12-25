@@ -1,6 +1,6 @@
 //! Reference GPUI app for PhoeCord research (stage 1.6.2): a themed message list and a tabbed
 //! settings-like view. It mimics Zed's `ActiveTheme` pattern with a tiny theme global so the
-//! binary stays small; see docs/research/gpui.md for the mapping to Zed's real `theme` crate.
+//! binary stays small.
 
 use gpui::{
     App, Bounds, Context, Global, Hsla, SharedString, Window, WindowBounds, WindowOptions, div,

@@ -1,6 +1,6 @@
 # 2.3.3: the switch row as an element, its click and a plain label (static, 2026-11-30)
 
-Phoenix 0.1.0.2208, `Discord.exe` read from disk only (Ghidra 12.2 headless on single functions, capstone); the client was not run. Closes the "further steps not read yet" of `ken-static-2.3.3-mana-abi-2026-11-29.md` and `re-2-3-10-render-abi-2026-11-29.md`. Done for Nanda's session that finished 2.3.3 (owner's call). RVAs, image base `0x140000000`.
+Phoenix 0.1.0.2208, `Discord.exe` read from disk only (Ghidra 12.2 headless on single functions, capstone); the client was not run. Closes the "further steps not read yet" of the first pass on the builders (2.3.3) and `re-2-3-10-render-abi-2026-11-29.md`. Done for Nanda's session that finished 2.3.3 (owner's call). RVAs, image base `0x140000000`.
 
 ## The chain
 

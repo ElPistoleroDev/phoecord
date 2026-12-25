@@ -26,8 +26,8 @@ tests/fixtures/
   electron/
     etf/      today's Electron client: `encoding=etf` (it asks for `zstd-stream`)
     json/     `encoding=json` from the same app; not recorded yet
-  phoenix/    Desktop Phoenix: `encoding=json` with `zstd-stream` (confirmed in
-              docs/research/phoenix-recon.md, "Gateway wire format")
+  phoenix/    Desktop Phoenix: `encoding=json` with `zstd-stream` (confirmed
+              on Windows)
 ```
 
 Each file is one decoded event as JSON (`{"op": 0, "t": "MESSAGE_CREATE", "s": ..., "d": {...}}`),
@@ -38,8 +38,8 @@ named `<EVENT_NAME>.json` (`HELLO.json`, `READY.json`, `MESSAGE_CREATE.json`, ..
 ## Recording
 
 **Use a throwaway account** — one you can afford to have suspended or lose, never a real one.
-`docs/research/phoenix-recon.md`, "Before you start" has the general risk notes (a captured
-session has the account token; `TERMS.md` on client modification and traffic interception).
+A captured session has the account token; see also `docs/TERMS.md` on client modification and
+traffic interception.
 **Check which account a client is signed in to before it goes through the recorder:** `READY`
 arrives as soon as it connects.
 
@@ -104,7 +104,7 @@ names). Then delete the whole `phoecord-fixtures` folder: the recorded events ar
 the browser profile holds a sign-in. None of it belongs in the repository (`docs/AGENTS.md`,
 "Never commit … traffic dumps").
 
-A raw capture made with another tool (the `mitmproxy` addon in `phoenix-recon.md`, "Capture") is
+A raw capture made with another tool (a `mitmproxy` addon, for example) is
 not read by these tools; `scrub_fixture.py INPUT.json -o OUTPUT.json --map <file>` still scrubs
 one decoded event at a time (the map file is never committed).
 

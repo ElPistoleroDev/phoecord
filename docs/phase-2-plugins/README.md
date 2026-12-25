@@ -2,7 +2,7 @@
 
 The plugin work of Phase 2 that has no existing code to port: on-screen parts of plugins whose data part is done, plugins not started, the rest of 2.4.16 and 2.4.24, and the plugins of Phase 3's stage 3.2 (moved here, ruling 2026-12-07). Plugins ported from existing code stay in Phase 2 as **2.4.27**. Started 07.12.2026 at Nanda's request.
 
-> The plan for people. The step-by-step tasks and the ledger are in [`ai/`](ai/). Task status lives only in the table below.
+> The plan is closed and kept as history; its rulings are in [`ai/ledger.md`](ai/ledger.md).
 
 ## Status
 
@@ -12,7 +12,7 @@ Nothing is open. New plugin work goes to [Phase 3](../phase-3/README.md).
 
 Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.97 (new channel list), P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
 
-**Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do. The history of each task is in [the archive](../re/notes/plan-phase-2-plugins-2026-12-22.md).
+**Reading the table:** ✅ done (with the release it came in, where known), 🛠 work left, ⏸ put off, ⛔ removed by the owner. "Not in it" is what the plugin does not do.
 
 ## Who does what
 
@@ -152,5 +152,3 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.77** | FullSearchContext | ✅ done | ctyzc | Discord's own menu on a result |
 | **P.78** | LoadingQuotes | ✅ done, 1.5.0 | jinjer | — |
 | **P.79** | oneko | ✅ done, 0.10.0 | ken | — |
-
-Details and "done when" in [`ai/plan.md`](ai/plan.md). Rules in [`AGENTS.md`](AGENTS.md).

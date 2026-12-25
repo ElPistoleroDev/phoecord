@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rewrite a decoded Discord Gateway event into a fixture that carries no real data (task 2.1.10).
 
-"Rewritten, not redacted" (docs/research/phoenix-recon.md, "Fixtures"): every key, the nesting,
+"Rewritten, not redacted": every key, the nesting,
 and each value's JSON type are kept exactly; every string and every snowflake-shaped value
 (string or integer, keys included) is replaced with an invented one. Nothing is deleted from the
 shape, so a fixture still has the same fields a real event would, just with no real content.

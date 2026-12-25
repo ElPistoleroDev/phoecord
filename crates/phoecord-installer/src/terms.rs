@@ -1,4 +1,4 @@
-//! Terms of use (`TERMS.md`, `TERMS.ru.md`): the embedded texts and which version the user accepted.
+//! Terms of use (`docs/TERMS.md`, `docs/TERMS.ru.md`): the embedded texts and which version the user accepted.
 //!
 //! The accepted version is a one-line file in the data folder, recorded in `install.log` so
 //! `uninstall` removes it. Nothing is installed before [`needs_acceptance`] is false.
@@ -14,8 +14,8 @@ pub const TERMS_VERSION: u32 = 1;
 /// File in the data folder holding the accepted version.
 pub const FILE_NAME: &str = "terms-accepted";
 
-const EN: &str = include_str!("../../../TERMS.md");
-const RU: &str = include_str!("../../../TERMS.ru.md");
+const EN: &str = include_str!("../../../docs/TERMS.md");
+const RU: &str = include_str!("../../../docs/TERMS.ru.md");
 
 /// The terms in `lang` (`"ru"`; anything else is English).
 pub fn text(lang: &str) -> &'static str {

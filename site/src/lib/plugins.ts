@@ -112,7 +112,7 @@ export function loadPlugins(): Plugin[] {
 }
 
 /**
- * A note's relative links (`[plan](phase-1/ai/plan.md)`, relative to docs/) made absolute
+ * A note's relative links (`[plan](phase-3/ai/plan.md)`, relative to docs/) made absolute
  * against `docsBase` (the repository's docs/ folder on GitHub), so they work on the site.
  */
 export function absoluteLinks(md: string, docsBase: string): string {

@@ -1,10 +1,10 @@
 //! Locator for `DiscordApp::render`'s entry (task 2.3.21: PhoeCord's own overlay).
 //!
-//! `docs/re/gpui-lifecycle.md` §4 names the global UI injection point: "hook the exit of
+//! The first notes on the client name the global UI injection point: "hook the exit of
 //! `DiscordApp::render` (`0x144a44984`). Once the root `Div` is built..., call `Div::child`
 //! (`0x14842bc60`) to add a custom `AnyElement` / `FnView` ... on top of the app tree." That
-//! note's own addresses turn out to match this exact installed build (`0.1.0.2208`, same hash as
-//! `phoenix-recon.md`'s Part 1 — confirmed independently while chasing 2.3.4/2.3.10's anchors,
+//! note's own addresses turn out to match this exact installed build (`0.1.0.2208`, the
+//! build of those notes — confirmed independently while chasing 2.3.4/2.3.10's anchors,
 //! `phoecord-recon`, 2026-11-27): `DiscordApp::render`, `Div::child` and the `FnView` vtable it
 //! names all resolve to real, `.pdata`-bounded functions (or, for the vtable, the same
 //! `drop`/`size`/`align`/`fn`/`fn` shape already confirmed for the HTTP transport and `RowView`)
@@ -43,7 +43,7 @@ pub fn find(image: &Image<'_>) -> Result<Found<DiscordAppRender>, LocatorError> 
     Ok(Found::new(
         DiscordAppRender { rva },
         "masked AOB on the function's own prologue, unique alone \
-         (docs/re/gpui-lifecycle.md, confirmed against this build, phoecord-recon 2026-11-27)",
+         (confirmed against this build, phoecord-recon 2026-11-27)",
     ))
 }
 

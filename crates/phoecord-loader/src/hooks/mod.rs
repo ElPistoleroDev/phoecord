@@ -17,8 +17,7 @@
 //! * `detour` (Windows x64): the inline detour on `send`, read-only in part 1 of 2.2.2.
 //!
 //! What is not here yet: the `poll` vtable swap (needs the response layout), body replacement
-//! (needs the `Bytes` vtable) and the Gateway detours (need the handler payload type); see
-//! `docs/research/phoenix-recon.md`, "Open questions".
+//! (needs the `Bytes` vtable) and the Gateway detours (need the handler payload type).
 
 pub mod abi;
 

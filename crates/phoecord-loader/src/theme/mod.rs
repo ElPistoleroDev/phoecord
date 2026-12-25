@@ -13,8 +13,7 @@
 //!
 //! A key must be one of the 749 real token names ([`tokens`]); any other key is skipped and
 //! reported, like every bad entry, and the rest of the file still applies. Colours become [`Hsla`]
-//! (hue, saturation, lightness, alpha, each `0.0..=1.0`), the colour type GPUI's palette uses
-//! (`docs/research/gpui.md` §1).
+//! (hue, saturation, lightness, alpha, each `0.0..=1.0`), the colour type GPUI's palette uses.
 //!
 //! [`ThemeWatcher`] polls the file every [`POLL_INTERVAL`] and hands back the new theme when it
 //! changed: "editing `theme.toml` changes the colours within 2 seconds".

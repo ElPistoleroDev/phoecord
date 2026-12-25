@@ -1,4 +1,4 @@
-// FAQ copy, English and Russian. Facts come from README.md, TERMS.md, SECURITY.md and docs/RUNBOOK.md;
+// FAQ copy, English and Russian. Facts come from README.md, docs/TERMS.md, SECURITY.md and docs/RUNBOOK.md;
 // when those change, update the answers here. Inline formatting: `code`, **bold**, [text](url).
 import type { Lang } from "../i18n";
 import { CANARY, MACOS, STABLE, STABLE_OLDER, list } from "./builds.ts";

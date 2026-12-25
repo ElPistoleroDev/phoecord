@@ -1,9 +1,9 @@
 //! `ClientAccessGate`'s reader override (task 2.4.26): makes Phoenix's sign-in path always see
 //! "no gate" (2), the same value a missing gate reads as.
 //!
-//! **Policy.** `docs/phase-2/AGENTS.md` carried a flat "no access-gate bypass" rule since Phase 2
-//! started. The owner lifted that rule for this task specifically (ledger, 2026-12-05); see
-//! `docs/phase-2/AGENTS.md`'s current wording for the rule as it now stands.
+//! **Policy.** Phase 2 carried a flat "no access-gate bypass" rule from its
+//! start. The owner lifted that rule for this task specifically (ledger, 2026-12-05); see
+//! `docs/phase-3/AGENTS.md`, "Reverse engineering rules", for the rule as it now stands.
 //!
 //! **How the target is found.** [`crate::locators::access_gate`] runs the reference mod's own shape live
 //! against the loaded image (string anchor, two calls deep, a small stub) instead of a masked AOB

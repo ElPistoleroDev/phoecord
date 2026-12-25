@@ -13,6 +13,6 @@ cargo build --release
 # result: target/release/gpui-reference.exe  (about 8.7 MB, ignored by git)
 ```
 
-To inspect it: see [`../aob-probe/`](../aob-probe/) and [`docs/research/gpui.md`](../../docs/research/gpui.md), section "GPUI in a release binary".
+To inspect it: see [`../aob-probe/`](../aob-probe/).
 
 Functions marked `#[inline(never)]` in `src/main.rs` (`theme`, `render_tab_list`, `render_message_row`, `render_messages`) exist only so each stays a separate symbol-less function in the binary; they do not change which strings survive.

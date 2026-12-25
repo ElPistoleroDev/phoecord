@@ -150,7 +150,7 @@ runs:
         cp target/release/phoecord "dist/$base/"
         # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
         if [ "$RUNNER_OS" = Linux ]; then cp target/release/libphoecord_loader.so "dist/$base/"; fi
-        for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
+        for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md; do
           if [ -f "$f" ]; then cp "$f" "dist/$base/"; fi
         done
         if [ -d LICENSES ]; then cp -R LICENSES "dist/$base/"; fi

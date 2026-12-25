@@ -1,8 +1,7 @@
 //! Typed locators (Phase 2, task 2.2.5), first part: the framework.
 //!
 //! A locator is code that finds one thing in the client binary (a function, a vtable, a field
-//! offset) and returns a typed result. The rule (`docs/research/phoenix-desktop.md` §5, written
-//! here independently): **exactly one match is success; zero or several is a failure**, and a
+//! offset) and returns a typed result. The rule: **exactly one match is success; zero or several is a failure**, and a
 //! failure turns off only the feature that needed that locator. The runtime never falls back to an
 //! address or offset seen on another build.
 //!

@@ -14,7 +14,7 @@ Modifying the Discord client is against Discord's Terms of Service. Discord may 
 
 ## 3. No warranty, no liability
 
-PhoeCord is provided "as is". The developers are not liable for any loss or damage from using it. The exact wording is in sections 15 and 16 of the GPL-3.0-or-later in the [`LICENSE`](LICENSE) file.
+PhoeCord is provided "as is". The developers are not liable for any loss or damage from using it. The exact wording is in sections 15 and 16 of the GPL-3.0-or-later in the [`LICENSE`](../LICENSE) file.
 
 ## 4. What PhoeCord does on your computer
 
@@ -38,7 +38,7 @@ Releases are not code-signed (the binaries have no publisher certificate), so yo
 ## 7. Where to report
 
 - Any problem, bug or question: [GitHub Issues](https://github.com/Nanda070/phoecord/issues).
-- A leak of personal data or secrets, or a vulnerability: **privately** to `nandak070` on Discord, as described in [`SECURITY.md`](SECURITY.md). Never in a public issue.
+- A leak of personal data or secrets, or a vulnerability: **privately** to `nandak070` on Discord, as described in [`SECURITY.md`](../SECURITY.md). Never in a public issue.
 
 ## 8. Changes
 

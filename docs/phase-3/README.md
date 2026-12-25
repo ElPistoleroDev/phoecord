@@ -15,8 +15,6 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 - **Stage 3.5 (new Discord builds):** what Canary 2.0.102215 lost on macOS (3.5.1, ctyzc) and on Windows (3.5.2, ken). The macOS port itself was P.89, P.92 and P.93 of `docs/phase-2-plugins/`, all closed.
 - **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk, Modern Glass) have no task here; see [`docs/plugins/themes.md`](../plugins/themes.md) and [`docs/element-rules.md`](../element-rules.md).
 
-The status text up to 2026-12-19 is in [the archive](../re/notes/plan-status-2026-12-19.md).
-
 ## What we get
 
 - **A user** opens the setup's themes tab and builds a theme the way PDSTheme does it: six editors, a live Discord preview, presets, a palette randomizer, projects saved and opened as `.pds.json`, a background image and custom CSS. The result is saved as a PhoeCord theme and applied to Electron clients as CSS and to Phoenix through the theme engine.

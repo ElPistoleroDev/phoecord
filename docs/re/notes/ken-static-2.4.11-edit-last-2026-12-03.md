@@ -34,7 +34,7 @@ Context: MessageLogger turns `MESSAGE_DELETE` into a `MESSAGE_UPDATE`, so the cl
 
 ## Open
 - The poll behind `last_editable_message` (who calls 0x68f01c0 and which vtable it gets) and whether it filters by author/time only.
-- The `+:emoji:` path (look for the `+:` prefix check near the send path, `re-2-2-4-send-path-2026-11-27.md`).
+- The `+:emoji:` path (look for the `+:` prefix check near the send path).
 - The reply target and the row's hover toolbar (hiding a deleted message's actions).
 - A fallback that needs no client patch: through traffic, a `PUT .../reactions/...` or `PATCH` aimed at a message MessageLogger marked deleted is never valid; the plugin could redirect `+:emoji:` reactions to the newest live message of the channel. Edit-last cannot be fixed this way (the editor already shows the deleted text).
 

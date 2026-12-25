@@ -78,8 +78,8 @@ test("keeps the note, the release and a slug", () => {
 test("a note's relative links point into docs/ on GitHub", () => {
   const base = "https://github.com/o/r/blob/main/docs";
   assert.equal(
-    absoluteLinks("see [plan](phase-1/ai/plan.md), [recon](https://x.y/8) and [top](#a)", base),
-    `see [plan](${base}/phase-1/ai/plan.md), [recon](https://x.y/8) and [top](#a)`,
+    absoluteLinks("see [plan](phase-3/ai/plan.md), [recon](https://x.y/8) and [top](#a)", base),
+    `see [plan](${base}/phase-3/ai/plan.md), [recon](https://x.y/8) and [top](#a)`,
   );
 });
 

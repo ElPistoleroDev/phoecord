@@ -36,7 +36,7 @@ cp "$rel/phoecord.exe" "$stage/"
 cp "$rel/phoecord-installer.exe" "$stage/"
 mkdir "$stage/loader"
 cp "$rel/phoecord_loader.dll" "$stage/loader/version.dll"
-for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
+for f in LICENSE NOTICE docs/TERMS.md docs/TERMS.ru.md; do
   if [ -f "$f" ]; then cp "$f" "$stage/"; fi
 done
 if [ -d LICENSES ]; then cp -R LICENSES "$stage/"; fi

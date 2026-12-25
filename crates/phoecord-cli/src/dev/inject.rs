@@ -1,5 +1,5 @@
 //! `phoecord dev inject <exe>` (task 2.1.7 prototype): launcher injection into a client that does
-//! not import a DLL this loader could sideload — Phoenix, as of `docs/research/phoenix-recon.md`.
+//! not import a DLL this loader could sideload: Phoenix.
 //!
 //! Starts `exe` suspended, queues an APC that calls `LoadLibraryW` on the loader DLL on the
 //! target's own (still suspended) main thread, then resumes it: the DLL's `DllMain` runs before
