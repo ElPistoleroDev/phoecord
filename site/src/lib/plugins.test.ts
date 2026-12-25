@@ -1,44 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { parsePluginsMd, loadPlugins, releaseOf, slugOf, absoluteLinks } from "./plugins.ts";
+import { parsePluginsMd, loadPlugins, releaseOf, releasesOf, slugOf, absoluteLinks } from "./plugins.ts";
 import { parseSettingsRs, parseFtl, settingsOf, labelOf, idKey } from "./settings.ts";
 
 const md = `# Plugins
 
 ## Vencord plugins
 
-| Plugin | What it does | Layer | v1.0 | Where |
+| Plugin | What it does | Layer | Since | Where |
 |:---|:---|:---|:---|:---|
-| ClearURLs | Strip tracking parameters | 🌐 Network | v1.0 | done |
+| ClearURLs | Strip tracking parameters | 🌐 Network | 1.0.0 | done |
 | ConsoleJanitor | Silence console noise | ⛔ N/A | — | web console only |
-| FakeDeafen | Look deafened | 🌐 Network | v1.0 | done: data — \`/phoecord fakedeafen [on\\|off]\` |
-| BetterGifPicker | Server folders | 🎨 UI | v1.0 | 2 |
-| Detector | Flag members | 🌐 + 🎨 | — | partial: data |
+| FakeDeafen | Look deafened | 🌐 Network | 1.0.0 | done: data — \`/phoecord fakedeafen [on\\|off]\` |
+| BetterGifPicker | Server folders | 🎨 UI | — | 2 |
+| Detector | Flag members | 🌐 + 🎨 | 1.4.3 | partial: data |
 
 ## Vencord core modules
 
-| Module | What it does | Layer | v1.0 | PhoeCord |
+| Module | What it does | Layer | Since | PhoeCord |
 |:---|:---|:---|:---|:---|
 | Settings | Vencord settings UI | ♻️ Replaced | — | settings tab |
 
 ## Owner's userplugins
 
-| Plugin | What it does | Layer | v1.0 | Where |
+| Plugin | What it does | Layer | Since | Where |
 |:---|:---|:---|:---|:---|
-| rmcord | Bulk-delete | 🌐 + 🎨 | v1.0 | done: data |
+| rmcord | Bulk-delete | 🌐 + 🎨 | 1.0.0 | done: data |
 
 ## Other desktop plugins (2.4.23)
 
-| Plugin | What it does | Layer | v1.0 | Where |
+| Plugin | What it does | Layer | Since | Where |
 |:---|:---|:---|:---|:---|
 | WebRichPresence (arRPC) | Rich Presence from apps | 🖌️ Theme | — | ✅ 2.4.14 (\`web_rpc\`): shown |
 
 ## How to read "Where"
 
-| Plugin | What it does | Layer | v1.0 | Where |
+| Plugin | What it does | Layer | Since | Where |
 |:---|:---|:---|:---|:---|
-| NotAPlugin | x | 🎨 UI | 1.x | 2 |
+| NotAPlugin | x | 🎨 UI | — | 2 |
 `;
 
 test("parses rows of every section", () => {
@@ -61,16 +61,16 @@ test("maps status", () => {
 test("escaped pipes stay inside a cell", () => {
   const fd = parsePluginsMd(md).find((x) => x.name === "FakeDeafen")!;
   assert.equal(fd.status, "done");
-  assert.equal(fd.target, "v1.0");
+  assert.equal(fd.since, "1.0.0");
 });
 
 test("keeps the note, the release and a slug", () => {
   const by = Object.fromEntries(parsePluginsMd(md).map((x) => [x.name, x]));
   assert.equal(by.FakeDeafen.note, "done: data — `/phoecord fakedeafen [on|off]`");
   assert.equal(by.Settings.note, "settings tab");
-  assert.equal(releaseOf(by.ClearURLs.target), "v1.0");
-  assert.equal(releaseOf(by.BetterGifPicker.target), "v1.0");
-  assert.equal(releaseOf(by.Detector.target), "none");
+  assert.equal(releaseOf(by.ClearURLs.since), "1.0");
+  assert.equal(releaseOf(by.BetterGifPicker.since), "none");
+  assert.equal(releaseOf(by.Detector.since), "1.4");
   assert.equal(by.ClearURLs.slug, "ClearURLs");
   assert.equal(slugOf("WebRichPresence (arRPC)"), "WebRichPresence-arRPC");
 });
@@ -212,6 +212,15 @@ function registeredNames(): string[] {
   }
   return names;
 }
+
+test("a plugin that is built names its release, and only such a one", () => {
+  const plugins = loadPlugins();
+  const wrong = plugins.filter((p) => (releaseOf(p.since) !== "none") !== (p.status === "done" || p.status === "partial"));
+  assert.deepEqual(wrong.map((p) => p.name), []);
+  const releases = releasesOf(plugins);
+  assert.ok(releases.includes("1.0") && releases.includes("1.5"));
+  assert.deepEqual(releases, [...releases].sort((a, b) => Number(b.split(".")[1]) - Number(a.split(".")[1])));
+});
 
 test("a plugin registered in the code is never shown as planned", () => {
   const names = registeredNames();

@@ -13,7 +13,7 @@ const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
   class="plugin"
   data-text={(plugin.name + " " + plugin.description).toLowerCase()}
   data-status={plugin.status}
-  data-release={releaseOf(plugin.target)}
+  data-release={releaseOf(plugin.since)}
   data-type={plugin.layer}
 >
   <h3><a class="plugin-link" href={href}>{plugin.name}</a></h3>
@@ -21,6 +21,6 @@ const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
   <div class="meta">
     <span class={`st ${plugin.status}`}>{s.status[plugin.status]}</span>
     {typed && <span>{s.layer[plugin.layer]}</span>}
-    {plugin.target !== "—" && <span>{plugin.target}</span>}
+    {plugin.since !== "—" && <span>{plugin.since}</span>}
   </div>
 </article>

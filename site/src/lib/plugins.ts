@@ -6,15 +6,12 @@ import { resolve } from "node:path";
 export type Section = "vencord" | "core" | "userplugin" | "desktop";
 export type Layer = "network" | "network+ui" | "ui" | "theme" | "replaced" | "na";
 export type Status = "done" | "partial" | "planned" | "replaced" | "na";
-/** The release filter's values: `target` with "—" spelled "none". */
-export type Release = "v1.0" | "1.x" | "none";
-
 export interface Plugin {
   name: string;
   description: string;
   layer: Layer;
-  /** "v1.0", "1.x" or "—" (not in any release). */
-  target: string;
+  /** The release it came with ("1.4.3"), or "—" (not built, replaced or not applicable). */
+  since: string;
   status: Status;
   /** The "Where" cell as written (Markdown): what is done, by which task, what is left. */
   note: string;
@@ -23,9 +20,15 @@ export interface Plugin {
   slug: string;
 }
 
-/** `target` as a filter value. */
-export function releaseOf(target: string): Release {
-  return target === "v1.0" || target === "1.x" ? target : "none";
+/** `since` as the release filter's value: its minor release ("1.4.3" → "1.4"), or "none". */
+export function releaseOf(since: string): string {
+  return /^(\d+\.\d+)\.\d+$/.exec(since)?.[1] ?? "none";
+}
+
+/** The release filter's values, newest first. */
+export function releasesOf(plugins: Plugin[]): string[] {
+  const found = new Set(plugins.map((p) => releaseOf(p.since)).filter((r) => r !== "none"));
+  return [...found].sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
 }
 
 /** A plugin name as a URL segment: `ClearURLs` stays, `WebRichPresence (arRPC)` → `WebRichPresence-arRPC`. */
@@ -60,15 +63,14 @@ function layerOf(text: string): Layer {
   return "ui";
 }
 
-function statusOf(layer: Layer, target: string, where: string): Status {
+function statusOf(layer: Layer, where: string): Status {
   if (layer === "na") return "na";
   if (layer === "replaced") return "replaced";
   // "✅ 2.4.14 (…)" marks a row done as well as "done: …".
   const w = where.replace(/^✅\s*/, "done ").toLowerCase();
   if (w.startsWith("done")) return "done";
   if (w.startsWith("partial")) return "partial";
-  if (target === "—") return "na";
-  return "planned";
+  return w === "not scheduled" ? "na" : "planned";
 }
 
 /** Strips Markdown code ticks and links from a description cell. */
@@ -93,8 +95,8 @@ export function parsePluginsMd(md: string): Plugin[] {
       name: c[0],
       description: plain(c[1]),
       layer,
-      target: c[3],
-      status: statusOf(layer, c[3], c[4]),
+      since: c[3],
+      status: statusOf(layer, c[4]),
       note: c[4],
       section,
       slug: slugOf(c[0]),

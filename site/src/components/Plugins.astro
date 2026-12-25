@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { t, type Lang } from "../i18n";
-import { loadPlugins, releaseOf, type Layer, type Release, type Section, type Status } from "../lib/plugins";
+import { loadPlugins, releaseOf, releasesOf, type Layer, type Section, type Status } from "../lib/plugins";
 import { REPO } from "../lib/release";
 import PluginCard from "./PluginCard.astro";
 
@@ -28,9 +28,9 @@ const groups: { key: "status" | "release" | "type"; values: string[]; label: (v:
   },
   {
     key: "release",
-    values: ["v1.0", "1.x", "none"] satisfies Release[],
-    label: (v) => s.release[v as Release],
-    count: (v) => plugins.filter((p) => releaseOf(p.target) === v).length,
+    values: releasesOf(plugins),
+    label: (v) => v,
+    count: (v) => plugins.filter((p) => releaseOf(p.since) === v).length,
   },
   {
     key: "type",
@@ -40,6 +40,7 @@ const groups: { key: "status" | "release" | "type"; values: string[]; label: (v:
   },
 ];
 const ready = plugins.filter((p) => p.status === "done").length;
+const partial = plugins.filter((p) => p.status === "partial").length;
 const planned = plugins.filter((p) => p.status === "planned").length;
 const statusGroup = groups[0];
 const panelGroups = groups.slice(1);
@@ -55,6 +56,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
     <p class="counts">
       <span><b>{plugins.length}</b> {s.counts.total}</span>
       <span><b>{ready}</b> {s.counts.ready}</span>
+      <span><b>{partial}</b> {s.counts.partial}</span>
       <span><b>{planned}</b> {s.counts.planned}</span>
     </p>
   </div>

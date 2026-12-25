@@ -11,7 +11,7 @@ const { plugin, lang } = Astro.props;
 const s = t(lang).pluginsPage;
 const p = s.page;
 const list = page(`${t(lang).prefix}/plugins`);
-const release = releaseOf(plugin.target);
+const release = releaseOf(plugin.since);
 const filterLink = (key: string, value: string) => `${list}?${new URLSearchParams({ [key]: value })}`;
 const note = inline(absoluteLinks(plugin.note, `${REPO}/blob/main/docs`));
 // The catalogue filters by the four kinds of plugin; ♻️ and ⛔ rows have no type chip.
@@ -41,13 +41,12 @@ const settings = own?.settings ?? [];
         <span class="hint">{s.layerHint[plugin.layer]}</span>
       </dd>
     </div>
-    <div class="fact">
-      <dt>{p.release}</dt>
-      <dd>
-        <a href={filterLink("release", release)}>{s.release[release]}</a>
-        <span class="hint">{s.releaseHint[release]}</span>
-      </dd>
-    </div>
+    {release !== "none" && (
+      <div class="fact">
+        <dt>{p.release}</dt>
+        <dd><a href={filterLink("release", release)}>{plugin.since}</a></dd>
+      </div>
+    )}
     <div class="fact">
       <dt>{p.section}</dt>
       <dd>{s.sections[plugin.section]}</dd>
