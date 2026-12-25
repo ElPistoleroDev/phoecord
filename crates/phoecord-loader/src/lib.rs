@@ -29,7 +29,7 @@
 //! this crate.
 
 pub mod aob;
-/// What moves behind the client: effects and animated pictures, drawn without a hook.
+/// What moves behind the client: effects and animated pictures.
 #[cfg(feature = "dll")]
 pub mod backdrop;
 pub mod check;

@@ -38,7 +38,7 @@ use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
 use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
 
 /// `DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED`.
-const ALREADY_COMPOSED: HRESULT = HRESULT(0x8898_0800_u32 as i32);
+pub const ALREADY_COMPOSED: HRESULT = HRESULT(0x8898_0800_u32 as i32);
 
 type Raw = *mut std::ffi::c_void;
 type CreateDevice3 = unsafe extern "system" fn(Raw, *const GUID, *mut Raw) -> HRESULT;
@@ -68,7 +68,8 @@ impl Slot {
     unsafe fn swap(&self, at: usize, hook: usize) -> bool {
         // SAFETY: a filled in slot (caller's contract).
         let original = unsafe { AtomicUsize::from_ptr(at as *mut usize) }.load(Ordering::SeqCst);
-        if original == 0 || original == hook {
+        // Libraries are above 4 GB: anything less is an import Windows has not filled in.
+        if original <= u32::MAX as usize || original == hook {
             return false;
         }
         // Before the slot: the hook may be called at once.

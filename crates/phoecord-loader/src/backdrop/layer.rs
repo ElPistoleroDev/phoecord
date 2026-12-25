@@ -619,7 +619,12 @@ impl Covered {
         match &maker {
             Maker::Client(lower) => lower.put(&root).map_err(stop("AddVisual"))?,
             Maker::Own(comp) => {
-                tree::take(comp, hwnd, &root).map_err(stop("CreateTargetForHwnd"))?;
+                tree::take(comp, hwnd, &root).map_err(|e| match e.code() {
+                    tree::ALREADY_COMPOSED => Stop::Failed(
+                        "the window's lower tree is taken, and was not seen being made".into(),
+                    ),
+                    _ => stop("CreateTargetForHwnd")(e),
+                })?;
             }
         }
         Ok(Covered {
