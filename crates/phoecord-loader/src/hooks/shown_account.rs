@@ -75,10 +75,21 @@ fn places(mem: &dyn Memory, state: usize, known: &[u64]) -> Vec<(u64, Place)> {
         .collect()
 }
 
-/// Whether `found` names no account but `id`.
-fn one_account(found: &[(u64, Place)], id: u64) -> bool {
-    found.iter().all(|(other, _)| *other == id)
+/// The account `found` tells, and where it is first. The panel has its own account's id in a dozen
+/// places, and what is read goes past its state into what lies behind it, where another account's
+/// may turn up: the account with [`AHEAD`] times the places of any other is the panel's.
+fn told_by(found: &[(u64, Place)]) -> Option<(u64, Place)> {
+    let times = |id: u64| found.iter().filter(|(other, _)| *other == id).count();
+    found.iter().copied().find(|&(id, _)| {
+        let others = found.iter().filter(|(other, _)| *other != id);
+        others
+            .map(|(other, _)| times(*other))
+            .all(|other| times(id) >= other * AHEAD)
+    })
 }
+
+/// How many times the places of another account the panel's own has.
+const AHEAD: usize = 3;
 
 /// `found` for the log: the accounts by number, never their ids.
 fn places_line(found: &[(u64, Place)], known: &[u64]) -> String {
@@ -175,7 +186,7 @@ impl<M: Memory> ShownAccount<M> {
         if account.is_none() || due {
             seen.searched = Some(now);
             let found = places(&self.memory, state, &known);
-            if let Some(&(id, place)) = found.first().filter(|f| one_account(&found, f.0)) {
+            if let Some((id, place)) = told_by(&found) {
                 if seen.place.replace(place) != Some(place)
                     && !std::mem::replace(&mut seen.said, true)
                 {
@@ -392,6 +403,17 @@ mod tests {
             |_| {},
         );
         (hook, told)
+    }
+
+    #[test]
+    fn another_accounts_id_behind_the_panel_does_not_hide_its_own() {
+        let at = |at| Place { at, inside: None };
+        let own = [(1, at(8)), (1, at(16)), (1, at(24))];
+        assert_eq!(told_by(&own), Some((1, at(8))));
+        let stray = [(2, at(0)), own[0], own[1], own[2]];
+        assert_eq!(told_by(&stray), Some((1, at(8))));
+        assert_eq!(told_by(&stray[..3]), None, "too close to tell");
+        assert_eq!(told_by(&[]), None);
     }
 
     #[test]
