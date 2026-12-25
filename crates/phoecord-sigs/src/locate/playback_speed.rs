@@ -11,7 +11,9 @@
 //! gives it its ends as one packed constant and copies the marks from the list's start to its end,
 //! the other copies exactly seven marks and gets its ends where the slider's state is made, right
 //! after a call of `snap`. Each has a popout [`NATIVE_WIDTH`] wide, too narrow for the longer
-//! scale. Seven marks stay seven, because the second slider's copy has a fixed size.
+//! scale. Seven marks stay seven, because the second slider's copy has a fixed size. Since Canary
+//! 2.0.102219 the chat's player and the media viewer's are one, with the first slider: the second
+//! is gone, both its list's load and its state's ends.
 //!
 //! **Voice messages** ([`voice`]). Two small functions, one after the other: `allowed(speed) ->
 //! bool`, whether the list of four has it, and `next(speed) -> speed`, the one after it, going
@@ -263,11 +265,43 @@ pub fn video(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     // The other slider: seven marks, and a popout of its own.
     fixed.sort_unstable();
     fixed.dedup();
-    let other = ix.func(crate::one("second video slider", &fixed)?)?;
-    let width = floats_read(ix, &other, NATIVE_WIDTH);
-    widths.push(crate::one("second video slider's width", &width)?);
+    let ends = state_ends(ix, snap);
+    // Both of its marks at once: one alone is a slider that is only half found.
+    let second = if fixed.is_empty() && ends.is_empty() {
+        None
+    } else {
+        let other = ix.func(crate::one("second video slider", &fixed)?)?;
+        let width = floats_read(ix, &other, NATIVE_WIDTH);
+        widths.push(crate::one("second video slider's width", &width)?);
+        Some(crate::one("second video slider's ends", &ends)?)
+    };
 
-    // Where that one's state is made: the ends are loaded right after the speed is snapped.
+    let mut patches = Vec::new();
+    for &at in &lists {
+        put(ix, &mut patches, at, &bytes_of(&VIDEO))?;
+    }
+    let mut aim = |end: usize, target: usize| put(ix, &mut patches, end - 4, &disp(end, target)?);
+    aim(first_end, list)?;
+    if let Some((min, max)) = second {
+        aim(min, list)?;
+        aim(max, list + 4 * (VIDEO.len() - 1))?;
+    }
+    let wide = constant(ix, WIDTH)?;
+    for width in widths {
+        aim(width, wide)?;
+    }
+    put(
+        ix,
+        &mut patches,
+        packed + 2,
+        &bytes_of(&[VIDEO[0], VIDEO[6]]),
+    )?;
+    Ok(patches)
+}
+
+/// Where the second slider's state is made: the ends of the instructions that load the slowest
+/// and the fastest speed right after a call of `snap`.
+fn state_ends(ix: &Index<'_>, snap: usize) -> Vec<(usize, usize)> {
     let mut ends = Vec::new();
     for site in ix.call_sites(snap) {
         let Some(func) = ix.function(site) else {
@@ -285,32 +319,7 @@ pub fn video(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
             ends.push((min, max));
         }
     }
-    let &[(min, max)] = ends.as_slice() else {
-        return Err(format!(
-            "second video slider's ends matched {} times, not 1",
-            ends.len()
-        ));
-    };
-
-    let mut patches = Vec::new();
-    for &at in &lists {
-        put(ix, &mut patches, at, &bytes_of(&VIDEO))?;
-    }
-    let mut aim = |end: usize, target: usize| put(ix, &mut patches, end - 4, &disp(end, target)?);
-    aim(first_end, list)?;
-    aim(min, list)?;
-    aim(max, list + 4 * (VIDEO.len() - 1))?;
-    let wide = constant(ix, WIDTH)?;
-    for width in widths {
-        aim(width, wide)?;
-    }
-    put(
-        ix,
-        &mut patches,
-        packed + 2,
-        &bytes_of(&[VIDEO[0], VIDEO[6]]),
-    )?;
-    Ok(patches)
+    ends
 }
 
 /// `allowed` at `at`, asking whether the speed lies between the ends of the list at `list`:
@@ -367,7 +376,7 @@ pub fn voice(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
 mod tests {
     use super::*;
     use crate::{
-        image::Format,
+        image::{Format, Segment, test_eh_frame},
         index::test_image::{BASE, image},
     };
 
@@ -453,5 +462,133 @@ mod tests {
         assert!(VIDEO.contains(&1.0) && VOICE.contains(&1.0));
         assert!(VIDEO.is_sorted());
         assert!(NATIVE_VOICE.iter().all(|s| VOICE.contains(s)));
+    }
+
+    /// Each made-up function of [`player`] starts at a multiple of this.
+    const STEP: usize = 0x40;
+    /// The marks, then the constants 0.5, 2, 292 and 400.
+    const LIST: usize = 0x8000;
+    const HALF: usize = LIST + 28;
+    const TWO: usize = HALF + 4;
+    const NARROW: usize = TWO + 4;
+    const WIDE: usize = NARROW + 4;
+    const EH: usize = 0xA000;
+
+    /// The made-up player's code and data after [`video`]'s patches: `snap`, the slider with its
+    /// packed ends, its popout, a reader of [`WIDTH`], and of the second slider its popout
+    /// (`marks`) and what makes its state (`state`).
+    fn player(marks: bool, state: bool) -> Found<(Vec<u8>, Vec<u8>)> {
+        let at = |index: usize| BASE + STEP * index;
+        let mut funcs = Vec::<Vec<u8>>::new();
+        let rel = |body: &mut Vec<u8>, index: usize, op: &[u8], to: usize| {
+            body.extend(op);
+            let end = at(index) + body.len() + 4;
+            body.extend(disp(end, to).unwrap());
+        };
+        const CALL: &[u8] = &[0xE8];
+        const MOVSS_XMM0: &[u8] = &[0xF3, 0x0F, 0x10, 0x05];
+        const MOVSS_XMM1: &[u8] = &[0xF3, 0x0F, 0x10, 0x0D];
+        const MULSS_XMM0: &[u8] = &[0xF3, 0x0F, 0x59, 0x05];
+        const LEA_RSI: &[u8] = &[0x48, 0x8D, 0x35];
+
+        let mut snap = SNAP
+            .to_string()
+            .split_ascii_whitespace()
+            .map(|token| u8::from_str_radix(token, 16).unwrap_or(0))
+            .collect::<Vec<_>>();
+        for (end, to) in [(SNAP_FIRST_END, HALF), (SNAP_LIST_END, LIST)] {
+            snap[end - 4..end].copy_from_slice(&disp(at(0) + end, to).unwrap());
+        }
+        funcs.push(snap);
+        let mut slider = Vec::new();
+        rel(&mut slider, 1, CALL, at(0));
+        slider.extend([0x48, 0xB8, 0, 0, 0, 0x3F, 0, 0, 0, 0x40]);
+        rel(&mut slider, 1, LEA_RSI, LIST);
+        funcs.push(slider);
+        let mut popout = Vec::new();
+        rel(&mut popout, 2, CALL, at(1));
+        rel(&mut popout, 2, MULSS_XMM0, NARROW);
+        funcs.push(popout);
+        let mut wide = Vec::new();
+        rel(&mut wide, 3, MOVSS_XMM0, WIDE);
+        funcs.push(wide);
+        let mut other = Vec::new();
+        if marks {
+            rel(&mut other, 4, LEA_RSI, LIST);
+            rel(&mut other, 4, MULSS_XMM0, NARROW);
+        }
+        funcs.push(other);
+        let mut made = Vec::new();
+        if state {
+            rel(&mut made, 5, CALL, at(0));
+            rel(&mut made, 5, MOVSS_XMM0, HALF);
+            rel(&mut made, 5, MOVSS_XMM1, TWO);
+        }
+        funcs.push(made);
+
+        let mut code = Vec::new();
+        for body in &mut funcs {
+            body.push(0xC3);
+            body.resize(STEP, 0xCC);
+            code.extend(&*body);
+        }
+        let data = [
+            bytes_of(&NATIVE_VIDEO),
+            bytes_of(&[0.5, 2.0, NATIVE_WIDTH, WIDTH]),
+        ]
+        .concat();
+        let bounds = (0..funcs.len())
+            .map(|index| (at(index), at(index) + STEP, None))
+            .collect::<Vec<_>>();
+        let mut image = image(Format::Elf, code.clone());
+        for (addr, bytes) in [(LIST, data.clone()), (EH, test_eh_frame(EH, &bounds))] {
+            image.segments.push(Segment {
+                addr,
+                bytes: bytes.into(),
+                executable: false,
+                writable: false,
+            });
+        }
+        image.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        let (mut code, mut data) = (code, data);
+        for patch in video(&ix)? {
+            let (bytes, from) = if patch.site >= LIST {
+                (&mut data, LIST)
+            } else {
+                (&mut code, BASE)
+            };
+            let at = patch.site - from;
+            assert_eq!(bytes[at..at + patch.len], patch.shipped[..patch.len]);
+            bytes[at..at + patch.len].copy_from_slice(&patch.patched[..patch.len]);
+        }
+        Ok((code, data))
+    }
+
+    /// What the instruction of function `index` whose displacement ends at `end` reads.
+    fn read(code: &[u8], index: usize, end: usize) -> usize {
+        let end = STEP * index + end;
+        let disp = i32::from_le_bytes(code[end - 4..end].try_into().unwrap());
+        (BASE + end).checked_add_signed(disp as isize).unwrap()
+    }
+
+    #[test]
+    fn a_player_with_one_slider_gets_the_new_speeds() {
+        let (code, data) = player(false, false).unwrap();
+        assert_eq!(data[..28], bytes_of(&VIDEO));
+        assert_eq!(read(&code, 0, SNAP_FIRST_END), LIST);
+        assert_eq!(code[STEP + 7..STEP + 15], bytes_of(&[VIDEO[0], VIDEO[6]]));
+        assert_eq!(read(&code, 2, 13), WIDE);
+    }
+
+    #[test]
+    fn a_second_slider_is_changed_whole_or_not_at_all() {
+        let (code, _) = player(true, true).unwrap();
+        assert_eq!(read(&code, 2, 13), WIDE);
+        assert_eq!(read(&code, 4, 15), WIDE);
+        assert_eq!(read(&code, 5, 13), LIST);
+        assert_eq!(read(&code, 5, 21), LIST + 24);
+        assert!(player(true, false).is_err());
+        assert!(player(false, true).is_err());
     }
 }
