@@ -2,14 +2,14 @@
 //!
 //! When you press Enter, Phoenix makes the message with `compose` and that asks for the longest
 //! message the account may send (`phoecord_sigs::locate::send_limit`). Over it the client opens
-//! its "Your message is too long" window and sends nothing. What was made is checked once more
+//! its "Your message is too long" window and sends nothing. What was made is checked twice more
 //! where it is sent, and a message over the limit is dropped there without a word, its text with
-//! it. Three detours change that alone: the ones on `compose` and on the check of a sent message
-//! note the text for as long as they run, the one on the limit answers a high one inside them,
+//! it. Four detours change that alone: the ones on `compose` and on the two functions the sender
+//! checks with (`expand`, `sent`) note the text for as long as they run, the one on the limit answers a high one inside them,
 //! when the text fits in as many messages as the plugin may make of it. A text that does not fit
 //! gets the client's own window as before, and stays in the message box. The counter, edits and
-//! forum posts ask for the limit outside both and get the true one. A build where one of the
-//! three is not found gets none of them.
+//! forum posts ask for the limit outside them and get the true one. A build where one of the
+//! four is not found gets none of them.
 //!
 //! The message then leaves with its whole text, and the plugin cuts it on the way
 //! (`phoecord_plugins::split_large_messages`).
@@ -105,16 +105,28 @@ mod install {
         usize,
     ) -> usize;
 
+    /// `expand(out, _, channel, text, len, ..)`: as above, eight.
+    type ExpandFn = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ) -> usize;
     /// `sent(out, _, text, len)`: the locator refuses one that takes more.
     type SentFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 
     static LIMIT: AtomicUsize = AtomicUsize::new(0);
+    static EXPAND: AtomicUsize = AtomicUsize::new(0);
     static SENT: AtomicUsize = AtomicUsize::new(0);
     static COMPOSE: AtomicUsize = AtomicUsize::new(0);
     static LOGGED: AtomicBool = AtomicBool::new(false);
 
     thread_local! {
-        /// The text `compose` or the check of a sent message was given, while it runs.
+        /// The text `compose`, `expand` or `sent` was given, while it runs.
         static TEXT: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
     }
 
@@ -177,21 +189,27 @@ mod install {
                     (base + found.compose) as *const (),
                     compose as ComposeFn as *const (),
                 )?;
+                let expand = set.add(
+                    (base + found.expand) as *const (),
+                    expand as ExpandFn as *const (),
+                )?;
                 let sent = set.add(
                     (base + found.sent) as *const (),
                     sent as SentFn as *const (),
                 )?;
-                Ok((limit, compose, sent))
+                Ok((limit, compose, expand, sent))
             })
         };
         match hooks {
-            Ok((limit, compose, sent)) => {
+            Ok((limit, compose, expand, sent)) => {
                 LIMIT.store(limit.original() as usize, Ordering::Release);
                 COMPOSE.store(compose.original() as usize, Ordering::Release);
+                EXPAND.store(expand.original() as usize, Ordering::Release);
                 SENT.store(sent.original() as usize, Ordering::Release);
                 Some(format!(
-                    "{ID}: on (limit rva {:#x}, compose rva {:#x}, sent rva {:#x})",
-                    found.limit, found.compose, found.sent
+                    "{ID}: on (limit rva {:#x}, compose rva {:#x}, expand rva {:#x}, \
+                     sent rva {:#x})",
+                    found.limit, found.compose, found.expand, found.sent
                 ))
             }
             Err(e) => {
@@ -225,6 +243,25 @@ mod install {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn expand(
+        out: usize,
+        a1: usize,
+        a2: usize,
+        text: usize,
+        len: usize,
+        a5: usize,
+        a6: usize,
+        a7: usize,
+    ) -> usize {
+        let _noted = Noted::text(text, len);
+        // SAFETY: as above.
+        unsafe {
+            let original: ExpandFn = std::mem::transmute(EXPAND.load(Ordering::Acquire));
+            original(out, a1, a2, text, len, a5, a6, a7)
+        }
+    }
+
     unsafe extern "C-unwind" fn sent(out: usize, a1: usize, text: usize, len: usize) -> usize {
         let _noted = Noted::text(text, len);
         // SAFETY: as above.
@@ -250,7 +287,7 @@ mod install {
         }
         // Nothing may unwind into the client; without an answer its own limit stands.
         let parts = panic::catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: the text `compose` or `sent` was given, borrowed until it returns; this
+            // SAFETY: the text `compose`, `expand` or `sent` was given, borrowed until it returns; this
             // runs inside it, on its thread.
             let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, len) };
             super::parts(std::str::from_utf8(bytes).ok()?, own)
