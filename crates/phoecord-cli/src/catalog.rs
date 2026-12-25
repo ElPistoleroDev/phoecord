@@ -126,10 +126,15 @@ fn confirm(l: &Localizer, c: &Candidate, author: &str, yes: bool) -> Result<bool
     std::io::stdout().flush()?;
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
-    Ok(matches!(
+    Ok(is_yes(&line))
+}
+
+/// Whether an answer typed at a question is yes, in any of PhoeCord's languages.
+pub fn is_yes(line: &str) -> bool {
+    matches!(
         line.trim().to_lowercase().as_str(),
         "y" | "yes" | "д" | "да" | "t" | "tak" | "s" | "sí" | "si" | "e" | "evet"
-    ))
+    )
 }
 
 /// Commit a staged package after the user's yes.

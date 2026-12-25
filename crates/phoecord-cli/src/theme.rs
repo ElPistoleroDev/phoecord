@@ -1,6 +1,10 @@
 //! `phoecord theme import <vencord-theme.css> [--out <file>] [--name <name>]` (task 2.3.2): a
 //! Vencord CSS theme to a PhoeCord `theme.toml`. The work is in `phoecord_loader::theme::import`.
 //!
+//! `phoecord theme install <link> [--yes] [--apply]`: a theme from an `https` link, a `theme.toml`
+//! or a CSS theme converted as `import` converts one, shown before it is installed. The work is in
+//! `phoecord_loader::theme::{link, fetch}`.
+//!
 //! `phoecord theme elements on|off|dump|reset|tree [--out <file>] [--under <id>]`: the element ID
 //! recorder of the running client's loader (`phoecord_loader::element_ids`), through the control
 //! file and the dump in PhoeCord's data folder. `tree` prints the dump as an indented tree with
@@ -12,7 +16,10 @@ use clap::Subcommand;
 use phoecord_i18n::Localizer;
 use phoecord_loader::element_ids::{self as rec, Control, Dump};
 use phoecord_loader::theme::import::import;
-use phoecord_proxy::config::Paths;
+use phoecord_loader::theme::{fetch, link, user_theme_path};
+use phoecord_loader::ui::themes;
+use phoecord_proxy::config::{Config, Paths};
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -25,6 +32,16 @@ pub enum ThemeCmd {
         out: Option<PathBuf>,
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
+    },
+    /// Install a theme from an https link: a PhoeCord theme.toml or a Vencord CSS theme.
+    Install {
+        url: String,
+        /// Install without asking.
+        #[arg(long)]
+        yes: bool,
+        /// Make it the active theme too.
+        #[arg(long)]
+        apply: bool,
     },
     /// Record the element IDs Discord lays out (for porting CSS themes).
     Elements {
@@ -63,6 +80,7 @@ pub fn run(cmd: ThemeCmd, paths: &Paths, l10n: &Localizer) -> Result<()> {
         ThemeCmd::Elements { action, out, under } => {
             elements(&paths.data, action, out, under.as_deref(), l10n)
         }
+        ThemeCmd::Install { url, yes, apply } => install(paths, &url, yes, apply, l10n),
         ThemeCmd::Import { css, out, name } => {
             let text = std::fs::read_to_string(&css).with_context(|| {
                 tf(
@@ -120,6 +138,53 @@ pub fn run(cmd: ThemeCmd, paths: &Paths, l10n: &Localizer) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// `phoecord theme install`: what the link holds, the question, then the theme in PhoeCord's
+/// themes folder.
+fn install(paths: &Paths, url: &str, yes: bool, apply: bool, l10n: &Localizer) -> Result<()> {
+    let say = |key: &str, args: &[(&str, &str)]| tf(l10n, key, args);
+    let failed = |e: link::LinkError| anyhow::anyhow!(e.text(&say));
+    let config = match paths.config.is_file() {
+        true => Config::load(&paths.config)?,
+        false => Config::default(),
+    };
+    eprintln!("{}", l10n.t("cli-theme-link-reading"));
+    let get = fetch::via(config.upstream.as_deref());
+    let found = link::look(url, &get).map_err(failed)?;
+    println!("{}", found.name);
+    for line in found.lines(&say) {
+        println!("  {line}");
+    }
+    if !yes {
+        // As `phoecord install`: without a terminal a script must say yes on purpose.
+        if !std::io::stdin().is_terminal() {
+            anyhow::bail!(l10n.t("cli-theme-link-needs-yes"));
+        }
+        print!(
+            "{} ",
+            tf(l10n, "cli-theme-link-confirm", &[("name", &found.name)])
+        );
+        std::io::stdout().flush()?;
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        if !crate::catalog::is_yes(&line) {
+            println!("{}", l10n.t("cli-theme-link-no"));
+            return Ok(());
+        }
+    }
+    let dir = paths.data.join("themes");
+    let id = link::install(&dir, &found).map_err(failed)?;
+    let path = dir.join(format!("{id}.toml")).display().to_string();
+    let done = match apply {
+        true => {
+            themes::select(&dir, &id, &user_theme_path(&paths.config))?;
+            "cli-theme-link-applied"
+        }
+        false => "cli-theme-link-done",
+    };
+    println!("{}", tf(l10n, done, &[("path", &path)]));
+    Ok(())
 }
 
 /// `phoecord theme elements`: writes the control file, then waits for the loader's dump that
