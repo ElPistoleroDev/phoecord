@@ -75,8 +75,8 @@ const MICROPHONE_KEY: &str = "microphone";
 const PICK: &str = "microphone:";
 /// The most microphones listed.
 const MAX_LISTED: usize = 12;
-/// The bars of the level and of a finished take.
-pub const BARS: usize = 40;
+/// The bars of the level and of a finished take: the recording window has room for 30 on a line.
+pub const BARS: usize = 28;
 
 /// The microphone the process that runs the plugin lends it (Windows: the loader, or `phoecord.exe`
 /// on a proxy launch), and the output a take is listened to on. It stops by itself when the plugin no longer runs (which hears
