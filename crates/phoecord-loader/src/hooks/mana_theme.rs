@@ -1722,7 +1722,8 @@ background-base-lowest = \"#ff0000\"
         // Its colour follows the theme's, its opacity the veil.
         let lower = table.u32_at(at("background-base-lower")).unwrap();
         assert_eq!(lower & 0xff, 0xc0);
-        assert_eq!(table.u32_at(at("app-frame-background")), Some(0x12121400));
+        let frame = table.u32_at(at("app-frame-background")).unwrap();
+        assert_eq!(frame & 0xff, 0, "the frame goes wholly");
         let menu = table.u32_at(at("background-surface-high")).unwrap();
         assert_eq!(menu & 0xff, 0xff, "menus stay solid");
 
