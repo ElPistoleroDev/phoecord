@@ -79,6 +79,7 @@ pub mod hide_composer_buttons;
 pub mod hide_media;
 pub mod hide_nitro_clutter;
 mod history;
+pub mod horizontal_server_list;
 pub mod i_love_spam;
 pub mod ignore_calls;
 pub mod image_filename;
@@ -2901,6 +2902,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("app_icon", "es", include_str!("../i18n/es/app_icon.ftl")),
     ("app_icon", "tr", include_str!("../i18n/tr/app_icon.ftl")),
     (
+        "horizontal_server_list",
+        "en",
+        include_str!("../i18n/en/horizontal_server_list.ftl"),
+    ),
+    (
+        "horizontal_server_list",
+        "ru",
+        include_str!("../i18n/ru/horizontal_server_list.ftl"),
+    ),
+    (
+        "horizontal_server_list",
+        "pl",
+        include_str!("../i18n/pl/horizontal_server_list.ftl"),
+    ),
+    (
+        "horizontal_server_list",
+        "es",
+        include_str!("../i18n/es/horizontal_server_list.ftl"),
+    ),
+    (
+        "horizontal_server_list",
+        "tr",
+        include_str!("../i18n/tr/horizontal_server_list.ftl"),
+    ),
+    (
         "status_presets",
         "en",
         include_str!("../i18n/en/status_presets.ftl"),
@@ -4013,6 +4039,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(secret_ring_tone_enabler::SecretRingToneEnabler::new()),
         Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
+        Box::new(horizontal_server_list::HorizontalServerList::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),

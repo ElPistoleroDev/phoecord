@@ -7,6 +7,7 @@
 
 use crate::account_panel_server_profile;
 use crate::app_icon;
+use crate::horizontal_server_list;
 use phoecord_core::{SettingKind, SettingSpec, Val};
 
 /// The plugins [`specs`] describes.
@@ -128,11 +129,21 @@ pub const KNOWN: &[&str] = &[
     "status_presets",
     "call_timer",
     "pin_dms",
+    "horizontal_server_list",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
 pub fn specs(id: &str) -> Vec<SettingSpec> {
     match id {
+        "horizontal_server_list" => vec![SettingSpec::choice(
+            "position",
+            horizontal_server_list::POSITIONS
+                .iter()
+                .map(|&name| Val::Str(name.into()))
+                .collect(),
+            Val::Str(horizontal_server_list::POSITIONS[0].into()),
+            "setting-horizontal-server-list-position",
+        )],
         "app_icon" => vec![
             SettingSpec::choice(
                 "color",

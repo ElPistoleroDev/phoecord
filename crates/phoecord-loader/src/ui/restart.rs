@@ -100,6 +100,8 @@ pub const AT_START: &[&str] = &[
     "no_typing_animation",
     "radial_status",
     "plain_folder_icon",
+    // The server list's own detours (`hooks::server_row`).
+    phoecord_plugins::horizontal_server_list::PLUGIN_ID,
     "no_system_badge",
     "mention_avatars",
     "typing_indicator",
@@ -153,7 +155,10 @@ pub const AT_START: &[&str] = &[
 ];
 
 /// The plugins of [`AT_START`] whose settings, too, are read only at start.
-pub const SETTINGS_AT_START: &[&str] = &[phoecord_plugins::app_icon::PLUGIN_ID];
+pub const SETTINGS_AT_START: &[&str] = &[
+    phoecord_plugins::app_icon::PLUGIN_ID,
+    phoecord_plugins::horizontal_server_list::PLUGIN_ID,
+];
 
 /// The plugins the message rows ask at every draw: switched live while the rows are hooked.
 pub const IN_ROWS: &[&str] = &[
