@@ -283,11 +283,12 @@ fn report(scene: &Scene, status: Status) {
     }
 }
 
-/// The CSS that keeps Discord's own settings readable while the panels are thinned out: they are
-/// a layer over the chat, which would show through. Its text is read under the theme's own rules.
+/// The CSS that keeps Discord's own settings and the user panel readable while the panels are
+/// thinned out: they lie over the chat and the lists, which would show through. Its text is read
+/// under the theme's own rules.
 pub fn settings_layer_css(colours: Colours) -> String {
     format!(
-        "#layer-trap-user-settings {{ background: #{:06x}; }}",
+        "#layer-trap-user-settings, #user-panels {{ background: #{:06x}; }}",
         colours.base >> 8
     )
 }
@@ -437,14 +438,14 @@ mod tests {
         let bare = crate::theme::Theme::default();
         let dressed = dress(&bare, look);
         assert_eq!(dressed.veil, Some(190));
-        assert_eq!(dressed.elements.unwrap().dark.rules.len(), 1);
+        assert_eq!(dressed.elements.unwrap().dark.rules.len(), 2);
         let text = "[elements]\ncss = '''\n#sidebar-nav { gap: 4px; }\n'''\n";
         let (own, _) = crate::theme::Theme::from_toml(text, "t").unwrap();
         let dressed = dress(&own, look).elements.unwrap();
-        assert_eq!(dressed.dark.rules.len(), 2);
+        assert_eq!(dressed.dark.rules.len(), 3);
         // The theme's own rule is read last, so it wins.
         assert_eq!(
-            dressed.dark.rules[1],
+            dressed.dark.rules[2],
             own.elements.as_ref().unwrap().dark.rules[0]
         );
         assert_eq!(dress(&own, Look::default()), own);
