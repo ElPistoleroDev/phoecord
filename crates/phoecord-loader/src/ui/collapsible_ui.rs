@@ -289,11 +289,6 @@ impl Effect {
                 "#side-panel-members, #side-panel-dm-profile, #member-list-aside, \
                  #dm-profile-aside, #friends-active-now",
             );
-            let _ = write!(
-                css,
-                "{PANEL_FRAME} {{ background: transparent; border-width: 0; border-color: \
-                 transparent; }}\n{PANEL_FRAME} > SurfaceFill > div {{ display: none; }}\n",
-            );
         }
         // The panel stands in the channel list's column.
         let panel = !keep_panel && (hidden.has(Part::UserPanel) || channels);
@@ -310,6 +305,13 @@ impl Effect {
             hide(
                 "#title-bar #nav-back, #title-bar #nav-forward, #title-bar #inbox, \
                  #title-bar #bug-reporter",
+            );
+        }
+        if hidden.has(Part::Members) {
+            let _ = write!(
+                css,
+                "{PANEL_FRAME} {{ background: transparent; border-width: 0; border-color: \
+                 transparent; }}\n{PANEL_FRAME} > SurfaceFill > div {{ display: none; }}\n",
             );
         }
         if servers {
