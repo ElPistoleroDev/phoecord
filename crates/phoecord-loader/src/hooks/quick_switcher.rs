@@ -152,7 +152,7 @@ fn order(rows: &[Row], is_friend: &dyn Fn(u64) -> bool) -> (Vec<usize>, usize) {
 /// # Safety
 /// `first` points to `order.len()` rows this thread may write, and `order` names each index below
 /// that once.
-unsafe fn reorder(first: *mut u8, size: usize, order: &[usize]) {
+pub(super) unsafe fn reorder(first: *mut u8, size: usize, order: &[usize]) {
     let mut moved = vec![0u8; order.len() * size];
     for (to, &from) in order.iter().enumerate() {
         // SAFETY: both are whole rows of their buffers; the buffers are apart.

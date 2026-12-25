@@ -67,6 +67,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("horizontal_server_list", "1.6.0"),
     ("staff_tags", "1.6.0"),
     ("write_uppercase", "1.6.0"),
+    ("better_friend_list", "1.5.12"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

@@ -6321,8 +6321,8 @@ fn prepare_linux_sounds(log: &Logger, set: &mut crate::hook::HookSet, base: usiz
     }
 }
 
-/// Linux: the detours of BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, SplitLargeMessages,
-/// FormattingBar, BetterSearch and BetterRoleContext, each prepared in the views' hook set when its plugin is on. One that is not
+/// Linux: the detours of BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterFriendList,
+/// SplitLargeMessages, FormattingBar, BetterSearch and BetterRoleContext, each prepared in the views' hook set when its plugin is on. One that is not
 /// found, or whose prologue is refused, is taken back whole and turns off that plugin's part alone.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn prepare_linux_chat_and_menus(
@@ -6333,8 +6333,8 @@ fn prepare_linux_chat_and_menus(
 ) {
     use crate::hook::{HookError, HookSet};
     use crate::hooks::{
-        format_bar, gif_picker_start, loading_tip, quick_switcher, role_menu, search_menu,
-        send_limit, skip::skipped,
+        format_bar, friends_page, gif_picker_start, loading_tip, quick_switcher, role_menu,
+        search_menu, send_limit, skip::skipped,
     };
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
@@ -6346,6 +6346,7 @@ fn prepare_linux_chat_and_menus(
         unsafe { quick_switcher::prepare_configured(log, set, base, &config) },
         unsafe { send_limit::prepare_configured(log, set, base, &config) },
         unsafe { format_bar::prepare_configured(log, set, base, &config, alloc) },
+        unsafe { friends_page::prepare_configured(log, set, base, &config) },
     ]
     .into_iter()
     .flatten()

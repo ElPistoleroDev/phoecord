@@ -38,6 +38,8 @@ pub const AT_START: &[&str] = &[
     crate::hooks::no_server_emojis::ID,
     // The detour on the quick switcher's search (`hooks::quick_switcher`); its setting is live.
     crate::hooks::quick_switcher::ID,
+    // The detours on the Friends page (`hooks::friends_page`); its settings are live.
+    crate::hooks::friends_page::ID,
     // The picker's first tab and the upload button's clicks (`hooks::gif_picker_start`,
     // `hooks::upload_button`).
     crate::hooks::gif_picker_start::ID,

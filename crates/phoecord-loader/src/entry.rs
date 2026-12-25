@@ -536,6 +536,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_loading_tip(log);
             patched |= install_quick_switcher(log);
             patched |= install_message_box(log, sigs, text, &v);
+            patched |= install_friends_page(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -2818,6 +2819,48 @@ fn install_quick_switcher(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("quick_switcher_filter: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// BetterFriendList, if the user switched it on, from the structural `friends_page` target: the
+/// detours over the Friends page's list, its rows and its tabs' texts. Returns whether they are in
+/// place.
+fn install_friends_page(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::friends_page;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(config) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("better_friend_list: off (hook set poisoned)");
+            return false;
+        };
+        let before = set.len();
+        // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
+        let Some(on) = (unsafe { friends_page::prepare_configured(log, &mut set, base, &config) })
+        else {
+            return false;
+        };
+        match set.install_since(before) {
+            Ok(()) => {
+                log.log(&on);
+                true
+            }
+            Err(e) => {
+                log.log(&format!("better_friend_list: not installed ({e})"));
                 false
             }
         }
