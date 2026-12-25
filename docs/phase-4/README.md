@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **22 tasks for release 1.6.0: 6 closed (4.1.2, 4.2.1, 4.2.2, 4.3.1, 4.4.5, 4.1.1), 1 not needed (4.2.6), 15 in work.** Owner of every task: Nanda.
+25.12.2026: **22 tasks for release 1.6.0: 7 closed (4.1.1, 4.1.2, 4.1.3, 4.2.1, 4.2.2, 4.3.1, 4.4.5), 1 not needed (4.2.6), 14 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -26,7 +26,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 |:--|:--|:--|:--|
 | **4.1.1** | Safe mode: after two bad starts in a row PhoeCord starts with every plugin off and says so; easy to switch off | Nanda | ✅ closed (2026-12-25) |
 | **4.1.2** | PlatformIndicators keeps the device icons when a presence has no devices in it; PinDMs learns the DMs of `READY_SUPPLEMENTAL`; the same two mistakes looked for in the other plugins | Nanda | ✅ closed (2026-12-25) |
-| **4.1.3** | GitHub flags a pull request that makes PhoeCord clearly slower or heavier | Nanda | 🛠 in work |
+| **4.1.3** | GitHub flags a pull request that makes PhoeCord clearly slower or heavier | Nanda | ✅ closed (2026-12-25) |
 | **4.1.4** | The three locators Linux Canary 2.0.102216 lost (#1323): the open server and the picture scaler | Nanda | 🛠 in work |
 
 ### Stage 4.2. Chat
