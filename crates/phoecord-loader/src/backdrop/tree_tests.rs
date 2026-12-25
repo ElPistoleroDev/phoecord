@@ -78,6 +78,10 @@ impl Drop for Window {
 /// The client's composition device, made through this program's own import, which
 /// `early_install` hooks as it does the client's.
 pub(crate) fn client_device() -> IDCompositionDesktopDevice {
+    // The tests run side by side; the client loads the DLL once. The first device is made under
+    // the lock too: it puts the other hooks in.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     early_install();
     assert_ne!(CREATE_DEVICE.at.load(Ordering::SeqCst), 0, "the import");
     // SAFETY: a plain call; a device without a renderer makes trees.
