@@ -1,6 +1,6 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 3
 
-Phase 3 brought PDSTheme's full functionality into PhoeCord's setup, the site's redesign and Discord Phoenix on Linux. Open: 3.5.1 (the new Canary on macOS, ctyzc) and 3.5.2 (the same on Windows, ken). Phase 2 and its plugins are closed: new tasks are made here. 3.4.6 (the in-process transport on Linux) is deferred by the owner; every other task is closed or moved. Owner: Nanda.
+Phase 3 brought PDSTheme's full functionality into PhoeCord's setup, the site's redesign and Discord Phoenix on Linux. Open: 3.5.1 (the new Canary on macOS, ctyzc) and 3.5.2 (the same on Windows, ken). New tasks are made in [Phase 4](../phase-4/README.md); these instructions hold for it too, with its own `README.md` and `ai/ledger.md`. 3.4.6 (the in-process transport on Linux) is deferred by the owner; every other task is closed or moved. Owner: Nanda.
 
 ## Step 0: ask who the developer is
 

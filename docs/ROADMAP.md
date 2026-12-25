@@ -19,6 +19,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | [Phase 2](phase-2/README.md) | 79, closed 25.12.2026 | none |
 | [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 put off (P.86) | none |
 | [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc), 3.5.2 (Windows Canary, ken); 3.4.6 deferred |
+| [Phase 4](phase-4/README.md) | 15 | all in work, for 1.5.12 (Nanda) |
 
 ---
 
@@ -39,6 +40,12 @@ Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but f
 Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editors and live preview, and his own RE in his own Ghidra for whatever Phoenix needs to draw a theme) and saving as a PhoeCord theme with the mapping onto the 2.3.1 tokens (3.1.3); **Nanda**, everything else (the CSS generator, presets, randomizer and `.pds.json` projects in Rust, the credits and licence notices, the UI sounds' licence).
 
 **PDSTheme in the setup** (owner's words relayed by ken, 2026-11-28: "После релиза: интеграция полного функционала этой программы: https://github.com/PrikolProvider/PDSTheme в наш setup, с указанием в credits в программе и на сайте" (translated: "after the release: integrate the full functionality of this program into our setup, credited in the program and on the site")): [PDSTheme](https://github.com/PrikolProvider/PDSTheme) (MIT, PrikolProvider) is a visual theme studio for Vencord / Vesktop: six editors (general, typography, colours, background, shapes, effects), a live Discord preview, 8 presets, a palette randomizer, `.pds.json` projects, a background image embedded in the CSS, custom CSS on top, CSS export. It is Python + PySide6 / QML; the setup is Rust + egui, so "integrate" means a port into a themes tab of `phoecord-installer-gui` (the CSS generator `pds/cssgen.py`, ~1,500 lines, the presets and the randomizer to Rust; the editors and preview to egui), not bundling Python and Qt. The result is saved as a PhoeCord theme: on Electron clients the CSS works as is (the `phoecord theme` path); on Phoenix there is no CSS, so the theme's values map onto the 2.3.1 token palette, and what has no token there is Electron only, but for the background picture and colours outside the palette, which 3.1.4 draws (blur cannot be drawn). Credits: PDSTheme with its MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section (today the repository link alone, per the owner's PR #66 review) and a `THANKS` entry on the site's credits page (`site/src/lib/credits.ts`, en + ru). The UI sounds are under PDSTheme's MIT licence and ship with the tab (ruling 2026-12-04); its JetBrains Mono Nerd Font is OFL-1.1, the setup already has its own font.
+
+---
+
+## Phase 4. Users' wishes
+
+Picked by the owner on 25.12.2026, for 1.5.12: safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds. Tasks: [`phase-4/README.md`](phase-4/README.md).
 
 ---
 

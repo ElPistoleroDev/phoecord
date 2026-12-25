@@ -1,0 +1,55 @@
+# Phase 4. Users' wishes: plan for people
+
+What users of Discord mods like most and PhoeCord does not have yet, picked by the owner on 25.12.2026. New tasks are made here.
+
+> The rulings are in [`ai/ledger.md`](ai/ledger.md). How to work, and the reverse-engineering rules: [`../phase-3/AGENTS.md`](../phase-3/AGENTS.md).
+
+## Status
+
+25.12.2026: **15 tasks, all in work, for release 1.5.12.** Owner of every task: Nanda.
+
+## Decisions
+
+- New plugins, settings and effects are off by default. Safe mode is on, because it protects, and is easy to switch off.
+- VoiceTimeMachine records one mixed track without the user's own microphone, writes nothing to disk until the user saves, and always shows that it records.
+- Previews of received links tell the user that the mirror sees their IP address and the links.
+- "Always super reactions" is a setting of SuperReactionTweaks, not a plugin of its own.
+
+## Tasks
+
+**This table is the only place task status is tracked.** Code merged = task closed: a live check never keeps a row open.
+
+### Stage 4.1. Safety and fixes
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **4.1.1** | Safe mode: after two bad starts in a row PhoeCord starts with every plugin off and says so; easy to switch off | Nanda | 🛠 in work |
+| **4.1.2** | PlatformIndicators keeps the device icons when a presence has no devices in it; PinDMs learns the DMs of `READY_SUPPLEMENTAL`; the same two mistakes looked for in the other plugins | Nanda | 🛠 in work |
+| **4.1.3** | GitHub flags a pull request that makes PhoeCord clearly slower or heavier | Nanda | 🛠 in work |
+
+### Stage 4.2. Chat
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **4.2.1** | A voice message button in the chat bar, with listening before sending | Nanda | 🛠 in work |
+| **4.2.2** | SuperReactionTweaks: a setting that makes every reaction a super reaction | Nanda | 🛠 in work |
+| **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | 🛠 in work |
+| **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | 🛠 in work |
+| **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | 🛠 in work |
+| **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | 🛠 in work |
+
+### Stage 4.3. Voice
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **4.3.1** | VoiceTimeMachine: saves the last minutes of a voice chat to a file; one mixed track, without your own microphone, a recording mark that cannot be switched off (Windows) | Nanda | 🛠 in work |
+| **4.3.2** | Exact volume: a person's volume typed as a number | Nanda | 🛠 in work |
+| **4.3.3** | WaitForSlot: a notice when a full voice channel has room; joining stays the user's click | Nanda | 🛠 in work |
+
+### Stage 4.4. Look
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **4.4.1** | Themes installed from a link, Quick CSS on top of any theme, icon packs | Nanda | 🛠 in work |
+| **4.4.2** | Animated backgrounds | Nanda | 🛠 in work |
+| **4.4.3** | HorizontalServerList: the server list as a row | Nanda | 🛠 in work |

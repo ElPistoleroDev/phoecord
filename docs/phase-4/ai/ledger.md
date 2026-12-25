@@ -1,0 +1,10 @@
+# Phase 4 ledger
+
+One line per event, new lines at the bottom, UTC. Format: [`../../phase-3/AGENTS.md`](../../phase-3/AGENTS.md), "Ledger format".
+
+2026-12-25 | 4 | plan-created | Nanda (owner) | 15 tasks for 1.5.12
+Ruling: Phase 4 holds everything picked on 2026-12-25 for 1.5.12, every task owned by Nanda; new tasks are made there (owner Nanda, 2026-12-25, "все что мы щас делаем включая QA делай в phase4 исполнитель везде Я" (translated: "everything we do now, the picked ideas included, goes to phase 4, I am the owner of all of it")) — why: Phase 3 is done but for two locator tasks — risk: none
+Ruling: safe mode is on by default and must be easy to switch off (owner Nanda, 2026-12-25, "сделай так что ыб его легко можно было выключить" (translated: "make it easy to switch off")) — why: it protects from a crash loop — risk: a false alarm turns plugins off for one start
+Ruling: always super reactions is a setting of SuperReactionTweaks (owner Nanda, 2026-12-25, "да делай" (translated: "yes, do it")) — why: that plugin is about super reactions already — risk: none
+Ruling: FixEmbeds may build previews for received links, off by default, with a note on what the mirror sees (owner Nanda, 2026-12-25, "да делай" (translated: "yes, do it")) — why: videos play in the chat — risk: the mirror sees the user's IP address and the links
+Ruling: VoiceTimeMachine is built as a small version: one mixed track, Windows, saved only by the user, a recording mark always shown (owner Nanda, 2026-12-25, "1,2 да" (translated: "1, 2 yes")) — why: per-person tracks need much reverse engineering — risk: it records other people, whose consent the user needs in many places
