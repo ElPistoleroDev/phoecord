@@ -75,28 +75,28 @@ pub fn voice_piece(badge: Badge) -> Piece {
 const LINE: Length = Length::Px(20.0);
 
 /// The style of the box around a piece that gives way: it shrinks before the name does, down to
-/// nothing. One line high and wrapping, so that a piece that no longer fits beside
-/// [`strut`] goes to a second line, which is cut: it is there whole or not at all.
+/// nothing. It wraps, and its first line is as high as [`strut`], so a piece that no longer fits
+/// beside that lands far below the window: it is there whole or not at all. (The client's nodes do
+/// not cut what lies outside them.)
 pub fn giving_way() -> Style {
     Style {
         flex: Some(Direction::Row),
         wrap: true,
-        align: Some(Align::Center),
+        align: Some(Align::FlexStart),
         height: Some(LINE),
         // The name's share of the missing width must round to none: it ends in "…" once it is
         // any narrower than its text.
         shrink: Some(1e9),
         min_width: Some(Length::Px(0.0)),
-        clip: true,
         ..Style::default()
     }
 }
 
-/// The first thing in that box: the gap after the name, which keeps the box's first line.
+/// The first thing in that box: the gap after the name, higher than any window.
 pub fn strut() -> Style {
     Style {
         width: Some(Length::Px(4.0)),
-        height: Some(LINE),
+        height: Some(Length::Px(20_000.0)),
         shrink: Some(0.0),
         ..Style::default()
     }
@@ -807,7 +807,7 @@ mod tests {
     }
 
     /// A tag's box shrinks before the name and can go to nothing; what is in it does not shrink,
-    /// but goes to the line that is cut.
+    /// but goes to the line far below.
     #[test]
     fn a_tag_gives_way_first_and_is_there_whole_or_not_at_all() {
         let style = giving_way();
@@ -815,8 +815,8 @@ mod tests {
         let share = 100.0 * 200.0 / (200.0 + style.shrink.unwrap_or(1.0) * 40.0);
         assert_eq!(200.0_f32 - share, 200.0);
         assert_eq!(style.min_width, Some(Length::Px(0.0)));
-        assert!(style.clip && style.wrap);
-        assert_eq!(style.height, strut().height);
+        assert!(style.wrap);
+        assert_eq!(style.height, Some(LINE), "the row keeps its height");
         assert_eq!((strut().shrink, whole().shrink), (Some(0.0), Some(0.0)));
     }
 
