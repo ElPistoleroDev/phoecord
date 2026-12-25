@@ -45,6 +45,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Message headers on Discord 2.0.102170: the pronouns, the clocks and StaffTags' tag stand on the name's line, before the time, instead of on a line of their own under it. In the member list StaffTags' tag narrows before the name does, and the owner's row with ForceOwnerCrown's crown has no second mark.
 - Discord Phoenix Canary 2.0.102219 (Windows, Linux): MediaPlaybackSpeed's video speeds and PictureInPicture's button find Discord's video player again.
 - Linux Discord Phoenix Canary 2.0.102219: PhoeCord finds the gateway's event registration and the message box's gift button again, and the server list in a row works there and on 2.0.102216 and 2.0.102217.
 - Access to Discord Phoenix works again on Windows Canary 2.0.102217 to 2.0.102219: PhoeCord finds the client's access check past the `nop` the new builds put after a call.
