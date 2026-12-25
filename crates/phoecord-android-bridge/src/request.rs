@@ -1,13 +1,15 @@
 //! `Networking.request`: the engine sees it as it sees the desktop's requests
-//! (`phoecord-loader/src/hooks/http.rs`).
+//! (`phoecord-loader/src/hooks/http.rs`), and its answer, the event `@http`.
 
+use crate::dispatch::Edit;
+use crate::guests::Asked;
 use crate::wire::{self, Frame, HEADER, Reader};
-use crate::{Invoke, Names};
+use crate::{Bridge, Invoke, Names};
 use phoecord_core::{
     Val,
     route::{route_of, split_query},
 };
-use phoecord_transport::{Engine, RequestOutcome, account::token_user_id, net_rules::is_api_host};
+use phoecord_transport::{RequestOutcome, account::token_user_id, net_rules::is_api_host};
 
 /// What the arguments of a request say, as far as we need it. No `Debug`: the URL and the account
 /// are private.
@@ -63,15 +65,33 @@ fn api_path(url: &str) -> Option<&str> {
     is_api_host(&host.to_ascii_lowercase()).then_some(path)
 }
 
+/// Longer routes and queries are not remembered: Discord has none.
+const MAX_REMEMBERED: usize = 8 * 1024;
+
+fn encode(v: &Val) -> Option<Vec<u8>> {
+    serde_json::to_vec(v).ok()
+}
+
 /// `None`: pass it.
-pub fn on_invoke(names: &Names, engine: &Engine, frame: &[u8]) -> Option<Invoke> {
+pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<Invoke> {
+    let (names, engine) = (&bridge.names, &bridge.engine);
     // Drawing operations and all other calls end here.
     if wire::called(frame)? != (names.networking, names.request) {
         return None;
     }
     let call = Frame::parse(frame)?;
     let request = Request::read(names, call.args)?;
-    let (path, query) = split_query(api_path(request.url)?);
+    let remember = |account, asked| {
+        if let Some(guest) = guest {
+            bridge.guests.request(guest, request.id, account, asked);
+        }
+    };
+    let Some(url) = api_path(request.url) else {
+        // The token of another host is no account of ours.
+        remember(None, None);
+        return None;
+    };
+    let (path, query) = split_query(url);
     let route = route_of(path);
 
     // A body that is not JSON (an upload) is left alone: plugins see none and cannot change it.
@@ -80,11 +100,19 @@ pub fn on_invoke(names: &Names, engine: &Engine, frame: &[u8]) -> Option<Invoke>
         body = serde_json::from_slice(call.body).ok().map(Val::from_json);
     }
     let readable = body.is_some() || call.body.is_empty();
-    // The effects are gateway messages: there is no way to send them here before the gateway's
-    // part of 5.2.2.
-    let (outcome, _effects) =
+    let (outcome, effects) =
         engine.on_request_as(request.account, request.method, &route, query, &mut body);
-    let encode = |v: &Val| serde_json::to_vec(&v.to_json()).ok();
+    let wanted = matches!(outcome, RequestOutcome::Forward { .. })
+        && route.len() + query.map_or(0, str::len) <= MAX_REMEMBERED
+        && engine.wants_response(request.method, &route);
+    let asked = wanted.then(|| Asked {
+        account: request.account,
+        method: request.method.to_string(),
+        route: route.clone(),
+        query: query.map(str::to_string),
+    });
+    remember(request.account, asked);
+    bridge.keep(guest, effects);
     match outcome {
         RequestOutcome::Forward { changed } if changed && readable => {
             let mut changed = frame[..HEADER + call.args.len()].to_vec();
@@ -117,13 +145,53 @@ pub fn on_invoke(names: &Names, engine: &Engine, frame: &[u8]) -> Option<Invoke>
     }
 }
 
+/// An `@http` event. `None`: pass it.
+pub fn on_answer(bridge: &Bridge, guest: i64, frame: &Frame<'_>) -> Option<Edit> {
+    let names = &bridge.names;
+    let (mut id, mut status) = (None, None);
+    Reader(frame.args).record(|field, value| {
+        if field == names.id {
+            id = Some(value.number_u32()?);
+        } else if field == names.status {
+            status = Some(value.number_u32()?);
+        } else {
+            value.skip()?;
+        }
+        Some(())
+    })?;
+    let asked = bridge.guests.answered(guest, id?)?;
+    // A request that failed has status 0.
+    let status = u16::try_from(status?).ok()?;
+    if !(200..300).contains(&status) || !bridge.engine.wants_response(&asked.method, &asked.route) {
+        return None;
+    }
+    let mut body: Val = serde_json::from_slice(frame.body).ok()?;
+    let (changed, effects) = bridge.engine.on_response_as(
+        asked.account,
+        &asked.method,
+        &asked.route,
+        asked.query.as_deref(),
+        status,
+        &mut body,
+    );
+    bridge.lose_frames(effects.frames.len());
+    let locals = effects.locals.into_iter();
+    Some(Edit {
+        before: Vec::new(),
+        body: changed.then(|| encode(&body)).flatten(),
+        after: locals
+            .filter_map(|local| bridge.event_for(guest, effects.account, local))
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Bridge, with_events};
+    use crate::with_events;
     use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
     use phoecord_plugin_runtime::Chain;
-    use phoecord_transport::{config::Config, host::Shared};
+    use phoecord_transport::{Engine, config::Config, host::Shared};
 
     const NAMES: Names = Names {
         networking: 43,

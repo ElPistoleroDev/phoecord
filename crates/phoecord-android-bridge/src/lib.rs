@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use guests::Guests;
 use phoecord_core::Val;
-use phoecord_transport::Engine;
+use phoecord_transport::{Effects, Engine};
 
 pub use names::Names;
 
@@ -80,8 +80,8 @@ impl Bridge {
     /// Rust to Java, from the guest (one running Phoenix, by its `nativeDispatch` handle) if it
     /// is known. Anything not understood passes unchanged. What plugins queued for Rust on the
     /// way is in [`Bridge::take_events`] afterwards.
-    pub fn on_invoke(&self, _guest: Option<i64>, frame: &[u8]) -> Invoke {
-        request::on_invoke(&self.names, &self.engine, frame).unwrap_or(Invoke::Pass)
+    pub fn on_invoke(&self, guest: Option<i64>, frame: &[u8]) -> Invoke {
+        request::on_invoke(self, guest, frame).unwrap_or(Invoke::Pass)
     }
 
     /// Java to Rust: a `nativeDispatch` batch, to be sent as the bytes returned instead, or as it
@@ -122,6 +122,15 @@ impl Bridge {
         Dropped {
             locals: self.lost_locals.load(Ordering::Relaxed),
             frames: self.lost_frames.load(Ordering::Relaxed),
+        }
+    }
+
+    /// What a request queued waits for the guest it came from.
+    fn keep(&self, guest: Option<i64>, effects: Effects) {
+        self.lose_frames(effects.frames.len());
+        for local in effects.locals {
+            let lost = guest.map_or(1, |g| self.guests.queue(g, effects.account, local));
+            self.lose_locals(lost);
         }
     }
 

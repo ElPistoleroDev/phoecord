@@ -1,7 +1,7 @@
 //! The bridge with a real engine and MessageLogger in it. Every frame is made here.
 
 use crate::wire::{self, Frame};
-use crate::{Bridge, Names, with_events};
+use crate::{Bridge, Invoke, Names, with_events};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::message_logger::{Marks, MessageLogger};
@@ -29,9 +29,12 @@ const RAW_LENGTH: u16 = 445;
 const GUEST: i64 = 0x7000_1234;
 const SOCKET: u32 = 5;
 const ME: u64 = 900;
+/// A token of [`ME`]: base64 of `900`, then nothing real.
+const TOKEN: &str = "OTAw.x.y";
+const HISTORY: &str = "/channels/10/messages?limit=50";
 
-/// Drops `TYPING_START`; on `PRESENCE_UPDATE` queues a payload for the client and a frame for
-/// Discord.
+/// Drops `TYPING_START`; on `PRESENCE_UPDATE`, and on requests for `/queue` and their answers,
+/// queues a payload for the client and a frame for Discord.
 struct Other(Manifest);
 
 impl Plugin for Other {
@@ -39,7 +42,13 @@ impl Plugin for Other {
         &self.0
     }
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if ["TYPING_START", "PRESENCE_UPDATE"].contains(name))
+        match event {
+            EventKind::Dispatch { name } => ["TYPING_START", "PRESENCE_UPDATE"].contains(name),
+            EventKind::RestRequest { route, .. } | EventKind::RestResponse { route, .. } => {
+                *route == "/queue"
+            }
+            _ => false,
+        }
     }
     fn wants_gateway(&self) -> bool {
         true
@@ -50,14 +59,13 @@ impl Plugin for Other {
                 name: "TYPING_START",
                 ..
             } => Verdict::Drop,
-            Event::Dispatch { .. } => {
+            _ => {
                 host.emit_dispatch(Val::from_json(
                     json!({"op": 0, "t": "LOCAL", "d": {"a": 1}}),
                 ));
-                let _ = host.emit_send(3, Val::map());
+                host.emit_send(3, Val::map());
                 Verdict::Pass
             }
-            _ => Verdict::Pass,
         }
     }
 }
@@ -119,6 +127,42 @@ impl Test {
         self.message(GUEST, SOCKET, &message)
     }
 
+    /// A request of the account `token` names, or of nobody known.
+    fn request(&self, guest: Option<i64>, id: u32, token: &str, method: &str, path: &str) {
+        let url = format!("https://discord.com/api/v9{path}");
+        let header = list(&[string("Authorization"), string(token)]);
+        let args = record(&[
+            (NAMES.id, number(id)),
+            (NAMES.method, string(method)),
+            (NAMES.url, string(&url)),
+            (NAMES.headers, list(&[header])),
+        ]);
+        let call = Frame {
+            kind: wire::CALL,
+            module: NAMES.networking,
+            method: NAMES.request,
+            call_id: 1,
+            args: &args,
+            body: b"",
+        };
+        let call = call.encode().unwrap();
+        assert!(self.bridge.wants(&call[..wire::HEADER]));
+        assert_eq!(self.bridge.on_invoke(guest, &call), Invoke::Pass);
+    }
+
+    /// The events that wait for `guest`: the connection and the event's name.
+    fn taken(&self, guest: i64) -> Vec<(u32, String)> {
+        let events = self.bridge.take_events(guest);
+        assert!(with_events(&[], &events).is_some());
+        let what = |event: &Vec<u8>| {
+            let frame = Frame::parse(event).unwrap();
+            assert_eq!(wire::event(event), Some(NAMES.ws));
+            let (socket, _) = crate::gateway::read_args(&self.bridge, frame.args).unwrap();
+            (socket, body(event)["t"].as_str().unwrap().to_string())
+        };
+        events.iter().map(what).collect()
+    }
+
     fn passes(&self, message: Value) {
         self.passes_batch(&with_events(&[], &[ws(SOCKET, &message)]).unwrap());
     }
@@ -134,6 +178,15 @@ fn string(s: &str) -> Vec<u8> {
 
 fn number(n: u32) -> Vec<u8> {
     [&[3][..], &n.to_le_bytes()].concat()
+}
+
+fn list(items: &[Vec<u8>]) -> Vec<u8> {
+    [
+        &[7][..],
+        &(items.len() as u32).to_le_bytes(),
+        &items.concat(),
+    ]
+    .concat()
 }
 
 fn record(fields: &[(u16, Vec<u8>)]) -> Vec<u8> {
@@ -170,6 +223,16 @@ fn ws_event(socket: u32, event: &str, body: &[u8]) -> Vec<u8> {
 
 fn ws(socket: u32, message: &Value) -> Vec<u8> {
     ws_event(socket, "binary", message.to_string().as_bytes())
+}
+
+fn answer(id: u32, status: u32, body: &[u8]) -> Vec<u8> {
+    let headers = [&[10, 1, 0, 0, 0][..], &string("a")[1..], &string("b")].concat();
+    let args = record(&[
+        (NAMES.id, number(id)),
+        (NAMES.status, number(status)),
+        (NAMES.headers, headers),
+    ]);
+    host_event(NAMES.http, &args, body)
 }
 
 fn body(record: &[u8]) -> Value {
@@ -388,4 +451,131 @@ fn without_a_plugin_that_reads_the_gateway_nothing_is_read() {
         test.bridge.engine().shared.account.lock().unwrap().user_id,
         None
     );
+}
+
+#[test]
+fn a_message_known_only_from_a_loaded_history_is_kept_and_put_back() {
+    let test = Test::new();
+    let page = json!([chat(10, 100, "from history")]).to_string();
+    test.request(Some(GUEST), 1, TOKEN, "GET", HISTORY);
+    test.passes_batch(&with_events(&[], &[answer(1, 200, page.as_bytes())]).unwrap());
+    let new = test.gateway(event("MESSAGE_DELETE", 3, deletion(10, 100)));
+    assert!(content(&new[0]).starts_with("from history\n-# Deleted"));
+
+    // The next page Discord sends has it no more.
+    test.request(Some(GUEST), 2, TOKEN, "GET", HISTORY);
+    let old = answer(2, 200, b"[]");
+    let new = test.records(GUEST, &[ws(SOCKET, &json!({"op": 11})), old.clone()]);
+    let head = old.len() - 2;
+    assert_eq!(new[1][..head], old[..head]);
+    let page = body(&new[1]);
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(page[0]["id"], "100");
+    // Each request has one answer.
+    test.passes_batch(&with_events(&[], &[old]).unwrap());
+}
+
+#[test]
+fn an_answer_that_is_not_ours_to_read_passes() {
+    let test = Test::new();
+    let page = json!([chat(10, 100, "text")]).to_string();
+    let page = page.as_bytes();
+    let history = |guest, id| test.request(guest, id, TOKEN, "GET", HISTORY);
+    for (what, id, status, body) in [
+        ("a refusal", 1, 403, page),
+        ("a failure", 2, 0, &b""[..]),
+        ("a status that is none", 3, 70_200, page),
+        ("compressed", 4, 200, b"\x1f\x8b\x08\x00"),
+        ("empty", 5, 200, b""),
+    ] {
+        history(Some(GUEST), id);
+        let batch = with_events(&[], &[answer(id, status, body)]).unwrap();
+        assert_eq!(test.bridge.on_dispatch(GUEST, &batch), None, "{what}");
+    }
+    // Asked by nobody known, by another guest, or before its number went to another request.
+    history(None, 6);
+    history(Some(GUEST + 1), 7);
+    history(Some(GUEST), 8);
+    test.request(Some(GUEST), 8, TOKEN, "GET", "/users/@me");
+    let answers = [6, 7, 8].map(|id| answer(id, 200, page));
+    test.passes_batch(&with_events(&[], &answers).unwrap());
+    // None of them taught MessageLogger the message.
+    test.passes(event("MESSAGE_DELETE", 3, deletion(10, 100)));
+}
+
+#[test]
+fn requests_without_an_answer_do_not_pile_up() {
+    let test = Test::new();
+    for id in 0..300 {
+        test.request(Some(GUEST), id, TOKEN, "GET", HISTORY);
+    }
+    assert!(test.bridge.guests.answered(GUEST, 43).is_none());
+    assert!(test.bridge.guests.answered(GUEST, 44).is_some());
+    test.bridge.closed(GUEST);
+    assert!(test.bridge.guests.answered(GUEST, 299).is_none());
+}
+
+#[test]
+fn what_a_request_queues_waits_for_its_guest_only_with_a_connection() {
+    let test = Test::new();
+    let queue = |guest| test.request(guest, 1, TOKEN, "POST", "/queue");
+    let dropped = || test.bridge.dropped().locals;
+    queue(Some(GUEST));
+    assert_eq!((test.taken(GUEST), dropped()), (vec![], 1));
+
+    test.passes(ready(ME, 10));
+    // A voice connection says nothing of its own there: the events go to the gateway.
+    test.message(GUEST, 77, &json!({"op": 2, "d": {"ssrc": 1}}));
+    queue(None);
+    assert_eq!((test.taken(GUEST), dropped()), (vec![], 2));
+    queue(Some(GUEST));
+    assert_eq!(test.taken(GUEST), [(SOCKET, "LOCAL".to_string())]);
+    assert_eq!(test.taken(GUEST), []);
+
+    // Not taken: it goes in front of the next gateway message.
+    queue(Some(GUEST));
+    let ack = event("MESSAGE_ACK", 9, json!({}));
+    let new = test.gateway(ack.clone());
+    assert_eq!((&new[0]["t"], &new[1]), (&json!("LOCAL"), &ack));
+    assert_eq!(test.taken(GUEST), []);
+
+    // What an answer queues is in its batch.
+    queue(Some(GUEST));
+    test.taken(GUEST);
+    let new = test.records(GUEST, &[answer(1, 200, b"{}"), host_event(9, &[], b"")]);
+    assert_eq!((new.len(), &body(&new[1])["t"]), (3, &json!("LOCAL")));
+
+    // Queued, and then the connection is lost.
+    queue(Some(GUEST));
+    test.passes_batch(&with_events(&[], &[ws_event(SOCKET, "close", b"")]).unwrap());
+    assert_eq!((test.taken(GUEST), dropped()), (vec![], 3));
+}
+
+#[test]
+fn a_full_queue_loses_the_oldest() {
+    let test = Test::new();
+    test.passes(ready(ME, 10));
+    for id in 0..1030 {
+        test.request(Some(GUEST), id, TOKEN, "POST", "/queue");
+    }
+    assert_eq!(test.taken(GUEST).len(), 1024);
+    assert_eq!(test.bridge.dropped().locals, 6);
+}
+
+#[test]
+fn a_new_session_takes_over_from_a_connection_that_died_in_silence() {
+    let test = Test::new();
+    test.passes(ready(ME, 10));
+    let queue = || test.request(Some(GUEST), 1, TOKEN, "POST", "/queue");
+    // Resumed: nothing says whose it is.
+    test.message(GUEST, 6, &event("RESUMED", 9, json!({})));
+    queue();
+    assert_eq!(test.taken(GUEST)[0].0, 6);
+    test.message(GUEST, 7, &ready(ME, 10));
+    queue();
+    assert_eq!(test.taken(GUEST)[0].0, 7);
+    // Another account's connection is newer, and not the one.
+    test.message(GUEST, 8, &ready(901, 20));
+    queue();
+    assert_eq!(test.taken(GUEST)[0].0, 7);
 }

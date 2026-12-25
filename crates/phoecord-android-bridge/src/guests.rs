@@ -10,6 +10,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// Gateway connections of one guest: one per account, and one that was lost without a word.
 const MAX_SOCKETS: usize = 8;
 const MAX_ACCOUNTS: usize = 32;
+/// The most payloads that wait for a guest, as on the desktop; the oldest go first.
+const MAX_QUEUED: usize = 1024;
+/// Requests of one guest without an answer; the oldest go first. A cancelled one never gets one.
+const MAX_ASKED: usize = 256;
 
 #[derive(Default)]
 pub struct Guests(Mutex<State>);
@@ -28,6 +32,7 @@ struct Guest {
     accounts: Vec<u64>,
     /// The one that brought the newest dispatch last.
     sockets: Vec<Socket>,
+    asked: VecDeque<(u32, Asked)>,
     /// For the client, each with the account whose event queued it.
     queue: VecDeque<(Option<u64>, Val)>,
 }
@@ -38,6 +43,14 @@ struct Socket {
     account: Option<u64>,
     /// The arguments of its newest dispatch, which our own events repeat.
     args: Vec<u8>,
+}
+
+/// A request whose answer the engine wants to see. No `Debug`: the query is private.
+pub struct Asked {
+    pub account: Option<u64>,
+    pub method: String,
+    pub route: String,
+    pub query: Option<String>,
 }
 
 impl State {
@@ -108,11 +121,48 @@ impl Guests {
         }
     }
 
+    /// `guest` sends request `id` as `account`; `asked` if its answer is wanted.
+    pub fn request(&self, guest: i64, id: u32, account: Option<u64>, asked: Option<Asked>) {
+        let mut state = self.lock();
+        let guest = state.show(guest);
+        guest.know(account);
+        // The number may have been that of a cancelled request.
+        guest.asked.retain(|(known, _)| *known != id);
+        if let Some(asked) = asked {
+            guest.asked.push_back((id, asked));
+            if guest.asked.len() > MAX_ASKED {
+                guest.asked.pop_front();
+            }
+        }
+    }
+
+    /// Request `id` is answered: what it was, once.
+    pub fn answered(&self, guest: i64, id: u32) -> Option<Asked> {
+        let mut state = self.lock();
+        let asked = &mut state.guests.get_mut(&guest)?.asked;
+        let at = asked.iter().position(|(known, _)| *known == id)?;
+        asked.remove(at).map(|(_, asked)| asked)
+    }
+
     /// The arguments for an event of our own to `account`; `None` without a connection.
     pub fn socket(&self, guest: i64, account: Option<u64>) -> Option<Vec<u8>> {
         let state = self.lock();
         let socket = state.guests.get(&guest)?.socket(account)?;
         Some(socket.args.clone())
+    }
+
+    /// `local` waits for `guest`. Returns how many payloads are lost by that: this one, when
+    /// there is no connection for it, or the oldest of too many.
+    pub fn queue(&self, guest: i64, account: Option<u64>, local: Val) -> usize {
+        let mut state = self.lock();
+        let guest = state.guests.get_mut(&guest);
+        let Some(guest) = guest.filter(|g| g.socket(account).is_some()) else {
+            return 1;
+        };
+        guest.queue.push_back((account, local));
+        let over = guest.queue.len().saturating_sub(MAX_QUEUED);
+        guest.queue.drain(..over);
+        over
     }
 
     /// Everything that waits for `guest`, which then waits no more.

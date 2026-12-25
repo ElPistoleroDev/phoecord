@@ -41,7 +41,7 @@ impl Dispatch<'_> {
 }
 
 /// The connection and what happened on it.
-fn read_args<'a>(bridge: &Bridge, args: &'a [u8]) -> Option<(u32, &'a str)> {
+pub fn read_args<'a>(bridge: &Bridge, args: &'a [u8]) -> Option<(u32, &'a str)> {
     let (mut id, mut event) = (None, None);
     Reader(args).record(|field, value| {
         if field == bridge.names.id {

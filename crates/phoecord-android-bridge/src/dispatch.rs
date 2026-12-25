@@ -1,7 +1,7 @@
 //! `nativeDispatch` batches: the events plugins read and change in them.
 
 use crate::wire::{self, Frame, HEADER, Rewrite};
-use crate::{Bridge, gateway};
+use crate::{Bridge, gateway, request};
 
 /// The biggest body read, as on the desktop: a `READY` is megabytes.
 const MAX_BODY: usize = 64 << 20;
@@ -24,6 +24,7 @@ pub fn on_dispatch(bridge: &Bridge, guest: i64, batch: &[u8]) -> Option<Vec<u8>>
     let edit_of = |record: &[u8]| {
         let read = match wire::event(record)? {
             event if event == names.ws => gateway::on_event,
+            event if event == names.http => request::on_answer,
             _ => return None,
         };
         let frame = Frame::parse(record).filter(|f| f.body.len() <= MAX_BODY)?;
