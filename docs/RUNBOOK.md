@@ -1,6 +1,6 @@
 # What to do when something breaks (runbook)
 
-Last partial check: 2026-12-25, 1.5.11 (supported builds, file paths, switch names). Whoever re-checks this document against the code updates this line (rule in `AGENTS.md`).
+Last partial check: 2026-12-25, 1.6.0 (supported builds, file paths, switch names). Whoever re-checks this document against the code updates this line (rule in `AGENTS.md`).
 
 Short steps for when PhoeCord stops working on someone's machine: how to find out what broke and what to do. Living document: a new kind of breakage or a new diagnostic goes here, in the same commit.
 

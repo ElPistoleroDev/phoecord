@@ -1,6 +1,6 @@
 # Governance, access and secrets
 
-Checked against code: the secrets table and the release steps against `.github/workflows` on 2026-12-25 (1.5.11).
+Checked against code: the secrets table and the release steps against `.github/workflows` on 2026-12-25 (1.6.0).
 
 ## Team
 

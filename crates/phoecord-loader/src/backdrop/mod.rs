@@ -1,6 +1,7 @@
 //! What moves behind the client: a built-in effect, or the theme's animated picture.
 //!
-//! Nothing of the client's renderer is touched. On Windows GPUI shows a window through
+//! One argument of the client's renderer is changed, and only while a picture shows: [`clear`]
+//! has a frame start empty instead of opaque white. On Windows GPUI shows a window through
 //! DirectComposition, with premultiplied alpha, in the window's *topmost* visual tree. Windows
 //! gives every window a second tree, drawn **under** that one. [`layer`] puts a picture of its own
 //! there, from a thread and a Direct3D device of its own, and Windows blends the client over it.

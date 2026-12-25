@@ -126,12 +126,14 @@ pause_unfocused = true   # stand still while another program is in use
 
 - **How it is drawn.** Not by Discord: Windows gives every window two composition trees, and
   Discord uses only the upper one. PhoeCord puts a picture of its own into the lower one, with its
-  own Direct3D 11 device on its own thread (`crates/phoecord-loader/src/backdrop/`). No hook, and
-  Discord does not draw a frame more than without it. If the graphics device is lost it is made
+  own Direct3D 11 device on its own thread (`crates/phoecord-loader/src/backdrop/`). Discord fills
+  every frame with opaque white first, which would hide it: while an effect is on, one hook has the
+  frame start empty (`backdrop/clear.rs`). Discord does not draw a frame more than without it. If the graphics device is lost it is made
   anew once; a second loss within a minute, a hang, or any other error turns the background off
   with an `animated background: off: ...` line in `loader.log`, and the panels become solid again.
-- **Panels.** Over an effect, the panels that are opaque get the opacity of `panels`, menus and
-  dialogs stay solid, and user settings get a solid ground. Colours the theme has already made
+- **Panels.** Over an effect, the panels that are opaque get thinner, so that the three Discord
+  lays on top of one another are `panels` percent solid together. Menus and dialogs stay solid, and
+  user settings and the user panel get a solid ground. A Nitro colour theme of Discord's covers the effect. Colours the theme has already made
   translucent are left alone. An animated picture leaves all of it to its theme, as a still one does.
 - **When it stands still:** the window is minimized, on another desktop or behind another window;
   another program is in use (a switch); a full-screen game or presentation runs; Windows shows no

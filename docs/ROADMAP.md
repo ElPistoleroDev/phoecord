@@ -46,7 +46,7 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 ## Phase 4. Users' wishes
 
-Picked by the owner on 25.12.2026, for 1.6.0: safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds. Tasks: [`phase-4/README.md`](phase-4/README.md).
+Closed 25.12.2026 with 1.6.0; only ChannelTabs (4.5.1, ibryew) goes on. Picked by the owner on the same day: safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds. Tasks: [`phase-4/README.md`](phase-4/README.md).
 
 ---
 
