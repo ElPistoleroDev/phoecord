@@ -149,6 +149,8 @@ pub mod gateway_send;
 pub mod gateway_send_text;
 /// The author's name in a message's header, to draw after it (P.10).
 pub mod header_name;
+/// The global hotkeys of the plugins that have one, on one thread.
+pub mod hotkeys;
 /// A card shown while the pointer is over a view's element (task P.25).
 pub mod hover_card;
 /// A picture from an `https` URL, built by the client's own functions (task 2.4.12).

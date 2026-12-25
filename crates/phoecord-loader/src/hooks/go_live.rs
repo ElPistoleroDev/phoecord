@@ -14,7 +14,7 @@
 //! named most like the camera as the stream's sound, which is how a capture card is heard.
 //!
 //! Every client function runs on the client's UI thread, after a frame, with its own window and
-//! app: a task of the watch chain ([`frames::add_task`]). The hotkey's thread and the plugin only
+//! app: a task of the watch chain ([`frames::add_task`]). The hotkeys' thread and the plugin only
 //! leave a wish. What must never happen, and how:
 //!
 //! - **starting unasked**: only a press of the hotkey or a join the plugin noted, which it does
@@ -73,58 +73,6 @@ const HUSH_ENDS: Duration = Duration::from_secs(2);
 const HUSH_STARTS: Duration = Duration::from_secs(2);
 /// A stream gone this soon after its start was deleted by the server, not stopped by you.
 const CUT_SHORT: Duration = Duration::from_millis(700);
-
-/// `MOD_ALT`, `MOD_CONTROL`, `MOD_SHIFT` and `MOD_WIN` of `RegisterHotKey`.
-const ALT: u32 = 1;
-const CTRL: u32 = 2;
-const SHIFT: u32 = 4;
-const WIN: u32 = 8;
-
-/// A global hotkey: `RegisterHotKey`'s modifiers and virtual key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hotkey {
-    pub mods: u32,
-    pub vk: u32,
-}
-
-/// Reads `ctrl+alt+shift+g`: any of Ctrl, Alt, Shift and Win with one letter, digit or F1 to F24,
-/// in any case and with spaces. `None` for anything else, and for a key that would be taken from
-/// typing: a letter or digit needs Ctrl, Alt or Win, F1 to F12 any modifier.
-pub fn parse_hotkey(text: &str) -> Option<Hotkey> {
-    let (mut mods, mut vk) = (0, None);
-    for part in text.split('+') {
-        let part = part.trim().to_ascii_lowercase();
-        let modifier = match part.as_str() {
-            "ctrl" | "control" => CTRL,
-            "alt" => ALT,
-            "shift" => SHIFT,
-            "win" | "super" | "meta" => WIN,
-            _ => 0,
-        };
-        if modifier != 0 {
-            mods |= modifier;
-            continue;
-        }
-        let key = match part.as_bytes() {
-            [c] if c.is_ascii_alphanumeric() => u32::from(c.to_ascii_uppercase()),
-            [b'f', digits @ ..] if (1..=2).contains(&digits.len()) => {
-                let n: u32 = part[1..].parse().ok().filter(|n| (1..=24).contains(n))?;
-                0x70 + n - 1
-            }
-            _ => return None,
-        };
-        if vk.replace(key).is_some() {
-            return None;
-        }
-    }
-    let vk = vk?;
-    let enough = match vk {
-        0x70..=0x7B => mods != 0,
-        0x7C.. => true,
-        _ => mods & (CTRL | ALT | WIN) != 0,
-    };
-    enough.then_some(Hotkey { mods, vk })
-}
 
 /// What the config says now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -424,12 +372,13 @@ pub use win::{Parts, install, unsupported};
 mod win {
     use super::{
         Client, Driver, Due, HUSH_LOOK, Hush, Microphone, Outcome, PRESS_WAITS, Settings, Silence,
-        due, parse_hotkey,
+        due,
     };
     use crate::hooks::frames;
     use crate::hooks::go_live_source::{Device, Source, camera, on_desktop};
+    use crate::hooks::hotkeys::Feature;
     use phoecord_i18n::Localizer;
-    use phoecord_plugins::instant_screenshare::{Joins, shared_joins};
+    use phoecord_plugins::instant_screenshare::{Joins, PLUGIN_ID, shared_joins};
     use phoecord_sigs::locate::go_live::{
         CAMERAS, CHANNEL, CONNECTED, CONNECTION_TEXT, Cameras, DEVICE, DEVICE_NAME, GoLive,
         MICROPHONES, NO_SETTINGS, SETTINGS,
@@ -439,18 +388,8 @@ mod win {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, PoisonError};
-    use std::time::{Instant, SystemTime};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, MSG, SetTimer, WM_HOTKEY, WM_TIMER,
-    };
+    use std::time::Instant;
 
-    /// How often the config is looked at, in milliseconds.
-    const LOOK_EVERY: u32 = 2_000;
-    /// The hotkey's id on its thread.
-    const HOTKEY_ID: i32 = 1;
     /// Room for what the connection getter writes (0x3c bytes on 2.0.101989).
     const CONNECTION_WORDS: usize = 32;
     /// Room for what the device lists' getter writes (0x160 bytes on 2.0.101989).
@@ -981,101 +920,67 @@ mod win {
             log,
         };
         frames::add_task(move |app, window| task.run(app, window));
-        std::thread::Builder::new()
-            .name("phoecord-go-live-key".into())
-            .spawn(move || keys(&wishes, &config, log))
-            .is_ok()
+        let keys = Keys {
+            wishes,
+            now: Settings::default(),
+            first: true,
+            config: config.clone(),
+        };
+        crate::hooks::hotkeys::add(Box::new(keys), config, log)
     }
 
-    /// What tells one version of the config file from another.
-    fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
-        let meta = std::fs::metadata(path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
+    /// The hotkey's side ([`crate::hooks::hotkeys`]): follows the config, leaves the wishes.
+    struct Keys {
+        wishes: Arc<Wishes>,
+        now: Settings,
+        /// No config was read yet.
+        first: bool,
+        config: PathBuf,
     }
 
-    /// The hotkey's thread: owns the registration, follows the config.
-    fn keys(wishes: &Wishes, config: &Path, log: Log) {
-        let mut now = Settings::default();
-        let mut seen = None;
-        let mut first = true;
-        // The key the thread holds, and whether a refusal was said.
-        let (mut held, mut refused) = (false, false);
-        // SAFETY: a timer of this thread, without a window or a callback.
-        unsafe { SetTimer(std::ptr::null_mut(), 0, LOOK_EVERY, None) };
-        loop {
-            let file = stamp(config);
-            if first || file != seen {
-                // A file that cannot be read keeps the settings in force.
-                if let Ok(cfg) = Config::load(config) {
-                    seen = file;
-                    let next = Settings::of(&cfg);
-                    if next != now {
-                        if held {
-                            // SAFETY: this thread registered it.
-                            unsafe { UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID) };
-                            held = false;
-                        }
-                        refused = false;
-                        if next.on && !now.on && !first {
-                            // Nothing was followed while it was off.
-                            shared_joins().forget();
-                            wishes.look.store(true, Ordering::Release);
-                        }
-                        now = next;
-                        *wishes.source.lock().unwrap_or_else(PoisonError::into_inner) =
-                            now.source.clone();
-                        wishes
-                            .start_on_join
-                            .store(now.start_on_join, Ordering::Release);
-                        wishes.auto_mute.store(now.auto_mute, Ordering::Release);
-                        wishes.auto_deafen.store(now.auto_deafen, Ordering::Release);
-                        wishes.on.store(now.on, Ordering::Release);
-                    }
+    impl Feature for Keys {
+        fn id(&self) -> &'static str {
+            PLUGIN_ID
+        }
+
+        fn follow(&mut self, config: &Config) -> String {
+            let next = Settings::of(config);
+            let first = std::mem::take(&mut self.first);
+            if next != self.now {
+                let wishes = &self.wishes;
+                if next.on && !self.now.on && !first {
+                    // Nothing was followed while it was off.
+                    shared_joins().forget();
+                    wishes.look.store(true, Ordering::Release);
                 }
-                first = false;
+                *wishes.source.lock().unwrap_or_else(PoisonError::into_inner) = next.source.clone();
+                wishes
+                    .start_on_join
+                    .store(next.start_on_join, Ordering::Release);
+                wishes.auto_mute.store(next.auto_mute, Ordering::Release);
+                wishes
+                    .auto_deafen
+                    .store(next.auto_deafen, Ordering::Release);
+                wishes.on.store(next.on, Ordering::Release);
+                self.now = next;
             }
-            if now.on && !held && !now.hotkey.is_empty() {
-                // Tried again at each look: the program that has it may let it go.
-                held = parse_hotkey(&now.hotkey).is_some_and(|key| {
-                    // SAFETY: a hotkey of this thread, without a window.
-                    unsafe {
-                        RegisterHotKey(
-                            std::ptr::null_mut(),
-                            HOTKEY_ID,
-                            key.mods | MOD_NOREPEAT,
-                            key.vk,
-                        ) != 0
-                    }
-                });
-                if held {
-                    log(&format!("instant_screenshare: hotkey {} on", now.hotkey));
-                } else if !refused {
-                    refused = true;
-                    log(&format!(
-                        "instant_screenshare: hotkey {} is taken or not valid",
-                        now.hotkey
-                    ));
-                    toast(config, "instant-screenshare-hotkey", &now.hotkey);
-                }
+            if self.now.on {
+                self.now.hotkey.clone()
+            } else {
+                String::new()
             }
-            let mut msg = MSG::default();
-            loop {
-                // SAFETY: this thread's own queue. 0 is WM_QUIT, -1 an error: both end it, and
-                // Windows gives the hotkey back with the thread.
-                if unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } <= 0 {
-                    return;
-                }
-                match msg.message {
-                    WM_HOTKEY => {
-                        *wishes
-                            .pressed
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-                    }
-                    WM_TIMER => break,
-                    _ => {}
-                }
-            }
+        }
+
+        fn pressed(&mut self) {
+            *self
+                .wishes
+                .pressed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        }
+
+        fn refused(&mut self, hotkey: &str) {
+            toast(&self.config, "instant-screenshare-hotkey", hotkey);
         }
     }
 }
@@ -1222,32 +1127,6 @@ mod tests {
         assert_eq!(due(at, at), Due::Wait);
         assert_eq!(due(at, at + JOIN_DELAY), Due::Now);
         assert_eq!(due(at, at + JOIN_EXPIRES), Due::Expired);
-    }
-
-    #[test]
-    fn hotkeys_are_read_and_typing_keys_refused() {
-        let key = |mods, vk| Some(Hotkey { mods, vk });
-        assert_eq!(parse_hotkey(DEFAULT_HOTKEY), key(CTRL | ALT | SHIFT, 0x47));
-        assert_eq!(parse_hotkey(" Win + 7 "), key(WIN, 0x37));
-        assert_eq!(parse_hotkey("shift+F9"), key(SHIFT, 0x78));
-        assert_eq!(parse_hotkey("f13"), key(0, 0x7C));
-        assert_eq!(parse_hotkey("ctrl+f24"), key(CTRL, 0x87));
-        for bad in [
-            "",
-            "g",
-            "shift+g",
-            "f9",
-            "ctrl",
-            "ctrl+",
-            "ctrl+a+b",
-            "ctrl+f25",
-            "ctrl+f0",
-            "ctrl+f+9",
-            "ctrl+é",
-            "ctrl+space",
-        ] {
-            assert_eq!(parse_hotkey(bad), None, "{bad:?}");
-        }
     }
 
     #[test]

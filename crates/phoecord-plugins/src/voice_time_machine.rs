@@ -337,11 +337,11 @@ impl Plugin for VoiceTimeMachine {
                 method,
                 route,
                 body: Some(body),
-            } if is_interaction(method, route) => {
-                if invocation(body).is_some_and(|i| i.sub == SUB) {
-                    let (_, answer) = self.save(host);
-                    *self.kept.lock() = Some(answer);
-                }
+            } if is_interaction(method, route)
+                && invocation(body).is_some_and(|i| i.sub == SUB) =>
+            {
+                let (_, answer) = self.save(host);
+                *self.kept.lock() = Some(answer);
             }
             _ => {}
         }
