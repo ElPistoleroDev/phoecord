@@ -50,6 +50,17 @@ Confirmed: the three methods named in `android-facts.md`, the modules `Networkin
 - **The gateway.** Incoming messages arrive as the event `@ws`, outgoing ones leave through `WebSocket.sendText` and `sendBinary`. Java inflates them only when the address asks for `zstd-stream`. On the `zlib-stream` fallback the bytes on the bridge are still compressed.
 - **Rust has no way of its own for HTTP:** neither library imports `connect` or an SSL function, and `libapp.so` says that it was built without its HTTP client.
 
+## How our code gets on the bridge (5.2.2)
+
+Read from the host library and the app's Java; the code is built and tested on a desktop, **not run on a phone**.
+
+- **Rust to Java.** The host library calls `GuestHost.invoke` through `CallObjectMethodA` of ART's JNI table, the one entry we replace. Batches of drawing operations go through `CallVoidMethodA` to `applyOps` and never reach us.
+- **Java to Rust.** `nativeDispatch` and `nativeDestroy` are exports of the host library, bound by name. `RegisterNatives` binds them to ours, which call the exports.
+- **An answer of our own.** Rust takes events only on its own thread and not from inside its call. `GuestHost.turnFailed()` queues a task that calls `nativeDispatch` with an empty array on that thread; ours exchanges the empty array for the answer. A request is held back only once the answer is queued.
+- **A miss** (a class, a method, the table of names, the engine) leaves Discord as if we were not there, with one line in the log. Requests before the first event a guest gets pass too.
+- **NoTrack** answers `/science` and `/metrics/v2` with 204, as an `@http` event with `id` and `status`. What it does not stop is below, "What passes the bridge by".
+- The log is also in logcat: `adb logcat -s PhoeCord`.
+
 ## The event table
 
 - One entry per event name with the address of its handler, which gets the event's data as JSON. The table with the message events has 90 entries on both builds; with the client's smaller tables it is 178 events on 361205 and 181 on 359024.
@@ -84,6 +95,7 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 ## Only a phone can tell
 
 - Does Phoenix accept our own 204 answer to a request, and a changed event?
+- Can ART's JNI table be changed, and do the rebound natives take effect?
 - Is the gateway JSON on Android? The library can do ETF too.
 - What do the host's checks for unexpected libraries do? Only their names were seen (`integrity_native_libs`, `unexpected_libs`).
 - Does an OTA update of `libapp.so` (now that we know how one is applied and found, "Discord's own update of `libapp.so`" above) land on top of our patched split, and does it undo the `DT_NEEDED` rename?
