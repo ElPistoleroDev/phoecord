@@ -46,7 +46,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - The server that was open when Discord closed is known to the plugins after a restart. Discord sent it ahead of the others, in an event of its own no plugin read, so ForceOwnerCrown, StaffTags, PermissionsViewer, role colours and the rest had nothing on it until Discord was started from the direct messages. PhoeCord now asks for it together with the others (`[phoenix] full_ready`).
-- CharacterCounter keeps its width while you type: the text in the message box no longer jumps to another line and back with every key. <!-- thanks 578590766746697729 -->
+- CharacterCounter keeps its width while you type: the text in the message box no longer jumps to another line and back with every key.
 - Message headers on Discord 2.0.102170: the pronouns, the clocks and StaffTags' tag stand on the name's line, before the time, instead of on a line of their own under it. In the member list StaffTags' tag is there whole, or not at all where the name leaves no room for it, and the owner's row with ForceOwnerCrown's crown has no second mark. Older messages have the tag too, not only the ones that came in while Discord was open, and IrcColors no longer takes them for direct messages.
 - Discord Phoenix Canary 2.0.102219 (Windows, Linux): MediaPlaybackSpeed's video speeds and PictureInPicture's button find Discord's video player again.
 - Linux Discord Phoenix Canary 2.0.102219: PhoeCord finds the gateway's event registration and the message box's gift button again, and the server list in a row works there and on 2.0.102216 and 2.0.102217.

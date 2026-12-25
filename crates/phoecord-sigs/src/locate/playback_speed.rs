@@ -47,7 +47,7 @@ const FASTEST: usize = 4;
 
 /// The width of the slider's popout, and the one it gets.
 pub const NATIVE_WIDTH: f32 = 292.0;
-pub const WIDTH: f32 = 400.0;
+pub const WIDTH: f32 = 480.0;
 
 /// `snap`: the first speed's load, the list's address, and the loop up to its return. Which
 /// registers hold the two distances differs by platform.
