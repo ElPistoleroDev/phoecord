@@ -239,7 +239,7 @@ impl Cast {
                 json!({"guilds": [{"id": s(self.guild()), "voice_states": []}], "merged_members": [[]],
                 "merged_presences": {"guilds": [[]], "friends": [{"user_id": s(self.friend()), "status": "idle",
                     "client_status": {"web": "idle"}, "activities": []}]}, "lazy_private_channels": [
-                    {"id": s(self.id(77)), "type": 1, "recipient_ids": [s(self.other())], "last_message_id": null}]}),
+                    {"id": s(self.id(18)), "type": 1, "recipient_ids": [s(self.other())], "last_message_id": null}]}),
             ),
             D(
                 "SESSIONS_REPLACE",
