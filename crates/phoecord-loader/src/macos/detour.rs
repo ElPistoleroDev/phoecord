@@ -251,6 +251,72 @@ pub unsafe fn write_data(at: usize, bytes: &[u8]) -> Result<(), DetourError> {
     Ok(())
 }
 
+/// What [`phoecord_write_code`] works with, in the order it reads them.
+#[repr(C)]
+struct CodeWrite {
+    /// `mach_vm_protect`'s own address: a call through this image's stub could need the pages
+    /// that are being written.
+    protect: usize,
+    task: u64,
+    first: u64,
+    len: u64,
+    at: usize,
+    bytes: *const u8,
+    count: usize,
+}
+
+// Makes the pages writable, copies the bytes and makes the pages executable again: 0, or 1 or 2
+// for the call that failed. Between the two calls no code on those pages can run, so the routine
+// has memory pages to itself. In the client the target is in another image anyway; in the
+// loader's tests it is in this one, and whether the two shared a page was up to the linker.
+std::arch::global_asm!(
+    ".section __TEXT,__text,regular,pure_instructions",
+    ".p2align 14",
+    ".private_extern _phoecord_write_code",
+    ".globl _phoecord_write_code",
+    "_phoecord_write_code:",
+    "stp x29, x30, [sp, #-32]!",
+    "mov x29, sp",
+    "str x19, [sp, #16]",
+    "mov x19, x0",
+    "ldp x8, x0, [x19]",
+    "ldp x1, x2, [x19, #16]",
+    "mov w3, #0",
+    "mov w4, #{writable}",
+    "blr x8",
+    "cbnz w0, 4f",
+    "ldp x9, x10, [x19, #32]",
+    "ldr x11, [x19, #48]",
+    "cbz x11, 3f",
+    "2:",
+    "ldrb w12, [x10], #1",
+    "strb w12, [x9], #1",
+    "subs x11, x11, #1",
+    "b.ne 2b",
+    "3:",
+    "ldp x8, x0, [x19]",
+    "ldp x1, x2, [x19, #16]",
+    "mov w3, #0",
+    "mov w4, #{executable}",
+    "blr x8",
+    "cbz w0, 5f",
+    "mov w0, #2",
+    "b 5f",
+    "4:",
+    "mov w0, #1",
+    "5:",
+    "ldr x19, [sp, #16]",
+    "ldp x29, x30, [sp], #32",
+    "ret",
+    ".p2align 14",
+    writable = const mach::VM_PROT_READ | mach::VM_PROT_WRITE | mach::VM_PROT_COPY,
+    executable = const mach::VM_PROT_READ | mach::VM_PROT_EXECUTE,
+);
+
+unsafe extern "C" {
+    fn phoecord_write_code(write: *const CodeWrite) -> u32;
+}
+
 /// Writes `bytes` over code at `at`: its pages made a writable private copy, written, made
 /// read-execute again, and the instruction cache invalidated. Allocates nothing.
 ///
@@ -261,58 +327,28 @@ pub unsafe fn write_code(at: usize, bytes: &[u8]) -> Result<(), DetourError> {
     let page = page_size();
     let first = at & !(page - 1);
     let len = (at + bytes.len()).div_ceil(page) * page - first;
-    let task = mach::task();
-    // SAFETY: pages of this process's own code; the caller keeps every other thread out of them.
-    let kr = unsafe {
-        mach::mach_vm_protect(
-            task,
-            first as u64,
-            len as u64,
-            0,
-            mach::VM_PROT_READ | mach::VM_PROT_WRITE | mach::VM_PROT_COPY,
-        )
+    let write = CodeWrite {
+        protect: mach::mach_vm_protect as *const () as usize,
+        task: u64::from(mach::task()),
+        first: first as u64,
+        len: len as u64,
+        at,
+        bytes: bytes.as_ptr(),
+        count: bytes.len(),
     };
-    if kr != mach::KERN_SUCCESS {
-        return Err(DetourError::Patch("cannot make the target writable"));
-    }
-    // SAFETY: the range is writable now and lies inside the pages made so. The copy is one asm
-    // loop with no call in it: until the pages are executable again, any code on them cannot run,
-    // and a debug build's `copy_nonoverlapping` calls its precondition check, which may lie on
-    // them (it did in the loader's own tests, next to a detoured stand-in).
-    if !bytes.is_empty() {
-        unsafe {
-            std::arch::asm!(
-                "2:",
-                "ldrb {t:w}, [{src}], #1",
-                "strb {t:w}, [{dst}], #1",
-                "subs {n}, {n}, #1",
-                "b.ne 2b",
-                src = inout(reg) bytes.as_ptr() => _,
-                dst = inout(reg) at => _,
-                n = inout(reg) bytes.len() => _,
-                t = out(reg) _,
-                options(nostack),
-            );
-        }
-    }
-    // SAFETY: the same pages, back to read-execute.
-    let kr = unsafe {
-        mach::mach_vm_protect(
-            task,
-            first as u64,
-            len as u64,
-            0,
-            mach::VM_PROT_READ | mach::VM_PROT_EXECUTE,
-        )
-    };
+    // SAFETY: pages of this process's own code, which the caller keeps every other thread out of;
+    // `at..at + count` lies inside them, `bytes` is readable for `count` bytes, and `write`
+    // outlives the call.
+    let failed = unsafe { phoecord_write_code(&write) };
     // SAFETY: the bytes just written.
     unsafe { mach::sys_icache_invalidate(at as *mut c_void, bytes.len()) };
-    if kr != mach::KERN_SUCCESS {
-        return Err(DetourError::Patch(
+    match failed {
+        0 => Ok(()),
+        1 => Err(DetourError::Patch("cannot make the target writable")),
+        _ => Err(DetourError::Patch(
             "cannot make the target executable again",
-        ));
+        )),
     }
-    Ok(())
 }
 
 /// [`write_code`] in a running client: with every other thread held and none of them inside the
@@ -407,6 +443,13 @@ mod tests {
             assert!(patched);
         });
         assert_eq!(one(), 1);
+    }
+
+    /// Nothing that is patched can share a page with the code that patches it.
+    #[test]
+    fn the_writing_code_has_its_pages_to_itself() {
+        let at = super::phoecord_write_code as *const () as usize;
+        assert_eq!(at % super::page_size(), 0, "{at:#x}");
     }
 
     #[test]
