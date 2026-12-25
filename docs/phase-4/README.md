@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **22 tasks for release 1.6.0: 21 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** Owner of every task: Nanda.
+25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -42,6 +42,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | ✅ closed (2026-12-25) |
 | **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | ✅ closed (2026-12-25) |
 | **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | ✅ closed (2026-12-25) |
+| **4.2.10** | The server icons Discord leaves empty in the sticker picker (its own bug on Stable 2.0.102170): StickerServerIcons | Nanda | ✅ closed (2026-12-25) |
 
 ### Stage 4.3. Voice
 

@@ -33,3 +33,4 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.2.9 | complete | Nanda (owner) | BetterFriendList: orders and tab counts; search is Discord's own; not seen live
 2026-12-25 | 4.3.4 | complete | Nanda (owner) | MediaPlaybackSpeed: 0.25x to 3x with Discord's own controls; no loop, no control on audio files; not seen live
 2026-12-25 | 4.4.4 | complete | Nanda (owner) | CollapsibleUI: six parts, a button, keys on Windows; not seen live
+2026-12-25 | 4.2.10 | complete | Nanda (owner) | StickerServerIcons: Discord builds the icon's address from an address; the hash is taken out of it. Canary 2.0.102213 has it fixed. Not seen live
