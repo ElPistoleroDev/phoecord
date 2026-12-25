@@ -1,0 +1,16 @@
+---
+import type { SiteLang } from "../i18n";
+import { guidePath, type Guide } from "../lib/guides/index";
+import { page } from "../lib/links";
+
+interface Props { lang: SiteLang; guides: Guide[] }
+const { lang, guides } = Astro.props;
+---
+<div class="plugin-grid guide-cards">
+  {guides.map((g) => (
+    <article class="plugin">
+      <h3><a class="plugin-link" href={page(guidePath(lang, g.slug))}>{g.title}</a></h3>
+      <p>{g.lead}</p>
+    </article>
+  ))}
+</div>

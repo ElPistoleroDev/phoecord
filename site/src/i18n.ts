@@ -1,7 +1,10 @@
 // Site copy in English and Russian. Plugin names and descriptions come from docs/PLUGINS.md
-// and stay English on both versions.
+// and stay English in the lists of both versions. Turkish exists for the guides only: `chrome("tr")`
+// has the header and footer around them, and its links lead to the English site.
 
 export type Lang = "en" | "ru";
+/** The languages a page can be in: the site's two, and Turkish for the guides. */
+export type SiteLang = Lang | "tr";
 
 export const DISCORD = "https://discord.gg/dV3pVd2aDY";
 
@@ -11,8 +14,17 @@ const en = {
   title: "PhoeCord: plugins for Discord's native client",
   description:
     "PhoeCord brings Vencord-style plugins to Discord's native Phoenix client and to today's Discord. Free, open source, GPL-3.0.",
-  nav: { home: "Home", plugins: "Plugins", download: "Download", wiki: "Wiki", faq: "FAQ", credits: "Credits", source: "Source", discord: "Discord", about: "About", menu: "Menu", main: "Main" },
-  switchLang: "Русский",
+  nav: { home: "Home", plugins: "Plugins", download: "Download", guides: "Guides", wiki: "Wiki", faq: "FAQ", credits: "Credits", source: "Source", discord: "Discord", about: "About", menu: "Menu", main: "Main" },
+  skip: "Skip to content",
+  switchLang: "Language",
+  // What a search result shows, where the page's own heading says too little.
+  heads: {
+    plugins: "Plugins for Discord Phoenix",
+    download: "Download for Windows, Mac and Linux",
+    faq: "Questions about Discord Phoenix and PhoeCord",
+    wiki: "Wiki: install, settings, troubleshooting",
+    about: "How PhoeCord works in Discord Phoenix",
+  },
   hero: {
     tag: "For Discord's new native client",
     title1: "Your Discord,",
@@ -51,6 +63,7 @@ const en = {
     wiki: "Read the wiki",
   },
   highlights: { title: "Popular plugins", all: "See all plugins" },
+  homeGuides: { title: "Where to start", all: "All guides" },
   community: {
     title: "Join the community",
     text: "Get help, share themes and plugins, follow development and vote on what comes next.",
@@ -85,6 +98,9 @@ const en = {
     legend: { network: "Works in the local proxy", ui: "Needs the in-process loader", theme: "Done by the theme engine" },
     page: {
       back: "All plugins",
+      start: "New here? See how to",
+      startLinks: { install: "get Discord Phoenix", vencord: "move your plugins from Vencord" },
+      or: "or",
       type: "Type",
       release: "Since release",
       status: "Status",
@@ -140,7 +156,8 @@ const en = {
     search: "Search questions…",
     empty: "Nothing found. Ask in our Discord and we will add it.",
     stillTitle: "Did not find your answer?",
-    stillText: "Read the wiki, or ask the community and the team in Discord.",
+    stillText: "Follow a step by step guide, read the wiki, or ask the community and the team in Discord.",
+    guides: "Open the guides",
     wiki: "Open the wiki",
   },
   wikiPage: {
@@ -173,8 +190,16 @@ const ru: typeof en = {
   title: "PhoeCord: плагины для нативного клиента Discord",
   description:
     "PhoeCord добавляет плагины в стиле Vencord в нативный клиент Discord Phoenix и в нынешний Discord. Бесплатно, открытый код, GPL-3.0.",
-  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", wiki: "Вики", faq: "FAQ", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", menu: "Меню", main: "Основное" },
-  switchLang: "English",
+  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", guides: "Инструкции", wiki: "Вики", faq: "FAQ", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", menu: "Меню", main: "Основное" },
+  skip: "К содержимому",
+  switchLang: "Язык",
+  heads: {
+    plugins: "Плагины для Discord Phoenix",
+    download: "Скачать для Windows, Mac и Linux",
+    faq: "Вопросы о Discord Phoenix и PhoeCord",
+    wiki: "Вики: установка, настройка, решение проблем",
+    about: "Как PhoeCord работает в Discord Phoenix",
+  },
   hero: {
     tag: "Для нового нативного клиента Discord",
     title1: "Ваш Discord,",
@@ -213,6 +238,7 @@ const ru: typeof en = {
     wiki: "Открыть вики",
   },
   highlights: { title: "Популярные плагины", all: "Все плагины" },
+  homeGuides: { title: "С чего начать", all: "Все инструкции" },
   community: {
     title: "Присоединяйтесь к сообществу",
     text: "Помощь, темы и плагины от других пользователей, новости разработки и голосования за то, что делать дальше.",
@@ -247,6 +273,9 @@ const ru: typeof en = {
     legend: { network: "Работает в локальном прокси", ui: "Нужен загрузчик внутри клиента", theme: "Делается движком тем" },
     page: {
       back: "Все плагины",
+      start: "Впервые здесь? Узнайте,",
+      startLinks: { install: "как получить Discord Phoenix", vencord: "как перенести плагины из Vencord" },
+      or: "или",
       type: "Тип",
       release: "С релиза",
       status: "Статус",
@@ -302,7 +331,8 @@ const ru: typeof en = {
     search: "Поиск по вопросам…",
     empty: "Ничего не найдено. Спросите в нашем Discord, и мы добавим ответ.",
     stillTitle: "Не нашли ответ?",
-    stillText: "Загляните в вики или спросите сообщество и команду в Discord.",
+    stillText: "Откройте пошаговую инструкцию, загляните в вики или спросите сообщество и команду в Discord.",
+    guides: "Открыть инструкции",
     wiki: "Открыть вики",
   },
   wikiPage: {
@@ -331,4 +361,30 @@ const ru: typeof en = {
 
 export function t(lang: Lang) {
   return lang === "ru" ? ru : en;
+}
+
+type Chrome = Pick<typeof en, "htmlLang" | "prefix" | "title" | "description" | "nav" | "skip" | "switchLang" | "footer" | "community">;
+
+const tr: Chrome = {
+  htmlLang: "tr",
+  prefix: "",
+  title: "PhoeCord: Discord'un yerel istemcisi için eklentiler",
+  description: "PhoeCord, Discord'un yerel istemcisi Phoenix'e ve bugünkü Discord'a Vencord tarzı eklentiler ekler. Ücretsiz, açık kaynak, GPL-3.0.",
+  nav: { home: "Ana sayfa", plugins: "Eklentiler", download: "İndir", guides: "Rehberler", wiki: "Wiki", faq: "SSS", credits: "Ekip", source: "Kaynak kod", discord: "Discord", about: "Hakkında", menu: "Menü", main: "Ana menü" },
+  skip: "İçeriğe geç",
+  switchLang: "Dil",
+  footer: {
+    license: "Ücretsiz ve açık kaynak, GPL-3.0-or-later.",
+    disclaimer: "Discord Inc. veya Vencord ile bağlantısı yoktur. İstemci modları Discord'un Hizmet Koşulları'na aykırıdır; riski sana aittir.",
+  },
+  community: {
+    title: "Topluluğa katıl",
+    text: "Yardım al, tema ve eklenti paylaş, geliştirmeyi takip et, sırada ne olacağına oy ver.",
+    button: "Discord sunucumuza katıl",
+  },
+};
+
+/** The words every page has around its content. */
+export function chrome(lang: SiteLang): Chrome {
+  return lang === "tr" ? tr : t(lang);
 }

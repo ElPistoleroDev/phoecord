@@ -1,0 +1,102 @@
+---
+// One guide. The text is in src/lib/guides/, the names of buttons come from the app (lib/ui.ts), and a
+// plugin's state comes from docs/PLUGINS.md, so neither can go stale here.
+import { DISCORD, t, type SiteLang } from "../i18n";
+import { CHECKED, GUIDES, GUIDE_WORDS, STATE_TR, guidePath, type Guide } from "../lib/guides/index";
+import { page } from "../lib/links";
+import { loadPlugins, type Plugin } from "../lib/plugins";
+import { inline } from "../lib/richtext";
+import { pluginText, withAppText } from "../lib/ui";
+import Blocks from "./Blocks.astro";
+
+interface Props { guide: Guide; lang: SiteLang }
+const { guide, lang } = Astro.props;
+const w = GUIDE_WORDS[lang];
+const html = (text: string) => inline(withAppText(lang, text));
+const others = GUIDES[lang].filter((g) => g.slug !== guide.slug);
+const site = lang === "ru" ? "/ru" : "";
+const states = lang === "tr" ? STATE_TR : t(lang).pluginsPage.status;
+
+const catalogue = new Map(loadPlugins().map((p) => [p.name, p]));
+function plugin(name: string): Plugin {
+  const p = catalogue.get(name);
+  if (!p) throw new Error(`The guide "${guide.slug}" (${lang}) names ${name}, which docs/PLUGINS.md does not have`);
+  return p;
+}
+const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
+---
+<article class="wrap doc guide">
+  <a class="back" href={page(guidePath(lang))}>← {w.back}</a>
+  <header class="doc-hero">
+    <h1>{guide.title}</h1>
+    <p class="doc-lead">{guide.lead}</p>
+    <p class="guide-meta">{w.checked.replace("{v}", CHECKED.version)}{w.siteLanguage && ` ${w.siteLanguage}`}</p>
+  </header>
+
+  {guide.sections.map((sec) => (
+    <section class="wiki-sec">
+      <h2>{sec.title}</h2>
+      {sec.blocks.map((b) => {
+        if ("plugins" in b) return (
+          <div class="wiki-table">
+            <table>
+              <thead><tr><th>{w.table.plugin}</th><th>{w.table.what}</th><th>{w.table.state}</th><th>{w.table.note}</th></tr></thead>
+              <tbody>
+                {b.plugins.map(({ name, note }) => {
+                  const p = plugin(name);
+                  return (
+                    <tr>
+                      <td><a href={href(p)}>{p.name}</a></td>
+                      <td>{pluginText(lang, name) ?? p.description}</td>
+                      <td><span class={`st ${p.status}`}>{states[p.status]}</span></td>
+                      <td set:html={html(note ?? "")} />
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+        if ("matches" in b) return (
+          <div class="wiki-table">
+            <table>
+              <thead><tr><th>{w.table.theirs}</th><th>{w.table.ours}</th><th>{w.table.note}</th></tr></thead>
+              <tbody>
+                {b.matches.map((m) => (
+                  <tr>
+                    <td>{m.theirs}</td>
+                    <td>{m.ours.map(plugin).map((p, i) => <>{i > 0 && ", "}<a href={href(p)}>{p.name}</a></>)}</td>
+                    <td set:html={html(m.note ?? "")} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        // The rest are the wiki's blocks, with the app's words put in.
+        return <Blocks blocks={[JSON.parse(JSON.stringify(b), (_k, v) => (typeof v === "string" ? withAppText(lang, v) : v))]} />;
+      })}
+    </section>
+  ))}
+
+  <section class="wiki-sec">
+    <h2>{w.questions}</h2>
+    {guide.questions.map((q) => (
+      <details class="faq-item">
+        <summary set:html={html(q.q)} />
+        <div class="faq-a" set:html={html(q.a)} />
+      </details>
+    ))}
+  </section>
+
+  <p class="wiki-note">{w.note}</p>
+  <div class="doc-actions">
+    <a class="btn btn-primary" href={page(`${site}/download`)}>{w.download}</a>
+    <a class="btn btn-discord" href={DISCORD} rel="noopener">{w.help}</a>
+  </div>
+
+  <nav class="guide-more" aria-label={w.more}>
+    <h2>{w.more}</h2>
+    <ul>{others.map((g) => <li><a href={page(guidePath(lang, g.slug))}>{g.title}</a></li>)}</ul>
+  </nav>
+</article>

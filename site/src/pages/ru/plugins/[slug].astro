@@ -1,14 +1,25 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import PluginPage from "../../../components/PluginPage.astro";
-import { loadPlugins, type Plugin } from "../../../lib/plugins";
+import { loadPlugins, searchText, type Plugin } from "../../../lib/plugins";
+import { breadcrumbs } from "../../../lib/schema";
+import { page } from "../../../lib/links";
+import { pluginText } from "../../../lib/ui";
+import { t } from "../../../i18n";
 
 export function getStaticPaths() {
   return loadPlugins().map((plugin) => ({ params: { slug: plugin.slug }, props: { plugin } }));
 }
 
 const { plugin } = Astro.props as { plugin: Plugin };
+const path = `/plugins/${plugin.slug}`;
+const { title, description } = searchText(plugin, pluginText("ru", plugin.name), "ru");
+const url = (p: string) => new URL(page(t("ru").prefix + p), Astro.site).href;
+const crumbs = breadcrumbs([
+  { name: t("ru").nav.plugins, url: url("/plugins") },
+  { name: plugin.name, url: url(path) },
+]);
 ---
-<Base lang="ru" path={`/plugins/${plugin.slug}`} title={plugin.name} description={plugin.description}>
+<Base lang="ru" path={path} title={title} description={description} schema={[crumbs]}>
   <PluginPage plugin={plugin} lang="ru" />
 </Base>

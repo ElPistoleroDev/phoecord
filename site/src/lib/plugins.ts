@@ -105,6 +105,50 @@ export function parsePluginsMd(md: string): Plugin[] {
   return out;
 }
 
+/** A search result's text: `head`, then as many of `more` as fit in 160 characters. */
+function fit(head: string, more: string[]): string {
+  let out = head;
+  if (out.length > 160) out = `${out.slice(0, 158).replace(/[\s,;:(]+\S*$/, "")}…`;
+  for (const m of more) if (out.length + 1 + m.length <= 160) out += ` ${m}`;
+  return out;
+}
+
+/**
+ * The plugin page's title and description for search results. `what` is what the plugin does, in the
+ * page's language, or null when nobody wrote it down in that language. A plugin PhoeCord does not
+ * have says so.
+ */
+export function searchText(p: Plugin, what: string | null, lang: "en" | "ru"): { title: string; description: string } {
+  const does = what && what.replace(/[.\s]+$/, "");
+  const head = (start: string) => (does ? `${start}: ${does}.` : `${start}.`);
+  const built = p.status === "done" || p.status === "partial";
+  const only = p.name === "NoTrack";
+  if (lang === "ru") {
+    const title = built ? `${p.name}: плагин для Discord Phoenix` : `${p.name} и Discord Phoenix`;
+    if (p.status === "replaced") return { title, description: fit(head(`${p.name} в Discord Phoenix`), ["Отдельный плагин не нужен, это уже есть в PhoeCord или Discord."]) };
+    if (!built) return { title, description: fit(`${p.name} для Discord Phoenix: в PhoeCord этого плагина нет.`, does ? [`Что он делает: ${does}.`] : []) };
+    return {
+      title,
+      description: fit(head(`${p.name} для Discord Phoenix`), [
+        p.status === "partial" ? "Работает не целиком." : `В PhoeCord с версии ${p.since}, бесплатно.`,
+        only ? "Включён сразу." : "По умолчанию выключен.",
+        ...(p.layer === "network" ? ["Работает и в обычном Discord."] : []),
+      ]),
+    };
+  }
+  const title = built ? `${p.name} for Discord Phoenix` : `${p.name} and Discord Phoenix`;
+  if (p.status === "replaced") return { title, description: fit(head(`${p.name} in Discord Phoenix`), ["No plugin needed, PhoeCord or Discord does this itself."]) };
+  if (!built) return { title, description: fit(`${p.name} for Discord Phoenix: PhoeCord does not have this plugin.`, does ? [`What it does: ${does}.`] : []) };
+  return {
+    title,
+    description: fit(head(`${p.name} for Discord Phoenix`), [
+      p.status === "partial" ? "Works in part." : `Free, in PhoeCord since ${p.since}.`,
+      only ? "On from the start." : "Off by default.",
+      ...(p.layer === "network" ? ["Works in the ordinary Discord too."] : []),
+    ]),
+  };
+}
+
 // Resolved from the working directory (site/), which holds for `astro build` and `npm test`;
 // import.meta.url would point into the bundle at build time.
 const PLUGINS_MD = resolve(process.cwd(), "../docs/PLUGINS.md");

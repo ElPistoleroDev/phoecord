@@ -3,6 +3,8 @@ import { t, type Lang } from "../i18n";
 import { absoluteLinks, releaseOf, type Plugin } from "../lib/plugins";
 import { labelOf, settingsOf } from "../lib/settings";
 import { page } from "../lib/links";
+import { guidePath } from "../lib/guides/index";
+import { pluginText } from "../lib/ui";
 import { inline } from "../lib/richtext";
 import { REPO } from "../lib/release";
 
@@ -13,6 +15,8 @@ const p = s.page;
 const list = page(`${t(lang).prefix}/plugins`);
 const release = releaseOf(plugin.since);
 const filterLink = (key: string, value: string) => `${list}?${new URLSearchParams({ [key]: value })}`;
+// The app describes its plugins in Russian; docs/PLUGINS.md only in English.
+const lead = (lang === "ru" && pluginText("ru", plugin.name)) || plugin.description;
 const note = inline(absoluteLinks(plugin.note, `${REPO}/blob/main/docs`));
 // The catalogue filters by the four kinds of plugin; ♻️ and ⛔ rows have no type chip.
 const filterable = plugin.layer !== "na" && plugin.layer !== "replaced";
@@ -23,7 +27,7 @@ const settings = own?.settings ?? [];
 <article class="wrap plugin-page" data-type={plugin.layer}>
   <a class="back" href={list}>← {p.back}</a>
   <h1>{plugin.name}</h1>
-  <p class="lead">{plugin.description}</p>
+  <p class="lead">{lead}</p>
 
   <dl class="facts">
     <div class="fact">
@@ -82,5 +86,9 @@ const settings = own?.settings ?? [];
     </>
   )}
 
+  <p class="foot">
+    {p.start} <a href={page(guidePath(lang, "get-discord-phoenix"))}>{p.startLinks.install}</a>
+    {p.or} <a href={page(guidePath(lang, "vencord-for-discord-phoenix"))}>{p.startLinks.vencord}</a>.
+  </p>
   <p class="foot">{p.source} <a href={`${REPO}/blob/main/docs/PLUGINS.md`} rel="noopener">{p.edit} →</a></p>
 </article>

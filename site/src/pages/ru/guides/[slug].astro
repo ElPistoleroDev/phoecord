@@ -1,0 +1,23 @@
+---
+import Base from "../../../layouts/Base.astro";
+import GuidePage from "../../../components/Guide.astro";
+import { GUIDES, GUIDE_LANGS, type Guide } from "../../../lib/guides/index";
+import { guideSchema } from "../../../lib/guides/schema";
+
+export function getStaticPaths() {
+  return GUIDES.ru.map((guide) => ({ params: { slug: guide.slug }, props: { guide } }));
+}
+
+const { guide } = Astro.props as { guide: Guide };
+---
+<Base
+  lang="ru"
+  langs={GUIDE_LANGS}
+  path={`/guides/${guide.slug}`}
+  title={guide.title}
+  description={guide.description}
+  image={{ src: `/og/ru/${guide.slug}.png`, alt: guide.title }}
+  schema={guideSchema(guide, "ru", Astro.site!)}
+>
+  <GuidePage guide={guide} lang="ru" />
+</Base>

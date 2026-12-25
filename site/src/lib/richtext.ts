@@ -16,6 +16,14 @@ export function inline(text: string): string {
     });
 }
 
+/** The same text without its formatting, for search engines. */
+export function plain(text: string): string {
+  return text
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/|[\/#])[^)\s]*\)/g, "$1");
+}
+
 export type Block =
   | { p: string }
   | { ul: string[] }

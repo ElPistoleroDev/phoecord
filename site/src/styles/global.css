@@ -84,8 +84,8 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .footer { margin-top: 110px; padding: 44px 0 52px; border-top: 1px solid var(--line); background: var(--surface); }
 .footer-inner { display: flex; justify-content: space-between; gap: 32px; }
 .footer p { margin: 12px 0 0; max-width: 520px; color: var(--muted); font-size: 15.5px; }
-/* Two short columns, so the footer stays low (four links each). */
-.footer-links { display: grid; grid-template-columns: repeat(2, max-content); grid-template-rows: repeat(4, auto); grid-auto-flow: column; gap: 10px 48px; align-content: start; }
+/* Two short columns, so the footer stays low (five links each). */
+.footer-links { display: grid; grid-template-columns: repeat(2, max-content); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 10px 48px; align-content: start; }
 .footer-links a { color: var(--muted); }
 .footer-links a:hover { color: var(--text); }
 /* The home's Discord block moves here on phones. */
@@ -301,7 +301,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .faq-item[open] summary::after { rotate: 45deg; }
 .faq-item[open] { border-color: var(--rim); }
 .faq-a { padding: 0 18px 16px; color: var(--text); opacity: .92; }
-.faq-item code, .cr-helped code, .wiki-body code, .plugin-page code { padding: 1px 6px; border-radius: 6px; background: var(--raised); color: var(--flame-3); font-size: .86em; overflow-wrap: anywhere; }
+.faq-item code, .cr-helped code, .wiki-body code, .guide code, .plugin-page code { padding: 1px 6px; border-radius: 6px; background: var(--raised); color: var(--flame-3); font-size: .86em; overflow-wrap: anywhere; }
 .doc-cta { margin-top: 64px; padding: 28px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
 .doc-cta h2 { margin: 0 0 6px; }
 .doc-cta p { margin: 0; color: var(--muted); }
@@ -333,6 +333,18 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .wiki-table th, .wiki-table td { padding: 9px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .wiki-table tr:last-child td { border-bottom: 0; }
 .wiki-table th { background: var(--surface); color: var(--muted); font-size: 14.4px; font-weight: 600; }
+/* ---------- Guides: one column, the wiki's blocks ---------- */
+.guide { padding-top: 0; }
+.guide .doc-hero { padding-top: 14px; }
+.guide .doc-lead { margin-bottom: 12px; }
+.guide-meta { margin: 0; color: var(--muted); font-size: 15.5px; }
+.guide-list { margin-top: 32px; }
+.guide .st { white-space: nowrap; }
+.guide-more { padding-top: 64px; }
+.guide-more h2 { margin: 0 0 16px; font-size: clamp(24px, 3.2vw, 30px); }
+.guide-more ul { margin: 0; padding-left: 1.3em; }
+.guide-cards .plugin { min-height: 0; }
+.guide-cards .plugin p { margin: 0; }
 .wiki-foot { margin-top: 64px; color: var(--muted); }
 /* The wiki's reading progress: a 2 px flame line under the header, scroll-driven, absent where unsupported. */
 .read-progress { display: none; }

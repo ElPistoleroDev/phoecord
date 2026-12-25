@@ -1,0 +1,22 @@
+---
+// The text blocks of the wiki and the guides.
+import { inline, type Block } from "../lib/richtext";
+
+interface Props { blocks: Block[] }
+const { blocks } = Astro.props;
+---
+{blocks.map((b) => {
+  if ("p" in b) return <p set:html={inline(b.p)} />;
+  if ("note" in b) return <p class="wiki-note" set:html={inline(b.note)} />;
+  if ("code" in b) return <pre><code>{b.code}</code></pre>;
+  if ("ul" in b) return <ul>{b.ul.map((i) => <li set:html={inline(i)} />)}</ul>;
+  if ("ol" in b) return <ol>{b.ol.map((i) => <li set:html={inline(i)} />)}</ol>;
+  return (
+    <div class="wiki-table">
+      <table>
+        <thead><tr>{b.table.head.map((h) => <th set:html={inline(h)} />)}</tr></thead>
+        <tbody>{b.table.rows.map((r) => <tr>{r.map((c) => <td set:html={inline(c)} />)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+})}

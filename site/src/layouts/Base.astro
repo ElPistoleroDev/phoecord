@@ -1,44 +1,54 @@
 ---
-import { t, DISCORD, type Lang } from "../i18n";
+import { chrome, DISCORD, type SiteLang } from "../i18n";
 import { REPO, getRelease } from "../lib/release";
 import { page } from "../lib/links";
+import { guidePath } from "../lib/guides/index";
 import { structuredData } from "../lib/schema";
 import { generatedTokensCss } from "../lib/tokens";
 import TabIcon from "../components/TabIcon.astro";
 import "../styles/global.css";
 
 interface Props {
-  lang: Lang;
+  lang: SiteLang;
+  /** The languages the page exists in. */
+  langs?: SiteLang[];
   /** Path without the language prefix, e.g. "/plugins". */
   path: string;
   title?: string;
   /** The page's own description; the site's by default. */
   description?: string;
+  /** The picture links show, under public/, and what it says; the site's by default. */
+  image?: { src: string; alt: string };
+  /** More schema.org nodes for this page. */
+  schema?: object[];
   /** A class on <body>, e.g. "home". */
   bodyClass?: string;
   /** A page search engines leave out (404): no canonical address, no other-language twin. */
   noindex?: boolean;
 }
-const { lang, path, title, description, bodyClass, noindex = false } = Astro.props;
-const s = t(lang);
-const other = lang === "en" ? "ru" : "en";
-const otherHref = page((other === "ru" ? "/ru" : "") + (noindex ? "/" : path));
+const { lang, langs = ["en", "ru"], path, title, description, bodyClass, noindex = false, schema = [] } = Astro.props;
+const s = chrome(lang);
+const inLang = (l: SiteLang, p: string) => page((l === "en" ? "" : `/${l}`) + p);
+const alternates = langs.map((l) => ({ lang: l, href: new URL(inLang(l, path), Astro.site).href }));
 const link = (p: string) => page(s.prefix + p);
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
-const canonical = new URL(link(path), Astro.site).href;
+const canonical = new URL(inLang(lang, path), Astro.site).href;
+const image = Astro.props.image ?? { src: "/social.png", alt: s.title };
+const locale = { en: "en_US", ru: "ru_RU", tr: "tr_TR" }[lang];
 const isCurrent = (p: string) => (p === "/" ? path === "/" : p === path || path.startsWith(p + "/"));
 const current = (p: string) => (isCurrent(p) ? "page" : undefined);
 const release = await getRelease();
-const jsonLd = JSON.stringify(structuredData(release.tag)).replace(/</g, "\\u003c");
+const jsonLd = JSON.stringify(structuredData(release.tag, schema)).replace(/</g, "\\u003c");
 const desc = description ?? s.description;
 // The surfaces, text and flame, generated from theme.rs and assets/logo.svg at build time.
 const tokens = generatedTokensCss();
 const links = [
-  { href: "/plugins", label: s.nav.plugins },
-  { href: "/download", label: s.nav.download },
-  { href: "/wiki", label: s.nav.wiki },
-  { href: "/faq", label: s.nav.faq },
-  { href: "/credits", label: s.nav.credits },
+  { path: "/plugins", href: link("/plugins"), label: s.nav.plugins },
+  { path: "/download", href: link("/download"), label: s.nav.download },
+  { path: "/guides", href: page(guidePath(lang)), label: s.nav.guides },
+  { path: "/wiki", href: link("/wiki"), label: s.nav.wiki },
+  { path: "/faq", href: link("/faq"), label: s.nav.faq },
+  { path: "/credits", href: link("/credits"), label: s.nav.credits },
 ];
 const tabs = [
   { href: "/", label: s.nav.home, icon: "home" },
@@ -46,7 +56,7 @@ const tabs = [
   { href: "/download", label: s.nav.download, icon: "download" },
   { href: "/wiki", label: s.nav.wiki, icon: "wiki" },
 ] as const;
-const langSwitch = { en: lang === "en", ru: lang === "ru" };
+const switcher = langs.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLang(l, noindex ? "/" : path) }));
 ---
 <!doctype html>
 <html lang={s.htmlLang}>
@@ -62,25 +72,26 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
     {noindex ? <meta name="robots" content="noindex" /> : (
       <>
         <link rel="canonical" href={canonical} />
-        <link rel="alternate" hreflang="en" href={new URL(page(path), Astro.site).href} />
-        <link rel="alternate" hreflang="ru" href={new URL(page("/ru" + path), Astro.site).href} />
+        {alternates.map((a) => <link rel="alternate" hreflang={a.lang} href={a.href} />)}
+        <link rel="alternate" hreflang="x-default" href={alternates[0].href} />
       </>
     )}
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content={locale} />
     <meta property="og:site_name" content="PhoeCord" />
-    <meta property="og:image" content={new URL("/social.png", Astro.site).href} />
+    <meta property="og:image" content={new URL(image.src, Astro.site).href} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={s.title} />
+    <meta property="og:image:alt" content={image.alt} />
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={jsonLd}></script>
     <style is:inline set:html={tokens}></style>
   </head>
   <body class={bodyClass}>
-    <a class="skip" href="#main">{lang === "ru" ? "К содержимому" : "Skip to content"}</a>
+    <a class="skip" href="#main">{s.skip}</a>
     <header class="nav">
       <div class="wrap nav-inner">
         <a class="brand" href={link("/")} aria-label="PhoeCord">
@@ -88,22 +99,20 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
           <span>PhoeCord</span>
         </a>
         <nav class="links" aria-label={s.nav.main}>
-          {links.map((l) => <a href={link(l.href)} aria-current={current(l.href)}>{l.label}</a>)}
+          {links.map((l) => <a href={l.href} aria-current={current(l.path)}>{l.label}</a>)}
           <a href={REPO} rel="noopener">{s.nav.source}</a>
         </nav>
         <span class="lang" role="group" aria-label={s.switchLang}>
-          {langSwitch.en ? <b aria-current="true">EN</b> : <a href={otherHref} hreflang="en" lang="en">EN</a>}
-          {langSwitch.ru ? <b aria-current="true">RU</b> : <a href={otherHref} hreflang="ru" lang="ru">RU</a>}
+          {switcher.map((l) => (l.lang === lang ? <b aria-current="true">{l.label}</b> : <a href={l.href} hreflang={l.lang} lang={l.lang}>{l.label}</a>))}
         </span>
         <details class="menu">
           <summary>{s.nav.menu}</summary>
           <nav class="menu-panel" aria-label={s.nav.main}>
-            {links.map((l) => <a href={link(l.href)} aria-current={current(l.href)}>{l.label}</a>)}
+            {links.map((l) => <a href={l.href} aria-current={current(l.path)}>{l.label}</a>)}
             <a href={link("/about")} aria-current={current("/about")}>{s.nav.about}</a>
             <a href={REPO} rel="noopener">{s.nav.source}</a>
             <span class="lang" role="group" aria-label={s.switchLang}>
-              {langSwitch.en ? <b aria-current="true">EN</b> : <a href={otherHref} hreflang="en" lang="en">EN</a>}
-              {langSwitch.ru ? <b aria-current="true">RU</b> : <a href={otherHref} hreflang="ru" lang="ru">RU</a>}
+              {switcher.map((l) => (l.lang === lang ? <b aria-current="true">{l.label}</b> : <a href={l.href} hreflang={l.lang} lang={l.lang}>{l.label}</a>))}
             </span>
           </nav>
         </details>
@@ -130,7 +139,7 @@ const langSwitch = { en: lang === "en", ru: lang === "ru" };
         </div>
         <nav class="footer-links" aria-label="PhoeCord">
           <a href={link("/about")}>{s.nav.about}</a>
-          {links.map((l) => <a href={link(l.href)}>{l.label}</a>)}
+          {links.map((l) => <a href={l.href}>{l.label}</a>)}
           <a href={REPO} rel="noopener">GitHub</a>
           <a href={DISCORD} rel="noopener">Discord</a>
         </nav>

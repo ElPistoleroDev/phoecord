@@ -3,6 +3,7 @@
 
 import { TEAM } from "./credits.ts";
 import { REPO } from "./release.ts";
+import { plain } from "./richtext.ts";
 
 const SITE = "https://phoecord.dev";
 const DISCORD_INVITE = "https://discord.gg/dV3pVd2aDY";
@@ -12,7 +13,39 @@ export function githubOf(m: { links: { label: string; href: string }[] }): strin
   return m.links.find((l) => l.label === "GitHub")?.href;
 }
 
-export function structuredData(version?: string | null) {
+/** The path of pages above this one, as search results show it. */
+export function breadcrumbs(items: { name: string; url: string }[]) {
+  return {
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((i, n) => ({ "@type": "ListItem", position: n + 1, name: i.name, item: i.url })),
+  };
+}
+
+/** Questions and their answers, as the page shows them. */
+export function faqPage(items: { q: string; a: string }[], lang: string) {
+  return {
+    "@type": "FAQPage",
+    inLanguage: lang,
+    mainEntity: items.map((i) => ({
+      "@type": "Question",
+      name: plain(i.q),
+      acceptedAnswer: { "@type": "Answer", text: plain(i.a) },
+    })),
+  };
+}
+
+/** Steps to follow, as the page lists them. */
+export function howTo(name: string, steps: string[], lang: string) {
+  return {
+    "@type": "HowTo",
+    inLanguage: lang,
+    name,
+    step: steps.map((s, n) => ({ "@type": "HowToStep", position: n + 1, text: plain(s) })),
+  };
+}
+
+/** The site's own nodes, then the page's (`extra`). */
+export function structuredData(version?: string | null, extra: object[] = []) {
   // Members without a public profile stay off the machine-readable list.
   const people = TEAM.flatMap((m) => {
     const url = githubOf(m);
@@ -52,5 +85,5 @@ export function structuredData(version?: string | null) {
     publisher: { "@id": `${SITE}/#org` },
     contributor: people,
   };
-  return { "@context": "https://schema.org", "@graph": [org, team, app] };
+  return { "@context": "https://schema.org", "@graph": [org, team, app, ...extra] };
 }

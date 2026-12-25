@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Guides from "../../components/Guides.astro";
+import { GUIDE_LANGS, GUIDE_WORDS } from "../../lib/guides/index";
+---
+<Base lang="en" langs={GUIDE_LANGS} path="/guides" title={GUIDE_WORDS.en.pageTitle} description={GUIDE_WORDS.en.description}>
+  <Guides lang="en" />
+</Base>

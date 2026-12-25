@@ -1,10 +1,12 @@
 ---
 import { t, DISCORD, type Lang } from "../i18n";
 import { page } from "../lib/links";
+import { GUIDES, guidePath } from "../lib/guides/index";
 import { loadPlugins } from "../lib/plugins";
 import { getRelease } from "../lib/release";
 import PluginCard from "./PluginCard.astro";
 import Fig from "./Fig.astro";
+import GuideCards from "./GuideCards.astro";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -54,6 +56,14 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
     <div class="plugin-grid">
       {highlights.map((p) => <PluginCard plugin={p} lang={lang} />)}
     </div>
+  </section>
+
+  <section class="section">
+    <div class="sec-head">
+      <h2>{s.homeGuides.title}</h2>
+      <a href={page(guidePath(lang))}>{s.homeGuides.all} →</a>
+    </div>
+    <GuideCards lang={lang} guides={GUIDES[lang]} />
   </section>
 
   <section class="community">
