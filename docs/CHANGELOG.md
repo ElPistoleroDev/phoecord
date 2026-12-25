@@ -45,6 +45,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Discord Phoenix Canary 2.0.102219 (Windows, Linux): MediaPlaybackSpeed's video speeds and PictureInPicture's button find Discord's video player again.
+- Linux Discord Phoenix Canary 2.0.102219: PhoeCord finds the gateway's event registration and the message box's gift button again, and the server list in a row works there and on 2.0.102216 and 2.0.102217.
 - Access to Discord Phoenix works again on Windows Canary 2.0.102217 to 2.0.102219: PhoeCord finds the client's access check past the `nop` the new builds put after a call.
 - VoiceDownload's "⬇" button on a voice message has a place of its own beside the player: it covered the volume button.
 - PlatformIndicators: a friend's device icons no longer vanish when Discord sends their status without the list of devices (member lists and many updates do). The same for BetterActivities' activity icons and for SpotifyControls' track. RadialStatus's ring keeps its colour when an update says nothing about the status.
