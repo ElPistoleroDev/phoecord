@@ -11,6 +11,14 @@
 //! Nothing here hooks the bridge or starts the engine yet: that is for Stage 5.2, once a phone
 //! confirms this loads at all.
 
+// Used by the bridge hooks, which come next.
+#[cfg(test)]
+mod counts;
+#[cfg(test)]
+mod guests;
+#[cfg(test)]
+mod image;
+
 // `.init_array` is an ELF mechanism: on any other target (a developer's own machine running
 // `cargo check --workspace`, say) there is nothing sound to build here at all.
 #[cfg(target_os = "android")]
