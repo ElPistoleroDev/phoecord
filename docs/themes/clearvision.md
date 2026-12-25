@@ -6,6 +6,8 @@ The default picture is ClearVision's own, "Sapphire" (art by Kuldar Leement, "St
 
 Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Nitro colour theme paints its own surfaces, its gradient over the picture too, so the picture does not show anywhere (the loader log says `background: Discord's Nitro colour theme is on`).
 
+The current Stable is 2.0.102170. No live check of this theme on it is recorded; what follows is from older builds.
+
 ## The same as ClearVision
 
 | ClearVision | Here |
@@ -43,14 +45,13 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 
 2.0.101989 has no `SurfaceFill` containers and draws the Friends header without an ID of its own. Changed: the Friends header is shaded as `#friends-main > #el`, and the chat bar's ring no longer goes round the typing row's empty slot as well. The rules for `SurfaceFill`s and `#friends-header` are kept for older builds.
 
-Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a DM's profile.
+A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a DM's profile.
 
-## Not checked live
+## Not confirmed live
 
-Nothing of this theme is checked on a running client yet:
+The theme was checked live on Windows Stable 2.0.101989 only in part; the panel shading, the text colours, the server list and the picture were fixed from that. No record confirms:
 
-- that the picture shows on Stable 2.0.101652 through the see-through `background-base-*`, `app-frame-background` and `chat-background*` tokens (on 0.1.0.2208 it needed `[remap]` of two literal colours; on 2.0.x the window may still have a literal fill no token sets);
-- that the client's image element loads the `https` link for `[background]` (it loads avatars and banners from `https` links; the loopback server is no longer in between);
+- that the fixes since are right, the picture covering the window among them;
 - which surfaces `background-surface-*` and `modal-background` paint on 2.0.x (popouts, menus, modals at 0.6 and 0.4 show what is under them, as in ClearVision);
 - that `#composer-area > div` is the chat bar's box (Midnight rounds it as such);
 - the user settings' layer colour.

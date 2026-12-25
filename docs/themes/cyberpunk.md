@@ -6,6 +6,8 @@ The font is **Rajdhani** (Indian Type Foundry, SIL OFL 1.1, `LICENSES/OFL-rajdha
 
 Needs Discord's Dark appearance (Settings > Appearance).
 
+The current Stable is 2.0.102170. No live check of this theme on it is recorded; what follows is from older builds.
+
 ## What it looks like
 
 | Look | Here |

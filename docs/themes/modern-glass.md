@@ -2,9 +2,11 @@
 
 PhoeCord's built-in Modern Glass (`themes/modern-glass.toml`, and `themes/modern-glass-light.toml` for Discord's Light appearance) is inspired by **[Alexis Modern](https://github.com/AlexisJonsson/AlexisJonsson.github.io/tree/master/BetterDiscordAddons/Themes) by AlexisJonsson** and its **[Revamped version by hxntxihero](https://github.com/hxntxihero/Alexis-Modern-Theme-Revamped)** (the beta of 2026-12-06). The look and the idea are theirs. Neither has a licence, so nothing of them is copied (no CSS, icons or pictures): both files are PhoeCord's own, written for Phoenix after the look.
 
-**Run live three times** (Windows Stable 2.0.101989, 80% zoom, 2026-12-22; the light version once, the channel and settings only): the chat and friends cards, the dock with the Spotify card, the message box, the mark of a mention, the member list without name plates, the folder's tile, settings, menus, pins, popouts and the emoji picker came out as meant.
+**Seen live** on Windows Stable 2.0.101989 at 80% zoom (the light version in the channel view and settings only): the chat and friends cards, the dock with the Spotify card, the message box, the mark of a mention, the member list without name plates, the folder's tile, settings, menus, pins, popouts and the emoji picker came out as meant.
 
 The first rules came from a recording on Stable 2.0.101652. 2.0.101989 lays some of it out differently: the fills Discord drew as containers (`SurfaceFill`) are gone, which moves their siblings' `:nth-child` places, and the mark of a mention is no longer a container. The rules fit 2.0.101989; the ones for 2.0.101652's fills are kept. A test (`crates/phoecord-loader/src/theme/modern_glass_elements.rs`) holds every selector to a recorded path (the Spotify card's own IDs are newer), and the two versions' rules to each other.
+
+The current Stable is 2.0.102170. No live check of this theme on it is recorded; what follows is from older builds.
 
 ## Matches
 

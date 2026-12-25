@@ -2,7 +2,7 @@
 
 How PhoeCord is built, why it is built this way, and what breaks when Discord ships an update.
 
-Checked against code: 62a03e5f, 2026-12-22 (1.4.4): the transport `auto` takes on 2.0.x, SoundboardToVoice's pipe and the message alerts; at ea4fe141 (1.4.3): the transport choice, UI events, `Host`'s network methods, menus, deleted messages, updates, Discord builds, localization, the network contacts and the build watch; the rest was last read between 2026-12-13 and 2026-12-16.
+Checked against code: 2026-12-25, 1.5.11.
 
 ---
 
@@ -52,11 +52,13 @@ So PhoeCord splits the work into two layers by one rule: **everything that can b
 | `phoecord-installer` | Client discovery, CA, DLL install/remove, Vencord import | Act without an explicit user action |
 | `phoecord-cli` | `phoecord …` commands | Hold logic that is not in a library |
 
+Also: `phoecord-transport` (the boundary between a transport and the plugin chain), `phoecord-sigs` (structural locators), `phoecord-installer-gui` (the window), `phoecord-catalog` (plugin packages and the catalog), `phoecord-i18n`, `phoecord-bypass` and `phoecord-flow` (the experimental bypass, [`BYPASS.md`](BYPASS.md)).
+
 ---
 
 ## Network layer
 
-The base is the v0 proxy, which already works with today's Discord; its migration is in the [Phase 1 plan](phase-1/README.md).
+The base is the proxy, which works with today's Discord; its migration is in the [Phase 1 plan](phase-1/README.md).
 
 1. The client sends `CONNECT host:443` to `127.0.0.1:18463`. Non-loopback connections are refused.
 2. A host on the `intercept` list (`discord.com`, `*.discord.com`, `discordapp.com`, `gateway*.discord.gg`) → TLS is terminated with a certificate from the local CA, and a separate TLS connection to Discord is opened and verified against `webpki-roots`. Everything else is `copy_bidirectional` without decryption.
@@ -75,7 +77,7 @@ The base is the v0 proxy, which already works with today's Discord; its migratio
 
 ### Phoenix and the proxy
 
-The Electron client honours `--proxy-server` and trusts the system store. Phoenix `0.1.0.2208` on Windows does too: **option 1 is chosen, no hook** (ruling, 2026-11-26). It ignores `HTTPS_PROXY`, so the proxy is passed with `--proxy-server` (the system proxy works as well). Seen from one account up to the gateway `READY`; no pin on `discord.com` and `gateway.discord.gg`. The other options stay here in case a later build changes:
+The Electron client honours `--proxy-server` and trusts the system store. Phoenix on Windows does too (seen on 0.1.0.2208): **option 1 is chosen, no hook** (ruling, 2026-11-26). It ignores `HTTPS_PROXY`, so the proxy is passed with `--proxy-server` (the system proxy works as well). Seen from one account up to the gateway `READY`; no pin on `discord.com` and `gateway.discord.gg`. The other options stay here in case a later build changes:
 
 1. Phoenix honours a proxy setting and the system store: no hook is needed, `phoecord launch` is enough.
 2. It ignores the proxy but trusts the system: the loader sets the proxy at startup (a hook on HTTP client creation).
@@ -83,14 +85,14 @@ The Electron client honours `--proxy-server` and trusts the system store. Phoeni
 
 Error reporting (`o64374.ingest.sentry.io`) goes around the proxy.
 
-### Two transports: proxy today, in-process on Phoenix
+### Two transports: proxy and in-process
 
 The plugin chain does not know where an event comes from, so the same `Chain`, native plugins and WASM sandbox run behind two transports:
 
-| | Proxy (today) | In-process (target on Phoenix) |
+| | Proxy | In-process (Phoenix) |
 |:---|:---|:---|
 | Where | `phoecord run`: a local proxy on `127.0.0.1` with a per-install CA | Inside `Discord.exe`: the plugin runtime is linked into the loader, which `phoecord launch` injects at start (2.1.7), and hooks the client's own network read/write functions next to the UI hooks |
-| Clients | Today's Electron client on Windows, macOS, Linux; Phoenix as a fallback | Phoenix on Windows; on Linux Phoenix runs proxy-only in 1.0.0 (the in-process transport there is task 3.4.6); on macOS (Apple Silicon) Phoenix runs through the proxy (P.93) and, since #884, with the loader in a re-signed copy (P.89: settings pages, themes, context-menu entries and the plugins whose locators are found on arm64) |
+| Clients | Today's Electron client on Windows, macOS, Linux; Phoenix when in-process is not chosen (every 2.0.x build so far) | Phoenix on Windows; on Linux Phoenix runs proxy-only in 1.0.0 (the in-process transport there is task 3.4.6); on macOS (Apple Silicon) Phoenix runs through the proxy (P.93) and, since #884, with the loader in a re-signed copy (P.89: settings pages, themes, context-menu entries and the plugins whose locators are found on arm64) |
 | Needs | A trusted local CA, a port, a background process | No CA, no port, no extra process; VPNs and zapret see only `Discord.exe` |
 | Survives client updates | Yes: only Discord's wire protocol matters | No: network hooks need fresh signatures after an update, like UI hooks |
 | Install | CA trust + autostart | A "Discord Phoenix (PhoeCord)" shortcut that runs `phoecord launch --channel phoenix`; nothing is copied into the client's folder (2.2.8). The CA is trusted anyway, for the fallback. Windows autostart: a `PhoeCord` entry runs the proxy (`run`); the setup's "Open Discord with PhoeCord at sign-in" option (default on, `phoecord autostart discord on\|off`, `setup --no-discord-autostart`) adds an entry that starts Discord through PhoeCord and takes Discord's own entries away, `uninstall` puts them back. The shortcuts carry the client's icon and PhoeCord's AppUserModel ID (`PhoeCord.DiscordPhoenix`), so the taskbar shows Discord's icon |
@@ -108,7 +110,7 @@ Around them: `Engine::chain_queued` runs queued sends through the Send chain onc
 
 What each transport supplies:
 
-| | Proxy (`phoecord-proxy`) | In-process (loader, Windows; first run live on Phoenix 0.1.0.2208, 2026-11-27) |
+| | Proxy (`phoecord-proxy`) | In-process (loader, Windows) |
 |:---|:---|:---|
 | Event source | `rest.rs` and `gateway.rs` decode HTTP and WebSocket frames from the intercepted TLS streams | Inline detours on the client's own functions: REST `send` and its response future's `poll` (`hooks/detour.rs`, 2.2.2), the gateway frame inflater (`hooks/gateway_recv.rs`, 2.2.3) and `send_text`, the one function every outgoing text frame ends in (`hooks/gateway_send_text.rs`, 2.2.4; the frame encoder detour `hooks/gateway_send.rs` is the fallback when that signature is missing) |
 | `Network` (`Host::rest`, `Host::fetch`) | `hostnet::Net`: session headers copied from the client's own requests, Discord's rate-limit buckets, TLS, the `upstream` proxy | `phoecord_loader::net::LoaderNet` (2.2.7): the same rules (`phoecord_transport::net_rules`) over a small blocking HTTPS client (`ureq`, rustls) of its own; the session comes from the `send` detour, which reads a Discord API request's headers (`abi::read_headers`) only while there is no session or the last refresh is over 60 s old. An `upstream` proxy is refused in-process for now (the call fails with an error, it is never sent directly) |
@@ -118,7 +120,7 @@ What each transport supplies:
 
 Why not in-process on today's client: Electron's network stack is Chromium's (BoringSSL) and the Gateway lives in the sandboxed renderer process, so hooks there are fragile and plugins could not read their config or data. Why not proxy-only on Phoenix: the loader is needed there anyway for the UI, so moving the network hooks into the same DLL removes the CA, the port and the extra process. Stage 2.1 showed what Phoenix's network stack is: a `reqwest` transport with a hookable `send` and response `poll`, a gateway registry built per instance at run time (hooked through its build/insert path, not a static table) and an outgoing send path. So in-process is Phoenix's main transport on Windows (2.2.2–2.2.4, 2.2.7; ruling of 2026-11-29, issue #232), and the proxy stays as the fallback when signatures for a new build are missing. Phoenix's error reports (Sentry) connect directly, so on the proxy transport NoTrack cannot block them.
 
-**On today's builds that fallback is what runs.** Since 0.1.0.2498, and on every 2.0.x build so far, the client streams its REST answers (`Response::Streamed`), which the response hook does not read (`HookPlan::response_layout`), so `auto` takes the proxy and the loader does the UI. `--transport in-process` still forces in-process on Windows, but there the plugins do not see REST answers.
+**On today's builds that fallback is what runs.** On every 2.0.x build so far the client streams its REST answers (`Response::Streamed`), which the response hook does not read (`HookPlan::response_layout`), so `auto` takes the proxy and the loader does the UI. `--transport in-process` still forces in-process on Windows, but there the plugins do not see REST answers.
 
 **Choosing the transport for Phoenix (rulings, 2026-11-26; task 2.2.8).** `phoecord launch` decides before the client starts, because `--proxy-server` is a command-line flag. It checks the client with the same locators and `phoecord_loader::plan` as `phoecord check`, and caches the result (`phoenix-check.json`, `choice::CheckCache`) by the client's `.text` hash and a hash of the signature folder, so a Phoenix update or a signature hot-fix re-runs the check. `--transport auto|proxy|in-process` (or `[phoenix] transport` in `config.toml`) overrides the choice.
 
@@ -147,11 +149,12 @@ pub trait Plugin: Send + Sync {
 }
 
 pub enum Event<'a>   { RestRequest{..}, RestResponse{..}, Dispatch{..}, Send{..}, Ui(UiEvent) }
-pub enum UiEvent<'a> { MenuAction { entry, channel_id, message_id } }
+pub enum UiEvent<'a> { MenuAction { entry, channel_id, message_id }, .. }
 pub enum Verdict     { Pass, Changed, Drop, Reply { status, body } }
 pub trait Host       { setting, kv_get, kv_set, self_id, notify, log, emit_send, emit_dispatch,
                        plugin_enabled, set_plugin_enabled, set_setting, append_data, trim_data, guild_emojis, channel_guild, rest, fetch,
-                       t, schedule, schedule_as_event, cancel_schedule, fetch_with, request_query }
+                       t, schedule, schedule_as_event, cancel_schedule, fetch_with, request_query,
+                       open_modal, close_modal, open_link_in_client, .. }
 pub trait ChainHost: Host { begin_plugin, set_fetch_hosts }   // host side, only the chain calls it
 ```
 
@@ -290,9 +293,11 @@ A Windows named pipe per user, `\\.\pipe\phoecord-<user SID>`; on Linux a Unix s
 - **WhoReacted.** On proxy launches the loader's worker sends `reactions.get` with a drawn message id, never a channel, emoji or route. `reactions.value` returns just the groups to draw (emoji, count and up to five user ids and avatar hashes each) and whether more are pending. Only the enabled plugin's existing timer fetches reactors, for reactions it already knows from client traffic. An older proxy closes this separate connection; the client's own reactions still work.
 - **Where it is defined.** `crates/phoecord-loader/src/ipc.rs` holds the message types and the line codec, with no OS code; the proxy depends on `phoecord-loader` with the `dll` feature off and uses the same types, so there is one definition and the loader never depends on the proxy. The pipe itself and all its `unsafe` are in `crates/phoecord-loader/src/pipe.rs`; the proxy serves it through that safe API (`crates/phoecord-proxy/src/ipc.rs`), which keeps the rule that `unsafe` lives in the loader crate only.
 - **The loader never blocks the client.** The worker connects after detecting the build and sends `hello` and `status`. Opening the pipe does not wait; it tries five times (0, 0.5, 2, 5 and 15 s apart) on its own thread and then gives up quietly, with one line in `loader.log`. A client started without a proxy runs as before.
-- **The proxy logs one line per loader connection:** `loader connected: build 0.1.0.2208, hash …, UI layer on (loader 0.6.0, pid …, detected in … ms)` ("UI layer off (unknown client build)" when no table matches).
+- **The proxy logs one line per loader connection:** `loader connected: build …, hash …, UI layer on (loader …, pid …, detected in … ms)` ("UI layer off (unknown client build)" when no table matches).
 
 ### Finding functions
+
+On Phoenix 2.0.x the hook targets and layouts are found structurally, from the code flow (`crates/phoecord-sigs`), with no table per build ([RUNBOOK](RUNBOOK.md) 3h). The byte signatures below are the older way.
 
 **AOB signatures** (`crates/phoecord-loader/src/aob.rs`): a byte mask with `??` for addresses and offsets. A signature counts as found only if the match is **unique**.
 
@@ -323,13 +328,13 @@ What broke from 0.1.0.2498 to Discord 2.0.x, and the second route each chain got
 | forward switch, emoji check | inlined | the inlined check is matched in place |
 | quick reactions | no longer under the chat list | the default reactions' `&str` table |
 | message menu, GIF picker | more loaders of the anchor | every loader tried, the one that decodes kept; a second string |
-| view renders (`*_render`) | one AOB per view, per build | `views::view_render`: the type name, the closures the code naming it builds, the one whose `call_mut` borrows the entity (two GPUI `app.rs` panics) and hands its long call's output slot to an `into_any_element`; the loader takes it before the table (16 of 20 on 0.1.0.2498, 17 on 2.0.x; the rest fall back) |
+| view renders (`*_render`) | one AOB per view, per build | `views::view_render`: the type name, the closures the code naming it builds, the one whose `call_mut` borrows the entity (two GPUI `app.rs` panics) and hands its long call's output slot to an `into_any_element`; the loader takes it before the table (17 of 20 on 2.0.x; the rest fall back) |
 | relationship tallies → pending counts, Home count and badge, NoPendingCount | Canary 2.0.102037 memoizes each tally in a small wrapper | the tally one call further, through the wrapper |
 | `Window::present`, `Window::refresh` | present sets its cell to a flag; `set_dirty(&self)` takes the invalidator's field; the draw sits in a step of its own | the cell set from a register; the field's address (`WindowRefresh::by_ref`, the loader passes it); the draw one call further |
 | settings sidebar list | the list method moved to vtable slot `0xc8` | a nearer slot where no far one matches |
 | user menu rows pass, DM row menu | the wrapper and the DM builder are inlined into one large caller | the pass among the calls after the builder; `dm_menu_inline`, whose DM channel the loader reads behind the fifth argument |
 
-**Single points of failure left.** Each of these still rests on one anchor: the access gate (`desktop_access_gate_blocked`, from Canary 2.0.101917 `access gate shown blocked`, the reference mod shape; gate-only depends on it), `client_state` (`ClientStateguild_versions`), the gateway registry walk, `ManaTheme`'s type name, the settings section (`account-loading`, which 2.0.101081 already lacks), the message header (`header-app-tag` template), the member row (`member-{}-{}`), the DM row (`dm-name-bounds`), and the ~80 AOB entries of `signatures/phoenix.toml` with the loader's per-build layout tables (`switch`, `settings_page`, `settings_sidebar`, `view_layout`, `context_menu`, `image_zoom`, `input`, `behaviour`), which every build needs anew. When the structural locators miss, the launcher starts the build **gate-only** (`[phoenix] gate_only = "auto"`): the access bypass and the message alerts alone, so a new Discord build always opens. The build watch (`.github/workflows/discord-watch.yml`, twice an hour) runs `phoecord sigs` on Discord's newest build of each channel (Windows, Linux, macOS arm64) and opens an issue with the misses.
+**Single points of failure left.** Each of these still rests on one anchor: the access gate (`desktop_access_gate_blocked`, from Canary 2.0.101917 `access gate shown blocked`, the reference mod shape; gate-only depends on it), `client_state` (`ClientStateguild_versions`), the gateway registry walk, `ManaTheme`'s type name, the settings section (`account-loading`, which 2.0.101081 already lacks), the message header (`header-app-tag` template), the member row (`member-{}-{}`), and the DM row (`dm-name-bounds`). The AOB tables of `signatures/phoenix.toml` cover 0.1.0 builds only; the loader's per-build layout tables (`switch`, `settings_page`, `view_layout` and others) are used where one exists for the build. When the structural locators miss, the launcher starts the build **gate-only** (`[phoenix] gate_only = "auto"`): the access bypass and the message alerts alone, so a new Discord build always opens. The build watch (`.github/workflows/discord-watch.yml`, twice an hour) runs `phoecord sigs` on Discord's newest build of each channel (Windows, Linux, macOS arm64) and opens an issue with the misses.
 
 ### Hooks and themes
 
@@ -375,7 +380,7 @@ Which entry points and UI features run is decided in one place, `phoecord_loader
   - **Reading the client ahead (Windows).** The first start of a Discord build by a PhoeCord release searches the client's exe for the hook targets. `phoecord warm-client` does that before (idle priority, at most two threads, one search at a time): after a setup, for a downloaded update (its verified setup, started with `/WARMCLIENT`, runs its own `phoecord.exe` from the temporary folder and installs nothing), and for a build that Discord or PhoeCord downloaded. Results of both releases stand side by side in `locators.json`. An entry one release cannot read goes back into the file unchanged. A start that comes meanwhile waits for the search (at most 40 s) and lets it use every core. On battery, behind a full-screen program or with less than 2 GB of free memory `warm-client` starts no search and exits with 75: the loader asks again every minute, an update at its next check; a search that fails is started three times at most.
   - **Telling the user.** The window says once what changed; on Phoenix a toast says "updated to" once and once per version that a download waits (`ui::update_notice`).
 - **Discord Phoenix builds (2.4.22 b, 2.4.31).** The user follows a release, Stable or Canary, and PhoeCord takes its newest build from Discord's own manifest (`discord.com/api/updates/distributions/phoenix/manifests/latest`, `phoenix_release`, `discord_build::latest`): the app's Install tab when it is open, `phoecord phoenix install`, and on Windows `phoecord launch` in the background (`phoecord phoenix-update`) when Phoenix is PhoeCord's own install. A package is accepted only from Discord's download hosts, with a SHA-256 and a size up to 1 GiB; it is downloaded in 4 MB ranges into `<data>/discord/`, hashed before anything is unpacked, unpacked with every path checked, and installed beside the current build. The launch starts the newest build that passes the check, else an older one that did, else the newest gate-only (`phoenix_release::pick`). Nothing downloaded is run or changed. `signatures/discord.json` (`phoecord_loader::supported`, compiled in) is what 2.4.22 b had before: it still names 0.1.0.2498, and only the loader's one log line about a differing build reads it. On macOS `[phoenix] no_expiry` (off by default) keeps a build running after Discord's 14 days.
-- **No code signing.** PhoeCord ships unsigned, like Vencord's installer (Vencord cites a cost of over 300 € a year). Users get a SmartScreen warning on first run; releases carry `SHA256SUMS` from reproducible CI builds and a README note on the warning. Because a proxy `version.dll` next to the client is a pattern antivirus engines watch, the loader is submitted to Microsoft Defender's false-positive portal with each release.
+- **No paid code signing.** PhoeCord ships without a publisher certificate, like Vencord's installer (Vencord cites a cost of over 300 € a year); the Mac app is signed with PhoeCord's own certificate (`scripts/package/sign-macos.sh`). Users get a SmartScreen warning on first run; releases carry `SHA256SUMS` from reproducible CI builds and a README note on the warning. Because a proxy `version.dll` next to the client is a pattern antivirus engines watch, the loader is submitted to Microsoft Defender's false-positive portal with each release.
 
 ## Localization
 

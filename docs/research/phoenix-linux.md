@@ -2,7 +2,7 @@
 
 Checked against: the Linux build of **Stable 2.0.101321** (the same version PhoeCord supports fully on Windows), downloaded from Discord's own manifest on 2026-12-11 and read offline on Windows with `llvm-objdump`, a string search and `phoecord sigs` (3.4.2); and one live run on an Arch Linux VM (Xfce on X11, linux-zen 7.3.8, Linux Discord 1.0.174 from the official Arch package) on 2026-12-11, whose snapshot (data folders, the process's mapped libraries, its environment and sockets) the coordinator took and keeps outside the repository. Nothing here is disassembly or a Discord binary; addresses are left out, as in phoenix-recon.md (Windows, stage 2.1).
 
-**What could not be found statically** is marked *not known* below and listed again at the end: those are the VM tests still to run.
+**What could not be found statically** is marked *not known* below and listed again at the end.
 
 ## Download
 
@@ -23,7 +23,7 @@ https://discord.com/api/updates/distributions/phoenix/manifests/latest?channel=<
 
 The package is the same format as on Windows: a brotli-compressed tar with `delta_manifest.json` (a SHA-256 per file) and the build under `files/`. It holds **no symbolic links and no hard links**, only regular files and folders, so `discord_build::unpack` (which refuses anything else) unpacks it as it is. It does not keep the Unix mode on disk by itself: the tar's modes are `0755` for `Discord`, `bin/discord-phoenix` and the helpers under `lib/discord-phoenix/`, and an installer on Linux (3.4.5) has to set them, or the build does not start.
 
-**For 3.4.5:** `latest_url` hard-codes `platform=win`. A `platform` parameter (`win`, `linux`) is the only change the download needs; this PR leaves `discord_build.rs` alone, since the installer agent owns it.
+Since 3.4.5 `discord_build` takes the platform (`latest_url_for`).
 
 ## Package layout
 
@@ -56,7 +56,7 @@ That is Windows' `%APPDATA%\discord\phoenix` and `phoenix-<version>` beside the 
 
 Strings in the client show how it finds its folders and its launcher: `XDG_CONFIG_HOME` (falling back to `HOME`: "no XDG_CONFIG_HOME or HOME"), `XDG_DATA_HOME`/`XDG_DATA_DIRS` with `icons/hicolor/<size>` (for its icon), `XDG_RUNTIME_DIR` (sockets), `DISCORD_LAUNCHER_PATH`, `launcher.conf`, `launcher_settings.toml` and `boot-state` (the updater's `launcher_settings.rs` and the platform's `boot_state.rs` are in its source paths), and "an installed launcher is too old to start the selected client". A `.desktop` string is there; which `.desktop` file the official package or the launcher writes for Phoenix was not seen (*not known*).
 
-**Early access.** The VM's account has no Phoenix page in Linux Discord 1.0.174's settings: early access through the launcher is not open to every account on Linux. **PhoeCord will often have to install Phoenix itself on Linux** (download as above, unpack to `~/.config/discord/phoenix-<version>/`, set the modes), which is what 3.4.5's `phoecord phoenix install` does on Windows already.
+**Early access.** The VM's account has no Phoenix page in Linux Discord 1.0.174's settings: early access through the launcher is not open to every account on Linux. **PhoeCord will often have to install Phoenix itself on Linux** (download as above, unpack to `~/.config/discord/phoenix-<version>/`, set the modes), which `phoecord phoenix install` does (3.4.5).
 
 ## System dependencies
 
@@ -97,7 +97,7 @@ What that means for the proxy: PhoeCord's CA is trusted when it is in the system
 
 The client has the same strings as the Windows build in the same order: Chromium-style switches `--proxy-server`, `--no-proxy-server`, `--proxy-bypass-list`, `--proxy-pac-url`, then `auto_proxy`, `all_proxy`, `http_proxy`, `https_proxy`, `SOCKS_VERSION`, `SOCKS_SERVER`, and reqwest's `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`. On Windows (stage 2.1.3) `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` were ignored and `--proxy-server` was honoured for every TCP connection; the code is the same, so the same is expected on Linux, and the lowercase names (which Linux tools use) are read where the system proxy is (*not known* whether Linux reads them for the HTTP client or for CEF only). On the VM no proxy variable was set and every connection went straight to Discord on port 443 (Cloudflare and Google Cloud addresses).
 
-**For 3.4.3/3.4.5:** pass `--proxy-server=http://<listen>` as on Windows, and set `HTTPS_PROXY`/`https_proxy` too until the VM test says which one counts. Phoenix keeps one instance there as well (`app.lock`, "single instance: another instance runs and didn't take this launch; exiting"), so a running Phoenix has to be quit before a proxied launch. QUIC (quinn) would not go through an HTTP proxy.
+`phoecord launch` passes `--proxy-server` and sets the proxy variables too. A live run (3.4.3) signed in through the proxy this way; which of them the client needs was not tested one by one. Phoenix keeps one instance there as well (`app.lock`, "single instance: another instance runs and didn't take this launch; exiting"), so a running Phoenix has to be quit before a proxied launch. QUIC (quinn) would not go through an HTTP proxy.
 
 ## X11 and Wayland
 
@@ -135,7 +135,7 @@ What the Linux loader has no use for is listed as optional and not counted:
 
 On System V a float argument has a register of its own, so a hook that passes on integers only would lose it: the locators of such hooks refuse a function that takes one (`locate::floats`).
 
-## Not known (the VM tests to run)
+## Not known
 
 1. Whether `HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` reach the HTTP client, and whether `--proxy-server` does (Windows' step 1 of 2.1.3, on Linux: `HTTPS_PROXY=http://127.0.0.1:8080 ./Discord`, then `./Discord --proxy-server=http://127.0.0.1:8080`, watching `ss -tnp`).
 2. Whether `SSL_CERT_FILE` pointing at the system bundle plus PhoeCord's CA is trusted, and whether it then still trusts the system store alone without it.

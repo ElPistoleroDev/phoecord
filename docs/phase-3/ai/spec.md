@@ -15,7 +15,7 @@ At the end of Phase 3, PhoeCord's setup holds PDSTheme's full functionality ([gi
 5. The result **saved as a PhoeCord theme**: CSS on Electron clients; on Phoenix, the values mapped onto the 2.3.1 token palette, and what has no token drawn where 3.1.4 makes it possible, otherwise marked Electron only.
 6. **Credits**: PDSTheme's MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section, a `THANKS` entry on the site (en + ru).
 
-## 2. What exists today
+## 2. What existed at the start (04.12.2026)
 
 | What | Where | State |
 |:---|:---|:---|

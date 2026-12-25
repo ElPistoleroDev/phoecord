@@ -165,11 +165,11 @@ A click on a button your plugin put under Home in the server list (task 2.4.24):
 
 ### `title_bar_action`
 
-A click on a button your plugin put in the window's title bar (#541): a `[[menu]]` entry with `kind = "title_bar"` (`MenuEntry::in_menu(MenuKind::TitleBar)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order, right of the PhoeCord toolbox; delivered only to the plugin that declared the button. Payload: `{"entry", "channel_id"?}` (the channel shown, when the loader knows it). List `"ui:title_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::TitleBarAction { entry, channel_id })`. Only built-in plugins (rmcord) switch the title bar surface on for now.
+A click on a button your plugin put in the window's title bar (#541): a `[[menu]]` entry with `kind = "title_bar"` (`MenuEntry::in_menu(MenuKind::TitleBar)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order, right of the PhoeCord toolbox; delivered only to the plugin that declared the button. Payload: `{"entry", "channel_id"?}` (the channel shown, when the loader knows it). List `"ui:title_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::TitleBarAction { entry, channel_id })`. Only built-in plugins (rmcord, QuestMaster) switch the title bar surface on for now.
 
 ### settings_page_action
 
-The user opened your plugin's page in PhoeCord's settings section: a `[[menu]]` entry with `kind = "settings_page"` (`MenuEntry::in_menu(MenuKind::SettingsPage)` in Rust). What you give `open_modal` is the page's content, and its buttons answer as a modal's. Payload: `{"entry"}`. Rust: `Event::Ui(UiEvent::SettingsPageAction { entry })`. Only Experiments and BetterSessions have a page for now.
+The user opened your plugin's page in PhoeCord's settings section: a `[[menu]]` entry with `kind = "settings_page"` (`MenuEntry::in_menu(MenuKind::SettingsPage)` in Rust). What you give `open_modal` is the page's content, and its buttons answer as a modal's. Payload: `{"entry"}`. Rust: `Event::Ui(UiEvent::SettingsPageAction { entry })`. Only built-in plugins have pages for now (Experiments, BetterSessions, Implicit Friends, QuestMaster).
 
 ### `shortcut_action`
 

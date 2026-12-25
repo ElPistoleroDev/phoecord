@@ -5,6 +5,8 @@ PhoeCord's built-in system24 (`themes/system24.toml`) is refact0r's system24 (MI
 - `[colors]` is what `phoecord theme import system24.theme.css` makes of the file (307 tokens): the import now reads the file's `@param` settings with their defaults. A test checks the shipped table against the import (`PHOECORD_REGEN_SYSTEM24=1 cargo test` rewrites it).
 - `[elements]` are the file's element rules. A test (`crates/phoecord-loader/src/theme/system24_elements.rs`) holds every selector to the element paths of a recording made on Windows, Stable 2.0.101652 (`theme/system24/element-paths.txt`); the rules for views that recording did not visit are listed in the test.
 
+The current Stable is 2.0.102170. No live check of this theme on it is recorded; what follows is from older builds.
+
 ## What ships
 
 | system24 | Here |
@@ -43,16 +45,16 @@ Changed from the Phoenix file for Windows (Stable 2.0.101652, from the recording
 
 2.0.101989 has no `SurfaceFill` containers, so their siblings' `:nth-child` places moved, and the Friends header has no ID of its own. Changed: the rail's scrollbar strip is the second child, the full-size layer the third, the fade the fourth (cleared by its own rule); every Friends header rule also names `#friends-main > #el`; the input's colour layer and the field's scroller are painted in the panel colour. The rules for `SurfaceFill`s and `#friends-header` are kept for older builds. This replaces the child numbers in the list above.
 
-Not seen live. A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a forum, a thread, a DM's profile, the typing row, APP / OFFICIAL tags, the pending-member notice, the new-messages bar or a server banner. To look at: the column wrapper rule (`#app-body > div > div:not([id]) > div:not([id]):nth-child(1)`, a 12px gap) may now fall on the member panel's slot instead of the header and chat column.
+A test (`crates/phoecord-loader/src/theme/builtin_101989.rs`) holds the selectors to element paths recorded on this build (`theme/builtin_101989/element-paths.txt`). The recordings did not visit a forum, a thread, a DM's profile, the typing row, APP / OFFICIAL tags, the pending-member notice, the new-messages bar or a server banner. To look at: the column wrapper rule (`#app-body > div > div:not([id]) > div:not([id]):nth-child(1)`, a 12px gap) may now fall on the member panel's slot instead of the header and chat column.
 
-Seen live on 2.0.101989 and changed since, the changes not seen live yet:
+Found live on 2.0.101989 and changed since; the changes are not seen live yet:
 
 - Names in a server's member list lost their last letters. Discord keeps the widths of names it measured, by the family it asked for ("gg sans"), so names measured before the theme was picked kept the widths of the font they were first drawn in. Each window also keeps the fonts it looked up, so after a start a name could be measured in Discord's font and drawn in the theme's, with any theme that has a font (seen with Modern Glass). The loader now names the theme's font where the widths are kept, and has the windows look their fonts up again when the theme's change (`crates/phoecord-loader/src/hooks/element_rules/fonts.rs`); the theme's rules are not involved.
 - The server's name over a banner was dark on the picture: Discord writes it in `white`, which is dark here, and the rule for it looked for `#mana-text`, an ID the text has only where it can be selected. The rule goes by place now, and one like it lights the invite button's icon.
 
-## Not checked on a running client
+## Not confirmed live
 
-Nothing here was tried live. To check, on Windows, Stable 2.0.101652, Discord's Dark appearance, at 100% and another zoom:
+The theme was checked live on Windows Stable 2.0.101989 only in part. No record confirms the points below (Discord's Dark appearance, at 100% and another zoom):
 
 - The geometry was tuned by refact0r on macOS (Stable 2.0.101321): the 7px top offset under the title bar, the rail's 34.25px and the channel list's 16.25px bottom (both follow the user panel's height), the channel list's `top: -4px` and `left: 7px`, the label offsets. Windows' 25.6px title bar and its window controls may need other values; the user panel may not line up with the channel list's panel.
 - `px` values other than the ones above follow the zoom while Phoenix's slots do not: at a zoom other than 100% the gaps under the rail and the channel list may be off by a few pixels.

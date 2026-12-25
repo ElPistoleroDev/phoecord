@@ -1,6 +1,6 @@
 # Bypass: a test kit for volunteers on blocked networks
 
-A part of [`BYPASS.md`](BYPASS.md) (experimental). For people in Russia and Turkey who offered to try it; each gets the part in their language and a link to the test build. It is in three languages because volunteers read it, not us. The setup window has no Turkish, so the Turkish and English parts name the buttons in English.
+A part of [`BYPASS.md`](BYPASS.md) (experimental). For people in Russia and Turkey who offered to try it; each gets the part in their language and a link to the test build. It is in three languages because volunteers read it, not us. Each part names the buttons as the setup window shows them in that language.
 
 ## For us: what comes back and how to read it
 
@@ -93,15 +93,15 @@ Not in either: what Discord does before its window opens (its updater), and how 
 
 **1. Adım: sürücüsüz (4 dakika)**
 
-1. PhoeCord penceresinde **Bypass** sekmesini açın ve **Get through to Discord when it is blocked** seçeneğini açın. **How far to go**: **Without a driver**.
-2. Discord'u PhoeCord penceresinden açın. Sekmede **Discord answers** veya **Nothing worked on this network** yazana kadar en fazla 3 dakika bekleyin.
+1. PhoeCord penceresinde **Engel aşma** sekmesini açın ve **Engellendiğinde Discord'a ulaş** seçeneğini açın. **Ne kadar ileri gidilsin**: **Sürücüsüz**.
+2. Discord'u PhoeCord penceresinden açın. Sekmede **Discord yanıt veriyor** veya **Bu ağda hiçbir şey işe yaramadı** yazana kadar en fazla 3 dakika bekleyin.
 3. Yanıt veriyorsa: içinde resim olan bir sohbet açın, sonra bir ses kanalına girin. Bağlanmıyor mu? Bir dakika kanalda kalın: PhoeCord bu sırada başka yöntemler dener. Sonra çıkıp bir kez daha girin.
 
 Ses dahil her şey çalışıyor mu? 3. adıma geçin.
 
 **2. Adım: sürücüyle (5 dakika).** Yönetici izni gerekir. Sürücü kurmak istemiyorsanız bu adımı atlayın.
 
-1. **Download Flow** düğmesine, sonra **Download and install** düğmesine basın ve izin verin. Antivirüs bir dosyayı engelledi mi? Bunu yazın ve 3. adıma geçin.
+1. **Flow'u indir** düğmesine, sonra **İndir ve kur** düğmesine basın ve izin verin. Antivirüs bir dosyayı engelledi mi? Bunu yazın ve 3. adıma geçin.
 2. En fazla 4 dakika bekleyin, sonra sohbeti ve resimleri yeniden deneyin. Ses için de aynısı: kanalda bir dakika kalın, çıkın, bir kez daha girin.
 
 **3. Adım: ne göndereceksiniz (1 dakika)**
@@ -117,7 +117,7 @@ Ses dahil her şey çalışıyor mu? 3. adıma geçin.
 
 Dosyada ve bu satırlarda mesajlarınız, adınız, hesabınız, IP adresleriniz ve ağınızın adı yoktur. Klasördeki başka dosyaları göndermeyin.
 
-**Her şeyi kaldırmak için:** aynı sekmede Flow kartındaki **Remove** düğmesine basın ve anahtarı kapatın. PhoeCord'un kendisi normal bir program gibi kaldırılır.
+**Her şeyi kaldırmak için:** aynı sekmede Flow kartındaki **Kaldır** düğmesine basın ve anahtarı kapatın. PhoeCord'un kendisi normal bir program gibi kaldırılır.
 
 ---
 

@@ -75,7 +75,7 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
   keeps it), `#rgba`, `#rrggbbaa` (exact). An exact key wins over a key without alpha.
 - A remap of a value the palette also holds changes that token too.
 - At most 256 entries; a bad entry is skipped and reported as `remap.<key>`.
-- Applies from the client's start and on every edit of the file (checked live on 0.1.0.2208).
+- Applies from the client's start and on every edit of the file.
 
 ## Background picture
 
@@ -89,33 +89,20 @@ fit = "cover"            # optional: "cover" (default) fills the window, "contai
 An `https` link is loaded by the client's own image element, the way it loads avatars and
 banners (no loopback server; the picture's host sees the request).
 
-The loader serves the picture on `127.0.0.1` and draws it behind the whole client (task 3.1.4),
-title bar included. `fit = "cover"` (the default) fills the window and cuts the picture where its
+The loader draws the picture behind the whole client (task 3.1.4), title bar included; it serves a
+picture file to the client on `127.0.0.1`. `fit = "cover"` (the default) fills the window and cuts the picture where its
 shape is not the window's (CSS `background-size: cover`); `fit = "contain"` shows it whole and
 centred, with bars where its shape is not the window's. The cover is set on GPUI's `img`, which
 PhoeCord uses for the picture wherever the loader finds it (the loader log's
 `background: underlay built ... fit ...` line says which was used); if it is not found the
 client's own image element draws the picture whole whatever `fit` says.
 The client's surfaces are opaque, so the picture shows only where the theme makes them
-translucent. On 0.1.0.2208 two colours cover the whole window, and both have to go:
-
-```toml
-[remap]
-"#121214" = "#00000000"   # the base under the window: server list, channel list, main panel
-"#1a1a1e" = "#00000000"   # the main panel: friends list, header
-```
-
-(Or with alpha, e.g. `"#1a1a1e" = "#1a1a1e99"`, to tint the picture.) With `#121214` fully
-transparent the title bar area shows the system's own title bar (light on a light Windows
-theme); a little alpha keeps it dark. Translucent `[colors]`
-tokens do it too.
+translucent: translucent `[colors]` tokens, or `[remap]` for a colour no token sets.
 
 - png, jpg, webp or gif, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
-  blurred or dimmed. The setup's "Save to PhoeCord" will write one so (3.1.4, after 3.1.3).
-- Checked live on 0.1.0.2208: the picture loads from the loopback address and shows behind the
-  client with the two remaps above.
+  blurred or dimmed.
 - A new picture (an edit of `theme.toml`) shows at the next redraw of the whole window, for
   example a resize; until then the old one stays.
 
@@ -148,7 +135,7 @@ In [`themes/`](../../themes/) of the repository:
 | `default.toml` | Discord (default): sets nothing, so the client keeps its own colours (its default values are not known yet) |
 | `light.toml` | Discord Light |
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
-| `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 12px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
+| `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 32px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
 | `clearvision.toml` | ClearVision v7 by the ClearVision Team (Apache-2.0): its "Sapphire" picture behind the whole client (by link), see-through panels with its shading, its blue accent; what is 1:1 and what differs: [`docs/themes/clearvision.md`](../themes/clearvision.md) |
 | `system24.toml` | system24 by refact0r (MIT), from its Discord Phoenix version: its palette and, as element rules, its TUI layout (square panels with thin borders, labels in the borders, DM Mono from `themes/fonts/`); what ships and what differs: [`docs/themes/system24.md`](../themes/system24.md) |
 | `catppuccin-latte.toml`, `catppuccin-frappe.toml`, `catppuccin-macchiato.toml`, `catppuccin-mocha.toml` | Catppuccin's four flavours (MIT), colours only: [`docs/themes/catppuccin.md`](../themes/catppuccin.md) |
