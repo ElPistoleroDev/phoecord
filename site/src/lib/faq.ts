@@ -879,7 +879,7 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           q: "MessageLogger: kırmızı metni nasıl açarım, düzenleme geçmişi nerede?",
-          a: "PhoeCord'un **Eklentiler** sayfasında MessageLogger'ın ayarlarını aç. **Silinen mesajlar** varsayılan olarak **Kırmızı arka plan** değerindedir (mesaj, Vencord'daki gibi soluk kırmızı bir zeminle yerinde kalır); kırmızı yazı için **Kırmızı metin**, hiç saklamamak için **Kapalı** seç. **Düzenleme geçmişi** varsayılan olarak **\"Geçmiş\" bağlantısının arkasında** durur; **Mesajın altında** önceki halleri tıklamadan gösterir, **Kapalı** ise hiç saklamaz. (Vencord'un metnin üstündeki görünümü yalnızca `config.toml` ile seçilir: `[plugins.message_logger]` altında `editHistory = \"above\"`; güncel Discord sürümlerinde birçok mesaj geçmişi yine altta gösterir.) **Silinen mesajları daralt** silinenleri katlar. Bunlar istemci başlarken okunur, yani değiştirdikten sonra Discord'u yeniden başlat. Kendi sildiğin mesajlar da kalır ve saklanan bir mesaj sana asla bildirim göndermez.",
+          a: "PhoeCord'un **Eklentiler** sayfasında MessageLogger'ın ayarlarını aç. **Silinen mesajlar** varsayılan olarak **Kırmızı arka plan** değerindedir (mesaj, Vencord'daki gibi soluk kırmızı bir zeminle yerinde kalır); kırmızı yazı için **Kırmızı metin**, hiç saklamamak için **Kapalı** seç. **Düzenleme geçmişi** varsayılan olarak **\"Geçmiş\" bağlantısının arkasında** durur; **Mesajın altında** önceki hâllerini tıklamadan gösterir, **Kapalı** ise hiç saklamaz. (Vencord'un metnin üstündeki görünümü yalnızca `config.toml` ile seçilir: `[plugins.message_logger]` altında `editHistory = \"above\"`; güncel Discord sürümlerinde birçok mesaj geçmişi yine altta gösterir.) **Silinen mesajları daralt** silinenleri katlar. Bunlar istemci başlarken okunur, yani değiştirdikten sonra Discord'u yeniden başlat. Kendi sildiğin mesajlar da kalır ve saklanan bir mesaj sana asla bildirim göndermez.",
         },
         {
           q: "PinDMs kategorileri nasıl çalışıyor?",
@@ -887,7 +887,7 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           q: "Temalar kendiliğinden güncellenir mi?",
-          a: "PhoeCord ile gelen temalar 1.0.5'ten beri güncellenir (Default, High Contrast, Light, Midnight; 1.3.9'dan beri ClearVision, system24 ve dört Catppuccin çeşidi; 1.4.1'den beri Cyberpunk; 1.4.4'ten beri Modern Glass ve Modern Glass Light): PhoeCord daha yeni bir hâliyle geldiyse ve dosyayı düzenlemediysen, tema bir sonraki başlatmada değiştirilir. Düzenlediğin tema olduğu gibi kalır; yenisini almak için temalar klasöründeki `high-contrast.toml` veya `light.toml` dosyasını sil. Yeni eklenen bir tema (örneğin Cyberpunk), daha önce silmediysen Temalar sayfasında kendiliğinden çıkar. 1.2.0'dan beri Midnight, Midnight'ın düzenini de getirir (yuvarlak köşeli adalar, küçük kullanıcı paneli, nokta biçiminde pencere düğmeleri): Discord'un **Ayarlar → Görünüm** sayfası **Koyu** iken onu PhoeCord'un Temalar sayfasından seç.",
+          a: "PhoeCord ile gelen temalar 1.0.5'ten beri güncellenir (Default, High Contrast, Light, Midnight; 1.3.9'dan beri ClearVision, system24 ve dört Catppuccin çeşidi; 1.4.1'den beri Cyberpunk; 1.4.4'ten beri Modern Glass ve Modern Glass Light; 1.6.0'dan beri Dark Matter, Discord+ ve NotAnotherAnimeTheme): PhoeCord daha yeni bir hâliyle geldiyse ve dosyayı düzenlemediysen, tema bir sonraki başlatmada değiştirilir. Düzenlediğin tema olduğu gibi kalır; yenisini almak için temalar klasöründeki `high-contrast.toml` veya `light.toml` dosyasını sil. Yeni eklenen bir tema (örneğin Cyberpunk), daha önce silmediysen Temalar sayfasında kendiliğinden çıkar. 1.2.0'dan beri Midnight, Midnight'ın düzenini de getirir (yuvarlak köşeli adalar, küçük kullanıcı paneli, nokta biçiminde pencere düğmeleri): Discord'un **Ayarlar → Görünüm** sayfası **Koyu** iken onu PhoeCord'un Temalar sayfasından seç.",
         },
         {
           q: "PhoeCord, macOS'taki Discord Phoenix'te çalışır mı?",
@@ -923,7 +923,7 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           q: "Hangi dilleri biliyor?",
-          a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri) ve Türkçe (1.5.6'dan beri). Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dahil İngilizce, Rusça ve Türkçe.",
+          a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri) ve Türkçe (1.5.6'dan beri). Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dâhil İngilizce, Rusça ve Türkçe.",
         },
       ],
     },

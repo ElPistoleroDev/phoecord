@@ -21,7 +21,7 @@ const shape = (b: Block): string => {
 /** A text's links with the language left out, so the same link is equal in every language. */
 const links = (text: string) => [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1].replace(/^\/(ru|tr)(?=\/)/, "")).sort();
 /** The versions, builds and commands a text names: facts, so they are equal in every language too. */
-const facts = (text: string) => [...new Set(text.match(/\d+(?:\.\d+){1,2}|--[a-z-]+|https?:\/\/[^\s)"`]+/g))].sort();
+const facts = (text: string) => [...new Set(text.replaceAll("\\\\", "\\").match(/`[\w.:/~%\\*-]+`|\d+(?:\.\d+){1,2}|--[a-z-]+|https?:\/\/[^\s)"`]+/g))].sort();
 
 test("the FAQ has the same questions, links and versions in every language", () => {
   for (const lang of LANGS) {
