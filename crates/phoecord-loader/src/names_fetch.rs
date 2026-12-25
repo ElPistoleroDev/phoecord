@@ -1,5 +1,5 @@
 //! What the observer's models missed of the logins (servers, roles, nicknames; your friends' ids
-//! for QuickSwitcherFilter), asked of the proxy once.
+//! for QuickSwitcherFilter, your people for BetterFriendList), asked of the proxy once.
 //!
 //! On the first start of a build (after a Discord or PhoeCord update) the structural locators run
 //! for many seconds, and the read-only gateway hook goes in after the accounts' `READY`s have
@@ -8,6 +8,7 @@
 
 use crate::ipc::{CONNECT_DELAYS_MS, Msg};
 use crate::log::Logger;
+use phoecord_plugins::better_friend_list::{self, People, shared_people};
 use phoecord_plugins::names::{Fact, Names, shared_names};
 use phoecord_plugins::quick_switcher_filter::{self, Friends, shared_friends};
 use std::fmt;
@@ -48,10 +49,10 @@ impl fmt::Display for Told {
     }
 }
 
-/// Asks the proxy on pipe `pipe` and puts its answer into `names` and `friends`, where it only
-/// fills gaps. An answer cut short changes nothing. An older proxy closes the connection: an
+/// Asks the proxy on pipe `pipe` and puts its answer into `names`, `friends` and `people`, where it
+/// only fills gaps. An answer cut short changes nothing. An older proxy closes the connection: an
 /// error.
-pub fn ask(pipe: &str, names: &Names, friends: &Friends) -> io::Result<Told> {
+pub fn ask(pipe: &str, names: &Names, friends: &Friends, people: &People) -> io::Result<Told> {
     let lines = crate::pipe::request_until(pipe, &Msg::NamesGet { id: 1 }, |m| {
         !matches!(m, Msg::NamesValue { more: true, .. })
     })?;
@@ -65,6 +66,11 @@ pub fn ask(pipe: &str, names: &Names, friends: &Friends) -> io::Result<Told> {
             .filter_map(|f| serde_json::from_value(f.clone()).ok())
             .collect::<Vec<quick_switcher_filter::Told>>();
         friends.learn(&of_friends);
+        let of_people = facts
+            .iter()
+            .filter_map(|f| serde_json::from_value(f.clone()).ok())
+            .collect::<Vec<better_friend_list::Told>>();
+        people.learn(&of_people);
         let facts: Vec<Fact> = facts
             .into_iter()
             .filter_map(|f| serde_json::from_value(f).ok())
@@ -87,7 +93,7 @@ pub fn start() {
             for delay in CONNECT_DELAYS_MS {
                 std::thread::sleep(Duration::from_millis(delay));
                 match crate::pipe::current_pipe_name()
-                    .and_then(|n| ask(&n, &shared_names(), &shared_friends()))
+                    .and_then(|n| ask(&n, &shared_names(), &shared_friends(), &shared_people()))
                 {
                     Ok(told) => {
                         return log(&format!("gateway observer: names from the proxy: {told}"));
@@ -167,6 +173,10 @@ mod tests {
         friends.observe("READY", &known, None);
         let friends = friends.told();
         facts.extend(friends.iter().map(|f| serde_json::to_value(f).unwrap()));
+        let people = People::default();
+        people.observe("READY", &known, None);
+        let people = people.told();
+        facts.extend(people.iter().map(|f| serde_json::to_value(f).unwrap()));
         // A kind a newer proxy may add.
         facts.push(serde_json::json!({ "later": { "id": 1 } }));
         // One fact a line: what a big answer looks like.
@@ -179,9 +189,12 @@ mod tests {
         let (name, served) = proxy("both", lines.collect());
         let late = Names::default();
         let late_friends = Friends::default();
-        let got = ask(&name, &late, &late_friends).unwrap();
+        let late_people = People::default();
+        let got = ask(&name, &late, &late_friends, &late_people).unwrap();
         served.join().unwrap();
         assert!(late_friends.is_friend(5) && !late_friends.is_friend(6));
+        let counts = late_people.counts(101).unwrap();
+        assert_eq!((counts.all, counts.blocked), (1, 1));
         assert_eq!(
             got.to_string(),
             "2 account(s), 2 server(s), 2 role(s), 2 member(s), 2 user(s)"
@@ -200,7 +213,7 @@ mod tests {
         let (name, served) = proxy("older", Vec::new());
         let names = Names::default();
         names.observe("READY", &ready(101, 11));
-        assert!(ask(&name, &names, &Friends::default()).is_err());
+        assert!(ask(&name, &names, &Friends::default(), &People::default()).is_err());
         served.join().unwrap();
         assert_eq!(names.owner(11), Some(101));
     }
