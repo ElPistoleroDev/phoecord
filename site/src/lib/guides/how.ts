@@ -297,7 +297,7 @@ const HOW: InThree<Guide>[] = [
         howto: true,
         blocks: [
           { ol: [
-            ["Open the PhoeCord window and go to **{gui-tab-settings}**.", "Откройте окно PhoeCord и перейдите на вкладку **{gui-tab-settings}**.", "PhoeCord penceresini aç ve **{gui-tab-settings}** sekmesine git."],
+            ["Open the PhoeCord window and scroll down on the **{gui-tab-install}** tab.", "Откройте окно PhoeCord и прокрутите вниз вкладку **{gui-tab-install}**.", "PhoeCord penceresini aç ve **{gui-tab-install}** sekmesinde aşağı in."],
             ["Turn on **{gui-logs-verbose}**.", "Включите **{gui-logs-verbose}**.", "**{gui-logs-verbose}** anahtarını aç."],
             ["Restart Discord and make the problem happen again. Remember the time.", "Перезапустите Discord и повторите проблему. Запомните время.", "Discord'u yeniden başlat ve sorunu tekrar oluştur. Saati aklında tut."],
             ["Press **{gui-logs-collect}**. A zip appears in your Downloads folder.", "Нажмите **{gui-logs-collect}**. В папке загрузок появится zip.", "**{gui-logs-collect}** düğmesine bas. İndirilenler klasöründe bir zip oluşur."],

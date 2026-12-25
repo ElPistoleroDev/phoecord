@@ -53,11 +53,11 @@ export const PAGE: TPage = {
           rows: [
             ["[Translate](/plugins/Translate)", "Google", ["The text you translate", "Текст, который вы переводите", "Çevirdiğin metin"]],
             ["[TimezoneDB](/plugins/TimezoneDB)", "`timezonedb.catvibers.me`", ["The user IDs of message authors and of people you look at", "ID авторов сообщений и людей, которых вы смотрите", "Mesaj yazarlarının ve baktığın kişilerin kullanıcı kimlikleri"]],
-            ["[ReviewDB](/plugins/ReviewDB)", "`manti.vendicated.dev`", ["The user ID of the person whose reviews you open", "ID человека, чьи отзывы вы открыли", "Yorumlarını açtığın kişinin kullanıcı kimliği"]],
+            ["[ReviewDB](/plugins/ReviewDB)", "`manti.vendicated.dev`", ["The user ID of everybody whose profile you open", "ID каждого, чей профиль вы открываете", "Profilini açtığın herkesin kullanıcı kimliği"]],
             ["[Decor](/plugins/Decor)", "`decor.fieryflames.dev`", ["The user IDs of people you see", "ID людей, которых вы видите", "Gördüğün kişilerin kullanıcı kimlikleri"]],
             ["[USRBG](/plugins/USRBG)", "`usrbg.is-hardly.online`", ["The whole list of banners, and the pictures you see", "Весь список баннеров и картинки, которые вы видите", "Afişlerin tüm listesi ve gördüğün resimler"]],
             ["[GlobalBadges](/plugins/GlobalBadges)", "`badges.equicord.org`", ["The whole list of badges", "Весь список значков", "Rozetlerin tüm listesi"]],
-            ["[Dearrow](/plugins/Dearrow)", "`sponsor.ajay.app`", ["Titles for the YouTube videos in your chats", "Названия для видео YouTube из ваших чатов", "Sohbetlerindeki YouTube videolarının başlıkları"]],
+            ["[Dearrow](/plugins/Dearrow)", "`sponsor.ajay.app`", ["The IDs of YouTube videos in the messages you receive", "ID видео YouTube из сообщений, которые вам приходят", "Aldığın mesajlardaki YouTube videolarının kimlikleri"]],
             ["[GifProviderSwitcher](/plugins/GifProviderSwitcher)", "Tenor, Giphy", ["What you search for in the GIF picker", "Что вы ищете среди GIF", "GIF seçicide aradıkların"]],
             ["[MusicRichPresence](/plugins/MusicRichPresence)", "Last.fm, ListenBrainz", ["What the user name you wrote is listening to", "Что слушает указанный вами пользователь", "Yazdığın kullanıcı adının ne dinlediği"]],
             ["[SpotifyControls](/plugins/SpotifyControls)", "Spotify", ["Your clicks on the player's buttons", "Ваши нажатия на кнопки плеера", "Oynatıcı düğmelerine tıklamaların"]],

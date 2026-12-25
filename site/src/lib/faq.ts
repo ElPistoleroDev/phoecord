@@ -389,7 +389,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "logs",
           q: "Where do I find the logs?",
-          a: "Press **Collect logs** in the PhoeCord window's settings (Windows and Mac): a zip appears in Downloads, with tokens, cookies, e-mails and IDs hidden. On Linux you take the files by hand. Step by step: [collecting logs](/guides/collect-logs). What each log is: [files and logs](/wiki/files#logs).",
+          a: "Press **Collect logs** on the first tab of the PhoeCord window (Windows and Mac): a zip appears in Downloads, with tokens, cookies, e-mails and IDs hidden. On Linux you take the files by hand. Step by step: [collecting logs](/guides/collect-logs). What each log is: [files and logs](/wiki/files#logs).",
         },
         {
           id: "report-bug",
@@ -812,7 +812,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "logs",
           q: "Где логи?",
-          a: "Нажмите **Собрать логи** в настройках окна PhoeCord (Windows и Mac): в загрузках появится zip, где скрыты токены, cookie, почта и ID. На Linux файлы берут вручную. По шагам: [как собрать логи](/ru/guides/collect-logs). Какой лог за что отвечает: [файлы и логи](/ru/wiki/files#logs).",
+          a: "Нажмите **Собрать логи** на первой вкладке окна PhoeCord (Windows и Mac): в загрузках появится zip, где скрыты токены, cookie, почта и ID. На Linux файлы берут вручную. По шагам: [как собрать логи](/ru/guides/collect-logs). Какой лог за что отвечает: [файлы и логи](/ru/wiki/files#logs).",
         },
         {
           id: "report-bug",
@@ -1235,7 +1235,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "logs",
           q: "Günlükleri nerede bulurum?",
-          a: "PhoeCord penceresinin ayarlarında **Günlükleri topla** düğmesine bas (Windows ve Mac): İndirilenler'de token'ların, çerezlerin, e-postaların ve kimliklerin gizlendiği bir zip oluşur. Linux'ta dosyaları elle alırsın. Adım adım: [günlükleri toplamak](/tr/guides/collect-logs). Hangi günlük ne: [dosyalar ve günlükler](/tr/wiki/files#logs).",
+          a: "PhoeCord penceresinin ilk sekmesinde **Günlükleri topla** düğmesine bas (Windows ve Mac): İndirilenler'de token'ların, çerezlerin, e-postaların ve kimliklerin gizlendiği bir zip oluşur. Linux'ta dosyaları elle alırsın. Adım adım: [günlükleri toplamak](/tr/guides/collect-logs). Hangi günlük ne: [dosyalar ve günlükler](/tr/wiki/files#logs).",
         },
         {
           id: "report-bug",
