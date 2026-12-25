@@ -254,6 +254,7 @@ plugin-desc-image_link = Never hides links to pictures in messages, even when th
 plugin-desc-no_system_badge = No unread badge on the taskbar button or in the tray icon (Windows, needs a restart)
 plugin-desc-plain_folder_icon = A collapsed folder drawn as an open one's folder glyph, in its colour, instead of the small server icons (Phoenix, needs a restart)
 plugin-desc-horizontal_server_list = The server list in a row along the top or the bottom of the window instead of at the left (Phoenix, needs a restart)
+plugin-desc-sticker_server_icons = The sticker picker shows server icons where Discord leaves empty places (Phoenix, needs a restart)
 plugin-desc-mention_avatars = A user's avatar beside their @mention in messages (Phoenix, needs a restart)
 plugin-desc-no_mosaic = A message's pictures one under another instead of the grid (Phoenix, needs a restart)
 plugin-desc-character_counter = A live character count in the chat input (Phoenix)

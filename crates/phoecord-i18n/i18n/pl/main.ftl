@@ -257,6 +257,7 @@ plugin-desc-image_link = Nigdy nie ukrywa linków do obrazów w wiadomościach, 
 plugin-desc-no_system_badge = Bez plakietki nieprzeczytanych na przycisku paska zadań i ikonie w zasobniku (Windows, wymaga ponownego uruchomienia)
 plugin-desc-plain_folder_icon = Zwinięty folder rysowany jako ikona otwartego folderu, w jego kolorze, zamiast małych ikon serwerów (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-horizontal_server_list = Lista serwerów w rzędzie wzdłuż górnej lub dolnej krawędzi okna zamiast po lewej (Phoenix, wymaga ponownego uruchomienia)
+plugin-desc-sticker_server_icons = Wybór naklejek pokazuje ikony serwerów tam, gdzie Discord zostawia puste miejsca (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-no_mosaic = Obrazy z wiadomości jeden pod drugim zamiast siatki (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-character_counter = Licznik znaków na żywo w polu czatu (Phoenix)
 plugin-desc-hide_composer_buttons = Ukryj przycisk prezentu Nitro na pasku czatu (Phoenix)

@@ -254,6 +254,7 @@ plugin-desc-image_link = Mesajda yalnızca bağlantı olsa bile resim bağlantı
 plugin-desc-no_system_badge = Görev çubuğu düğmesinde ve tepsi simgesinde okunmamış rozeti olmaz (Windows, yeniden başlatma gerekir)
 plugin-desc-plain_folder_icon = Kapalı klasörü küçük sunucu simgeleri yerine açık klasörün simgesiyle, kendi renginde gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-horizontal_server_list = Sunucu listesini solda değil, pencerenin üst veya alt kenarı boyunca yan yana gösterir (Phoenix, yeniden başlatma gerekir)
+plugin-desc-sticker_server_icons = Çıkartma seçici, Discord'un boş bıraktığı yerlerde sunucu simgelerini gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-mention_avatars = Mesajlardaki @bahsetmelerin yanında kullanıcının avatarını gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-no_mosaic = Mesajdaki resimleri ızgara yerine alt alta gösterir (Phoenix, yeniden başlatma gerekir)
 plugin-desc-character_counter = Mesaj kutusunda canlı karakter sayacı (Phoenix)

@@ -182,6 +182,7 @@ pub mod staff_tags;
 pub mod state;
 pub mod status_presets;
 pub mod sticker_paste;
+pub mod sticker_server_icons;
 pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
 pub mod super_reaction_tweaks;
@@ -4183,6 +4184,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(horizontal_server_list::HorizontalServerList::new()),
+        Box::new(sticker_server_icons::StickerServerIcons::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),

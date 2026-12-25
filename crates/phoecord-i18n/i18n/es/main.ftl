@@ -254,6 +254,7 @@ plugin-desc-image_link = Nunca oculta los enlaces a imágenes en los mensajes, a
 plugin-desc-no_system_badge = Sin insignia de no leídos en el botón de la barra de tareas ni en el icono de la bandeja de sistema (Windows, hace falta reiniciar)
 plugin-desc-plain_folder_icon = Una carpeta contraída dibujada como el glifo de carpeta de una abierta, en su color, en lugar de los pequeños iconos de servidor (Phoenix, hace falta reiniciar)
 plugin-desc-horizontal_server_list = La lista de servidores en fila en la parte de arriba o de abajo de la ventana en lugar de a la izquierda (Phoenix, hace falta reiniciar)
+plugin-desc-sticker_server_icons = El selector de stickers muestra los iconos de servidor donde Discord deja huecos vacíos (Phoenix, hace falta reiniciar)
 plugin-desc-mention_avatars = El avatar de un usuario junto a su @mención en los mensajes (Phoenix, hace falta reiniciar)
 plugin-desc-no_mosaic = Las imágenes de un mensaje una debajo de otra en lugar de en cuadrícula (Phoenix, hace falta reiniciar)
 plugin-desc-character_counter = Un contador de caracteres en vivo en el cuadro de chat (Phoenix)
