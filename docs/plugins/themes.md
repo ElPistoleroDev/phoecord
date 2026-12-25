@@ -31,7 +31,7 @@ background-brand = "#8c9eff"
 ```
 
 - `name`: shown in the themes picker. Without it, the file name is used.
-- `[remap]` (Windows only) and `[background]` (Windows and macOS): see below (task 3.1.4).
+- `[remap]` (Windows only) and `[background]` (Windows, Linux and macOS): see below (task 3.1.4).
 - `[elements]`: CSS rules that style the client's elements, see below.
 - `[colors]`: Phoenix palette token → colour. The keys are Phoenix's own 749 design-token names
   (`background-brand`, `text-default`, `border-subtle`, …; the full list is
