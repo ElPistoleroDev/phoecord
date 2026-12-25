@@ -28,8 +28,8 @@ use phoecord_transport::config::{Config, snake_of};
 use std::fmt::Write;
 use std::time::{Duration, Instant};
 
-/// The plugin that puts the server list in a row: its list is not at the left edge and its room is
-/// that plugin's, so only the list itself is hidden then.
+/// The plugin that puts the server list in a row: the list and its room are that plugin's, so the
+/// list cannot be hidden then.
 const ROW_PLUGIN: &str = "horizontal_server_list";
 
 /// Discord's server list at 100% zoom.
@@ -259,9 +259,8 @@ impl Effect {
             return Effect::default();
         }
         let gone = |part| hidden.has(part) && !now.revealed;
-        let (servers, channels) = (gone(Part::Servers), gone(Part::Channels));
-        let rail = servers && !now.row;
-        let gap = look.gap(rail || now.row);
+        let (servers, channels) = (gone(Part::Servers) && !now.row, gone(Part::Channels));
+        let gap = look.gap(servers || now.row);
         let keep_panel = now.in_call != Some(false);
         // Matches nothing: it keeps the engine's hooks in while the lists are back for a while, so
         // that the pointer never waits for them.
@@ -311,7 +310,7 @@ impl Effect {
             css.push_str("#sidebar-nav > #channels { padding-bottom: 0; }\n");
         }
         if channels && keep_panel {
-            let chat = if rail || now.row { 0.0 } else { RAIL } + RAIL_BORDER + gap;
+            let chat = if servers || now.row { 0.0 } else { RAIL } + RAIL_BORDER + gap;
             let _ = write!(
                 css,
                 "#user-panels-host {{ left: {PANEL_LEFT}px; bottom: {PANEL_LEFT}px; width: \
@@ -320,7 +319,7 @@ impl Effect {
                  #composer-area {{ padding-left: {}px; margin-top: {PANEL_OVER_BOX}px; }}\n",
                 2.0 * PANEL_LEFT + PANEL_WIDTH - chat,
             );
-        } else if rail && !panel && look.inset_panel {
+        } else if servers && !panel && look.inset_panel {
             // Midnight's insets count the server list's width in: the card keeps to the channel
             // list's island without it.
             css.push_str(
@@ -330,7 +329,7 @@ impl Effect {
         }
         Effect {
             css: Some(css),
-            rail,
+            rail: servers,
             column: channels.then_some(gap),
         }
     }
@@ -740,9 +739,9 @@ mod tests {
         }
     }
 
-    /// Its room is that plugin's: Discord is told nothing about the server list then.
+    /// The row and its room are that plugin's.
     #[test]
-    fn a_server_list_in_a_row_is_hidden_without_its_width() {
+    fn a_server_list_in_a_row_is_left_alone() {
         let row = |parts: &[Part]| {
             Effect::of(
                 Now {
@@ -754,8 +753,10 @@ mod tests {
         };
         let e = row(&[Part::Servers]);
         assert_eq!((e.rail, e.column), (false, None));
-        assert!(hides(&parse(e.css.as_deref().unwrap()), &RAIL_NAV));
+        assert!(!hides(&parse(e.css.as_deref().unwrap()), &RAIL_NAV));
         assert_eq!(row(&[Part::Channels]).column, Some(0.0));
+        // Discord takes 0 for the list and 1 off it for the column.
+        assert_eq!(sidebar_width(345.0, 0.0, false, Some(0.0)), 1.0);
     }
 
     #[test]

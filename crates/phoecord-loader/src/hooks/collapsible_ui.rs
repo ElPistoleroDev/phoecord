@@ -280,8 +280,8 @@ impl Follower {
         let can = Part::ALL.map(|part| {
             rules.is_none()
                 && match part {
-                    // In a row the list has no width of Discord's to answer for.
-                    Part::Servers => widths || self.settings.row,
+                    // A row's room is that plugin's: hiding the list would leave it empty.
+                    Part::Servers => widths && !self.settings.row,
                     Part::Channels => widths,
                     _ => true,
                 }
@@ -456,7 +456,9 @@ mod widths {
     struct Originals {
         width: WidthFn,
         save: SaveFn,
-        rail: RailFn,
+        /// `None` with the list in a row, whose width is that plugin's to answer: 0 for what
+        /// lies beside the list.
+        rail: Option<RailFn>,
     }
 
     static ORIGINALS: OnceLock<Originals> = OnceLock::new();
@@ -531,17 +533,18 @@ mod widths {
             let save = set
                 .add((base + at.save) as *const (), save as SaveFn as *const ())?
                 .original();
-            // With the list in a row its width is that plugin's to answer.
             let rail = if row {
-                (base + at.rail) as *const ()
+                None
             } else {
-                set.add((base + at.rail) as *const (), rail as RailFn as *const ())?
-                    .original()
+                let rail = set
+                    .add((base + at.rail) as *const (), rail as RailFn as *const ())?
+                    .original();
+                Some(std::mem::transmute::<*const (), RailFn>(rail))
             };
             Ok(Originals {
                 width: std::mem::transmute::<*const (), WidthFn>(width),
                 save: std::mem::transmute::<*const (), SaveFn>(save),
-                rail: std::mem::transmute::<*const (), RailFn>(rail),
+                rail,
             })
         }
     }
@@ -559,7 +562,7 @@ mod widths {
         OWN_WIDTH.store(own.to_bits(), Ordering::Relaxed);
         let column = f32::from_bits(COLUMN.load(Ordering::Acquire));
         // SAFETY: takes nothing and reads Discord's own constants.
-        let rail = unsafe { (originals.rail)() };
+        let rail = originals.rail.map_or(0.0, |rail| unsafe { rail() });
         sidebar_width(
             own,
             rail,
@@ -589,9 +592,9 @@ mod widths {
         if RAIL_GONE.load(Ordering::Acquire) {
             return 0.0;
         }
-        match ORIGINALS.get() {
+        match ORIGINALS.get().and_then(|originals| originals.rail) {
             // SAFETY: Discord's own call, handed on.
-            Some(originals) => unsafe { (originals.rail)() },
+            Some(rail) => unsafe { rail() },
             None => crate::ui::collapsible_ui::RAIL,
         }
     }
