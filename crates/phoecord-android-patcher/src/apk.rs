@@ -78,7 +78,8 @@ pub fn rebuild(from: &Path, to: &Path, patch: Option<&Patch<'_>>) -> anyhow::Res
 /// Whether an entry belongs to a JAR (v1) signature. Only files directly in `META-INF/` count:
 /// the rest of that folder is the app's own, and `base.apk` has `META-INF/services/` there,
 /// which `ServiceLoader` reads at run time. A v2 or v3 signature is not an entry at all; it sits
-/// between the entries and the central directory and is lost when the zip is rebuilt.
+/// between the entries and the central directory and is lost when the zip is rebuilt. The Play
+/// Store's `stamp-cert-sha256` is left to `apksigner`, which drops it.
 fn is_signature_file(entry: &str) -> bool {
     let upper = entry.to_ascii_uppercase();
     let Some(name) = upper.strip_prefix("META-INF/") else {

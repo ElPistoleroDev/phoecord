@@ -1034,12 +1034,16 @@ Phase 5, 5.1.3: the Android trial's loader. `aarch64-linux-android` only; everyt
 
 ### `phoecord-android-patcher`
 
-Phase 5, 5.1.3: builds a Discord Android split APK with the loader above in `libapp.so`'s place. The `DT_NEEDED` rename (`src/needed.rs`) follows the same idea as EUPL-1.2 code we have the owner's permission to learn from (`crates/patcher` of the mod named in `LICENSES/`), written fresh here.
+Phase 5, 5.1.3: takes the user's own `base.apk` and all its splits, adds the loader above to the one with `libapp.so`, and signs them all with one key. The `DT_NEEDED` rename (`src/needed.rs`) follows the same idea as EUPL-1.2 code we have the owner's permission to learn from (`crates/patcher` of the mod named in `LICENSES/`), written fresh here.
 
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/needed.rs` | Renames one `DT_NEEDED` entry of an ELF64 library in place, from the program headers alone (never section headers, which a stripped release build such as `libapp.so` may lack): finds `DT_STRTAB`'s virtual address, turns it into a file offset through the `PT_LOAD` segment that maps it, and requires exactly one `DT_NEEDED` match | The two names must be the same length (an offset into a shared string table, not its own slot); `cargo test -p phoecord-android-patcher` builds a minimal ELF64 by hand to check it without a real Android library |
-| `src/main.rs` | `phoecord-android-patcher --loader <libpcl.so> --out <patched.apk> [--keystore <path>] <arm64-v8a split.apk>`: renames `libapp.so`'s `liblog.so` need to the loader's own name, adds the loader's file, drops Discord's own `META-INF/` signature, and signs the result with a key made on first use (`keytool`/`jarsigner`, outside the repository, never committed) | Only a v1 (JAR) signature: this machine has no `apksigner`/`zipalign`; whether that installs and the split's own libraries still load unaligned is for 5.1.4, on a real phone |
+| `src/main.rs` | `phoecord-android-patcher --loader <libpcl.so> --out <folder> [--keystore <path>] <base.apk> <split.apk>...`: checks all inputs, patches the one with `lib/arm64-v8a/libapp.so`, aligns and signs every one with the same key, prints the `adb install-multiple` command | Results are built in `<out>/.unfinished-<pid>` and moved out only when all are signed; whether they install and start is for 5.1.4, on a real phone |
+| `src/cli.rs` | Argument parsing and the input checks: two inputs of one name, not exactly one with the library, an output that is an input | Names that differ only in case count as the same (Windows, macOS) |
+| `src/apk.rs` | Rebuilds an APK entry by entry (raw copies), with the patched library and the added loader; drops the old signature | Only `MANIFEST.MF`, `*.SF`, `*.RSA`, `*.DSA` and `*.EC` directly in `META-INF/` go: `base.apk` keeps `META-INF/services/`, read at run time |
+| `src/sdk.rs` | Finds `zipalign` and `apksigner`: `PATH`, then the newest `build-tools` under `ANDROID_HOME`/`ANDROID_SDK_ROOT` | Versions compare by number, a release above its `-rc`; on Windows the names are `zipalign.exe` and `apksigner.bat` |
+| `src/sign.rs` | `zipalign` (16 KB pages for libraries, 4 bytes for the rest), then `apksigner` with v2 only, then a check of both; the key is made on first use with `keytool` (`android-signing.jks` in the local data folder or `--keystore`, never committed) and reused | Aligning after signing breaks v2; a `zipalign` before build-tools 35 only does 4 KB pages, with a warning. `apksigner` also drops Google's `stamp-cert-sha256`, which belongs to the old signature |
 
 ## 4. Scripts
 

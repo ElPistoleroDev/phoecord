@@ -20,7 +20,7 @@ Collected on 25.12.2026, from builds 356207 to 359211. Checked against 361205 th
 
 - The loader is a library named in place of `liblog.so` in the `DT_NEEDED` of Discord's native library, inside the processor's split. Its constructor runs before Discord's code.
 - The access gate is patched in the APK. The choice between the old client and Phoenix is not: it is a `SharedPreferences` switch the old client's JS sets, by an experiment looked up by id, not by name (`android-361205.md`, "How Phoenix is chosen and started"). The patcher does not need to touch either for the loader to load: our constructor only needs `libapp.so` itself to load, which only happens once the switch already picked Phoenix.
-- The patched APK has to be signed with another key, so it does not install over Discord from the store: the user signs in again. We need a key of our own for this.
+- The patched APK has to be signed with another key, so it does not install over Discord from the store: the user signs in again. We need a key of our own for this. Android wants one signer for all APKs of a split app, so `base.apk` and every split are signed again with that key, not only the patched one, and installed together (`adb install-multiple`). The patcher aligns first (libraries to 16 KB pages, as Discord ships them), then signs with v2, which Android 9 and later all check.
 - Inline hooks: ShadowHook (MIT) works on arm64. The bridge does not need them.
 
 ## Checked on 361205
