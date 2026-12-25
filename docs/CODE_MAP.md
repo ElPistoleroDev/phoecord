@@ -1042,6 +1042,8 @@ Phase 5, 5.2.2: what Discord Phoenix on Android passes between Rust and Java, as
 | `src/lib.rs` | `Bridge::on_invoke` (a call from Rust to Java: pass, replace or answer it ourselves) and `with_events` (our events in a `nativeDispatch` batch) | An answer must not be delivered from inside the call it answers |
 | `src/names.rs` | `Names`: the numbers this build gives the module, method, event and fields we use, from one dex (`from_dex`) or from `base.apk` (`from_apk`, which unpacks its dex files in order and stops at the one with the table) | The number is the line, empty lines counted; a name missing or there twice is an error; `tests/android_names.rs` checks the `base.apk` files `PHOECORD_PHOENIX_ANDROID_APK` names |
 | `src/dex.rs` | Finds the method that joins the table's string constants and reads their order from its `filled-new-array` | The order of the constants in the code is not the order of the table |
+| `src/wire.rs` | The bytes: header, tagged values read in place, batches | Everything comes from another program: a length is checked before it is used, nesting is limited, an unknown tag means "pass". Tag 0 is an absent optional value |
+| `src/request.rs` | `Networking.request`: asks the engine as the desktop's `hooks/http.rs` does; a local answer is the `@http` event Java would make | Only the hosts of `net_rules::is_api_host`. What plugins queue for the gateway here is dropped until the gateway's part exists. URLs, headers and bodies are never logged |
 
 ### `phoecord-android-patcher`
 

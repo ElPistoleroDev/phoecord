@@ -1,0 +1,413 @@
+//! `Networking.request`: the engine sees it as it sees the desktop's requests
+//! (`phoecord-loader/src/hooks/http.rs`).
+
+use crate::wire::{self, Frame, HEADER, Reader};
+use crate::{Invoke, Names};
+use phoecord_core::{
+    Val,
+    route::{route_of, split_query},
+};
+use phoecord_transport::{Engine, RequestOutcome, account::token_user_id, net_rules::is_api_host};
+
+/// What the arguments of a request say, as far as we need it. No `Debug`: the URL and the account
+/// are private.
+struct Request<'a> {
+    id: u32,
+    method: &'a str,
+    url: &'a str,
+    /// Of the token in the `authorization` header.
+    account: Option<u64>,
+}
+
+impl<'a> Request<'a> {
+    fn read(names: &Names, args: &'a [u8]) -> Option<Request<'a>> {
+        let (mut id, mut method, mut url, mut headers) = (None, None, None, None);
+        Reader(args).record(|field, value| {
+            if field == names.id {
+                id = Some(value.number_u32()?);
+            } else if field == names.method {
+                method = Some(value.str()?);
+            } else if field == names.url {
+                url = Some(value.str()?);
+            } else if field == names.headers {
+                headers = Some(value.clone());
+                value.skip()?;
+            } else {
+                value.skip()?;
+            }
+            Some(())
+        })?;
+        let mut token = None;
+        headers?.list(|header| {
+            let (name, value) = header.pair()?;
+            if token.is_none() && name.eq_ignore_ascii_case("authorization") {
+                token = Some(value);
+            }
+            Some(())
+        })?;
+        Some(Request {
+            id: id?,
+            method: method?,
+            url: url?,
+            account: token.and_then(token_user_id),
+        })
+    }
+}
+
+/// `https://discord.com/api/v9/x?y#z` → `/api/v9/x?y`; `None` for any other host.
+fn api_path(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    let rest = rest.split('#').next()?;
+    let (authority, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let host = authority.strip_suffix(":443").unwrap_or(authority);
+    is_api_host(&host.to_ascii_lowercase()).then_some(path)
+}
+
+/// `None`: pass it.
+pub fn on_invoke(names: &Names, engine: &Engine, frame: &[u8]) -> Option<Invoke> {
+    // Drawing operations (four zero bytes in front) and all other calls end here.
+    if frame.first() != Some(&wire::CALL) {
+        return None;
+    }
+    let call = Frame::parse(frame)?;
+    if (call.module, call.method) != (names.networking, names.request) {
+        return None;
+    }
+    let request = Request::read(names, call.args)?;
+    let (path, query) = split_query(api_path(request.url)?);
+    let route = route_of(path);
+
+    // A body that is not JSON (an upload) is left alone: plugins see none and cannot change it.
+    let mut body = None;
+    if !call.body.is_empty() && engine.wants_request(request.method, &route) {
+        body = serde_json::from_slice(call.body).ok().map(Val::from_json);
+    }
+    let readable = body.is_some() || call.body.is_empty();
+    // The effects are gateway messages: there is no way to send them here before the gateway's
+    // part of 5.2.2.
+    let (outcome, _effects) =
+        engine.on_request_as(request.account, request.method, &route, query, &mut body);
+    let encode = |v: &Val| serde_json::to_vec(&v.to_json()).ok();
+    match outcome {
+        RequestOutcome::Forward { changed } if changed && readable => {
+            let mut changed = frame[..HEADER + call.args.len()].to_vec();
+            changed.extend_from_slice(&encode(&body?)?);
+            Some(Invoke::Replace(changed))
+        }
+        RequestOutcome::Forward { .. } => None,
+        RequestOutcome::Reply { status, body } => {
+            let body = match &body {
+                Some(v) => encode(v)?,
+                None => Vec::new(),
+            };
+            // What Java makes of an answer without the headers the request asked for: no
+            // `headers`, `error` or other field, only these two.
+            let args = wire::number_record(&[
+                (names.id, request.id.into()),
+                (names.status, status.into()),
+            ]);
+            let event = Frame {
+                kind: wire::EVENT,
+                module: 0,
+                method: names.http,
+                call_id: 0,
+                args: &args,
+                body: &body,
+            }
+            .encode()?;
+            Some(Invoke::Answer { event })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Bridge, with_events};
+    use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
+    use phoecord_plugin_runtime::Chain;
+    use phoecord_transport::{config::Config, host::Shared};
+
+    const NAMES: Names = Names {
+        networking: 43,
+        request: 168,
+        http: 321,
+        id: 417,
+        method: 421,
+        url: 422,
+        headers: 423,
+        status: 430,
+    };
+    /// A field this crate does not read; `redirects` on 361205.
+    const REDIRECTS: u16 = 425;
+
+    /// Adds a field to the body of `/channels/…/messages`, and answers `/answer` with JSON.
+    struct Rewrite(Manifest);
+
+    impl Plugin for Rewrite {
+        fn manifest(&self) -> &Manifest {
+            &self.0
+        }
+        fn wants(&self, event: &EventKind) -> bool {
+            matches!(event, EventKind::RestRequest { route, .. }
+                if route.ends_with("/messages") || *route == "/answer")
+        }
+        fn on_event(&self, _: &mut dyn Host, event: Event<'_>) -> Verdict {
+            match event {
+                Event::RestRequest {
+                    route: "/answer", ..
+                } => Verdict::Reply {
+                    status: 200,
+                    body: Some(Val::from_json(serde_json::json!({"ok": true}))),
+                },
+                Event::RestRequest {
+                    body: Some(body), ..
+                } => {
+                    *body = Val::from_json(serde_json::json!({"content": "changed"}));
+                    Verdict::Changed
+                }
+                _ => Verdict::Pass,
+            }
+        }
+    }
+
+    fn bridge() -> Bridge {
+        let dir = std::env::temp_dir().join(format!("phoecord-test-bridge-{}", std::process::id()));
+        let chain = Chain::new(vec![
+            Box::new(phoecord_plugins::no_track::NoTrack::new()),
+            Box::new(Rewrite(Manifest::new("rewrite", "rewrite", "0", ""))),
+        ]);
+        let mut cfg = Config::default();
+        cfg.set_enabled("no_track", true).unwrap();
+        cfg.set_enabled("rewrite", true).unwrap();
+        Bridge::new(NAMES, Engine::new(chain, Shared::new(dir), cfg))
+    }
+
+    fn string(s: &str) -> Vec<u8> {
+        [&[6][..], &(s.len() as u32).to_le_bytes(), s.as_bytes()].concat()
+    }
+
+    fn list(items: &[Vec<u8>]) -> Vec<u8> {
+        [
+            &[7][..],
+            &(items.len() as u32).to_le_bytes(),
+            &items.concat(),
+        ]
+        .concat()
+    }
+
+    fn record(fields: &[(u16, Vec<u8>)]) -> Vec<u8> {
+        let mut out = vec![8];
+        out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+        for (field, value) in fields {
+            out.extend_from_slice(&field.to_le_bytes());
+            out.extend_from_slice(value);
+        }
+        out
+    }
+
+    fn arguments(method: &str, url: &str) -> Vec<u8> {
+        record(&[
+            (NAMES.id, vec![3, 9, 0, 0, 0]),
+            (NAMES.method, string(method)),
+            (NAMES.url, string(url)),
+            (
+                NAMES.headers,
+                list(&[list(&[string("Content-Type"), string("application/json")])]),
+            ),
+            (REDIRECTS, vec![0]),
+        ])
+    }
+
+    fn frame(module: u16, method: u16, args: &[u8], body: &[u8]) -> Vec<u8> {
+        Frame {
+            kind: wire::CALL,
+            module,
+            method,
+            call_id: 77,
+            args,
+            body,
+        }
+        .encode()
+        .unwrap()
+    }
+
+    fn request(method: &str, url: &str, body: &[u8]) -> Vec<u8> {
+        frame(43, 168, &arguments(method, url), body)
+    }
+
+    const SCIENCE: &str = "https://discord.com/api/v9/science";
+    const MESSAGES: &str = "https://discord.com/api/v9/channels/1/messages";
+
+    #[test]
+    fn no_track_answers_analytics_with_the_event_java_would_make() {
+        let bridge = bridge();
+        let mut expected = vec![3, 0, 0, 0, 65, 1, 0, 0, 0, 0, 0, 0, 19, 0, 0, 0];
+        expected.extend([8, 2, 0, 0, 0]);
+        expected.extend([161, 1, 3, 9, 0, 0, 0]);
+        expected.extend([174, 1, 3, 204, 0, 0, 0]);
+        // The body may be compressed: it is not JSON to us, and answered all the same.
+        for body in [&br#"{"events":[]}"#[..], b"\x1f\x8b\x08", b""] {
+            let answer = bridge.on_invoke(&request("POST", SCIENCE, body));
+            let Invoke::Answer { event } = answer else {
+                panic!("{answer:?}");
+            };
+            assert_eq!(event, expected);
+            let batch = with_events(&[], std::slice::from_ref(&event)).unwrap();
+            assert_eq!(
+                batch[..16],
+                [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            );
+            assert_eq!(batch[16..20], (event.len() as u32).to_le_bytes());
+            assert_eq!(batch[20..], event);
+        }
+        for url in [
+            "https://DISCORD.com:443/api/v9/metrics/v2?a=b",
+            "https://canary.discord.com/api/v10/track#x",
+        ] {
+            let answer = bridge.on_invoke(&request("POST", url, b""));
+            assert!(matches!(answer, Invoke::Answer { .. }), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_that_is_off_answers_nothing() {
+        let bridge = bridge();
+        let mut cfg = Config::default();
+        cfg.set_enabled("no_track", false).unwrap();
+        bridge.engine().apply(cfg);
+        assert_eq!(
+            bridge.on_invoke(&request("POST", SCIENCE, b"{}")),
+            Invoke::Pass
+        );
+    }
+
+    #[test]
+    fn everything_else_passes() {
+        let bridge = bridge();
+        let args = arguments("POST", SCIENCE);
+        for (what, frame) in [
+            (
+                "an API request",
+                request("GET", "https://discord.com/api/v9/users/@me", b""),
+            ),
+            ("another method", request("GET", SCIENCE, b"")),
+            (
+                "another host",
+                request("POST", "https://example.com/api/v9/science", b"{}"),
+            ),
+            (
+                "a host that only starts like ours",
+                request(
+                    "POST",
+                    "https://discord.com.example.com/api/v9/science",
+                    b"{}",
+                ),
+            ),
+            (
+                "our host as a user name",
+                request("POST", "https://discord.com:443@example.com/science", b"{}"),
+            ),
+            (
+                "plain http",
+                request("POST", "http://discord.com/api/v9/science", b"{}"),
+            ),
+            ("another module", frame(63, 168, &args, b"{}")),
+            ("another call", frame(43, 169, &args, b"{}")),
+            ("no arguments", frame(43, 168, &[], b"")),
+            ("drawing operations", vec![0; 64]),
+            ("nothing", Vec::new()),
+        ] {
+            assert_eq!(bridge.on_invoke(&frame), Invoke::Pass, "{what}");
+        }
+        let mut reply = request("POST", SCIENCE, b"{}");
+        reply[0] = 2;
+        assert_eq!(bridge.on_invoke(&reply), Invoke::Pass);
+    }
+
+    #[test]
+    fn a_changed_body_leaves_every_other_byte() {
+        let bridge = bridge();
+        let mut original = request("POST", MESSAGES, br#"{"content":"a"}"#);
+        // Bytes nobody has explained yet stay as well.
+        original[1] = 5;
+        original[6] = 6;
+        let head = original.len() - br#"{"content":"a"}"#.len();
+        let expected = [&original[..head], br#"{"content":"changed"}"#].concat();
+        assert_eq!(bridge.on_invoke(&original), Invoke::Replace(expected));
+        // An upload is not JSON: no plugin gets to change it.
+        assert_eq!(
+            bridge.on_invoke(&request("POST", MESSAGES, b"--boundary\r\n")),
+            Invoke::Pass
+        );
+    }
+
+    #[test]
+    fn an_answer_of_a_plugin_carries_its_body() {
+        let answer = bridge().on_invoke(&request("GET", "https://discord.com/api/v9/answer", b""));
+        let Invoke::Answer { event } = answer else {
+            panic!("{answer:?}");
+        };
+        let event = Frame::parse(&event).unwrap();
+        assert_eq!((event.kind, event.module, event.method), (3, 0, 321));
+        assert_eq!(event.args, wire::number_record(&[(417, 9), (430, 200)]));
+        assert_eq!(event.body, br#"{"ok":true}"#);
+    }
+
+    #[test]
+    fn a_cut_or_damaged_frame_never_panics() {
+        let bridge = bridge();
+        let whole = request("POST", SCIENCE, b"");
+        for cut in 0..whole.len() {
+            assert_eq!(bridge.on_invoke(&whole[..cut]), Invoke::Pass, "{cut}");
+        }
+        for at in 0..whole.len() {
+            for value in [0, 9, 0x7f, 0xff] {
+                let mut damaged = whole.clone();
+                damaged[at] = value;
+                let _ = bridge.on_invoke(&damaged);
+            }
+        }
+        // A value we do not know, in a field we do not read.
+        let mut fields = arguments("POST", SCIENCE);
+        *fields.last_mut().unwrap() = 9;
+        assert_eq!(
+            bridge.on_invoke(&frame(43, 168, &fields, b"")),
+            Invoke::Pass
+        );
+    }
+
+    #[test]
+    fn the_id_may_be_any_unsigned_number_and_the_account_is_the_tokens() {
+        let token = "MTIzNDU2Nzg5MDEyMzQ1Njc4.x.y";
+        let args = record(&[
+            (
+                NAMES.headers,
+                list(&[list(&[string("AUTHORIZATION"), string(token)])]),
+            ),
+            (NAMES.url, string(SCIENCE)),
+            (NAMES.id, vec![4, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]),
+            (NAMES.method, string("POST")),
+        ]);
+        let read = Request::read(&NAMES, &args).unwrap();
+        assert_eq!(
+            (read.id, read.account),
+            (u32::MAX, Some(123456789012345678))
+        );
+        let Invoke::Answer { event } = bridge().on_invoke(&frame(43, 168, &args, b"")) else {
+            panic!("not answered");
+        };
+        // As Java writes a number over 31 bits.
+        assert_eq!(
+            event[21..32],
+            [161, 1, 4, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]
+        );
+        let not_a_pair = record(&[
+            (NAMES.id, vec![3, 1, 0, 0, 0]),
+            (NAMES.method, string("POST")),
+            (NAMES.url, string(SCIENCE)),
+            (NAMES.headers, list(&[list(&[string("a")])])),
+        ]);
+        assert!(Request::read(&NAMES, &not_a_pair).is_none());
+    }
+}

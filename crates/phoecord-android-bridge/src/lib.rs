@@ -6,6 +6,8 @@
 
 mod dex;
 mod names;
+mod request;
+mod wire;
 
 use phoecord_transport::Engine;
 
@@ -44,14 +46,14 @@ impl Bridge {
     }
 
     /// Rust to Java. Anything not understood passes unchanged.
-    pub fn on_invoke(&self, _frame: &[u8]) -> Invoke {
-        Invoke::Pass
+    pub fn on_invoke(&self, frame: &[u8]) -> Invoke {
+        request::on_invoke(&self.names, &self.engine, frame).unwrap_or(Invoke::Pass)
     }
 }
 
 /// A `nativeDispatch` batch (kind 4) with `events` put behind the records it already has;
 /// an empty `batch` gives a batch of `events` alone. `None`: `batch` is not one we understand,
 /// and the events have to wait for another.
-pub fn with_events(_batch: &[u8], _events: &[Vec<u8>]) -> Option<Vec<u8>> {
-    None
+pub fn with_events(batch: &[u8], events: &[Vec<u8>]) -> Option<Vec<u8>> {
+    wire::append_to_batch(batch, events)
 }
