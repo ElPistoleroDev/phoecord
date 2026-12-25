@@ -30,3 +30,6 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.2.7 | complete | Nanda (owner) | WriteUppercase; not seen live
 2026-12-25 | 4.2.8 | complete | Nanda (owner) | StaffTags in messages and, on Windows, in the member list; not seen live
 2026-12-25 | 4.1.4 | complete | Nanda (owner) | 325 of 325 on Linux Canary 2.0.102216; 17 other builds unchanged; not run in a live Linux Discord
+2026-12-25 | 4.2.9 | complete | Nanda (owner) | BetterFriendList: orders and tab counts; search is Discord's own; not seen live
+2026-12-25 | 4.3.4 | complete | Nanda (owner) | MediaPlaybackSpeed: 0.25x to 3x with Discord's own controls; no loop, no control on audio files; not seen live
+2026-12-25 | 4.4.4 | complete | Nanda (owner) | CollapsibleUI: six parts, a button, keys on Windows; not seen live

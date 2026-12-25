@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **22 tasks for release 1.6.0: 18 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.3.1, 4.3.2, 4.3.3, 4.4.1, 4.4.2, 4.4.3, 4.4.5), 1 not needed (4.2.6), 3 in work.** Owner of every task: Nanda.
+25.12.2026: **22 tasks for release 1.6.0: 21 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -41,7 +41,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (seen live by the owner) |
 | **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | ✅ closed (2026-12-25) |
 | **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | ✅ closed (2026-12-25) |
-| **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | 🛠 in work |
+| **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | ✅ closed (2026-12-25) |
 
 ### Stage 4.3. Voice
 
@@ -50,7 +50,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.3.1** | VoiceTimeMachine: saves the last minutes of a voice chat to a file; one mixed track, without your own microphone, a recording mark that cannot be switched off (Windows) | Nanda | ✅ closed (2026-12-25) |
 | **4.3.2** | Exact volume: a person's volume typed as a number | Nanda | ✅ closed (2026-12-25) |
 | **4.3.3** | WaitForSlot: a notice when a full voice channel has room; joining stays the user's click | Nanda | ✅ closed (2026-12-25) |
-| **4.3.4** | MediaPlaybackSpeed: speed and loop for videos, audio files and voice messages | Nanda | 🛠 in work |
+| **4.3.4** | MediaPlaybackSpeed: speed and loop for videos, audio files and voice messages | Nanda | ✅ closed (2026-12-25) |
 
 ### Stage 4.4. Look
 
@@ -59,5 +59,5 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.4.1** | Themes installed from a link, Quick CSS on top of any theme, icon packs | Nanda | ✅ closed (2026-12-25) |
 | **4.4.2** | Animated backgrounds | Nanda | ✅ closed (2026-12-25) |
 | **4.4.3** | HorizontalServerList: the server list as a row | Nanda | ✅ closed (2026-12-25) |
-| **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | 🛠 in work |
+| **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | ✅ closed (2026-12-25) |
 | **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | ✅ closed (2026-12-25) |
