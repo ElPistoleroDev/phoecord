@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **22 tasks for release 1.6.0: 15 closed (4.1.1, 4.1.2, 4.1.3, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.3.1, 4.3.2, 4.3.3, 4.4.1, 4.4.2, 4.4.3, 4.4.5), 1 not needed (4.2.6), 6 in work.** Owner of every task: Nanda.
+25.12.2026: **22 tasks for release 1.6.0: 17 closed (4.1.1, 4.1.2, 4.1.3, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.3.1, 4.3.2, 4.3.3, 4.4.1, 4.4.2, 4.4.3, 4.4.5), 1 not needed (4.2.6), 4 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -39,8 +39,8 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | ✅ closed (2026-12-25) |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | ✅ closed (2026-12-25) |
 | **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (seen live by the owner) |
-| **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | 🛠 in work |
-| **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | 🛠 in work |
+| **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | ✅ closed (2026-12-25) |
+| **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | ✅ closed (2026-12-25) |
 | **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | 🛠 in work |
 
 ### Stage 4.3. Voice

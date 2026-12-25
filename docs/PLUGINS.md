@@ -18,14 +18,14 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 
 | Layer | What it means | Count |
 |:---|:---|---:|
-| 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 40 |
+| 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 41 |
 | 🌐 + 🎨 | The data part in the proxy, the on-screen part with UI hooks | 47 |
-| 🎨 UI | Needs hooks into the client's own code | 100 |
+| 🎨 UI | Needs hooks into the client's own code | 101 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | 1 |
 | ♻️ Replaced | PhoeCord or Discord does it in another form | 8 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | 17 |
 
-Total: 213 rows in the four tables below: 166 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 33 other desktop plugins. They do not count the 15 plugins under "Removed" or the one under "Archived".
+Total: 215 rows in the four tables below: 166 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 35 other desktop plugins. They do not count the 15 plugins under "Removed" or the one under "Archived".
 
 **Since** is the release a plugin came with (`1.0.0` for everything v1.0 had, "—" for what is not built, replaced or not applicable); a plugin that was removed and came back has the release it came back in.
 
@@ -258,6 +258,8 @@ Desktop plugins outside Vencord's official list, agreed for 2.4.23 (ruling 2026-
 | SplitLargeMessages | Send a message that is too long as several messages | 🌐 + 🎨 | 1.6.0 | done (not seen live): `split_large_messages`, off by default, needs a restart: a text over your limit (2000, 4000 with Nitro) goes out as up to `maxParts` (5, at most 10) messages, `delayMs` (500) after each answer; cut at paragraphs, lines, spaces; code blocks, quotes and a whole spoiler go on; reply, files and stickers stay with the first. Not in slow mode channels unless your permissions skip it. Windows x64 and Linux x86-64. New forum posts and edits keep Discord's limit |
 | FormattingBar | A code block button in the bar over selected text, and which buttons it shows | 🎨 UI | 1.6.0 | done (not seen live): `formatting_bar`, off by default, needs a restart: Phoenix has its own bar over text selected with the mouse; this adds a code block button (a second click takes it off) and a switch for every button. Windows x64 and Linux x86-64 |
 | HorizontalServerList | The server list in a row along the top or the bottom of the window | 🎨 UI | 1.6.0 | done (not seen live): `horizontal_server_list`, off by default, needs a restart: `position` is `top` (default) or `bottom`; the channel list and the user panel take the freed width, the wheel scrolls the row, an open folder shows its servers beside it. Windows x64 and Linux x86-64 |
+| StaffTags | Tags beside the names of server staff (Equicord: MoreUserTags) | 🎨 UI | 1.6.0 | done (not seen live; `staff_tags`, off by default, needs a restart): [Owner], [Admin], [Manager] (manages the server, channels or roles) or [Moderator] (manages messages, kicks, bans, times out) after a name, in message headers and in the member list (`inMessages`, `inMemberList`, `roleColor`, all on; `showForBots`, off; each tag's switch and text: `owner`, `ownerText` and so on). No tag while the server's owner or one of the member's roles is not known. Windows; on Linux only in message headers that are GPUI elements, none in the member list. Not ported: webhook tags, separate voice and chat moderator tags |
+| WriteUppercase | Capital letter at the start of each sentence (BetterDiscord, Equicord: WriteUpperCase) | 🌐 Network | 1.6.0 | done (not seen live; `write_uppercase`, off by default): sent and edited messages, after TextReplace's rules; `everyLine` (off), `skipWords` (a list). Links, mentions, emoji, code, commands, words with a capital or digit, "..." continuations, abbreviations and numbered lists stay |
 | VoiceTimeMachine | Keep the last minutes of a call and save them when you ask (Vencord userplugin by n3k4a-Edu, not in Vencord) | 🎨 UI | 1.6.0 | done: `voice_time_machine`, off by default, Windows x64: a button in the account panel, `hotkey` or `/phoecord voicereplay` saves the last `seconds` (120) as .ogg in `folder` (Downloads). One track of all voices, without your microphone. A red mark shows while sound is kept |
 | StreamCodecSelector | Choose the video codec (AV1, H.265, H.264, VP9, VP8), a fallback video codec and the audio codec your stream offers | 🎨 UI | 1.3.7 | done: `stream_codec_selector`, off by default, needs a restart, Windows x64 and Linux x86-64 (not macOS): `videoCodec`, `fallbackVideoCodec`, `audioCodec` and `forceCodec` (on) choose what your stream offers. Only codecs the client already has are used. Not run live yet |
 | StatusPresets | Keep your custom statuses and set one again with a click (Equicord plugin, not in Vencord) | 🌐 + 🎨 | 1.5.0 | done, not seen live yet: `status_presets`, off by default: "Status presets…" in your own menu or `/phoecord status` saves your custom status and sets one again (up to 50, on this computer, `keepState` keeps the online state). Not ported: the "Keep" button inside Discord's status window |

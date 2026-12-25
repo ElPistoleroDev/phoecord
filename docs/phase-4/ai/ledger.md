@@ -27,3 +27,5 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.4.3 | complete | Nanda (owner) | HorizontalServerList, top or bottom; not seen live
 2026-12-25 | 4.2.3 | complete | Nanda (owner) | SplitLargeMessages, up to 10 messages; not seen live
 2026-12-25 | 4.2.4 | complete | Nanda (owner) | FormattingBar: Phoenix has the bar already, the plugin adds the code block button and the choice of buttons; not seen live
+2026-12-25 | 4.2.7 | complete | Nanda (owner) | WriteUppercase; not seen live
+2026-12-25 | 4.2.8 | complete | Nanda (owner) | StaffTags in messages and, on Windows, in the member list; not seen live

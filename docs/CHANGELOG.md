@@ -25,6 +25,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - **HorizontalServerList** (new plugin, off by default, needs a restart): the server list is a row along the top of the window (`position = "bottom"`: along the bottom). The channel list and the user panel take the freed width.
 - Themes: `[elements]` reads `server_row`, `server_row_top` and `server_row_bottom` only while the server list is a row. Midnight has them.
 - Animated backgrounds behind Discord on Windows: GIF, animated WebP and APNG files as a theme's `[background]` play, and four effects (gradient, waves, stars, aurora) in the theme's colours, picked on the Themes page or by a theme with `effect = "..."`. Drawn under the window by a Direct3D device of PhoeCord's own: no hook, and Discord draws no more frames. Frame rate cap (30), panel opacity; it stands still while another program is in use, minimized, covered, in full-screen games and with Windows' animations off. Nothing runs by default.
+- **WriteUppercase** (`write_uppercase`, off by default): each sentence you send or edit starts with a capital letter. Links, mentions, emoji, code, commands, words such as "iPhone", "..." continuations, abbreviations and numbered lists stay as typed. Settings: `everyLine`, `skipWords`.
+- **StaffTags** (`staff_tags`, off by default, needs a restart): a tag such as [Owner], [Admin], [Manager] or [Moderator] beside the names of a server's staff, in messages and in the member list (Windows). Settings: where, which tags, their text, the member's role colour or grey, bots.
+- The names model keeps every role's permissions (in place of the "may manage roles" flag) and who is a bot; a deleted role leaves its members too.
 
 ### Changed
 
