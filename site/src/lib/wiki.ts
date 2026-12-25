@@ -43,7 +43,7 @@ const cmdTable = (lang: Lang) => ({
           ["`phoecord paths`", "Показывает, где лежат конфиг, CA и папка плагинов (логи в той же папке данных)"],
           ["`phoecord upgrade`", "Проверяет новый релиз сейчас и скачивает его (ставится при следующем запуске PhoeCord или ярлыка)"],
           ["`phoecord dev console|watch`", "Инструменты для авторов плагинов: живая консоль и горячая пересборка"],
-          ["`--lang en|ru|pl|es`", "Язык интерфейса CLI (по умолчанию `language` из config.toml, затем язык ОС)"],
+          ["`--lang en|ru|pl|es|tr`", "Язык интерфейса CLI (по умолчанию `language` из config.toml, затем язык ОС)"],
         ]
       : [
           ["`phoecord setup`", "First-time setup: writes the config, makes the local CA, trusts it and starts the proxy at login"],
@@ -72,7 +72,7 @@ const cmdTable = (lang: Lang) => ({
           ["`phoecord paths`", "Prints where the config, the CA and the plugins folder are (the logs are in the same data folder)"],
           ["`phoecord upgrade`", "Checks for a new release now and downloads it (installed at the next start of PhoeCord or the shortcut)"],
           ["`phoecord dev console|watch`", "Tools for plugin authors: a live console and hot rebuild"],
-          ["`--lang en|ru|pl|es`", "UI language of the CLI (default: `language` in config.toml, then the OS language)"],
+          ["`--lang en|ru|pl|es|tr`", "UI language of the CLI (default: `language` in config.toml, then the OS language)"],
         ],
 });
 
