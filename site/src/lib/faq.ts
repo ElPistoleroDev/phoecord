@@ -731,7 +731,7 @@ export const FAQ: Record<Lang, Category[]> = {
         },
         {
           q: "PhoeCord parolamı veya token'ımı okuyabilir mi?",
-          a: "Parolanı hiçbir zaman sormaz. Eklentiler Discord API'sini istemcinin yaptığı gibi çağırabilsin diye PhoeCord, kendi istemcinin son isteğindeki `Authorization` başlığını (giriş yapılmış her hesap için bir tane) yalnızca bellekte tutar: diske yazılmaz, günlüklere girmez, eklentilere verilmez (eklentiler yalnızca yanıtı alır). İstemciden 30 dakika trafik gelmezse veya Discord 401 yanıtı verirse silinir.",
+          a: "Parolanı hiçbir zaman sormaz. Eklentiler Discord API'sini istemcinin yaptığı gibi çağırabilsin diye PhoeCord, senin istemcinin son isteğindeki `Authorization` başlığını (giriş yapılmış her hesap için bir tane) yalnızca bellekte tutar: diske yazılmaz, günlüklere girmez, eklentilere verilmez (eklentiler yalnızca yanıtı alır). İstemciden 30 dakika trafik gelmezse veya Discord 401 yanıtı verirse silinir.",
         },
         {
           q: "Trafiğimin şifresi çözülüyor mu?",
@@ -768,8 +768,8 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "PhoeCord'un Apple geliştirici sertifikası yok, bu yüzden macOS onu ilk seferde engeller. Uygulamayı bir kez aç, **Bitti** düğmesine bas, sonra Sistem Ayarları'nda Gizlilik ve Güvenlik bölümüne gidip **Yine de Aç** düğmesine bas (eski macOS'ta: uygulamaya sağ tıkla, **Aç**, sonra yeniden **Aç**). Discord Phoenix PhoeCord'da listelenmiyorsa Gizlilik ve Güvenlik içindeki **Tam Disk Erişimi** bölümünde PhoeCord'a izin ver (1.5.10 veya daha yeni bir sürüme güncelledikten sonra onu bu listeden çıkarıp yeniden ekle). Adım adım: [Kurulum ve güncelleme](/tr/wiki#install). Son çare olarak Terminal'de `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` komutunu çalıştır.",
         },
         {
-          q: "Antivirüsüm `version.dll` dosyasına takılıyor (Windows Defender: `Trojan:Win32/Posilod`).",
-          a: "`version.dll` (PhoeCord'un `loader` klasöründe) PhoeCord'un yükleyicisi, yani Discord Phoenix'in içinde çalışan parçası. Discord, Windows'un kendi `version.dll` dosyası yerine onu yükler, o da Discord'un süreci içinde çalışır. Gerçek zararlı yazılımlar da aynı yöntemi kullandığı için Microsoft'un bulut taraması (addaki `!cl`) bunu yapan her imzasız dosyayı işaretler. Dosyanın özeti (hash) `SHA256SUMS` ile aynıysa bu yanlış bir alarmdır. Üretici düzeltene kadar: Windows Güvenliği → Virüs ve tehdit koruması → **Koruma geçmişi** (Protection history) bölümünden dosyayı geri yükle, sonra `%LOCALAPPDATA%\\PhoeCord` klasörünü **Dışlamalar** (Exclusions) listesine ekle. Üreticiye bildirebilmemiz için sürümü ve algılanan adı [Discord](" + DC + ") üzerinden bize yaz. Özet aynı değilse dosyayı çalıştırma ve bunu özel olarak bildir.",
+          q: "Antivirüsüm `version.dll` dosyasını zararlı sayıyor (Windows Defender: `Trojan:Win32/Posilod`).",
+          a: "`version.dll` (PhoeCord'un `loader` klasöründe) PhoeCord'un yükleyicisi, yani Discord Phoenix'in içinde çalışan parçası. Discord, Windows'un kendi `version.dll` dosyası yerine onu yükler, o da Discord'un süreci içinde çalışır. Gerçek zararlı yazılımlar da aynı yöntemi kullandığı için Microsoft'un bulut tabanlı tahmini (addaki `!cl`) bunu yapan her imzasız dosyayı işaretler. Dosyanın özeti (hash) `SHA256SUMS` ile aynıysa bu yanlış bir alarmdır. Üretici düzeltene kadar: Windows Güvenliği → Virüs ve tehdit koruması → **Koruma geçmişi** (Protection history) bölümünden dosyayı geri yükle, sonra `%LOCALAPPDATA%\\PhoeCord` klasörünü **Dışlamalar** (Exclusions) listesine ekle. Üreticiye bildirebilmemiz için sürümü ve algılanan adı [Discord](" + DC + ") üzerinden bize yaz. Özet aynı değilse dosyayı çalıştırma ve bunu özel olarak bildir.",
         },
         {
           q: "Kendini günceller mi?",
@@ -906,7 +906,7 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "**Ayarlar → Görünüm** sayfasında Discord'un kendi renk temasına bak. Bir Nitro renk teması (örneğin Midnight Blurple) PhoeCord'un renklerinin üzerine kendi arka planlarını çizer, yani tema yüklenir ama neredeyse hiç görünmez. Discord'u **Koyu** veya **Açık** temaya geçir. PhoeCord bunu fark ederse Temalar sayfasında söyler.",
         },
         {
-          q: "Emojiler ve GIF'ler, Game Mode açıkken kapalı olduklarını söylüyor.",
+          q: "Emojilerde ve GIF'lerde, Game Mode açıkken kapalı oldukları yazıyor.",
           a: "AlwaysAnimate eklentisini aç ve Discord'u yeniden başlat. O zaman hareketli emojiler, GIF'ler, çıkartmalar, sunucu simgeleri ve bannerlar, ayarların ne derse desin, Discord öndeki pencere değilken bile hareket eder ve PhoeCord istemcinin içinde Game Mode'u kapatır. Hesabının kendi ayarları değişmez: geri dönmek için eklentiyi kapat ve Discord'u yeniden başlat.",
         },
         {
@@ -922,7 +922,7 @@ export const FAQ: Record<Lang, Category[]> = {
           a: "Evet, Windows'ta. PhoeCord Portable (Discord Phoenix ve PhoeCord tek klasörde, kurulum ve yönetici izni gerekmez) kendi [deposunda](https://github.com/Nanda070/phoecord-portable). İstediğin yere çıkar ve `PhoeCord Portable.exe` dosyasını çalıştır: ilk başlatmada PhoeCord'u ve Discord Phoenix'i indirir, kendini günceller ve verilerini `data` klasöründe tutar. Bunun dışında yalnızca yerel sertifika kalır: Windows her bilgisayarda bir kez izin ister. Bir şey takılırsa `data\\phoecord\\portable.log` dosyasına yazar. Zip dosyasının bağlantısı [İndir](/tr/download) sayfasında.",
         },
         {
-          q: "Hangi dilleri biliyor?",
+          q: "Hangi dillerde kullanabilirim?",
           a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri) ve Türkçe (1.5.6'dan beri). Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dâhil İngilizce, Rusça ve Türkçe.",
         },
       ],
