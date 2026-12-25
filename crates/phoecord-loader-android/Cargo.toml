@@ -28,7 +28,6 @@ phoecord-core.workspace = true
 [dev-dependencies]
 anyhow.workspace = true
 jni-sys = "0.4"
-libc = "0.2"
 phoecord-android-bridge = { path = "../phoecord-android-bridge" }
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true

@@ -29,8 +29,13 @@ mod fake_vm;
 mod guests;
 #[cfg(any(target_os = "android", test))]
 mod image;
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 mod log;
+/// The tests' log: there is no logcat, and no system log to forward to.
+#[cfg(all(test, not(target_os = "android")))]
+mod log {
+    pub fn line(_text: &str) {}
+}
 
 #[cfg(target_os = "android")]
 mod hooks;
