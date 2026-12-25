@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- **PhoeCord badges.** PhoeCord users can see each other: a badge on the profile, under "Badges", drawn with PhoeCord's flame. You get one in #badges on our Discord server and take it off there too; nobody has one without asking. There are four: PhoeCord User, Developer, Contributor and Helper. A card in PhoeCord asks once whether you want one.
+
+### Changed
+
+- GlobalBadges is on by default and shows PhoeCord's badges. Badges from other client mods are its new setting `otherMods`, off by default: if you used GlobalBadges for them, switch it on. They have their pictures now, not only their names. The plugin no longer adds anything to Discord's own row of badges.
+
 ### Fixed
 
 - Discord Canary 2.0.102220: the channel list's rows, the colours of names in voice channels (RoleColorEverywhere) and the buttons in the message toolbar are found again on Windows.

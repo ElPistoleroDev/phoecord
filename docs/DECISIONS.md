@@ -317,7 +317,7 @@ Source: `docs/phase-3/ai/ledger.md`, decisions: 21.
 
 ## Phase 4. Users' wishes
 
-Source: `docs/phase-4/ai/ledger.md`, decisions: 8.
+Source: `docs/phase-4/ai/ledger.md`, decisions: 9.
 
 - Ruling: Phase 4 holds everything picked on 2026-12-25 for 1.5.12, every task owned by Nanda; new tasks are made there (owner Nanda, 2026-12-25, "все что мы щас делаем включая QA делай в phase4 исполнитель везде Я" (translated: "everything we do now, the picked ideas included, goes to phase 4, I am the owner of all of it")) — why: Phase 3 is done but for two locator tasks — risk: none
 - Ruling: safe mode is on by default and must be easy to switch off (owner Nanda, 2026-12-25, "сделай так что ыб его легко можно было выключить" (translated: "make it easy to switch off")) — why: it protects from a crash loop — risk: a false alarm turns plugins off for one start
@@ -327,6 +327,7 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 8.
 - Ruling: the popular plugins to build are WriteUppercase, StaffTags, BetterFriendList, CollapsibleUI and MediaPlaybackSpeed, and the themes Dark Matter, Discord+ and NotAnotherAnimeTheme (owner Nanda, 2026-12-25, picked from the list) — why: much downloaded and missing here — risk: Discord may have some of it already, which each task checks first
 - Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, not as 1.5.12 (owner Nanda, 2026-12-25, "давай тогда после закрытия phase4 выложим один 1.6.0 и уже как событие" (translated: "then let us put out one 1.6.0 after phase 4 is closed, and as an event")) — why: 59 small releases in a month are no news — risk: fixes wait longer; an urgent one still gets its own 1.5.x
 - Ruling: ChannelTabs is taken up again, by ibryew; BetterGifAltText shows the file name instead of "image", by jinjer (owner Nanda, 2026-12-25, "ChannelTabs делай на ibryew / BetterGifAltText: показывать имя файла вместо «image» ... Давай на jinjer" (translated: "give ChannelTabs to ibryew / BetterGifAltText: show the file name instead of 'image' ... give it to jinjer")) — why: users asked for both — risk: ChannelTabs is weeks of RE; neither holds 1.6.0 back
+- Ruling: PhoeCord gets its own badges, so that its users see each other: on profiles only, on by default, given by the server's bot to whoever presses a button in #badges; User, Developer, Contributor and Helper; they replace the old GlobalBadges, whose badges of other mods stay as a setting that is off; a card asks once (owner Nanda, 2026-12-25, "может сделаем "phoecord" badge? что бы юзеры фоекорда видели друг друга (опционально, можно выключить в настройках, по дефолту он)" (translated: "shall we make a "phoecord" badge, so that PhoeCord users see each other (optional, can be switched off in the settings, on by default)"), and answers to questions) — why: users can find each other — risk: the list is public, so only those who asked are on it, under a hash of their id
 
 ## Phase 5. PhoeCord on Android
 
