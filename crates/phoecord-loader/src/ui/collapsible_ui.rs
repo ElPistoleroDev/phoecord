@@ -18,7 +18,7 @@
 //! than Discord does, so the chat would slide under it: [`Look`] reads that from the theme's rules
 //! and leaves the gap.
 
-use crate::hooks::go_live::{Hotkey, parse_hotkey};
+use crate::hooks::hotkeys::{Hotkey, parse_hotkey};
 use crate::theme::elements::Elements;
 use crate::theme::elements::props::{Axis, Block, Edges, Len, Prop, Sizes};
 use crate::theme::elements::selector::{Level, Target};

@@ -749,7 +749,7 @@ mod messages {
     /// Whether the key press is one of the plugin's, which then does not reach Discord.
     #[cfg(windows)]
     fn key(vk: usize, lparam: isize) -> bool {
-        use crate::hooks::go_live::Hotkey;
+        use crate::hooks::hotkeys::Hotkey;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN, VK_SHIFT,
         };
