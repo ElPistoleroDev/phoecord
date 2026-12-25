@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks, all in work, for release 1.5.12.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.5.12: 1 closed as not needed (4.2.6), 20 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -36,7 +36,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | 🛠 in work |
 | **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | 🛠 in work |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | 🛠 in work |
-| **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | 🛠 in work |
+| **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (seen live by the owner) |
 | **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | 🛠 in work |
 | **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | 🛠 in work |
 | **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | 🛠 in work |
