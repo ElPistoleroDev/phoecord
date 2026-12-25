@@ -933,6 +933,40 @@ mod tests {
         assert_eq!(added(&mut null, " (1)").0, None);
     }
 
+    /// Reading, ordering and moving a page of a thousand friends, all that a gathering costs more:
+    /// `cargo test -p phoecord-loader -- --ignored --nocapture a_thousand_rows`
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn a_thousand_rows() {
+        const WIDE: usize = 0xa8;
+        const RUNS: u32 = 200;
+        let at = FriendsPage {
+            row_size: WIDE,
+            ..at()
+        };
+        let mut rows = vec![0u64; 1_000 * WIDE / 8];
+        for (n, row) in rows.chunks_exact_mut(WIDE / 8).enumerate() {
+            row[2] = 1_000 + n as u64;
+            row[3] = (n as u64 * 7 % 5) << 8 | 1 << 16;
+        }
+        let out = [1_000, rows.as_mut_ptr() as usize, 1_000];
+        let start = Instant::now();
+        for _ in 0..RUNS {
+            let (first, said) = read(&Here, out.as_ptr() as usize, &at).unwrap();
+            let groups: Vec<u8> = said
+                .iter()
+                .map(|r| better_friend_list::group(r.status))
+                .collect();
+            // Its own order the first time, so every run moves all rows.
+            let mut order = better_friend_list::order(&said, Sort::Status, &groups, &[])
+                .unwrap_or_else(|| (0..said.len()).collect());
+            order.reverse();
+            // SAFETY: `rows`, a thousand rows of that size, each named once.
+            unsafe { crate::hooks::quick_switcher::reorder(first as *mut u8, WIDE, &order) };
+        }
+        println!("a thousand rows: {:?}", start.elapsed() / RUNS);
+    }
+
     #[test]
     fn the_settings_are_read() {
         let of = |text: &str| settings(&toml::from_str(text).unwrap());
