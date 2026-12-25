@@ -1,0 +1,79 @@
+name: Performance
+
+# Says when a pull request makes PhoeCord clearly slower or heavier: scripts/perf.sh builds the pull
+# request and the commit it goes on top of, both here, and compares instructions, memory and
+# sizes. The table is in the job's summary; the job is red when a number is over its limit. It is
+# not a required check. A wanted change: give the pull request the label `perf-ok` and re-run the
+# job (docs/RUNBOOK.md, 3k).
+
+on:
+  pull_request:
+  # Pull requests restore the compiled dependencies from here; nothing is saved by them.
+  push:
+    branches: [main]
+    paths: [Cargo.lock, scripts/perf.sh, .github/workflows/perf.yml]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit to compare with (empty is the one before)
+        required: false
+
+permissions:
+  contents: read
+  # The label.
+  pull-requests: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  perf:
+    name: slower or heavier?
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # A pull request is checked out as merged; the commit before that is what it goes on top of.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/needs-build
+        id: needs
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.needs.outputs.code == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.needs.outputs.code == 'true'
+        with:
+          # Only main saves: PR caches pushed main's out of the 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      - name: Valgrind and the ALSA headers (the setup's UI sounds, rodio / cpal)
+        if: steps.needs.outputs.code == 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind libasound2-dev
+      - name: Build and compare
+        if: steps.needs.outputs.code == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ inputs.base }}
+          PERF_DIR: ${{ runner.temp }}/perf
+        run: |
+          if [ -n "$BASE" ]; then git fetch --depth=1 origin "$BASE"; BASE=FETCH_HEAD; fi
+          status=0
+          bash scripts/perf.sh "${BASE:-HEAD^1}" HEAD > table.md || status=$?
+          cat table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
+          # No table: the build or a case failed.
+          grep -q 'over the limit\.' table.md || exit 1
+          [ "$status" != 0 ] || exit 0
+          if [ -z "$PR" ]; then echo "Not a pull request: only shown." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # Asked now, not read from the event: a re-run gets the event of the first run.
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx perf-ok; then
+            echo "Allowed by the label \`perf-ok\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Clearly slower or heavier than the base, see the table in the summary. Wanted? Label the pull request perf-ok and re-run this job."
+          exit 1
