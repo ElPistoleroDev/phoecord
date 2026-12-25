@@ -5232,7 +5232,9 @@ fn install_theme_late(log: &Logger, early: Option<EarlyTheme>) -> bool {
                 false
             }
         };
-        crate::worker::apply_background(&theme, log);
+        // Nothing is on the screen of it yet: the live reload follows once something is.
+        let look = crate::backdrop::start(&config, theme.background.as_ref(), log);
+        crate::worker::apply_background(&theme, look.covers, log);
         let background = crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed);
         if palette || remap || background {
             crate::worker::watch_theme(path, config, theme);

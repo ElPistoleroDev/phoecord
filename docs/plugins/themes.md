@@ -84,6 +84,7 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 # image = "https://example.com/picture.jpg"   # or an https link
 fit = "cover"            # optional: "cover" (default) fills the window, "contain" shows it whole
+effect = "waves"         # optional, Windows: "gradient", "waves", "stars" or "aurora" instead of the picture
 ```
 
 An `https` link is loaded by the client's own image element, the way it loads avatars and
@@ -99,12 +100,47 @@ client's own image element draws the picture whole whatever `fit` says.
 The client's surfaces are opaque, so the picture shows only where the theme makes them
 translucent: translucent `[colors]` tokens, or `[remap]` for a colour no token sets.
 
-- png, jpg, webp or gif, at most 32 MB (a file; a link is checked only for `https`).
+- png, jpg, webp, gif or apng, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
   blurred or dimmed.
 - A new picture (an edit of `theme.toml`) shows at the next redraw of the whole window, for
   example a resize; until then the old one stays.
+
+## Animated background (Windows)
+
+A GIF, an animated WebP or an APNG **file** as `[background]` `image` plays by itself, and
+`effect` names one of four built-in effects, drawn in the theme's own `background-base-lower`,
+`background-base-lowest` and `background-brand`. The Themes page has the last word: **Animated
+background** is "As the theme says" by default (no built-in theme says anything, so nothing runs),
+"None", or an effect over any theme. `config.toml` keeps it in `[background_effect]`:
+
+```toml
+[background_effect]
+effect = "theme"         # "theme", "none", "gradient", "waves", "stars" or "aurora"
+fps = 30                 # the most frames a second, 10 to 60
+panels = 75              # how solid Discord's panels are over an effect picked here or by a theme, in percent
+pause_unfocused = true   # stand still while another program is in use
+```
+
+- **How it is drawn.** Not by Discord: Windows gives every window two composition trees, and
+  Discord uses only the upper one. PhoeCord puts a picture of its own into the lower one, with its
+  own Direct3D 11 device on its own thread (`crates/phoecord-loader/src/backdrop/`). No hook, and
+  Discord does not draw a frame more than without it. If the graphics device is lost it is made
+  anew once; a second loss within a minute, a hang, or any other error turns the background off
+  with an `animated background: off: ...` line in `loader.log`, and the panels become solid again.
+- **Panels.** Over an effect, the panels that are opaque get the opacity of `panels`, menus and
+  dialogs stay solid, and user settings get a solid ground. Colours the theme has already made
+  translucent are left alone. An animated picture leaves all of it to its theme, as a still one does.
+- **When it stands still:** the window is minimized, on another desktop or behind another window;
+  another program is in use (a switch); a full-screen game or presentation runs; Windows shows no
+  animations (Settings > Accessibility > Visual effects). The last frame stays.
+- **Pictures** are read frame by frame, so only the file and the current frame are in memory; at
+  most 4K. A frame that asks for 10 ms or less stays 100 ms, as in browsers. An animated **link**
+  is not played: save the file next to the theme.
+- **Not there:** videos (Discord has no element that plays one cheaply behind its window), shader
+  code of a theme's own (a bad shader can hang the graphics driver for the whole computer), and
+  Linux and macOS, where a still first frame or `image` shows as before.
 
 ## Element rules
 

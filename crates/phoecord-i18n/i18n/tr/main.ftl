@@ -1332,6 +1332,19 @@ phoenix-themes-schedule-night = Gece teması
 phoenix-themes-schedule-day-from = Gündüz başlangıcı: { $time }
 phoenix-themes-schedule-night-from = Gece başlangıcı: { $time }
 phoenix-themes-schedule-now = şimdi
+phoenix-themes-backdrop-title = Hareketli arka plan
+phoenix-themes-backdrop-hint = Discord'un arkasında, temanın renkleriyle yavaşça hareket eden bir görüntü. Pencerenin arkasına çizilir, bu yüzden Discord'un kendi işi artmaz. Nitro renk teması onu örter.
+phoenix-themes-backdrop-theme = Temadaki gibi
+phoenix-themes-backdrop-none = Yok
+phoenix-themes-backdrop-gradient = Renk geçişi
+phoenix-themes-backdrop-waves = Dalgalar
+phoenix-themes-backdrop-stars = Yıldızlar
+phoenix-themes-backdrop-aurora = Kutup ışığı
+phoenix-themes-backdrop-fps = Saniyede en çok { $fps } kare
+phoenix-themes-backdrop-panels = Paneller %{ $percent } opak
+phoenix-themes-backdrop-pause = Başka bir program kullanırken dursun
+phoenix-themes-backdrop-stops = Discord simge durumundayken veya başka pencerenin arkasındayken, tam ekran bir oyun çalışırken ve Windows'ta animasyonlar kapalıyken de durur.
+phoenix-themes-backdrop-failed = Bu bilgisayarda gösterilemedi. Nedeni PhoeCord'un günlüğünde (loader.log). Yeniden denemek için önce Yok'u, sonra efekti seç.
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Yedekle ve geri yükle

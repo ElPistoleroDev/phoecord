@@ -1330,6 +1330,19 @@ phoenix-themes-schedule-night = Tema de noche
 phoenix-themes-schedule-day-from = El día empieza a las { $time }
 phoenix-themes-schedule-night-from = La noche empieza a las { $time }
 phoenix-themes-schedule-now = ahora
+phoenix-themes-backdrop-title = Fondo animado
+phoenix-themes-backdrop-hint = Algo que se mueve despacio detrás de Discord, con los colores de tu tema. Se dibuja detrás de la ventana, así que Discord no trabaja más. Un tema de color de Nitro lo tapa.
+phoenix-themes-backdrop-theme = Según el tema
+phoenix-themes-backdrop-none = Ninguno
+phoenix-themes-backdrop-gradient = Degradado
+phoenix-themes-backdrop-waves = Olas
+phoenix-themes-backdrop-stars = Estrellas
+phoenix-themes-backdrop-aurora = Aurora
+phoenix-themes-backdrop-fps = Como máximo { $fps } fotogramas por segundo
+phoenix-themes-backdrop-panels = Paneles opacos al { $percent }%
+phoenix-themes-backdrop-pause = Detener mientras usas otro programa
+phoenix-themes-backdrop-stops = También se detiene cuando Discord está minimizado o tapado, mientras hay un juego a pantalla completa y cuando Windows tiene desactivadas las animaciones.
+phoenix-themes-backdrop-failed = No se pudo mostrar en este equipo. El motivo está en el registro de PhoeCord (loader.log). Para probar otra vez, elige Ninguno y luego el efecto.
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Copia de seguridad y restauración

@@ -141,6 +141,9 @@ pub struct Theme {
     /// the plugin's setting. The client's grey shades are recoloured from it, and the file's own
     /// `[colors]` still win over them.
     pub tint: Option<tint::Tint>,
+    /// How opaque the client's opaque panels are drawn, `0..=255`, while an effect moves behind
+    /// them: set by the loader (`crate::backdrop`), never read from the file.
+    pub veil: Option<u8>,
     /// `[elements]`: CSS rules that style the client's elements ([`elements`],
     /// `docs/element-rules.md`); `None` without the table or when it holds no rule and no
     /// `@font-face`.
@@ -277,6 +280,7 @@ pub fn is_network_path(path: &str) -> bool {
 /// image = "midnight.png"   # next to theme.toml or in the themes folder, or an absolute path
 /// image = "https://example.com/picture.jpg"   # or an https link
 /// fit = "cover"   # or "contain": bars where its shape is not the window's
+/// effect = "waves"   # or "gradient", "stars", "aurora": instead of the picture, on Windows
 /// ```
 ///
 /// The picture is drawn as it is: the setup's "Save to PhoeCord" bakes the theme's blur and
@@ -285,9 +289,46 @@ pub fn is_network_path(path: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Background {
     /// The picture: a file, or an `https` link.
-    pub image: Picture,
+    pub image: Option<Picture>,
+    /// Drawn instead of the picture where it can be.
+    pub effect: Option<Effect>,
     /// How it fits the window (`fit`, default [`BackgroundFit::Cover`]).
     pub fit: BackgroundFit,
+}
+
+/// A built-in effect that moves behind the client (`crate::backdrop`, Windows).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Effect {
+    Gradient,
+    Waves,
+    Stars,
+    Aurora,
+}
+
+impl Effect {
+    pub const ALL: [Effect; 4] = [
+        Effect::Gradient,
+        Effect::Waves,
+        Effect::Stars,
+        Effect::Aurora,
+    ];
+
+    /// Its name in `config.toml` and in a theme.
+    pub fn name(self) -> &'static str {
+        match self {
+            Effect::Gradient => "gradient",
+            Effect::Waves => "waves",
+            Effect::Stars => "stars",
+            Effect::Aurora => "aurora",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Effect> {
+        let text = text.trim();
+        Effect::ALL
+            .into_iter()
+            .find(|e| e.name().eq_ignore_ascii_case(text))
+    }
 }
 
 /// How a [`Background`] picture fits the window.
@@ -330,7 +371,7 @@ impl std::fmt::Display for Picture {
 }
 
 /// Picture formats the background accepts (what the client's image element decodes).
-pub const BACKGROUND_FORMATS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+pub const BACKGROUND_FORMATS: &[&str] = &["png", "apng", "jpg", "jpeg", "webp", "gif"];
 
 impl Background {
     fn from_table(
@@ -344,9 +385,26 @@ impl Background {
                 reason: reason.into(),
             })
         };
-        for key in table.keys().filter(|k| *k != "image" && *k != "fit") {
-            problem(key, "unknown key (only `image` and `fit`)");
+        for key in table
+            .keys()
+            .filter(|k| !matches!(k.as_str(), "image" | "fit" | "effect"))
+        {
+            problem(key, "unknown key (only `image`, `fit` and `effect`)");
         }
+        let effect = match table.get("effect") {
+            None => None,
+            Some(toml::Value::String(s)) if s.trim().eq_ignore_ascii_case("none") => None,
+            Some(value) => {
+                let effect = value.as_str().and_then(Effect::parse);
+                if effect.is_none() {
+                    problem(
+                        "effect",
+                        "\"none\", \"gradient\", \"waves\", \"stars\" or \"aurora\"",
+                    );
+                }
+                effect
+            }
+        };
         let fit = match table.get("fit") {
             None => BackgroundFit::Cover,
             Some(toml::Value::String(s)) if s.trim().eq_ignore_ascii_case("cover") => {
@@ -360,7 +418,17 @@ impl Background {
                 BackgroundFit::Cover
             }
         };
-        let image = match table.get("image") {
+        let image = Background::picture(table.get("image"), base, &mut problem);
+        (image.is_some() || effect.is_some()).then_some(Background { image, effect, fit })
+    }
+
+    /// `image` of `[background]`, or `None` with a problem.
+    fn picture(
+        image: Option<&toml::Value>,
+        base: Option<&Path>,
+        problem: &mut impl FnMut(&str, &str),
+    ) -> Option<Picture> {
+        let image = match image {
             None => return None,
             Some(toml::Value::String(s)) if s.trim().starts_with("https://") => {
                 let url = s.trim();
@@ -368,10 +436,7 @@ impl Background {
                     problem("image", "not a link the client loads (https, no spaces)");
                     return None;
                 }
-                return Some(Background {
-                    image: Picture::Url(url.to_string()),
-                    fit,
-                });
+                return Some(Picture::Url(url.to_string()));
             }
             Some(toml::Value::String(s)) if is_network_path(s) => {
                 problem(
@@ -397,14 +462,10 @@ impl Background {
             problem("image", "not a picture (png, jpg, webp or gif)");
             return None;
         }
-        let image = match base {
+        Some(Picture::File(match base {
             Some(dir) if image.is_relative() => dir.join(image),
             _ => image,
-        };
-        Some(Background {
-            image: Picture::File(image),
-            fit,
-        })
+        }))
     }
 }
 
@@ -577,7 +638,7 @@ impl Theme {
             .map_or_else(|| "theme".into(), |s| s.to_string_lossy().into_owned());
         let (mut theme, problems) = Theme::from_toml_at(&text, &fallback, path.parent())?;
         if let Some(Background {
-            image: Picture::File(file),
+            image: Some(Picture::File(file)),
             ..
         }) = &mut theme.background
             && let Some(themes) = themes

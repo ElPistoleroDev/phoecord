@@ -1331,6 +1331,19 @@ phoenix-themes-schedule-night = Night theme
 phoenix-themes-schedule-day-from = Day starts at { $time }
 phoenix-themes-schedule-night-from = Night starts at { $time }
 phoenix-themes-schedule-now = now
+phoenix-themes-backdrop-title = Animated background
+phoenix-themes-backdrop-hint = Something that moves slowly behind Discord, in your theme's colours. It draws behind the window, so Discord itself does not work harder. A Nitro colour theme of Discord's covers it.
+phoenix-themes-backdrop-theme = As the theme says
+phoenix-themes-backdrop-none = None
+phoenix-themes-backdrop-gradient = Gradient
+phoenix-themes-backdrop-waves = Waves
+phoenix-themes-backdrop-stars = Stars
+phoenix-themes-backdrop-aurora = Aurora
+phoenix-themes-backdrop-fps = At most { $fps } frames a second
+phoenix-themes-backdrop-panels = Panels { $percent }% solid
+phoenix-themes-backdrop-pause = Stand still while you use another program
+phoenix-themes-backdrop-stops = It also stands still while Discord is minimized or covered, while a full-screen game runs, and when Windows is set to show no animations.
+phoenix-themes-backdrop-failed = It could not be shown on this computer. The reason is in PhoeCord's log (loader.log). To try again, pick None and then the effect.
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Backup & Restore

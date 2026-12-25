@@ -142,6 +142,19 @@ impl Elements {
         }
     }
 
+    /// These rules over those of `under`, as if both were one sheet with `under` first.
+    #[must_use]
+    pub fn over(mut self, under: Self) -> Self {
+        let join = |over: &mut Sheet, mut under: Sheet| {
+            under.rules.append(&mut over.rules);
+            under.index = Index::new(&under.rules);
+            *over = under;
+        };
+        join(&mut self.dark, under.dark);
+        join(&mut self.light, under.light);
+        self
+    }
+
     #[must_use]
     pub const fn get(&self, mode: ThemeMode) -> &Sheet {
         match mode {

@@ -687,6 +687,7 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
             schedule: Default::default(),
             now: None,
         },
+        backdrop: None,
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
@@ -751,6 +752,7 @@ fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
             },
             now: Some(Slot::Day),
         },
+        backdrop: None,
     };
     let mut state = State::default();
     state.enter(SectionPage::Themes);
@@ -783,6 +785,39 @@ fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
             if id == "midnight"
     ));
     assert!(!opened(&state));
+}
+
+#[test]
+fn the_animated_background_shows_its_settings_only_while_it_may_move() {
+    use crate::backdrop::Status;
+    use crate::backdrop::settings::{Choice, Edit, Settings, View};
+    use crate::theme::Effect as Moving;
+    let card = |choice, status| {
+        let settings = Settings {
+            choice,
+            ..Settings::default()
+        };
+        vec![backdrop_card(&View { settings, status }, &ui)]
+    };
+    let off = card(Choice::Off, Status::Idle);
+    for choice in Choice::all() {
+        assert!(has(&off, &Press::Backdrop(Edit::Choice(choice))));
+    }
+    assert!(!has(&off, &Press::Backdrop(Edit::Fps(5))));
+    let stars = card(Choice::Effect(Moving::Stars), Status::Failed);
+    assert_unique(&stars);
+    for edit in [Edit::Fps(-5), Edit::Panels(5), Edit::PauseUnfocused(false)] {
+        assert!(has(&stars, &Press::Backdrop(edit)), "{edit:?}");
+    }
+    assert!(words(&stars).iter().any(|w| w.contains("backdrop-failed")));
+    // A theme with a picture has set its own panels.
+    let theme = card(Choice::Theme, Status::Idle);
+    assert!(!has(&theme, &Press::Backdrop(Edit::Panels(5))));
+    let edit = Edit::Choice(Choice::Off);
+    assert!(matches!(
+        State::default().press(&Press::Backdrop(edit), true),
+        Some(Effect::Own(crate::ui::phoecord_page::Edit::Backdrop(e))) if e == edit
+    ));
 }
 
 #[test]

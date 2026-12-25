@@ -895,6 +895,7 @@ pub fn watch_theme(
         config_seen,
         themes: Paths::resolve().data.join("themes"),
         schedule,
+        look: Default::default(),
     }));
     let picker = state.clone();
     crate::theme::RELOAD.set(Box::new(move || {
@@ -936,6 +937,8 @@ struct ThemeState {
     themes: std::path::PathBuf,
     /// The theme by the time of day, as `config.toml` has it.
     schedule: crate::ui::theme_schedule::Schedule,
+    /// How the animated background has the theme look.
+    look: crate::backdrop::Look,
 }
 
 /// Looks at the theme file and `config.toml` once and applies what changed: by the live
@@ -956,6 +959,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         if let Ok(config) = phoecord_transport::config::Config::load(&state.config) {
             state.schedule = Schedule::read(&config);
         }
+        crate::backdrop::read_settings(&state.config);
     }
     let path = shown_path(&state.config, &state.themes, &state.schedule, Now::read());
     if path != state.watcher.path() {
@@ -1015,11 +1019,17 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
             crate::ui::theme_hint::note_theme(paints(&state.theme));
         }
     }
+    let look = crate::backdrop::follow(state.theme.background.as_ref());
+    if look != state.look {
+        state.look = look;
+        changed = true;
+    }
     if changed {
         crate::ui::spotify_player::note_theme(&state.theme);
+        let theme = crate::backdrop::dress(&state.theme, look);
         #[cfg(native_hooks)]
-        crate::hooks::element_rules::apply(&state.theme, log);
-        match crate::hooks::mana_theme::set_theme(&state.theme) {
+        crate::hooks::element_rules::apply(&theme, log);
+        match crate::hooks::mana_theme::set_theme(&theme) {
             Some(unknown) => log_unknown_tokens(log, &unknown),
             // Before the structural hook, the palette accessor's detour (Windows only).
             #[cfg(windows)]
@@ -1032,7 +1042,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         #[cfg(windows)]
         set_remap(&state.theme.remap);
         #[cfg(any(windows, target_os = "macos"))]
-        apply_background(&state.theme, log);
+        apply_background(&state.theme, look.covers, log);
     }
 }
 
@@ -7620,9 +7630,10 @@ pub fn toolbox_surface(
 
 /// Serves and draws `theme`'s `[background]` picture, or stops drawing one (3.1.4). Does nothing
 /// while the background surface is not registered. The loopback server starts on the first
-/// picture.
+/// picture. `covered`: the animated background ([`crate::backdrop`]) shows it, or something else in
+/// its place.
 #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
-pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
+pub(crate) fn apply_background(theme: &crate::theme::Theme, covered: bool, log: &Logger) {
     use crate::theme::serve::PictureServer;
     static SERVER: std::sync::OnceLock<Option<PictureServer>> = std::sync::OnceLock::new();
     if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
@@ -7634,7 +7645,13 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
             .as_ref()
             .is_none_or(|b| b.fit == crate::theme::BackgroundFit::Cover),
     );
-    let file = match theme.background.as_ref().map(|b| &b.image) {
+    // An animated picture or an effect that is shown behind the client already.
+    let image = theme
+        .background
+        .as_ref()
+        .and_then(|b| b.image.as_ref())
+        .filter(|_| !covered);
+    let file = match image {
         Some(crate::theme::Picture::File(path)) => Some(path),
         Some(crate::theme::Picture::Url(url)) => {
             // An https link: the client's image element loads it itself, no server needed.

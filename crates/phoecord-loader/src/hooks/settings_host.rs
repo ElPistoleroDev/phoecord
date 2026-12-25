@@ -760,7 +760,10 @@ impl Host {
             let tr = self.strings();
             e.text(&|key| tr.t(key))
         })?;
-        if matches!(edit, phoecord_page::Edit::ThemeSchedule(_)) {
+        if matches!(
+            edit,
+            phoecord_page::Edit::ThemeSchedule(_) | phoecord_page::Edit::Backdrop(_)
+        ) {
             // Before the frame this click draws, not at the watcher's next poll.
             crate::theme::RELOAD.now();
         }

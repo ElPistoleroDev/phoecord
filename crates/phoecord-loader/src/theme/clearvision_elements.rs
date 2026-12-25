@@ -28,7 +28,9 @@ fn clearvision_reads_with_no_problem() {
     assert_eq!(theme.name, "ClearVision");
     assert_eq!(
         theme.background.expect("a [background]").image,
-        Picture::Url("https://clearvision.github.io/images/sapphire.jpg".into())
+        Some(Picture::Url(
+            "https://clearvision.github.io/images/sapphire.jpg".into()
+        ))
     );
     // The window's own surfaces are see-through, so the picture shows.
     for token in [

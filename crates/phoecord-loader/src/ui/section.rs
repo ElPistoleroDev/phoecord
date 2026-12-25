@@ -388,6 +388,8 @@ pub enum Press {
     Schedule(theme_schedule::Edit),
     /// The list of themes for a half: opens or closes it.
     ScheduleMenu(Slot),
+    /// The animated background.
+    Backdrop(crate::backdrop::settings::Edit),
     Export,
     Import,
     /// Of a confirm step.
@@ -757,6 +759,7 @@ impl State {
             Press::Theme(id) => Effect::SelectTheme(id.clone()),
             Press::ThemeAction(action) => Effect::ThemeAction(*action),
             Press::Schedule(edit) => Effect::Own(phoecord_page::Edit::ThemeSchedule(edit.clone())),
+            Press::Backdrop(edit) => Effect::Own(phoecord_page::Edit::Backdrop(*edit)),
             Press::ScheduleMenu(slot) => {
                 self.schedule_menu = (menu != Some(*slot)).then_some(*slot);
                 return None;
@@ -1839,6 +1842,66 @@ fn schedule_card(state: &State, page: &themes_page::Page, ui: Ui<'_>) -> Node {
     card(out)
 }
 
+/// What moves behind the client: the choice, and while something may, how fast, how much of it
+/// shows and when it stops.
+fn backdrop_card(view: &crate::backdrop::settings::View, ui: Ui<'_>) -> Node {
+    use crate::backdrop::Status;
+    use crate::backdrop::settings::{Choice, Edit, FPS_STEP, PANELS_STEP};
+    let text =
+        |key: &str, args: &[(&str, &str)]| ui(&format!("phoenix-themes-backdrop-{key}"), args);
+    let settings = view.settings;
+    let choices = Choice::all().map(|choice| {
+        let tone = if choice == settings.choice {
+            ButtonTone::Selected
+        } else {
+            ButtonTone::Plain
+        };
+        button(
+            text(choice.name(), &[]),
+            tone,
+            Press::Backdrop(Edit::Choice(choice)),
+        )
+    });
+    let mut out = vec![
+        Node::Heading(text("title", &[])),
+        Node::Muted(text("hint", &[])),
+        Node::Buttons(choices.collect()),
+    ];
+    if settings.choice == Choice::Off {
+        return card(out);
+    }
+    if view.status == Status::Failed {
+        out.push(Node::Alert(text("failed", &[])));
+    }
+    let steps = |edit: fn(i32) -> Edit, by: i32| {
+        let step = |label: &str, by| {
+            button(
+                label.to_string(),
+                ButtonTone::Plain,
+                Press::Backdrop(edit(by)),
+            )
+        };
+        Node::Buttons(vec![step("−", -by), step("+", by)])
+    };
+    out.push(Node::Text(text(
+        "fps",
+        &[("fps", &settings.fps.to_string())],
+    )));
+    out.push(steps(Edit::Fps, FPS_STEP));
+    if matches!(settings.choice, Choice::Effect(_)) {
+        let percent = settings.panels.to_string();
+        out.push(Node::Text(text("panels", &[("percent", &percent)])));
+        out.push(steps(Edit::Panels, PANELS_STEP));
+    }
+    out.push(Node::Switch {
+        label: text("pause", &[]),
+        on: settings.pause_unfocused,
+        press: Press::Backdrop(Edit::PauseUnfocused(!settings.pause_unfocused)),
+    });
+    out.push(Node::Muted(text("stops", &[])));
+    card(out)
+}
+
 /// The Themes page, from its model, after Vencord's: the actions as tiles, then the themes as
 /// cards two to a row; a click on one applies it.
 pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
@@ -1851,6 +1914,7 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         .map(|(action, label)| button(label, ButtonTone::Plain, Press::ThemeAction(action)));
     out.push(card(vec![Node::Tiles(actions.collect())]));
     out.push(schedule);
+    out.extend(page.backdrop.as_ref().map(|view| backdrop_card(view, ui)));
     out.extend(page.empty.map(Node::Muted));
     out.extend(page.conflict.map(Node::Alert));
     let cards = page.entries.into_iter().map(|entry| {

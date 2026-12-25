@@ -3879,6 +3879,8 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+ "windows 0.61.3",
+ "windows-numerics 0.2.0",
  "windows-sys 0.101.0",
 ]
 

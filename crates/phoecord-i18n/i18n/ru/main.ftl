@@ -1327,6 +1327,19 @@ phoenix-themes-schedule-night = Ночная тема
 phoenix-themes-schedule-day-from = День начинается в { $time }
 phoenix-themes-schedule-night-from = Ночь начинается в { $time }
 phoenix-themes-schedule-now = сейчас
+phoenix-themes-backdrop-title = Анимированный фон
+phoenix-themes-backdrop-hint = Медленное движение позади Discord в цветах вашей темы. Фон рисуется за окном, поэтому самому Discord работы не прибавляется. Цветная тема Nitro его закрывает.
+phoenix-themes-backdrop-theme = Как в теме
+phoenix-themes-backdrop-none = Нет
+phoenix-themes-backdrop-gradient = Градиент
+phoenix-themes-backdrop-waves = Волны
+phoenix-themes-backdrop-stars = Звёзды
+phoenix-themes-backdrop-aurora = Сияние
+phoenix-themes-backdrop-fps = Не больше { $fps } кадров в секунду
+phoenix-themes-backdrop-panels = Панели непрозрачны на { $percent }%
+phoenix-themes-backdrop-pause = Замирать, пока открыта другая программа
+phoenix-themes-backdrop-stops = Он замирает и тогда, когда Discord свёрнут или закрыт другим окном, когда идёт полноэкранная игра и когда в Windows отключены анимации.
+phoenix-themes-backdrop-failed = На этом компьютере его показать не удалось. Причина в журнале PhoeCord (loader.log). Чтобы попробовать снова, выберите «Нет», а затем эффект.
 
 # Phoenix: раздел настроек PhoeCord, «Резервное копирование» (задача 2.3.24)
 phoenix-backup-title = Резервное копирование

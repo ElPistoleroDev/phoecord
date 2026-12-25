@@ -37,6 +37,19 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-schedule-day-from",
     "phoenix-themes-schedule-night-from",
     "phoenix-themes-schedule-now",
+    "phoenix-themes-backdrop-title",
+    "phoenix-themes-backdrop-hint",
+    "phoenix-themes-backdrop-theme",
+    "phoenix-themes-backdrop-none",
+    "phoenix-themes-backdrop-gradient",
+    "phoenix-themes-backdrop-waves",
+    "phoenix-themes-backdrop-stars",
+    "phoenix-themes-backdrop-aurora",
+    "phoenix-themes-backdrop-fps",
+    "phoenix-themes-backdrop-panels",
+    "phoenix-themes-backdrop-pause",
+    "phoenix-themes-backdrop-stops",
+    "phoenix-themes-backdrop-failed",
 ];
 
 /// `<data>/themes`.
@@ -84,6 +97,8 @@ pub struct Page {
     pub conflict: Option<String>,
     /// The theme by the time of day.
     pub schedule: theme_schedule::View,
+    /// The animated background; `None` where there is none (Linux, macOS).
+    pub backdrop: Option<crate::backdrop::settings::View>,
 }
 
 /// [`themes::seed`] the first time this run shows the folder `dir`, and again when it is gone:
@@ -118,6 +133,7 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
         conflict: conflict.then(|| ui("phoenix-themes-conflict")),
         entries,
         schedule,
+        backdrop: crate::backdrop::settings::View::read(&paths.config),
     }
 }
 

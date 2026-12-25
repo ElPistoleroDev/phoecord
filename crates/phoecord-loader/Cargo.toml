@@ -33,8 +33,8 @@ sha2 = "0.11"
 toml = "1.2"
 # The in-process `Network` (`net`): HTTPS for plugins' `rest` and `fetch` inside the client.
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
-# oneko's sprite sheet (P.79), a GIF decoded once per run.
-image = { workspace = true, optional = true }
+# oneko's sprite sheet (P.79), a GIF decoded once per run; animated background pictures (`webp` too).
+image = { workspace = true, optional = true, features = ["webp"] }
 
 # `mprotect`, `process_vm_readv`, the stop-the-world signal (`linux`) and the IPC socket's peer
 # check (`pipe` on Unix, which the proxy uses too).
@@ -54,6 +54,20 @@ iced-x86 = { version = "1.21", default-features = false, features = ["std", "dec
 
 [target.'cfg(windows)'.dependencies]
 retour = { version = "0.3", default-features = false, optional = true }
+# The animated background's own Direct3D device and composition tree (`backdrop::layer`): the
+# interfaces only, the libraries' functions are looked up at run time.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    # `CreateBuffer`'s and the swap chain's descriptions.
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Security",
+], optional = true }
+windows-numerics = { version = "0.2", optional = true }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     # `MultiByteToWideChar`: an ANSI environment block a portable client passes on.
@@ -125,6 +139,8 @@ dll = [
     "dep:phoecord-catalog",
     "dep:ureq",
     "dep:image",
+    "dep:windows",
+    "dep:windows-numerics",
 ]
 # What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`):
 # the CLI's proxy runs the plugins on the proxy transport.

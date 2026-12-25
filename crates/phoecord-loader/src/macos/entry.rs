@@ -657,7 +657,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             }
             if let Some((line, path, config, theme)) = theme {
                 log.log(&line);
-                crate::worker::apply_background(&theme, log);
+                crate::worker::apply_background(&theme, false, log);
                 crate::worker::watch_theme(path, config, theme);
             }
             if let Some(settings) = settings {
