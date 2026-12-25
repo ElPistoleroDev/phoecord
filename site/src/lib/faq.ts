@@ -31,7 +31,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it work with the Discord I use now (Electron)?",
-          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 70+ plugins, fully or in their data part (150+ plugins work in all, counting the on-screen ones). Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows or Linux (and, since 1.2.0, on macOS with Apple Silicon); on the Electron client PhoeCord stays network-only.",
+          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 80+ plugins, fully or in their data part (180 plugins work in all, counting the on-screen ones). Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows or Linux (and, since 1.2.0, on macOS with Apple Silicon); on the Electron client PhoeCord stays network-only.",
         },
         {
           q: "Is it free?",
@@ -99,7 +99,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "macOS says the app is blocked or \"damaged\".",
-          a: "PhoeCord has no Apple developer certificate, so macOS blocks it the first time. Open it once, press **Done**, then go to System Settings, Privacy and Security, and press **Open Anyway** (older macOS: right-click the app, choose **Open**, then **Open** again). If Discord Phoenix is not listed in PhoeCord, allow PhoeCord under Privacy and Security, **Full Disk Access**. Step by step: [Installing and updating](/wiki#install). As a last resort run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.",
+          a: "PhoeCord has no Apple developer certificate, so macOS blocks it the first time. Open it once, press **Done**, then go to System Settings, Privacy and Security, and press **Open Anyway** (older macOS: right-click the app, choose **Open**, then **Open** again). If Discord Phoenix is not listed in PhoeCord, allow PhoeCord under Privacy and Security, **Full Disk Access** (after updating to 1.5.10 or newer, remove it from that list and add it once more). Step by step: [Installing and updating](/wiki#install). As a last resort run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.",
         },
         {
           q: "My antivirus flags `version.dll` (Windows Defender: `Trojan:Win32/Posilod`).",
@@ -149,7 +149,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does PhoeCord run in Discord Phoenix on Linux?",
-          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "en") + ". Install the `.deb` or `.rpm`, open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. PhoeCord's settings pages, plugin entries in the right-click menus, profile sections, plugin windows, themes and most of the plugins' parts in the chat work there (a few on-screen parts are still missing, [issue #1112](" + REPO + "/issues/1112); thanks to mKonic and VitzS7 for the port work); it runs through the proxy, so the certificate must be trusted (NSS `certutil`). Not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch and CharacterCounter. Phoenix itself needs `libxkbcommon-x11`.",
+          a: "Yes, since 1.0.0, on Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "en") + ". Install the `.deb` or `.rpm`, open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. PhoeCord's settings pages, plugin entries in the right-click menus, profile sections, plugin windows, themes and most of the plugins' parts in the chat work there (thanks to mKonic and VitzS7 for the port work); it runs through the proxy, so the certificate must be trusted (NSS `certutil`). Not on Linux: the in-process transport, the owner crown, streamer mode's automatic switch, CharacterCounter and what a plugin's page calls Windows only. Phoenix itself needs `libxkbcommon-x11`.",
         },
         {
           q: "How do I turn plugins on and off?",
@@ -177,7 +177,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "Most plugins are built; the rest, and the missing parts, come in 1.x releases. \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "Nearly every plugin is built. \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet. A card also names the release the plugin came with.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -225,7 +225,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does PhoeCord work in Discord Phoenix on macOS?",
-          a: "Yes, on Apple Silicon. With 1.1.1 and earlier you get only the network plugins on a Mac (through the proxy). Since 1.2.0 the on-screen part runs on Apple Silicon too (Discord Phoenix Stable " + list(MACOS, "en") + "): `phoecord launch --channel phoenix`, or the `Discord <channel> (PhoeCord)` app in `~/Applications` that the setup makes, starts a re-signed copy of Phoenix with PhoeCord's settings page, themes (with a background picture), plugin entries in the right-click menus since 1.3.0 and the plugins that were found on arm64; plugins not ported to Apple Silicon yet stay off there. If Discord says \"Build expired\", turn on **Keep using a Discord build that has expired** on PhoeCord's page in Discord's settings (off by default).",
+          a: "Yes, on Apple Silicon. The on-screen part runs there since 1.2.0 (Discord Phoenix Stable " + list(MACOS, "en") + "): `phoecord launch --channel phoenix`, or the `Discord <channel> (PhoeCord)` app in `~/Applications` that the setup makes, starts a re-signed copy of Phoenix with PhoeCord's settings page, themes (with a background picture), plugin entries in the right-click menus since 1.3.0 and the plugins that were found on arm64; plugins not ported to Apple Silicon yet stay off there. If Discord says \"Build expired\", turn on **Keep using a Discord build that has expired** on PhoeCord's page in Discord's settings (off by default).",
         },
         {
           q: "Why does a plugin's entry show only on some messages?",
@@ -249,7 +249,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "USRBG banners are missing, or a banner does not move.",
-          a: "Since 1.3.3 USRBG's community banners show again on Discord Phoenix 2.0.x (Windows), and since 1.3.4 animated (GIF) banners play instead of showing one frame. Update PhoeCord, check that USRBG is on, and restart Discord after switching it.",
+          a: "Update PhoeCord, check that USRBG is on, and restart Discord after switching it. Animated (GIF) banners play too.",
         },
         {
           q: "Is there a portable version?",
@@ -287,7 +287,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Discord opens on a \"No Access\" screen.",
-          a: "On Stable 2.0.101989 this was a PhoeCord bug, fixed in 1.4.0: update PhoeCord (it updates itself, or install the new file over the old one) and start Discord with the **Discord Phoenix (PhoeCord)** shortcut. If you still see it, send `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
+          a: "Update PhoeCord (it updates itself, or install the new file over the old one) and start Discord with the **Discord Phoenix (PhoeCord)** shortcut. If you still see it, send `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
         },
         {
           q: "New messages give no notification and no sound.",
@@ -365,7 +365,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли он с моим нынешним Discord (Electron)?",
-          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 70+ плагинов, целиком или в части данных (всего работает больше 150 плагинов, с экранными). Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows или Linux (и с 1.2.0 на macOS с Apple Silicon); в Electron-клиенте PhoeCord остаётся только сетевым.",
+          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 80+ плагинов, целиком или в части данных (всего с экранными работает 180 плагинов). Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows или Linux (и с 1.2.0 на macOS с Apple Silicon); в Electron-клиенте PhoeCord остаётся только сетевым.",
         },
         {
           q: "Это бесплатно?",
@@ -433,7 +433,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "macOS блокирует приложение или пишет «повреждено».",
-          a: "У PhoeCord нет сертификата разработчика Apple, поэтому при первом запуске macOS его блокирует. Откройте его один раз, нажмите **Готово**, затем «Системные настройки», «Конфиденциальность и безопасность», **Всё равно открыть** (в старой macOS: правая кнопка на приложении, **Открыть**, ещё раз **Открыть**). Если Discord Phoenix не виден в PhoeCord, разрешите PhoeCord «Полный доступ к диску» в «Конфиденциальности и безопасности». По шагам: [Установка и обновление](/ru/wiki#install). В крайнем случае выполните в Терминале `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`.",
+          a: "У PhoeCord нет сертификата разработчика Apple, поэтому при первом запуске macOS его блокирует. Откройте его один раз, нажмите **Готово**, затем «Системные настройки», «Конфиденциальность и безопасность», **Всё равно открыть** (в старой macOS: правая кнопка на приложении, **Открыть**, ещё раз **Открыть**). Если Discord Phoenix не виден в PhoeCord, разрешите PhoeCord «Полный доступ к диску» в «Конфиденциальности и безопасности» (после обновления до 1.5.10 или новее уберите его из этого списка и добавьте ещё раз). По шагам: [Установка и обновление](/ru/wiki#install). В крайнем случае выполните в Терминале `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`.",
         },
         {
           q: "Антивирус ругается на `version.dll` (Защитник Windows: `Trojan:Win32/Posilod`).",
@@ -483,7 +483,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на Linux?",
-          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "ru") + ". Поставьте `.deb` или `.rpm`, откройте **PhoeCord** из меню приложений, нажмите **Установить PhoeCord** и запускайте Discord через пункт **Discord Phoenix (PhoeCord)**. Страницы настроек PhoeCord, пункты плагинов в контекстных меню, разделы профиля, окна плагинов, темы и большая часть плагинов в чате там работают (нескольких экранных частей ещё не хватает, [задача #1112](" + REPO + "/issues/1112); спасибо mKonic и VitzS7 за порт); всё идёт через прокси, так что сертификат должен быть доверенным (NSS `certutil`). В Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера и CharacterCounter. Самому Phoenix нужна `libxkbcommon-x11`.",
+          a: "Да, с 1.0.0, в Discord Phoenix **Stable** (x86_64): " + list([STABLE, ...STABLE_OLDER], "ru") + ". Поставьте `.deb` или `.rpm`, откройте **PhoeCord** из меню приложений, нажмите **Установить PhoeCord** и запускайте Discord через пункт **Discord Phoenix (PhoeCord)**. Страницы настроек PhoeCord, пункты плагинов в контекстных меню, разделы профиля, окна плагинов, темы и большая часть плагинов в чате там работают (спасибо mKonic и VitzS7 за порт); всё идёт через прокси, так что сертификат должен быть доверенным (NSS `certutil`). В Linux нет работы внутри процесса, короны владельца, автоматического переключения режима стримера, CharacterCounter и того, что на странице плагина названо «только Windows». Самому Phoenix нужна `libxkbcommon-x11`.",
         },
         {
           q: "Как включать и выключать плагины?",
@@ -511,7 +511,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Большинство плагинов готово; остальные и недостающие части придут в релизах 1.x. «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Почти все плагины готовы. «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан. На карточке указан и релиз, с которым плагин вышел.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
@@ -559,7 +559,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на macOS?",
-          a: "Да, на Apple Silicon. В 1.1.1 и раньше на Mac работают только сетевые плагины (через прокси). С 1.2.0 экранная часть работает и на Apple Silicon (Discord Phoenix Stable " + list(MACOS, "ru") + "): `phoecord launch --channel phoenix` или приложение `Discord <канал> (PhoeCord)` в `~/Applications`, которое создаёт установщик, запускает переподписанную копию Phoenix со страницей настроек PhoeCord, темами (с фоновой картинкой), пунктами плагинов в контекстных меню (с 1.3.0) и плагинами, найденными на arm64; плагины, ещё не перенесённые на Apple Silicon, там остаются выключены. Если Discord пишет «Build expired», включите **Не обращать внимания на срок годности сборки Discord** на странице PhoeCord в настройках Discord (по умолчанию выключено).",
+          a: "Да, на Apple Silicon. Экранная часть работает там с 1.2.0 (Discord Phoenix Stable " + list(MACOS, "ru") + "): `phoecord launch --channel phoenix` или приложение `Discord <канал> (PhoeCord)` в `~/Applications`, которое создаёт установщик, запускает переподписанную копию Phoenix со страницей настроек PhoeCord, темами (с фоновой картинкой), пунктами плагинов в контекстных меню (с 1.3.0) и плагинами, найденными на arm64; плагины, ещё не перенесённые на Apple Silicon, там остаются выключены. Если Discord пишет «Build expired», включите **Не обращать внимания на срок годности сборки Discord** на странице PhoeCord в настройках Discord (по умолчанию выключено).",
         },
         {
           q: "Почему пункт плагина есть не у каждого сообщения?",
@@ -583,7 +583,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Баннеры USRBG не видны, или баннер не двигается.",
-          a: "С 1.3.3 баннеры сообщества USRBG снова показываются в Discord Phoenix 2.0.x (Windows), а с 1.3.4 анимированные (GIF) баннеры двигаются, а не показывают один кадр. Обновите PhoeCord, проверьте, что USRBG включён, и после переключения перезапустите Discord.",
+          a: "Обновите PhoeCord, проверьте, что USRBG включён, и после переключения перезапустите Discord. Анимированные (GIF) баннеры тоже двигаются.",
         },
         {
           q: "Есть ли портативная версия?",
@@ -621,7 +621,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Discord открывается с экраном «No Access».",
-          a: "На Stable 2.0.101989 это была ошибка PhoeCord, исправлена в 1.4.0: обновите PhoeCord (он обновляется сам, либо поставьте новый файл поверх старого) и запускайте Discord ярлыком **Discord Phoenix (PhoeCord)**. Если экран остался, пришлите `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
+          a: "Обновите PhoeCord (он обновляется сам, либо поставьте новый файл поверх старого) и запускайте Discord ярлыком **Discord Phoenix (PhoeCord)**. Если экран остался, пришлите `%LOCALAPPDATA%\\PhoeCord\\loader.log`.",
         },
         {
           q: "На новые сообщения нет ни уведомления, ни звука.",

@@ -10,7 +10,7 @@ export const STABLE_OLDER = ["2.0.101989", "2.0.101652", "2.0.101321"];
 /** Canary builds with every hook found (Windows). */
 export const CANARY = ["2.0.102020", "2.0.102028", "2.0.102037", "2.0.102113", "2.0.102128", "2.0.102155", "2.0.102168", "2.0.102180", "2.0.102196", "2.0.102200", "2.0.102201", "2.0.102209", "2.0.102213"];
 /** Stable builds on macOS (Apple Silicon). */
-export const MACOS = ["2.0.101652", "2.0.101321"];
+export const MACOS = ["2.0.102170", "2.0.101652", "2.0.101321"];
 
 /** `a, b and c` in the page's language. */
 export function list(builds: string[], lang: Lang): string {
