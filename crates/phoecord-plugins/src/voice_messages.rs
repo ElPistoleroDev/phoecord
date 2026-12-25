@@ -410,7 +410,8 @@ impl VoiceMessages {
                     None => "listen",
                 };
                 vec![
-                    button(host, "send", ButtonTone::Primary),
+                    // Open until the take is there: one that was not sent stays in it.
+                    button(host, "send", ButtonTone::Primary).keep_open(),
                     button(host, listen, ButtonTone::Plain).keep_open(),
                     button(host, "again", ButtonTone::Plain).keep_open(),
                     button(host, "cancel", ButtonTone::Danger),
@@ -569,28 +570,14 @@ impl VoiceMessages {
                 // Only a finished take leaves: a late click must not drop one still recording,
                 // with nothing left that would stop the microphone.
                 let recorded = |s: &mut Session| matches!(s.take, Take::Recorded { .. });
-                let Some(Session {
-                    channel,
-                    take:
-                        Take::Recorded {
-                            ogg,
-                            duration_secs,
-                            waveform,
-                            ..
-                        },
-                    ..
-                }) = self.session().take_if(recorded)
-                else {
+                // Out of its place while it is sent, so a second click sends nothing.
+                let Some(session) = self.session().take_if(recorded) else {
                     return;
                 };
                 if let Some(microphone) = self.microphone() {
                     microphone.stop_playing();
                 }
-                let error = upload(host, channel, ogg, duration_secs, waveform);
-                if !error.is_empty() {
-                    let title = host.t("voice_messages-window", &[]);
-                    host.notify(&title, &error);
-                }
+                self.send_take(host, session);
             }
             "cancel" => {
                 self.cancel();
@@ -600,6 +587,51 @@ impl VoiceMessages {
                     self.pick(host, n);
                 }
             }
+        }
+    }
+
+    /// Sends the finished take of `session` and closes its window. A take that could not be sent
+    /// is kept, in the window, to be sent again.
+    fn send_take(&self, host: &mut dyn Host, mut session: Session) {
+        let Take::Recorded {
+            ogg,
+            duration_secs,
+            waveform,
+            ..
+        } = &session.take
+        else {
+            return;
+        };
+        let error = upload(
+            host,
+            session.channel,
+            ogg.clone(),
+            *duration_secs,
+            waveform.clone(),
+        );
+        // Another window may have been opened meanwhile: it stays.
+        let mut place = self.session();
+        let free = place.is_none();
+        if free && !error.is_empty() {
+            // The window may have been closed meanwhile: drawn anew.
+            session.drawn = None;
+            *place = Some(session);
+        }
+        drop(place);
+        if error.is_empty() {
+            if free {
+                host.close_modal(WINDOW);
+            }
+            return;
+        }
+        let title = host.t("voice_messages-window", &[]);
+        host.notify(&title, &error);
+        if free {
+            if self.show(host).is_err() {
+                self.cancel();
+                return;
+            }
+            self.again_in(host, IDLE_MS);
         }
     }
 
@@ -1219,6 +1251,8 @@ mod tests {
         settings: HashMap<String, Val>,
         /// What `GET /channels/..` answers.
         channel: Option<Val>,
+        /// Discord takes no message.
+        refuses: bool,
         /// There is no client to draw a window in.
         no_window: bool,
     }
@@ -1297,7 +1331,7 @@ mod tests {
             self.uploads
                 .push((route.into(), payload.cloned(), files.to_vec()));
             Ok({
-                let mut r = HostResponse::new(200);
+                let mut r = HostResponse::new(if self.refuses { 500 } else { 200 });
                 r.body = Some(Val::map());
                 r
             })
@@ -1536,14 +1570,7 @@ mod tests {
             )
         );
         click(&p, &mut h, "send");
-        ui(
-            &p,
-            &mut h,
-            UiEvent::ModalClosed {
-                modal: WINDOW,
-                reason: CloseReason::Button,
-            },
-        );
+        assert_eq!(h.closed, 1);
         let (route, payload, files) = &h.uploads[0];
         assert_eq!(route, "/channels/9/messages");
         let payload = payload.as_ref().unwrap();
@@ -1556,6 +1583,28 @@ mod tests {
         // Sent once: the window is gone.
         click(&p, &mut h, "send");
         assert_eq!(h.uploads.len(), 1);
+    }
+
+    #[test]
+    fn a_take_that_was_not_sent_stays_to_be_sent_again() {
+        let p = VoiceMessages::with_microphone(Arc::new(Mic::default()));
+        let mut h = Files {
+            refuses: true,
+            ..Files::default()
+        };
+        run(&p, &mut h, "");
+        for action in ["record", "stop", "send"] {
+            click(&p, &mut h, action);
+        }
+        assert!(h.notes[0].contains("HTTP 500"), "{:?}", h.notes);
+        assert_eq!((h.uploads.len(), h.closed), (1, 0));
+        assert_eq!(last(&h).1, ["send", "listen", "again", "cancel"]);
+        h.refuses = false;
+        click(&p, &mut h, "send");
+        assert_eq!((h.uploads.len(), h.closed), (2, 1));
+        assert_eq!(h.uploads[0].2[0].data, h.uploads[1].2[0].data);
+        click(&p, &mut h, "send");
+        assert_eq!(h.uploads.len(), 2, "sent once");
     }
 
     #[test]
