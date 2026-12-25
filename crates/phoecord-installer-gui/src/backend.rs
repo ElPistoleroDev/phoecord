@@ -94,6 +94,11 @@ impl Mode {
         Ok(env)
     }
 
+    /// The desktop folder for shortcuts: `real`, or one inside the sandbox.
+    pub fn desktop(&self, real: PathBuf) -> PathBuf {
+        self.sandbox.as_ref().map_or(real, |s| s.join("desktop"))
+    }
+
     /// Stands for the Flow driver in a dry run, where nothing real is installed.
     fn flow_sandbox(&self) -> Option<PathBuf> {
         self.sandbox.as_ref().map(|s| s.join("flow-driver.txt"))
@@ -111,6 +116,7 @@ impl Mode {
         match &self.sandbox {
             Some(s) => Box::new(DrySystem {
                 store: s.join("trust-store.txt"),
+                root: s.clone(),
             }),
             None => Box::new(RealSystem),
         }
@@ -161,6 +167,8 @@ fn demo_clients() -> Vec<Client> {
 /// the sandbox, everything else succeeds without doing anything.
 struct DrySystem {
     store: PathBuf,
+    /// The sandbox: no file is written outside it.
+    root: PathBuf,
 }
 
 impl System for DrySystem {
@@ -215,6 +223,11 @@ impl System for DrySystem {
         Ok(Vec::new())
     }
     fn shortcut_create(&self, lnk: &Path, _: &Path, _: &str, _: &str) -> Result<()> {
+        anyhow::ensure!(
+            lnk.starts_with(&self.root),
+            "a dry run would write {}",
+            lnk.display()
+        );
         std::fs::write(lnk, b"dry-run shortcut")?;
         Ok(())
     }
@@ -1051,6 +1064,12 @@ mod tests {
             assert!(p.starts_with(t.path()), "{}", p.display());
         }
         assert!(m.paths().config.starts_with(t.path()));
+        assert!(m.desktop("C:/Users/x/Desktop".into()).starts_with(t.path()));
+        // Tests of the window broke the desktop shortcut of the PC they ran on.
+        let real = tempfile::tempdir().unwrap();
+        let lnk = real.path().join("x.lnk");
+        assert!(m.system().shortcut_create(&lnk, &lnk, "", "").is_err());
+        assert!(!lnk.exists());
     }
 
     #[test]
