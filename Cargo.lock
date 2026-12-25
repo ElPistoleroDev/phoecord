@@ -3914,7 +3914,14 @@ dependencies = [
 name = "phoecord-loader-android"
 version = "1.5.11"
 dependencies = [
+ "anyhow",
+ "jni-sys 0.4.1",
  "libc",
+ "phoecord-android-bridge",
+ "phoecord-core",
+ "phoecord-plugin-runtime",
+ "phoecord-plugins",
+ "phoecord-transport",
 ]
 
 [[package]]

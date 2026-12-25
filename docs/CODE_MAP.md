@@ -74,7 +74,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-flow` | `crates/phoecord-flow/` | lib, bin `phoecord-flow` (Windows) | bypass |
 | `phoecord-catalog` | `crates/phoecord-catalog/` | lib | core, plugin-runtime, plugins, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
-| `phoecord-loader-android` | `crates/phoecord-loader-android/` | cdylib (`libpcl.so`, `aarch64-linux-android` only) | none |
+| `phoecord-loader-android` | `crates/phoecord-loader-android/` | cdylib (`libpcl.so`, `aarch64-linux-android` only) | on Android `android-bridge`, `core`, `plugin-runtime`, `plugins`, `transport`; elsewhere none |
 | `phoecord-android-bridge` | `crates/phoecord-android-bridge/` | lib | `core`, `transport` |
 | `phoecord-android-patcher` | `crates/phoecord-android-patcher/` | bin `phoecord-android-patcher` | none |
 
@@ -1027,15 +1027,18 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 
 ### `phoecord-loader-android`
 
-Phase 5, 5.1.3: the Android trial's loader. `aarch64-linux-android` only; everything else is behind `#[cfg(target_os = "android")]` so the rest of the workspace's `cargo check`/`clippy`/`test` see an empty crate.
+Phase 5: the loader inside Discord Phoenix on Android (5.1.3) with NoTrack's engine on the bridge between Rust and Java (5.2.2). Built for `aarch64-linux-android` only; on any other target the crate is empty, but its tests cover the parts that are plain data (`guests.rs`, `counts.rs`, `image.rs`).
 
 | File | What | Easy to break |
 |:---|:---|:---|
-| `src/lib.rs` | An `.init_array` constructor (no `ctor` crate needed) that writes the first line of the log | Panics are caught at the constructor boundary |
+| `src/lib.rs` | The modules, and which of them exist off Android | Dependencies stay under `cfg(target_os = "android")` |
+| `src/start.rs` | The `.init_array` constructor (no `ctor` crate needed), and the thread it starts: Java VM, `Application` (class loader, files folder, `base.apk`), names, engine with NoTrack alone, then `hooks::install` | The constructor runs under the linker's lock: it only logs and starts the thread. Nothing of Discord's is changed before the engine is ready. Plugin data: `<files>/phoecord/plugins` |
+| `src/hooks.rs` | Replaces `CallObjectMethodA` in ART's JNI table to see `GuestHost.invoke`, and binds `WasmRuntime.nativeDispatch` and `nativeDestroy` to ours; delivers an answer through `GuestHost.turnFailed()`, whose empty dispatch is exchanged for it | A request is held back only after everything that can fail has succeeded. No lock of ours is held while Java or Discord's Rust runs. Bytes are copied only for frames of kind 1 |
 | `src/guests.rs` | Which `GuestHost` has which handle, and the answers waiting for each | Two can live at once with the same request ids; a handle may be reused after `nativeDestroy` |
+| `src/jvm.rs` | The JavaVM (`libnativehelper.so`, else ART's own export), exports of loaded libraries by name, attaching our thread, small JNI helpers | `clear_exception` only after calls of our own: Discord's pending exceptions stay |
 | `src/image.rs` | An export's address from a loaded library's GNU hash table; a mapping's protection from `/proc/self/maps` | Bionic leaves the addresses in the dynamic section unrelocated |
-| `src/counts.rs` | Answered requests by route, a log line at 1, 2, 4, 8 and so on | Routes without their query |
 | `src/log.rs` | `/data/data/com.discord/files/phoecord_loader.log` and logcat (`PhoeCord`); `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | No headers, bodies, tokens or full URLs; a missing log file is swallowed, never fatal to Discord's own start |
+| `src/counts.rs` | Answered requests by route, a log line at 1, 2, 4, 8 and so on | Routes without their query |
 
 ### `phoecord-android-bridge`
 

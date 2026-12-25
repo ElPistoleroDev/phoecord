@@ -1,6 +1,6 @@
 [package]
 name = "phoecord-loader-android"
-description = "Phase 5, 5.1.3: a loader that takes libapp.so's place for liblog.so and proves our code runs inside Discord Phoenix on Android"
+description = "Phase 5: the loader inside Discord Phoenix on Android; takes liblog.so's place for libapp.so and puts the plugin engine on the bridge between Rust and Java"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,16 @@ publish = false
 name = "pcl"
 crate-type = ["cdylib"]
 
-[dependencies]
+# Only Android gets any: elsewhere the crate is empty but for the parts its tests cover.
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow.workspace = true
+jni-sys = "0.4"
 libc = "0.2"
+phoecord-android-bridge = { path = "../phoecord-android-bridge" }
+phoecord-plugin-runtime.workspace = true
+phoecord-plugins.workspace = true
+phoecord-transport.workspace = true
+phoecord-core.workspace = true
 
 [lints]
 workspace = true
