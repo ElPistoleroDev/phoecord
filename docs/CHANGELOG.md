@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - VoiceMessages: when the microphone is pulled out, the recording ends and what it has is kept. Until now the window went on showing a recording.
 - Quick CSS: a file saved again without a change at the moment it is switched on is applied.
 - CollapsibleUI: "Hide everything" works at the first press when the server list is hidden in the settings but is a row (HorizontalServerList). A key for a part that cannot be hidden here no longer changes its setting.
+- Themes page: the link of an icon pack or a theme stays in its field until it is installed. Until now it was gone when the download failed and had to be pasted again.
 
 ## [1.6.0] - 2026-12-25
 
