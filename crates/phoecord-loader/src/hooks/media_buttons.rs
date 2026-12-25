@@ -23,8 +23,9 @@
 //! path holds no link; a view whose search found nothing is not searched again for a while.
 //!
 //! **Drawing.** After the client's render, while the render's `out` holds an element, it becomes
-//! a root `div` holding it, with the button pinned at its top right ([`Builders::compose`]); a video's
-//! at its top left, as the client's own download button comes up at the right.
+//! a root `div` holding it, with the button pinned over it ([`Builders::compose`]): a video's at its top
+//! left, as the client's own download button comes up at the right; a voice message's in a room
+//! of its own at the right ([`VOICE_ROOM`]), as the player ends with the client's volume button.
 //!
 //! **A click** runs what the surface was given ([`Action`]): on Windows the loader opens a voice
 //! message's link in the browser, which saves the file (as Vencord's plugin does on the desktop),
@@ -81,6 +82,10 @@ const MISSES: usize = 1024;
 /// How long a view whose search found nothing is not searched again. The video player's render
 /// gets its component at a frame slot, the same address for every player: a miss must not stay.
 const MISS_FOR: Duration = Duration::from_secs(2);
+
+/// The room kept free right of a voice message's player for its button, in pixels: over the
+/// player's end it covered the volume button (seen live on Stable, 2026-12-25).
+const VOICE_ROOM: f32 = 36.0;
 
 /// What a button is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -634,12 +639,23 @@ impl<M: Memory + Send + Sync + 'static> MediaButton<M> {
             }
         };
         let pinned = [button.element];
+        let voice = self.kind == Kind::Voice;
         let composed = Composed {
+            around: voice.then(|| Style {
+                padding: Some(Edges {
+                    top: 0.0,
+                    right: VOICE_ROOM,
+                    bottom: 0.0,
+                    left: 0.0,
+                }),
+                ..Style::default()
+            }),
             pinned: Some((
                 &pinned,
                 Placement {
-                    top: 6.0,
-                    right: 6.0,
+                    // The voice player is about 42 pixels tall, the button 25.
+                    top: if voice { 9.0 } else { 6.0 },
+                    right: if voice { 4.0 } else { 6.0 },
                     from_bottom: false,
                     // The client puts its own "Download" at a video's top right on hover, over ours.
                     from_left: self.kind == Kind::Video,
@@ -954,6 +970,7 @@ mod tests {
     #[test]
     fn the_video_player_keeps_the_height_of_its_frame() {
         use crate::hooks::element::{CHILDREN, stand_in};
+        use crate::hooks::style;
         for (kind, url, height) in [
             (Kind::Video, VIDEO, (2, 1.0)),
             (Kind::Voice, VOICE, (0xffff_fffe, 0.0)),
@@ -975,8 +992,14 @@ mod tests {
             };
             stand_in::take();
             stand_in::take_looks();
+            stand_in::take_raw();
             // SAFETY: the builders are the stand-ins and `out` is four writable words.
             assert_eq!(unsafe { button.draw(at, url) }, Ok(true));
+            // The voice button's own room beside the player's volume button.
+            let room = stand_in::take_raw()
+                .iter()
+                .any(|(style, _)| style::stand_in::padding_right(style) == Some(VOICE_ROOM));
+            assert_eq!(room, kind == Kind::Voice, "{kind:?}");
             let holds_player = stand_in::take()
                 .into_iter()
                 .find_map(|c| match c {
@@ -987,8 +1010,9 @@ mod tests {
                     _ => None,
                 })
                 .expect("the player is put into the root");
-            let root = stand_in::take_looks()
-                .into_iter()
+            let looks = stand_in::take_looks();
+            let root = looks
+                .iter()
                 .rfind(|l| l.div == holds_player)
                 .expect("the root's look");
             assert_eq!(root.layout.width, (2, 1.0));

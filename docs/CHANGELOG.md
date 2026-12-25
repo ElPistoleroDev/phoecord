@@ -28,6 +28,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- VoiceDownload's "⬇" button on a voice message has a place of its own beside the player: it covered the volume button.
 - PlatformIndicators: a friend's device icons no longer vanish when Discord sends their status without the list of devices (member lists and many updates do). The same for BetterActivities' activity icons and for SpotifyControls' track. RadialStatus's ring keeps its colour when an update says nothing about the status.
 - PinDMs did not know the direct messages Discord sends right after sign-in (`READY_SUPPLEMENTAL`'s `lazy_private_channels`), only the ones of `READY`. The same in MutualGroupDMs, OnePingPerDM, ReadAllNotificationsButton, ReadReceipts, rmcord, UserVoiceShow, ViewIcons, RelationshipNotifier, QuestMaster and the lists of who is in a DM call.
 - RelationshipNotifier names a group without a name of its own by its people when Discord lists them by id only.
