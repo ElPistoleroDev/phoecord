@@ -969,7 +969,7 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 |:---|:---|:---|
 | `scripts/check.sh`, `scripts/check.ps1` | All checks in order, stop at first failure (see `AGENTS.md`) |
 | `scripts/new-update-key.ps1` | Owner only, once: makes the minisign release key; the public key goes to `crates/phoecord-installer/update-key.pub` (committed, compiled into the updater), the secret key stays offline (`%USERPROFILE%\.minisign\phoecord-update.key` by default) | Refuses to replace an existing key: a new key cuts installed copies off automatic updates |
-| `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key.pub`, uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
+| `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key-2.pub` (`-PublicKey`), uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
 | `scripts/gen_experiment_names.py` | Reads experiment names out of a client executable into `experiment_names.txt`; recorded READYs verify them by hash |
 | `scripts/check_i18n.py` | Every key of `crates/*/i18n/en/*.ftl` exists in the `ru` file with the same variables; exit 1 otherwise |
 | `scripts/check_code_map.py` | This map against the repository: every `.rs` under `crates/*/src` has a row, every path in a first column exists, no row of a crate stands twice; exit 1 otherwise. Not run by CI or `check.sh` yet |
