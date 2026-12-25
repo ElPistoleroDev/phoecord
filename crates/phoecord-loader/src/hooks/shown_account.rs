@@ -50,9 +50,9 @@ fn ids_in(mem: &dyn Memory, state: usize) -> Vec<u64> {
         .collect()
 }
 
-/// The one account of `known` in the state at `state` or in what it points to, and where it is
-/// first; `None` when none or several are there.
-fn search(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<(u64, Place)> {
+/// Every place an account of `known` is at in the state at `state` or in what it points to: those
+/// of the state itself first.
+fn places(mem: &dyn Memory, state: usize, known: &[u64]) -> Vec<(u64, Place)> {
     let own = words(mem, state, STATE_BYTES);
     let inline = own.iter().enumerate().map(|(i, &word)| {
         let at = i * 8;
@@ -69,15 +69,38 @@ fn search(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<(u64, Place)>
                 (word as u64, Place { at: i * 8, inside })
             })
         });
-    let mut found: Option<(u64, Place)> = None;
-    for (id, place) in inline.chain(boxed).filter(|(id, _)| known.contains(id)) {
-        match found {
-            Some((other, _)) if other != id => return None,
-            Some(_) => {}
-            None => found = Some((id, place)),
+    inline
+        .chain(boxed)
+        .filter(|(id, _)| known.contains(id))
+        .collect()
+}
+
+/// The one account of `known` in the state at `state` or in what it points to, and where it is
+/// first; `None` when none or several are there.
+fn search(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<(u64, Place)> {
+    let found = places(mem, state, known);
+    let first = *found.first()?;
+    found.iter().all(|(id, _)| *id == first.0).then_some(first)
+}
+
+/// `found` for the log: the accounts by number, never their ids.
+fn places_line(found: &[(u64, Place)], known: &[u64]) -> String {
+    let say = |(id, place): &(u64, Place)| {
+        let number = known.iter().position(|k| k == id).map_or(0, |n| n + 1);
+        match place.inside {
+            None => format!("#{number} at +{:#x}", place.at),
+            Some(inside) => format!("#{number} at +{:#x} -> +{inside:#x}", place.at),
         }
+    };
+    if found.is_empty() {
+        return "none".to_owned();
     }
     found
+        .iter()
+        .take(12)
+        .map(say)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[derive(Default)]
@@ -156,7 +179,12 @@ impl<M: Memory> ShownAccount<M> {
                 seen.place = Some(place);
                 account = Some(id);
             } else if account.is_none() && !std::mem::replace(&mut seen.missed, true) {
-                (self.note)("shown account: the panel names none of the accounts, or several");
+                let found = places(&self.memory, state, &known);
+                (self.note)(&format!(
+                    "shown account: the panel names none of the {} accounts, or several: {}",
+                    known.len(),
+                    places_line(&found, &known)
+                ));
             }
         }
         if let Some(id) = account

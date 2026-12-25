@@ -73,22 +73,40 @@ pub struct Tooltip {
 /// callers do.
 pub fn tooltips(ix: &Index<'_>) -> Found<Vec<Tooltip>> {
     let item = ix.func(item(ix)?)?;
+    let mut helpers = item.calls();
+    helpers.sort_unstable();
+    helpers.dedup();
+    let helpers: Vec<_> = helpers.iter().filter_map(|&at| ix.func(at).ok()).collect();
     let mut found = named_right(ix, &item)?;
     if found.is_empty() {
         // Canary 2.0.102213 gives a tile its tooltip in a helper of the drawer.
-        let mut helpers = item.calls();
-        helpers.sort_unstable();
-        helpers.dedup();
-        for helper in helpers {
-            if let Ok(helper) = ix.func(helper)
-                && HELPER.contains(&helper.size())
-            {
-                found.extend(named_right(ix, &helper)?);
+        for helper in helpers.iter().filter(|h| HELPER.contains(&h.size())) {
+            found.extend(named_right(ix, helper)?);
+        }
+    }
+    // A server has one of its own, with who is in voice there, given in the drawer of the tiles.
+    let mut parts = Vec::new();
+    for tooltip in &found {
+        parts.extend(ix.func(tooltip.entry)?.calls());
+    }
+    for helper in &helpers {
+        for placement in [3, 4] {
+            for entry in placed_right(ix, helper, placement) {
+                let alike = ix.func(entry).is_ok_and(|func| {
+                    let mut calls = func.calls();
+                    calls.sort_unstable();
+                    calls.dedup();
+                    calls.iter().filter(|&call| parts.contains(call)).count() >= ALIKE
+                });
+                if alike && at_the_right(ix, entry, placement)? {
+                    entry_hookable(ix, entry)?;
+                    found.push(Tooltip { entry, placement });
+                }
             }
         }
-        found.sort_unstable_by_key(|tooltip| tooltip.entry);
-        found.dedup();
     }
+    found.sort_unstable_by_key(|tooltip| tooltip.entry);
+    found.dedup();
     if found.is_empty() || found.len() > MOST_TOOLTIPS {
         return Err(format!(
             "{} functions give the server list's entries tooltips",
@@ -100,6 +118,9 @@ pub fn tooltips(ix: &Index<'_>) -> Found<Vec<Tooltip>> {
 
 /// How many bytes a helper giving a tile its tooltip takes.
 const HELPER: std::ops::Range<usize> = 0x80..0x200;
+/// How many functions two that make a tooltip both call, at least: what makes it from its
+/// settings, and what drops those.
+const ALIKE: usize = 4;
 /// The most functions that give the entries tooltips.
 pub const MOST_TOOLTIPS: usize = 4;
 
@@ -108,17 +129,21 @@ fn named_right(ix: &Index<'_>, func: &Func<'_>) -> Found<Vec<Tooltip>> {
     let mut found = Vec::new();
     for placement in [3, 4] {
         for entry in placed_right(ix, func, placement) {
-            let callers = ix.func(entry)?.callers();
-            if callers
-                .iter()
-                .all(|caller| placed_right(ix, caller, placement).contains(&entry))
-            {
+            if at_the_right(ix, entry, placement)? {
                 entry_hookable(ix, entry)?;
                 found.push(Tooltip { entry, placement });
             }
         }
     }
     Ok(found)
+}
+
+/// Whether every caller of `entry` has it put the tooltip at the right.
+fn at_the_right(ix: &Index<'_>, entry: usize, placement: usize) -> Found<bool> {
+    let callers = ix.func(entry)?.callers();
+    Ok(callers
+        .iter()
+        .all(|caller| placed_right(ix, caller, placement).contains(&entry)))
 }
 
 /// What `func` calls with `RIGHT` as the argument `placement`, counted past
@@ -991,7 +1016,8 @@ pub struct RailWidth {
 /// since Canary 2.0.102213) asks `rail()` once for the list's box and once for the user panel's.
 /// The calls beside the list are the other one there and those of every function that also asks
 /// for the sidebar's width, as saved or as published to other views, or for a column's made of
-/// it, and of the one that places the resize handle.
+/// it, of the one that places the resize handle, and the one that moves the user panel out over the
+/// list by taking the width with a minus.
 pub fn rail_width(ix: &Index<'_>) -> Found<RailWidth> {
     let sidebar = channel_sidebar(ix)?;
     let rail = ix.func(sidebar.rail)?;
@@ -1022,6 +1048,7 @@ pub fn rail_width(ix: &Index<'_>) -> Found<RailWidth> {
 
     let mut beside = Vec::new();
     let mut handles = 0;
+    let mut moves = 0;
     for func in callers.iter() {
         let calls = func.calls_at();
         let handle = places_handle(ix, func, rail.start, sidebar.publish)?;
@@ -1035,7 +1062,18 @@ pub fn rail_width(ix: &Index<'_>) -> Found<RailWidth> {
                     .map(|&(site, _)| returns(ix, site))
                     .collect::<Found<Vec<_>>>()?,
             );
+        } else {
+            let steps = func.steps();
+            for (site, _) in calls.iter().filter(|(_, callee)| *callee == rail.start) {
+                if negated(ix, &steps, *site) {
+                    beside.push(returns(ix, *site)?);
+                    moves += 1;
+                }
+            }
         }
+    }
+    if moves != 1 {
+        return Err(format!("{moves} calls move the user panel over the list"));
     }
     if handles != 1 {
         return Err(format!(
@@ -1067,6 +1105,40 @@ fn returns(ix: &Index<'_>, site: usize) -> Found<usize> {
     } else {
         Err(format!("the call at {site:#x} is no direct call"))
     }
+}
+
+/// How far past the call for a width its sign is turned.
+const SIGN_REACH: usize = 16;
+
+/// Whether the `f32` the call at `site` gives is turned to its negative: a sign bit is flipped
+/// before the second call that follows (the first asks for the window's zoom).
+fn negated(ix: &Index<'_>, steps: &[Step], site: usize) -> bool {
+    use iced_x86::Mnemonic::{Pxor, Xorpd, Xorps};
+    let Some(at) = steps.iter().position(|step| step.at == site) else {
+        return false;
+    };
+    let after = steps[at + 1..].iter().take(SIGN_REACH);
+    let mut calls = 0;
+    for step in after {
+        match step.native {
+            Native::X86(Xorps | Xorpd | Pxor) => {
+                let mask = decode(ix, step)
+                    .filter(|insn| insn.is_ip_rel_memory_operand())
+                    .and_then(|insn| ix.image.read(insn.ip_rel_memory_address() as usize, 4));
+                if mask == Some(&0x8000_0000_u32.to_le_bytes()) {
+                    return true;
+                }
+            }
+            Native::X86(iced_x86::Mnemonic::Call) => {
+                calls += 1;
+                if calls == 2 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether `func` only takes `rail()` off its argument, for the function that names the resize
@@ -1189,6 +1261,23 @@ mod tests {
         // call rax; jmp [rip + rel32]
         assert!(after(&[0xFF, 0xD0]).is_err());
         assert!(after(&[0xFF, 0x25, 0, 0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn a_width_taken_with_a_minus_is_known_by_the_sign_mask() {
+        let turned = |mask: u32, calls: usize| {
+            let mut code = vec![0xE8, 0, 0, 0, 0, 0x0F, 0x28, 0xF0]; // call; movaps xmm6, xmm0
+            for _ in 0..calls {
+                code.extend([0xE8, 0, 0, 0, 0]);
+            }
+            // xorps xmm6, [rip + 1]; ret; the mask
+            code.extend([0x0F, 0x57, 0x35, 1, 0, 0, 0, 0xC3]);
+            code.extend(mask.to_le_bytes());
+            check(code, |ix, steps| negated(ix, steps, BASE))
+        };
+        assert!(turned(0x8000_0000, 1));
+        assert!(!turned(0x8000_0000, 2), "another value's");
+        assert!(!turned(0x7FFF_FFFF, 1), "an absolute value");
     }
 
     #[test]
