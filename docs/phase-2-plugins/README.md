@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-**Closed 25.12.2026** (owner), release 1.5.11. **108 tasks: 100 done, 1 put off (P.86), 1 not needed, 6 removed.**
+**Closed 25.12.2026** (owner), release 1.5.11. **108 tasks: 100 done, 1 moved to Phase 4 (P.86), 1 not needed, 6 removed.**
 
 Nothing is open. New plugin work goes to [Phase 3](../phase-3/README.md).
 
@@ -75,7 +75,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.83** | PictureInPicture | ✅ done, 1.4.1 | jinjer | handing over pause and seek |
 | **P.84** | PinDMs | ✅ done | Nanda | — |
 | **P.85** | RadialStatus | ✅ done | Nanda | the streaming colour |
-| **P.86** | ChannelTabs | ⏸ put off | — | all of it; put off by the owner on 2026-12-22 |
+| **P.86** | ChannelTabs | ➡️ moved to [Phase 4](../phase-4/README.md), 4.5.1 | ibryew | — |
 | **P.87** | CtrlEnterSend | ✅ done | Nanda | — |
 | **P.88** | ComposerSelect | ✅ done | Nanda | — |
 | **P.89** | macOS UI | ✅ done | ctyzc | — |

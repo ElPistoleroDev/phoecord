@@ -317,7 +317,7 @@ Source: `docs/phase-3/ai/ledger.md`, decisions: 21.
 
 ## Phase 4. Users' wishes
 
-Source: `docs/phase-4/ai/ledger.md`, decisions: 7.
+Source: `docs/phase-4/ai/ledger.md`, decisions: 8.
 
 - Ruling: Phase 4 holds everything picked on 2026-12-25 for 1.5.12, every task owned by Nanda; new tasks are made there (owner Nanda, 2026-12-25, "все что мы щас делаем включая QA делай в phase4 исполнитель везде Я" (translated: "everything we do now, the picked ideas included, goes to phase 4, I am the owner of all of it")) — why: Phase 3 is done but for two locator tasks — risk: none
 - Ruling: safe mode is on by default and must be easy to switch off (owner Nanda, 2026-12-25, "сделай так что ыб его легко можно было выключить" (translated: "make it easy to switch off")) — why: it protects from a crash loop — risk: a false alarm turns plugins off for one start
@@ -326,6 +326,7 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 7.
 - Ruling: VoiceTimeMachine is built as a small version: one mixed track, Windows, saved only by the user, a recording mark always shown (owner Nanda, 2026-12-25, "1,2 да" (translated: "1, 2 yes")) — why: per-person tracks need much reverse engineering — risk: it records other people, whose consent the user needs in many places
 - Ruling: the popular plugins to build are WriteUppercase, StaffTags, BetterFriendList, CollapsibleUI and MediaPlaybackSpeed, and the themes Dark Matter, Discord+ and NotAnotherAnimeTheme (owner Nanda, 2026-12-25, picked from the list) — why: much downloaded and missing here — risk: Discord may have some of it already, which each task checks first
 - Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, not as 1.5.12 (owner Nanda, 2026-12-25, "давай тогда после закрытия phase4 выложим один 1.6.0 и уже как событие" (translated: "then let us put out one 1.6.0 after phase 4 is closed, and as an event")) — why: 59 small releases in a month are no news — risk: fixes wait longer; an urgent one still gets its own 1.5.x
+- Ruling: ChannelTabs is taken up again, by ibryew; BetterGifAltText shows the file name instead of "image", by jinjer (owner Nanda, 2026-12-25, "ChannelTabs делай на ibryew / BetterGifAltText: показывать имя файла вместо «image» ... Давай на jinjer" (translated: "give ChannelTabs to ibryew / BetterGifAltText: show the file name instead of 'image' ... give it to jinjer")) — why: users asked for both — risk: ChannelTabs is weeks of RE; neither holds 1.6.0 back
 
 ## Phase 5. PhoeCord on Android
 

@@ -6,11 +6,11 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** Owner of every task: Nanda.
+25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** After it: 2 open (4.5.1, 4.5.2). Owner of every task: Nanda.
 
 ## Decisions
 
-- Everything here ships together in one release, 1.6.0, once every task is closed; it is announced as an event.
+- Stages 4.1 to 4.4 ship together in one release, 1.6.0, once every task of theirs is closed; it is announced as an event. Stage 4.5 comes after it.
 - New plugins, settings and effects are off by default. Safe mode is on, because it protects, and is easy to switch off.
 - VoiceTimeMachine records one mixed track without the user's own microphone, writes nothing to disk until the user saves, and always shows that it records.
 - Previews of received links tell the user that the mirror sees their IP address and the links.
@@ -62,3 +62,12 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.4.3** | HorizontalServerList: the server list as a row | Nanda | ✅ closed (2026-12-25) |
 | **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | ✅ closed (2026-12-25) |
 | **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | ✅ closed (2026-12-25) |
+
+### Stage 4.5. After 1.6.0
+
+These do not hold 1.6.0 back.
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **4.5.1** | ChannelTabs: tabs of channels above the chat, each keeping its scroll and draft, and a bar of bookmarks (was P.86) | ibryew | open |
+| **4.5.2** | BetterGifAltText: a GIF whose name says nothing (`image0.gif`, digits only) shows its file name instead of "image" (UnLedMann's report) | jinjer | open |
