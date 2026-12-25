@@ -6,9 +6,9 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-25.12.2026, release 1.5.11. **108 tasks: 100 done, 1 put off, 1 not needed, 6 removed.**
+**Closed 25.12.2026** (owner), release 1.5.11. **108 tasks: 100 done, 1 put off (P.86), 1 not needed, 6 removed.**
 
-Nothing is open.
+Nothing is open. New plugin work goes to [Phase 3](../phase-3/README.md).
 
 Released, tested on stand-ins and found in the client's code, but nobody of the team has written down seeing them work in a running Discord: P.34, P.37, P.38, P.39, P.45, P.58, P.62, P.69, P.71, P.72, P.73, P.78, P.95, P.97 (new channel list), P.100, P.101, P.103, P.105, P.106. A bug there is reported as any other.
 

@@ -6,13 +6,13 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 
 ## Status
 
-25.12.2026, release 1.5.11: **21 tasks: 13 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6), 1 open (3.5.1, ctyzc).**
+25.12.2026, release 1.5.11: **22 tasks: 13 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6), 2 open (3.5.1 ctyzc, 3.5.2 ken).** Phase 2 and its plugins are closed: new tasks are made here.
 
 - **Stage 3.1 (PDSTheme in the setup):** closed; the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0. Since 1.2.0 the tab also lists PhoeCord's own themes with Apply, Open in the editor and Delete (#908), and "Save to PhoeCord" opens no CSS save dialog (#888). Blur cannot be drawn on Phoenix (3.1.4).
 - **Stage 3.2 (the `1.x` plugins):** their tasks are P.26–P.79 of `docs/phase-2-plugins/`; only 3.2.7 (USRBG, Decor) was done here.
 - **Stage 3.3 (the site):** closed.
-- **Stage 3.4 (Linux):** in 1.0.0, proxy-only (2026-12-12). The in-process transport on Linux, 3.4.6, is deferred (owner, 2026-12-12). The Linux locators that new builds miss are Phase 2's [2.4.34](../phase-2/README.md) (ken).
-- **Stage 3.5 (macOS):** 3.5.1, the new Canary, is open (ctyzc). The macOS port itself was P.89, P.92 and P.93 of `docs/phase-2-plugins/`, all closed.
+- **Stage 3.4 (Linux):** in 1.0.0, proxy-only (2026-12-12). The in-process transport on Linux, 3.4.6, is deferred (owner, 2026-12-12).
+- **Stage 3.5 (new Discord builds):** what Canary 2.0.102215 lost on macOS (3.5.1, ctyzc) and on Windows (3.5.2, ken). The macOS port itself was P.89, P.92 and P.93 of `docs/phase-2-plugins/`, all closed.
 - **Themes made since** (built in: Midnight, Catppuccin, ClearVision, system24, Cyberpunk, Modern Glass) have no task here; see [`docs/plugins/themes.md`](../plugins/themes.md) and [`docs/element-rules.md`](../element-rules.md).
 
 The status text up to 2026-12-19 is in [the archive](../re/notes/plan-status-2026-12-19.md).
@@ -43,13 +43,13 @@ Decisions from Phases 1 and 2 carry forward (GPL-3.0-or-later; every developer d
 | | Nanda | ken | ctyzc |
 |:---|:---|:---|:---|
 | Area | credits and licences | the theme core in Rust (3.1.1, ruling 2026-12-04); the UI and the RE: the themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping (3.1.3, ruling 2026-12-04); his own RE in his own Ghidra | USRBG and Decor on the picture URL hook (3.2.7), the site's plugin pages and filters (3.3.1), the site's redesign (3.3.2) and 2.5.1's macOS checks (rulings 2026-12-06); his own RE and `phoecord-recon` since 2026-12-07 |
-| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4 | 3.2.7, 3.3.1, 3.3.2, 3.5.1 |
+| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.5.2 | 3.2.7, 3.3.1, 3.3.2, 3.5.1 |
 
 **A PR delivers a whole task**: one PR per task that meets the task's "done when". Nanda merges with **Rebase and merge** after green CI; every PR keeps all its commits.
 
 ## Tasks
 
-Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is the only place task status is tracked**; `ROADMAP.md` and `ai/plan.md` carry no checkboxes.
+Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is the only place task status is tracked**; `ROADMAP.md` and `ai/plan.md` carry no checkboxes. Code merged = task closed: a live check never keeps a row open.
 
 ### Stage 3.1. PDSTheme in the setup
 
@@ -115,11 +115,12 @@ PhoeCord's on-screen layer on Linux (owner's ruling, 2026-12-11). Phoenix exists
 
 Read [`AGENTS.md`](AGENTS.md), then [`ai/spec.md`](ai/spec.md) and your task in [`ai/plan.md`](ai/plan.md). Branch from a fresh `main`.
 
-### Stage 3.5. Discord Phoenix on macOS
+### Stage 3.5. New Discord builds
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
 | **3.5.1** | macOS Canary 2.0.102215: the 37 locators it lost against Stable 2.0.102170 (PhoeCord's settings pages, the GIF picker, pictures, emoji and GIF animation, the friend and message counts, the access check) | ctyzc | open |
+| **3.5.2** | Windows Canary 2.0.102215: the two locators it lost, 335 of 337 ([#1304](https://github.com/Nanda070/phoecord/issues/1304)): ColorSighted's status marks (`status_shape`) and PinDMs' sync of the DM list (`dm_list_sync`) | ken | open |
 
 ## Where things are
 

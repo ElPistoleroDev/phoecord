@@ -16,7 +16,7 @@ A change that leaves these documents wrong is not done. Update them in the same 
 |:---|:---|
 | Added, renamed, moved or removed a crate, module, file, config key or env variable | [`docs/CODE_MAP.md`](CODE_MAP.md) |
 | Anything users or plugin authors notice | [`docs/CHANGELOG.md`](CHANGELOG.md), "Unreleased" |
-| Finished a plan task | its status in the plan's `README.md` task table (the only place progress is tracked) |
+| Merged the code of a plan task | its status in the plan's `README.md` task table (the only place progress is tracked), closed in the same PR, with the counts above the table and in [`ROADMAP.md`](ROADMAP.md). **Code merged = task closed** (owner's ruling, 2026-12-25): a live check or a missing tester never keeps a task open |
 | The Plugin API, the runtime choice, how we reach Phoenix | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | A new secret, key or place where one is stored | the secrets table in [`docs/GOVERNANCE.md`](GOVERNANCE.md) (never the value) |
 | A new kind of breakage or a new diagnostic | [`docs/RUNBOOK.md`](RUNBOOK.md) |

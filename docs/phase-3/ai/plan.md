@@ -208,7 +208,7 @@ New stage (ruling, 2026-12-11), after v1.0. What is known is in the README's sta
 
 Follow-up of 3.4.4 (a proxy-only Linux release is fine, 2026-12-12). **Done when:** on Linux the network detours have System V entries, `phoecord launch --channel phoenix` with `auto` can choose the in-process transport and the early hooks place, the proxy stays as the fallback, a Linux tester confirms it live; Windows unchanged.
 
-## Stage 3.5. Discord Phoenix on macOS
+## Stage 3.5. New Discord builds
 
 ### 3.5.1. The new Canary on macOS (owner: ctyzc)
 
@@ -224,4 +224,10 @@ They look like a few causes rather than 37:
 
 The locators are in `crates/phoecord-sigs/src/locate/`, the arm64 reader in `crates/phoecord-sigs/src/arm64.rs`. Discord's file is in its own manifest (`docs/RUNBOOK.md`, 3h); `phoecord sigs <Discord Canary>` reads it on any system.
 
-**Done when:** `phoecord sigs` finds all 205 names on the newest macOS Canary and still on Stable 2.0.102170, with the Windows and Linux results unchanged; PhoeCord's pages open on a Mac with that Canary, or the row says that this was not seen live; the build watch's issue closes itself.
+**Done when:** `phoecord sigs` finds all 205 names on the newest macOS Canary and still on Stable 2.0.102170, with the Windows and Linux results unchanged; the build watch's issue closes itself. The merge closes the task; a look on a Mac comes after and does not hold it.
+
+### 3.5.2. The new Canary on Windows (owner: ken)
+
+Found on 2026-12-25 by the build watch (issue #1304): Canary 2.0.102215 has 335 of 337 on Windows, Linux misses nothing. `plugin status_shape` (ColorSighted's status marks): "0 functions cut the mark at rest, not 1". `table dm_list_sync` (PinDMs' forced sync of the DM list): "dm list sync step matched 0 times".
+
+**Done when:** `phoecord sigs` finds 337 of 337 on it and still on Stable 2.0.102170 and Canary 2.0.102213, with the Linux results unchanged; the build watch, run with `recheck` set to 2.0.102215, closes the issue.

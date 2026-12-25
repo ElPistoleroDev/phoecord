@@ -1,13 +1,13 @@
 # PhoeCord roadmap
 
-The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). This page is the overview; task status is tracked only in the plans' tables: [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (the plugin tasks), [`docs/phase-2/`](phase-2/README.md), [`docs/phase-3/`](phase-3/README.md) and the closed [`docs/phase-1/`](phase-1/README.md).
+The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). This page is the overview; task status is tracked only in the plans' tables: [`docs/phase-3/`](phase-3/README.md), where new tasks are made, and the closed [`docs/phase-1/`](phase-1/README.md), [`docs/phase-2/`](phase-2/README.md) and [`docs/phase-2-plugins/`](phase-2-plugins/README.md).
 
 | Phase | When | Goal | Versions |
 |:---|:---|:---|:---|
 | **0. Foundation** | November 2026 | Workspace, docs, CI | ✅ |
 | **1. Before the Phoenix Canary public beta** | until Canary ships | Network layer works on today's Discord, dynamic plugins, installer and loader prototypes, localization | `0.2` – `0.6` |
-| **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0; its plugins written from scratch go on in `1.x` ([`docs/phase-2-plugins/`](phase-2-plugins/README.md)) | `0.7` – `1.0`, plugins in `1.x` |
-| **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the site's redesign (3.3); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); the `1.x` plugins (3.2) and macOS (P.89, P.92, P.93, closed) are in `docs/phase-2-plugins/`. Nothing open but the deferred 3.4.6 | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
+| **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0; its plugins written from scratch came in `1.x` ([`docs/phase-2-plugins/`](phase-2-plugins/README.md)); both plans closed 25.12.2026 | `0.7` – `1.0`, plugins in `1.x` |
+| **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the site's redesign (3.3); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); the `1.x` plugins (3.2) and macOS (P.89, P.92, P.93, closed) are in `docs/phase-2-plugins/`. Open: what new Discord builds lose (3.5) | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 
 Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)). The releases since, one file each, are in [`docs/releases/`](releases/), the long history in [`docs/CHANGELOG.md`](CHANGELOG.md).
 
@@ -16,9 +16,9 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | Plan | Tasks | Open |
 |:---|:---|:---|
 | [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
-| [Phase 2](phase-2/README.md) | 79 | 2.4.34, the Linux locators new builds miss (ken) |
-| [Phase 2 plugins](phase-2-plugins/README.md) | 108: 100 done, 6 removed or archived, 1 not needed | 1 put off (P.86) |
-| [Phase 3](phase-3/README.md) | 21 | 3.5.1 (macOS Canary, ctyzc); 3.4.6 deferred |
+| [Phase 2](phase-2/README.md) | 79, closed 25.12.2026 | none |
+| [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 put off (P.86) | none |
+| [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc), 3.5.2 (Windows Canary, ken); 3.4.6 deferred |
 
 ---
 
@@ -177,7 +177,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 
 ## Phase 3. After v1.0
 
-Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but for the deferred 3.4.6 and 3.5.1, the new Canary on macOS (ctyzc, 2026-12-25); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
+Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but for the deferred 3.4.6 and 3.5.1 and 3.5.2, the new Canary on macOS (ctyzc) and Windows (ken); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
 
 ### 3.1 PDSTheme in the setup ✅
 
@@ -195,7 +195,7 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 - A third-party plugin catalogue with rights and signature checks.
 - UI plugins through WASM: declarative elements the loader turns into GPUI.
-- The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the locators new builds miss (2.4.34, ken), the in-process transport (3.4.6, deferred), CharacterCounter's reader (Windows only); streamer mode's automatic switch and the owner crown are not planned (ruling 2026-12-12). The UI layer on macOS (Apple Silicon): P.89 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md), closed 2026-12-16 with themes, settings pages and context-menu entries; plugins whose locators exist for x86-64 only stay off there until ported.
+- The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the in-process transport (3.4.6, deferred), CharacterCounter's reader (Windows only); streamer mode's automatic switch and the owner crown are not planned (ruling 2026-12-12). The UI layer on macOS (Apple Silicon): P.89 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md), closed 2026-12-16 with themes, settings pages and context-menu entries; plugins whose locators exist for x86-64 only stay off there until ported.
 - **CSS themes on Phoenix (since 1.2.0; Midnight's layout fixed in 1.3.0; Catppuccin, ClearVision and system24 built in since 1.3.9, Cyberpunk since 1.4.1, Modern Glass since 1.4.4):** Midnight's palette is a built-in theme, a theme's `[elements]` CSS rules style Discord's own panels ([`docs/element-rules.md`](element-rules.md), Windows x64 Stable first), `phoecord theme elements on|off|dump|reset|tree` records the element IDs to write them against, and PhoeCord's own overlay containers have IDs. Midnight's selector rules and layout (its islands) are done and checked live on Windows Stable; still to do: the other OSes' locators for the element rules where they miss.
 - More languages after English, Russian, Polish (1.0.8), Spanish (1.4.1) and Turkish (1.5.6).
 - The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: they were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 and later of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).

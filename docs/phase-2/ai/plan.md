@@ -787,6 +787,8 @@ On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with 
 
 ### 2.4.34. The locators new Phoenix builds still miss (ken: Linux, since 2026-12-22)
 
+**Closed 2026-12-24** (#1292, 1.5.10). The text below is the plan.
+
 The rest of 2.4.32 and issue #868. **Scope now:** the Linux misses of the build watch: Canary 2.0.102113 (issue #1220) and Stable 2.0.101989 (issue #1112), 297 of 309 on both since #1219; each miss with its reason is in [`docs/research/phoenix-linux.md`](../../research/phoenix-linux.md). Windows is done (320 of 320 on Stable 2.0.101989 and Canary 2.0.102113). **Steps:** run `phoecord sigs` on the Linux ELF of the build; for each miss, tell a drifted anchor (fix the locator, a second route rather than a new offset) from a target the Linux build does not have or the Linux loader does not use (then it belongs in the optional list, so the watch does not count it); check that no other cached build loses a target. **Done when:** the build watch finds everything it needs on the newest Linux Stable and Canary, the issues close, and `docs/RUNBOOK.md` and the plugins' rows name no Linux miss that is fixed.
 
 ## Stage 2.5. Checks after the release

@@ -1,6 +1,6 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 2 plugins
 
-The plugins of Phase 2 written from scratch, and the `1.x` plugins moved here from Phase 3's stage 3.2 (ruling 2026-12-07). Owner: Nanda. Plugins ported from existing code are Phase 2's task 2.4.27, not this plan.
+The plugins of Phase 2 written from scratch, and the `1.x` plugins moved here from Phase 3's stage 3.2 (ruling 2026-12-07). Owner: Nanda. Plugins ported from existing code are Phase 2's task 2.4.27, not this plan. **The plan is closed (2026-12-25): new tasks go to [Phase 3](../phase-3/README.md).**
 
 ## Step 0: ask who the developer is
 

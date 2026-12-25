@@ -67,7 +67,7 @@ Source: `docs/phase-1/ai/ledger.md`, decisions: 56.
 
 ## Phase 2. Phoenix Canary release
 
-Source: `docs/phase-2/ai/ledger.md`, decisions: 152.
+Source: `docs/phase-2/ai/ledger.md`, decisions: 154.
 
 - Ruling: task 2.2.1 (Ghidra / IDA project) is reassigned from matvee to Nanda (owner Nanda, 2026-11-25, "move 2.2.1 to Nanda" (translated)) — why: the project feeds the hook targets of 2.1.5–2.1.6 and 2.2.2, which Nanda owns — risk: Nanda's RE load grows; 2.2.5 (matvee) depends on the project
 - Ruling: the local Phase 2 work and the open pull requests go straight into main without a new PR, and other local branches and worktrees are deleted (owner Nanda, 2026-11-26, "Влей в main и запушь все на гитхаб (сразу в main, без PR) после проверь все открытые PR и тоже влей их в мейн" (translated: "merge into main and push everything to GitHub (straight into main, no PR), then check all open PRs and merge them into main too")) — why: the owner wants one up-to-date main — risk: the local work gets no PR review and CI runs only after the push
@@ -221,6 +221,8 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 152.
 - Ruling: the Linux port of the access-gate bypass (2.4.26) is our own code; the reference mod's own code may be taken for it where needed under the existing EUPL-1.2 reuse ruling (`docs/phase-2/AGENTS.md`, 2026-12-05), with no credit anywhere outside `LICENSES/` as that ruling already requires; craciu25yt (#906) tests it live, being the one already blocked (owner Nanda, 2026-12-16, "делаем свой обход, по необходимости берем у the reference mod (но нигде не говорим об этом), тестировать даем тому кто зарепортил" (translated: "we make our own bypass, taking from the reference mod where needed (but never saying so anywhere), the one who reported it does the testing")) — why: fastest path to a fix the project can actually ship under its own licence, verified by someone who can actually reproduce the block — risk: craciu25yt's account could be at some risk running an unreleased build, same class of risk the owner's own 2.1.3/2.4.26 rulings already accepted
 - Ruling: 2.4.34's Canary part (Canary 2.0.101917 and later) goes to buslan (owner Nanda, 2026-12-17, "До понедельника кену ничего не назначем. Все что есть перекидываем на других" (translated: "until Monday we assign nothing to ken; everything he has goes to others")) - why: buslan does his own Windows RE - risk: ken's open #1043 is merged as is; new Canary drift lands on buslan until 2026-12-21
 - Ruling: the Mac app is signed with PhoeCord's own free certificate instead of ad hoc, its key in the repository's secrets; changes the part of 2.4.5 Q8 about the Mac app, Windows and Linux files stay unsigned (owner Nanda, 2026-12-24, "yes" (translated) to exactly this proposal) — why: every update took Full Disk Access away — risk: a stolen key could sign an app that macOS takes for PhoeCord; a lost one makes everybody give the permission again
+- Ruling: code merged = task closed: a live check or a missing tester never keeps a task open, in any plan (owner Nanda, 2026-12-25, "ЕСЛИ КОД ЗАКОНЧЕН = ТАСК ЗАКРЫТ" (translated: "if the code is finished, the task is closed")) — why: 2.4.34 stood as open though ken had finished it — risk: a closed task may still have a bug nobody saw live; it is reported as an issue
+- Ruling: Phase 2 and the Phase 2 plugins plan are closed; new tasks go to Phase 3 (owner Nanda, 2026-12-25, "Phase2 и Phase2 pluigns закрываем" (translated: "we close Phase 2 and Phase 2 plugins")) — why: every task in them is done, removed or put off — risk: P.86 (ChannelTabs) stays put off in a closed plan
 
 ## Phase 2 plugins
 
@@ -289,7 +291,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 60.
 
 ## Phase 3. After v1.0
 
-Source: `docs/phase-3/ai/ledger.md`, decisions: 20.
+Source: `docs/phase-3/ai/ledger.md`, decisions: 21.
 
 - Ruling: PDSTheme in the setup moves to Phase 3 (after v1.0) as task 3.1, owned by ken for the UI and the RE and by Nanda for everything else (owner Nanda, 2026-12-04, "перенеси в этап 3 и назначь на Ken и Nanda. Ken - UI, RE. Nanda - Все иное" (translated: "move it to phase 3 and assign it to Ken and Nanda. Ken: UI, RE. Nanda: everything else")) — why: the owner's call; the task had no owner — risk: none
 - Ruling: Phase 3 gets its own plan folder, docs/phase-3/, shaped like Phase 2's, committed straight to main (owner Nanda, 2026-12-04, "сразу в main создай этап 3 и папку по аналогии с этапом 2" (translated: "create phase 3 and its folder straight in main, like phase 2")) — why: the owner's call — risk: none
@@ -311,3 +313,4 @@ Source: `docs/phase-3/ai/ledger.md`, decisions: 20.
 - Ruling: 3.4.6 (in-process transport on Linux) is deferred, not started (owner Nanda, 2026-12-12, "да" to "defer it in the plan") — why: the proxy already gives Linux the UI layer and plugins — risk: the early hooks that need in-process network stay off on Linux
 - Ruling: the private recon notes are published in the main repo as docs/re/notes/ (per-build addresses and offsets in words), without disassembly or decompiler listings, raw dumps, logs or personal data; the access-gate note stays private (owner Nanda, 2026-12-15, "да окей добавь их просто в мейн репозиторий (phoecord) в docs" (translated: "yes ok, just add them to the main repository (phoecord) in docs")) — why: plugin and theme authors can see how the client is built — risk: notes go stale with each build; Discord sees how PhoeCord reaches its client
 - Ruling: the locators macOS Canary 2.0.102215 lost are Phase 3's 3.5.1, owned by ctyzc (owner Nanda, 2026-12-25, "дай этот таск в phase3 исполнитель ctyzc" (translated: "put this task in phase 3, ctyzc does it")) — why: PhoeCord's settings pages are among them — risk: until it is done PhoeCord has no pages on that Canary on a Mac
+- Ruling: the two locators Windows Canary 2.0.102215 lost are Phase 3's 3.5.2, owned by ken (owner Nanda, 2026-12-25, "Да но в phase3" (translated: "yes, but in Phase 3")) — why: Phase 2 is closed — risk: until then ColorSighted's status marks and PinDMs' list sync do nothing on that Canary

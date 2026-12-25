@@ -1,6 +1,6 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 2
 
-Phase 2 brought PhoeCord to Desktop Phoenix: in-process transport, UI hooks, the theme engine and v1.0 (released 2026-12-12). One task is open: 2.4.34, the Linux locators (ken). Plugin tasks are in [`docs/phase-2-plugins/`](../phase-2-plugins/README.md). Owner: Nanda.
+Phase 2 brought PhoeCord to Desktop Phoenix: in-process transport, UI hooks, the theme engine and v1.0 (released 2026-12-12). **The plan is closed (2026-12-25): new tasks go to [Phase 3](../phase-3/README.md).** Owner: Nanda.
 
 ## Step 0: ask who the developer is
 
