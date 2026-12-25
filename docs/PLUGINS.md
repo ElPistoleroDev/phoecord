@@ -13,20 +13,20 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 | Layer | What it means | When | Count |
 |:---|:---|:---|---:|
 | 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | Phase 1 (stage 1.2) | 39 |
-| 🌐 + 🎨 | Data part in the proxy now (or a `/phoecord` command), on-screen part with UI hooks | Phase 1 + Phase 2 | 44 |
-| 🎨 UI | Needs hooks into the client's own code | Phase 2 (from stage 2.3) | 97 |
+| 🌐 + 🎨 | Data part in the proxy now (or a `/phoecord` command), on-screen part with UI hooks | Phase 1 + Phase 2 | 45 |
+| 🎨 UI | Needs hooks into the client's own code | Phase 2 (from stage 2.3) | 99 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | Phase 2 (stage 2.3) | 1 |
 | ♻️ Replaced | PhoeCord provides it natively in another form | as noted | 7 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | never | 17 |
 
-Total: 206 rows in the four tables below: 164 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 28 other desktop plugins. They do not count the 16 plugins under "Removed" or the 1 under "Archived". Counts are made from the rows by script (release 1.4.4, 2026-12-22); Phase 1, closed on 26.11.2026, shipped 67 of the first 183 rows, fully or in their network part.
+Total: 208 rows in the four tables below: 166 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 28 other desktop plugins. They do not count the 15 plugins under "Removed" or the 1 under "Archived". Counts are made from the rows by script (release 1.5.11, 2026-12-25); Phase 1, closed on 26.11.2026, shipped 67 of the first 183 rows, fully or in their network part.
 
 Release targets (owner's rulings, 2026-11-26), in the **v1.0** column of every table:
 
 | v1.0 | What it means | Count |
 |:---|:---|---:|
 | `v1.0` | In v1.0, network and on-screen parts: every 🌐 and 🌐 + 🎨 plugin, the theme engine (🖌️), 2.4.1's nine and the 🎨 plugins below | 84 |
-| `1.x` | After v1.0, until parity (USRBG and Decor since 2026-12-06, 3.2.7) | 79 |
+| `1.x` | After v1.0, until parity (USRBG and Decor since 2026-12-06, 3.2.7) | 82 |
 | `—` | No release target: ⛔ (17) and ♻️ (PhoeCord does it its own way, 7), SpotifyCrack (done as SpotifyTweaks' settings), TrustMeBro (ruled out; ReviewDB writes and FixImagesQuality's default mode are out too, their other parts stay) and 16 of the other desktop plugins, which ship without a v1.0 tag | 42 |
 
 The plugins removed by the owner (ShowHiddenChannels on 2026-11-26, FakeDeafenDetector on 2026-11-30, ServerInfo, localDevBadges and FavoriteAnything on 2026-12-12, and on 2026-12-13 VcNarrator, Questify, OpenInApp, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle) are in "Removed" and in none of these counts. GameActivityToggle, removed on 2026-12-13 too, is back (P.105, ruling 2026-12-19) and has its row again; so is BetterRoleContext, now that the role menus are located; so is NotificationVolume (P.103, ruling 2026-12-18).
