@@ -36,7 +36,7 @@ const topics = wikiPages(lang);
 
     {topics.map((topic) => (
       <>
-        <p class="wiki-group" id={topic.sections.some((sec) => sec.id === topic.slug) ? undefined : topic.slug}>{topic.title}</p>
+        <p class="wiki-group" id={topic.sections.some((sec) => sec.id === topic.slug) ? undefined : topic.slug}>{topic.short}</p>
         <p class="wiki-topic">{topic.lead}</p>
         {topic.sections.map((sec) => (
           <section class="wiki-sec" id={sec.id}>

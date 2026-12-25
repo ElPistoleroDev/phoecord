@@ -35,7 +35,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
-- The site has two parts for help, Guides and the Wiki. The wiki is seventeen pages in place of one, checked against the code: every plugin by topic, commands, `config.toml`, files and logs, privacy. The frequent questions are on the Guides page, each with an address of its own, and there are seven new guides (installing, updating, removing, moving, themes, logs, Discord does not start). A plugin's page says how to use it, where it works and whether it needs a restart. Old `/faq` and `/wiki#...` addresses lead to the new places, and the setup window's link opens the guide to Discord Phoenix.
+- The site has two parts for help, Guides and the Wiki. The wiki stays one page and has 96 sections in place of 26, checked against the code: every plugin by topic, commands, `config.toml`, files and logs, privacy. The frequent questions are on the Guides page, each with an address of its own, and there are seven new guides (installing, updating, removing, moving, themes, logs, Discord does not start). A plugin's page says how to use it, where it works and whether it needs a restart. Old `/faq` and `/wiki#...` addresses lead to the new places, and the setup window's link opens the guide to Discord Phoenix.
 - The terms of use moved from the repository's root to `docs/TERMS.md` and `docs/TERMS.ru.md`; the text, and where the archives put it, are the same. 115 old documents were deleted.
 - The site's plugin list names the release each plugin came with and filters by it, in place of the plan for 1.0.
 - The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
