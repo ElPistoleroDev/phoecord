@@ -7,6 +7,7 @@
 //! `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` (`presences`), `PRESENCES_REPLACE`,
 //! `GUILD_MEMBER_LIST_UPDATE` (each member's `presence`) and `PRESENCE_UPDATE`; your own
 //! platforms come from your sessions (`READY`'s `sessions`, `SESSIONS_REPLACE`), as in Vencord.
+//! A presence without `client_status` keeps the devices known before, unless it says offline.
 //! Traffic is never changed.
 //!
 //! # For a UI (task 2.4.9)
@@ -226,22 +227,35 @@ impl State {
         if let Some(u) = p.get("user") {
             self.learn(u);
         }
-        if let Some(id) = p.id_at(&["user", "id"]).or_else(|| p.id_at(&["user_id"])) {
-            let platforms = Platforms::from_presence(p);
-            // The presence's own status, else the most present platform's.
-            match p
-                .str_at(&["status"])
-                .map(Status::from_id)
-                .unwrap_or_else(|| platforms.indicators().iter().map(|i| i.status).min())
-            {
-                Some(status) => {
-                    self.shown.insert(id, (status, self.me));
-                }
-                None => {
-                    self.shown.remove(&id);
-                }
+        let Some(id) = p.id_at(&["user", "id"]).or_else(|| p.id_at(&["user_id"])) else {
+            return;
+        };
+        let status = p.str_at(&["status"]);
+        // An empty object: on no device. No object at all (member lists, many updates) says
+        // nothing about the devices.
+        let told = matches!(p.get("client_status"), Some(Val::Map(_)))
+            .then(|| Platforms::from_presence(p));
+        // The presence's own status, else the most present platform's.
+        let shown = match (status, &told) {
+            (Some(status), _) => Some(Status::from_id(status)),
+            (None, Some(on)) => Some(on.indicators().iter().map(|i| i.status).min()),
+            (None, None) => None,
+        };
+        match shown {
+            Some(Some(status)) => {
+                self.shown.insert(id, (status, self.me));
             }
-            self.set(id, platforms);
+            Some(None) => {
+                self.shown.remove(&id);
+            }
+            None => {}
+        }
+        match told {
+            Some(platforms) => self.set(id, platforms),
+            None if matches!(status, Some("offline" | "invisible")) => {
+                self.set(id, Platforms::default());
+            }
+            None => {}
         }
     }
 
@@ -712,6 +726,57 @@ mod tests {
             ]
         );
         assert_eq!(icons(&model, 6), []);
+    }
+
+    /// Member lists and many presence updates say the status and nothing about the devices.
+    #[test]
+    fn a_presence_without_devices_keeps_the_known_ones() {
+        let model = Presences::default();
+        let tell = |name: &str, d: &str| model.observe(name, &j(d), None);
+        let known = [(Platform::Mobile, Status::Online)];
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"status":"online","client_status":{"mobile":"online"}}"#,
+        );
+        tell(
+            "GUILD_MEMBER_LIST_UPDATE",
+            r#"{"guild_id":"9","ops":[{"op":"UPDATE","index":1,"item":{"member":{"user":{"id":"5"},
+               "presence":{"user":{"id":"5"},"status":"idle"}}}}]}"#,
+        );
+        assert_eq!(icons(&model, 5), known);
+        assert_eq!(model.status(5), Some(Status::Idle), "the ring follows");
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"status":"dnd","client_status":null}"#,
+        );
+        assert_eq!(icons(&model, 5), known);
+        // Only the user changed (a new name): neither the devices nor the status.
+        tell("PRESENCE_UPDATE", r#"{"user":{"id":"5","username":"ann"}}"#);
+        assert_eq!(icons(&model, 5), known);
+        assert_eq!(model.status(5), Some(Status::DoNotDisturb));
+        // Nothing known, nothing made up.
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"6"},"status":"online"}"#,
+        );
+        assert_eq!(icons(&model, 6), []);
+        assert_eq!(model.status(6), Some(Status::Online));
+        // Offline without devices, and no device at all, both end it.
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"status":"offline"}"#,
+        );
+        assert_eq!((icons(&model, 5), model.status(5)), (vec![], None));
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"status":"online","client_status":{"web":"online"}}"#,
+        );
+        assert_eq!(icons(&model, 5).len(), 1);
+        tell(
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"client_status":{}}"#,
+        );
+        assert_eq!((icons(&model, 5), model.status(5)), (vec![], None));
     }
 
     #[test]
