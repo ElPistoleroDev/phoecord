@@ -1127,3 +1127,38 @@ fn the_open_server_and_the_va_scaler_skip_are_one_place_on_the_given_builds() {
         );
     }
 }
+
+/// MediaPlaybackSpeed: the video slider's and the voice message button's patches are found, none
+/// overlaps another, and each is a store the loader can write whole.
+#[test]
+fn the_playback_speed_controls_are_found_on_the_given_builds() {
+    use phoecord_sigs::locate::playback_speed::{ALLOWED_LEN, video, voice};
+    let builds = ["PHOECORD_PHOENIX_EXE", "PHOECORD_PHOENIX_ELF"].map(std::env::var_os);
+    for path in builds.iter().flatten().flat_map(std::env::split_paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        for (what, found) in [("video", video(&ix)), ("voice", voice(&ix))] {
+            let mut patches = found.unwrap_or_else(|why| panic!("{name}: {what}: {why}"));
+            patches.sort_by_key(|p| p.site);
+            for p in &patches {
+                eprintln!(
+                    "{name}: {what} {:#x} {:02x?} -> {:02x?}",
+                    p.site,
+                    &p.shipped[..p.len],
+                    &p.patched[..p.len]
+                );
+                assert!(matches!(p.len, 1 | 2 | 4) && p.site % p.len == 0, "{name}");
+            }
+            for pair in patches.windows(2) {
+                assert!(pair[0].site + pair[0].len <= pair[1].site, "{name}");
+            }
+            if what == "voice" {
+                let (first, last) = (patches[0].site, patches[patches.len() - 1].site);
+                assert!(last - first < 2 * ALLOWED_LEN + 0x18, "{name}");
+            }
+        }
+    }
+}
