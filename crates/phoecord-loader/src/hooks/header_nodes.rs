@@ -14,10 +14,12 @@
 //! - the name's colour: the name producer takes it as its fourth argument, an `Option<Hsla>` by
 //!   pointer ([`NameColor`]); a detour on the producer passes a pointer to IrcColors' colour
 //!   instead, for the message the row is rendering;
-//! - what goes after the name: each header row adds the name with one `child_node(row, name)`
-//!   call (`call rel32`, one per display mode); that call is pointed at a detour which makes it,
-//!   then appends PhoeCord's text nodes to the row it returns, with the client's own node
-//!   functions, as the member list's marks are ([`super::member_nodes`], live since 2026-12-10).
+//! - what goes after the name: each display mode's header adds the name to its line with one
+//!   `child_node(line, name)` call, then the badges and the time (sigs' `name_line`); that call is
+//!   pointed at a detour which makes it, then appends PhoeCord's text nodes to the line it
+//!   returns, with the client's own node functions, as the member list's marks are
+//!   ([`super::member_nodes`], live since 2026-12-10). The call one level up adds the whole line
+//!   into the message's column (Stable 2.0.102170): pieces appended there took a line of their own.
 //!
 //! Nothing is wrapped, moved or written into an element: the client builds its nodes and lays
 //! them out itself, so nothing here can hand GPUI an element it never prepaints (the

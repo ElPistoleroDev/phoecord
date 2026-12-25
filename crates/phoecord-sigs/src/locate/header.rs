@@ -717,6 +717,95 @@ fn reads_color_tag(ix: &Index<'_>, producer: usize) -> bool {
 }
 
 /// The functions holding the header name calls.
+/// The calls that put what follows the author's name on the name's own line, one per builder:
+/// each builder hands a helper only it calls what goes before the name, then the name
+/// (`child_node(child_node(line, before), wrapper(name))`), and the helper adds the badges and the
+/// time to that line after it. A node added by the second call so lands after the name and before
+/// the time. [`MessageHeader::sites`] can be the call adding the whole line into the message's
+/// column (Stable 2.0.102170), where an added node takes a line of its own.
+pub fn name_line(ix: &Index<'_>, header: &MessageHeader) -> Found<Vec<usize>> {
+    builders(header)
+        .into_iter()
+        .map(|builder| builder_line(ix, builder, header.child_node))
+        .collect()
+}
+
+fn builder_line(ix: &Index<'_>, builder: usize, child_node: usize) -> Found<usize> {
+    let isa = ix.isa;
+    let (Some(node), Some(child), Some(third)) = (isa.arg(0), isa.arg(1), isa.arg(2)) else {
+        return Err("no argument registers".to_owned());
+    };
+    let mut sites = Vec::new();
+    for step in ix.func(builder)?.flat_steps() {
+        let Op::Call(helper) = step.op else {
+            continue;
+        };
+        let Ok(helper) = ix.func(helper) else {
+            continue;
+        };
+        if helper.only_flat_callers(&[builder]) != Some(1) {
+            continue;
+        }
+        let inner = helper.flat_steps();
+        for (at, call) in inner.iter().enumerate() {
+            if call.op != Op::Call(child_node) {
+                continue;
+            }
+            // Onto what the call adding the helper's second argument gave back.
+            let onto_before = feeder(isa, &inner, at, node).is_some_and(|(from, callee)| {
+                callee == child_node && carries(isa, &inner, from, child, child)
+            });
+            // A wrapper of the helper's third argument.
+            let adds_name = feeder(isa, &inner, at, child)
+                .is_some_and(|(from, _)| carries(isa, &inner, from, third, node));
+            if onto_before && adds_name {
+                sites.push(*call);
+            }
+        }
+    }
+    let call = one("header name line add", &sites)?;
+    if matches!(isa, Isa::X86_64 { .. }) && !rows::hookable(ix, &call) {
+        return Err(format!(
+            "the header name line call at {:#x} cannot be hooked",
+            call.at
+        ));
+    }
+    Ok(call.at)
+}
+
+/// `style_mut(&mut node) -> *mut StyleRefinement`: what every style setter of a node calls first.
+/// Read off `text_color`, whose setter calls it and then writes the colour's tag where GPUI's
+/// `StyleRefinement` keeps the text colour.
+pub fn node_style(ix: &Index<'_>, text: &NodeText) -> Found<usize> {
+    /// `StyleRefinement::text.color`, as `element writes` decodes it.
+    const TEXT_COLOR: isize = 0x88;
+    /// How many steps after `style_mut` the tag is written.
+    const REACH: usize = 4;
+    let ret = ix.isa.ret();
+    let found = ix
+        .func(text.color)?
+        .flat_steps()
+        .iter()
+        .filter_map(|step| match step.op {
+            Op::Call(setter) => Some(ix.func(setter).ok()?.flat_steps()),
+            _ => None,
+        })
+        .filter_map(|steps| {
+            let at = steps.iter().position(flow::calls)?;
+            let Op::Call(style_mut) = steps[at].op else {
+                return None;
+            };
+            steps[at + 1..steps.len().min(at + 1 + REACH)]
+                .iter()
+                .any(|step| {
+                    matches!(step.op, Op::Store { base, offset: TEXT_COLOR, size: 4, .. } if base == ret)
+                })
+                .then_some(style_mut)
+        })
+        .collect::<Vec<_>>();
+    only(found, "node style_mut")
+}
+
 fn builders(header: &MessageHeader) -> Vec<usize> {
     let mut builders = header
         .sites
@@ -1240,6 +1329,73 @@ mod tests {
     }
 
     const CALL: [u8; 5] = [0xe8, 0, 0, 0, 0];
+
+    /// The name line of a builder and its helper, with the name (the helper's third argument)
+    /// wrapped when `wraps_name`: the helper adds what goes before the name, then the name.
+    fn line(wraps_name: bool) -> Found<usize> {
+        const EH: usize = BASE + 0x1000;
+        const CHILD_NODE: usize = BASE;
+        const WRAPPER: usize = BASE + 0x10;
+        const HELPER: usize = BASE + 0x20;
+        const BUILDER: usize = BASE + 0x80;
+        fn call(code: &mut Vec<u8>, to: usize) {
+            let next = BASE + code.len() + 5;
+            let rel = i32::try_from(to as i64 - next as i64).unwrap();
+            code.push(0xe8);
+            code.extend(rel.to_le_bytes());
+        }
+        let mut code = vec![0xc3];
+        code.resize(WRAPPER - BASE, 0xcc);
+        code.push(0xc3);
+        code.resize(HELPER - BASE, 0xcc);
+        // sub rsp, 28h; mov rsi, rdx; mov rdi, r8; mov rdx, rsi
+        code.extend([0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0xd6, 0x4c, 0x89, 0xc7]);
+        code.extend([0x48, 0x89, 0xf2]);
+        call(&mut code, CHILD_NODE);
+        // mov rbx, rax; mov rcx, rdi (or rsi: a wrapper of something else)
+        code.extend([
+            0x48,
+            0x89,
+            0xc3,
+            0x48,
+            0x89,
+            if wraps_name { 0xf9 } else { 0xf1 },
+        ]);
+        call(&mut code, WRAPPER);
+        // mov rcx, rbx; mov rdx, rax
+        code.extend([0x48, 0x89, 0xd9, 0x48, 0x89, 0xc2]);
+        call(&mut code, CHILD_NODE);
+        // add rsp, 28h; ret
+        code.extend([0x48, 0x83, 0xc4, 0x28, 0xc3]);
+        let helper_end = BASE + code.len();
+        code.resize(BUILDER - BASE, 0xcc);
+        call(&mut code, HELPER);
+        code.push(0xc3);
+        let ranges = [
+            (CHILD_NODE, CHILD_NODE + 1, None),
+            (WRAPPER, WRAPPER + 1, None),
+            (HELPER, helper_end, None),
+            (BUILDER, BASE + code.len(), None),
+        ];
+        let mut img: Image<'_> = image(Format::Elf, code);
+        img.segments.push(Segment {
+            addr: EH,
+            bytes: test_eh_frame(EH, &ranges).into(),
+            executable: false,
+            writable: false,
+        });
+        img.eh_frame_hdr = Some(EH);
+        let ix = Index::new(&img, Isa::X86_64 { win64: true });
+        builder_line(&ix, BUILDER, CHILD_NODE)
+    }
+
+    #[test]
+    fn the_name_line_is_the_add_of_the_wrapped_name_after_what_goes_before_it() {
+        // The second `child_node` call, not the first: an added node lands after the name.
+        let site = line(true).unwrap();
+        assert!(site > BASE + 0x20 + 0x12, "{site:#x}");
+        assert!(line(false).is_err());
+    }
 
     #[test]
     fn only_a_small_function_moving_its_second_argument_is_the_text_push() {

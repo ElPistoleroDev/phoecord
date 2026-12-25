@@ -715,6 +715,27 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "header name line",
+        families: DESKTOP,
+        run: |ix| {
+            header::message_header(ix)
+                .and_then(|found| header::name_line(ix, &found))
+                .map(|sites| format!("{sites:x?}"))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "node style",
+        families: DESKTOP,
+        run: |ix| {
+            header::message_header(ix)
+                .and_then(|found| header::node_text(ix, &found))
+                .and_then(|text| header::node_style(ix, &text))
+                .map(|func| format!("{func:#x}"))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "header name color",
         families: DESKTOP,
         run: |ix| {

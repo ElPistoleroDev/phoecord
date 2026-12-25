@@ -726,8 +726,12 @@ pub fn header_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Heade
             "neither the header's text functions nor its name colour were found".to_owned(),
         );
     }
+    // Where the pieces go: on the name's own line where that call is found, else after the call
+    // the header's own locator names.
+    let sites = locate::header::name_line(ix, &header)
+        .unwrap_or_else(|_| header.sites.iter().map(|site| site.site).collect());
     Ok(HeaderNodes {
-        sites: header.sites.iter().map(|site| rva(site.site)).collect(),
+        sites: sites.into_iter().map(rva).collect(),
         child_node: rva(header.child_node),
         text,
         name_color,
@@ -755,6 +759,10 @@ pub struct MemberNodes {
     pub text_color: usize,
     /// `push_text(node, &SmolStr) -> node`.
     pub push_text: usize,
+    /// `style_mut(&mut node)`, the node's `StyleRefinement`: what lets a staff tag give way
+    /// before the name. `None` leaves the tag as wide as its text.
+    #[serde(default)]
+    pub style: Option<usize>,
     /// The message header's node SVG leaf (`new` and `push` as RVAs): the client's bundled
     /// icons as nodes. `None` leaves the platform marks as text glyphs.
     pub svg: Option<locate::header::NodeSvg>,
@@ -783,6 +791,7 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
         node_new: rva(text.new),
         text_color: rva(text.color),
         push_text: rva(text.push),
+        style: locate::header::node_style(ix, &text).ok().map(rva),
         svg: header.svg.ok().map(|svg| locate::header::NodeSvg {
             new: rva(svg.new),
             push: rva(svg.push),
