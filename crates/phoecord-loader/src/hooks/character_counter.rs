@@ -54,8 +54,9 @@ fn at() -> Placement {
 
 static DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/// The pieces of "`count`/`limit`".
-pub fn pieces(count: usize, limit: usize) -> Vec<&'static str> {
+/// The pieces of "`count`/`limit`", with "×`parts`" after them when the text goes out as several
+/// messages (SplitLargeMessages).
+pub fn pieces(count: usize, limit: usize, parts: usize) -> Vec<&'static str> {
     let digits = |n| {
         Counter::digits(n)
             .into_iter()
@@ -64,6 +65,8 @@ pub fn pieces(count: usize, limit: usize) -> Vec<&'static str> {
     digits(count)
         .chain(std::iter::once("/"))
         .chain(digits(limit))
+        .chain((parts > 1).then_some(" \u{d7}"))
+        .chain(digits(parts).filter(|_| parts > 1))
         .collect()
 }
 
@@ -91,8 +94,10 @@ fn row_style(tone: Tone) -> Style {
     }
 }
 
-/// What the count in the client's button row shows (count, limit, tone); `None`: nothing.
-static SHOWN: Mutex<Option<(usize, usize, Tone)>> = Mutex::new(None);
+/// The count, the limit, how many messages the text becomes and the colour.
+type Shown = (usize, usize, usize, Tone);
+/// What the count in the client's button row shows; `None`: nothing.
+static SHOWN: Mutex<Option<Shown>> = Mutex::new(None);
 /// When the button row's render last ran ([`now_ms`], 0 never): while it does, the count is drawn
 /// there, left of the buttons and as high as they are, and not pinned over the composer.
 static ROW_SEEN: AtomicU32 = AtomicU32::new(0);
@@ -105,7 +110,7 @@ fn row_active() -> bool {
 }
 
 /// Sets what the row shows; whether that is not what it showed.
-fn show(value: Option<(usize, usize, Tone)>) -> bool {
+fn show(value: Option<Shown>) -> bool {
     match SHOWN.lock() {
         Ok(mut shown) => std::mem::replace(&mut *shown, value) != value,
         Err(_) => false,
@@ -132,8 +137,11 @@ fn row_style_in_row(tone: Tone) -> Style {
 /// each draw from [`SHOWN`], `None` when there is nothing to show.
 pub fn lead(builders: Builders) -> crate::hooks::chat_bar::Lead {
     std::sync::Arc::new(move || {
-        let (count, limit, tone) = SHOWN.lock().ok().and_then(|s| *s)?;
-        let children: Vec<Child> = pieces(count, limit).into_iter().map(Child::Text).collect();
+        let (count, limit, parts, tone) = SHOWN.lock().ok().and_then(|s| *s)?;
+        let children: Vec<Child> = pieces(count, limit, parts)
+            .into_iter()
+            .map(Child::Text)
+            .collect();
         let block = Block {
             style: Style {
                 shrink: Some(0.0),
@@ -184,13 +192,16 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CounterRow<M> {
             return;
         }
         let shown = SHOWN.lock().ok().and_then(|s| *s);
-        let Some((count, limit, tone)) = shown else {
+        let Some((count, limit, parts, tone)) = shown else {
             return;
         };
         if !holds_element(&self.memory, call.out) && !holds_nothing(&self.memory, call.out) {
             return;
         }
-        let children: Vec<Child> = pieces(count, limit).into_iter().map(Child::Text).collect();
+        let children: Vec<Child> = pieces(count, limit, parts)
+            .into_iter()
+            .map(Child::Text)
+            .collect();
         let block = Block {
             style: row_style_in_row(tone),
             children: &children,
@@ -413,6 +424,8 @@ pub struct CharacterCounterHook<M> {
     reads: AtomicU32,
     /// When the next frame is due ([`now_ms`]); 0 when none is pending.
     due: AtomicU32,
+    /// The last text over the limit, that limit, and the messages it becomes.
+    parts: Mutex<(String, usize, usize)>,
 }
 
 impl<M: Memory + Send + Sync + 'static> CharacterCounterHook<M> {
@@ -447,12 +460,26 @@ impl<M: Memory + Send + Sync + 'static> CharacterCounterHook<M> {
             asked_in_vain: AtomicBool::new(false),
             reads: AtomicU32::new(0),
             due: AtomicU32::new(0),
+            parts: Mutex::default(),
         };
         (hook.log)(&format!(
             "character counter: on, waiting for the composer (frame requests: {})",
             if frames_on { "on" } else { "off" }
         ));
         hook
+    }
+
+    /// How many messages SplitLargeMessages makes of `text`, worked out once for each text; 0 when
+    /// it does not.
+    fn parts_of(&self, text: &str, limit: usize) -> usize {
+        let Ok(mut last) = self.parts.lock() else {
+            return 0;
+        };
+        if last.0 != text || last.1 != limit {
+            let parts = crate::hooks::send_limit::parts(text, limit).unwrap_or(0);
+            *last = (text.to_owned(), limit, parts);
+        }
+        last.2
     }
 
     fn turn_off(&self, why: &str) {
@@ -464,7 +491,7 @@ impl<M: Memory + Send + Sync + 'static> CharacterCounterHook<M> {
 
     /// Sets what the button row shows; the row was drawn inside this render with what the render
     /// before set, so a change asks for one more render.
-    fn show_now(&self, call: &RenderCall, value: Option<(usize, usize, Tone)>) {
+    fn show_now(&self, call: &RenderCall, value: Option<Shown>) {
         if show(value)
             && let Some(frames) = &self.frames
         {
@@ -596,9 +623,18 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
             self.show_now(call, None);
             return;
         };
+        // SplitLargeMessages: how many messages a text over the limit becomes.
+        let parts = if counter.count > counter.limit {
+            self.parts_of(&text, counter.limit)
+        } else {
+            1
+        };
         // The button row draws the count, left of the buttons, while its render runs.
         if row_active() {
-            self.show_now(call, Some((counter.count, counter.limit, counter.tone)));
+            self.show_now(
+                call,
+                Some((counter.count, counter.limit, parts, counter.tone)),
+            );
             if !self.drawn.swap(true, Ordering::AcqRel) {
                 (self.log)("character counter: drawn (in the button row)");
             }
@@ -609,7 +645,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
         if !holds_element(&self.memory, call.out) {
             return self.turn_off("the render's output is not an element");
         }
-        let children: Vec<Child> = pieces(counter.count, counter.limit)
+        let children: Vec<Child> = pieces(counter.count, counter.limit, parts)
             .into_iter()
             .map(Child::Text)
             .collect();
@@ -755,8 +791,16 @@ mod tests {
 
     #[test]
     fn pieces_spell_count_and_limit() {
-        assert_eq!(pieces(152, 2000), ["1", "5", "2", "/", "2", "0", "0", "0"]);
-        assert_eq!(pieces(4, 4000), ["4", "/", "4", "0", "0", "0"]);
+        assert_eq!(
+            pieces(152, 2000, 1),
+            ["1", "5", "2", "/", "2", "0", "0", "0"]
+        );
+        assert_eq!(pieces(4, 4000, 0), ["4", "/", "4", "0", "0", "0"]);
+        assert_eq!(
+            pieces(2100, 2000, 2).concat(),
+            "2100/2000 \u{d7}2",
+            "SplitLargeMessages"
+        );
     }
 
     // As above: the stand-in context is read through the Windows memory check.
