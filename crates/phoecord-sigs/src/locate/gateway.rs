@@ -6,7 +6,7 @@ use crate::arm64::Insn;
 use crate::{
     Found,
     index::{
-        Func, Index, Native, Op, Step, Value,
+        Func, Index, Isa, Native, Op, Step, Value,
         flow::{self, Val},
     },
     locate::{entry_hookable, regs_of},
@@ -113,10 +113,8 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
         .filter_map(|func| {
             let steps = func.steps();
             let lock = locks[steps.iter().find_map(touches)?];
-            let pushes = steps.iter().any(|step| {
-            matches!(step.op, Op::Store { offset, size: 8, .. } if offset == lock + OBSERVERS_LEN)
-         });
-            (pushes && vtables_passed(ix, &func) >= MIN_OBSERVERS).then_some((func.start, lock))
+            (pushes(ix.isa, &steps, lock) && vtables_passed(ix, &func) >= MIN_OBSERVERS)
+                .then_some((func.start, lock))
         })
         .collect::<Vec<(usize, isize)>>();
     // macOS x64 takes its locks from the dispatcher, where a lock word at 8
@@ -130,6 +128,18 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
     let (register, lock) = one("dispatch observer registration", &found)?;
     entry_hookable(ix, register)?;
     Ok(DispatchObservers { register, lock })
+}
+
+/// Whether `steps` store the length of the list whose lock word is at `lock` of the client.
+///
+/// The client is behind a pointer, so a slot of the function's own frame as far from the stack
+/// pointer is not it: Linux Canary 2.0.102219 boxes `0x3B8` bytes, one of the locks, in a
+/// function that 38 others give a vtable, and writes `[rsp + 0x3D0]`.
+fn pushes(isa: Isa, steps: &[Step], lock: isize) -> bool {
+    steps.iter().any(|step| {
+        matches!(step.op, Op::Store { base, offset, size: 8, .. }
+            if offset == lock + OBSERVERS_LEN && base != isa.sp())
+    })
 }
 
 /// How many distinct addresses `func`'s callers load into its third argument
@@ -372,4 +382,32 @@ fn poll_next(ix: &Index<'_>, vtable: usize) -> Option<usize> {
     let [drop_fn, _, _, poll, size_hint] = vtable_words::<5>(ix, vtable)?;
     (ix.image.is_function(drop_fn) && ix.image.is_function(poll) && ix.image.is_code(size_hint))
         .then_some(poll)
+}
+
+#[cfg(all(test, desktop_locators))]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    #[test]
+    fn a_list_is_pushed_to_through_the_client_not_in_the_frame() {
+        let isa = Isa::X86_64 { win64: false };
+        let pushes = |code: &[u8], lock| {
+            let img = image(Format::Elf, code.to_vec());
+            pushes(isa, &op::decode(&img, isa, BASE, BASE + code.len()), lock)
+        };
+        // mov [r13 + 0x8978], rbp: the observers' registration.
+        let list = [0x49, 0x89, 0xAD, 0x78, 0x89, 0, 0];
+        assert!(pushes(&list, 0x8960));
+        assert!(!pushes(&list, 0x8968));
+        // mov [rsp + 0x3d0], rbp: a slot of the frame.
+        let frame = [0x48, 0x89, 0xAC, 0x24, 0xD0, 0x03, 0, 0];
+        assert!(!pushes(&frame, 0x3B8));
+    }
 }
