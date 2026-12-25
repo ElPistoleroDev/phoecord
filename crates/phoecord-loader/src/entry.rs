@@ -535,6 +535,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_sounds(log);
             patched |= install_loading_tip(log);
             patched |= install_quick_switcher(log);
+            patched |= install_message_box(log, sigs, text, &v);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -2632,6 +2633,71 @@ fn install_sounds(log: &Logger) -> bool {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
+        false
+    }
+}
+
+/// The message box's plugins that are on: SplitLargeMessages' detours on the length check and
+/// FormattingBar's on the bar over selected text, from the structural `send limit` and
+/// `format bar` layouts. Each is put in by itself, so a miss turns off that one alone. Returns
+/// whether any is in place.
+fn install_message_box(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::{format_bar, send_limit};
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(config) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("split_large_messages, formatting_bar: off (hook set poisoned)");
+            return false;
+        };
+        let mut any = false;
+        let mut put = |id: &str, prepare: &dyn Fn(&mut crate::hook::HookSet) -> Option<String>| {
+            let before = set.len();
+            let Some(on) = prepare(&mut set) else {
+                return;
+            };
+            match set.install_since(before) {
+                Ok(()) => {
+                    log.log(&on);
+                    any = true;
+                }
+                Err(e) => log.log(&format!("{id}: not installed ({e})")),
+            }
+        };
+        // SAFETY (both): the structural locators ran on the host exe's image, which is at `base`,
+        // and the allocator is the unique match of its locator there.
+        put(send_limit::ID, &|set| unsafe {
+            send_limit::prepare_configured(log, set, base, &config)
+        });
+        put(format_bar::ID, &|set| unsafe {
+            let alloc = scan.allocator().map(|a| base + a.rva as usize);
+            let alloc = alloc.map_err(|e| e.to_string());
+            format_bar::prepare_configured(log, set, base, &config, alloc)
+        });
+        any
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (log, sigs, text, v);
         false
     }
 }

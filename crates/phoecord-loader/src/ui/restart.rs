@@ -66,6 +66,10 @@ pub const AT_START: &[&str] = &[
     phoecord_plugins::active_account_notifications::PLUGIN_ID,
     // LoadingQuotes' detour on the loading tips (`hooks::loading_tip`); its settings are live.
     crate::hooks::loading_tip::ID,
+    // The detours on the message box's length check (`hooks::send_limit`) and on the bar over
+    // selected text (`hooks::format_bar`); their settings are live.
+    crate::hooks::send_limit::ID,
+    crate::hooks::format_bar::ID,
     // SoundboardToVoice's detour in the voice engine (`hooks::mic_block`); its settings are live.
     phoecord_plugins::soundboard_to_voice::PLUGIN_ID,
     crate::oneko_window::ID,

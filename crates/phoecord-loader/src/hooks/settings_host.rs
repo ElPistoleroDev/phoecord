@@ -771,7 +771,8 @@ impl Host {
 
     /// What of the config the loader itself holds follows it at once: the plugins' own buttons
     /// (`showButton`), NotificationVolume's volumes, SecretRingToneEnabler's tone, LoadingQuotes'
-    /// quotes, what QuickSwitcherFilter does with other people and WebScreenShare's choices.
+    /// quotes, what QuickSwitcherFilter does with other people, WebScreenShare's choices, how many
+    /// messages SplitLargeMessages makes and FormattingBar's buttons.
     fn apply_now(&self) {
         lock(&self.cache).config = None;
         let config = self.config();
@@ -779,6 +780,8 @@ impl Host {
         crate::hooks::sounds::apply(&config);
         crate::hooks::loading_tip::apply(&config);
         crate::hooks::quick_switcher::apply(&config);
+        crate::hooks::send_limit::apply(&config);
+        crate::hooks::format_bar::apply(&config);
         crate::hooks::web_screen_share::apply(&config);
     }
 

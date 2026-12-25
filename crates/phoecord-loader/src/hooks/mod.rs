@@ -221,6 +221,8 @@ pub mod engine_module;
 /// FakeNitro's received emoji and stickers pushed by the proxy for message rows.
 #[cfg(feature = "dll")]
 pub mod fake_pictures;
+/// FormattingBar: a code block button in the client's bar over selected text.
+pub mod format_bar;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
@@ -352,6 +354,8 @@ pub mod search_menu;
 pub mod secondary;
 /// PhoeCord's settings pages as the client's elements (task 2.3.24).
 pub mod section_draw;
+/// SplitLargeMessages: a long text gets through the message box's length check.
+pub mod send_limit;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;

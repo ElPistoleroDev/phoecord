@@ -7,7 +7,8 @@
 //! recorder), `header_nodes` (the message header's name hooks on 2.0.x), `panel_room` (the lists' room
 //! under SpotifyControls' card), `hover_bar` (Translate's button in the client's message toolbar),
 //! `member_header` and `voice_colours` (RoleColorEverywhere's role headers and voice users),
-//! `dm_name` (UserVoiceShow's badge in the DM list).
+//! `dm_name` (UserVoiceShow's badge in the DM list), `send_limit` (SplitLargeMessages' way past the
+//! length check) and `format_bar` (FormattingBar's buttons).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";
