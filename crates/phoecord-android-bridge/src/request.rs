@@ -245,7 +245,7 @@ mod tests {
         expected.extend([174, 1, 3, 204, 0, 0, 0]);
         // The body may be compressed: it is not JSON to us, and answered all the same.
         for body in [&br#"{"events":[]}"#[..], b"\x1f\x8b\x08", b""] {
-            let answer = bridge.on_invoke(&request("POST", SCIENCE, body));
+            let answer = bridge.on_invoke(None, &request("POST", SCIENCE, body));
             let Invoke::Answer { event } = answer else {
                 panic!("{answer:?}");
             };
@@ -262,7 +262,7 @@ mod tests {
             "https://DISCORD.com:443/api/v9/metrics/v2?a=b",
             "https://canary.discord.com/api/v10/track#x",
         ] {
-            let answer = bridge.on_invoke(&request("POST", url, b""));
+            let answer = bridge.on_invoke(None, &request("POST", url, b""));
             assert!(matches!(answer, Invoke::Answer { .. }), "{url}");
         }
     }
@@ -274,7 +274,7 @@ mod tests {
         cfg.set_enabled("no_track", false).unwrap();
         bridge.engine().apply(cfg);
         assert_eq!(
-            bridge.on_invoke(&request("POST", SCIENCE, b"{}")),
+            bridge.on_invoke(None, &request("POST", SCIENCE, b"{}")),
             Invoke::Pass
         );
     }
@@ -315,11 +315,11 @@ mod tests {
             ("drawing operations", vec![0; 64]),
             ("nothing", Vec::new()),
         ] {
-            assert_eq!(bridge.on_invoke(&frame), Invoke::Pass, "{what}");
+            assert_eq!(bridge.on_invoke(None, &frame), Invoke::Pass, "{what}");
         }
         let mut reply = request("POST", SCIENCE, b"{}");
         reply[0] = 2;
-        assert_eq!(bridge.on_invoke(&reply), Invoke::Pass);
+        assert_eq!(bridge.on_invoke(None, &reply), Invoke::Pass);
     }
 
     #[test]
@@ -331,17 +331,20 @@ mod tests {
         original[6] = 6;
         let head = original.len() - br#"{"content":"a"}"#.len();
         let expected = [&original[..head], br#"{"content":"changed"}"#].concat();
-        assert_eq!(bridge.on_invoke(&original), Invoke::Replace(expected));
+        assert_eq!(bridge.on_invoke(None, &original), Invoke::Replace(expected));
         // An upload is not JSON: no plugin gets to change it.
         assert_eq!(
-            bridge.on_invoke(&request("POST", MESSAGES, b"--boundary\r\n")),
+            bridge.on_invoke(None, &request("POST", MESSAGES, b"--boundary\r\n")),
             Invoke::Pass
         );
     }
 
     #[test]
     fn an_answer_of_a_plugin_carries_its_body() {
-        let answer = bridge().on_invoke(&request("GET", "https://discord.com/api/v9/answer", b""));
+        let answer = bridge().on_invoke(
+            None,
+            &request("GET", "https://discord.com/api/v9/answer", b""),
+        );
         let Invoke::Answer { event } = answer else {
             panic!("{answer:?}");
         };
@@ -356,20 +359,20 @@ mod tests {
         let bridge = bridge();
         let whole = request("POST", SCIENCE, b"");
         for cut in 0..whole.len() {
-            assert_eq!(bridge.on_invoke(&whole[..cut]), Invoke::Pass, "{cut}");
+            assert_eq!(bridge.on_invoke(None, &whole[..cut]), Invoke::Pass, "{cut}");
         }
         for at in 0..whole.len() {
             for value in [0, 9, 0x7f, 0xff] {
                 let mut damaged = whole.clone();
                 damaged[at] = value;
-                let _ = bridge.on_invoke(&damaged);
+                let _ = bridge.on_invoke(None, &damaged);
             }
         }
         // A value we do not know, in a field we do not read.
         let mut fields = arguments("POST", SCIENCE);
         *fields.last_mut().unwrap() = 9;
         assert_eq!(
-            bridge.on_invoke(&frame(43, 168, &fields, b"")),
+            bridge.on_invoke(None, &frame(43, 168, &fields, b"")),
             Invoke::Pass
         );
     }
@@ -391,7 +394,7 @@ mod tests {
             (read.id, read.account),
             (u32::MAX, Some(123456789012345678))
         );
-        let Invoke::Answer { event } = bridge().on_invoke(&frame(43, 168, &args, b"")) else {
+        let Invoke::Answer { event } = bridge().on_invoke(None, &frame(43, 168, &args, b"")) else {
             panic!("not answered");
         };
         // As Java writes a number over 31 bits.

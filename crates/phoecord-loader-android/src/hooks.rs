@@ -304,7 +304,7 @@ unsafe fn on_invoke(
             bytes.as_mut_ptr().cast()
         );
         start::answered_route();
-        match hooked.bridge.on_invoke(&bytes) {
+        match hooked.bridge.on_invoke(guest, &bytes) {
             Invoke::Pass => Decision::Pass,
             Invoke::Replace(bytes) => match jvm::new_bytes(env, &bytes) {
                 Ok(array) => Decision::Replace(array),
