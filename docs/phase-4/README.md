@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks for release 1.6.0: 1 closed as not needed (4.2.6), 20 in work.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.6.0: 1 closed (4.1.2), 1 not needed (4.2.6), 19 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -25,7 +25,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
 | **4.1.1** | Safe mode: after two bad starts in a row PhoeCord starts with every plugin off and says so; easy to switch off | Nanda | 🛠 in work |
-| **4.1.2** | PlatformIndicators keeps the device icons when a presence has no devices in it; PinDMs learns the DMs of `READY_SUPPLEMENTAL`; the same two mistakes looked for in the other plugins | Nanda | 🛠 in work |
+| **4.1.2** | PlatformIndicators keeps the device icons when a presence has no devices in it; PinDMs learns the DMs of `READY_SUPPLEMENTAL`; the same two mistakes looked for in the other plugins | Nanda | ✅ closed (2026-12-25) |
 | **4.1.3** | GitHub flags a pull request that makes PhoeCord clearly slower or heavier | Nanda | 🛠 in work |
 
 ### Stage 4.2. Chat

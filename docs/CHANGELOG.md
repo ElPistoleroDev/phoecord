@@ -10,6 +10,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - The site's plugin list names the release each plugin came with and filters by it, in place of the plan for 1.0.
 - The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
 
+### Fixed
+
+- PlatformIndicators: a friend's device icons no longer vanish when Discord sends their status without the list of devices (member lists and many updates do). The same for BetterActivities' activity icons and for SpotifyControls' track. RadialStatus's ring keeps its colour when an update says nothing about the status.
+- PinDMs did not know the direct messages Discord sends right after sign-in (`READY_SUPPLEMENTAL`'s `lazy_private_channels`), only the ones of `READY`. The same in MutualGroupDMs, OnePingPerDM, ReadAllNotificationsButton, ReadReceipts, rmcord, UserVoiceShow, ViewIcons, RelationshipNotifier, QuestMaster and the lists of who is in a DM call.
+- RelationshipNotifier names a group without a name of its own by its people when Discord lists them by id only.
+- With several accounts signed in and PhoeCord working inside Discord (no proxy), the second part of a sign-in (`READY_SUPPLEMENTAL`) counts for the account that signed in, not for the one that last opened a channel.
+
 ## [1.5.11] - 2026-12-25
 
 ### Added
