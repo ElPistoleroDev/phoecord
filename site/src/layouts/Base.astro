@@ -51,6 +51,7 @@ const tabs = [
   { href: "/", label: s.nav.home, icon: "home" },
   { href: "/plugins", label: s.nav.plugins, icon: "plugins" },
   { href: "/download", label: s.nav.download, icon: "download" },
+  { href: "/guides", label: s.nav.guides, icon: "guides" },
   { href: "/wiki", label: s.nav.wiki, icon: "wiki" },
 ] as const;
 const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLang(l, noindex ? "/" : path) }));

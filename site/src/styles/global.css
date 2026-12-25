@@ -518,12 +518,12 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .menu { display: none; }
   .nav-inner > .lang { display: flex; margin-left: auto; }
   .tabbar {
-    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
     background: var(--glass-strong); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     view-transition-name: site-tabbar;
   }
-  .tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; color: var(--muted); font: 600 13px var(--font); }
+  .tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; color: var(--muted); font: 600 11.5px var(--font); white-space: nowrap; }
   .tabbar svg { width: 24px; height: 24px; }
   .tabbar a[aria-current="page"] { color: var(--text); }
   .tabbar a[aria-current="page"] svg { color: var(--flame-1); }
