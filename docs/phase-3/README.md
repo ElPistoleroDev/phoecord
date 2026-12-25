@@ -6,7 +6,7 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 
 ## Status
 
-25.12.2026, release 1.5.11: **22 tasks: 14 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6), 1 open (3.5.1, ctyzc).** New tasks are made in [Phase 4](../phase-4/README.md).
+25.12.2026, release 1.6.0: **22 tasks: 14 closed, 6 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (3.2.1–3.2.6, ruling 2026-12-07), 1 deferred (3.4.6), 1 open (3.5.1, ctyzc).** New tasks are made in [Phase 4](../phase-4/README.md).
 
 - **Stage 3.1 (PDSTheme in the setup):** closed; the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0. Since 1.2.0 the tab also lists PhoeCord's own themes with Apply, Open in the editor and Delete (#908), and "Save to PhoeCord" opens no CSS save dialog (#888). Blur cannot be drawn on Phoenix (3.1.4).
 - **Stage 3.2 (the `1.x` plugins):** their tasks are P.26–P.79 of `docs/phase-2-plugins/`; only 3.2.7 (USRBG, Decor) was done here.

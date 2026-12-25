@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
 ### Added
 
 - VoiceMessages has a chat bar button (`showButton`, off by default, Windows): the recording window for the channel on screen, which it names. The window shows a red recording mark, the time and the level; a take can be listened to before it is sent; the microphone is picked in the window or in the `microphone` setting (empty: the system's default). A recording ends at 10 minutes, when another channel is opened (the take stays and still goes to the first channel) and when the window closes or Discord quits (thrown away). Recording, `/phoecord voicemessage` with no link included, now also works when Discord runs through PhoeCord's proxy, as every current Discord build does: until now only a launch without the proxy had a microphone, and Discord 2.0.102170 and newer never start that way. Windows then names PhoeCord, not Discord, as the app that uses the microphone.

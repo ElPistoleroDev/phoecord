@@ -6,11 +6,11 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** After it: 1 open (4.5.1), 1 closed (4.5.2). Owner of every task of stages 4.1 to 4.4: Nanda.
+**Closed 25.12.2026** (owner) with release 1.6.0: **25 tasks: 23 closed, 1 not needed (4.2.6), 1 goes on by itself after the release (4.5.1, ChannelTabs, ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
-- Stages 4.1 to 4.4 ship together in one release, 1.6.0, once every task of theirs is closed; it is announced as an event. Stage 4.5 comes after it.
+- Stages 4.1 to 4.4 ship together in one release, 1.6.0, once every task of theirs is closed. Stage 4.5 comes after it. There are no launch posts outside our own channels (owner, 25.12.2026).
 - New plugins, settings and effects are off by default. Safe mode is on, because it protects, and is easy to switch off.
 - VoiceTimeMachine records one mixed track without the user's own microphone, writes nothing to disk until the user saves, and always shows that it records.
 - Previews of received links tell the user that the mirror sees their IP address and the links.
