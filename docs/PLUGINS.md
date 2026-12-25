@@ -273,6 +273,27 @@ Desktop plugins outside Vencord's official list, agreed for 2.4.23 (ruling 2026-
 | PdfPreview | Open a PDF attachment in a window without downloading it (not a Vencord plugin) | 🎨 UI | 1.5.0 | done (not seen live in Discord): `pdf_preview`, off by default, Windows x64 only: "Preview PDF" opens a PDF attachment (up to 16 MB) in a window with zoom, search and print; nothing is saved to disk, and scripts and links are blocked. Without WebView2 the link opens in the browser |
 | AppIcon | Phoenix's icon in another colour, or your own picture (not a Vencord plugin; a user's request, 2026-12-23) | 🎨 UI | 1.5.5 | done on Windows: `app_icon`, off by default, needs a restart: `color` (ten colours or `customColor`) or your own `picture` for the icon on PhoeCord's shortcuts, taskbar pin and window. Discord's own files, shortcuts and tray icon stay. Not in portable mode |
 
+## May go when Discord does it itself
+
+What Discord is building that one of our plugins does already. A plugin goes only when Discord's own version is on Stable **for everybody**, does the same or more, and the owner says so. Until then it stays and is kept working. Only the first row is seen in the client. The others are **names of experiments** inside Canary 2.0.102220 (read 2026-12-25): a name tells what Discord works on, not what it will do or when.
+
+| Plugin | Discord's own | How sure | What would be left of ours |
+|:---|:---|:---|:---|
+| StickerServerIcons | the empty icons are fixed in Canary since 2.0.102213 | sure: goes when Stable has it | nothing |
+| ChannelTabs (planned, 4.5.1) | `2026-12-desktop-channel-tabs` | likely | the bookmark bar, a draft and scroll for each tab |
+| VoiceMessages | `2026-09-desktop-voice-message-recording` | likely | sending an .ogg by link, picking the microphone |
+| PictureInPicture | `2026-11-media-picture-in-picture` | likely | nothing |
+| CharacterCounter | `2026-10-composer-character-limit-overflow` | maybe | a counter that is always there, its colours |
+| ShikiCodeblocks | `2026-12-syntax-highlighting-2` | maybe | our themes for code |
+| SendTimestamps | `2026-10-timestamp-editor` | maybe | the shortcuts in the text |
+| HideComposerButtons | `2026-06-chat-bar-customization` | maybe | nothing |
+| PlatformIndicators | `2026-05-device-form-factor-indicators` | maybe | icons in the member list, `/phoecord platforms` |
+| CallTimer | `2026-10-gdm-duration-timer` | in part: group DMs by its name | the timer in servers, the time of other people |
+| TypingTweaks | `2026-12-custom-typing-indicator-desktop` | in part | avatars and role colours |
+| MediaPlaybackSpeed | its own speed slider, still an experiment on Stable | in part | speeds Discord does not offer |
+
+Look at it again with every release: search the newest Canary client for `20YY-MM-` names, then update this table.
+
 ## Removed
 
 Plugins that were built and are gone (owner's rulings): no code, no settings, no row on the site, not counted in the totals above. A `[plugins.<id>]` section left in `config.toml` is ignored. Each ruling is in the ledger of the plan that owned the plugin and in [`DECISIONS.md`](DECISIONS.md); the release that dropped it is in [`CHANGELOG.md`](CHANGELOG.md).
