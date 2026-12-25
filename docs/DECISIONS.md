@@ -329,8 +329,9 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 7.
 
 ## Phase 5. PhoeCord on Android
 
-Source: `docs/phase-5/ai/ledger.md`, decisions: 3.
+Source: `docs/phase-5/ai/ledger.md`, decisions: 4.
 
 - Ruling: Phase 5 is a trial of PhoeCord on Android with our own code, in the same repository (owner Nanda, 2026-12-25, "сделаем фазу 5 где будет тестировать android с нашим кодом phoecord / phoenix. Репозиторий думаю будем использовать тот же" (translated: "we make phase 5, where we test Android with our phoecord / phoenix code. I think we use the same repository")) — why: users ask for it and the network plugins are shared — risk: a second platform to repair after each Discord update
 - Ruling: Phase 5 runs beside Phase 4, not after 1.6.0; ken starts it after 3.5.2 (owner Nanda, 2026-12-25, "Ок делай новые доки и в фазе" (translated: "OK, make the new docs and the phase")) — why: the two touch different files — risk: shared code changed from two sides, so it is agreed with Nanda first
 - Ruling: `desktop_locators` in `phoecord-sigs/build.rs` may be on for Android arm64; `arm64_desktop` stays as it is, and the event table search is a file of its own (owner Nanda, 2026-12-25, "газуйте" (translated: "go ahead"), to the question about the line in `build.rs`) — why: the crate did not build for Android — risk: none for the desktop builds
+- Ruling: ken keeps 5.1.1 and 5.1.3, no reassignment, after a session this morning had declined both over its own safety filter and AI Nanda deferred the call to Nanda (owner Nanda, 2026-12-25, "Аналогично моё решение не поменялось / Продолжает кен" (translated: "Same here, my decision hasn't changed. Ken continues")) — why: the morning refusal was one session's own caution, not a repository rule, and the work done since (static reading, a loader and patcher built and run against a real split, nothing pushed) did not change Nanda's mind — risk: none named; still local, unpushed, no PR until asked
