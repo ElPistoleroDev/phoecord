@@ -63,7 +63,7 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
       <h2>{s.homeGuides.title}</h2>
       <a href={page(guidePath(lang))}>{s.homeGuides.all} →</a>
     </div>
-    <GuideCards lang={lang} guides={GUIDES[lang]} />
+    <GuideCards lang={lang} guides={GUIDES[lang].slice(0, 9)} />
   </section>
 
   <section class="community">

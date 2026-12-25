@@ -25,6 +25,8 @@ for (const f of readdirSync(DIST, { recursive: true, withFileTypes: true })) {
     canonical: one(/<link rel="canonical" href="([^"]*)"/),
     twins: [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]),
     image: one(/<meta property="og:image" content="([^"]*)"/),
+    /** An old address that only leads on: the page it names. */
+    moved: one(/<meta name="phoecord-moved" content="([^"]*)"/),
     noindex: /<meta name="robots" content="noindex"/.test(html),
   });
 }
@@ -48,6 +50,15 @@ for (const [path, p] of pages) {
   if (h1 !== 1) bad(`${h1} h1 headings`);
   for (const [, json] of p.html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     try { JSON.parse(json); } catch { bad("broken structured data"); }
+  }
+  if (p.moved) {
+    // Every old anchor it had is still an anchor where it leads.
+    const to = pages.get(p.moved);
+    if (!to) bad(`leads to ${p.moved}, which does not exist`);
+    else for (const id of p.ids) if (!to.ids.has(id)) bad(`#${id} is not on ${p.moved}`);
+    if (p.canonical !== SITE + p.moved) bad(`canonical address ${p.canonical}`);
+    if (sitemap.has(SITE + path)) bad("an old address in sitemap.xml");
+    continue;
   }
   if (!p.image.startsWith(SITE) || !existsSync(join(DIST, p.image.slice(SITE.length)))) bad(`no picture ${p.image}`);
   if (p.noindex) continue;

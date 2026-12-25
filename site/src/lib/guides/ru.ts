@@ -64,13 +64,13 @@ export const ru: Guide[] = [
             { name: "ViewIcons" },
             { name: "ImageZoom", note: "В Linux: отдельное окно" },
             { name: "CallTimer", note: "Время других людей: только Windows" },
-            { name: "VolumeBooster", note: "Только Windows" },
+            { name: "VolumeBooster", note: "Больше 200 %: только Windows" },
             { name: "ShowHiddenThings", note: "Тайм-ауты и приостановленные приглашения, без панели модератора" },
             { name: "TypingIndicator" },
             { name: "WhoReacted", note: "Без супер-реакций" },
             { name: "RoleColorEverywhere", note: "Не в опросах и не в списке реакций" },
             { name: "CharacterCounter", note: "Только Windows" },
-            { name: "VoiceMessages", note: "Командой `/phoecord voicemessage`, без кнопки" },
+            { name: "VoiceMessages", note: "`/phoecord voicemessage`; с 1.6.0 и кнопка в поле ввода (Windows)" },
             { name: "RelationshipNotifier" },
             { name: "ReadAllNotificationsButton" },
           ] },
@@ -81,7 +81,7 @@ export const ru: Guide[] = [
         blocks: [
           { ul: [
             "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp и VcNarrator в PhoeCord нет. CustomRPC включить нельзя.",
-            "QuickCSS и сниппеты CSS не работают: веб-страницы, которую они меняли, больше нет. У тем PhoeCord есть свои [правила для элементов](/ru/wiki#themes).",
+            "Сниппеты CSS из Vencord не работают: веб-страницы, которую они меняли, больше нет. С 1.6.0 у PhoeCord есть свой быстрый CSS с [правилами для Phoenix](/ru/wiki/themes#quick-css).",
             "Плагинам для инструментов разработчика и правкам веб-версии в Phoenix делать нечего.",
             "На Mac экранных плагинов работает меньше, чем в Windows и Linux. Подробнее: [Discord Phoenix на Mac](/ru/guides/discord-phoenix-mac).",
           ] },
@@ -91,7 +91,7 @@ export const ru: Guide[] = [
     questions: [
       { q: "Можно оставить Vencord в старом Discord?", a: "Да. PhoeCord не трогает файлы Vencord, а Phoenix стоит рядом с обычным Discord." },
       { q: "PhoeCord работает и в обычном Discord?", a: "Частично. Там работают плагины, которым хватает трафика Discord, например ClearURLs и SilentTyping. Для тем, страниц настроек и кнопок нужен Phoenix." },
-      { q: "Сторонние плагины Vencord (userplugins) работают?", a: "Нет, их код на TypeScript в Phoenix не запустить. Для чужих плагинов у PhoeCord свой формат: [как написать плагин](/ru/wiki#plugin-dev)." },
+      { q: "Сторонние плагины Vencord (userplugins) работают?", a: "Нет, их код на TypeScript в Phoenix не запустить. Для чужих плагинов у PhoeCord свой формат: [как написать плагин](/ru/wiki/plugin-dev)." },
     ],
   },
   {
@@ -136,7 +136,7 @@ export const ru: Guide[] = [
       {
         title: "Stable или Canary",
         blocks: [
-          { p: `Берите Stable. Этот выпуск PhoeCord проверен со Stable ${STABLE}. В Canary изменения приходят раньше, и ломается он чаще. Все поддерживаемые сборки перечислены в [требованиях](/ru/wiki#requirements).` },
+          { p: `Берите Stable. Этот выпуск PhoeCord проверен со Stable ${STABLE}. В Canary изменения приходят раньше, и ломается он чаще. Все поддерживаемые сборки перечислены в [требованиях](/ru/wiki/start#requirements).` },
           { p: "Если в Windows вышла сборка, которую PhoeCord ещё не знает, Discord всё равно откроется, но без плагинов, пока PhoeCord не обновится." },
         ],
       },
@@ -190,9 +190,13 @@ export const ru: Guide[] = [
             { theirs: "ViewProfilePicture", ours: ["ViewIcons"] },
             { theirs: "RevealAllSpoilers", ours: ["RevealAllSpoilers"], note: "Из меню, а не кликом с Ctrl" },
             { theirs: "FreeEmojis", ours: ["FakeNitro"] },
+            { theirs: "SplitLargeMessages", ours: ["SplitLargeMessages"], note: "С 1.6.0" },
+            { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "С 1.6.0" },
+            { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Кнопок меньше, с 1.6.0" },
+            { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows и Linux, с 1.6.0" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "В PhoeCord 1.5.11 нет замены для SplitLargeMessages, BetterFriendList, BetterFormattingRedux, FriendNotifications, ChannelTabs, BetterFolders и PasscodeLock." },
+          { p: "В PhoeCord нет замены для FriendNotifications, ChannelTabs, BetterFolders и PasscodeLock." },
         ],
       },
       {
@@ -260,9 +264,9 @@ export const ru: Guide[] = [
         title: "Что работает, а что нет",
         blocks: [
           { p: `PhoeCord поддерживает в Linux Phoenix Stable: ${list([STABLE, ...STABLE_OLDER], "ru")}. Темы, страницы настроек, пункты в меню и большинство плагинов работают.` },
-          { p: "Чего в Linux нет (PhoeCord 1.5.11):" },
+          { p: "Чего в Linux нет:" },
           { ul: [
-            "[CharacterCounter](/ru/plugins/CharacterCounter), [VolumeBooster](/ru/plugins/VolumeBooster), [CustomSounds](/ru/plugins/CustomSounds) и [WebScreenShare](/ru/plugins/WebScreenShare).",
+            "[CharacterCounter](/ru/plugins/CharacterCounter), громкость больше 200 % ([VolumeBooster](/ru/plugins/VolumeBooster)), [CustomSounds](/ru/plugins/CustomSounds) и [WebScreenShare](/ru/plugins/WebScreenShare).",
             "Короны владельца в списке участников и автоматического включения режима стримера.",
             "Всего, что на странице плагина названо «только Windows».",
           ] },
@@ -296,7 +300,7 @@ export const ru: Guide[] = [
         title: "Что понадобится",
         blocks: [
           { ul: [
-            "Mac с чипом M1 или новее. Для Mac на Intel готовой сборки нет, только [сборка из исходников](/ru/wiki#build).",
+            "Mac с чипом M1 или новее. Для Mac на Intel готовой сборки нет, только [сборка из исходников](/ru/wiki/development#build).",
             "macOS 13 Ventura или новее.",
             "Discord Phoenix от самого Discord: **Настройки → Phoenix → Switch to Phoenix**. Поставить Phoenix на Mac сам PhoeCord не может. Если такой страницы в настройках нет, остаётся ждать раннего доступа.",
           ] },
@@ -402,7 +406,7 @@ export const ru: Guide[] = [
             "Попробуйте другую сеть, например раздачу с телефона.",
             "Есть свой прокси? Впишите его на вкладке **{gui-tab-settings}**, пункт **{gui-settings-upstream}**.",
             "Discord зависает ещё до появления окна? Это его программа обновления, способы без драйвера на неё не действуют.",
-            "Напишите нам в [Discord](" + DC + ") или на [GitHub](https://github.com/Nanda070/phoecord/issues) и приложите `bypass-status.json` из папки данных PhoeCord (Windows: `%LOCALAPPDATA%\\PhoeCord`). Адресов и названий сетей в нём нет.",
+            "Напишите нам в [Discord](" + DC + ") или на [GitHub](https://github.com/Nanda070/phoecord/issues) и приложите `bypass-status.json` из папки данных PhoeCord (Windows: `%APPDATA%\\phoecord`). Адресов и названий сетей в нём нет.",
           ] },
         ],
       },

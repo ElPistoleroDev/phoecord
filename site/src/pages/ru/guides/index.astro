@@ -1,8 +1,12 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import Guides from "../../../components/Guides.astro";
+import { FAQ } from "../../../lib/faq";
 import { GUIDE_WORDS } from "../../../lib/guides/index";
+import { faqPage } from "../../../lib/schema";
+
+const questions = faqPage(FAQ.ru.flatMap((c) => c.items), "ru");
 ---
-<Base lang="ru" path="/guides" title={GUIDE_WORDS.ru.pageTitle} description={GUIDE_WORDS.ru.description}>
+<Base lang="ru" path="/guides" title={GUIDE_WORDS.ru.pageTitle} description={GUIDE_WORDS.ru.description} schema={[questions]}>
   <Guides lang="ru" />
 </Base>

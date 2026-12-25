@@ -64,13 +64,13 @@ export const en: Guide[] = [
             { name: "ViewIcons" },
             { name: "ImageZoom", note: "On Linux: a separate zoom window" },
             { name: "CallTimer", note: "Times of other people: Windows only" },
-            { name: "VolumeBooster", note: "Windows only" },
+            { name: "VolumeBooster", note: "Above 200%: Windows only" },
             { name: "ShowHiddenThings", note: "Timeouts and paused invites; the mod view is not there" },
             { name: "TypingIndicator" },
             { name: "WhoReacted", note: "No super reactions" },
             { name: "RoleColorEverywhere", note: "Not in polls and reactor lists" },
             { name: "CharacterCounter", note: "Windows only" },
-            { name: "VoiceMessages", note: "Through `/phoecord voicemessage`, no button" },
+            { name: "VoiceMessages", note: "`/phoecord voicemessage`; a chat bar button since 1.6.0 (Windows)" },
             { name: "RelationshipNotifier" },
             { name: "ReadAllNotificationsButton" },
           ] },
@@ -81,7 +81,7 @@ export const en: Guide[] = [
         blocks: [
           { ul: [
             "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp and VcNarrator are not in PhoeCord. CustomRPC cannot be switched on.",
-            "QuickCSS and CSS snippets do not work: there is no page to style. PhoeCord themes have their own [element rules](/wiki#themes).",
+            "Vencord's CSS snippets do not work: there is no web page to style. PhoeCord has a Quick CSS of its own since 1.6.0, with [rules for Phoenix](/wiki/themes#quick-css).",
             "Plugins for the browser's developer tools and fixes for the web app have nothing to do in Phoenix.",
             "On a Mac fewer on-screen plugins work than on Windows and Linux. See [Discord Phoenix on a Mac](/guides/discord-phoenix-mac).",
           ] },
@@ -91,7 +91,7 @@ export const en: Guide[] = [
     questions: [
       { q: "Can I keep Vencord in my old Discord?", a: "Yes. PhoeCord does not touch Vencord's files, and Phoenix is kept beside the ordinary Discord." },
       { q: "Does PhoeCord work in the ordinary Discord too?", a: "Partly. There it runs the plugins that work on Discord's traffic, such as ClearURLs and SilentTyping. Themes, settings pages and buttons need Phoenix." },
-      { q: "Do Vencord userplugins work?", a: "No, a userplugin's TypeScript code cannot run in Phoenix. PhoeCord has its own format for plugins by other authors: see [writing a plugin](/wiki#plugin-dev)." },
+      { q: "Do Vencord userplugins work?", a: "No, a userplugin's TypeScript code cannot run in Phoenix. PhoeCord has its own format for plugins by other authors: see [writing a plugin](/wiki/plugin-dev)." },
     ],
   },
   {
@@ -136,7 +136,7 @@ export const en: Guide[] = [
       {
         title: "Stable or Canary",
         blocks: [
-          { p: `Take Stable. Checked with this release of PhoeCord: Stable ${STABLE}. Canary gets changes earlier and breaks more often. Every supported build is listed in the [requirements](/wiki#requirements).` },
+          { p: `Take Stable. Checked with this release of PhoeCord: Stable ${STABLE}. Canary gets changes earlier and breaks more often. Every supported build is listed in the [requirements](/wiki/start#requirements).` },
           { p: "On Windows, when PhoeCord does not know a new build yet, Discord still opens, but without plugins until PhoeCord is updated." },
         ],
       },
@@ -190,9 +190,13 @@ export const en: Guide[] = [
             { theirs: "ViewProfilePicture", ours: ["ViewIcons"] },
             { theirs: "RevealAllSpoilers", ours: ["RevealAllSpoilers"], note: "From the menu, not with Ctrl and a click" },
             { theirs: "FreeEmojis", ours: ["FakeNitro"] },
+            { theirs: "SplitLargeMessages", ours: ["SplitLargeMessages"], note: "Since 1.6.0" },
+            { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "Since 1.6.0" },
+            { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Fewer buttons, since 1.6.0" },
+            { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows and Linux, since 1.6.0" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "No counterpart in PhoeCord 1.5.11: SplitLargeMessages, BetterFriendList, BetterFormattingRedux, FriendNotifications, ChannelTabs, BetterFolders and PasscodeLock." },
+          { p: "No counterpart in PhoeCord: FriendNotifications, ChannelTabs, BetterFolders and PasscodeLock." },
         ],
       },
       {
@@ -260,9 +264,9 @@ export const en: Guide[] = [
         title: "What works and what does not",
         blocks: [
           { p: `PhoeCord supports Phoenix Stable on Linux: ${list([STABLE, ...STABLE_OLDER], "en")}. Themes, the settings pages, menu entries and most plugins work.` },
-          { p: "Not on Linux in PhoeCord 1.5.11:" },
+          { p: "Not on Linux:" },
           { ul: [
-            "[CharacterCounter](/plugins/CharacterCounter), [VolumeBooster](/plugins/VolumeBooster), [CustomSounds](/plugins/CustomSounds) and [WebScreenShare](/plugins/WebScreenShare).",
+            "[CharacterCounter](/plugins/CharacterCounter), volume above 200% ([VolumeBooster](/plugins/VolumeBooster)), [CustomSounds](/plugins/CustomSounds) and [WebScreenShare](/plugins/WebScreenShare).",
             "The owner crown in the member list and the automatic switch of streamer mode.",
             "Everything a plugin's own page calls Windows only.",
           ] },
@@ -296,7 +300,7 @@ export const en: Guide[] = [
         title: "What you need",
         blocks: [
           { ul: [
-            "A Mac with an M1 chip or newer. For Intel Macs there is no ready download, only [building from source](/wiki#build).",
+            "A Mac with an M1 chip or newer. For Intel Macs there is no ready download, only [building from source](/wiki/development#build).",
             "macOS 13 Ventura or later.",
             "Discord Phoenix from Discord itself: **User Settings → Phoenix → Switch to Phoenix**. PhoeCord cannot install Phoenix on a Mac, so without that page in your settings you have to wait for early access.",
           ] },
@@ -402,7 +406,7 @@ export const en: Guide[] = [
             "Try another network, for example your phone's hotspot.",
             "If you have a proxy of your own, enter it on the **{gui-tab-settings}** tab under **{gui-settings-upstream}**.",
             "Discord hangs before its window opens? That is its updater. The methods without a driver do not cover it.",
-            "Tell us in [Discord](" + DC + ") or on [GitHub](https://github.com/Nanda070/phoecord/issues), and attach `bypass-status.json` from PhoeCord's data folder (Windows: `%LOCALAPPDATA%\\PhoeCord`). It holds no addresses and no network names.",
+            "Tell us in [Discord](" + DC + ") or on [GitHub](https://github.com/Nanda070/phoecord/issues), and attach `bypass-status.json` from PhoeCord's data folder (Windows: `%APPDATA%\\phoecord`). It holds no addresses and no network names.",
           ] },
         ],
       },

@@ -1,20 +1,36 @@
 ---
-// /guides: the list of guides.
-import type { Lang } from "../i18n";
+// /guides: the step by step guides, and under them the frequent questions.
+import { DISCORD, t, type Lang } from "../i18n";
 import { GUIDES, GUIDE_WORDS } from "../lib/guides/index";
+import { page } from "../lib/links";
+import Faq from "./Faq.astro";
 import GuideCards from "./GuideCards.astro";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const w = GUIDE_WORDS[lang];
+const s = t(lang);
+const p = s.faqPage;
 ---
 <section class="page-head">
   <div class="wrap">
     <h1>{w.title}</h1>
     <p>{w.lead}</p>
     <p>{w.note}</p>
+    <p><a href="#faq">{p.jump} ↓</a></p>
   </div>
 </section>
 <div class="wrap">
   <GuideCards lang={lang} guides={GUIDES[lang]} />
+</div>
+<div class="wrap doc">
+  <Faq lang={lang} />
+  <section class="doc-cta">
+    <h2>{p.stillTitle}</h2>
+    <p>{p.stillText}</p>
+    <div class="doc-actions">
+      <a class="btn btn-ghost" href={page(`${s.prefix}/wiki`)}>{p.wiki}</a>
+      <a class="btn btn-discord" href={DISCORD} rel="noopener">{s.community.button}</a>
+    </div>
+  </section>
 </div>

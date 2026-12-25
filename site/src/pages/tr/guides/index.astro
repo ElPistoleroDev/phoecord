@@ -1,8 +1,12 @@
 ---
 import Base from "../../../layouts/Base.astro";
 import Guides from "../../../components/Guides.astro";
+import { FAQ } from "../../../lib/faq";
 import { GUIDE_WORDS } from "../../../lib/guides/index";
+import { faqPage } from "../../../lib/schema";
+
+const questions = faqPage(FAQ.tr.flatMap((c) => c.items), "tr");
 ---
-<Base lang="tr" path="/guides" title={GUIDE_WORDS.tr.pageTitle} description={GUIDE_WORDS.tr.description}>
+<Base lang="tr" path="/guides" title={GUIDE_WORDS.tr.pageTitle} description={GUIDE_WORDS.tr.description} schema={[questions]}>
   <Guides lang="tr" />
 </Base>

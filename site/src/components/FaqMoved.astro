@@ -1,0 +1,36 @@
+---
+// The old /faq address. GitHub Pages is static and cannot answer 301, so this small page goes on to the
+// questions on /guides and keeps the `#anchor` (the topics have the same ids there). It names the new
+// address as the canonical one. Without scripts it goes on by itself too, and its links work by hand.
+import { t, type Lang } from "../i18n";
+import { FAQ } from "../lib/faq";
+import { page } from "../lib/links";
+import { guidePath } from "../lib/guides/index";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const p = s.faqPage;
+const to = page(guidePath(lang));
+---
+<!doctype html>
+<html lang={s.htmlLang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline define:vars={{ to }}>location.replace(to + (location.hash || "#faq"));</script>
+    <noscript><meta http-equiv="refresh" content={`3; url=${to}#faq`} /></noscript>
+    <title>{p.moved}</title>
+    <link rel="canonical" href={new URL(to, Astro.site).href} />
+    <meta name="phoecord-moved" content={to} />
+    <style is:inline>
+      :root { color-scheme: light dark; }
+      body { max-width: 36em; margin: 12vh auto; padding: 0 20px; font: 18px/1.6 system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <h1>{p.moved}</h1>
+    <p><a href={`${to}#faq`}>{p.title}</a></p>
+    <ul>{FAQ[lang].map((c) => <li id={c.id}><a href={`${to}#${c.id}`}>{c.title}</a></li>)}</ul>
+  </body>
+</html>

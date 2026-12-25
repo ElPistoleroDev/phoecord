@@ -1,0 +1,25 @@
+---
+// The wiki's contents: every page by group, and the sections of the page that is open.
+import type { Lang } from "../i18n";
+import { page } from "../lib/links";
+import { GROUPS, text, wikiPages, wikiPath } from "../lib/wiki/index";
+
+interface Props { lang: Lang; slug?: string }
+const { lang, slug } = Astro.props;
+const pages = wikiPages(lang);
+---
+{GROUPS.map((g) => (
+  <div class="toc-group">
+    <p class="toc-group-title">{text(g.title, lang)}</p>
+    <ul>
+      {pages.filter((p) => p.group === g.id).map((p) => (
+        <li>
+          <a href={page(wikiPath(lang, p.slug))} aria-current={p.slug === slug ? "page" : undefined}>{p.short}</a>
+          {p.slug === slug && p.sections.length > 1 && (
+            <ul class="toc-sub">{p.sections.map((s) => <li><a href={`#${s.id}`}>{s.title}</a></li>)}</ul>
+          )}
+        </li>
+      ))}
+    </ul>
+  </div>
+))}

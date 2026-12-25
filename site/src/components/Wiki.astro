@@ -1,61 +1,51 @@
 ---
+// /wiki: the wiki's pages by group. Until 1.6.0 the whole wiki was this one page: its old sections
+// (`/wiki/#config`) keep their ids on the card of the page they moved to, and the script goes on to
+// the exact place.
 import { t, type Lang } from "../i18n";
-import { WIKI } from "../lib/wiki";
+import { page } from "../lib/links";
 import { REPO } from "../lib/release";
-import Blocks from "./Blocks.astro";
+import { guidePath } from "../lib/guides/index";
+import { GROUPS, MOVED, text, wikiPages, wikiPath } from "../lib/wiki/index";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang);
 const p = s.wikiPage;
-const groups = WIKI[lang];
+const pages = wikiPages(lang);
+const moved = Object.fromEntries(Object.entries(MOVED).map(([id, to]) => [id, page(s.prefix + to)]));
+const oldIds = (slug: string) => Object.keys(MOVED).filter((id) => MOVED[id].split("#")[0] === `/wiki/${slug}`);
+const toGuides = Object.keys(MOVED).filter((id) => MOVED[id].startsWith("/guides"));
 ---
-<div class="read-progress" aria-hidden="true"></div>
-<div class="wrap wiki">
-  <aside class="wiki-toc" aria-label={p.contents}>
-    <p class="toc-title">{p.contents}</p>
-    {groups.map((g) => (
-      <div class="toc-group">
-        <p class="toc-group-title">{g.title}</p>
-        <ul>
-          {g.sections.map((sec) => <li><a href={`#${sec.id}`}>{sec.title}</a></li>)}
-        </ul>
-      </div>
-    ))}
-  </aside>
+<script is:inline define:vars={{ moved }}>
+  const go = () => {
+    const to = moved[location.hash.slice(1)];
+    if (to) location.replace(to);
+  };
+  go();
+  addEventListener("hashchange", go);
+</script>
+<div class="wrap doc">
+  <header class="doc-hero">
+    <h1>{p.title}</h1>
+    <p class="doc-lead">{p.lead}</p>
+    <p class="wiki-note">{toGuides.map((id) => <span id={id}></span>)}{p.steps} <a href={page(guidePath(lang))}>{s.faqPage.guides}</a></p>
+  </header>
 
-  <article class="wiki-body">
-    <header class="doc-hero">
-      <h1>{p.title}</h1>
-      <p class="doc-lead">{p.lead}</p>
-    </header>
-
-    <details class="toc-fold">
-      <summary>{p.contents}</summary>
-      <nav class="toc-body" aria-label={p.contents}>
-        {groups.map((g) => (
-      <div class="toc-group">
-        <p class="toc-group-title">{g.title}</p>
-        <ul>
-          {g.sections.map((sec) => <li><a href={`#${sec.id}`}>{sec.title}</a></li>)}
-        </ul>
-      </div>
-    ))}
-      </nav>
-    </details>
-
-    {groups.map((g) => (
-      <>
-        <p class="wiki-group">{g.title}</p>
-        {g.sections.map((sec) => (
-          <section class="wiki-sec" id={sec.id}>
-            <h2><a class="anchor" href={`#${sec.id}`} aria-label={sec.title}>#</a>{sec.title}</h2>
-            <Blocks blocks={sec.blocks} />
-          </section>
+  {GROUPS.map((g) => (
+    <section class="wiki-index">
+      <h2>{text(g.title, lang)}</h2>
+      <div class="plugin-grid guide-cards">
+        {pages.filter((x) => x.group === g.id).map((x) => (
+          <article class="plugin">
+            {oldIds(x.slug).map((id) => <span id={id}></span>)}
+            <h3><a class="plugin-link" href={page(wikiPath(lang, x.slug))}>{x.title}</a></h3>
+            <p>{x.lead}</p>
+          </article>
         ))}
-      </>
-    ))}
+      </div>
+    </section>
+  ))}
 
-    <p class="wiki-foot">{p.editHint} <a href={REPO} rel="noopener">GitHub</a> · <a href="#top">{p.top}</a></p>
-  </article>
+  <p class="wiki-foot">{p.editHint} <a href={REPO} rel="noopener">GitHub</a></p>
 </div>

@@ -65,13 +65,13 @@ export const tr: Guide[] = [
             { name: "ViewIcons" },
             { name: "ImageZoom", note: "Linux'ta ayrı bir pencerede" },
             { name: "CallTimer", note: "Başkalarının süresi: yalnızca Windows" },
-            { name: "VolumeBooster", note: "Yalnızca Windows" },
+            { name: "VolumeBooster", note: "%200'ün üstü: yalnızca Windows" },
             { name: "ShowHiddenThings", note: "Zaman aşımları ve duraklatılan davetler; moderatör paneli yok" },
             { name: "TypingIndicator" },
             { name: "WhoReacted", note: "Süper tepkiler yok" },
             { name: "RoleColorEverywhere", note: "Anketlerde ve tepki listelerinde yok" },
             { name: "CharacterCounter", note: "Yalnızca Windows" },
-            { name: "VoiceMessages", note: "`/phoecord voicemessage` komutuyla, düğmesi yok" },
+            { name: "VoiceMessages", note: "`/phoecord voicemessage`; 1.6.0'dan beri sohbet çubuğunda düğme (Windows)" },
             { name: "RelationshipNotifier" },
             { name: "ReadAllNotificationsButton" },
           ] },
@@ -82,7 +82,7 @@ export const tr: Guide[] = [
         blocks: [
           { ul: [
             "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp ve VcNarrator PhoeCord'da yok. CustomRPC açılamıyor.",
-            "QuickCSS ve CSS parçaları çalışmaz, çünkü biçimlendirilecek bir web sayfası yok. PhoeCord temalarının kendi [öğe kuralları](/tr/wiki#themes) var.",
+            "Vencord'un CSS parçaları çalışmaz, çünkü biçimlendirilecek bir web sayfası yok. PhoeCord'un 1.6.0'dan beri [Phoenix kurallarıyla](/tr/wiki/themes#quick-css) kendi hızlı CSS'i var.",
             "Tarayıcının geliştirici araçları için yazılan eklentilerin ve web sürümü düzeltmelerinin Phoenix'te bir işi yok.",
             "Mac'te, ekranda bir şey gösteren eklentilerin daha azı çalışır. Bkz. [Mac'te Discord Phoenix](/tr/guides/discord-phoenix-mac).",
           ] },
@@ -92,7 +92,7 @@ export const tr: Guide[] = [
     questions: [
       { q: "Eski Discord'umda Vencord kalabilir mi?", a: "Evet. PhoeCord, Vencord'un dosyalarına dokunmaz. Phoenix de normal Discord'un yanında durur." },
       { q: "PhoeCord normal Discord'da da çalışır mı?", a: "Kısmen. Orada ClearURLs ve SilentTyping gibi, Discord trafiği üzerinde çalışan eklentiler iş görür. Temalar, ayar sayfaları ve düğmeler için Phoenix gerekir." },
-      { q: "Vencord için yazılmış üçüncü taraf eklentiler (userplugin) çalışır mı?", a: "Hayır, TypeScript kodları Phoenix'te çalışamaz. Başkalarının yazdığı eklentiler için PhoeCord'un kendi biçimi var: [eklenti yazma](/tr/wiki#plugin-dev)." },
+      { q: "Vencord için yazılmış üçüncü taraf eklentiler (userplugin) çalışır mı?", a: "Hayır, TypeScript kodları Phoenix'te çalışamaz. Başkalarının yazdığı eklentiler için PhoeCord'un kendi biçimi var: [eklenti yazma](/tr/wiki/plugin-dev)." },
     ],
   },
   {
@@ -137,7 +137,7 @@ export const tr: Guide[] = [
       {
         title: "Stable mı, Canary mi?",
         blocks: [
-          { p: `Stable'ı seç. PhoeCord'un bu sürümü Stable ${STABLE} ile kontrol edildi. Canary'ye değişiklikler daha erken gelir ve daha sık bozulur. Desteklenen tüm sürümler [gereksinimler](/tr/wiki#requirements) bölümünde.` },
+          { p: `Stable'ı seç. PhoeCord'un bu sürümü Stable ${STABLE} ile kontrol edildi. Canary'ye değişiklikler daha erken gelir ve daha sık bozulur. Desteklenen tüm sürümler [gereksinimler](/tr/wiki/start#requirements) bölümünde.` },
           { p: "Windows'ta PhoeCord yeni bir Discord sürümünü henüz tanımıyorsa Discord yine açılır, ama PhoeCord güncellenene kadar eklentisiz çalışır." },
         ],
       },
@@ -191,9 +191,13 @@ export const tr: Guide[] = [
             { theirs: "ViewProfilePicture", ours: ["ViewIcons"] },
             { theirs: "RevealAllSpoilers", ours: ["RevealAllSpoilers"], note: "Ctrl ile tıklayarak değil, menüden" },
             { theirs: "FreeEmojis", ours: ["FakeNitro"] },
+            { theirs: "SplitLargeMessages", ours: ["SplitLargeMessages"], note: "1.6.0'dan beri" },
+            { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "1.6.0'dan beri" },
+            { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Daha az düğme, 1.6.0'dan beri" },
+            { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows ve Linux, 1.6.0'dan beri" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "PhoeCord 1.5.11'de karşılığı olmayanlar: SplitLargeMessages, BetterFriendList, BetterFormattingRedux, FriendNotifications, ChannelTabs, BetterFolders ve PasscodeLock." },
+          { p: "PhoeCord'da karşılığı olmayanlar: FriendNotifications, ChannelTabs, BetterFolders ve PasscodeLock." },
         ],
       },
       {
@@ -261,9 +265,9 @@ export const tr: Guide[] = [
         title: "Ne çalışıyor, ne çalışmıyor?",
         blocks: [
           { p: `PhoeCord'un Linux'ta desteklediği Phoenix Stable sürümleri: ${list([STABLE, ...STABLE_OLDER], "tr")}. Temalar, ayar sayfaları, menü girdileri ve eklentilerin çoğu çalışıyor.` },
-          { p: "PhoeCord 1.5.11'de Linux'ta olmayanlar:" },
+          { p: "Linux'ta olmayanlar:" },
           { ul: [
-            "[CharacterCounter](/tr/plugins/CharacterCounter), [VolumeBooster](/tr/plugins/VolumeBooster), [CustomSounds](/tr/plugins/CustomSounds) ve [WebScreenShare](/tr/plugins/WebScreenShare).",
+            "[CharacterCounter](/tr/plugins/CharacterCounter), %200'ün üstünde ses ([VolumeBooster](/tr/plugins/VolumeBooster)), [CustomSounds](/tr/plugins/CustomSounds) ve [WebScreenShare](/tr/plugins/WebScreenShare).",
             "Üye listesindeki sunucu sahibi tacı ve yayıncı modunun kendiliğinden açılması.",
             "Eklentinin kendi sayfasında yalnızca Windows (\"Windows only\") denen her şey.",
           ] },
@@ -297,7 +301,7 @@ export const tr: Guide[] = [
         title: "Neler gerekiyor?",
         blocks: [
           { ul: [
-            "M1 veya daha yeni işlemcili bir Mac. Intel işlemcili Mac'ler için hazır indirme yok, yalnızca [kaynak koddan derleme](/tr/wiki#build) var.",
+            "M1 veya daha yeni işlemcili bir Mac. Intel işlemcili Mac'ler için hazır indirme yok, yalnızca [kaynak koddan derleme](/tr/wiki/development#build) var.",
             "macOS 13 Ventura veya daha yenisi.",
             "Discord'un kendisinden gelen Phoenix: **Kullanıcı Ayarları → Phoenix → Switch to Phoenix**. PhoeCord, Mac'e Phoenix kuramaz. Ayarlarında bu sayfa yoksa erken erişimi beklemen gerekir.",
           ] },
@@ -403,7 +407,7 @@ export const tr: Guide[] = [
             "Başka bir ağ dene, örneğin telefonunun mobil erişim noktasını.",
             "Kendi proxy'n varsa **{gui-tab-settings}** sekmesinde **{gui-settings-upstream}** bölümüne yaz.",
             "Discord penceresi açılmadan takılıyor mu? Takılan, Discord'un güncelleme programı. Sürücüsüz yöntemler onu kapsamaz.",
-            "Bize [Discord](" + DC + ") veya [GitHub](https://github.com/Nanda070/phoecord/issues) üzerinden yaz ve PhoeCord'un veri klasöründeki `bypass-status.json` dosyasını ekle (Windows: `%LOCALAPPDATA%\\PhoeCord`). İçinde adres ve ağ adı bulunmaz.",
+            "Bize [Discord](" + DC + ") veya [GitHub](https://github.com/Nanda070/phoecord/issues) üzerinden yaz ve PhoeCord'un veri klasöründeki `bypass-status.json` dosyasını ekle (Windows: `%APPDATA%\\phoecord`). İçinde adres ve ağ adı bulunmaz.",
           ] },
         ],
       },

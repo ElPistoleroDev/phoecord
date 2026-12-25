@@ -1,10 +1,12 @@
 // The guides: one page per topic, in English, Russian and Turkish, for people who come from a search
-// with a problem. Facts come from the FAQ, the wiki, docs/PLUGINS.md and docs/RUNBOOK.md; the names
+// with a problem. The ones that need care with search words are in en.ts, ru.ts and tr.ts, the ones
+// about PhoeCord itself in how.ts. Facts come from the FAQ, the wiki, docs/PLUGINS.md and docs/RUNBOOK.md; the names
 // of buttons come from the app itself ({key}, see ../ui.ts). After changing a guide, check it
 // against the released version and update CHECKED.
 import type { Lang } from "../../i18n";
 import type { Guide } from "./types.ts";
 import { en } from "./en.ts";
+import { how } from "./how.ts";
 import { ru } from "./ru.ts";
 import { tr } from "./tr.ts";
 
@@ -13,7 +15,19 @@ export type { Guide, GuideBlock, GuideSection } from "./types.ts";
 /** The release and the day the guides were last checked against. */
 export const CHECKED = { version: "1.5.11", date: "2026-12-25" };
 
-export const GUIDES: Record<Lang, Guide[]> = { en, ru, tr };
+/** The order on the list; the home page shows the first nine. */
+const ORDER = [
+  "get-discord-phoenix", "install-phoecord", "vencord-for-discord-phoenix",
+  "betterdiscord-on-discord-phoenix", "themes-and-quick-css", "discord-phoenix-linux",
+  "discord-phoenix-mac", "discord-blocked", "discord-does-not-start",
+  "collect-logs", "update-phoecord", "move-settings", "uninstall-phoecord",
+];
+const all = (lang: Lang, own: Guide[]) => {
+  const guides = [...own, ...how(lang)];
+  return ORDER.map((slug) => guides.find((g) => g.slug === slug)!);
+};
+
+export const GUIDES: Record<Lang, Guide[]> = { en: all("en", en), ru: all("ru", ru), tr: all("tr", tr) };
 
 /** The address of the guides' list or of one guide. */
 export function guidePath(lang: Lang, slug = ""): string {

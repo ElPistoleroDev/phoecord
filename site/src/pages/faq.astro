@@ -1,12 +1,4 @@
 ---
-import Base from "../layouts/Base.astro";
-import Faq from "../components/Faq.astro";
-import { FAQ } from "../lib/faq";
-import { faqPage } from "../lib/schema";
-import { t } from "../i18n";
-
-const questions = faqPage(FAQ.en.flatMap((c) => c.items), "en");
+import FaqMoved from "../components/FaqMoved.astro";
 ---
-<Base lang="en" path="/faq" title={t("en").heads.faq} description={t("en").faqPage.lead} schema={[questions]}>
-  <Faq lang="en" />
-</Base>
+<FaqMoved lang="en" />
