@@ -13,6 +13,8 @@
 //! * StatusPresets' "Status presets…": your own user menu, of any account signed in here;
 //! * ViewIcons' "View Server Avatar" and "View Avatar Decoration": users who have one;
 //! * MessageLogger's "Clear Deleted Messages": users it kept a deleted message of in the channel;
+//! * WaitForSlot's "Tell me when there is room": full voice channels; its "Stop waiting" and its
+//!   list: channels waited for;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
 //!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
 //!   image, and so on. Those are decided from the flags PhoeCord keeps of every message it saw
@@ -28,7 +30,7 @@
 
 use crate::{
     message_logger, status_presets, view_icons, voice_channel_log, voice_chat_utilities,
-    voice_download,
+    voice_download, wait_for_slot,
 };
 use phoecord_core::MenuWhen;
 use phoecord_core::message_facts::{self, bit};
@@ -73,6 +75,10 @@ pub enum Kind {
     /// Users MessageLogger kept a deleted message of ([`pair`] of the user and the channel, and of
     /// the user and 0 for any channel): "Clear Deleted Messages" is drawn on these.
     DeletedFrom = 16,
+    /// Full voice channels (WaitForSlot): "Tell me when there is room" is drawn on these.
+    FullChannels = 17,
+    /// Channels WaitForSlot waits for: "Stop waiting" and its list are drawn on these.
+    WaitedChannels = 18,
 }
 
 /// Two ids as the one number a set holds.
@@ -100,7 +106,7 @@ pub fn user_target(
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 16] = [
+    pub const ALL: [Kind; 18] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -117,6 +123,8 @@ impl Kind {
         Kind::ServerAvatars,
         Kind::Decorations,
         Kind::DeletedFrom,
+        Kind::FullChannels,
+        Kind::WaitedChannels,
     ];
 
     /// The kind of message flag this is, `None` for the sets that are not of messages' flags.
@@ -156,6 +164,8 @@ impl Kind {
             6 => Some(Kind::ServerAvatars),
             7 => Some(Kind::Decorations),
             8 => Some(Kind::DeletedFrom),
+            9 => Some(Kind::FullChannels),
+            10 => Some(Kind::WaitedChannels),
             c if c > WHEN_CODE => Kind::from_u8(c - WHEN_CODE).filter(|k| k.flag().is_some()),
             _ => None,
         }
@@ -170,7 +180,8 @@ impl Kind {
             Kind::LoggedMessages | Kind::DeletedMessages => 20_000,
             Kind::ServerAvatars | Kind::Decorations => 20_000,
             Kind::DeletedFrom => 40_000,
-            Kind::NonVoiceChannels => 50_000,
+            Kind::NonVoiceChannels | Kind::FullChannels => 50_000,
+            Kind::WaitedChannels => 64,
             Kind::OwnAccounts => 64,
             _ => message_facts::KEPT,
         }
@@ -188,6 +199,8 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
         Kind::ServerAvatars => view_icons::shared_icons().server_avatars(),
         Kind::Decorations => view_icons::shared_icons().decorated(),
         Kind::DeletedFrom => message_logger::shared_marks().deleted_from(),
+        Kind::FullChannels => wait_for_slot::shared_slots().full(),
+        Kind::WaitedChannels => wait_for_slot::shared_slots().waited(),
         other => other
             .flag()
             .map(|f| message_facts::shared().ids(f))
@@ -234,6 +247,8 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
         (view_icons::PLUGIN_ID, view_icons::MENU_SERVER_AVATAR) => Some(6),
         (view_icons::PLUGIN_ID, view_icons::MENU_DECORATION) => Some(7),
         (message_logger::PLUGIN_ID, message_logger::MENU_CLEAR_DELETED) => Some(8),
+        (wait_for_slot::PLUGIN_ID, wait_for_slot::MENU_WAIT) => Some(9),
+        (wait_for_slot::PLUGIN_ID, wait_for_slot::MENU_STOP | wait_for_slot::MENU_LIST) => Some(10),
         _ => None,
     }
 }
@@ -255,6 +270,8 @@ pub fn answer(code: u8, target: u64) -> bool {
         6 => snapshot(Kind::ServerAvatars).contains(&target),
         7 => snapshot(Kind::Decorations).contains(&target),
         8 => snapshot(Kind::DeletedFrom).contains(&target),
+        9 => snapshot(Kind::FullChannels).contains(&target),
+        10 => snapshot(Kind::WaitedChannels).contains(&target),
         c => Kind::of_code(c)
             .and_then(Kind::flag)
             .is_none_or(|f| message_facts::shared().has(target, f)),
@@ -293,6 +310,9 @@ mod tests {
             ("view_icons", "view_server_avatar"),
             ("view_icons", "view_avatar_decoration"),
             ("message_logger", "clear_deleted_messages"),
+            ("wait_for_slot", "wait_for_slot"),
+            ("wait_for_slot", "wait_for_slot_stop"),
+            ("wait_for_slot", "wait_for_slot_list"),
         ] {
             assert!(code(p, e).is_some(), "{p}/{e}");
         }
@@ -380,7 +400,7 @@ mod tests {
             assert_eq!(Kind::from_u8(k as u8), Some(k));
         }
         assert_eq!(Kind::from_u8(0), None);
-        for code in 1..=8 {
+        for code in 1..=10 {
             assert!(Kind::of_code(code).is_some());
         }
     }

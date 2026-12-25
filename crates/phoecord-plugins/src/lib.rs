@@ -201,6 +201,7 @@ pub mod voice_messages;
 pub mod voice_rejoin;
 pub mod voice_time_machine;
 pub mod volume_booster;
+pub mod wait_for_slot;
 pub mod web_screen_share;
 pub mod who_reacted;
 
@@ -3128,6 +3129,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/voice_rejoin.ftl"),
     ),
     (
+        "wait_for_slot",
+        "en",
+        include_str!("../i18n/en/wait_for_slot.ftl"),
+    ),
+    (
+        "wait_for_slot",
+        "ru",
+        include_str!("../i18n/ru/wait_for_slot.ftl"),
+    ),
+    (
+        "wait_for_slot",
+        "pl",
+        include_str!("../i18n/pl/wait_for_slot.ftl"),
+    ),
+    (
+        "wait_for_slot",
+        "es",
+        include_str!("../i18n/es/wait_for_slot.ftl"),
+    ),
+    (
+        "wait_for_slot",
+        "tr",
+        include_str!("../i18n/tr/wait_for_slot.ftl"),
+    ),
+    (
         "voice_time_machine",
         "en",
         include_str!("../i18n/en/voice_time_machine.ftl"),
@@ -3774,6 +3800,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let petpet_command = petpet.command();
     let status_presets = status_presets::StatusPresets::new();
     let status_presets_command = status_presets.command();
+    let wait_for_slot = wait_for_slot::WaitForSlot::new();
+    let wait_for_slot_command = wait_for_slot.command();
     let volume_booster = volume_booster::VolumeBooster::new();
     let volume_booster_command = volume_booster.command();
     let custom_commands = custom_commands::CustomCommands::new();
@@ -3912,6 +3940,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(voice_chat_utilities),
         Box::new(voice_channel_log::VoiceChannelLog::new()),
         Box::new(voice_rejoin::VoiceRejoin::new()),
+        Box::new(wait_for_slot),
         Box::new(voice_time_machine),
         Box::new(rmcord),
         Box::new(export_messages),
@@ -4082,6 +4111,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     }
     commands = commands.with(status_presets_command);
     commands = commands.with(volume_booster_command);
+    commands = commands.with(wait_for_slot_command);
     commands = commands.with(petpet_command);
     for c in friend_invites_commands {
         commands = commands.with(c);
@@ -4164,6 +4194,8 @@ mod tests {
         const CLIENT_ICONS: &[&str] = &[
             "AngleBrackets",
             "ArrowLargeUp",
+            "Bell",
+            "BellSlash",
             "CircleInformation",
             "ChatSmile",
             "Clock",

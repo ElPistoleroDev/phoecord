@@ -75,6 +75,7 @@ pub const KNOWN: &[&str] = &[
     "voice_channel_log",
     "voice_chat_utilities",
     "voice_rejoin",
+    "wait_for_slot",
     "voice_time_machine",
     "volume_booster",
     "unlocked_avatar_zoom",
@@ -1529,6 +1530,15 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         ]
         .map(|(key, on, label)| SettingSpec::new(key, SettingKind::Bool, Val::Bool(on), label))
         .to_vec(),
+        "wait_for_slot" => vec![
+            SettingSpec::new(
+                crate::wait_for_slot::TIME_LIMIT,
+                SettingKind::Number,
+                Val::Int(crate::wait_for_slot::DEFAULT_TIME_LIMIT),
+                "setting-wait-for-slot-time-limit",
+            )
+            .ranged(0.0, 1440.0),
+        ],
         "voice_rejoin" => vec![
             SettingSpec::new(
                 crate::voice_rejoin::DELAY,

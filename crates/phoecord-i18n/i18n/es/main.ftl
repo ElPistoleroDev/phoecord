@@ -230,6 +230,7 @@ plugin-desc-app_icon = El icono de Phoenix en otro color, o tu propia imagen (Wi
 plugin-desc-voice_chat_utilities = Mueve, silencia, ensordece o desconecta a todos en un canal de voz
 plugin-desc-voice_channel_log = Mira quién entró, salió, se movió o transmitió en un canal de voz, desde su menú
 plugin-desc-voice_rejoin = Vuelve a tu último canal de voz tras reiniciarse o fallar Discord
+plugin-desc-wait_for_slot = Te avisa cuando un canal de voz lleno vuelve a tener sitio
 plugin-desc-voice_time_machine = Conserva en memoria los últimos minutos de una llamada y los guarda con un clic, un atajo o /phoecord voicereplay (Phoenix, solo Windows)
 plugin-desc-rmcord = Elimina tus propios mensajes en masa
 plugin-desc-silent_delete = Sustituye un mensaje y luego lo elimina, para que los registradores conserven el sustituto

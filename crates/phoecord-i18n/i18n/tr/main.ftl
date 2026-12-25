@@ -230,6 +230,7 @@ plugin-desc-app_icon = Phoenix simgesi başka bir renkte veya kendi resminle (Wi
 plugin-desc-voice_chat_utilities = Ses kanalındaki herkesi taşır, susturur, sağırlaştırır veya kanaldan çıkarır
 plugin-desc-voice_channel_log = Bir ses kanalına kimin katıldığını, ayrıldığını, taşındığını veya yayın yaptığını kanalın menüsünden gösterir
 plugin-desc-voice_rejoin = Discord yeniden başladıktan veya çöktükten sonra son ses kanalına yeniden katılır
+plugin-desc-wait_for_slot = Dolu bir ses kanalında yer açılınca haber verir
 plugin-desc-voice_time_machine = Bir aramanın son dakikalarını bellekte tutar; tıklamayla, kısayolla veya /phoecord voicereplay ile kaydeder (Phoenix, yalnızca Windows)
 plugin-desc-rmcord = Kendi mesajlarını toplu olarak siler
 plugin-desc-silent_delete = Mesajı önce değiştirir, sonra siler; böylece kayıt tutan eklentilerde değiştirilmiş hali kalır
