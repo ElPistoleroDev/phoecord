@@ -8,6 +8,7 @@ mod logs;
 pub(crate) mod phoecord_themes;
 pub(crate) mod plugin_list;
 pub(crate) mod plugins;
+mod safe_mode;
 mod settings;
 mod theme_preview;
 pub mod themes;

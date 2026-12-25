@@ -118,6 +118,24 @@ impl App {
             });
         });
 
+        // Safe mode: after two starts that crashed or froze, one with every plugin off.
+        let t = self.tr.t("phoenix-pc-safe-mode");
+        let h = self.tr.t("phoenix-pc-safe-mode-hint");
+        self.setting(ui, &t, &h, |app, ui| {
+            ui.horizontal(|ui| {
+                let label = app.tr.t("phoenix-pc-safe-mode");
+                let on = app.config.phoenix.safe_mode;
+                if widgets::switch(ui, on, &label).clicked()
+                    && let Err(e) = app.save_config(|c| c.phoenix.safe_mode = !on)
+                {
+                    let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                    app.toast(ui.ctx(), t, Tone::Danger);
+                }
+                ui.add_space(theme::S2);
+                widgets::body(ui, label);
+            });
+        });
+
         // Gate-only (2.4.30): Discord Phoenix with the access gate's bypass and nothing else.
         let t = self.tr.t("gui-settings-gate-only");
         let h = self.tr.t("gui-settings-gate-only-hint");

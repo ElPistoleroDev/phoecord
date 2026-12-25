@@ -101,6 +101,7 @@ impl App {
         });
         ui.add_space(theme::S5);
 
+        self.safe_mode_cards(ui);
         if status.phoenix_blocked {
             self.phoenix_blocked_card(ui);
             ui.add_space(theme::S4);
@@ -1174,6 +1175,7 @@ mod tests {
             proxy_exe_found: true,
             discord_autostart: false,
             phoenix_blocked: false,
+            safe: Vec::new(),
             flow_driver: None,
         }
     }

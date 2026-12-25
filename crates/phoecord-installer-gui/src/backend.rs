@@ -321,6 +321,8 @@ pub struct Status {
     pub portable: bool,
     /// macOS hides Discord's data folder from this program, so a Phoenix in it is not listed.
     pub phoenix_blocked: bool,
+    /// Safe starts of Discord Phoenix that wait for the user's choice, by client.
+    pub safe: Vec<(String, phoecord_loader::safe_mode::Safe)>,
     /// The version of the installed Flow service (Windows, `phoecord_installer::flow`).
     pub flow_driver: Option<String>,
 }
@@ -427,6 +429,7 @@ pub fn read_status(mode: &Mode) -> Status {
             }),
         portable,
         phoenix_blocked,
+        safe: phoecord_loader::safe_mode::waiting(&paths.data),
         flow_driver: mode.flow_driver(),
     }
 }
