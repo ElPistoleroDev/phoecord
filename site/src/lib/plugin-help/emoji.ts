@@ -85,4 +85,11 @@ export const EMOJI: Record<string, Help> = {
     ru: "`/phoecord petpet` делает GIF, где рука гладит аватар или вашу картинку. Кадры с рукой скачиваются с GitHub.",
     tr: "`/phoecord petpet` bir elin avatarı veya verdiğin resmi okşadığı bir GIF yapar. El kareleri GitHub'dan indirilir.",
   },
+  // Comes with 1.6.0 (branch fix/sticker-picker-server-icons).
+  StickerServerIcons: {
+    group: "emoji", on: "YYN",
+    en: "The sticker picker shows server icons where Discord leaves empty places. The empty places are a mistake of Discord's own: a build where Discord has fixed it is left as it is. There is nothing to set.",
+    ru: "В выборе стикеров видны иконки серверов там, где Discord оставляет пустые места. Пустые места это ошибка самого Discord: сборку, где он её исправил, плагин не трогает. Настроек нет.",
+    tr: "Çıkartma seçici, Discord'un boş bıraktığı yerlerde sunucu simgelerini gösterir. Boş yerler Discord'un kendi hatasıdır: Discord'un düzelttiği bir sürüme dokunulmaz. Ayarı yok.",
+  },
 };

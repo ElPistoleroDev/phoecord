@@ -46,8 +46,33 @@ export const PAGE: TPage = {
           "Перезапуск изнутри Discord тоже идёт через PhoeCord: Ctrl+R на Windows или **{phoenix-pc-restart}** на странице PhoeCord в настройках Discord. Собственный ярлык Discord, Dock и Finder запускают его без PhoeCord.",
           "Discord'u içinden yeniden başlatmak da PhoeCord üzerinden olur: Windows'ta Ctrl+R veya Discord ayarlarındaki PhoeCord sayfasında **{phoenix-pc-restart}**. Discord'un kendi kısayolu, Dock ve Finder onu PhoeCord olmadan başlatır.",
         ] },
-        @@launch:1
-        @@launch:2
+        { code: [
+          "phoecord launch                      # one client installed\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet\nphoecord launch --channel phoenix --transport proxy",
+          "phoecord launch                      # установлен один клиент\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet\nphoecord launch --channel phoenix --transport proxy",
+          "phoecord launch                      # tek bir istemci kurulu\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (varsayılan) | canary\nphoecord phoenix install             # henüz Phoenix yoksa\nphoecord launch --channel phoenix --transport proxy",
+        ] },
+        { ul: [
+          [
+            "With several clients installed and no `--channel`, `launch` lists them and stops: it never picks silently.",
+            "Если клиентов несколько и `--channel` не указан, `launch` покажет список и остановится: он никогда не выбирает молча.",
+            "Birden fazla istemci kuruluysa ve `--channel` verilmemişse `launch` onları listeler ve durur: hiçbir zaman sana sormadan seçmez.",
+          ],
+          [
+            "`phoecord setup --channel canary` adds a Start-menu shortcut \"Discord Canary (PhoeCord)\"; `uninstall` removes it.",
+            "`phoecord setup --channel canary` добавляет ярлык в меню «Пуск» «Discord Canary (PhoeCord)»; `uninstall` его убирает.",
+            "`phoecord setup --channel canary` Başlat menüsüne \"Discord Canary (PhoeCord)\" kısayolunu ekler, `uninstall` onu kaldırır.",
+          ],
+          [
+            "If the proxy already runs (autostart), `launch` just starts the client with the proxy flag.",
+            "Если прокси уже работает (автозапуск), `launch` просто запускает клиент с флагом прокси.",
+            "Proxy zaten çalışıyorsa (otomatik başlatma) `launch` yalnızca istemciyi proxy seçeneğiyle başlatır.",
+          ],
+          [
+            "macOS needs 13 (Ventura) or later: the client is started with `open -n -a`.",
+            "В macOS нужна версия 13 (Ventura) и новее: клиент запускается через `open -n -a`.",
+            "macOS 13 (Ventura) veya daha yenisi gerekir: istemci `open -n -a` ile başlatılır.",
+          ],
+        ] },
       ],
     },
     {
