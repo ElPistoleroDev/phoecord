@@ -4,7 +4,7 @@ use crate::{
     Found,
     index::{
         Index, Isa, Op, Step, Value,
-        flow::{Regs, Val, walk},
+        flow::{self, Regs, Val, walk},
     },
     locate::{CodePatch, clears},
     one,
@@ -108,12 +108,9 @@ pub fn composer_gift(ix: &Index<'_>) -> Found<CodePatch> {
         })
         .ok_or_else(|| format!("no branch skips the gift button before {none:#x}"))?;
     if let Isa::X86_64 { .. } = ix.isa {
-        if ix.image.read(site, 2) != Some(&[0x0F, 0x85][..]) || site % 8 == 7 {
-            return Err(format!(
-                "the gift button branch at {site:#x} is no patchable jne"
-            ));
-        }
-        return CodePatch::at(ix, site, &[0x90, 0xE9]);
+        let jump = patchable_skip(ix, &steps, site, target)
+            .ok_or_else(|| format!("the gift button branch at {site:#x} is no patchable jne"))?;
+        return CodePatch::at(ix, jump, &[0x90, 0xE9]);
     }
     let delta = target.cast_signed() - site.cast_signed();
     if delta % 4 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
@@ -126,6 +123,29 @@ pub fn composer_gift(ix: &Index<'_>) -> Found<CodePatch> {
     )]
     let jump = 0x1400_0000 | (((delta >> 2) as u32) & 0x03FF_FFFF);
     CodePatch::at(ix, site, &jump.to_le_bytes())
+}
+
+/// The first `jne rel32` to `target` whose two opcode bytes lie in one word, of the branch at
+/// `site` and those that follow it with nothing but straight code between.
+///
+/// The button has several conditions in a row, each skipping it: whoever comes to one of them
+/// and not to `target` came past those before it, so making any of them certain leaves the button
+/// out. Linux Canary 2.0.102219 has the first across two words and the second in one.
+fn patchable_skip(ix: &Index<'_>, steps: &[Step], site: usize, target: usize) -> Option<usize> {
+    let first = steps.iter().position(|step| step.at == site)?;
+    steps[first..]
+        .iter()
+        .take_while(|step| match step.op {
+            Op::Branch(to) => to == target,
+            Op::Jump(_) | Op::Ret => false,
+            _ => !flow::calls(step) && !flow::jumps_away(step),
+        })
+        .find(|step| {
+            matches!(step.op, Op::Branch(_))
+                && step.at % 8 != 7
+                && ix.image.read(step.at, 2) == Some(&[0x0F, 0x85][..])
+        })
+        .map(|step| step.at)
 }
 
 /// The `None` store, a zero stored to the stack, that ends just before the
@@ -171,4 +191,70 @@ fn none_store(ix: &Index<'_>, steps: &[Step], regs: &[Regs], after: usize) -> Fo
         })
         .map(|index| steps[index].at)
         .ok_or_else(|| format!("gift button jumps to {after:#x}, after no None store"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    /// Where the made-up conditions jump to.
+    const PAST: usize = 0x80;
+
+    /// The patched branch's offset, of conditions `code(at)` starting `pad` bytes into a word.
+    fn skip(pad: usize, code: impl Fn(usize) -> Vec<u8>) -> Option<usize> {
+        let mut bytes = vec![0x90; pad];
+        bytes.extend(code(pad));
+        bytes.resize(PAST, 0x90);
+        bytes.push(0xC3);
+        let isa = Isa::X86_64 { win64: false };
+        let end = BASE + bytes.len();
+        let img = image(Format::Elf, bytes);
+        let steps = op::decode(&img, isa, BASE, end);
+        let ix = Index::new(&img, isa);
+        patchable_skip(&ix, &steps, BASE + pad, BASE + PAST).map(|at| at - BASE)
+    }
+
+    /// `jne` to `to` from `at`.
+    fn jne(at: usize, to: usize) -> Vec<u8> {
+        let mut code = vec![0x0F, 0x85];
+        code.extend(((to - at - 6) as u32).to_le_bytes());
+        code
+    }
+
+    /// `cmp byte ptr [r14 + 0x2309], 0`, eight bytes.
+    const CMP: [u8; 8] = [0x41, 0x80, 0xBE, 0x09, 0x23, 0, 0, 0];
+
+    /// Two conditions, `between` them.
+    fn two(at: usize, between: &[u8], second: usize) -> Vec<u8> {
+        let mut code = jne(at, PAST);
+        code.extend(between);
+        code.extend(jne(at + code.len(), second));
+        code
+    }
+
+    #[test]
+    fn the_first_gift_condition_in_one_word_is_patched() {
+        assert_eq!(skip(8, |at| two(at, &CMP, PAST)), Some(8));
+        // Linux Canary 2.0.102219: the first is across two words, the next one is not.
+        assert_eq!(skip(7, |at| two(at, &CMP, PAST)), Some(7 + 6 + 8));
+    }
+
+    #[test]
+    fn a_condition_after_other_control_flow_or_elsewhere_is_not_patched() {
+        // Both across two words.
+        assert_eq!(skip(7, |at| two(at, &[0x90; 2], PAST)), None);
+        // The second skips to somewhere else.
+        assert_eq!(skip(7, |at| two(at, &CMP, PAST - 8)), None);
+        // call [rip]; ret; jmp +0 between.
+        for between in [&[0xFF, 0x15, 0, 0, 0, 0][..], &[0xC3], &[0xEB, 0]] {
+            assert_eq!(skip(7, |at| two(at, between, PAST)), None);
+        }
+    }
 }
