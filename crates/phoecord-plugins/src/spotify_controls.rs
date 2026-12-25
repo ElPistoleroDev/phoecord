@@ -1159,7 +1159,11 @@ impl Plugin for SpotifyControls {
                     self.status(host, account, session.or(identify.as_deref()));
                 }
                 "PRESENCE_UPDATE" => {
-                    if host.self_id().is_some() && d.id_at(&["user", "id"]) == host.self_id() {
+                    // A presence without the list says nothing about what plays.
+                    if host.self_id().is_some()
+                        && d.id_at(&["user", "id"]) == host.self_id()
+                        && matches!(d.get("activities"), Some(Val::List(_)))
+                    {
                         let account = host.self_id();
                         self.named(host, account, track_in(d.at(&["activities"])));
                     }
@@ -1731,6 +1735,25 @@ mod tests {
             &format!(r#"{{"user":{{"id":"8"}},"activities":[{SPOTIFY}]}}"#),
         );
         assert!(player.now_playing(1_050_000).is_none());
+    }
+
+    #[test]
+    fn a_presence_without_activities_keeps_the_track() {
+        let (p, player, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "SESSIONS_REPLACE",
+            &format!(r#"[{{"activities":[{SPOTIFY}]}}]"#),
+        );
+        assert!(player.now_playing(1_050_000).is_some());
+        dispatch(
+            &p,
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"7"},"status":"idle"}"#,
+        );
+        assert!(player.now_playing(1_050_000).is_some());
     }
 
     #[test]
