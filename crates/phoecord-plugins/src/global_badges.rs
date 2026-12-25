@@ -42,7 +42,7 @@ pub const KEY: &str = "phoecord_badges";
 /// How to get a badge; what a click on one opens.
 pub const PAGE: &str = "https://phoecord.dev/badge";
 const LIST_HOST: &str = "raw.githubusercontent.com";
-const LIST: &str = "https://raw.githubusercontent.com/Nanda070/phoecord-badges/main/badges.json";
+const LIST: &str = "https://raw.githubusercontent.com/phoecord/phoecord-badges/main/badges.json";
 const LIST_MS: u64 = 60 * 60 * 1000;
 const LIST_TAG: &str = "phoecord";
 
@@ -60,9 +60,9 @@ const KINDS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../assets/badges/contributor.png"),
     ),
     (
-        "helper",
-        "PhoeCord Helper",
-        include_bytes!("../assets/badges/helper.png"),
+        "bug_hunter",
+        "PhoeCord Bug Hunter",
+        include_bytes!("../assets/badges/bug_hunter.png"),
     ),
     (
         "user",
