@@ -6,7 +6,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## Status
 
-25.12.2026: **8 tasks, 2 closed.** 5.1.1 and 5.1.2 are answered. 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built and checked against real builds; both close once Nanda merges them.
+25.12.2026: **8 tasks, 4 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. The patcher was run on the real APKs of build 361205; nothing has been started on a phone yet, that is 5.1.4.
 
 ## Decisions
 
@@ -36,7 +36,7 @@ In this order: each task needs the one before it.
 |:--|:--|:--|:--|
 | **5.1.1** | Discord's Android app taken apart: which library holds Phoenix, for which processors, how it is loaded, how the interface talks to it; the version written down | ken | ✅ [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.1.2** | The way for the network plugins. First the bridge between Rust and Java: do requests and the gateway pass through it, can they be read and changed there. Only if not: our locators for the gateway and the requests on that library. The answer: go on or stop | ken | ✅ go on: [`ai/android-361205.md`](ai/android-361205.md) |
-| **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a program that patches the user's own APK and signs it with all its splits | ken | 🛠 code done (`phoecord-loader-android`, `phoecord-android-patcher`), waits 5.1.4 |
+| **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a program that patches the user's own APK and signs it with all its splits | ken | ✅ closed (2026-12-25): `phoecord-loader-android`, `phoecord-android-patcher` |
 | **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken | Nanda | open |
 
 ### Stage 5.2. First plugins
@@ -45,7 +45,7 @@ Split among people after 5.1.
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | 🛠 code done, waits merge: [`ai/android-361205.md`](ai/android-361205.md) |
+| **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | ✅ closed (2026-12-25): [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | after 5.1 | open |
 | **5.2.3** | The simplest way to switch plugins on and off on the phone | after 5.1 | open |
 
