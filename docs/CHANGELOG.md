@@ -4,9 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.10] - 2026-12-25
+
 ### Added
 
-- Linux, Discord 2.0.x: more plugins do there what they do on Windows. RoleColorEverywhere colours the member list's role headers and the people in voice channels, UserVoiceShow marks direct messages, the lists leave room for SpotifyControls' card, ImageZoom keeps the viewer's zoom, and AlwaysTrust skips all three of its warnings. ColorSighted, MutedServersActivityBadge, DontRoundMyTimestamps, ShowAllMessageButtons, BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterRoleContext and BetterSearch's filters in the search menu work there as well, and so do message alerts. In BetterRoleContext a profile's role menu has no "Edit Role" on Linux, and "View Role Icon" opens PhoeCord's own window. Not seen live yet.
+- Linux, Discord 2.0.x: more plugins do there what they do on Windows. RoleColorEverywhere colours the member list's role headers and the people in voice channels, UserVoiceShow marks direct messages, the lists leave room for SpotifyControls' card, ImageZoom keeps the viewer's zoom, and AlwaysTrust skips all three of its warnings. ColorSighted, MutedServersActivityBadge, DontRoundMyTimestamps, ShowAllMessageButtons, BetterGifPicker, LoadingQuotes, QuickSwitcherFilter and BetterRoleContext work there as well, and so do message alerts. BetterSearch's filters are listed in the search menu only with `PHOECORD_SEARCH_MENU=1` until someone has seen them there; typed ones work. In BetterRoleContext a profile's role menu has no "Edit Role" on Linux, and "View Role Icon" opens PhoeCord's own window. Not seen live yet.
 
 ### Changed
 
@@ -17,6 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Uninstalling PhoeCord on Windows also removes what it wrote to `%LOCALAPPDATA%\PhoeCord` while Discord ran (its log and caches), so the folder goes too.
 - `phoecord sigs` finds the hover bar's buttons (Canary 2.0.102113 and 2.0.102198) and the favourite button (2.0.102198) on Linux again.
+- `--dry-run` of the PhoeCord window, and its tests, wrote a broken "Discord Phoenix (PhoeCord)" shortcut to the real desktop. They stay in their own folder now.
 - macOS: the command line builds again.
 - Two plugins that asked the network at the same moment right after sign-in could crash one of them, and it stayed off until Discord was started again (seen with SpotifyControls and GlobalBadges). Reported by ShamsterMC.
 - WhoReacted (Linux x86-64): a button whose message was drawn from Discord's own cache, before its history was loaded, never got its faces. It now asks until the history is there, and again after a request that failed.
