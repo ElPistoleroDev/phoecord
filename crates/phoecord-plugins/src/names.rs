@@ -1042,12 +1042,14 @@ mod tests {
         let names = Names::default();
         names.observe(
             "GUILD_CREATE",
-            &j(r#"{"id":"10","owner_id":"1","roles":[{"id":"10","permissions":"8"},
+            &j(
+                r#"{"id":"10","owner_id":"1","roles":[{"id":"10","permissions":"8"},
                {"id":"11","permissions":"2"},{"id":"12","permissions":"8192"},{"id":"13"}],
                "members":[{"user":{"id":"1","username":"a"},"roles":["11","12"]},
                           {"user":{"id":"2","username":"b","bot":true},"roles":["11","14"]},
                           {"user":{"id":"3","username":"c"},"roles":["13"]},
-                          {"user":{"id":"4","username":"d"},"roles":[]}]}"#),
+                          {"user":{"id":"4","username":"d"},"roles":[]}]}"#,
+            ),
         );
         assert_eq!(names.permissions(10, 1), Some(8194));
         assert_eq!(names.permissions(10, 2), None, "a role never seen");
@@ -1055,7 +1057,10 @@ mod tests {
         assert_eq!(names.permissions(10, 4), Some(0), "not @everyone's");
         assert_eq!(names.permissions(10, 5), None);
         assert_eq!(names.permissions(11, 1), None);
-        assert_eq!((names.is_bot(1), names.is_bot(2)), (Some(false), Some(true)));
+        assert_eq!(
+            (names.is_bot(1), names.is_bot(2)),
+            (Some(false), Some(true))
+        );
         assert_eq!(names.is_bot(5), None);
         // Another process's model is told the same.
         let late = Names::default();

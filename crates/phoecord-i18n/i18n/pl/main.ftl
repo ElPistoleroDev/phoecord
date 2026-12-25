@@ -192,6 +192,7 @@ plugin-desc-no_blocked_messages = Całkowicie ukrywa na czacie wszystkie wiadomo
 plugin-desc-no_reply_mention = Domyślnie wyłącza wzmianki w odpowiedziach
 plugin-desc-no_profile_themes = Usuwa motywy profilu Nitro wszystkim oprócz ciebie
 plugin-desc-fake_profile_themes = Pokazuje kolory motywu profilu ukryte przez ludzi w opisie
+plugin-desc-staff_tags = Znaczniki obok nazw właściciela, administratorów, menedżerów i moderatorów serwera
 plugin-desc-write_uppercase = Zaczyna każde wysyłane zdanie wielką literą
 plugin-desc-text_replace = Zamieniaj tekst w wysyłanych wiadomościach
 plugin-desc-ansi_colors = Kolorowy tekst w blokach kodu ansi, które wysyłasz

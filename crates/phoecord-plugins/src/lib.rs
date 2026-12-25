@@ -175,6 +175,7 @@ pub mod spoiler_mode;
 pub mod spotify_controls;
 pub mod spotify_share_commands;
 pub mod spotify_tweaks;
+pub mod staff_tags;
 pub mod state;
 pub mod status_presets;
 pub mod sticker_paste;
@@ -3687,6 +3688,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "tr",
         include_str!("../i18n/tr/write_uppercase.ftl"),
     ),
+    (
+        "staff_tags",
+        "en",
+        include_str!("../i18n/en/staff_tags.ftl"),
+    ),
+    (
+        "staff_tags",
+        "ru",
+        include_str!("../i18n/ru/staff_tags.ftl"),
+    ),
+    (
+        "staff_tags",
+        "pl",
+        include_str!("../i18n/pl/staff_tags.ftl"),
+    ),
+    (
+        "staff_tags",
+        "es",
+        include_str!("../i18n/es/staff_tags.ftl"),
+    ),
+    (
+        "staff_tags",
+        "tr",
+        include_str!("../i18n/tr/staff_tags.ftl"),
+    ),
 ];
 
 /// Hand [`I18N`] to the host's plugin strings, which answer `Host::t`.
@@ -3717,6 +3743,7 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `user_voice_show`: who is in which voice channel (the voice rows).
 /// - `server_list_indicators`: the unread and mention counts of the server list.
 /// - `force_owner_crown`: feeds the names model (its crown is drawn by the loader).
+/// - `staff_tags`: feeds the names model and keeps its settings (the tags after names).
 /// - `role_color_everywhere`: feeds the names model and keeps its settings (the role colours the
 ///   loader draws, P.57).
 /// - `better_role_dot`: feeds the names model (the role colours of the dots under a profile's roles, P.58).
@@ -3778,6 +3805,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "force_owner_crown",
     "role_color_everywhere",
     "irc_colors",
+    "staff_tags",
     "better_role_dot",
     "better_role_context",
     "show_me_your_name",
@@ -4135,6 +4163,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
         Box::new(role_color_everywhere::RoleColorEverywhere::new()),
         Box::new(irc_colors::IrcColors::new()),
+        Box::new(staff_tags::StaffTags::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         Box::new(character_counter::CharacterCounter::new()),
         Box::new(formatting_bar::FormattingBar::new()),

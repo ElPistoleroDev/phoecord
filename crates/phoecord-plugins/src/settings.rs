@@ -55,6 +55,7 @@ pub const KNOWN: &[&str] = &[
     "implicit_relationships",
     "message_latency",
     "timezone_db",
+    "staff_tags",
     "write_uppercase",
     "message_link_embeds",
     "message_logger",
@@ -1930,6 +1931,29 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-typing-indicator-mode",
             ),
         ],
+        "staff_tags" => {
+            use crate::staff_tags::Rank;
+            let switch = |key: &str, on: bool, label: &str| {
+                SettingSpec::new(key, SettingKind::Bool, Val::Bool(on), label)
+            };
+            let mut specs = vec![
+                switch("inMessages", true, "setting-staff-in-messages"),
+                switch("inMemberList", true, "setting-staff-in-member-list"),
+                switch("roleColor", true, "setting-staff-role-color"),
+                switch("showForBots", false, "setting-staff-bots"),
+            ];
+            for rank in Rank::ALL {
+                let label = format!("setting-staff-{}", rank.key());
+                specs.push(switch(rank.key(), true, &label));
+                specs.push(SettingSpec::new(
+                    rank.text_key(),
+                    SettingKind::Text,
+                    Val::Str(String::new()),
+                    format!("{label}-text"),
+                ));
+            }
+            specs
+        }
         "write_uppercase" => vec![
             SettingSpec::new(
                 crate::write_uppercase::EVERY_LINE,
