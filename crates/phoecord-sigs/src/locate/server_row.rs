@@ -1059,9 +1059,13 @@ const SIDEBAR_HANDLE_ID: &[u8] = b"channel-sidebar-resize";
 
 /// Where the call at `site` returns.
 fn returns(ix: &Index<'_>, site: usize) -> Found<usize> {
-    match ix.image.read(site, 1) {
-        Some([0xE8]) => Ok(site + 5),
-        _ => Err(format!("the call at {site:#x} is no direct call")),
+    // Linux Canary 2.0.102216 calls `rail()` through its address table: `call [rip + rel32]`.
+    if ix.image.read(site, 1) == Some(&[0xE8]) {
+        Ok(site + 5)
+    } else if ix.image.read(site, 2) == Some(&[0xFF, 0x15]) {
+        Ok(site + 6)
+    } else {
+        Err(format!("the call at {site:#x} is no direct call"))
     }
 }
 
@@ -1174,6 +1178,17 @@ mod tests {
         };
         assert_eq!(stride(0xC0), Some(72));
         assert_eq!(stride(0xC1), None);
+    }
+
+    #[test]
+    fn a_call_returns_after_its_own_length() {
+        let after = |code: &[u8]| check(code.to_vec(), |ix, _| returns(ix, BASE));
+        // call rel32; call [rip + rel32]
+        assert_eq!(after(&[0xE8, 0, 0, 0, 0]), Ok(BASE + 5));
+        assert_eq!(after(&[0xFF, 0x15, 0, 0, 0, 0]), Ok(BASE + 6));
+        // call rax; jmp [rip + rel32]
+        assert!(after(&[0xFF, 0xD0]).is_err());
+        assert!(after(&[0xFF, 0x25, 0, 0, 0, 0]).is_err());
     }
 
     #[test]
