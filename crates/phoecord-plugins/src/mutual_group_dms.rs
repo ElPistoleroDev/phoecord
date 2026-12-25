@@ -33,7 +33,7 @@
 //! [`Groups::load_saved`], as PinDMs does with its DMs.
 
 use crate::commands::{FnCmd, Subcommand};
-use crate::state::{Users, is_one_of};
+use crate::state::{Users, is_one_of, private_channels};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -60,6 +60,7 @@ const SHOW: usize = 25;
 
 const OWN_EVENTS: &[&str] = &[
     "READY",
+    "READY_SUPPLEMENTAL",
     "CHANNEL_CREATE",
     "CHANNEL_UPDATE",
     "CHANNEL_DELETE",
@@ -186,10 +187,16 @@ impl State {
         match name {
             "READY" => {
                 self.leave_all(account);
-                for ch in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
+                for ch in private_channels(d) {
                     self.put(ch, account);
                 }
                 self.ready = true;
+            }
+            // The rest of the DMs: beside the ones `READY` named.
+            "READY_SUPPLEMENTAL" => {
+                for ch in private_channels(d) {
+                    self.put(ch, account);
+                }
             }
             "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.put(d, account),
             "CHANNEL_DELETE" => {
@@ -222,13 +229,9 @@ impl State {
         }
     }
 
-    /// Whether a `READY`'s `d` names any group DM (Phoenix's names none, see the module notes).
+    /// Whether a login's `d` names any group DM (Phoenix's names none, see the module notes).
     fn names_groups(d: &Val) -> bool {
-        d.get("private_channels")
-            .map(Val::as_list)
-            .unwrap_or(&[])
-            .iter()
-            .any(|ch| ch.get("type").and_then(Val::as_i64) == Some(GROUP_DM))
+        private_channels(d).any(|ch| ch.get("type").and_then(Val::as_i64) == Some(GROUP_DM))
     }
 
     /// The group DMs of `account`'s `GET /users/@me/channels` answer replace the ones known of it.
@@ -490,7 +493,10 @@ impl Plugin for MutualGroupDms {
                 // A host without timers (the loader's observer) reads the proxy's list instead.
                 let _ = host.schedule_as_event(FETCH_AFTER_MS, FETCH_TAG);
             }
-        } else if name.starts_with("CHANNEL_") && group && st.ready {
+        } else if st.ready
+            && (name.starts_with("CHANNEL_") && group
+                || name == "READY_SUPPLEMENTAL" && State::names_groups(d))
+        {
             let saved = st.saved();
             drop(st);
             host.kv_set(KV_GROUPS, saved);
@@ -586,6 +592,26 @@ mod tests {
         assert!(!out.contains("channel 102"));
         assert!(ask(&p, "<@!7>").starts_with("1 Mutual Group with Bob"));
         assert!(ask(&p, "999").starts_with("No Mutual Groups"));
+    }
+
+    #[test]
+    fn groups_that_come_after_ready_count_beside_readys() {
+        let p = MutualGroupDms::new();
+        let mut h = Rec::default();
+        feed_on(&mut h, &p, "READY", READY);
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "READY_SUPPLEMENTAL"
+        }));
+        feed_on(
+            &mut h,
+            &p,
+            "READY_SUPPLEMENTAL",
+            r#"{"d":{"lazy_private_channels":[{"id":"103","type":3,"name":"Late","recipient_ids":["5"]}]}}"#,
+        );
+        assert!(ask(&p, "5").starts_with("3 Mutual Groups"));
+        assert_eq!(h.kv_get(KV_GROUPS).unwrap().as_list().len(), 3);
+        feed_on(&mut h, &p, "READY_SUPPLEMENTAL", r#"{"d":{}}"#);
+        assert!(ask(&p, "5").starts_with("3 Mutual Groups"));
     }
 
     #[test]

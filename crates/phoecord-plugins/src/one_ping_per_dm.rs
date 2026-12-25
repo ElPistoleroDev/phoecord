@@ -23,7 +23,7 @@
 //! Discord's own, without the forced flag. Unlike Vencord, the mobile push of a quiet message
 //! is Discord's, not the client's, so it is not affected.
 
-use crate::state::{dispatch_data, dispatch_data_mut, is_one_of};
+use crate::state::{dispatch_data, dispatch_data_mut, is_one_of, private_channels};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -44,6 +44,26 @@ struct Track {
     unread: HashSet<u64>,
     /// Per DM, the quiet messages and the flags Discord gave them, to put back once the DM is read.
     pending: HashMap<u64, Vec<(u64, i64)>>,
+    /// How far each channel was read as of `READY`, until the DMs that come after it are here.
+    read: HashMap<u64, u64>,
+}
+
+impl Track {
+    /// The DMs a login lists, and which of them already have unread messages.
+    fn learn(&mut self, d: &Val) {
+        for c in private_channels(d) {
+            let (Some(id), Some(kind)) = (c.id_at(&["id"]), c.get("type").and_then(Val::as_i64))
+            else {
+                continue;
+            };
+            self.types.insert(id, kind);
+            if let (Some(newest), Some(&read)) = (c.id_at(&["last_message_id"]), self.read.get(&id))
+                && newest > read
+            {
+                self.unread.insert(id);
+            }
+        }
+    }
 }
 
 /// The most quiet messages kept per DM (the oldest bells stay beyond it).
@@ -140,28 +160,21 @@ impl OnePingPerDm {
         self.track.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `READY`: the DMs, and which of them already have unread messages.
     fn ready(&self, d: &Val) {
         let mut t = self.track();
         *t = Track::default();
-        let mut last: HashMap<u64, u64> = HashMap::new();
-        for c in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
-            let (Some(id), Some(kind)) = (c.id_at(&["id"]), c.get("type").and_then(Val::as_i64))
-            else {
-                continue;
-            };
-            t.types.insert(id, kind);
-            if let Some(m) = c.id_at(&["last_message_id"]) {
-                last.insert(id, m);
-            }
-        }
-        for r in read_states(d) {
-            if let (Some(id), Some(read)) = (r.id_at(&["id"]), r.id_at(&["last_message_id"]))
-                && last.get(&id).is_some_and(|&newest| newest > read)
-            {
-                t.unread.insert(id);
-            }
-        }
+        t.read = read_states(d)
+            .iter()
+            .filter_map(|r| Some((r.id_at(&["id"])?, r.id_at(&["last_message_id"])?)))
+            .collect();
+        t.learn(d);
+    }
+
+    /// `READY_SUPPLEMENTAL`: the DMs `READY` left out.
+    fn ready_rest(&self, d: &Val) {
+        let mut t = self.track();
+        t.learn(d);
+        t.read = HashMap::new();
     }
 
     /// The DM is read: the client gets the original flags of its quiet messages back.
@@ -169,6 +182,7 @@ impl OnePingPerDm {
         let originals = {
             let mut t = self.track();
             t.unread.remove(&channel);
+            t.read.remove(&channel);
             t.pending.remove(&channel)
         };
         let Some(originals) = originals else { return };
@@ -287,6 +301,7 @@ impl Plugin for OnePingPerDm {
                 name,
                 &[
                     "READY",
+                    "READY_SUPPLEMENTAL",
                     "MESSAGE_CREATE",
                     "MESSAGE_UPDATE",
                     "MESSAGE_DELETE",
@@ -318,6 +333,7 @@ impl Plugin for OnePingPerDm {
         };
         match name {
             "READY" => self.ready(dispatch_data(payload)),
+            "READY_SUPPLEMENTAL" => self.ready_rest(dispatch_data(payload)),
             "MESSAGE_CREATE" => {
                 if self.message(host, dispatch_data_mut(payload)).is_some() {
                     return Verdict::Changed;
@@ -653,6 +669,46 @@ mod tests {
         assert!(quiet(&five));
         let (_, six) = dispatch(&p, &mut h, "MESSAGE_CREATE", &no_type(21, 6));
         assert!(!quiet(&six));
+    }
+
+    #[test]
+    fn dms_that_come_after_ready_are_known_too() {
+        let p = OnePingPerDm::new();
+        let mut h = host();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"private_channels":[],"read_state":{"entries":[{"id":"5","last_message_id":"25"},
+                {"id":"6","last_message_id":"20"},{"id":"7","last_message_id":"10"}]}}"#,
+        );
+        // DM 7 is read before the rest arrives.
+        dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_ACK",
+            r#"{"channel_id":"7","message_id":"15"}"#,
+        );
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "READY_SUPPLEMENTAL"
+        }));
+        dispatch(
+            &p,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"lazy_private_channels":[{"id":"5","type":1,"last_message_id":"30"},
+                {"id":"6","type":1,"last_message_id":"20"},{"id":"7","type":1,"last_message_id":"15"}]}"#,
+        );
+        for (channel, unread) in [(5, true), (6, false), (7, false)] {
+            let message = format!(
+                r#"{{"id":"31","channel_id":"{channel}","author":{{"id":"2"}},"flags":0}}"#
+            );
+            let (_, first) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message);
+            assert_eq!(quiet(&first), unread, "DM {channel}");
+            let message = message.replace("31", "32");
+            let (_, second) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message);
+            assert!(quiet(&second), "DM {channel}: its kind is known");
+        }
     }
 
     #[test]

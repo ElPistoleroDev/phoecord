@@ -25,6 +25,7 @@
 //! does.
 
 use crate::bounded::Bounded;
+use crate::state::private_channels;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -256,6 +257,7 @@ pub fn shared_receipts() -> Arc<Receipts> {
 /// The dispatches the plugin reads.
 const EVENTS: &[&str] = &[
     "READY",
+    "READY_SUPPLEMENTAL",
     "CHANNEL_CREATE",
     "CHANNEL_UPDATE",
     "CHANNEL_DELETE",
@@ -392,12 +394,12 @@ impl ReadReceipts {
 
     fn dispatch(&self, host: &dyn Host, name: &str, d: &Val) {
         match name {
-            "READY" => {
+            "READY" | "READY_SUPPLEMENTAL" => {
                 let mut inner = self.receipts.lock();
                 for user in d.get("users").map(Val::as_list).unwrap_or(&[]) {
                     inner.learn_user(user);
                 }
-                for channel in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
+                for channel in private_channels(d) {
                     inner.learn_channel(channel);
                 }
             }
@@ -647,6 +649,25 @@ mod tests {
             &p,
             "READY",
             &format!(r#"{{"private_channels":[{{"id":"{GROUP}","type":3}}]}}"#),
+        );
+        dispatch(
+            &p,
+            "MESSAGE_CREATE",
+            &format!(r#"{{"id":"{M3}","channel_id":"{GROUP}","author":{{"id":"{ME}"}}}}"#),
+        );
+        assert_eq!(store.of_message(M3), None);
+    }
+
+    #[test]
+    fn a_group_that_comes_after_ready_stays_out() {
+        let (p, store) = plugin();
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "READY_SUPPLEMENTAL"
+        }));
+        dispatch(
+            &p,
+            "READY_SUPPLEMENTAL",
+            &format!(r#"{{"lazy_private_channels":[{{"id":"{GROUP}","type":3}}]}}"#),
         );
         dispatch(
             &p,

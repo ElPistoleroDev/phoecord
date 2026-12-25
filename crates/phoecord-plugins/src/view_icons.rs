@@ -45,7 +45,7 @@
 //! Not ported: a click on group DM icons (no hook is located for their element; the reference mod has
 //! none).
 
-use crate::state::{Bounded, Members, dispatch_data, is_one_of, patch_text};
+use crate::state::{Bounded, Members, dispatch_data, is_one_of, patch_text, private_channels};
 use phoecord_core::route::query_pairs;
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
@@ -417,7 +417,12 @@ impl State {
                 for g in list("guilds") {
                     self.server(g);
                 }
-                for c in list("private_channels") {
+                for c in private_channels(d) {
+                    self.channel(c);
+                }
+            }
+            "READY_SUPPLEMENTAL" => {
+                for c in private_channels(d) {
                     self.channel(c);
                 }
             }
@@ -947,6 +952,18 @@ mod tests {
             let url = image.picture(Options::default()).unwrap().url;
             assert_eq!(url, format!("{CDN}{path}.webp?size=1024"));
         }
+    }
+
+    #[test]
+    fn a_group_that_comes_after_ready_has_its_icon() {
+        let (model, chain, mut h) = setup();
+        feed(
+            &chain,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"lazy_private_channels":[{"id":"20","type":3,"icon":"grp"}]}"#,
+        );
+        assert_eq!(urls(&model.group(20)).len(), 1);
     }
 
     #[test]

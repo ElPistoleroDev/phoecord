@@ -37,7 +37,7 @@
 
 use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::quest_master::parse_iso;
-use crate::state::{Shared, dispatch_data};
+use crate::state::{Shared, dispatch_data, private_channels};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
@@ -62,6 +62,7 @@ const DM: i64 = 1;
 const GROUP_DM: i64 = 3;
 const EVENTS: &[&str] = &[
     "READY",
+    "READY_SUPPLEMENTAL",
     "GUILD_CREATE",
     "GUILD_DELETE",
     "CHANNEL_CREATE",
@@ -249,10 +250,16 @@ impl Reads {
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.add_guild(g);
                 }
-                for c in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
+                for c in private_channels(d) {
                     self.add_channel(0, c);
                 }
                 self.load_read_states(d);
+            }
+            // The DMs `READY` left out; their read states came with it.
+            "READY_SUPPLEMENTAL" => {
+                for c in private_channels(d) {
+                    self.add_channel(0, c);
+                }
             }
             "GUILD_CREATE" => self.add_guild(d),
             "GUILD_DELETE" => {
@@ -1056,6 +1063,31 @@ mod tests {
             unread_ids(&p),
             [(1_100_000_000_000_000_011, 1_300_000_000_000_001_000)]
         );
+    }
+
+    #[test]
+    fn dms_that_come_after_ready_count() {
+        let p = ReadAllNotificationsButton::new();
+        let mut h = Rec::default();
+        feed(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"private_channels":[{"id":"20","type":1,"last_message_id":"50"}],
+                "read_state":{"entries":[{"id":"20","last_message_id":"40"},{"id":"21","last_message_id":"40"}]}}"#,
+        );
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "READY_SUPPLEMENTAL"
+        }));
+        feed(
+            &p,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"lazy_private_channels":[{"id":"21","type":1,"last_message_id":"60"}]}"#,
+        );
+        let mut unread = unread_ids(&p);
+        unread.sort_unstable();
+        assert_eq!(unread, [(20, 50), (21, 60)]);
     }
 
     #[test]

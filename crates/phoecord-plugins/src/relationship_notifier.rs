@@ -8,7 +8,7 @@
 //! Settings (`[plugins.relationship_notifier]`, all default `true`): `friends`, `friend_requests`,
 //! `servers`, `groups`.
 
-use crate::state::Bounded;
+use crate::state::{Bounded, private_channels, recipient_ids};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -79,6 +79,7 @@ fn dispatch_matches(name: &str) -> bool {
     matches!(
         name,
         "READY"
+            | "READY_SUPPLEMENTAL"
             | "GUILD_CREATE"
             | "GUILD_UPDATE"
             | "CHANNEL_CREATE"
@@ -174,15 +175,14 @@ impl State {
         if c.at(&["type"]).and_then(Val::as_i64) != Some(3) {
             return;
         }
-        let recipients = c.get("recipients").map(Val::as_list).unwrap_or_default();
-        for r in recipients {
+        for r in c.get("recipients").map(Val::as_list).unwrap_or_default() {
             self.remember_user(r);
         }
         let name = match c.str_at(&["name"]).filter(|n| !n.is_empty()) {
             Some(n) => n.to_string(),
-            None => recipients
+            None => recipient_ids(c)
                 .iter()
-                .filter_map(display_name)
+                .filter_map(|id| self.user_names.0.get(id).cloned())
                 .collect::<Vec<_>>()
                 .join(", "),
         };
@@ -208,17 +208,18 @@ impl State {
                 for g in d.get("guilds").map(Val::as_list).unwrap_or_default() {
                     self.remember_guild(g);
                 }
-                for c in d
-                    .get("private_channels")
-                    .map(Val::as_list)
-                    .unwrap_or_default()
-                {
-                    self.remember_group(c);
-                }
                 for r in d.get("relationships").map(Val::as_list).unwrap_or_default() {
                     if let Some(u) = r.get("user") {
                         self.remember_user(u);
                     }
+                }
+                for c in private_channels(d) {
+                    self.remember_group(c);
+                }
+            }
+            "READY_SUPPLEMENTAL" => {
+                for c in private_channels(d) {
+                    self.remember_group(c);
                 }
             }
             "GUILD_CREATE" | "GUILD_UPDATE" => self.remember_guild(d),
@@ -488,6 +489,33 @@ mod tests {
     }
 
     /// Two accounts are signed in and the other one's READY came last.
+    #[test]
+    fn a_group_that_comes_after_ready_has_its_name() {
+        let (chain, mut host) = ready_chain();
+        // Its people as ids: their names are `READY`'s.
+        dispatch(
+            &chain,
+            &mut host,
+            "READY_SUPPLEMENTAL",
+            r#"{"op":0,"t":"READY_SUPPLEMENTAL","d":{"lazy_private_channels":[
+                {"id":"21","type":3,"name":"Late","recipient_ids":["3"]},
+                {"id":"22","type":3,"name":null,"recipient_ids":["3","4"]}]}}"#,
+        );
+        for id in [20, 21, 22] {
+            let kick = GROUP_KICK.replace("20", &id.to_string());
+            dispatch(&chain, &mut host, "CHANNEL_RECIPIENT_REMOVE", &kick);
+        }
+        let bodies: Vec<&str> = host.notices.iter().map(|n| n.1.as_str()).collect();
+        assert_eq!(
+            bodies,
+            [
+                "You were removed from cy, di.",
+                "You were removed from Late.",
+                "You were removed from bo, cy."
+            ]
+        );
+    }
+
     #[test]
     fn a_group_removal_is_told_on_either_account() {
         let (chain, mut host) = ready_chain();

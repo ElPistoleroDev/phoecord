@@ -92,7 +92,7 @@
 //!   start of every cycle; between cycles the copy also learns from the client's own quest answers.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::{Fed, Shared};
+use crate::state::{Fed, Shared, private_channels};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, TIMER_EVENT, Val, Verdict,
 };
@@ -134,6 +134,7 @@ pub const MAX_VIDEOS: usize = 8;
 /// Dispatches that feed the channel lookup and `autoStart`.
 const DISPATCHES: &[&str] = &[
     "READY",
+    "READY_SUPPLEMENTAL",
     "GUILD_CREATE",
     "GUILD_DELETE",
     "CHANNEL_CREATE",
@@ -2147,11 +2148,16 @@ impl Engine {
                 self.start_due = true;
                 self.dms.clear();
                 self.vocal.clear();
-                for c in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
+                for c in private_channels(d) {
                     self.add_dm(c);
                 }
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     self.add_guild(g);
+                }
+            }
+            "READY_SUPPLEMENTAL" => {
+                for c in private_channels(d) {
+                    self.add_dm(c);
                 }
             }
             "GUILD_CREATE" => self.add_guild(d),
