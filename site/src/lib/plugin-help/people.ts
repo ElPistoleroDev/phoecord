@@ -139,4 +139,10 @@ export const PEOPLE: Record<string, Help> = {
     ru: "После имени автора сообщения стоит его местное время, а в меню человека есть **{:menu-local-time}**. Пояс можно задать самому: `/phoecord timezone`. С настройкой запроса, а она включена сразу, плагин спрашивает у `timezonedb.catvibers.me` пояса авторов и тех, кого вы смотрите: отправляются их ID, но не ваш токен и не сообщения. Выключите её, чтобы пользоваться только своим списком.",
     tr: "Mesaj yazarının yerel saati adından sonra durur, menüsünde de **{:menu-local-time}** vardır. Birinin saat dilimini `/phoecord timezone` ile kendin de ayarlayabilirsin. Baştan açık gelen sorgu ayarıyla eklenti, yazarların ve baktığın kişilerin saat dilimini `timezonedb.catvibers.me` adresine sorar: kullanıcı kimliklerini gönderir, token'ını veya mesajlarını asla göndermez. Yalnızca kendi listeni kullanmak için kapat.",
   },
+  BetterFriendList: {
+    group: "people", on: "YYN",
+    en: "Sorts Discord's Friends page: by name backwards, by status, or with the longest or the newest friends first. Its tabs show how many people they hold; for requests ↓ is to you and ↑ is from you. Pick the order on the plugin's card. The search is Discord's own.",
+    ru: "Сортирует страницу друзей Discord: по имени в обратном порядке, по статусу, сначала давние или сначала новые друзья. На вкладках видно, сколько на них людей; у заявок ↓ значит вам, ↑ от вас. Порядок выбирается в карточке плагина. Поиск остаётся от Discord.",
+    tr: "Discord'un Arkadaşlar sayfasını sıralar: ada göre tersten, duruma göre, önce en eski veya önce en yeni arkadaşlar. Sekmeler kaç kişi olduğunu gösterir; isteklerde ↓ sana gelen, ↑ senin gönderdiğindir. Sırayı eklentinin kartından seçersin. Arama Discord'un kendisidir.",
+  },
 };

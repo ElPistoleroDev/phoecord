@@ -103,4 +103,10 @@ export const MEDIA: Record<string, Help> = {
     ru: "Аватары, баннеры, значки серверов, эмодзи, GIF и стикеры движутся всегда, а не только под мышью, и в игровом режиме Discord тоже. Настройки аккаунта не меняются. Эмодзи статуса, градиентные цвета ролей и таблички с именами остаются как есть.",
     tr: "Avatarlar, afişler, sunucu simgeleri, emojiler, GIF'ler ve çıkartmalar yalnızca farenin altında değil, Discord'un Oyun Modu'nda bile hep hareket eder. Hesabının ayarları değişmez. Durum emojileri, geçişli rol renkleri ve ad plakaları olduğu gibi kalır.",
   },
+  MediaPlaybackSpeed: {
+    group: "media", on: "YYN",
+    en: "The speed slider on videos and the speed button on voice messages go from 0.25x to 3x, and voices keep their pitch. Each of the two has a switch. Ordinary audio files have no speed control, and there is no speed to start with by default.",
+    ru: "Ползунок скорости у видео и кнопка скорости у голосовых сообщений работают от 0.25x до 3x, высота голоса не меняется. У каждого свой переключатель. У обычных аудиофайлов скорости нет, задать начальную скорость тоже нельзя.",
+    tr: "Videolardaki hız kaydırıcısı ve sesli mesajlardaki hız düğmesi 0.25x ile 3x arasında çalışır, sesin tonu değişmez. İkisinin de ayrı anahtarı var. Normal ses dosyalarında hız ayarı yoktur, varsayılan bir başlangıç hızı da seçilemez.",
+  },
 };
