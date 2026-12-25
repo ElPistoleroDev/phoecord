@@ -13,16 +13,14 @@
 //! signature — `apksigner` and `zipalign` are not installed on this machine. Whether a v1-only,
 //! unaligned split installs and starts is for 5.1.4, on a real phone.
 
+mod apk;
 mod needed;
 
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
 use anyhow::{Context, bail, ensure};
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 /// What `libapp.so`'s `DT_NEEDED` is renamed to; same length as `REPLACED` on purpose (see
 /// `needed::rename`), and the file name the loader is added under.
@@ -56,64 +54,26 @@ fn run() -> anyhow::Result<()> {
     let args = parse_args()?;
     let loader_bytes =
         fs::read(&args.loader).with_context(|| format!("reading {}", args.loader.display()))?;
-    let apk_bytes =
-        fs::read(&args.apk).with_context(|| format!("reading {}", args.apk.display()))?;
 
-    let mut archive = ZipArchive::new(std::io::Cursor::new(apk_bytes.as_slice()))
-        .with_context(|| format!("{} isn't a zip", args.apk.display()))?;
-
-    let mut target_index = None;
-    for i in 0..archive.len() {
-        if archive.by_index_raw(i)?.name()?.into_owned() == TARGET_ENTRY {
-            target_index = Some(i);
-            break;
-        }
-    }
-    let target_index =
-        target_index.with_context(|| format!("{TARGET_ENTRY} not in {}", args.apk.display()))?;
-
-    let mut libapp = Vec::new();
-    {
-        let mut entry = archive.by_index(target_index)?;
-        ensure!(
-            entry.compression() == CompressionMethod::Stored,
-            "{TARGET_ENTRY} is compressed in this split; expected Discord's usual uncompressed \
-          native libraries (extractNativeLibs=false)"
-        );
-        entry.read_to_end(&mut libapp)?;
-    }
+    ensure!(
+        apk::has_entry(&args.apk, TARGET_ENTRY)?,
+        "{TARGET_ENTRY} not in {}",
+        args.apk.display()
+    );
+    let mut libapp = apk::read_stored(&args.apk, TARGET_ENTRY)?;
     let at = needed::rename(&mut libapp, REPLACED, INJECTED)?;
     println!("renamed DT_NEEDED {REPLACED} -> {INJECTED} at file offset {at} of {TARGET_ENTRY}");
 
-    let mut out_bytes = Vec::new();
-    {
-        let mut writer = ZipWriter::new(std::io::Cursor::new(&mut out_bytes));
-        for i in 0..archive.len() {
-            let entry = archive.by_index_raw(i)?;
-            let name = entry.name()?.into_owned();
-            if name.starts_with("META-INF/") {
-                // Discord's own v1/v2 signature: dropped, this APK is signed fresh below.
-                continue;
-            }
-            if name == TARGET_ENTRY {
-                writer.start_file(
-                    &name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-                )?;
-                writer.write_all(&libapp)?;
-            } else {
-                writer.raw_copy_file(entry)?;
-            }
-        }
-        writer.start_file(
-            format!("lib/arm64-v8a/{INJECTED}"),
-            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-        )?;
-        writer.write_all(&loader_bytes)?;
-        writer.finish()?;
-    }
-
-    fs::write(&args.out, &out_bytes).with_context(|| format!("writing {}", args.out.display()))?;
+    apk::rebuild(
+        &args.apk,
+        &args.out,
+        Some(&apk::Patch {
+            entry: TARGET_ENTRY,
+            bytes: &libapp,
+            added: &format!("lib/arm64-v8a/{INJECTED}"),
+            added_bytes: &loader_bytes,
+        }),
+    )?;
     sign(&args.out, &args.keystore)?;
     println!("wrote {}", args.out.display());
     println!(
