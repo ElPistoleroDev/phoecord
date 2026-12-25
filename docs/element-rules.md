@@ -29,6 +29,17 @@ Property and at-rule names are read in any case, IDs, type names and font famili
 
 A mistake costs what it costs in CSS: the declaration, rule or at-rule is left out and the rest loads. What is over a limit is left out the same way. Each is logged in `loader.log` with the theme file's key `elements` and its line: `elements: line <n>: <why>` (the line in `theme.toml` for `css`), or `elements: <file>: line <n>: <why>`. A test in `crates/phoecord-loader/src/theme/elements/mod.rs` holds the tables below to the reader.
 
+## Quick CSS
+
+The user's own rules go on top of any theme: the **Quick CSS** card of PhoeCord's Themes page, or `quick.css` beside `config.toml` in any editor (`phoecord theme quick-css path` prints where). It is this same language, read as one more text after the theme's:
+
+- its rules come last, so they win over the theme's at the same weight, and `var()` reads the theme's colours and `:root` variables;
+- a `:root` variable named as a palette token (`--text-default`) sets that colour of the client, as `[colors]` does;
+- a saved change applies within two seconds, without a restart. A mistake leaves out only its own declaration or rule: the card lists it by its line, and `loader.log` has it as `quick.css: line <n>: <why>`;
+- the file may have up to 256 KB. The card's own field takes 16 KB; a longer file is edited in an editor.
+
+The card's switch turns the rules off and keeps the file. If a rule hid the settings themselves, `phoecord theme quick-css off` does the same from a terminal.
+
 ## Finding IDs
 
 PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md) §3i): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID (`div:nth-child(n)` when it is the n-th child of a `Div`). `phoecord theme elements tree --under <id>` shows the layout under an ID: each container's bounds, its `:nth-child` place (none when a component rendered it, which `:nth-child` cannot match) and the sizes, margins and padding Discord gave it. IDs are Discord's and can change with an update.

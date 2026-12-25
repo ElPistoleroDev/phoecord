@@ -31,6 +31,7 @@ background-brand = "#8c9eff"
 ```
 
 - `name`: shown in the themes picker. Without it, the file name is used.
+- `author`: who made it; shown before a theme from a link is installed.
 - `[remap]` (Windows only) and `[background]` (Windows, Linux and macOS): see below (task 3.1.4).
 - `[elements]`: CSS rules that style the client's elements, see below.
 - `[colors]`: Phoenix palette token → colour. The keys are Phoenix's own 749 design-token names
@@ -161,6 +162,67 @@ css = '''
   `elements: line <n>: <why>` (the line in `theme.toml`), or `elements: <file>: line <n>: <why>`.
 - `phoecord theme elements on|dump|off` records the IDs to write selectors with
   ([RUNBOOK](../RUNBOOK.md) §3i).
+
+## Quick CSS
+
+The user's own element rules and colours over any theme, in `quick.css` beside `config.toml`,
+edited on PhoeCord's Themes page or in any editor: [`docs/element-rules.md`](../element-rules.md),
+"Quick CSS". `[looks] quick_css = false` in `config.toml` turns it off (the card's switch, or
+`phoecord theme quick-css off`).
+
+## From a link
+
+PhoeCord's Themes page in Discord, the setup window's Themes tab ("From a link") and
+`phoecord theme install <url>` install a theme from an `https` link: a PhoeCord `theme.toml`, or a
+Vencord or BetterDiscord CSS theme, which is converted as "From a Vencord theme" below says. A link
+to GitHub's page of a file (`/blob/`) or to a gist becomes the link of the file itself.
+
+- First the name, the author, the size and what does not carry over are shown; nothing is saved
+  until you agree. The CLI asks too, unless `--yes`; `--apply` also makes the theme the active one.
+- Limits: `https` only (redirects too, at most four), 2 MB, 30 seconds, text only. A link or a
+  redirect to an address of your own network is refused. With an upstream proxy set, links are not
+  fetched past it.
+- The link is kept in `.links.json` in the themes folder. **Check for updates** fetches it again;
+  a theme updates by itself (once a day) only when its own switch is on. A theme you edited is not
+  overwritten by itself, and when you ask for the update your version is kept as a copy.
+
+## Icon packs
+
+An icon pack replaces Discord's own icons. It is a folder, or a zip of one (a downloaded GitHub
+repository too), with a `manifest.json` and SVG files:
+
+```json
+{
+  "name": "Outline",
+  "author": "someone",
+  "version": "1.0",
+  "icons": {
+    "Settings": "svg/settings.svg",
+    "Microphone": "svg/mic.svg"
+  }
+}
+```
+
+- `icons` names Discord's icons, `icons/Settings.svg` in the client being `Settings`. The case, `_`,
+  `-`, an `ic_mana_` in front and an `Icon` at the end do not matter, so `ic_mana_settings` is the
+  same icon. Without `icons`, each SVG file is the icon it is named after.
+- A value is a path inside the pack or a `data:image/svg+xml` text. A `manifest.json` whose icons
+  are all such texts is a whole pack by itself.
+- Discord fills an icon with one colour, the text's: only the shape counts, not the file's colours.
+- An icon the pack does not have, or a broken one, stays Discord's own.
+
+Install one on the Themes page (from a link or a file) or with
+`phoecord theme icons install <link, zip, manifest.json or folder>`, or put its folder into
+`icon-packs` in PhoeCord's data folder. One pack is in use at a time, none by default
+(`[looks] icon_pack` in `config.toml`); switching needs no restart. Links have the limits of theme
+links, with 8 MB for the zip; a GitHub repository's page is its default branch.
+
+The files are someone else's, so each SVG is checked before it is installed and again before it is
+used: at most 64 KB; shapes, groups, gradients, clips and masks only. Pictures, `use`, styles,
+scripts, text, entities and any link to something outside the file make that one icon refused.
+What was refused, and why, is in `loader.log` and in what the command prints.
+
+Icon packs are drawn on Windows and x86-64 Linux; on macOS the page says they cannot be shown.
 
 ## Built-in themes
 
