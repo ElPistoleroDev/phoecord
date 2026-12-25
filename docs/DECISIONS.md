@@ -326,3 +326,10 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 7.
 - Ruling: VoiceTimeMachine is built as a small version: one mixed track, Windows, saved only by the user, a recording mark always shown (owner Nanda, 2026-12-25, "1,2 да" (translated: "1, 2 yes")) — why: per-person tracks need much reverse engineering — risk: it records other people, whose consent the user needs in many places
 - Ruling: the popular plugins to build are WriteUppercase, StaffTags, BetterFriendList, CollapsibleUI and MediaPlaybackSpeed, and the themes Dark Matter, Discord+ and NotAnotherAnimeTheme (owner Nanda, 2026-12-25, picked from the list) — why: much downloaded and missing here — risk: Discord may have some of it already, which each task checks first
 - Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, not as 1.5.12 (owner Nanda, 2026-12-25, "давай тогда после закрытия phase4 выложим один 1.6.0 и уже как событие" (translated: "then let us put out one 1.6.0 after phase 4 is closed, and as an event")) — why: 59 small releases in a month are no news — risk: fixes wait longer; an urgent one still gets its own 1.5.x
+
+## Phase 5. PhoeCord on Android
+
+Source: `docs/phase-5/ai/ledger.md`, decisions: 2.
+
+- Ruling: Phase 5 is a trial of PhoeCord on Android with our own code, in the same repository (owner Nanda, 2026-12-25, "сделаем фазу 5 где будет тестировать android с нашим кодом phoecord / phoenix. Репозиторий думаю будем использовать тот же" (translated: "we make phase 5, where we test Android with our phoecord / phoenix code. I think we use the same repository")) — why: users ask for it and the network plugins are shared — risk: a second platform to repair after each Discord update
+- Ruling: Phase 5 runs beside Phase 4, not after 1.6.0; ken starts it after 3.5.2 (owner Nanda, 2026-12-25, "Ок делай новые доки и в фазе" (translated: "OK, make the new docs and the phase")) — why: the two touch different files — risk: shared code changed from two sides, so it is agreed with Nanda first

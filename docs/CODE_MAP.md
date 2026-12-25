@@ -1014,6 +1014,7 @@ See [`README.md`](README.md) in this folder. Project-level documents live here t
 |:---|:---|
 | `docs/phase-1/`, `docs/phase-2/`, `docs/phase-2-plugins/` | The closed plans, kept as history: `README.md` (task table) and `ai/ledger.md` (the rulings `DECISIONS.md` is made of) |
 | `docs/plugins/` | Developer docs for third-party WASM plugin authors (2.4.4): `README.md` (index), `quick-start.md` (Rust and TypeScript), `events.md` (events, verdicts, `events` filters, `PHOECORD_TIMER`, `PHOECORD_LOCAL_DELETE`), `rights.md` (rights, limits, what the user sees), `publishing.md` (package layout, `plugin.toml` fields, versioning and the v1 freeze, catalog, licensing), `localization.md` (`i18n/<lang>.ftl`, `Host::t`) |
+| `docs/phase-5/` | The Android trial, open: `README.md` (task table), `ai/ledger.md` |
 | `docs/phase-4/` | The open plan (users' wishes; new tasks are made here): `README.md` (task table), `ai/ledger.md` |
 | `docs/phase-3/` | The plan after v1.0: `README.md` (task table), `AGENTS.md` (who does what, the reverse-engineering rules), `ai/spec.md`, `ai/plan.md`, `ai/ledger.md` |
 | `docs/re/notes/` | Reverse-engineering notes the code refers to, addresses per build, without listings or personal data; index in `README.md` |

@@ -1,0 +1,53 @@
+# Phase 5. PhoeCord on Android: the trial
+
+Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth making a real PhoeCord Mobile? Opened by the owner on 25.12.2026, beside Phase 4.
+
+> The rulings are in [`ai/ledger.md`](ai/ledger.md). How to work, and the reverse-engineering rules: [`../phase-3/AGENTS.md`](../phase-3/AGENTS.md).
+
+## Status
+
+25.12.2026: **8 tasks, none closed.** ken starts with 5.1.1 after his 3.5.2.
+
+## Decisions
+
+- Same repository, own crates and own branches. Code shared with the desktop is changed only after asking Nanda, and nothing of Phase 5 goes into 1.6.0.
+- Android only (arm64, Android 9 or later). iOS is not part of the trial.
+- No ready Discord APK in our releases or anywhere else of ours: the user's own copy is patched on the user's side.
+- The trial can end with "no". Stage 5.2 starts only when 5.1.2 finds enough functions.
+- An emulator on a PC is good for a first look only: it translates ARM code, so what our hooks do there proves nothing about a phone.
+
+## What is known
+
+- The interface of Phoenix on phones is the system's own, not GPUI. The logic in Rust is shared with the desktop.
+- By the layers in [`../PLUGINS.md`](../PLUGINS.md): 39 network plugins could move almost as they are, 45 only in their network part, 98 on-screen ones would have to be written anew. This is an estimate from the code; the trial tells.
+
+## Tasks
+
+**This table is the only place task status is tracked.** Code merged = task closed; a task that only finds something out is closed when its answer is written down.
+
+### Stage 5.1. Does it work at all
+
+In this order: each task needs the one before it.
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **5.1.1** | Discord's Android app taken apart: which library holds Phoenix, for which processors, how it is loaded, how the interface talks to it; the version written down | ken | open, after 3.5.2 |
+| **5.1.2** | Our locators on that library: which functions are found, which are not and why. First what NoTrack and MessageLogger need: the gateway and the requests to Discord's API. The answer: go on or stop | ken | open |
+| **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a script that patches the user's own APK | ken | open |
+| **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken | Nanda | open |
+
+### Stage 5.2. First plugins
+
+Split among people after 5.1.
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | after 5.1 | open |
+| **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | after 5.1 | open |
+| **5.2.3** | The simplest way to switch plugins on and off on the phone | after 5.1 | open |
+
+### Stage 5.3. The decision
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **5.3.1** | PhoeCord Mobile or not: what worked, what the upkeep costs, what users asked for in the poll | Nanda | open |
