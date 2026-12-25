@@ -1,10 +1,12 @@
 //! What moves behind the client: a built-in effect, or the theme's animated picture.
 //!
-//! Nothing of the client is hooked and nothing of its renderer is touched. On Windows GPUI shows a
-//! window through DirectComposition, with premultiplied alpha, in the window's *topmost* visual
-//! tree. Windows gives every window a second tree, drawn **under** that one, which GPUI leaves
-//! empty. [`layer`] puts a picture of its own there, from a thread and a Direct3D device of its
-//! own, and Windows blends the client over it. So:
+//! Nothing of the client's renderer is touched. On Windows GPUI shows a window through
+//! DirectComposition, with premultiplied alpha, in the window's *topmost* visual tree. Windows
+//! gives every window a second tree, drawn **under** that one. [`layer`] puts a picture of its own
+//! there, from a thread and a Direct3D device of its own, and Windows blends the client over it.
+//! Older clients leave the second tree empty and the layer takes it; Discord 2.0.102170 and later
+//! keep a plain colour and their web pages in it, and the picture goes between the two ([`tree`]
+//! notes that tree while the client makes it). So:
 //!
 //! - the client draws no more often than without it: a frame here costs a small shader and one
 //!   composition by Windows, never a layout or a paint of Discord;
@@ -25,6 +27,10 @@ pub mod settings;
 
 #[cfg(windows)]
 mod layer;
+#[cfg(windows)]
+mod tree;
+#[cfg(windows)]
+pub use tree::{early_install, uninstall};
 
 use crate::log::Logger;
 use crate::theme::{Background, BackgroundFit, Picture};

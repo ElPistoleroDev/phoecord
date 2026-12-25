@@ -2,6 +2,7 @@
 //! window made as GPUI makes its own.
 
 use super::*;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 
 const LOOK_DARK: Colours = Colours {
@@ -256,8 +257,54 @@ fn show_and_time_the_effects() {
 /// the topmost composition tree with premultiplied alpha. The window's right half is half
 /// see-through, its left half opaque.
 #[test]
-#[ignore = "opens a window on this desktop for some seconds"]
+#[ignore = "wants a graphics card and a desktop; the window is outside the screen"]
 fn the_layer_shows_under_a_window_like_the_clients() {
+    under_a_window(false);
+}
+
+/// The same with the lower tree taken as Discord 2.0.102170 takes it: a plain backdrop, and a
+/// web page over a part of it. The two share the process's state: run them by name, one by one.
+#[test]
+#[ignore = "wants a graphics card and a desktop; the window is outside the screen"]
+fn the_layer_shows_in_the_clients_own_lower_tree() {
+    under_a_window(true);
+}
+
+/// A picture of one colour as a visual's content.
+fn plain_visual(gpu: &Gpu, visual: &IDCompositionVisual, size: (u32, u32), colour: [f32; 4]) {
+    let desc = DXGI_SWAP_CHAIN_DESC1 {
+        Width: size.0,
+        Height: size.1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        BufferCount: 2,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+        AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+        ..Default::default()
+    };
+    // SAFETY: plain calls on live objects.
+    unsafe {
+        let dxgi: IDXGIDevice = gpu.device.cast().unwrap();
+        let factory: IDXGIFactory2 = dxgi.GetAdapter().unwrap().GetParent().unwrap();
+        let swap = factory
+            .CreateSwapChainForComposition(&gpu.device, &desc, None)
+            .unwrap();
+        let buffer: ID3D11Texture2D = swap.GetBuffer(0).unwrap();
+        let mut view = None;
+        gpu.device
+            .CreateRenderTargetView(&buffer, None, Some(&mut view))
+            .unwrap();
+        gpu.context.ClearRenderTargetView(&view.unwrap(), &colour);
+        swap.Present(0, DXGI_PRESENT(0)).unwrap();
+        visual.SetContent(&swap).unwrap();
+    }
+}
+
+fn under_a_window(tree_taken: bool) {
     use windows_sys::Win32::Graphics::Gdi::{
         BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
         DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
@@ -282,8 +329,8 @@ fn the_layer_shows_under_a_window_like_the_clients() {
             class.as_ptr(),
             class.as_ptr(),
             WS_POPUP,
-            40,
-            40,
+            -6000,
+            -6000,
             WIDE,
             HIGH,
             std::ptr::null_mut(),
@@ -364,6 +411,27 @@ fn the_layer_shows_under_a_window_like_the_clients() {
         comp.Commit().unwrap();
         (target, visual, swap, comp)
     };
+    // Its lower tree: a green backdrop, a blue page in the lower right corner.
+    let make_lower = || {
+        use super::super::tree::tests::{client_device, client_tree};
+        let device = client_device();
+        let (target, root, pages, backdrop) = client_tree(&device, hwnd as isize).unwrap();
+        plain_visual(
+            &gpu,
+            &backdrop,
+            (WIDE as u32, HIGH as u32),
+            [0.0, 1.0, 0.0, 1.0],
+        );
+        plain_visual(&gpu, &pages, (100, 100), [0.0, 0.0, 1.0, 1.0]);
+        // SAFETY: plain calls on live objects.
+        unsafe {
+            pages.SetOffsetX2(500.0).unwrap();
+            pages.SetOffsetY2(200.0).unwrap();
+            device.Commit().unwrap();
+        }
+        (target, root, pages, backdrop, device)
+    };
+    let mut lower = tree_taken.then(make_lower);
 
     // The window as Windows composes it, RGB.
     let shot = |hwnd: Raw| -> Vec<[u8; 3]> {
@@ -408,6 +476,11 @@ fn the_layer_shows_under_a_window_like_the_clients() {
     pump(Duration::from_millis(300));
     let before = shot(hwnd);
     println!("before: {:?}", at(&before, 480, 180));
+    let page = |shot: &[[u8; 3]]| at(shot, 550, 250);
+    if tree_taken {
+        assert_eq!(at(&before, 480, 180), [128, 127, 0], "the backdrop");
+        assert_eq!(page(&before), [128, 0, 127], "the page");
+    }
 
     super::super::note_colours(LOOK_DARK);
     let theme = crate::theme::Background {
@@ -432,6 +505,26 @@ fn the_layer_shows_under_a_window_like_the_clients() {
     );
     assert_eq!(at(&first, 160, 180), [255, 0, 0], "opaque parts cover it");
     assert!(at(&first, 480, 180)[2] > 10, "the effect shows through");
+    if tree_taken {
+        assert!(at(&first, 480, 180)[1] < 100, "the backdrop is under it");
+        assert_eq!(page(&second), [128, 0, 127], "the page is over it");
+        // The client's device was lost: it makes its tree anew.
+        drop(lower.take());
+        lower = Some(make_lower());
+        pump(Duration::from_millis(900));
+        let again = shot(hwnd);
+        assert_eq!(super::super::status(), Status::Showing);
+        assert!(at(&again, 480, 180)[1] < 100, "it is in the new tree");
+        assert_eq!(page(&again), [128, 0, 127]);
+    } else {
+        // The client wants the tree the layer took: it gets it, and the layer goes into it.
+        lower = Some(make_lower());
+        pump(Duration::from_millis(900));
+        let again = shot(hwnd);
+        assert_eq!(super::super::status(), Status::Showing);
+        assert!(at(&again, 480, 180)[1] < 100, "it is in the client's tree");
+        assert_eq!(page(&again), [128, 0, 127]);
+    }
     let changed = first.iter().zip(&second).filter(|(a, b)| a != b).count();
     assert!(changed > 1000, "it moves: {changed}");
 
@@ -441,8 +534,8 @@ fn the_layer_shows_under_a_window_like_the_clients() {
         SetWindowPos(
             hwnd,
             std::ptr::null_mut(),
-            60,
-            60,
+            -5900,
+            -5900,
             500,
             300,
             SWP_NOACTIVATE | SWP_NOZORDER,
@@ -458,6 +551,11 @@ fn the_layer_shows_under_a_window_like_the_clients() {
     assert!(!lock().running);
     let after = shot(hwnd);
     println!("after: {:?}", at(&after, 400, 150));
+    assert_eq!(
+        at(&after, 400, 150),
+        [128, 127, 0],
+        "only the backdrop again"
+    );
     // The window closed under a running layer.
     super::super::follow(Some(&theme));
     pump(Duration::from_millis(800));
@@ -468,4 +566,5 @@ fn the_layer_shows_under_a_window_like_the_clients() {
     super::super::follow(None);
     pump(Duration::from_millis(1600));
     assert!(!lock().running);
+    drop(lower);
 }

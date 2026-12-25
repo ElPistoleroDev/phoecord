@@ -80,6 +80,11 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 if !gate_only {
                     crate::hooks::lists::early_install();
                 }
+                // Animated backgrounds: the client's composition tree is noted as it is made.
+                #[cfg(target_arch = "x86_64")]
+                if !gate_only {
+                    crate::backdrop::early_install();
+                }
                 let h = CreateThread(
                     std::ptr::null(),
                     0,
@@ -100,6 +105,8 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
             crate::hooks::detour::uninstall_poll();
             #[cfg(target_arch = "x86_64")]
             crate::hooks::voice_flow::uninstall();
+            #[cfg(target_arch = "x86_64")]
+            crate::backdrop::uninstall();
             if let Ok(set) = crate::hook::global().try_lock() {
                 let _ = set.uninstall_all();
             }

@@ -2,9 +2,10 @@
 //! of the loader's, on a thread of the loader's (the module's documentation says why this and no
 //! hook).
 //!
-//! Every window of the client gets two visuals in its lower tree: a plain one of the theme's
-//! colour that is larger than any window, so that a window pulled larger never shows the desktop
-//! in the frame before the next one, and the scene over it.
+//! Every window of the client gets two visuals in its lower tree (the client's own one or one
+//! made here, [`super::tree`]): a plain one of the theme's colour that is larger than any window,
+//! so that a window pulled larger never shows the desktop in the frame before the next one, and
+//! the scene over it.
 //!
 //! The thread lives only while there is a job. A second after the job is gone (the time the
 //! client needs to draw its panels opaque again) it takes everything down and ends.
@@ -12,10 +13,11 @@
 use super::movie::Movie;
 use super::pace::{self, Around};
 use super::settings::Effect;
+use super::tree::{self, Lower};
 use super::{Colours, Scene, Status, lock, report, say, state};
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL, D3D_FEATURE_LEVEL_10_0,
     D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
@@ -456,6 +458,38 @@ impl Playing {
     }
 }
 
+/// What makes the visuals of a window's lower tree: the device the tree is of.
+enum Maker {
+    /// Ours, in a tree of ours.
+    Own(IDCompositionDevice),
+    /// The client's, in its tree.
+    Client(Lower),
+}
+
+impl Maker {
+    fn visual(&self) -> Result<IDCompositionVisual, Stop> {
+        // SAFETY: plain calls on live objects.
+        unsafe {
+            match self {
+                Maker::Own(device) => device.CreateVisual(),
+                Maker::Client(lower) => lower.device().CreateVisual().and_then(|v| v.cast()),
+            }
+        }
+        .map_err(stop("CreateVisual"))
+    }
+
+    fn commit(&self) -> Result<(), Stop> {
+        // SAFETY: plain calls on live objects.
+        unsafe {
+            match self {
+                Maker::Own(device) => device.Commit(),
+                Maker::Client(lower) => lower.device().Commit(),
+            }
+        }
+        .map_err(stop("Commit"))
+    }
+}
+
 /// A flip chain shown through a visual.
 struct Surface {
     swap: IDXGISwapChain1,
@@ -464,7 +498,7 @@ struct Surface {
 }
 
 impl Surface {
-    fn new(gpu: &Gpu, comp: &IDCompositionDevice, size: (u32, u32)) -> Result<Surface, Stop> {
+    fn new(gpu: &Gpu, maker: &Maker, size: (u32, u32)) -> Result<Surface, Stop> {
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.0,
             Height: size.1,
@@ -490,7 +524,7 @@ impl Surface {
             let swap = factory
                 .CreateSwapChainForComposition(&gpu.device, &desc, None)
                 .map_err(stop("CreateSwapChainForComposition"))?;
-            let visual = comp.CreateVisual().map_err(stop("CreateVisual"))?;
+            let visual = maker.visual()?;
             visual.SetContent(&swap).map_err(stop("SetContent"))?;
             visual
                 .SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)
@@ -553,8 +587,9 @@ impl Surface {
 /// A window of the client with the scene under it.
 struct Covered {
     hwnd: isize,
-    comp: IDCompositionDevice,
-    target: IDCompositionTarget,
+    maker: Maker,
+    /// Holds the two below.
+    root: IDCompositionVisual,
     plain: Surface,
     scene: Surface,
     /// Its size in pixels when it was last drawn.
@@ -564,30 +599,51 @@ struct Covered {
 }
 
 impl Covered {
+    /// `comp` is the device for a window whose lower tree the client leaves free.
     fn new(gpu: &Gpu, comp: &IDCompositionDevice, hwnd: isize) -> Result<Covered, Stop> {
-        // SAFETY: plain calls on live objects; a window that is gone by now is an error.
+        let maker = match tree::of(hwnd) {
+            Some(lower) => Maker::Client(lower),
+            None => Maker::Own(comp.clone()),
+        };
+        let root = maker.visual()?;
+        let plain = Surface::new(gpu, &maker, (8, 8))?;
+        plain.stretch(PLAIN, PLAIN)?;
+        let scene = Surface::new(gpu, &maker, (8, 8))?;
+        // SAFETY: plain calls on live objects.
         unsafe {
-            let target = comp
-                .CreateTargetForHwnd(HWND(hwnd as Raw), false)
-                .map_err(stop("CreateTargetForHwnd"))?;
-            let root = comp.CreateVisual().map_err(stop("CreateVisual"))?;
-            let plain = Surface::new(gpu, comp, (8, 8))?;
-            plain.stretch(PLAIN, PLAIN)?;
-            let scene = Surface::new(gpu, comp, (8, 8))?;
             root.AddVisual(&plain.visual, false, None)
                 .map_err(stop("AddVisual"))?;
             root.AddVisual(&scene.visual, true, &plain.visual)
                 .map_err(stop("AddVisual"))?;
-            target.SetRoot(&root).map_err(stop("SetRoot"))?;
-            Ok(Covered {
-                hwnd,
-                comp: comp.clone(),
-                target,
-                plain,
-                scene,
-                client: (0, 0),
-                stale: true,
-            })
+        }
+        match &maker {
+            Maker::Client(lower) => lower.put(&root).map_err(stop("AddVisual"))?,
+            Maker::Own(comp) => {
+                tree::take(comp, hwnd, &root).map_err(stop("CreateTargetForHwnd"))?;
+            }
+        }
+        Ok(Covered {
+            hwnd,
+            maker,
+            root,
+            plain,
+            scene,
+            client: (0, 0),
+            stale: true,
+        })
+    }
+
+    /// Whether the window is there and the tree still the one this is in: the client makes its
+    /// trees anew after a lost device, and may want the one that was free.
+    fn holds(&self) -> bool {
+        // SAFETY: takes any handle value.
+        if unsafe { IsWindow(self.hwnd as _) } == 0 {
+            return false;
+        }
+        match (&self.maker, tree::of(self.hwnd)) {
+            (Maker::Client(mine), Some(now)) => mine.id == now.id,
+            (Maker::Own(_), None) => tree::is_own(self.hwnd),
+            _ => false,
         }
     }
 
@@ -631,8 +687,7 @@ impl Covered {
         self.scene.present()?;
         if moved || self.stale {
             self.scene.stretch(client.0 as f32, client.1 as f32)?;
-            // SAFETY: a plain call on a live device.
-            unsafe { self.comp.Commit() }.map_err(stop("Commit"))?;
+            self.maker.commit()?;
         }
         self.client = client;
         self.stale = false;
@@ -642,10 +697,15 @@ impl Covered {
 
 impl Drop for Covered {
     fn drop(&mut self) {
-        // SAFETY: plain calls on live objects; the window may be gone, which only fails them.
-        unsafe {
-            let _ = self.target.SetRoot(None);
-            let _ = self.comp.Commit();
+        // The window or the tree may be gone, which only fails these.
+        match &self.maker {
+            Maker::Own(_) => {
+                tree::give_up(self.hwnd);
+            }
+            Maker::Client(lower) => {
+                lower.remove(&self.root);
+                let _ = self.maker.commit();
+            }
         }
     }
 }
@@ -819,21 +879,26 @@ impl Stage {
 
     /// Covers the windows of `now` that are not yet, and lets go of those that are gone.
     fn cover(&mut self, now: &[isize]) -> Result<(), Stop> {
-        // SAFETY: takes any handle value.
-        self.covered
-            .retain(|c| unsafe { IsWindow(c.hwnd as _) } != 0);
+        self.covered.retain(Covered::holds);
         for &hwnd in now {
             if self.covered.iter().any(|c| c.hwnd == hwnd) {
                 continue;
             }
+            let tree = tree::of(hwnd).map(|lower| lower.id);
             match Covered::new(&self.gpu, &self.comp, hwnd) {
                 Ok(covered) => {
-                    say(&format!("under window {hwnd:#x}"));
+                    let place = match &covered.maker {
+                        Maker::Own(_) => "in a tree of its own",
+                        Maker::Client(_) => "in the client's tree",
+                    };
+                    say(&format!("under window {hwnd:#x}, {place}"));
                     self.covered.push(covered);
                 }
-                // Closed in between.
-                // SAFETY: takes any handle value.
-                Err(_) if unsafe { IsWindow(hwnd as _) } == 0 => {}
+                // Closed in between, or the client has just made a tree: the next look has it.
+                Err(Stop::Failed(_))
+                    // SAFETY: takes any handle value.
+                    if unsafe { IsWindow(hwnd as _) } == 0
+                        || tree::of(hwnd).map(|lower| lower.id) != tree => {}
                 Err(e) => return Err(e),
             }
         }
@@ -848,11 +913,19 @@ impl Stage {
         look: Colours,
         seen: &dyn Fn(isize) -> bool,
     ) -> Result<(), Stop> {
+        let mut gone = false;
         for c in &mut self.covered {
             let resized = client_size(c.hwnd).is_some_and(|size| size != c.client);
             if c.stale || resized || moved && seen(c.hwnd) {
-                c.draw(&self.gpu, &self.painter, look, self.time as f32)?;
+                match c.draw(&self.gpu, &self.painter, look, self.time as f32) {
+                    // Its window or its tree went away under it: the next look covers it anew.
+                    Err(Stop::Failed(_)) if !c.holds() => gone = true,
+                    done => done?,
+                }
             }
+        }
+        if gone {
+            self.covered.retain(Covered::holds);
         }
         Ok(())
     }
