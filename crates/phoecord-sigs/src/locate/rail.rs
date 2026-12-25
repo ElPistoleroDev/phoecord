@@ -502,7 +502,7 @@ fn clears(ix: &Index<'_>, steps: &[Step], state: Reg) -> bool {
 }
 
 /// Where the `jmp [slot]` thunk at `target` leads, or `target` itself.
-fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
+pub(super) fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
     let Ok(func) = ix.func(target) else {
         return target;
     };
@@ -521,7 +521,7 @@ fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
 }
 
 /// `steps` up to the first call or write to `reg`.
-fn until_written(steps: &[Step], reg: Reg) -> &[Step] {
+pub(super) fn until_written(steps: &[Step], reg: Reg) -> &[Step] {
     let end = steps
         .iter()
         .position(|step| flow::calls(step) || step.writes & 1 << reg != 0)

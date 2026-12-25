@@ -179,6 +179,10 @@ pub struct Targets {
     /// The server list's entry function and render (`locate::rail`); the plugin buttons under
     /// Home (2.4.24). Kept apart from [`Targets::report`] like `tweaks`.
     pub rail: Found<Rail>,
+    /// The server list in a row (HorizontalServerList).
+    pub server_row: Found<ServerRow>,
+    /// What gives the server list's entries their tooltips, with the argument their side is.
+    pub rail_tooltips: Found<Vec<crate::locate::server_row::Tooltip>>,
     /// The server that is open, as the server list keeps it (`locate::rail::open_server`): the
     /// entry function, which reads it, as an RVA, and where `Rail` keeps it. The member list's
     /// marks (ForceOwnerCrown, ShowHiddenThings) read the server from it. Kept apart from
@@ -524,6 +528,18 @@ pub struct Rail {
     pub borrow: isize,
     /// `ListState::remeasure(&self)`.
     pub remeasure: usize,
+}
+
+/// What the server list in a row needs besides [`Rail`] ([`crate::locate::server_row`]), code as
+/// RVAs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ServerRow {
+    pub folders: crate::locate::server_row::Folders,
+    /// The closure that sizes an open folder's servers.
+    pub area: usize,
+    /// The folder's open transition.
+    pub transition: usize,
+    pub width: crate::locate::server_row::RailWidth,
 }
 
 /// A one-instruction rewrite of the client's code ([`CodePatch`] with its site as an RVA): `len`
@@ -1058,6 +1074,28 @@ fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
         .map_err(Clone::clone)
 }
 
+/// [`ServerRow`] with its code as RVAs from `base`.
+fn server_row(ix: &Index<'_>, base: usize) -> Found<ServerRow> {
+    use crate::locate::server_row as row;
+    let rva = |addr: usize| addr.wrapping_sub(base);
+    let folders = row::folders(ix)?;
+    let width = row::rail_width(ix)?;
+    Ok(ServerRow {
+        folders: row::Folders {
+            contains: rva(folders.contains),
+            ..folders
+        },
+        area: rva(row::folder_area(ix)?),
+        transition: rva(row::folder_transition(ix)?),
+        width: row::RailWidth {
+            func: rva(width.func),
+            beside: width.beside.into_iter().map(rva).collect(),
+            boxes: rva(width.boxes),
+            boxed: rva(width.boxed),
+        },
+    })
+}
+
 impl Targets {
     /// Whether everything a full start rests on was found: the transport (`send`, the allocator,
     /// the gateway's frames and `send_text`, the frame requests, `ClientState`) and the struct
@@ -1106,6 +1144,8 @@ impl Targets {
             pane_commands: Err(not_x86()),
             user_menu: Err(not_x86()),
             rail: Err(not_x86()),
+            server_row: Err(not_x86()),
+            rail_tooltips: Err(not_x86()),
             open_server: Err(not_x86()),
             server_tooltip: Err(not_x86()),
             mosaic: Err(not_x86()),
@@ -1311,6 +1351,16 @@ impl Targets {
                     borrow: list.borrow,
                     remeasure: rva(list.remeasure),
                 })
+            }),
+            server_row: server_row(ix, base),
+            rail_tooltips: crate::locate::server_row::tooltips(ix).map(|found| {
+                found
+                    .into_iter()
+                    .map(|t| crate::locate::server_row::Tooltip {
+                        entry: rva(t.entry),
+                        ..t
+                    })
+                    .collect()
             }),
             open_server: crate::locate::rail::open_server(ix).map(|o| OpenServer {
                 item: rva(o.item),
@@ -1602,6 +1652,36 @@ impl Targets {
                             "entries {:#010x}, render {:#010x}, remeasure {:#010x} (list +{:#x}, borrow +{:#x})",
                             r.item, r.render, r.remeasure, r.field, r.borrow
                         )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "server_row",
+                self.server_row
+                    .as_ref()
+                    .map(|r| {
+                        format!(
+                            "list width {:#010x} ({} calls beside the list), box {:#010x}, folder area {:#010x}, transition {:#010x}, open folders +{:#x}",
+                            r.width.func,
+                            r.width.beside.len(),
+                            r.width.boxed,
+                            r.area,
+                            r.transition,
+                            r.folders.open
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "rail_tooltips",
+                self.rail_tooltips
+                    .as_ref()
+                    .map(|found| {
+                        let found: Vec<String> = found
+                            .iter()
+                            .map(|t| format!("{:#010x} (side at arg {})", t.entry, t.placement))
+                            .collect();
+                        found.join(", ")
                     })
                     .map_err(Clone::clone),
             ),

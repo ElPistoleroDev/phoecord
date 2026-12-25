@@ -141,6 +141,8 @@ pub mod send_limit;
 #[cfg(desktop_locators)]
 pub mod serde_layout;
 #[cfg(desktop_locators)]
+pub mod server_row;
+#[cfg(desktop_locators)]
 pub mod server_tooltip;
 #[cfg(desktop_locators)]
 pub mod settings;
@@ -1570,6 +1572,42 @@ pub const LOCATORS: &[Locator] = &[
                 found.borrow,
                 found.remeasure
             ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "server row",
+        families: DESKTOP,
+        run: |ix| {
+            let folders = server_row::folders(ix)?;
+            let width = server_row::rail_width(ix)?;
+            Ok(format!(
+                "list width {} ({} calls beside the list), box {}, folder area {}, transition {}, open folders at self+{:#x}",
+                hookable(ix, width.func)?,
+                width.beside.len(),
+                hookable(ix, width.boxed)?,
+                hookable(ix, server_row::folder_area(ix)?)?,
+                hookable(ix, server_row::folder_transition(ix)?)?,
+                folders.open
+            ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "server list tooltips",
+        families: DESKTOP,
+        run: |ix| {
+            let found = server_row::tooltips(ix)?
+                .into_iter()
+                .map(|t| {
+                    Ok(format!(
+                        "{} (side at arg {})",
+                        hookable(ix, t.entry)?,
+                        t.placement
+                    ))
+                })
+                .collect::<Found<Vec<_>>>()?;
+            Ok(found.join(", "))
         },
     },
     #[cfg(desktop_locators)]

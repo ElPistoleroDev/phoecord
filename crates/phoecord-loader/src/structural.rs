@@ -715,6 +715,8 @@ pub(crate) mod tests {
             pane_commands: miss(),
             user_menu: miss(),
             rail: miss(),
+            server_row: miss(),
+            rail_tooltips: miss(),
             open_server: miss(),
             server_tooltip: miss(),
             mosaic: miss(),

@@ -285,6 +285,8 @@ mod tests {
             pane_commands: Err("x".into()),
             user_menu: Err("x".into()),
             rail: Err("x".into()),
+            server_row: Err("x".into()),
+            rail_tooltips: Err("x".into()),
             open_server: Err("x".into()),
             server_tooltip: Err("x".into()),
             mosaic: Err("x".into()),
