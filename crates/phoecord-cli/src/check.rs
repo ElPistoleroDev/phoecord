@@ -278,6 +278,7 @@ mod tests {
             burst_toggle: Err("x".into()),
             autocomplete: Err("x".into()),
             quick_switcher: Err("x".into()),
+            friends_page: Err("x".into()),
             voice_join: Err("x".into()),
             ctrl_enter: Err("x".into()),
             text_selection: Err("x".into()),

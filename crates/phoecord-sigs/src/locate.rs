@@ -53,6 +53,8 @@ pub mod forward;
 #[cfg(desktop_locators)]
 pub mod frames;
 #[cfg(desktop_locators)]
+pub mod friends_page;
+#[cfg(desktop_locators)]
 pub mod gateway;
 #[cfg(desktop_locators)]
 pub mod gif_menu;

@@ -20,6 +20,7 @@ use crate::{
         elements::{ElementIds, ElementLayout, ElementRules},
         folder_icon::FolderGrid,
         frames::WindowRefresh,
+        friends_page::{FriendsPage, TabLabel},
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
         loading_tip::LoadingTip,
@@ -152,6 +153,11 @@ pub struct Targets {
     /// down, or takes them out, as it returns. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "quick_switcher_not_run")]
     pub quick_switcher: Found<QuickSwitcher>,
+    /// The Friends page's list, its rows and its tabs' texts (`locate::friends_page`), `list`,
+    /// `gather` and `label.text` as RVAs; BetterFriendList orders the rows as they are gathered.
+    /// Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "friends_page_not_run")]
+    pub friends_page: Found<FriendsPage>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
@@ -403,6 +409,10 @@ fn autocomplete_not_run() -> Found<Autocomplete> {
 }
 
 fn quick_switcher_not_run() -> Found<QuickSwitcher> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn friends_page_not_run() -> Found<FriendsPage> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -1137,6 +1147,7 @@ impl Targets {
             burst_toggle: Err(not_x86()),
             autocomplete: Err(not_x86()),
             quick_switcher: Err(not_x86()),
+            friends_page: Err(not_x86()),
             voice_join: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
@@ -1320,6 +1331,15 @@ impl Targets {
                     drop_row: rva(q.drop_row),
                     ..q
                 }
+            }),
+            friends_page: crate::locate::friends_page::friends_page(ix).map(|f| FriendsPage {
+                list: rva(f.list),
+                gather: rva(f.gather),
+                label: f.label.map(|l| TabLabel {
+                    text: rva(l.text),
+                    ..l
+                }),
+                ..f
             }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
@@ -1624,6 +1644,22 @@ impl Targets {
                     .as_ref()
                     .map(|q| format!("{q:x?}"))
                     .map_err(Clone::clone),
+            ),
+            (
+                "friends_page",
+                self.friends_page
+                    .as_ref()
+                    .map(|f| format!("{f:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            // The rows are ordered without it, so its miss has a line of its own.
+            (
+                "friends_tabs",
+                self.friends_page
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|f| f.label.as_ref().map_err(Clone::clone))
+                    .map(|l| format!("{l:x?}")),
             ),
             (
                 "voice_join",

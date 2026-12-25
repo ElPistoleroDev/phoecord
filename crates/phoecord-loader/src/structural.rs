@@ -708,6 +708,7 @@ pub(crate) mod tests {
             burst_toggle: miss(),
             autocomplete: miss(),
             quick_switcher: miss(),
+            friends_page: miss(),
             voice_join: miss(),
             ctrl_enter: miss(),
             text_selection: miss(),

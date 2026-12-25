@@ -590,7 +590,7 @@ mod runtime_tests {
         }
         assert!(elsewhere("tray_icon", x86::Abi::SysV, true));
         // What the Linux loader hooks is needed there.
-        for name in ["voice_name_view", "quick_switcher"] {
+        for name in ["voice_name_view", "quick_switcher", "friends_page"] {
             assert!(!elsewhere(name, x86::Abi::SysV, true));
         }
         assert!(!elsewhere("tray_icon", x86::Abi::Win64, false));
