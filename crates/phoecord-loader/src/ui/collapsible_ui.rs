@@ -865,9 +865,9 @@ mod tests {
 
     #[test]
     fn everything_shows_all_when_something_is_hidden() {
-        let one = Ask::Turn(Part::Members).after(Hidden::default());
+        let one = Ask::Turn(Part::Members).after(Hidden::default(), |_| true);
         assert_eq!(one, hidden(&[Part::Members]));
-        assert!(!Ask::Turn(Part::Members).after(one).any());
+        assert!(!Ask::Turn(Part::Members).after(one, |_| true).any());
         assert!(!Ask::All.after(one, |_| true).any());
         let all = Ask::All.after(Hidden::default(), |_| true);
         assert_eq!(all, hidden(&Part::ALL));
