@@ -690,6 +690,9 @@ impl VoiceMessages {
             self.stop(host, Some(Ended::Moved));
         } else if recording && microphone.recorded_ms() >= MAX_MS {
             self.stop(host, Some(Ended::Limit));
+        } else if recording && !microphone.is_recording() {
+            // The device is gone, pulled out for one: what it gave is the take.
+            self.stop(host, None);
         } else if self.show(host).is_err() && recording {
             // Nowhere to draw it any more (the client is gone): nobody could stop the take.
             self.cancel();
@@ -1451,9 +1454,14 @@ mod tests {
         /// The device the last take was asked from.
         device: Mutex<String>,
         playing: std::sync::atomic::AtomicBool,
+        /// The device was pulled out.
+        gone: std::sync::atomic::AtomicBool,
     }
 
     impl Microphone for Mic {
+        fn is_recording(&self) -> bool {
+            !self.gone.load(Ordering::SeqCst)
+        }
         fn devices(&self) -> Vec<String> {
             vec!["Headset".into(), "Webcam mic".into()]
         }
@@ -1820,6 +1828,22 @@ mod tests {
         tick(&p, &mut h);
         assert!(!mic.on.load(Ordering::SeqCst));
         assert!(texts(&h).contains("limit of 10:00"), "{}", texts(&h));
+    }
+
+    #[test]
+    fn a_microphone_that_is_pulled_out_ends_the_take_and_keeps_it() {
+        let mic = Arc::new(Mic::default());
+        let p = with_screen(&mic);
+        let mut h = Files::default();
+        SCREEN.set(Some(9));
+        press(&p, &mut h);
+        click(&p, &mut h, "record");
+        tick(&p, &mut h);
+        assert_eq!(last(&h).1, ["stop", "cancel"]);
+        mic.gone.store(true, Ordering::SeqCst);
+        tick(&p, &mut h);
+        assert_eq!(last(&h).1, ["send", "listen", "again", "cancel"]);
+        assert!(h.notes.is_empty());
     }
 
     #[test]
