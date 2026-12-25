@@ -388,6 +388,8 @@ pub mod skip;
 /// NotificationVolume (P.103) and SecretRingToneEnabler (P.71): the volume of the client's own
 /// sounds, by kind, and the ring tone.
 pub mod sounds;
+/// StickerServerIcons: the server icons Discord leaves empty in the sticker picker.
+pub mod sticker_server_icons;
 /// StreamerModeOnStream's switch: the client's own streamer mode setter at the next frame (P.73).
 pub mod streamer_mode;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).

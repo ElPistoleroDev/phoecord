@@ -70,6 +70,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("better_friend_list", "1.6.0"),
     ("media_playback_speed", "1.6.0"),
     ("collapsible_ui", "1.6.0"),
+    ("sticker_server_icons", "1.6.0"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

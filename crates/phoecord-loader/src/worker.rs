@@ -6337,7 +6337,8 @@ fn prepare_linux_sounds(log: &Logger, set: &mut crate::hook::HookSet, base: usiz
 }
 
 /// Linux: the detours of BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterFriendList,
-/// SplitLargeMessages, FormattingBar, BetterSearch and BetterRoleContext, each prepared in the views' hook set when its plugin is on. One that is not
+/// SplitLargeMessages, FormattingBar, BetterSearch, BetterRoleContext and StickerServerIcons, each
+/// prepared in the views' hook set when its plugin is on. One that is not
 /// found, or whose prologue is refused, is taken back whole and turns off that plugin's part alone.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn prepare_linux_chat_and_menus(
@@ -6348,8 +6349,8 @@ fn prepare_linux_chat_and_menus(
 ) {
     use crate::hook::{HookError, HookSet};
     use crate::hooks::{
-        format_bar, friends_page, gif_picker_start, loading_tip, quick_switcher, role_menu,
-        search_menu, send_limit, skip::skipped,
+        cdn, format_bar, friends_page, gif_picker_start, loading_tip, quick_switcher, role_menu,
+        search_menu, send_limit, skip::skipped, sticker_server_icons,
     };
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
@@ -6407,6 +6408,16 @@ fn prepare_linux_chat_and_menus(
                 "on (GifPicker::new rva {:#x}, mode byte +{:#x}, favorites {})",
                 found.new, found.mode, found.favorites
             ))
+        });
+    }
+    if wanted(sticker_server_icons::ID, "sticker_server_icons") {
+        put(sticker_server_icons::ID, &mut |set| {
+            let rva = cdn::Builder::GuildIcon
+                .locate(scan)
+                .map_err(|e| e.to_string())?;
+            // SAFETY: the target is the unique match of its locator in this image.
+            unsafe { sticker_server_icons::prepare(set, base + rva as usize) }.map_err(refused)?;
+            Ok(format!("on (the server icon's address, rva {rva:#x})"))
         });
     }
     // The rows are freed by the client's own function, picked by a weaker rule than on Windows and

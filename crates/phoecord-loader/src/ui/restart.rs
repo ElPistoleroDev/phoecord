@@ -85,6 +85,7 @@ pub const AT_START: &[&str] = &[
     cdn::ANIMATE_PLUGIN,
     cdn::PLUGINS[0],
     cdn::PLUGINS[1],
+    crate::hooks::sticker_server_icons::ID,
     // Surfaces drawn into the client's views, registered at start.
     super::call_timer::ID,
     super::spotify_player::ID,
