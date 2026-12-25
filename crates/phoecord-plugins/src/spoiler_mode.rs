@@ -104,10 +104,11 @@ enum Text {
     TooLong,
 }
 
-fn wrap(text: &str) -> Text {
+/// `split`: SplitLargeMessages is on and cuts a text that gets too long, a spoiler per message.
+fn wrap(text: &str, split: bool) -> Text {
     if text.trim().is_empty() || text.contains("||") {
         Text::Kept
-    } else if text.chars().count() + 4 > LIMIT {
+    } else if !split && text.chars().count() + 4 > LIMIT {
         Text::TooLong
     } else {
         Text::Wrapped(format!("||{text}||"))
@@ -118,7 +119,8 @@ fn wrap(text: &str) -> Text {
 fn spoilerize(host: &mut dyn Host, body: &mut Val) -> bool {
     let mut changed = false;
     if let Some(text) = body.str_at(&["content"]) {
-        match wrap(text) {
+        let split = host.plugin_enabled(crate::split_large_messages::PLUGIN_ID) == Some(true);
+        match wrap(text, split) {
             Text::Wrapped(w) => {
                 body.set("content", Val::Str(w));
                 changed = true;
@@ -249,14 +251,16 @@ mod tests {
 
     #[test]
     fn wrap_rules() {
-        assert_eq!(wrap("hi"), Text::Wrapped("||hi||".into()));
-        assert_eq!(wrap("  "), Text::Kept);
-        assert_eq!(wrap("a ||b|| c"), Text::Kept);
+        assert_eq!(wrap("hi", false), Text::Wrapped("||hi||".into()));
+        assert_eq!(wrap("  ", false), Text::Kept);
+        assert_eq!(wrap("a ||b|| c", false), Text::Kept);
         assert_eq!(
-            wrap(&"ы".repeat(1996)),
+            wrap(&"ы".repeat(1996), false),
             Text::Wrapped(format!("||{}||", "ы".repeat(1996)))
         );
-        assert_eq!(wrap(&"x".repeat(1997)), Text::TooLong);
+        let long = "x".repeat(1997);
+        assert_eq!(wrap(&long, false), Text::TooLong);
+        assert_eq!(wrap(&long, true), Text::Wrapped(format!("||{long}||")));
     }
 
     #[test]

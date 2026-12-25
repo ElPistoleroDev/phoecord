@@ -117,7 +117,9 @@ impl Plugin for AnsiColors {
         let Some(new) = restore(old) else {
             return Verdict::Pass;
         };
-        if let Some(n) = over(old, &new) {
+        // SplitLargeMessages, when on, cuts what gets too long.
+        let split = host.plugin_enabled(crate::split_large_messages::PLUGIN_ID) == Some(true);
+        if let Some(n) = over(old, &new).filter(|_| !split) {
             let body = host.t("ansi-colors-too-long", &[("count", &n.to_string())]);
             host.notify("AnsiColors", &body);
             return Verdict::Pass;
