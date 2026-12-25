@@ -49,6 +49,7 @@ pub const KNOWN: &[&str] = &[
     "quick_switcher_filter",
     "read_receipts",
     "split_large_messages",
+    "formatting_bar",
     "spotify_controls",
     "implicit_relationships",
     "message_latency",
@@ -2319,6 +2320,10 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-character-counter-color-effects",
         )],
+        "formatting_bar" => crate::formatting_bar::BUTTONS
+            .iter()
+            .map(|b| SettingSpec::new(b.key, SettingKind::Bool, Val::Bool(true), b.label))
+            .collect(),
         "split_large_messages" => vec![
             SettingSpec::new(
                 crate::split_large_messages::SETTING_MAX,

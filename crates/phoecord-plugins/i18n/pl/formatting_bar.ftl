@@ -1,0 +1,9 @@
+setting-formatting-bar-bold = Pogrubienie
+setting-formatting-bar-italic = Kursywa
+setting-formatting-bar-underline = Podkreślenie
+setting-formatting-bar-strikethrough = Przekreślenie
+setting-formatting-bar-quote = Cytat
+setting-formatting-bar-code = Kod
+setting-formatting-bar-code-block = Blok kodu (dodaje PhoeCord)
+setting-formatting-bar-spoiler = Spoiler
+formatting-bar-code-block = Blok kodu

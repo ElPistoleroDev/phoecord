@@ -192,6 +192,7 @@ plugin-desc-fake_profile_themes = Kişilerin biyografilerine gizlediği profil t
 plugin-desc-text_replace = Gönderdiğin mesajlardaki metinleri değiştirir
 plugin-desc-ansi_colors = Gönderdiğin ansi kod bloklarında renkli metin
 plugin-desc-split_large_messages = Sınırı aşan mesaj birkaç mesaj olarak gönderilir (Phoenix)
+plugin-desc-formatting_bar = Seçili metnin üstündeki çubukta kod bloğu düğmesi, hangi düğmelerin görüneceğini de sen seçersin (Phoenix)
 plugin-desc-normalize_message_links = Gönderdiğin mesaj bağlantılarından canary. ve ptb. kısımlarını çıkarır
 plugin-desc-send_timestamps = Mesajlarındaki `12:34` gibi saatleri Discord zaman damgasına çevirir
 plugin-desc-anonymise_file_names = Yüklenen dosyaların adlarını anonimleştirir

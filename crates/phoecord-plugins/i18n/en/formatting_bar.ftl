@@ -1,0 +1,9 @@
+setting-formatting-bar-bold = Bold
+setting-formatting-bar-italic = Italic
+setting-formatting-bar-underline = Underline
+setting-formatting-bar-strikethrough = Strikethrough
+setting-formatting-bar-quote = Quote
+setting-formatting-bar-code = Code
+setting-formatting-bar-code-block = Code block (added by PhoeCord)
+setting-formatting-bar-spoiler = Spoiler
+formatting-bar-code-block = Code block

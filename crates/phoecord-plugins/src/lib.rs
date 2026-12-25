@@ -65,6 +65,7 @@ pub mod fix_images_quality;
 pub mod fix_spotify_embeds;
 pub mod follow_user;
 pub mod force_owner_crown;
+pub mod formatting_bar;
 pub mod friend_invites;
 pub mod full_search_context;
 pub mod game_activity_toggle;
@@ -1662,6 +1663,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_activities",
         "tr",
         include_str!("../i18n/tr/better_activities.ftl"),
+    ),
+    (
+        "formatting_bar",
+        "en",
+        include_str!("../i18n/en/formatting_bar.ftl"),
+    ),
+    (
+        "formatting_bar",
+        "ru",
+        include_str!("../i18n/ru/formatting_bar.ftl"),
+    ),
+    (
+        "formatting_bar",
+        "pl",
+        include_str!("../i18n/pl/formatting_bar.ftl"),
+    ),
+    (
+        "formatting_bar",
+        "es",
+        include_str!("../i18n/es/formatting_bar.ftl"),
+    ),
+    (
+        "formatting_bar",
+        "tr",
+        include_str!("../i18n/tr/formatting_bar.ftl"),
     ),
     (
         "split_large_messages",
@@ -4056,6 +4082,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(irc_colors::IrcColors::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         Box::new(character_counter::CharacterCounter::new()),
+        Box::new(formatting_bar::FormattingBar::new()),
         Box::new(spotify_controls::SpotifyControls::with_player(
             spotify_controls::shared_player(),
         )),

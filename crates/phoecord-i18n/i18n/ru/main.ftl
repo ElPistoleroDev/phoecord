@@ -197,6 +197,7 @@ plugin-desc-fake_profile_themes = Показывает цвета темы пр�
 plugin-desc-text_replace = Заменяет текст в отправляемых сообщениях по вашим правилам
 plugin-desc-ansi_colors = Цветной текст в блоках кода ansi, которые вы отправляете
 plugin-desc-split_large_messages = Сообщение длиннее лимита уходит несколькими сообщениями (Phoenix)
+plugin-desc-formatting_bar = Кнопка блока кода в панели над выделенным текстом и выбор, какие кнопки в ней показывать (Phoenix)
 plugin-desc-normalize_message_links = Убирает canary. и ptb. из ссылок на сообщения, которые вы отправляете
 plugin-desc-send_timestamps = Превращает `12:34` в сообщениях в метку времени Discord
 plugin-desc-anonymise_file_names = Заменяет имена загружаемых файлов на случайные, расширение сохраняется

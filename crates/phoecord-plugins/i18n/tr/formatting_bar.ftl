@@ -1,0 +1,9 @@
+setting-formatting-bar-bold = Kalın
+setting-formatting-bar-italic = İtalik
+setting-formatting-bar-underline = Altı çizili
+setting-formatting-bar-strikethrough = Üstü çizili
+setting-formatting-bar-quote = Alıntı
+setting-formatting-bar-code = Kod
+setting-formatting-bar-code-block = Kod bloğu (PhoeCord ekler)
+setting-formatting-bar-spoiler = Spoiler
+formatting-bar-code-block = Kod bloğu
