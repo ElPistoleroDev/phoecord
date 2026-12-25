@@ -37,7 +37,7 @@ mod scrollbar;
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Block, Builders, Child, Click, intern};
+use crate::hooks::element::{Block, Builders, Child, Click, Placement, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::input::{self, Fields};
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
@@ -178,12 +178,20 @@ impl<C: ModalClient> ViewHook for ModalHook<C> {
                 entity.map_or_else(|| "none".to_owned(), |e| format!("{e:#x}"))
             ));
         }
-        let (view, said) = {
+        let (view, card, said) = {
             let mut modals = self.surface.modals();
-            (modals.top(), modals.take_outgoing())
+            (modals.top(), modals.card(), modals.take_outgoing())
         };
         if !said.is_empty() {
             (self.surface.deliver)(said);
+        }
+        // Under a modal's scrim, as everything in the window. No frame is asked for: a card waits
+        // for its buttons alone, and may stand for long.
+        if let Some(card) = card
+            && let Err(e) = self.surface.client.draw(call, &card, &mut Vec::new())
+            && !self.refused.swap(true, Ordering::Relaxed)
+        {
+            (self.log)(&format!("modal: a card is not drawn ({e})"));
         }
         let Some(view) = view else {
             return;
@@ -302,6 +310,16 @@ pub fn add<C: ModalClient>(hooks: &mut ViewHooks, surface: Surface<C>, log: LogF
 }
 
 const PANEL_WIDTH: f32 = 440.0;
+/// A card's width, and where it is pinned: the window's bottom-right corner, above the chat bar
+/// and beside the overlay's own cards, which come and go.
+const CARD_WIDTH: f32 = 320.0;
+const CARD_ID: &str = "phoecord-card";
+const CARD_CORNER: Placement = Placement {
+    top: 88.0,
+    right: 24.0,
+    from_bottom: true,
+    from_left: false,
+};
 const PANEL_GAP: f32 = 14.0;
 /// The panel's width with a side pane.
 const TWO_PANES_WIDTH: f32 = 760.0;
@@ -551,8 +569,9 @@ unsafe fn form(
         text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
         blocks_hits: true,
         // A zoomed panel can be wider than a small window.
-        max_width: Some(Length::Fraction(PANEL_MOST)),
-        max_height: Some(Length::Fraction(PANEL_MAX_HEIGHT)),
+        // A card is in a box as large as itself: there is nothing to take a part of.
+        max_width: (!view.card).then_some(Length::Fraction(PANEL_MOST)),
+        max_height: (!view.card).then_some(Length::Fraction(PANEL_MAX_HEIGHT)),
         // Two panes need room to scroll in: a tall panel, not one as high as its content.
         height: (!view.side.is_empty()).then_some(Length::Fraction(PANEL_MAX_HEIGHT)),
         ..column(PANEL_GAP)
@@ -835,7 +854,9 @@ unsafe fn flag(
 /// The panel's width: [`PANEL_WIDTH`], or wide enough for its widest picture and the padding,
 /// up to [`PANEL_MAX_WIDTH`].
 fn panel_width(view: &ModalView) -> f32 {
-    let base = if view.side.is_empty() {
+    let base = if view.card {
+        CARD_WIDTH
+    } else if view.side.is_empty() {
         PANEL_WIDTH
     } else {
         TWO_PANES_WIDTH
@@ -1156,6 +1177,26 @@ impl<M: Memory + Send + Sync + 'static, R: Redraw> ModalClient for WrapClient<M,
             fields: &mut fields,
             typed,
         });
+        if view.card {
+            // SAFETY: the contract of `new`: `call` is the root view's render that just returned;
+            // the panel is used here only.
+            let pinned = unsafe {
+                let panel = form(&self.builders, &self.memory, view, inputs)
+                    .ok_or("the card could not be built")?;
+                self.builders.overlay_column_named(
+                    &self.memory,
+                    call.out + APP_CONTENT,
+                    &[panel],
+                    CARD_CORNER,
+                    CARD_ID,
+                )
+            };
+            return match pinned {
+                Ok(true) => Ok(()),
+                Ok(false) => Err("no style functions, or an unexpected fresh div".into()),
+                Err(e) => Err(format!("{e:?}")),
+            };
+        }
         // SAFETY: the contract of `new`: `call` is the root view's render that just returned.
         let cover = unsafe { scrim(&self.builders, &self.memory, view, inputs) }
             .ok_or("the modal could not be built")?;
@@ -1227,11 +1268,10 @@ pub fn route<C: ModalClient>(surface: Surface<C>) -> bool {
     crate::hooks::click::route(KEYS, move |key, app| surface.click(key, app))
 }
 
-/// Whether Escape is down in a window of this process that has the focus.
+/// Whether the window in front is one of this process.
 #[cfg(windows)]
-pub fn escape_down() -> bool {
+pub fn in_front() -> bool {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId,
     };
@@ -1244,8 +1284,15 @@ pub fn escape_down() -> bool {
         }
         GetWindowThreadProcessId(window, &mut process);
         process == GetCurrentProcessId()
-            && (GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16) & 0x8000 != 0
     }
+}
+
+/// Whether Escape is down in a window of this process that has the focus.
+#[cfg(windows)]
+pub fn escape_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+    // SAFETY: a plain query with no pointers.
+    in_front() && unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16 } & 0x8000 != 0
 }
 
 /// The height of the client's window in logical pixels (its client area over the DPI scale),

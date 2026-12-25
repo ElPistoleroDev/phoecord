@@ -1285,6 +1285,11 @@ pub struct WireModal {
     /// The left pane of a two-pane window ([`Modal::side`]); absent from an older proxy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub side: Vec<WireItem>,
+    /// [`Modal::card`] and [`Modal::calls`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub card: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub calls: bool,
     #[serde(default)]
     pub body: Vec<WireItem>,
     #[serde(default)]
@@ -1490,6 +1495,8 @@ impl From<&Modal> for WireModal {
             id: m.id.clone(),
             title: m.title.clone(),
             side: m.side.iter().filter_map(WireItem::from_item).collect(),
+            card: m.card,
+            calls: m.calls,
             body: m.body.iter().filter_map(WireItem::from_item).collect(),
             buttons: m
                 .buttons
@@ -1514,6 +1521,9 @@ impl From<&Modal> for WireModal {
 impl From<WireModal> for Modal {
     fn from(w: WireModal) -> Modal {
         let mut m = Modal::new(w.id, w.title);
+        if w.card {
+            m = m.as_card(w.calls);
+        }
         for item in w.side {
             m = m.with_side(item.into_item());
         }

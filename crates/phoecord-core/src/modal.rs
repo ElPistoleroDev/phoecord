@@ -170,6 +170,12 @@ pub struct Modal {
     /// Usually [`ModalItem::Entry`] lines. A host that cannot draw two panes puts it above the
     /// body.
     pub side: Vec<ModalItem>,
+    /// Shown as a card in the window's corner instead of over the window: the window under it
+    /// stays usable, and only a button (or the plugin) closes it, not Escape or a click elsewhere.
+    pub card: bool,
+    /// A card that calls the user: with a sound, and with a system notification while Discord is
+    /// not the window in front.
+    pub calls: bool,
 }
 
 /// Why [`Modal::check`] refused a modal.
@@ -213,7 +219,16 @@ impl Modal {
             body: Vec::new(),
             buttons: Vec::new(),
             side: Vec::new(),
+            card: false,
+            calls: false,
         }
+    }
+
+    /// As a card in the window's corner ([`Modal::card`]); `calls` as [`Modal::calls`].
+    pub fn as_card(mut self, calls: bool) -> Modal {
+        self.card = true;
+        self.calls = calls;
+        self
     }
 
     /// An item of the left pane ([`Modal::side`]).

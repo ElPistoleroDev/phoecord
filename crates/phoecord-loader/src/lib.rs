@@ -154,6 +154,9 @@ pub mod start;
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod custom_sounds;
 
+/// The sound and the system notification of a card that calls the user.
+pub mod card_call;
+
 /// A plugin's channel or message link, handed to the client this runs in.
 #[cfg(feature = "dll")]
 pub mod client_link;

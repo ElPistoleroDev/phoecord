@@ -3371,8 +3371,14 @@ pub fn relay_windows() {
                         op: Some(crate::ipc::ModalOp::Open { plugin, modal }),
                         ..
                     }) => {
-                        if let Err(e) = sink.open(&plugin, modal.into()) {
+                        let modal: phoecord_core::Modal = modal.into();
+                        // What a card says must not get lost where none can be drawn.
+                        let text = modal.card.then(|| crate::card_call::text_of(&modal));
+                        if let Err(e) = sink.open(&plugin, modal) {
                             Logger::from_env().log(&format!("modal: {plugin}: {e}"));
+                            if let Some((title, text)) = text {
+                                phoecord_transport::host::desktop_notify(&title, &text);
+                            }
                         }
                     }
                     Ok(Msg::ModalOp {

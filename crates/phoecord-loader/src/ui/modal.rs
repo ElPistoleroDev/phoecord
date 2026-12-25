@@ -6,6 +6,10 @@
 //! **Stack.** Modals are kept in the order they were opened; the last is on top and the only one
 //! that takes clicks, Escape and a click outside. Closing the top shows the one below.
 //!
+//! **Cards** ([`Modal::card`]) stand in the window's corner beside that stack: the newest one is
+//! drawn and takes clicks on its buttons whatever modal is open, and neither Escape nor a click
+//! elsewhere closes it.
+//!
 //! **What the plugin hears** ([`Outgoing`], collected by [`Modals::take_outgoing`] for the
 //! transport to deliver off the UI thread): for each non-empty text field a
 //! [`Outgoing::Field`], then a [`Outgoing::Action`] (a button) or [`Outgoing::Closed`] (Escape,
@@ -127,6 +131,8 @@ pub struct ModalView {
     /// The left pane (P.1); empty for a modal of one pane.
     pub side: Vec<DrawnItem>,
     pub buttons: Vec<ModalButton>,
+    /// Drawn in the corner ([`Modal::card`]).
+    pub card: bool,
 }
 
 /// The open modals of the process.
@@ -230,7 +236,7 @@ impl Modals {
 
     /// Closes the top modal as the user did (`Escape` or `Outside`); `false` when none is open.
     pub fn dismiss_top(&mut self, reason: CloseReason) -> bool {
-        match self.open.len().checked_sub(1) {
+        match self.last(false) {
             Some(at) => {
                 self.finish(at, Some(reason));
                 true
@@ -239,18 +245,30 @@ impl Modals {
         }
     }
 
+    /// Where the modal on top (`card`: the newest card) is.
+    fn last(&self, card: bool) -> Option<usize> {
+        self.open.iter().rposition(|o| o.modal.card == card)
+    }
+
     /// A click reported with `key` ([`click_key`]). Does nothing, and says so with `false`, for a
     /// key of a modal that is not on top any more, and until the content that is there now was
     /// drawn ([`Modals::top`]). A button tells the plugin and closes the modal
     /// unless it keeps it open; the outside of the panel closes it.
     pub fn click(&mut self, key: usize) -> bool {
-        let Some(top) = self.open.last() else {
+        let shown = |at: &usize| {
+            let one = &self.open[*at];
+            one.shown && (one.seq % SEQ_WRAP) as usize == key / SLOTS
+        };
+        let Some(at) = [false, true]
+            .into_iter()
+            .filter_map(|card| self.last(card))
+            .find(shown)
+        else {
             return false;
         };
-        if !top.shown || (top.seq % SEQ_WRAP) as usize != key / SLOTS {
-            return false;
-        }
+        let top = &self.open[at];
         match key % SLOTS {
+            0 if top.modal.card => false,
             0 => self.dismiss_top(CloseReason::Outside),
             slot if slot > BUTTON_SLOTS => {
                 // A list line (an entry, a flag's ⓘ): the plugin hears its action and the
@@ -259,7 +277,6 @@ impl Modals {
                 let Some(action) = top.modal.item_actions().get(n).cloned() else {
                     return false;
                 };
-                let top = self.open.last().expect("checked above");
                 self.out.push(Outgoing::Action {
                     plugin: top.plugin.clone(),
                     modal: top.modal.id.clone(),
@@ -273,7 +290,6 @@ impl Modals {
                     return false;
                 };
                 let (action, keep) = (button.id.clone(), button.keep_open);
-                let at = self.open.len() - 1;
                 self.say_fields(at);
                 let top = &self.open[at];
                 self.out.push(Outgoing::Action {
@@ -302,7 +318,18 @@ impl Modals {
     /// The top modal as it is drawn, or `None` when none is open. To be drawn: from now on a
     /// click with its number is one on this content.
     pub fn top(&mut self) -> Option<ModalView> {
-        let top = self.open.last_mut()?;
+        let at = self.last(false)?;
+        Some(self.view(at))
+    }
+
+    /// The newest card as it is drawn; as [`Modals::top`].
+    pub fn card(&mut self) -> Option<ModalView> {
+        let at = self.last(true)?;
+        Some(self.view(at))
+    }
+
+    fn view(&mut self, at: usize) -> ModalView {
+        let top = &mut self.open[at];
         top.shown = true;
         let top = &*top;
         let drawn = |item: &ModalItem| DrawnItem {
@@ -316,13 +343,14 @@ impl Modals {
             },
             item: item.clone(),
         };
-        Some(ModalView {
+        ModalView {
+            card: top.modal.card,
             seq: top.seq,
             title: top.modal.title.clone(),
             body: top.modal.body.iter().map(drawn).collect(),
             side: top.modal.side.iter().map(drawn).collect(),
             buttons: top.modal.buttons.clone(),
-        })
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -461,8 +489,12 @@ impl ModalSink for SharedSink {
         if !AVAILABLE.load(Ordering::Relaxed) {
             return Err("modals are off in this client (the root view is not hooked)".into());
         }
+        let call = (modal.card && modal.calls).then(|| crate::card_call::text_of(&modal));
         with_shared(|m| m.open(plugin, modal))?;
         REDRAW.store(true, Ordering::Relaxed);
+        if let Some((title, text)) = call {
+            crate::card_call::call(&title, &text);
+        }
         Ok(())
     }
 
@@ -555,6 +587,31 @@ mod tests {
             ["field note=hello", "action ok", "closed button"]
         );
         assert!(m.is_empty());
+    }
+
+    #[test]
+    fn a_card_stands_beside_the_modals_and_only_its_buttons_close_it() {
+        let mut m = Modals::new();
+        let card = |id: &str| form(id).as_card(false);
+        m.open("wait", card("room")).unwrap();
+        assert!(m.top().is_none());
+        assert!(!m.dismiss_top(CloseReason::Escape));
+        m.open("raw", form("a")).unwrap();
+        let (modal, view) = (m.top().unwrap(), m.card().unwrap());
+        assert!(view.card && !modal.card);
+        assert!(!m.click(click_key(view.seq, Slot::Outside)));
+        assert!(m.click(click_key(view.seq, Slot::Button(0))));
+        assert_eq!(names(&m.take_outgoing()), ["action ok", "closed button"]);
+        assert!(m.top().is_some() && m.card().is_none());
+        // One opened after a modal does not take the modal's Escape.
+        m.open("wait", card("room")).unwrap();
+        assert!(m.dismiss_top(CloseReason::Escape));
+        assert_eq!(names(&m.take_outgoing()), ["closed escape"]);
+        // The newest is the one shown.
+        m.open("wait", card("other")).unwrap();
+        let newest = m.card().unwrap().seq;
+        assert!(m.close("wait", "other"));
+        assert_ne!(m.card().unwrap().seq, newest);
     }
 
     #[test]
