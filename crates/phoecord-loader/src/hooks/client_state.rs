@@ -279,11 +279,11 @@ mod imp {
             return None;
         }
         let mut id = [0u8; 24];
-        for (i, word) in id.chunks_exact_mut(8).enumerate() {
+        for (i, word) in id.as_chunks_mut::<8>().0.iter_mut().enumerate() {
             // A string may end right before a page that cannot be read: a word past it is not
             // asked for.
             if i * 8 < len {
-                word.copy_from_slice(&mem.word(text.checked_add(i * 8)?)?.to_le_bytes());
+                *word = mem.word(text.checked_add(i * 8)?)?.to_le_bytes();
             }
         }
         if !is_id(cap, id.get(..len)?) {
