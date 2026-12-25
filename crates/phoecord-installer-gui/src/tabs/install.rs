@@ -1076,7 +1076,7 @@ impl App {
 const FULL_DISK_ACCESS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
-const PHOENIX_FAQ: &str = "https://phoecord.dev/faq#using";
+const PHOENIX_FAQ: &str = "https://phoecord.dev/guides/get-discord-phoenix/";
 
 /// Where discovery looks on this OS, for the "nothing found" screen.
 fn looked_in() -> Vec<String> {

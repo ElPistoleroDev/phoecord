@@ -1,5 +1,5 @@
 // Tiny inline formatter for the FAQ and wiki copy: `code`, **bold** and [text](url).
-// The input is our own text from faq.ts / wiki.ts; it is escaped first, so nothing is trusted as HTML.
+// The input is our own text from faq.ts, wiki/ and guides/; it is escaped first, so nothing is trusted as HTML.
 
 import { page } from "./links.ts";
 
