@@ -1,23 +1,18 @@
 //! From the constructor to a running engine: everything here happens on a thread of ours, before
 //! anything of Discord's is changed. The first step that fails ends it, with one line in the log.
+//! Afterwards the same thread fires the plugins' timers.
 
-use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jobject};
 use phoecord_android_bridge::{Bridge, Names};
-use phoecord_core::EventKind;
-use phoecord_plugin_runtime::Chain;
-use phoecord_transport::Engine;
-use phoecord_transport::config::Config;
-use phoecord_transport::host::{NoNetwork, Shared};
 
-use crate::jvm::{self, Attached, jni};
-use crate::{hooks, log};
+use crate::env::{clear_exception, jni};
+use crate::jvm::{self, Attached};
+use crate::{engine, hooks, log};
 
 /// How long the app may take to make its `Application` object.
 const APPLICATION_WAIT: Duration = Duration::from_secs(30);
@@ -35,7 +30,7 @@ extern "C" fn on_load() {
         // The linker's lock is held here, so nothing else is done on this thread: our own waits
         // in its first `dlopen` until the library has finished loading.
         let started = std::thread::Builder::new()
-            .name("phoecord-start".into())
+            .name("phoecord".into())
             .spawn(|| {
                 if catch_unwind(AssertUnwindSafe(run)).is_err() {
                     log::line("start failed: panic; Discord runs without us");
@@ -67,14 +62,16 @@ fn start() -> anyhow::Result<()> {
     let names = Names::from_apk(&app.base_apk).context("table of names")?;
     log::line("start: table of names");
 
-    let bridge = Bridge::new(names, engine(&app.files));
+    let engine = engine::new(&app.files).context("engine")?;
+    let bridge = Bridge::new(names, engine);
     log::line("start: engine");
 
     // SAFETY: `env` is this thread's, with no exception pending; `loader` is a live reference
     // that `app` got on it.
-    unsafe { hooks::install(env, app.loader, bridge) }.context("bridge")?;
+    let calls = unsafe { hooks::install(env, app.loader, bridge) }.context("bridge")?;
     log::line("engine ready, on the bridge");
-    Ok(())
+    // SAFETY: as above. The thread stays attached: `attached` lives as long as the loop does.
+    unsafe { calls.run_timers(env) }
 }
 
 struct App {
@@ -101,7 +98,7 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
             c"currentApplication".as_ptr(),
             c"()Landroid/app/Application;".as_ptr()
         );
-        if jvm::clear_exception(env) || current.is_null() {
+        if clear_exception(env) || current.is_null() {
             bail!("no method currentApplication");
         }
         let asked = Instant::now();
@@ -113,7 +110,7 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
                 current,
                 std::ptr::null()
             );
-            if !jvm::clear_exception(env) && !found.is_null() {
+            if !clear_exception(env) && !found.is_null() {
                 break found;
             }
             if asked.elapsed() > APPLICATION_WAIT {
@@ -143,37 +140,4 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
             base_apk: jvm::read_string(env, base_apk)?.into(),
         })
     }
-}
-
-/// The engine with NoTrack alone. Its settings are the defaults, which have NoTrack on; reading
-/// and saving them comes with the switches, 5.2.3.
-fn engine(files: &Path) -> Engine {
-    let shared = Shared::with_network_and_notifier(
-        files.join("phoecord").join("plugins"),
-        Arc::new(NoNetwork),
-        Box::new(|title, _| log::line(&format!("notice: {title}"))),
-    );
-    // Left unset, the engine asks the way a desktop is asked.
-    shared.set_os_language(Some("en".into()));
-    let chain = Chain::new(vec![Box::new(phoecord_plugins::no_track::NoTrack::new())]);
-    let engine = Engine::new(chain, shared, Config::default());
-    engine.chain.set_observer(Some(Arc::new(|run| {
-        if let EventKind::RestRequest { route, .. } = run.kind
-            && run.verdict.starts_with("reply")
-        {
-            ANSWERED.with(|r| *r.borrow_mut() = Some((*route).to_owned()));
-        }
-    })));
-    engine
-}
-
-thread_local! {
-    /// The route a plugin has just answered on this thread. The bridge says only that there is an
-    /// answer, and the log counts them by route.
-    static ANSWERED: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-/// The route of the last answer on this thread, once.
-pub fn answered_route() -> Option<String> {
-    ANSWERED.with(|r| r.borrow_mut().take())
 }

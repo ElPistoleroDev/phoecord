@@ -1,0 +1,393 @@
+//! The calls against a Java VM of our own ([`crate::fake_vm`]). It checks every reference and
+//! handle; what ART and Discord really do only a phone can show.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::fake_vm::{FakeVm, Task};
+
+const REQUEST: &[u8; HEADER] = b"request.........";
+const METHOD: jmethodID = 0x10 as jmethodID;
+
+/// Plugins that do what a test tells them.
+#[derive(Default)]
+struct Script {
+    answer: Mutex<Option<Vec<u8>>>,
+    change: Mutex<Option<Vec<u8>>>,
+    /// Queued by the next call that sees a frame, for the guest it is called for.
+    queue: Mutex<Vec<Vec<u8>>>,
+    events: Mutex<HashMap<i64, Vec<Vec<u8>>>>,
+    timers: Mutex<Vec<(Instant, i64, Vec<u8>)>>,
+    panics: AtomicBool,
+    closed: Mutex<Vec<i64>>,
+}
+
+impl Script {
+    fn seen(&self, guest: i64) {
+        assert!(!self.panics.load(Ordering::Relaxed), "as the test wants");
+        let queue = std::mem::take(&mut *lock(&self.queue));
+        lock(&self.events).entry(guest).or_default().extend(queue);
+    }
+}
+
+impl Plugins for Arc<Script> {
+    fn wants(&self, header: &[u8]) -> bool {
+        header == REQUEST
+    }
+    fn on_invoke(&self, guest: Option<i64>, _frame: &[u8]) -> Invoke {
+        if let Some(guest) = guest {
+            self.seen(guest);
+        }
+        match lock(&self.answer).take() {
+            Some(event) => Invoke::Answer { event },
+            None => Invoke::Pass,
+        }
+    }
+    fn on_dispatch(&self, guest: i64, _batch: &[u8]) -> Option<Vec<u8>> {
+        self.seen(guest);
+        lock(&self.change).take()
+    }
+    fn take_events(&self, guest: i64) -> Vec<Vec<u8>> {
+        lock(&self.events).remove(&guest).unwrap_or_default()
+    }
+    fn next_timer(&self) -> Option<Instant> {
+        lock(&self.timers).iter().map(|t| t.0).min()
+    }
+    fn fire_timers(&self, now: Instant) -> Vec<i64> {
+        let mut timers = lock(&self.timers);
+        let due: Vec<_> = timers.extract_if(.., |t| t.0 <= now).collect();
+        let mut events = lock(&self.events);
+        for (_, guest, event) in &due {
+            events.entry(*guest).or_default().push(event.clone());
+        }
+        due.into_iter().map(|t| t.1).collect()
+    }
+    fn closed(&self, guest: i64) {
+        lock(&self.events).remove(&guest);
+        lock(&self.closed).push(guest);
+    }
+}
+
+struct Setup {
+    vm: &'static FakeVm,
+    calls: &'static Calls,
+    script: Arc<Script>,
+}
+
+fn setup() -> Setup {
+    let script = Arc::new(Script::default());
+    Setup {
+        vm: FakeVm::new(),
+        calls: Box::leak(Box::new(Calls::new(
+            Box::new(script.clone()),
+            FakeVm::originals(),
+        ))),
+        script,
+    }
+}
+
+/// A batch as Java makes it.
+fn batch(events: &[&[u8]]) -> Vec<u8> {
+    with_events(&[], &events.iter().map(|e| e.to_vec()).collect::<Vec<_>>()).unwrap()
+}
+
+impl Setup {
+    /// Java calls `nativeDispatch`.
+    fn dispatch(&self, handle: i64, bytes: &[u8]) {
+        let array = self.vm.array(bytes);
+        // SAFETY: the fake's env, and a live array of it.
+        unsafe {
+            self.calls
+                .dispatch(self.vm.env(), ptr::null_mut(), handle, array)
+        };
+        assert_eq!(self.vm.read(array), bytes, "Discord's array is not written");
+        self.vm.delete_local(array);
+    }
+
+    /// Rust calls `GuestHost.invoke`; whether Java got the call.
+    fn invoke(&self, host: jobject, frame: &[u8]) -> bool {
+        let array = self.vm.array(frame);
+        // SAFETY: the fake's env, a live host and one live array.
+        let result = unsafe {
+            let args = jvalue { l: array };
+            self.calls.invoke(self.vm.env(), host, METHOD, &args)
+        };
+        self.vm.delete_local(array);
+        if result.is_null() {
+            return false;
+        }
+        self.vm.delete_local(result);
+        true
+    }
+
+    /// A host that has called us during a turn of its own, so that its handle is known.
+    fn known_host(&self, handle: i64) -> jobject {
+        let host = self.vm.host();
+        let (vm, calls) = (self.vm, self.calls);
+        let address = host as usize;
+        *vm.in_dispatch.lock().unwrap() = Some(Box::new(move |env, _, _| {
+            let array = vm.array(b"any other call..");
+            // SAFETY: the fake's env, a live host and one live array.
+            unsafe {
+                let args = jvalue { l: array };
+                let result = calls.invoke(env, address as jobject, METHOD, &args);
+                vm.delete_local(result);
+            }
+            vm.delete_local(array);
+        }));
+        self.dispatch(handle, &batch(&[b"start"]));
+        *vm.in_dispatch.lock().unwrap() = None;
+        vm.dispatched();
+        host
+    }
+
+    /// The host's own thread works through its queue.
+    fn run(&self, host: jobject, handle: i64) {
+        while let Some(task) = self.vm.task(host) {
+            match task {
+                Task::Batch(bytes) => self.dispatch(handle, &bytes),
+                Task::Turn => self.dispatch(handle, &[]),
+            }
+        }
+    }
+
+    fn destroy(&self, handle: i64) {
+        // SAFETY: the fake's env.
+        unsafe {
+            self.calls.destroy(self.vm.env(), ptr::null_mut(), handle);
+        }
+    }
+
+    fn timer(&self, guest: i64, event: &[u8]) {
+        lock(&self.script.timers).push((Instant::now(), guest, event.to_vec()));
+    }
+
+    /// One round of the timer thread, on this one.
+    fn fire(&self) {
+        self.calls.plugins(|_| ());
+        // SAFETY: the fake's env.
+        unsafe { self.calls.next_timer(self.vm.env()) };
+    }
+}
+
+#[test]
+fn a_batch_goes_on_as_it_came_or_as_a_new_array() {
+    let s = setup();
+    let host = s.known_host(1);
+    let came = batch(&[b"message"]);
+    s.dispatch(1, &came);
+    assert_eq!(s.vm.dispatched(), [(1, came.clone())]);
+
+    let changed = batch(&[b"changed", b"added"]);
+    *lock(&s.script.change) = Some(changed.clone());
+    s.dispatch(1, &came);
+    assert_eq!(s.vm.dispatched(), [(1, changed.clone())]);
+
+    // No memory for the new one, and a plugin that panics: as it came.
+    *lock(&s.script.change) = Some(changed);
+    s.vm.no_memory.store(true, Ordering::Relaxed);
+    let array = s.vm.array(&came);
+    // SAFETY: the fake's env, and a live array of it.
+    unsafe {
+        s.calls.dispatch(s.vm.env(), ptr::null_mut(), 1, array);
+    }
+    s.vm.delete_local(array);
+    s.vm.no_memory.store(false, Ordering::Relaxed);
+    s.script.panics.store(true, Ordering::Relaxed);
+    s.dispatch(1, &came);
+    assert_eq!(s.vm.dispatched(), [(1, came.clone()), (1, came)]);
+    assert!(!s.vm.caught());
+    assert_eq!(s.vm.tasks(host), 0);
+    assert_eq!(s.vm.references(), (1, 1), "the test's host, and ours");
+}
+
+#[test]
+fn an_answer_and_the_events_around_it_keep_their_order() {
+    let s = setup();
+    let host = s.known_host(1);
+    *lock(&s.script.queue) = vec![b"one".to_vec(), b"two".to_vec()];
+    assert!(s.invoke(host, REQUEST));
+    *lock(&s.script.answer) = Some(b"answer".to_vec());
+    assert!(!s.invoke(host, REQUEST), "held back");
+    *lock(&s.script.queue) = vec![b"three".to_vec()];
+    assert!(s.invoke(host, REQUEST));
+    assert!(s.vm.dispatched().is_empty(), "nothing from inside a call");
+
+    assert_eq!(
+        s.vm.tasks(host),
+        2,
+        "one turn for the events, one for the answer"
+    );
+    s.run(host, 1);
+    let expected = [
+        batch(&[b"one", b"two"]),
+        batch(&[b"answer"]),
+        batch(&[b"three"]),
+        Vec::new(),
+    ];
+    assert_eq!(s.vm.dispatched(), expected.map(|b| (1, b)));
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn what_waits_goes_before_a_batch_the_plugins_saw_later() {
+    let s = setup();
+    let host = s.known_host(1);
+    let came = batch(&[b"message"]);
+    s.vm.enqueue(host, &came);
+    s.timer(1, b"timer");
+    s.fire();
+    assert_eq!(s.vm.tasks(host), 2);
+    *lock(&s.script.queue) = vec![b"later".to_vec()];
+    s.run(host, 1);
+    let expected = [
+        batch(&[b"timer"]),
+        came,
+        // The turn asked for the timer's event finds the one the batch has caused.
+        batch(&[b"later"]),
+        Vec::new(),
+    ];
+    assert_eq!(s.vm.dispatched(), expected.map(|b| (1, b)));
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn a_refused_turn_lets_the_request_pass_and_drops_events() {
+    let s = setup();
+    let host = s.known_host(1);
+    s.vm.refuse_turns.store(true, Ordering::Relaxed);
+    *lock(&s.script.queue) = vec![b"lost".to_vec()];
+    *lock(&s.script.answer) = Some(b"answer".to_vec());
+    assert!(s.invoke(host, REQUEST), "goes to Java");
+    s.vm.refuse_turns.store(false, Ordering::Relaxed);
+    s.vm.no_memory.store(true, Ordering::Relaxed);
+    *lock(&s.script.answer) = Some(b"answer".to_vec());
+    assert!(s.invoke(host, REQUEST), "no array for the answer");
+    s.vm.no_memory.store(false, Ordering::Relaxed);
+    assert!(!s.vm.caught());
+    s.dispatch(1, &[]);
+    assert_eq!(s.vm.dispatched(), [(1, Vec::new())], "Discord's own turn");
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn a_destroyed_guest_leaves_nothing_and_its_number_starts_anew() {
+    let s = setup();
+    let host = s.known_host(1);
+    *lock(&s.script.answer) = Some(b"answer".to_vec());
+    *lock(&s.script.queue) = vec![b"event".to_vec()];
+    assert!(!s.invoke(host, REQUEST));
+    s.destroy(1);
+    assert_eq!(*lock(&s.script.closed), [1]);
+    assert_eq!(s.vm.destroyed(), [1]);
+    assert_eq!(s.vm.references(), (1, 0), "only the test's host");
+
+    // A timer of the guest that is gone: no turn, and no reference to its host.
+    s.timer(1, b"late");
+    let tasks = s.vm.tasks(host);
+    s.fire();
+    assert_eq!(s.vm.tasks(host), tasks);
+    assert_eq!(s.vm.references(), (1, 0));
+}
+
+#[test]
+fn a_host_that_was_collected_is_not_used() {
+    let s = setup();
+    let host = s.known_host(1);
+    s.vm.collect(host);
+    s.timer(1, b"event");
+    s.fire();
+    s.destroy(1);
+    assert!(s.vm.dispatched().is_empty());
+    assert_eq!(s.vm.references(), (0, 0));
+}
+
+#[test]
+fn a_failed_or_destroyed_guest_gets_no_further_batch() {
+    let s = setup();
+    let (vm, calls) = (s.vm, s.calls);
+    s.known_host(1);
+    s.timer(1, b"event");
+    s.fire();
+    *vm.in_dispatch.lock().unwrap() = Some(Box::new(move |_, _, _| vm.throw()));
+    let array = vm.array(&batch(&[b"message"]));
+    // SAFETY: the fake's env, and a live array of it.
+    unsafe { calls.dispatch(vm.env(), ptr::null_mut(), 1, array) };
+    assert!(vm.caught(), "the exception is Java's to handle");
+    assert_eq!(vm.dispatched(), [(1, batch(&[b"event"]))]);
+
+    s.timer(1, b"event");
+    s.fire();
+    *vm.in_dispatch.lock().unwrap() = Some(Box::new(move |env, handle, _| {
+        // SAFETY: the fake's env.
+        unsafe { calls.destroy(env, ptr::null_mut(), handle) };
+    }));
+    s.dispatch(1, &batch(&[b"message"]));
+    assert_eq!(vm.dispatched(), [(1, batch(&[b"event"]))]);
+    vm.delete_local(array);
+    assert_eq!(vm.references(), (1, 0));
+}
+
+#[test]
+fn no_lock_of_ours_is_held_while_java_or_rust_runs() {
+    static CALLS: Mutex<Option<&'static Calls>> = Mutex::new(None);
+    let s = setup();
+    *lock(&CALLS) = Some(s.calls);
+    *s.vm.outside.lock().unwrap() = Some(|| {
+        let calls = lock(&CALLS).unwrap();
+        assert!(calls.order.try_lock().is_ok());
+        assert!(calls.guests.try_lock().is_ok());
+        assert!(calls.counts.try_lock().is_ok());
+    });
+    let host = s.known_host(1);
+    *lock(&s.script.queue) = vec![b"event".to_vec()];
+    *lock(&s.script.answer) = Some(b"answer".to_vec());
+    assert!(!s.invoke(host, REQUEST));
+    *lock(&s.script.queue) = vec![b"event".to_vec()];
+    s.dispatch(1, &batch(&[b"message"]));
+    s.timer(1, b"event");
+    s.fire();
+    s.run(host, 1);
+    s.destroy(1);
+}
+
+/// Guests come and go on two threads, each with a number that is used again for the next, while
+/// the timer thread sends them events. The fake ends the run at the first bad reference or handle.
+#[test]
+fn timers_and_guests_that_go_away_do_not_meet() {
+    let s = setup();
+    let env = s.vm.env() as usize;
+    let calls = s.calls;
+    // SAFETY: the fake's env serves every thread.
+    std::thread::spawn(move || unsafe { calls.run_timers(env as *mut JNIEnv) });
+    std::thread::scope(|scope| {
+        for thread in 0..2 {
+            let s = &s;
+            scope.spawn(move || {
+                for round in 0..200 {
+                    let handle = 1 + thread + 2 * round;
+                    let host = s.vm.host();
+                    // Known as a real one is, by a call during its turn.
+                    lock(&s.calls.guests).pair(handle, {
+                        // SAFETY: the fake's env and a live host.
+                        unsafe { jni!(s.vm.env(), NewWeakGlobalRef, host) as usize }
+                    });
+                    for _ in 0..3 {
+                        s.timer(handle, b"event");
+                        s.dispatch(handle, &batch(&[b"message"]));
+                        s.run(host, handle);
+                    }
+                    s.destroy(handle);
+                }
+            });
+        }
+    });
+    // Rounds still under way end; then every reference but the tests' own hosts is gone.
+    let end = Instant::now() + Duration::from_secs(20);
+    while s.vm.references() != (400, 0) || !lock(&s.script.timers).is_empty() {
+        assert!(Instant::now() < end, "left: {:?}", s.vm.references());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

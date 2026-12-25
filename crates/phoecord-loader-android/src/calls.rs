@@ -1,0 +1,616 @@
+//! What our functions on the bridge do with each call between Phoenix's Rust and its Java, and
+//! the thread behind the plugins' timers. `hooks.rs` puts them in place.
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! **How something of ours reaches Rust.** Rust takes events only on the thread its app runs on,
+//! and not from inside a call it is making, so answers and plugin events wait in [`Guests`] and
+//! `GuestHost.turnFailed()` is called: it does nothing but put a task into the queue that also
+//! carries Discord's own events. That task runs on the right thread and calls `nativeDispatch`
+//! with an empty array, which we exchange for what waits.
+//!
+//! **Requests.** One is held back only after all that can fail has succeeded (the array for the
+//! answer is made, its receiver is known, the task is queued); otherwise the call goes on to Java
+//! as if we were not here. Plugin events have no such guarantee: without a receiver, a turn or
+//! memory they are dropped.
+//!
+//! **Order.** Plugins run one at a time, and what they queue is put away before the next one runs
+//! ([`Calls::plugins`]), so what waits is in the order they said it. A batch of Discord's that
+//! arrives while something waits was seen by the plugins after that, so Rust gets what waits
+//! first: a message drawn again must not undo the deletion that came behind it.
+//!
+//! **A guest that goes away.** We never call a native with a handle of our own: the only handles
+//! Discord's functions get are the ones Java has just passed. A `GuestHost` is kept as a weak
+//! reference, which is made strong while the list is locked, and freed only after it was taken
+//! out of the list under the same lock. `turnFailed` on a host whose guest is destroyed is
+//! Discord's own case: its queue is closed, or its task finds no guest.
+
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use anyhow::{Context as _, bail};
+use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
+use phoecord_android_bridge::{Bridge, Invoke, with_events};
+
+use crate::alarm::Alarm;
+use crate::counts::{self, Counts};
+use crate::env::{self, clear_exception, jni};
+use crate::guests::{Guests, Left, Waiting};
+use crate::log;
+
+/// The frame header, enough to tell whether the bridge wants the rest.
+const HEADER: usize = 16;
+
+pub type CallObject =
+    unsafe extern "system" fn(*mut JNIEnv, jobject, jmethodID, *const jvalue) -> jobject;
+/// `jboolean` as the byte it is: the value is only passed on.
+pub type Dispatch = unsafe extern "system" fn(*mut JNIEnv, jclass, jlong, jbyteArray) -> u8;
+pub type Destroy = unsafe extern "system" fn(*mut JNIEnv, jclass, jlong);
+
+/// What is asked of [`Bridge`], so that the tests can put plugins of their own behind the calls.
+pub trait Plugins: Send + Sync {
+    fn wants(&self, header: &[u8]) -> bool;
+    fn on_invoke(&self, guest: Option<i64>, frame: &[u8]) -> Invoke;
+    fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>>;
+    fn take_events(&self, guest: i64) -> Vec<Vec<u8>>;
+    fn next_timer(&self) -> Option<Instant>;
+    fn fire_timers(&self, now: Instant) -> Vec<i64>;
+    fn closed(&self, guest: i64);
+}
+
+impl Plugins for Bridge {
+    fn wants(&self, header: &[u8]) -> bool {
+        Bridge::wants(self, header)
+    }
+    fn on_invoke(&self, guest: Option<i64>, frame: &[u8]) -> Invoke {
+        Bridge::on_invoke(self, guest, frame)
+    }
+    fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
+        Bridge::on_dispatch(self, guest, batch)
+    }
+    fn take_events(&self, guest: i64) -> Vec<Vec<u8>> {
+        Bridge::take_events(self, guest)
+    }
+    fn next_timer(&self) -> Option<Instant> {
+        Bridge::next_timer(self)
+    }
+    fn fire_timers(&self, now: Instant) -> Vec<i64> {
+        Bridge::fire_timers(self, now)
+    }
+    fn closed(&self, guest: i64) {
+        Bridge::closed(self, guest);
+    }
+}
+
+/// The functions of Discord and ART that ours stand in front of, and `GuestHost.turnFailed`.
+pub struct Originals {
+    pub call_object: CallObject,
+    pub dispatch: Dispatch,
+    pub destroy: Destroy,
+    pub turn_failed: usize,
+}
+
+pub struct Calls {
+    pub originals: Originals,
+    plugins: Box<dyn Plugins>,
+    /// Held while plugins run and what they queued is put away. No JNI function is called with it.
+    order: Mutex<()>,
+    /// Hosts as weak global references, answers as global references to a `byte[]` with a whole
+    /// batch. JNI functions that run no Java are called with it, Java and Discord's Rust never.
+    guests: Mutex<Guests<usize, usize>>,
+    alarm: Alarm,
+    counts: Mutex<Counts>,
+}
+
+thread_local! {
+    /// The handle whose `nativeDispatch` is running on this thread, else 0.
+    static TURN: Cell<jlong> = const { Cell::new(0) };
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+enum Decision {
+    Pass,
+    /// A local reference to the frame to send instead.
+    Replace(jbyteArray),
+    /// `invoke` returns null for a request too: its answer is an event.
+    Answered,
+}
+
+/// What one `nativeDispatch` call becomes.
+struct Plan {
+    /// Batches of ours that go first.
+    first: Vec<Batch>,
+    /// Discord's own array, unless our batches take the place of an empty one.
+    original: bool,
+    /// Goes in the place of Discord's own array.
+    changed: Option<jbyteArray>,
+}
+
+/// A `byte[]` of ours.
+enum Batch {
+    /// A global reference.
+    Answer(jbyteArray),
+    /// A local reference.
+    Events(jbyteArray),
+}
+
+impl Calls {
+    pub fn new(plugins: Box<dyn Plugins>, originals: Originals) -> Calls {
+        Calls {
+            originals,
+            plugins,
+            order: Mutex::new(()),
+            guests: Mutex::new(Guests::new()),
+            alarm: Alarm::new(),
+            counts: Mutex::new(Counts::new()),
+        }
+    }
+
+    /// Everything the plugins are asked goes through here, one call at a time, and the alarm is
+    /// set to what they want next.
+    fn plugins<R>(&self, call: impl FnOnce(&dyn Plugins) -> R) -> R {
+        let _order = lock(&self.order);
+        let result = call(&*self.plugins);
+        self.alarm.set(self.plugins.next_timer());
+        result
+    }
+
+    /// Puts the events the plugins queued for `handle` away; `true` when a turn has to be asked
+    /// for. Inside [`Calls::plugins`] only.
+    fn collect(&self, plugins: &dyn Plugins, handle: jlong) -> bool {
+        let events = plugins.take_events(handle);
+        lock(&self.guests).events(handle, events)
+    }
+
+    fn count(&self, what: &str, n: usize) {
+        // A statement of its own: the log is a file.
+        let line = lock(&self.counts).add(what, n as u64);
+        if let Some(line) = line {
+            log::line(&line);
+        }
+    }
+
+    /// `GuestHost.invoke([B)[B`, called by Discord's Rust.
+    ///
+    /// # Safety
+    /// The arguments are those of a `CallObjectMethodA` that calls this method: `env` is the
+    /// current thread's, `host` a live `GuestHost`, and `args` holds one `byte[]`.
+    pub unsafe fn invoke(
+        &self,
+        env: *mut JNIEnv,
+        host: jobject,
+        method: jmethodID,
+        args: *const jvalue,
+    ) -> jobject {
+        // SAFETY: the caller's own arguments, or one `byte[]` in their place.
+        let original = |args| unsafe { (self.originals.call_object)(env, host, method, args) };
+        // SAFETY: by the contract above.
+        let decided = catch_unwind(AssertUnwindSafe(|| unsafe {
+            self.on_invoke(env, host, (*args).l)
+        }));
+        match decided {
+            Ok(Decision::Answered) => ptr::null_mut(),
+            Ok(Decision::Replace(array)) => {
+                let result = original(&jvalue { l: array });
+                // SAFETY: `array` is our own local reference; DeleteLocalRef may be called with an
+                // exception pending, which stays for the caller to find.
+                unsafe { jni!(env, DeleteLocalRef, array) };
+                result
+            }
+            Ok(Decision::Pass) | Err(_) => original(args),
+        }
+    }
+
+    /// # Safety
+    /// `env` is the current thread's, `host` a live `GuestHost` and `frame` null or a live
+    /// `byte[]`.
+    unsafe fn on_invoke(&self, env: *mut JNIEnv, host: jobject, frame: jbyteArray) -> Decision {
+        // SAFETY: by the contract above. Nothing else is called while an exception is pending, and
+        // the regions stay inside the array's length.
+        unsafe {
+            if jni!(env, ExceptionCheck) || frame.is_null() {
+                return Decision::Pass;
+            }
+            let len = jni!(env, GetArrayLength, frame) as usize;
+            let mut header = [0u8; HEADER];
+            if len < HEADER {
+                return Decision::Pass;
+            }
+            let head = header.as_mut_ptr().cast();
+            jni!(env, GetByteArrayRegion, frame, 0, HEADER as i32, head);
+            // Learned from every call: the first request may come outside a turn.
+            let guest = self.guest_of(env, host);
+            if !self.plugins.wants(&header) {
+                return Decision::Pass;
+            }
+            let Ok(bytes) = env::read_bytes(env, frame, len) else {
+                return Decision::Pass;
+            };
+
+            counts::answered_route();
+            let (action, ask) = self.plugins(|plugins| {
+                let action = plugins.on_invoke(guest, &bytes);
+                let ask = guest.filter(|&handle| self.collect(plugins, handle));
+                (action, ask)
+            });
+            // Before the answer, as they would be on the wire.
+            if let Some(handle) = ask {
+                self.ask_turn(env, host, handle);
+            }
+            match action {
+                Invoke::Pass => Decision::Pass,
+                Invoke::Replace(bytes) => match env::new_bytes(env, &bytes) {
+                    Ok(array) => Decision::Replace(array),
+                    Err(_) => Decision::Pass,
+                },
+                Invoke::Answer { event } => {
+                    let sent = guest
+                        .context("the guest is not known yet")
+                        .and_then(|handle| self.answer(env, host, handle, &event));
+                    match sent {
+                        Ok(()) => {
+                            let route = counts::answered_route();
+                            let route = route.as_deref().unwrap_or("(no route)");
+                            let line = lock(&self.counts).answered(route);
+                            if let Some(line) = line {
+                                log::line(&line);
+                            }
+                            Decision::Answered
+                        }
+                        Err(e) => {
+                            static SAID: AtomicBool = AtomicBool::new(false);
+                            if !SAID.swap(true, Ordering::Relaxed) {
+                                log::line(&format!(
+                                    "an answer was not sent, its request passed: {e:#}"
+                                ));
+                            }
+                            Decision::Pass
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The handle `host` is dispatched with. It is learned from a call made during one of its own
+    /// `nativeDispatch` turns; a request that comes before the first of those has none.
+    ///
+    /// # Safety
+    /// As [`Calls::on_invoke`], with no exception pending.
+    unsafe fn guest_of(&self, env: *mut JNIEnv, host: jobject) -> Option<jlong> {
+        let turn = TURN.try_with(Cell::get).unwrap_or(0);
+        let mut guests = lock(&self.guests);
+        // SAFETY: a weak reference in the list is live until it is taken out, and IsSameObject
+        // takes one; it neither throws nor runs Java.
+        let same = |&weak: &usize| unsafe { jni!(env, IsSameObject, weak as jobject, host) };
+        let known = guests.handle_of(same);
+        if turn == 0 || known == Some(turn) {
+            return known;
+        }
+        // SAFETY: `host` is live, and no exception is pending.
+        let weak = unsafe { jni!(env, NewWeakGlobalRef, host) };
+        // SAFETY: as above.
+        if unsafe { clear_exception(env) } || weak.is_null() {
+            return None;
+        }
+        let left = [
+            known.and_then(|old| guests.forget(old)),
+            guests.pair(turn, weak as usize),
+        ];
+        drop(guests);
+        for left in left.into_iter().flatten() {
+            // SAFETY: what comes out of the list is ours alone.
+            unsafe { free(env, left) };
+        }
+        Some(turn)
+    }
+
+    /// A strong local reference to the `GuestHost` behind `handle`, for the caller to delete;
+    /// `None` when the guest or the object is gone.
+    ///
+    /// # Safety
+    /// `env` is the current thread's, with no exception pending.
+    unsafe fn host(&self, env: *mut JNIEnv, handle: jlong) -> Option<jobject> {
+        let guests = lock(&self.guests);
+        let weak = *guests.host_of(handle)?;
+        // SAFETY: while the list is locked nobody can take the weak reference out and delete it.
+        // For an object already collected NewLocalRef gives null. It runs no Java.
+        let host = unsafe { jni!(env, NewLocalRef, weak as jobject) };
+        drop(guests);
+        // SAFETY: by the contract above.
+        (!unsafe { clear_exception(env) } && !host.is_null()).then_some(host)
+    }
+
+    /// Asks for a turn that takes the events waiting for `handle`; without one they are dropped.
+    ///
+    /// # Safety
+    /// As [`Calls::on_invoke`], with no exception pending.
+    unsafe fn ask_turn(&self, env: *mut JNIEnv, host: jobject, handle: jlong) {
+        let turn_failed = self.originals.turn_failed as jmethodID;
+        // SAFETY: by the contract above; `turnFailed` takes no arguments and returns nothing.
+        let refused = unsafe {
+            jni!(env, CallVoidMethodA, host, turn_failed, ptr::null());
+            clear_exception(env)
+        };
+        if refused {
+            lock(&self.guests).refused(handle);
+            self.count("turns refused", 1);
+        }
+    }
+
+    /// [`Calls::ask_turn`] where the `GuestHost` is not at hand.
+    ///
+    /// # Safety
+    /// `env` is the current thread's, with no exception pending.
+    unsafe fn ask_turn_of(&self, env: *mut JNIEnv, handle: jlong) {
+        // SAFETY: by the contract above; the strong reference is deleted once, here.
+        unsafe {
+            match self.host(env, handle) {
+                Some(host) => {
+                    self.ask_turn(env, host, handle);
+                    jni!(env, DeleteLocalRef, host);
+                }
+                None => lock(&self.guests).refused(handle),
+            }
+        }
+    }
+
+    /// Queues `event` for `handle` and asks its `GuestHost` for a turn. After an error nothing of
+    /// it is left, and the request can still go to Java.
+    ///
+    /// # Safety
+    /// As [`Calls::on_invoke`], with no exception pending.
+    unsafe fn answer(
+        &self,
+        env: *mut JNIEnv,
+        host: jobject,
+        handle: jlong,
+        event: &Vec<u8>,
+    ) -> anyhow::Result<()> {
+        let batch = with_events(&[], std::slice::from_ref(event)).context("it makes no batch")?;
+        // SAFETY: by the contract above; each reference made here is deleted once, by whoever has
+        // it last. `turnFailed` takes no arguments and returns nothing.
+        unsafe {
+            let local = env::new_bytes(env, &batch)?;
+            let global = jni!(env, NewGlobalRef, local);
+            jni!(env, DeleteLocalRef, local);
+            if clear_exception(env) || global.is_null() {
+                bail!("no room for it");
+            }
+            // A statement of its own: the lock must not be held while Java runs.
+            let queued = lock(&self.guests).answer(handle, global as usize);
+            let ticket = match queued {
+                Ok(ticket) => ticket,
+                Err(global) => {
+                    jni!(env, DeleteGlobalRef, global as jobject);
+                    bail!("the guest is gone");
+                }
+            };
+            let turn_failed = self.originals.turn_failed as jmethodID;
+            jni!(env, CallVoidMethodA, host, turn_failed, ptr::null());
+            if clear_exception(env) {
+                let back = lock(&self.guests).withdraw(ticket);
+                // Not there any more: some other turn has already delivered it.
+                if let Some(global) = back {
+                    jni!(env, DeleteGlobalRef, global as jobject);
+                    bail!("turnFailed threw");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `WasmRuntime.nativeDispatch(J[B)Z`, called by Java on the guest's own thread.
+    ///
+    /// # Safety
+    /// ART's arguments for this native: `env` is the current thread's, with no exception pending,
+    /// and `frame` null or a live `byte[]`.
+    pub unsafe fn dispatch(
+        &self,
+        env: *mut JNIEnv,
+        class: jclass,
+        handle: jlong,
+        frame: jbyteArray,
+    ) -> u8 {
+        let mut plan = Plan {
+            first: Vec::new(),
+            original: true,
+            changed: None,
+        };
+        // SAFETY: by the contract above.
+        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+            self.plan(env, handle, frame, &mut plan);
+        }));
+
+        // SAFETY: the host library's own function, with the class and handle Java has just passed
+        // and Discord's array or one of ours, which stays referenced until it returns.
+        let original = |frame| unsafe { (self.originals.dispatch)(env, class, handle, frame) };
+        let outer = TURN.try_with(|t| t.replace(handle)).unwrap_or(0);
+        let (mut handled, mut stop) = (0, false);
+        for batch in plan.first {
+            let (Batch::Answer(array) | Batch::Events(array)) = batch;
+            if !stop {
+                handled = original(array);
+                // Java, too, dispatches nothing more to a guest that failed or is destroyed.
+                // SAFETY: ExceptionCheck may be called at any time.
+                stop = unsafe { jni!(env, ExceptionCheck) }
+                    || lock(&self.guests).host_of(handle).is_none();
+            }
+            // SAFETY: the plan's references are ours alone, and both functions may be called with
+            // an exception pending.
+            unsafe {
+                match batch {
+                    Batch::Answer(array) => jni!(env, DeleteGlobalRef, array),
+                    Batch::Events(array) => jni!(env, DeleteLocalRef, array),
+                }
+            }
+        }
+        if plan.original && !stop {
+            handled = original(plan.changed.unwrap_or(frame));
+        }
+        let _ = TURN.try_with(|t| t.set(outer));
+        if let Some(array) = plan.changed {
+            // SAFETY: as above.
+            unsafe { jni!(env, DeleteLocalRef, array) };
+        }
+        handled
+    }
+
+    /// Decides what [`Calls::dispatch`] sends. What is in `plan` holds even if this panics
+    /// halfway.
+    ///
+    /// # Safety
+    /// As [`Calls::dispatch`].
+    unsafe fn plan(&self, env: *mut JNIEnv, handle: jlong, frame: jbyteArray, plan: &mut Plan) {
+        // SAFETY: by the contract above; every call of ours leaves no exception behind.
+        unsafe {
+            if frame.is_null() {
+                return;
+            }
+            let len = jni!(env, GetArrayLength, frame) as usize;
+            if len == 0 {
+                let waiting = lock(&self.guests).take(handle);
+                self.prepare(env, waiting, plan);
+                plan.original = plan.first.is_empty();
+                return;
+            }
+            let Ok(bytes) = env::read_bytes(env, frame, len) else {
+                return;
+            };
+            // Taken in the same step in which the plugins see the batch: whatever they queue on
+            // another thread is either ahead of it here, or behind it in a later turn.
+            let mut waiting = Vec::new();
+            let asked = catch_unwind(AssertUnwindSafe(|| {
+                self.plugins(|plugins| {
+                    waiting = lock(&self.guests).take(handle);
+                    let changed = plugins.on_dispatch(handle, &bytes);
+                    (changed, self.collect(plugins, handle))
+                })
+            }));
+            drop(bytes);
+            self.prepare(env, waiting, plan);
+            let Ok((changed, ask)) = asked else {
+                self.count("batches passed after a panic", 1);
+                return;
+            };
+            if let Some(changed) = changed
+                && let Ok(array) = env::new_bytes(env, &changed)
+            {
+                plan.changed = Some(array);
+                self.count("batches changed", 1);
+            }
+            if ask {
+                self.ask_turn_of(env, handle);
+            }
+        }
+    }
+
+    /// Makes the batches of what waited. An answer has its own already; events that get none are
+    /// dropped.
+    ///
+    /// # Safety
+    /// `env` is the current thread's, with no exception pending, and `waiting` came out of
+    /// [`Calls::guests`].
+    unsafe fn prepare(&self, env: *mut JNIEnv, waiting: Vec<Waiting<usize>>, plan: &mut Plan) {
+        let (mut sent, mut dropped) = (0, 0);
+        for waiting in waiting {
+            match waiting {
+                Waiting::Answer(global) => plan.first.push(Batch::Answer(global as jbyteArray)),
+                Waiting::Events(events) => {
+                    let batch = with_events(&[], &events)
+                        // SAFETY: by the contract above.
+                        .and_then(|batch| unsafe { env::new_bytes(env, &batch) }.ok());
+                    match batch {
+                        Some(array) => {
+                            sent += events.len();
+                            plan.first.push(Batch::Events(array));
+                        }
+                        None => dropped += events.len(),
+                    }
+                }
+            }
+        }
+        self.count("plugin events sent", sent);
+        self.count("plugin events dropped", dropped);
+    }
+
+    /// `WasmRuntime.nativeDestroy(J)V`: the number may be given to the next guest.
+    ///
+    /// # Safety
+    /// ART's arguments for this native.
+    pub unsafe fn destroy(&self, env: *mut JNIEnv, class: jclass, handle: jlong) {
+        let mut left = None;
+        // One step for the timer thread, which then finds the guest in neither place.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.plugins(|plugins| {
+                left = lock(&self.guests).forget(handle);
+                plugins.closed(handle);
+            });
+        }));
+        // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host
+        // library's own function gets its own arguments.
+        unsafe {
+            if let Some(left) = left {
+                free(env, left);
+            }
+            (self.originals.destroy)(env, class, handle);
+        }
+    }
+
+    /// Sleeps until a timer of a plugin is due and fires it, for as long as the app lives.
+    ///
+    /// # Safety
+    /// `env` is the current thread's, with no exception pending; the thread is ours and attached.
+    pub unsafe fn run_timers(&self, env: *mut JNIEnv) -> ! {
+        loop {
+            // SAFETY: by the contract above.
+            unsafe { self.next_timer(env) };
+        }
+    }
+
+    /// Waits for one round of timers and fires it.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`].
+    unsafe fn next_timer(&self, env: *mut JNIEnv) {
+        let now = self.alarm.wait();
+        let fired = catch_unwind(AssertUnwindSafe(|| {
+            let ask = self.plugins(|plugins| {
+                let mut guests = plugins.fire_timers(now);
+                guests.retain(|&handle| self.collect(plugins, handle));
+                guests
+            });
+            for handle in ask {
+                // SAFETY: by the contract above; the call leaves no exception behind.
+                unsafe { self.ask_turn_of(env, handle) };
+            }
+        }));
+        if fired.is_err() {
+            self.count("timer rounds that panicked", 1);
+        }
+    }
+}
+
+/// # Safety
+/// `env` is the current thread's, and `left` came out of [`Calls::guests`].
+unsafe fn free(env: *mut JNIEnv, left: Left<usize, usize>) {
+    // SAFETY: the references are live and nobody else has them any more; both functions may be
+    // called with an exception pending.
+    unsafe {
+        jni!(env, DeleteWeakGlobalRef, left.host as jobject);
+        for answer in left.answers {
+            jni!(env, DeleteGlobalRef, answer as jobject);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod tests;

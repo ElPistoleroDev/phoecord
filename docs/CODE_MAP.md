@@ -1027,18 +1027,23 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 
 ### `phoecord-loader-android`
 
-Phase 5: the loader inside Discord Phoenix on Android (5.1.3) with NoTrack's engine on the bridge between Rust and Java (5.2.2). Built for `aarch64-linux-android` only; on any other target the crate is empty, but its tests cover the parts that are plain data (`guests.rs`, `counts.rs`, `image.rs`).
+Phase 5: the loader inside Discord Phoenix on Android (5.1.3) with NoTrack and MessageLogger on the bridge between Rust and Java (5.2.2). Built for `aarch64-linux-android` only; on any other target the crate is empty, but its tests cover everything except `hooks.rs`, `jvm.rs` and `start.rs`.
 
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | The modules, and which of them exist off Android | Dependencies stay under `cfg(target_os = "android")` |
-| `src/start.rs` | The `.init_array` constructor (no `ctor` crate needed), and the thread it starts: Java VM, `Application` (class loader, files folder, `base.apk`), names, engine with NoTrack alone, then `hooks::install` | The constructor runs under the linker's lock: it only logs and starts the thread. Nothing of Discord's is changed before the engine is ready. Plugin data: `<files>/phoecord/plugins` |
-| `src/hooks.rs` | Replaces `CallObjectMethodA` in ART's JNI table to see `GuestHost.invoke`, and binds `WasmRuntime.nativeDispatch` and `nativeDestroy` to ours; delivers an answer through `GuestHost.turnFailed()`, whose empty dispatch is exchanged for it | A request is held back only after everything that can fail has succeeded. No lock of ours is held while Java or Discord's Rust runs. Bytes are copied only for frames of kind 1 |
-| `src/guests.rs` | Which `GuestHost` has which handle, and the answers waiting for each | Two can live at once with the same request ids; a handle may be reused after `nativeDestroy` |
-| `src/jvm.rs` | The JavaVM (`libnativehelper.so`, else ART's own export), exports of loaded libraries by name, attaching our thread, small JNI helpers | `clear_exception` only after calls of our own: Discord's pending exceptions stay |
+| `src/start.rs` | The `.init_array` constructor (no `ctor` crate needed), and the thread it starts: Java VM, `Application` (class loader, files folder, `base.apk`), names, engine, then `hooks::install`. Afterwards the same thread, attached as a daemon, fires the plugins' timers | The constructor runs under the linker's lock: it only logs and starts the thread. Nothing of Discord's is changed before the engine is ready |
+| `src/engine.rs` | The engine: NoTrack and MessageLogger, both on until there are switches (5.2.3), with their files in `<files>/phoecord/plugins` | `phoenix_store::set_data_dir` is not called: a second SQLite in Discord's process would drop the locks on its message cache. `register_strings`, or the text marks show their keys |
+| `src/hooks.rs` | Replaces `CallObjectMethodA` in ART's JNI table to see `GuestHost.invoke`, and binds `WasmRuntime.nativeDispatch` and `nativeDestroy` to ours | A failure puts back what was changed |
+| `src/calls.rs` | What is done with each of those calls: a changed batch in a new array, answers and plugin events through `GuestHost.turnFailed()`, whose empty dispatch is exchanged for them; the timer rounds | A request is held back only after everything that can fail has succeeded; events may be dropped. What waits goes before a batch the plugins saw later. No lock of ours is held while Java or Discord's Rust runs. The handles given to Discord's natives are only those Java has just passed |
+| `src/calls_tests.rs`, `src/fake_vm.rs` | Tests of `calls.rs` against a small Java VM of our own that checks every reference and handle | What ART and Discord really do is not in it |
+| `src/guests.rs` | Which `GuestHost` has which handle, and the answers and events waiting for each, in order | Two can live at once with the same request ids; a handle may be reused after `nativeDestroy` |
+| `src/alarm.rs` | When the timer thread wakes up | No time limit on the wait while there is no timer (battery) |
+| `src/env.rs` | The JNI table calls everything needs: `jni!`, exceptions, `byte[]` in and out | `clear_exception` only after calls of our own: Discord's pending exceptions stay |
+| `src/jvm.rs` | The JavaVM (`libnativehelper.so`, else ART's own export), exports of loaded libraries by name, attaching our thread, looking up classes and methods | Library names are matched without their path: a library can lie inside the APK |
 | `src/image.rs` | An export's address from a loaded library's GNU hash table; a mapping's protection from `/proc/self/maps` | Bionic leaves the addresses in the dynamic section unrelocated |
 | `src/log.rs` | `/data/data/com.discord/files/phoecord_loader.log` and logcat (`PhoeCord`); `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | No headers, bodies, tokens or full URLs; a missing log file is swallowed, never fatal to Discord's own start |
-| `src/counts.rs` | Answered requests by route, a log line at 1, 2, 4, 8 and so on | Routes without their query |
+| `src/counts.rs` | Answered requests by route, changed batches and plugin events; a log line at 1, 2, 4, 8 and so on | Routes without their query |
 
 ### `phoecord-android-bridge`
 

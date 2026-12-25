@@ -1,27 +1,18 @@
-//! Reaching the app's Java VM from native code, and the few JNI calls the loader needs.
+//! Reaching the app's Java VM from native code, and the JNI calls that look things up in it.
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr;
 
-use anyhow::{Context as _, anyhow, bail};
-use jni_sys::{
-    JNI_OK, JNIEnv, JavaVM, jbyteArray, jclass, jint, jmethodID, jobject, jsize, jstring, jvalue,
-};
+use anyhow::{Context as _, bail};
+use jni_sys::{JNI_OK, JNIEnv, JavaVM, jclass, jint, jmethodID, jobject, jsize, jstring, jvalue};
 
+use crate::env::{checked, jni};
 use crate::image;
 
 /// `p_flags` of a segment that may be read (not in `libc` for Android).
 const PF_R: u32 = 4;
-
-/// Calls one function of the JNI table: `jni!(env, NewByteArray, 3)`.
-macro_rules! jni {
-    ($env:expr, $name:ident $(, $arg:expr)* $(,)?) => {
-        ((**$env).v1_6.$name)($env $(, $arg)*)
-    };
-}
-pub(crate) use jni;
 
 /// The process's JavaVM.
 pub fn vm() -> anyhow::Result<*mut JavaVM> {
@@ -163,34 +154,6 @@ impl Drop for Attached {
     }
 }
 
-/// Clears an exception one of **our own** calls raised; `true` when there was one. Only for use
-/// where none was pending before the call.
-///
-/// # Safety
-/// `env` is the current thread's.
-pub unsafe fn clear_exception(env: *mut JNIEnv) -> bool {
-    // SAFETY: both functions may be called with an exception pending.
-    unsafe {
-        let pending = jni!(env, ExceptionCheck);
-        if pending {
-            jni!(env, ExceptionClear);
-        }
-        pending
-    }
-}
-
-/// `value` unless our own call failed: null or an exception, which is cleared.
-///
-/// # Safety
-/// `env` is the current thread's, and `value` is the result of the last call on it.
-unsafe fn checked<T>(env: *mut JNIEnv, value: *mut T, what: &str) -> anyhow::Result<*mut T> {
-    // SAFETY: by the contract above.
-    if unsafe { clear_exception(env) } || value.is_null() {
-        return Err(anyhow!("no {what}"));
-    }
-    Ok(value)
-}
-
 /// A class of the system, which is all a thread of ours can find by name.
 ///
 /// # Safety
@@ -248,27 +211,5 @@ pub unsafe fn read_string(env: *mut JNIEnv, string: jstring) -> anyhow::Result<S
         let owned = CStr::from_ptr(chars).to_string_lossy().into_owned();
         jni!(env, ReleaseStringUTFChars, string, chars);
         Ok(owned)
-    }
-}
-
-/// A new `byte[]` with `bytes`, as a local reference the caller deletes.
-///
-/// # Safety
-/// `env` is the current thread's, with no exception pending.
-pub unsafe fn new_bytes(env: *mut JNIEnv, bytes: &[u8]) -> anyhow::Result<jbyteArray> {
-    let len = jsize::try_from(bytes.len()).context("too long for a Java array")?;
-    // SAFETY: by the contract above; the region is exactly the new array's and `bytes`'s length.
-    unsafe {
-        let array = jni!(env, NewByteArray, len);
-        let array = checked(env, array, "room for a byte array")?;
-        jni!(
-            env,
-            SetByteArrayRegion,
-            array,
-            0,
-            len,
-            bytes.as_ptr().cast()
-        );
-        Ok(array)
     }
 }
