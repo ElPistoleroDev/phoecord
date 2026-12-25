@@ -235,7 +235,8 @@ impl Follower {
             return;
         }
         let before = self.settings.hidden;
-        let after = ask.after(before);
+        let shown = shown();
+        let after = ask.after(before, |part| shown.as_ref().is_none_or(|s| s.can(part)));
         self.settings.hidden = after;
         self.reveal = Reveal::default();
         let edit = |config: &mut Config| {

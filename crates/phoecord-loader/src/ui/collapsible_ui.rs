@@ -75,20 +75,23 @@ impl Hidden {
 pub enum Ask {
     /// Hides the part, or shows it.
     Turn(Part),
-    /// Shows everything when something is hidden, else hides everything.
+    /// Shows everything when something is hidden, else hides everything this client can hide.
     All,
 }
 
 impl Ask {
-    /// What is hidden after it.
-    pub fn after(self, mut hidden: Hidden) -> Hidden {
-        match self {
-            Ask::Turn(part) => {
-                hidden.set(part, !hidden.has(part));
-                hidden
+    /// What is hidden after it. A part this client cannot hide (`can`) stays as the config has
+    /// it: nobody sees it change, and "everything" does not go by it.
+    pub fn after(self, mut hidden: Hidden, can: impl Fn(Part) -> bool) -> Hidden {
+        let any = hidden.only(&can).any();
+        for part in Part::ALL.into_iter().filter(|part| can(*part)) {
+            match self {
+                Ask::Turn(turned) if turned == part => hidden.set(part, !hidden.has(part)),
+                Ask::Turn(_) => {}
+                Ask::All => hidden.set(part, !any),
             }
-            Ask::All => Hidden([!hidden.any(); Part::ALL.len()]),
         }
+        hidden
     }
 }
 
@@ -865,8 +868,15 @@ mod tests {
         let one = Ask::Turn(Part::Members).after(Hidden::default());
         assert_eq!(one, hidden(&[Part::Members]));
         assert!(!Ask::Turn(Part::Members).after(one).any());
-        assert!(!Ask::All.after(one).any());
-        assert_eq!(Ask::All.after(Hidden::default()), hidden(&Part::ALL));
+        assert!(!Ask::All.after(one, |_| true).any());
+        let all = Ask::All.after(Hidden::default(), |_| true);
+        assert_eq!(all, hidden(&Part::ALL));
+        // Hidden in the config, but a row now: the first press hides the rest.
+        let can = |part| part != Part::Servers;
+        let servers = hidden(&[Part::Servers]);
+        assert_eq!(Ask::All.after(servers, can), hidden(&Part::ALL));
+        assert_eq!(Ask::All.after(hidden(&Part::ALL), can), servers);
+        assert_eq!(Ask::Turn(Part::Servers).after(servers, can), servers);
     }
 
     #[test]
