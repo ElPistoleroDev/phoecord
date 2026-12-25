@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks for release 1.6.0: 4 closed (4.1.2, 4.2.1, 4.2.2, 4.3.1), 1 not needed (4.2.6), 16 in work.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.6.0: 5 closed (4.1.2, 4.2.1, 4.2.2, 4.3.1, 4.4.5), 1 not needed (4.2.6), 15 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -59,4 +59,4 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.4.2** | Animated backgrounds | Nanda | 🛠 in work |
 | **4.4.3** | HorizontalServerList: the server list as a row | Nanda | 🛠 in work |
 | **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | 🛠 in work |
-| **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | 🛠 in work |
+| **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | ✅ closed (2026-12-25) |

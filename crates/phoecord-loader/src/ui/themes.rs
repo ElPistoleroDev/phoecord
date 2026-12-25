@@ -546,7 +546,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         "modern-glass-light",
         &["5913f8673fd0373908628b09acdb0ad30ce62dc384922f478f710abd52696773"],
     ),
-    // Three BetterDiscord themes, new in 1.5.12.
+    // Three BetterDiscord themes, new in 1.6.0.
     (
         "dark-matter",
         &["169f90e6ba17838e257ab8c7a5d68311ad72450e72f424be81050bd9cab62b57"],

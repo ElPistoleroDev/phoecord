@@ -1,6 +1,6 @@
 # Discord+: what is 1:1 and what differs
 
-PhoeCord's built-in Discord+ (`themes/discord-plus.toml`, since 1.5.12) ports **Discord+ 3.4.1** by PlusInsta (Paulo Ødegård), MIT ([github.com/PlusInsta/discord-plus](https://github.com/PlusInsta/discord-plus), commit `8a5628ff`). `[background]` is its picture, `[colors]` its settings as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `DiscordPlus.theme.css` and `src/DiscordPlus-source.theme.css`. The licence is `LICENSES/MIT-discord-plus.txt`.
+PhoeCord's built-in Discord+ (`themes/discord-plus.toml`, since 1.6.0) ports **Discord+ 3.4.1** by PlusInsta (Paulo Ødegård), MIT ([github.com/PlusInsta/discord-plus](https://github.com/PlusInsta/discord-plus), commit `8a5628ff`). `[background]` is its picture, `[colors]` its settings as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `DiscordPlus.theme.css` and `src/DiscordPlus-source.theme.css`. The licence is `LICENSES/MIT-discord-plus.txt`.
 
 Needs Discord's Dark appearance; the theme's light half is not ported. Not run in a live Discord yet.
 

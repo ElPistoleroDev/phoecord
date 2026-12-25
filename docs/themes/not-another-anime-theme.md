@@ -1,6 +1,6 @@
 # NotAnotherAnimeTheme: what is 1:1 and what differs
 
-PhoeCord's built-in NotAnotherAnimeTheme (`themes/not-another-anime-theme.toml`, since 1.5.12) ports **NotAnotherAnimeTheme 3.2** by puckzxz ([github.com/puckzxz/NotAnotherAnimeTheme](https://github.com/puckzxz/NotAnotherAnimeTheme), commit `8d834a2a`), which its author released into the public domain (the Unlicense: no notice is required; `NOTICE` names the theme all the same). `[colors]` is its variables as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `NotAnotherAnimeTheme.theme.css` and `css/v3/naat.v3.css`.
+PhoeCord's built-in NotAnotherAnimeTheme (`themes/not-another-anime-theme.toml`, since 1.6.0) ports **NotAnotherAnimeTheme 3.2** by puckzxz ([github.com/puckzxz/NotAnotherAnimeTheme](https://github.com/puckzxz/NotAnotherAnimeTheme), commit `8d834a2a`), which its author released into the public domain (the Unlicense: no notice is required; `NOTICE` names the theme all the same). `[colors]` is its variables as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `NotAnotherAnimeTheme.theme.css` and `css/v3/naat.v3.css`.
 
 Needs Discord's Dark appearance. Not run in a live Discord yet.
 

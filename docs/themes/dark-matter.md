@@ -1,6 +1,6 @@
 # Dark Matter: what is 1:1 and what differs
 
-PhoeCord's built-in Dark Matter (`themes/dark-matter.toml`, since 1.5.12) ports **Dark Matter 3.0.0** by Tropical (Tropix126), a remake of the theme by Hammock (cosmicsalad), MIT ([github.com/DiscordStyles/DarkMatter](https://github.com/DiscordStyles/DarkMatter), commit `3fe701e7`). `[colors]` is its variables as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `DarkMatter.theme.css` and `src/base.css`. The licence is `LICENSES/MIT-dark-matter.txt`.
+PhoeCord's built-in Dark Matter (`themes/dark-matter.toml`, since 1.6.0) ports **Dark Matter 3.0.0** by Tropical (Tropix126), a remake of the theme by Hammock (cosmicsalad), MIT ([github.com/DiscordStyles/DarkMatter](https://github.com/DiscordStyles/DarkMatter), commit `3fe701e7`). `[colors]` is its variables as palette tokens, `[elements]` its panels as [element rules](../element-rules.md), written by hand from `DarkMatter.theme.css` and `src/base.css`. The licence is `LICENSES/MIT-dark-matter.txt`.
 
 Needs Discord's Dark appearance. Not run in a live Discord yet.
 
