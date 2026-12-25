@@ -411,7 +411,7 @@ fn load(host: &mut dyn Host, post: &Post) -> Result<Option<Preview>, Duration> {
 fn picture_size(host: &mut dyn Host, url: &str) -> Option<Size> {
     let from = post::host(url)?;
     let listed = |entry: &&str| phoecord_core::plugin::fetch_host_matches(entry, from);
-    if !post::FETCH.iter().any(|entry| listed(&entry)) {
+    if !post::FETCH.iter().any(listed) {
         return None;
     }
     let r = get(host, url, PICTURE).ok()?;
