@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { parsePluginsMd, loadPlugins, releaseOf, releasesOf, slugOf, absoluteLinks } from "./plugins.ts";
-import { parseSettingsRs, parseFtl, settingsOf, labelOf, idKey } from "./settings.ts";
+import { parseSettingsRs, parseFtl, settingsOf, labelOf, idKey, allSettings, optionsOf } from "./settings.ts";
 
 const md = `# Plugins
 
@@ -239,4 +239,19 @@ test("a row that says it is partial is shown as partial", () => {
     .filter((p) => p.status === "done" && /^[^:;.]{0,30}\b(partial|partly|in part)\b/i.test(p.note))
     .map((p) => p.name);
   assert.deepEqual(wrong, []);
+});
+
+test("settings.rs is read whole: constants, lists, loops and ranges", () => {
+  const all = allSettings();
+  const of = (id: string, key: string) => all.get(id)?.find((s) => s.key === key);
+  assert.ok(of("staff_tags", "ownerText"), "staff_tags builds its settings in a loop");
+  assert.ok(all.get("custom_sounds")!.length > 5);
+  assert.equal(of("formatting_bar", "bold")?.kind, "bool");
+  for (const [id, list] of all) {
+    for (const s of list) {
+      assert.notEqual(labelOf(id, s.label, "en"), s.label, `${id}.${s.key} has no label`);
+      if (s.range) assert.ok(s.range[0] < s.range[1], `${id}.${s.key}`);
+    }
+  }
+  assert.ok(optionsOf("shiki_codeblocks", of("shiki_codeblocks", "theme")!).length > 1);
 });

@@ -17,75 +17,202 @@ export interface Setting {
   options: string[];
   /** The label key in the plugin's `.ftl` (`setting-…`). */
   label: string;
+  /** The lowest and the highest number it takes, where the code names them. */
+  range?: [number, number];
 }
 
-/** A Rust `Val` literal as `config.toml` would spell it, or null for anything computed. */
-function literal(val: string): string | null {
-  let m = /^Val::Bool\((true|false)\)$/.exec(val);
-  if (m) return m[1];
-  m = /^Val::(?:Int|Big|Float)\((-?[0-9_.]+)\)$/.exec(val);
-  if (m) return m[1].replace(/_/g, "");
-  m = /^Val::Str\("((?:[^"\\]|\\.)*)"\.(?:into|to_string|to_owned)\(\)\)$/.exec(val);
-  if (m) return JSON.stringify(m[1].replace(/\\(.)/g, "$1"));
-  if (/^Val::Str\(String::new\(\)\)$/.test(val)) return '""';
-  if (/^Val::List\((?:vec!\[\]|Vec::new\(\))\)$/.test(val)) return "[]";
-  return null;
+type Value = string | number | boolean | Value[] | null;
+
+/** A plugin's source file by its module's name (`voice_rejoin`), or empty when there is none. */
+export type Sources = (module: string) => string;
+
+/** The text from `at` (just after an opening bracket) to its closing one. */
+function inside(src: string, at: number): string {
+  let depth = 1;
+  for (let i = at; i < src.length; i++) {
+    if (src[i] === '"') while (++i < src.length && src[i] !== '"') if (src[i] === "\\") i++;
+    if ("([{".includes(src[i])) depth++;
+    else if (")]}".includes(src[i]) && --depth === 0) return src.slice(at, i);
+  }
+  return src.slice(at);
 }
 
-/** Every `Val::…(…)` expression in `src`, with balanced parentheses. */
-function vals(src: string): string[] {
+/** Splits arguments on the commas between them. */
+function args(src: string): string[] {
   const out: string[] = [];
-  const re = /Val::[A-Za-z]+(?=\()/g;
-  for (let m; (m = re.exec(src)); ) {
-    let depth = 0;
-    let i = m.index + m[0].length;
-    for (; i < src.length; i++) {
-      if (src[i] === "(") depth++;
-      else if (src[i] === ")" && --depth === 0) break;
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === '"') while (++i < src.length && src[i] !== '"') if (src[i] === "\\") i++;
+    if ("([{".includes(src[i])) depth++;
+    else if (")]}".includes(src[i])) depth--;
+    else if (src[i] === "," && depth === 0) {
+      out.push(src.slice(from, i));
+      from = i + 1;
     }
-    out.push(src.slice(m.index, i + 1).replace(/\s+/g, ""));
-    re.lastIndex = i + 1;
+  }
+  return [...out, src.slice(from)].map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Reads the constants of the Rust source the settings are written with: literals, lists of them and
+ * `const` names of the plugins' modules. Anything the code works out gives null, never a guess.
+ */
+class Reader {
+  sources: Sources;
+  constructor(sources: Sources) {
+    this.sources = sources;
+  }
+
+  /** `uses` maps a short name to its module path (`KEEP` to `active_account_notifications::KEEP`). */
+  value(raw: string, module = "", uses: Map<string, string> = new Map()): Value {
+    let s = raw.trim().replace(/^&(?:mut )?/, "").trim();
+    s = s.replace(/\s+as\s+\w+$/, "");
+    if (s.startsWith('"')) {
+      const m = /^"((?:[^"\\]|\\.)*)"\s*(?:\.(?:into|to_string|to_owned)\(\))?$/.exec(s);
+      return m ? m[1].replace(/\\(.)/g, "$1") : null;
+    }
+    if (/^-?[0-9][0-9_.]*$/.test(s)) return Number(s.replace(/_/g, ""));
+    if (s === "true" || s === "false") return s === "true";
+    if (s === "String::new()") return "";
+    if (/^(?:vec!\[\]|Vec::new\(\))$/.test(s)) return [];
+    const wrap = /^(?:Val::\w+|i64::from|f64::from)\(/.exec(s);
+    if (wrap) {
+      const body = inside(s, wrap[0].length);
+      return s.length === wrap[0].length + body.length + 1 ? this.value(body, module, uses) : null;
+    }
+    const list = /^(?:vec!)?\[/.exec(s);
+    if (list) {
+      const body = inside(s, list[0].length);
+      if (!this.plainTail(s.slice(list[0].length + body.length + 1))) return null;
+      const items = args(body).map((x) => this.value(x, module, uses));
+      return items.includes(null) ? null : items;
+    }
+    const m = /^((?:\w+::)*[A-Z][A-Z0-9_]*)(?:\[(\d+)\])?/.exec(s);
+    if (!m || !this.plainTail(s.slice(m[0].length))) return null;
+    const v = this.constant(m[1], module, uses);
+    return m[2] === undefined ? v : Array.isArray(v) ? (v[Number(m[2])] ?? null) : null;
+  }
+
+  /** Whether what follows a value only changes its Rust type: `.iter().map(…Val::Str…).collect()`. */
+  plainTail(tail: string): boolean {
+    const t = tail.replace(/\s+/g, "");
+    return /^(?:\.(?:into|to_vec|iter|into_iter|copied)\(\)|\.map\(\|&?\w+\|Val::Str\(\(?\*?\w+\)?\.into\(\)\)\)|\.collect\(\))*$/.test(t);
+  }
+
+  constant(path: string, module: string, uses: Map<string, string>): Value {
+    const parts = path.replace(/^(?:crate|super)::/, "").split("::");
+    const first = uses.get(parts[0]);
+    if (first) parts.splice(0, 1, ...first.split("::"));
+    const name = parts.pop()!;
+    const where = parts.length ? parts : [module];
+    const src = this.sources(where.join("/"));
+    const at = new RegExp(`const ${name}:[^=]*=`).exec(src);
+    if (!at) return null;
+    const from = at.index + at[0].length;
+    const body = src.slice(from);
+    let end = 0;
+    for (let depth = 0; end < body.length; end++) {
+      if ("([{".includes(body[end])) depth++;
+      else if (")]}".includes(body[end])) depth--;
+      else if (body[end] === ";" && depth === 0) break;
+    }
+    return this.value(body.slice(0, end).replace(/\/\/.*$/gm, ""), where.join("/"));
+  }
+}
+
+/** A value as `config.toml` spells it. */
+function toml(v: Value): string | null {
+  if (v === null) return null;
+  return Array.isArray(v) ? (v.length ? null : "[]") : JSON.stringify(v);
+}
+
+/** The names a match arm brings in with `use`. */
+function usesOf(arm: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [, mod, names, alias] of arm.matchAll(/use crate::(\w+)(?:::(?:\{([^}]*)\}|\w+)| as (\w+))?;/g)) {
+    if (alias) out.set(alias, mod);
+    for (const n of (names ?? "").split(",").map((x) => x.trim()).filter(Boolean)) out.set(n, `${mod}::${n}`);
   }
   return out;
 }
 
-function spec(call: "new" | "choice", body: string): Setting | null {
-  const strings = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
-  const label = strings.filter((s) => s.startsWith("setting-")).pop();
-  if (!strings.length || !label) return null;
-  const v = vals(body);
-  if (call === "new") {
-    const kind = /SettingKind::(\w+)/.exec(body)?.[1].toLowerCase() as SettingKind | undefined;
-    if (!kind) return null;
-    return { key: strings[0], kind, default: v.length ? literal(v[0]) : null, options: [], label };
+const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const bool = (key: string, on: Value, label: string): Setting => ({ key, kind: "bool", default: toml(on), options: [], label });
+
+/** The settings five plugins build in a loop, read from the lists the loops go over. */
+function looped(id: string, arm: string, sources: Sources): Setting[] | null {
+  const src = sources(id);
+  if (id === "custom_sounds") {
+    const at = src.indexOf("const SOUNDS");
+    const list = inside(src, src.indexOf("= &[", at) + 4);
+    return args(list).map((t) => /"(\w+)"/.exec(t)![1]).map((key) => ({ key, kind: "text", default: '""', options: [], label: `setting-sound-${kebab(key)}` }));
   }
-  // choice(key, options, default, label): the default is the last value, the options the rest.
-  const def = v.length ? literal(v[v.length - 1]) : null;
-  const opts = v.slice(0, -1).map(literal);
-  return {
-    key: strings[0],
-    kind: "choice",
-    default: def,
-    options: opts.length && opts.every((o) => o !== null) ? (opts as string[]) : [],
-    label,
-  };
+  if (id === "hide_nitro_clutter") {
+    const labels = [...arm.matchAll(/"(setting-[\w-]+)"/g)].map((m) => m[1]);
+    const at = src.indexOf("const SETTINGS");
+    return [...src.slice(at, src.indexOf("];", at)).matchAll(/\("(\w+)", (true|false)\)/g)].map((m, i) => bool(m[1], m[2] === "true", labels[i]));
+  }
+  if (id === "formatting_bar") return [...src.matchAll(/\bbutton\(\w+, "(\w+)", "(setting-[\w-]+)"\)/g)].map((m) => bool(m[1], true, m[2]));
+  if (id === "staff_tags") {
+    const plain = [...arm.matchAll(/switch\("(\w+)", (true|false), "(setting-[\w-]+)"\)/g)].map((m) => bool(m[1], m[2] === "true", m[3]));
+    const ranks = [...src.slice(src.indexOf("fn text_key")).matchAll(/Rank::\w+ => "(\w+)Text"/g)].map((m) => m[1]);
+    return [...plain, ...ranks.flatMap((r): Setting[] => [bool(r, true, `setting-staff-${r}`), { key: `${r}Text`, kind: "text", default: '""', options: [], label: `setting-staff-${r}-text` }])];
+  }
+  return null;
 }
 
 /** Parses `specs()` of settings.rs: plugin id → its settings, in the settings tab's order. */
-export function parseSettingsRs(rs: string): Map<string, Setting[]> {
+export function parseSettingsRs(rs: string, sources: Sources = () => ""): Map<string, Setting[]> {
   const out = new Map<string, Setting[]>();
   const start = rs.indexOf("pub fn specs(");
   if (start < 0) return out;
-  const body = rs.slice(start);
-  const arms = [...body.matchAll(/^\s*"([a-z0-9_]+)"\s*=>\s*vec!\[/gm)];
+  const body = rs.slice(start).replace(/^\s*\/\/.*$/gm, "");
+  const reader = new Reader(sources);
+  const arms = [...body.matchAll(/^ {8}"([a-z0-9_]+)"\s*=>/gm)];
   arms.forEach((arm, i) => {
+    const id = arm[1];
     const end = i + 1 < arms.length ? arms[i + 1].index! : body.length;
     const text = body.slice(arm.index! + arm[0].length, end);
-    const calls = [...text.matchAll(/SettingSpec::(new|choice)\(/g)];
-    const specs = calls
-      .map((c, j) => spec(c[1] as "new" | "choice", text.slice(c.index! + c[0].length, j + 1 < calls.length ? calls[j + 1].index! : text.length)))
-      .filter((s): s is Setting => s !== null);
-    if (specs.length) out.set(arm[1], specs);
+    const uses = usesOf(text);
+    const read = (x: string) => reader.value(x, "", uses);
+    const own = looped(id, text, sources);
+    if (own) {
+      out.set(id, own);
+      return;
+    }
+    const found: Setting[] = [];
+    // `(KEY, true, "setting-…")` rows of an arm that maps them to switches.
+    if (/^\s*\[/.test(text)) {
+      for (const row of args(inside(text, text.indexOf("[") + 1))) {
+        const [key, on, label] = args(row.trim().slice(1, -1)).map(read);
+        if (typeof key === "string" && typeof label === "string") found.push(bool(key, on, label));
+      }
+    }
+    for (const call of text.matchAll(/SettingSpec::(new|choice)\(|(?<!let )\bchoice\(/g)) {
+      const at = call.index! + call[0].length;
+      const inner = inside(text, at);
+      const a = args(inner);
+      const key = read(a[0]);
+      const label = read(a[a.length - 1]);
+      if (typeof key !== "string" || typeof label !== "string" || !label.startsWith("setting-")) continue;
+      if (call[1] === "new") {
+        const kind = /SettingKind::(\w+)/.exec(a[1])?.[1].toLowerCase() as SettingKind;
+        const limits = /^\)\s*\.ranged\(/.exec(text.slice(at + inner.length));
+        const range = limits ? args(inside(text, at + inner.length + limits[0].length)).map(read) : [];
+        found.push({
+          key, kind, default: toml(read(a[2])), options: [], label,
+          ...(range.length === 2 && range.every((n) => typeof n === "number") ? { range: range as [number, number] } : {}),
+        });
+        continue;
+      }
+      // `choice(key, values, label)` is a short form in one arm: the first value is the default.
+      const options = read(a[1]);
+      const values = Array.isArray(options) ? options.map(toml) : [];
+      const complete = values.every((o): o is string => o !== null) ? values : [];
+      found.push({ key, kind: "choice", default: call[1] ? toml(read(a[2])) : (complete[0] ?? null), options: complete, label });
+    }
+    if (found.length) out.set(id, found);
   });
   return out;
 }
@@ -114,18 +241,47 @@ export function idKey(nameOrId: string): string {
 }
 
 const CRATE = resolve(process.cwd(), "../crates/phoecord-plugins");
+/** The source of a plugin's module, `voice_rejoin` or `volume_booster/exact`. */
+export const pluginSource: Sources = (module) => {
+  const file = [`${module}.rs`, `${module}/mod.rs`].map((f) => resolve(CRATE, "src", f)).find((f) => existsSync(f));
+  return file ? readFileSync(file, "utf8") : "";
+};
 let cache: Map<string, Setting[]> | null = null;
 const ftlCache = new Map<string, Map<string, string>>();
 
+/** Every plugin id that has settings, with them. */
+export function allSettings(): Map<string, Setting[]> {
+  return (cache ??= parseSettingsRs(readFileSync(resolve(CRATE, "src/settings.rs"), "utf8"), pluginSource));
+}
+
 /** The settings of the plugin called `name` in docs/PLUGINS.md, or an empty list. */
 export function settingsOf(name: string): { id: string; settings: Setting[] } | null {
-  cache ??= parseSettingsRs(readFileSync(resolve(CRATE, "src/settings.rs"), "utf8"));
-  for (const [id, settings] of cache) if (idKey(id) === idKey(name)) return { id, settings };
+  for (const [id, settings] of allSettings()) if (idKey(id) === idKey(name)) return { id, settings };
   return null;
 }
 
 /** A setting's label in `lang`, falling back to English and then to the key, as the setup does. */
 export function labelOf(id: string, label: string, lang: Lang): string {
+  return labelIn(id, label, lang) ?? label;
+}
+
+/**
+ * A choice's values: from the code, or, where the code works the list out, from the names the app
+ * gives them (`<label>-option-<value>`).
+ */
+export function optionsOf(id: string, setting: Setting): string[] {
+  if (setting.options.length || setting.kind !== "choice") return setting.options;
+  labelIn(id, setting.label, "en");
+  const start = `${setting.label}-option-`;
+  return [...(ftlCache.get(`en/${id}`)?.keys() ?? [])].filter((k) => k.startsWith(start)).map((k) => JSON.stringify(k.slice(start.length)));
+}
+
+/** The app's name for a choice's value (`setting-…-option-<value>`), or null when it has none. */
+export function optionOf(id: string, label: string, value: string, lang: Lang): string | null {
+  return labelIn(id, `${label}-option-${value.replace(/^"|"$/g, "")}`, lang);
+}
+
+function labelIn(id: string, label: string, lang: Lang): string | null {
   for (const l of [lang, "en"]) {
     const file = resolve(CRATE, "i18n", l, `${id}.ftl`);
     const k = `${l}/${id}`;
@@ -133,5 +289,5 @@ export function labelOf(id: string, label: string, lang: Lang): string {
     const text = ftlCache.get(k)!.get(label);
     if (text) return text;
   }
-  return label;
+  return null;
 }
