@@ -19,6 +19,8 @@
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
+//! | MediaPlaybackSpeed | `videos` | the video speed slider's marks, ends and popout width are others: 0.25 to 3 (its lists, and the loads of its constants pointed at others of the client) |
+//! | MediaPlaybackSpeed | `voiceMessages` | the voice message button's list becomes one of eight speeds, 0.25 to 3, put in the bytes that a shorter check of the speed leaves free |
 //! | ShowAllMessageButtons | (enabled) | the flag that gives a message's hover bar its extra buttons no longer needs Shift: an `and` with the row's "Shift is held" mark becomes a `nop`; no card on the Plugins page |
 //! | ColorSighted | (enabled) | the function that cuts a status mark at rest and the one that shapes its animation see every status as online (three patches on Windows, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
@@ -72,6 +74,8 @@ pub const BETTER_SETTINGS_ID: &str = "better_settings";
 pub const COLOR_SIGHTED_ID: &str = "color_sighted";
 /// ShowAllMessageButtons' table in `config.toml` (2.3.20).
 pub const MESSAGE_BUTTONS_ID: &str = "show_all_message_buttons";
+/// MediaPlaybackSpeed's table in `config.toml`.
+pub const PLAYBACK_SPEED_ID: &str = "media_playback_speed";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -131,13 +135,17 @@ pub enum Switch {
     /// ShowAllMessageButtons, which has no switch but `enabled`: a message's hover bar shows its
     /// extra buttons without Shift.
     MessageButtons,
+    /// MediaPlaybackSpeed `videos`: the video speed slider goes from 0.25 to 3.
+    VideoSpeed,
+    /// MediaPlaybackSpeed `voiceMessages`: the voice message button goes through eight speeds.
+    VoiceSpeed,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 21] = [
+    pub const SWITCHES: [Switch; 23] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -159,6 +167,8 @@ impl Switch {
         Switch::StatusShape,
         Switch::MutedBadge,
         Switch::MessageButtons,
+        Switch::VideoSpeed,
+        Switch::VoiceSpeed,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -183,6 +193,7 @@ impl Switch {
             | Switch::AnimateStickers
             | Switch::AnimateHover => ANIMATE_ID,
             Switch::SettingsFade => BETTER_SETTINGS_ID,
+            Switch::VideoSpeed | Switch::VoiceSpeed => PLAYBACK_SPEED_ID,
         }
     }
 
@@ -210,6 +221,8 @@ impl Switch {
             Switch::NoMessageFade => "messageFade",
             Switch::StreamQuality | Switch::StreamHd => "enableStreamQualityBypass",
             Switch::SettingsFade => "disableFade",
+            Switch::VideoSpeed => "videos",
+            Switch::VoiceSpeed => "voiceMessages",
         }
     }
 
@@ -254,6 +267,14 @@ impl Switch {
                 .clone()
                 .map_err(|e| format!("locator missed: {e}"));
         }
+        let speeds = match self {
+            Switch::VideoSpeed => Some(&tweaks.video_speed),
+            Switch::VoiceSpeed => Some(&tweaks.voice_speed),
+            _ => None,
+        };
+        if let Some(speeds) = speeds {
+            return speeds.clone().map_err(|e| format!("locator missed: {e}"));
+        }
         if self == Switch::NoFriendCount {
             return tweaks
                 .no_friend_count
@@ -291,7 +312,11 @@ impl Switch {
             Switch::SettingsFade => {
                 return Err("a switch of three patches".into());
             }
-            Switch::StreamQuality | Switch::NoFriendCount | Switch::StatusShape => {
+            Switch::StreamQuality
+            | Switch::NoFriendCount
+            | Switch::StatusShape
+            | Switch::VideoSpeed
+            | Switch::VoiceSpeed => {
                 return Err("a switch of many patches".into());
             }
             Switch::StreamHd => &tweaks.stream_hd,
@@ -798,6 +823,133 @@ enabled = true"
             )),
             vec![Switch::NoOnboardingDelay]
         );
+    }
+
+    #[test]
+    fn playback_speed_has_a_switch_for_videos_and_one_for_voice_messages() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.media_playback_speed]\nenabled = true\n{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::VideoSpeed, Switch::VoiceSpeed]);
+        assert_eq!(on("videos = false"), vec![Switch::VoiceSpeed]);
+        assert_eq!(on("voiceMessages = false"), vec![Switch::VideoSpeed]);
+        let mut t = Tweaks::missed("not found");
+        let size = patch(&[0x10], &[0x20]);
+        t.voice_speed = Ok(vec![size; 3]);
+        assert_eq!(Switch::VoiceSpeed.patches(&t), Ok(vec![size; 3]));
+        assert!(Switch::VideoSpeed.patches(&t).is_err());
+    }
+
+    /// The voice message button's two functions as this process runs them once patched: laid out
+    /// as the locator reads them, located, written with [`apply`], and called.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_patched_voice_button_goes_round_its_eight_speeds() {
+        use phoecord_sigs::{
+            image::{DataHits, Format, Image, Segment},
+            index::Index,
+            locate::playback_speed::{ALLOWED_LEN, NATIVE_VOICE, VOICE, VOICE_PAIR, voice},
+        };
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc,
+        };
+        const PAGE: usize = 0x1000;
+        // The constants after the code: the sign mask, the allowed difference, the answer for a
+        // speed the list does not have, and the list.
+        const MASK: usize = 0x200;
+        const NEAR: usize = 0x210;
+        const NORMAL: usize = 0x214;
+        const LIST: usize = 0x220;
+        // SAFETY: a fresh region of this process, checked for null and never freed.
+        let base = unsafe {
+            VirtualAlloc(
+                std::ptr::null(),
+                PAGE,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            )
+        } as usize;
+        assert_ne!(base, 0);
+        let mut code: Vec<u8> = VOICE_PAIR
+            .to_string()
+            .split_ascii_whitespace()
+            .map(|token| u8::from_str_radix(token, 16).unwrap_or(0))
+            .collect();
+        code.resize(PAGE, 0xCC);
+        code[MASK..MASK + 16].copy_from_slice(&[0xFF, 0xFF, 0xFF, 0x7F].repeat(4));
+        code[NEAR..NEAR + 4].copy_from_slice(&0.001f32.to_le_bytes());
+        code[NORMAL..NORMAL + 4].copy_from_slice(&1.0f32.to_le_bytes());
+        for (i, speed) in NATIVE_VOICE.iter().enumerate() {
+            code[LIST + 4 * i..LIST + 4 * i + 4].copy_from_slice(&speed.to_le_bytes());
+        }
+        let next = ALLOWED_LEN;
+        for (end, target) in [
+            (9, LIST),
+            (16, MASK),
+            (24, NEAR),
+            (next + 12, LIST),
+            (next + 19, MASK),
+            (next + 27, NEAR),
+            (next + 35, NORMAL),
+        ] {
+            code[end - 4..end].copy_from_slice(&(target as i32 - end as i32).to_le_bytes());
+        }
+        // SAFETY: `PAGE` writable bytes at `base`, and `code` has as many.
+        unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), base as *mut u8, PAGE) };
+        // SAFETY: both are whole functions of one float in `xmm0` that call nothing.
+        let (allowed, after) = unsafe {
+            (
+                std::mem::transmute::<usize, extern "C" fn(f32) -> bool>(base),
+                std::mem::transmute::<usize, extern "C" fn(f32) -> f32>(base + next),
+            )
+        };
+        assert!(allowed(1.5) && !allowed(3.0));
+        assert_eq!(after(2.0), 0.75);
+
+        let image = Image {
+            path: "test".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![Segment {
+                addr: base,
+                bytes: code.into(),
+                executable: true,
+                writable: false,
+            }],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        let found = voice(&Index::new(&image, Isa::X86_64 { win64: true })).unwrap();
+        let patches: Vec<Patch> = found
+            .iter()
+            .map(|p| Patch {
+                site: p.site - base,
+                len: p.len,
+                shipped: p.shipped,
+                patched: p.patched,
+            })
+            .collect();
+        // SAFETY: the page above is the image; nothing runs its code meanwhile.
+        unsafe {
+            verify(base..base + PAGE, base, &patches).unwrap();
+            for patch in &patches {
+                apply(base..base + PAGE, base, patch).unwrap();
+            }
+        }
+        for (i, &speed) in VOICE.iter().enumerate() {
+            assert!(allowed(speed), "{speed}");
+            assert_eq!(after(speed), VOICE[(i + 1) % VOICE.len()]);
+        }
+        for refused in [0.0, 0.2, 3.1, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(!allowed(refused), "{refused}");
+            assert_eq!(after(refused), 1.0);
+        }
     }
 
     #[test]

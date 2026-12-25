@@ -34,6 +34,7 @@ pub const AT_START: &[&str] = &[
     tweaks::REACTIONS_ID,
     tweaks::BETTER_SETTINGS_ID,
     tweaks::COLOR_SIGHTED_ID,
+    tweaks::PLAYBACK_SPEED_ID,
     crate::hooks::no_mosaic::ID,
     crate::hooks::no_server_emojis::ID,
     // The detour on the quick switcher's search (`hooks::quick_switcher`); its setting is live.
