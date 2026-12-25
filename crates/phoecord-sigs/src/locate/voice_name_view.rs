@@ -20,7 +20,9 @@ use crate::{
     index::{Index, Isa, Op, Reg, Step},
     locate::{
         stack_arity,
-        voice_user_row::{NAME_BOX, NAME_LEAF, VoiceUserRow},
+        voice_user_row::{
+            NAME_BOX, NAME_LEAF, VoiceUserRow, picked_reads, picks_palette, returned,
+        },
     },
 };
 
@@ -87,7 +89,9 @@ pub fn voice_name_view(ix: &Index<'_>, row: &Found<VoiceUserRow>) -> Found<Voice
             row.theme
         ));
     }
-    if !takes_colour(&steps, row.theme, row.name_at) {
+    if !takes_colour(&steps, row.theme, row.name_at)
+        && !takes_picked_colour(ix, &steps, row.theme, row.name_at)
+    {
         return Err(format!(
             "the voice name view {render:#x} does not take the name's colour at palette +{:#x}",
             row.name_at
@@ -142,6 +146,21 @@ fn takes_colour(steps: &[Step], theme: usize, name_at: usize) -> bool {
                 .iter()
                 .any(|&(reg, base, at)| (reg, base) == (to, from) && at == (name_at + by) as isize)
         })
+    })
+}
+
+/// [`takes_colour`] from Canary 2.0.102220 on: the palette comes from a picker of its own, asked
+/// once for each of the three colours the view keeps.
+fn takes_picked_colour(ix: &Index<'_>, steps: &[Step], theme: usize, name_at: usize) -> bool {
+    let Some(call) = steps.iter().position(|s| s.op == Op::Call(theme)) else {
+        return false;
+    };
+    let after = &steps[call + 1..];
+    returned(ix.isa).is_some_and(|ret| {
+        picked_reads(&after[..after.len().min(PICK_REACH)], ret, |callee| {
+            picks_palette(ix, callee)
+        })
+        .contains(&name_at)
     })
 }
 
