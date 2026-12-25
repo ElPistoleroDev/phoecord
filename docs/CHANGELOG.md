@@ -47,6 +47,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - The server that was open when Discord closed is known to the plugins after a restart. Discord sent it ahead of the others, in an event of its own no plugin read, so ForceOwnerCrown, StaffTags, PermissionsViewer, role colours and the rest had nothing on it until Discord was started from the direct messages. PhoeCord now asks for it together with the others (`[phoenix] full_ready`).
 - With several accounts signed in, PhoeCord sometimes did not know for a whole run which one is on screen (ActiveAccountNotifications and the buttons that act as that account).
+- Animated backgrounds were never visible on Discord 2.0.102170 and later: Discord clears every frame to opaque white, and its panels lie three to six on top of one another. While an effect is on, the frame starts empty and each panel is thin enough for the chosen opacity.
+- HorizontalServerList: the dot of unread news and the line of the server on screen are whole, equally thick and on one line.
+- VoiceTimeMachine's buffer takes no more memory than its sound: about half a megabyte for two minutes.
 - VoiceTimeMachine: the button's tooltip is no longer cut off at the account panel's edge.
 - CharacterCounter keeps its width while you type: the text in the message box no longer jumps to another line and back with every key.
 - Message headers on Discord 2.0.102170: the pronouns, the clocks and StaffTags' tag stand on the name's line, before the time, instead of on a line of their own under it. In the member list StaffTags' tag is there whole, or not at all where the name leaves no room for it, and the owner's row with ForceOwnerCrown's crown has no second mark. Older messages have the tag too, not only the ones that came in while Discord was open, and IrcColors no longer takes them for direct messages.
