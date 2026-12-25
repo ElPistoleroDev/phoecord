@@ -130,6 +130,27 @@ pub fn start() -> io::Result<Box<dyn ExportFile>> {
     Ok(Box::new(Spool::new(&folder(), &downloads())?))
 }
 
+/// Writes `data` as a new file `name` (never over another) into `folder`, which is made when it is
+/// not there; an empty one is the Downloads folder (VoiceTimeMachine). A file that could not be
+/// written whole is removed.
+pub fn save_whole(folder: &str, name: &str, data: &[u8]) -> io::Result<String> {
+    let dir = match folder {
+        "" => downloads(),
+        folder => PathBuf::from(folder),
+    };
+    if !dir.is_absolute() {
+        return Err(io::Error::other(format!("{folder}: not a full path")));
+    }
+    std::fs::create_dir_all(&dir)?;
+    let (path, mut out) = claim(&dir, &file_name(name)).ok_or(io::ErrorKind::PermissionDenied)?;
+    if let Err(e) = out.write_all(data).and_then(|()| out.flush()) {
+        drop(out);
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    Ok(path.display().to_string())
+}
+
 /// Deletes the spools in `dir` that were last written before `now` by [`LEFT_OVER`] or more.
 pub fn clean(dir: &Path, now: SystemTime) {
     let Ok(files) = std::fs::read_dir(dir) else {
@@ -198,6 +219,22 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.lines().enumerate().all(|(i, l)| l == i.to_string()));
         assert_eq!(text.lines().count(), 100_000);
+    }
+
+    #[test]
+    fn a_whole_file_goes_into_a_folder_made_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("calls").join("new");
+        let to = folder.to_str().unwrap();
+        let first = save_whole(to, "a.ogg", b"1").unwrap();
+        let second = save_whole(to, "a.ogg", b"2").unwrap();
+        assert_eq!(Path::new(&second), folder.join("a (1).ogg"));
+        assert_eq!(std::fs::read(first).unwrap(), b"1");
+        assert_eq!(std::fs::read(second).unwrap(), b"2");
+        assert!(
+            save_whole("calls", "a.ogg", b"1").is_err(),
+            "not a full path"
+        );
     }
 
     #[test]

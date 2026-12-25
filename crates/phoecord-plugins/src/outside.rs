@@ -89,6 +89,9 @@ pub type Toaster = fn(Option<u64>, &Toast) -> bool;
 
 /// Starts an [`ExportFile`].
 pub type Exporter = fn() -> std::io::Result<Box<dyn ExportFile>>;
+/// Writes a file: the folder (empty for the Downloads folder), its name, which never replaces
+/// another file, and its bytes; the path it got.
+pub type FileSaver = fn(&str, &str, &[u8]) -> std::io::Result<String>;
 /// Shows a file in the system's file manager; `false` when it was not shown.
 pub type Revealer = fn(&str) -> bool;
 
@@ -126,6 +129,7 @@ static DOWNLOADER: OnceLock<Downloader> = OnceLock::new();
 static PLAYER: OnceLock<Player> = OnceLock::new();
 static PDF_VIEWER: OnceLock<PdfViewer> = OnceLock::new();
 static EXPORTER: OnceLock<Exporter> = OnceLock::new();
+static FILE_SAVER: OnceLock<FileSaver> = OnceLock::new();
 static REVEALER: OnceLock<Revealer> = OnceLock::new();
 static PICKER: OnceLock<Picker> = OnceLock::new();
 static TOASTER: OnceLock<Toaster> = OnceLock::new();
@@ -168,6 +172,20 @@ pub fn set_player(play: Player) {
 /// How exported files are written. The first one set stays.
 pub fn set_exporter(start: Exporter) {
     let _ = EXPORTER.set(start);
+}
+
+/// How a whole file is written. The first one set stays.
+pub fn set_file_saver(save: FileSaver) {
+    let _ = FILE_SAVER.set(save);
+}
+
+/// Writes `data` as `name` into `folder` (empty: Downloads); the path, or an error when there is
+/// no saver or the disk refuses.
+pub fn save_file(folder: &str, name: &str, data: &[u8]) -> std::io::Result<String> {
+    match FILE_SAVER.get() {
+        Some(save) => save(folder, name, data),
+        None => Err(std::io::ErrorKind::Unsupported.into()),
+    }
 }
 
 /// How files are shown in the file manager. The first one set stays.

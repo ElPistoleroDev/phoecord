@@ -21,6 +21,8 @@ pub fn register_outside() {
     phoecord_plugins::outside::set_player(crate::video_window::open);
     // ExportMessages writes its files to the Downloads folder and shows them there.
     phoecord_plugins::outside::set_exporter(crate::export_file::start);
+    // VoiceTimeMachine writes the sound it kept.
+    phoecord_plugins::outside::set_file_saver(crate::export_file::save_whole);
     phoecord_plugins::outside::set_revealer(reveal);
     std::thread::spawn(|| {
         crate::export_file::clean(&crate::export_file::folder(), std::time::SystemTime::now())
