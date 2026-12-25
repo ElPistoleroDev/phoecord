@@ -24,7 +24,7 @@ pub fn holding_plugins() -> bool {
 }
 
 /// Plugins that are on until the user switches them off. Everything else is off by default.
-pub const DEFAULT_ON: &[&str] = &["no_track"];
+pub const DEFAULT_ON: &[&str] = &["no_track", "global_badges"];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
