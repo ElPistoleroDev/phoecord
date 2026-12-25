@@ -970,6 +970,7 @@ impl Host {
         match link::install(&self.themes_dir(), found) {
             Ok(id) => {
                 (self.log)(&format!("settings page: theme {id} installed from a link"));
+                lock(&self.state).theme_installed();
                 let line = ui("phoenix-themes-link-installed", &[("name", &found.name)]);
                 self.tell(false, vec![line]);
             }
@@ -1003,6 +1004,9 @@ impl Host {
                 (self.log)(&format!(
                     "settings page: icon pack {id}: {icons} icons, {refused} refused"
                 ));
+                if let Some(link) = link {
+                    lock(&self.state).icons_installed(link);
+                }
                 let count = icons.to_string();
                 let args = [("name", pack.name.as_str()), ("count", count.as_str())];
                 let mut lines = vec![ui("phoenix-icon-packs-installed", &args)];

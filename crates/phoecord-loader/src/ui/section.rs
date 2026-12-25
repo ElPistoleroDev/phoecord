@@ -648,6 +648,20 @@ impl State {
         self.notice = Some(Notice { failed, lines });
     }
 
+    /// The theme of the typed link is installed: its field is empty again. Until then the link
+    /// stays, so that one that failed can be tried again.
+    pub fn theme_installed(&mut self) {
+        self.theme_link.clear();
+    }
+
+    /// As [`State::theme_installed`], for the icon pack of `link`; another link typed meanwhile
+    /// stays.
+    pub fn icons_installed(&mut self, link: &str) {
+        if self.icon_link.trim() == link {
+            self.icon_link.clear();
+        }
+    }
+
     /// A click on `press`; `on` is what a switch shows after it.
     pub fn press(&mut self, press: &Press, on: bool) -> Option<Effect> {
         let setting = |plugin: &String, key: &String, value| {
@@ -825,7 +839,6 @@ impl State {
                 if link.is_empty() {
                     return None;
                 }
-                self.icon_link.clear();
                 Effect::IconPackInstall(link)
             }
             Press::IconPackFile => Effect::IconPackFile,
@@ -849,10 +862,7 @@ impl State {
                     Effect::Remove { id, name }
                 }
                 Pending::Restore(plan) => Effect::Restore(plan),
-                Pending::ThemeInstall(preview) => {
-                    self.theme_link.clear();
-                    Effect::ThemeInstall(preview)
-                }
+                Pending::ThemeInstall(preview) => Effect::ThemeInstall(preview),
             },
             Press::No | Press::Dismiss => return None,
             Press::Window { plugin, action } => {

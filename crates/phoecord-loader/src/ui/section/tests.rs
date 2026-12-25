@@ -854,7 +854,10 @@ fn a_theme_of_a_link_is_shown_before_it_is_installed() {
     let Some(Effect::ThemeInstall(found)) = state.press(&Press::Yes, true) else {
         panic!("nothing installed");
     };
+    assert!(!state.theme_link.is_empty(), "it may still fail");
     let id = crate::theme::link::install(&themes_page::folder(&paths), &found).unwrap();
+    state.theme_installed();
+    assert!(state.theme_link.is_empty());
     let page = themes(&state, model(), &ui);
     assert_unique(&page);
     assert!(split_modal(&page).1.is_none());
@@ -919,10 +922,17 @@ fn an_icon_pack_is_installed_from_a_link_and_one_is_in_use() {
     assert!(state.press(&Press::IconPackInstall, false).is_none());
     let link = "https://a.example/p.zip";
     assert!(state.typed(&FieldId::IconPackLink, link).is_none());
-    assert!(matches!(
-        state.press(&Press::IconPackInstall, false),
-        Some(Effect::IconPackInstall(l)) if l == link
-    ));
+    // The first time fails: the link is still there for the second.
+    for _ in 0..2 {
+        assert!(matches!(
+            state.press(&Press::IconPackInstall, false),
+            Some(Effect::IconPackInstall(l)) if l == link
+        ));
+    }
+    state.icons_installed("https://a.example/other.zip");
+    assert_eq!(state.icon_link, link);
+    state.icons_installed(link);
+    assert!(state.icon_link.is_empty());
     for (on, id) in [(true, Some("a".to_string())), (false, None)] {
         assert!(matches!(
             state.press(&Press::IconPack("a".into()), on),
