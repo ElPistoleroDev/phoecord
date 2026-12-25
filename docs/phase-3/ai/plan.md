@@ -208,3 +208,20 @@ New stage (ruling, 2026-12-11), after v1.0. What is known is in the README's sta
 
 Follow-up of 3.4.4 (a proxy-only Linux release is fine, 2026-12-12). **Done when:** on Linux the network detours have System V entries, `phoecord launch --channel phoenix` with `auto` can choose the in-process transport and the early hooks place, the proxy stays as the fallback, a Linux tester confirms it live; Windows unchanged.
 
+## Stage 3.5. Discord Phoenix on macOS
+
+### 3.5.1. The new Canary on macOS (owner: ctyzc)
+
+Found on 2026-12-25 by `phoecord sigs` on GitHub, from the client's file; nothing was started on a Mac. Of the 205 names in `signatures/macos-needed.txt` (what is found on Stable 2.0.102170, arm64), Canary 2.0.102215 has 168. The 37 misses with their reasons are in the build watch's issue "Discord build 2.0.102215 (macOS)".
+
+They look like a few causes rather than 37:
+
+- **The settings pages.** "settings section active page load not found" takes the section, the sidebar's rows and group, the title and the page change with it; the settings layer, header and sidebar table names miss too. Start here: without it PhoeCord has no pages there.
+- **The access check.** `client_access::enforced` is not found (`access enforced`), while the other way in (`plugin access_gate`) is. See whether the "No Access" screen still stays away with that one alone.
+- **Pictures and the GIF picker** (`img builders`, `gif picker`), and the emoji, GIF and sticker animation switches.
+- **The counts:** friend requests, Home's count and badge.
+- **The rest:** element styles, the server folder grid, the channel sidebar, the optimistic delete.
+
+The locators are in `crates/phoecord-sigs/src/locate/`, the arm64 reader in `crates/phoecord-sigs/src/arm64.rs`. Discord's file is in its own manifest (`docs/RUNBOOK.md`, 3h); `phoecord sigs <Discord Canary>` reads it on any system.
+
+**Done when:** `phoecord sigs` finds all 205 names on the newest macOS Canary and still on Stable 2.0.102170, with the Windows and Linux results unchanged; PhoeCord's pages open on a Mac with that Canary, or the row says that this was not seen live; the build watch's issue closes itself.

@@ -1,6 +1,6 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 3
 
-Phase 3 brought PDSTheme's full functionality into PhoeCord's setup, the site's redesign and Discord Phoenix on Linux. Every task is closed or moved; only 3.4.6 (the in-process transport on Linux) is left, deferred by the owner. Owner: Nanda.
+Phase 3 brought PDSTheme's full functionality into PhoeCord's setup, the site's redesign and Discord Phoenix on Linux. Open: 3.5.1 (the new Canary on macOS, ctyzc). 3.4.6 (the in-process transport on Linux) is deferred by the owner; every other task is closed or moved. Owner: Nanda.
 
 ## Step 0: ask who the developer is
 
