@@ -142,6 +142,10 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 static DIV_IN: AtomicBool = AtomicBool::new(false);
 /// What the last [`apply`] was given, to leave an unchanged theme alone.
 static LAST: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
+/// Rules of PhoeCord's own over whatever theme is in effect ([`set_own`]).
+static OWN: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
+/// Held while rules are put in effect: the theme's thread and [`set_own`]'s caller both do it.
+static PUTTING: Mutex<()> = Mutex::new(());
 
 thread_local! {
     /// This thread's copy of [`PUBLISHED`], and the generation it is of.
@@ -278,6 +282,59 @@ fn apply_elements(elements: Option<&Arc<Elements>>, dir: Option<&Path>, log: &Lo
         *last = elements.cloned();
     }
     fonts::apply(elements.map(|e| &e.faces[..]).unwrap_or_default(), dir, log);
+    put_in_effect(log);
+}
+
+/// Why PhoeCord's own rules would do nothing now: the engine did not start yet, misses on this
+/// build, or was turned off.
+pub fn unusable() -> Option<String> {
+    if let Some(why) = off_reason() {
+        return Some(why);
+    }
+    if FOUND.get().is_some() {
+        return None;
+    }
+    let missing = MISSING.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(missing.clone().unwrap_or_else(|| "not started".to_owned()))
+}
+
+/// Puts rules of PhoeCord's own over the theme's, whatever theme is or comes in effect, and takes
+/// them away with `None`: they are read after the theme's, so they win. While there are any, the
+/// layout request is hooked too, for [`zoom`]. Not for Discord's UI thread: it may hold the other
+/// threads to hook.
+pub fn set_own(own: Option<Arc<Elements>>, log: &Logger) {
+    {
+        let mut kept = OWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if *kept == own {
+            return;
+        }
+        *kept = own;
+    }
+    if FOUND.get().is_some() {
+        put_in_effect(log);
+    }
+}
+
+/// The theme's element rules, as the last theme load had them.
+pub fn theme_rules() -> Option<Arc<Elements>> {
+    LAST.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Discord's zoom as the layout engine was last told it: 1.0 at 100%. Known on Discord's UI
+/// thread, while [`set_own`]'s rules or the theme's `px` keep the layout request hooked.
+pub fn zoom() -> f32 {
+    layout::at_zoom(1.0)
+}
+
+/// Publishes the theme's rules with PhoeCord's own over them, and hooks what they need.
+fn put_in_effect(log: &Logger) {
+    let _putting = PUTTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let own = OWN.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let elements = match (theme_rules(), own) {
+        (Some(theme), Some(own)) => Some(Arc::new(theme.under(&own))),
+        (theme, own) => theme.or(own),
+    };
+    let elements = elements.as_ref();
     let has_rules =
         elements.is_some_and(|e| !(e.dark.rules.is_empty() && e.light.rules.is_empty()));
     if has_rules {
@@ -431,7 +488,10 @@ fn wanted_by(sheet: Option<&Sheet>, found: &Found) -> Wanted {
     let paints = found.rules.paints.is_ok();
     Wanted {
         div: lays_out(sheet) || fonts::waiting(),
-        node: found.rules.nodes.is_ok() && (ending(Target::Node) || paints_px(sheet)),
+        node: found.rules.nodes.is_ok()
+            && (ending(Target::Node)
+                || paints_px(sheet)
+                || OWN.lock().unwrap_or_else(PoisonError::into_inner).is_some()),
         svg: found.rules.svg.is_ok() && ending(Target::Svg),
         paints: paint::ENDINGS.map(|target| paints && ending(target)),
     }

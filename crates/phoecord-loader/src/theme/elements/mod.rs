@@ -163,6 +163,24 @@ impl Elements {
         }
     }
 
+    /// These rules with `top`'s after them, which win; the fonts and problems stay these ones'.
+    #[must_use]
+    pub fn under(&self, top: &Self) -> Self {
+        let join = |under: &Sheet, top: &Sheet| {
+            let rules: Vec<Rule> = under.rules.iter().chain(&top.rules).cloned().collect();
+            Sheet {
+                index: Index::new(&rules),
+                rules,
+            }
+        };
+        Self {
+            dark: join(&self.dark, &top.dark),
+            light: join(&self.light, &top.light),
+            faces: self.faces.clone(),
+            problems: self.problems.clone(),
+        }
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.dark.rules.is_empty() && self.light.rules.is_empty() && self.faces.is_empty()
