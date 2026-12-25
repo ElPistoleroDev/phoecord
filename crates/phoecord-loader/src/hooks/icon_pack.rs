@@ -14,6 +14,9 @@
 //! The hooks go in with the first pack, so a run without one changes nothing. Without a pack they
 //! pass every call on. x86-64 only: elsewhere the page says the packs are not drawn.
 
+// Without hooks (macOS) only the notes to the page and the log are used.
+#![cfg_attr(not(native_hooks), allow(dead_code))]
+
 use crate::log::Logger;
 use crate::theme::icon_packs::{Pack, key};
 use crate::ui::themes::digest;
