@@ -96,6 +96,9 @@ pub mod restart;
 pub mod row_extras;
 #[cfg(feature = "dll")]
 pub mod row_ui;
+/// A safe start, told in Discord with its choices.
+#[cfg(feature = "dll")]
+pub mod safe_mode;
 #[cfg(feature = "dll")]
 pub mod section;
 #[cfg(feature = "dll")]

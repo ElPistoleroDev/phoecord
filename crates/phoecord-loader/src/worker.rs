@@ -3225,9 +3225,15 @@ pub fn modal_surface(
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     // On the proxy transport the plugins run in the proxy: what the user does with their
     // windows goes back over the pipe, and their windows come in over it.
-    let deliver: modal::Deliver = std::sync::Arc::new(|said| match in_process() {
-        Some(transport) => transport.modal_said(said),
-        None => relay_said(said),
+    let deliver: modal::Deliver = std::sync::Arc::new(|said| {
+        let said = crate::ui::safe_mode::own(said);
+        if said.is_empty() {
+            return;
+        }
+        match in_process() {
+            Some(transport) => transport.modal_said(said),
+            None => relay_said(said),
+        }
     });
     // The Sessions, Experiments, Implicit Friends and QuestMaster settings pages open their plugin's
     // window and answer it.
@@ -6082,7 +6088,12 @@ fn prepare_linux_stream_codecs(log: &Logger, set: &mut crate::hook::HookSet, bas
     use crate::hooks::codecs;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let Some(preferences) = codecs::Preferences::from_table(config.plugins.get(codecs::ID)) else {
+    let Some(preferences) = codecs::Preferences::from_table(
+        config
+            .plugins
+            .get(codecs::ID)
+            .filter(|_| config.is_enabled(codecs::ID)),
+    ) else {
         return;
     };
     if crate::hooks::skip::skipped("stream_codecs") {

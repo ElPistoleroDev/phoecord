@@ -35,9 +35,11 @@ use super::packages::Ui;
 use super::phoecord_page::{self, QuickAction};
 use super::plugins_page::{self, Card, Dialog, Filter};
 use super::restart;
+use super::safe_mode;
 use super::settings::{self, Control, Source, Stored};
 use super::theme_schedule::{self, Mode, Slot};
 use super::themes_page;
+use crate::safe_mode::Choice;
 use crate::theme::Hsla;
 use phoecord_core::Layer;
 use phoecord_core::{Modal as Modal_, ModalItem, SettingKind, Val};
@@ -340,6 +342,10 @@ pub enum Press {
     Language(Option<String>),
     FullReady,
     NoExpiry,
+    /// Safe mode on or off.
+    SafeMode,
+    /// A button of a safe start's card.
+    Safe(Choice),
     Filter(Filter),
     /// The filter's bar: opens or closes its list.
     FilterMenu,
@@ -425,6 +431,8 @@ pub enum Effect {
     /// Open this `https://` link.
     Link(String),
     Own(phoecord_page::Edit),
+    /// What to do about the safe start this is.
+    Safe(Choice),
     Plugin(settings::Edit),
     /// An option picked: the host knows the options ([`choose`]).
     Choose {
@@ -515,6 +523,8 @@ pub struct State {
     pub buttons: Vec<(ChatButton, bool)>,
     pub pending: Option<Pending>,
     pub notice: Option<Notice>,
+    /// This is a safe start and the user picked nothing yet.
+    pub safe: Option<safe_mode::Notice>,
     /// What is typed in the fields of plugins' windows, by plugin and field.
     window_typed: std::collections::BTreeMap<(String, String), String>,
     /// Counts the plugin modals opened and the settings reset: a hidden field drawn for an
@@ -665,6 +675,11 @@ impl State {
             }
             Press::FullReady => Effect::Own(phoecord_page::Edit::FullReady(on)),
             Press::NoExpiry => Effect::Own(phoecord_page::Edit::NoExpiry(on)),
+            Press::SafeMode => Effect::Own(phoecord_page::Edit::SafeMode(on)),
+            Press::Safe(choice) => {
+                self.safe = None;
+                Effect::Safe(*choice)
+            }
             Press::Analytics => Effect::Own(phoecord_page::Edit::Analytics(on)),
             Press::AutoUpdate => Effect::Own(phoecord_page::Edit::AutoUpdate(on)),
             Press::Transport(name) => Effect::Own(phoecord_page::Edit::Transport(
@@ -1114,9 +1129,25 @@ fn restart_modal(ui: Ui<'_>) -> Node {
     )
 }
 
-/// Title, subtitle and the notice, which every page starts with.
+/// A safe start, with its choices.
+fn safe_card(notice: &safe_mode::Notice) -> Node {
+    let mut children = vec![Node::Heading(notice.title.clone())];
+    children.extend(notice.lines.iter().cloned().map(Node::Text));
+    let buttons = notice.buttons.iter().map(|(choice, label, tone)| {
+        let tone = match tone {
+            phoecord_core::modal::ButtonTone::Primary => ButtonTone::Primary,
+            _ => ButtonTone::Plain,
+        };
+        button(label.clone(), tone, Press::Safe(*choice))
+    });
+    children.push(Node::Buttons(buttons.collect()));
+    toned(CardTone::Warning, children)
+}
+
+/// Title, subtitle, a safe start's card and the notice, which every page starts with.
 fn top(state: &State, title: String, subtitle: String, ui: Ui<'_>) -> Vec<Node> {
     let mut out = vec![Node::Title(title), Node::Muted(subtitle)];
+    out.extend(state.safe.as_ref().map(safe_card));
     if let Some(notice) = &state.notice {
         let (tone, line): (_, fn(String) -> Node) = if notice.failed {
             (CardTone::Warning, Node::Alert)
@@ -1179,6 +1210,7 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                 on,
                 press: match field.setting {
                     phoecord_page::Setting::NoExpiry => Press::NoExpiry,
+                    phoecord_page::Setting::SafeMode => Press::SafeMode,
                     phoecord_page::Setting::Analytics => Press::Analytics,
                     phoecord_page::Setting::AutoUpdate => Press::AutoUpdate,
                     _ => Press::FullReady,
@@ -1352,7 +1384,7 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
 /// The ids of the plugins that are on, whatever the search and the filter show.
 fn on<'a>(src: &'a Source<'_>) -> impl Iterator<Item = &'a str> {
     let ids = src.manifests.iter().map(|m| m.id.as_str());
-    ids.filter(|id| src.config.is_enabled(id))
+    ids.filter(|id| src.config.switched_on(id))
 }
 
 /// The confirm step of "Turn all plugins off": how many go, that they can come back, and how many

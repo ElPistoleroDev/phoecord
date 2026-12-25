@@ -46,6 +46,8 @@ extern "C" fn init() {
 }
 
 fn constructor() {
+    // Safe mode: before anything reads the config.
+    crate::safe_mode::enter_from_env();
     let exe = std::fs::read_link("/proc/self/exe").ok();
     let name = exe
         .as_deref()
@@ -126,6 +128,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
              as everything else, not a separate early hook; a full start",
         );
     }
+    crate::ui::safe_mode::start(&log);
     crate::voice_flow::start(&log, false);
     if let Some(r) = analyze(&log, launched.as_ref()) {
         report_to_proxy(&log, &r);

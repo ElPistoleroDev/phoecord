@@ -33,6 +33,8 @@ extern "C" fn init() {
 }
 
 fn constructor() {
+    // Safe mode: before anything reads the config.
+    crate::safe_mode::enter_from_env();
     let exe = std::env::current_exe().ok();
     let args: Vec<String> = std::env::args().collect();
     let start::Start::Run {
@@ -421,6 +423,7 @@ fn apply_tweak(
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
     log.begin_session();
+    crate::ui::safe_mode::start(&log);
     let exe = std::env::current_exe().unwrap_or_default();
     log.log(&format!(
         "phoecord-loader {} started in {} (macOS, DYLD_INSERT_LIBRARIES; constructor {} ms ago)",

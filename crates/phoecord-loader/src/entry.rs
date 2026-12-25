@@ -49,6 +49,8 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 if is_child() {
                     return TRUE;
                 }
+                // Safe mode: before anything reads the config.
+                crate::safe_mode::enter_from_env();
                 // Gate-only (2.4.30): the access gate's hook and nothing else, for a build
                 // PhoeCord was not checked on (`choice::ENV_GATE_ONLY`).
                 let gate_only = crate::choice::gate_only_from_env();
@@ -240,6 +242,7 @@ fn run() {
         gate_only_message_alerts(&log);
         return;
     }
+    crate::ui::safe_mode::start(&log);
     #[cfg(target_arch = "x86_64")]
     start_soundboard_to_voice(&log);
     crate::voice_flow::start(&log, launched_in_process());
@@ -2530,7 +2533,11 @@ fn install_stream_codecs(log: &Logger) -> bool {
         let Ok(cfg) = Config::load(&Paths::resolve().config) else {
             return false;
         };
-        let Some(preferences) = codecs::Preferences::from_table(cfg.plugins.get(codecs::ID)) else {
+        let Some(preferences) = codecs::Preferences::from_table(
+            cfg.plugins
+                .get(codecs::ID)
+                .filter(|_| cfg.is_enabled(codecs::ID)),
+        ) else {
             return false;
         };
         if crate::hooks::skip::skipped("stream_codecs") {

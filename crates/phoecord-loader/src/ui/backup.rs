@@ -333,7 +333,7 @@ pub fn export(
                 );
             }
             let part = PluginPart {
-                enabled: config.is_enabled(&m.id),
+                enabled: config.switched_on(&m.id),
                 settings,
             };
             (m.id.clone(), part)
@@ -592,8 +592,8 @@ pub fn plan(
         let Some(m) = manifests.iter().find(|m| m.id == p.id) else {
             continue;
         };
-        let on = after.is_enabled(&m.id);
-        if on != config.is_enabled(&m.id) {
+        let on = after.switched_on(&m.id);
+        if on != config.switched_on(&m.id) {
             restart |= super::restart::needs_restart(&m.id);
             changes.push(Change::Switch {
                 plugin: m.name.clone(),

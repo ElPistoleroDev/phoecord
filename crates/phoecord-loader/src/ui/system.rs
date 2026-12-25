@@ -93,7 +93,13 @@ fn relaunch(launcher: &std::path::Path, pid: u32, mode: Option<Mode>) -> Command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for name in [ENV_MODE, ENV_CACHE, ENV_SIGNATURES_HASH, ENV_LAUNCHER] {
+    for name in [
+        ENV_MODE,
+        ENV_CACHE,
+        ENV_SIGNATURES_HASH,
+        ENV_LAUNCHER,
+        crate::safe_mode::ENV,
+    ] {
         c.env_remove(name);
     }
     if mode == Some(Mode::Proxy) {

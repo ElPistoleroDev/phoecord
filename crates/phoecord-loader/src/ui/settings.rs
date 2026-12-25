@@ -264,7 +264,7 @@ fn row(src: &Source<'_>, m: &Manifest, is_package: bool) -> Row {
         name: m.name.clone(),
         description: m.description.clone(),
         byline,
-        enabled: src.config.is_enabled(&m.id),
+        enabled: src.config.switched_on(&m.id),
         crashed: src
             .crashed
             .get(&m.id)

@@ -432,6 +432,7 @@ impl Host {
         let infos = lock(&self.cache).infos.clone();
         let mut state = lock(&self.state);
         state.enter(which);
+        state.safe = crate::ui::safe_mode::notice(&tr);
         if let Some((marks, new)) = marks {
             state.view.favorites = marks.favorites;
             state.view.new = new;
@@ -558,6 +559,7 @@ impl Host {
                     self.tell(true, vec![why]);
                 }
             }
+            Effect::Safe(choice) => crate::ui::safe_mode::pick(choice),
             Effect::Plugin(edit) => self.save(Ok(Some(edit))),
             Effect::Choose { plugin, key, index } => {
                 let edit = self.with_source(|src| section::choose(src, &plugin, &key, index));
@@ -729,7 +731,7 @@ impl Host {
     fn enabled_ids(&self) -> BTreeSet<String> {
         self.with_source(|src| {
             let ids = src.manifests.iter().map(|m| &m.id);
-            ids.filter(|id| src.config.is_enabled(id))
+            ids.filter(|id| src.config.switched_on(id))
                 .cloned()
                 .collect()
         })
