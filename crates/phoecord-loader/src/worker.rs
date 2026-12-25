@@ -5710,6 +5710,9 @@ pub fn panel_buttons_surface(
 ) {
     use crate::hooks::{element, panel_buttons};
     use phoecord_transport::config::{Config, Paths};
+    // VoiceTimeMachine's hotkey works without its button: a press then says why nothing is kept.
+    #[cfg(windows)]
+    crate::hooks::voice_replay::hotkey(Paths::resolve().config);
     if crate::hooks::skip::skipped("panel_buttons") {
         return log.log("panel buttons: off (PHOECORD_SKIP)");
     }
@@ -5785,7 +5788,7 @@ pub fn panel_buttons_surface(
     crate::hooks::element_ids::want_anchors(if names.is_empty() {
         0.0
     } else {
-        panel_buttons::ROOM
+        panel_buttons::room(names.len())
     });
     hooks.add(
         crate::found::View::AccountPanel,

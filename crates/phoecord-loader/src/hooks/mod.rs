@@ -149,7 +149,7 @@ pub mod gateway_send;
 pub mod gateway_send_text;
 /// The author's name in a message's header, to draw after it (P.10).
 pub mod header_name;
-/// The global hotkeys of the plugins that have one, on one thread.
+/// The global hotkeys of InstantScreenshare and VoiceTimeMachine, on one thread.
 pub mod hotkeys;
 /// A card shown while the pointer is over a view's element (task P.25).
 pub mod hover_card;
@@ -411,6 +411,8 @@ pub mod view_wrap;
 pub mod voice_dm;
 /// FakeDeafen's marks on your own voice row (P.98).
 pub mod voice_mark;
+/// VoiceTimeMachine's state, hotkey and saving; its red mark is on the account panel.
+pub mod voice_replay;
 /// UserVoiceShow's speaker icon on the member list (task 2.4.27).
 #[cfg(feature = "dll")]
 pub mod voice_row;

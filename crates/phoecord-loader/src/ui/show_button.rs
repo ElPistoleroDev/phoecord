@@ -1,8 +1,8 @@
 //! `[plugins.<id>] showButton`: whether a plugin's own button is shown (FakeDeafen's,
-//! Translate's and VoiceMessages' in the chat bar, GameActivityToggle's in the account panel). On
-//! by default but for [`OFF_BY_DEFAULT`]. Read when the buttons are set up and again after each
-//! edit of the settings page, so its switch applies at once. A change written into `config.toml`
-//! by hand applies at the next start.
+//! Translate's and VoiceMessages' in the chat bar, GameActivityToggle's and VoiceTimeMachine's in
+//! the account panel). On by default but for [`OFF_BY_DEFAULT`]. Read when the buttons are set up
+//! and again after each edit of the settings page, so its switch applies at once. A change written
+//! into `config.toml` by hand applies at the next start.
 
 use phoecord_transport::config::Config;
 use std::collections::BTreeSet;
@@ -14,6 +14,7 @@ pub const PLUGINS: &[&str] = &[
     "game_activity_toggle",
     "translate",
     "voice_messages",
+    "voice_time_machine",
 ];
 
 /// Those whose button is shown only with `showButton = true`.

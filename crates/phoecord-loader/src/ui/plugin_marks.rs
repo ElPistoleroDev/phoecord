@@ -60,6 +60,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("app_icon", "1.5.5"),
     ("better_role_context", "1.5.6"),
     ("web_screen_share", "1.5.8"),
+    ("voice_time_machine", "1.5.12"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

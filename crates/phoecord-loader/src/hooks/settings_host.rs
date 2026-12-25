@@ -1088,6 +1088,25 @@ impl crate::hooks::panel_buttons::Toggles for Arc<Host> {
         !crate::ui::show_button::off(plugin)
     }
 
+    fn text(&self, key: &str, seconds: u32) -> String {
+        /// Drawn every frame: made again only for another text, or after a while, as the
+        /// language may have changed.
+        static LAST: Mutex<Option<(String, u32, Instant, String)>> = Mutex::new(None);
+        const FRESH: std::time::Duration = std::time::Duration::from_secs(5);
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((k, s, at, text)) = &*last
+            && (k.as_str(), *s) == (key, seconds)
+            && at.elapsed() < FRESH
+        {
+            return text.clone();
+        }
+        let mut args = phoecord_i18n::Args::new();
+        args.set("seconds", seconds.to_string());
+        let text = self.strings().t_args(key, &args);
+        *last = Some((key.into(), seconds, Instant::now(), text.clone()));
+        text
+    }
+
     fn enabled(&self, plugin: &str) -> Option<bool> {
         Host::items(self).iter().find_map(|item| match item {
             Item::Switch {

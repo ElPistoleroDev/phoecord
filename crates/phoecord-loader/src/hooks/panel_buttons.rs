@@ -46,6 +46,12 @@
 //! (`panel buttons: off (...)`). The account panel's quick toggles (`[plugins.quick_toggles]`,
 //! 2.3.17) and `/phoecord toggle` stay the way to flip the plugin.
 //!
+//! **VoiceTimeMachine's button** ([`Kind::Replay`], Windows) is not a switch: it is there while the
+//! plugin is on, a click saves the last seconds of the call, and while they are kept it is red with
+//! a tooltip that says so. `showButton = false` leaves a red dot in its place for as long as sound
+//! is kept: no setting takes that mark away. Where it cannot be drawn, nothing is kept
+//! ([`crate::hooks::voice_replay`]).
+//!
 //! **Adding a button.** One more [`PanelButton`] in [`BUTTONS`]: its plugin's id, the client
 //! icon it is drawn with and the glyph drawn where the icon cannot be built. At most
 //! [`MAX_BUTTONS`] are drawn; they grow leftwards from the mute button in the order listed.
@@ -57,7 +63,9 @@ use crate::hooks::element::{Builders, Child, Placement};
 use crate::hooks::guard::LogFn;
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::user_stack::StackPin;
-use crate::ui::kit::{Axis, Node, Press, Surface, Tone};
+use crate::hooks::voice_replay;
+use crate::ipc::WireReplay;
+use crate::ui::kit::{Axis, Hover, Node, Press, Size, Surface, Tone};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -69,7 +77,16 @@ pub const PANEL_BUTTON_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (17 << 2
 /// The most buttons drawn: the name and the status need the rest of the row.
 pub const MAX_BUTTONS: usize = 2;
 
-/// One button: a plugin's on/off switch.
+/// What a button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The plugin's on/off switch.
+    Switch,
+    /// VoiceTimeMachine's: saves, and is the mark that sound is kept.
+    Replay,
+}
+
+/// One button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanelButton {
     /// The plugin's id, as in `config.toml` and `phoecord toggle`.
@@ -78,6 +95,7 @@ pub struct PanelButton {
     pub icon: &'static str,
     /// What is drawn where the icon cannot be built.
     pub glyph: &'static str,
+    pub kind: Kind,
 }
 
 /// GameActivityToggle (#1159): the client's controller, struck while the game is hidden.
@@ -85,10 +103,23 @@ pub const GAME_ACTIVITY: PanelButton = PanelButton {
     plugin: "game_activity_toggle",
     icon: "icons/GameController.svg",
     glyph: "\u{1F3AE}",
+    kind: Kind::Switch,
+};
+
+/// VoiceTimeMachine: the client's clock.
+pub const VOICE_REPLAY: PanelButton = PanelButton {
+    plugin: "voice_time_machine",
+    icon: "icons/Clock.svg",
+    glyph: "\u{23F1}",
+    kind: Kind::Replay,
 };
 
 /// The buttons, nearest the mute button first.
-pub const BUTTONS: &[PanelButton] = &[GAME_ACTIVITY];
+pub const BUTTONS: &[PanelButton] = if cfg!(windows) {
+    &[GAME_ACTIVITY, VOICE_REPLAY]
+} else {
+    &[GAME_ACTIVITY]
+};
 
 /// A button's box at 100 % zoom: the client's own on 2.0.101989 (`25.6px` in its style at 80 %).
 pub const ICON_BUTTON: f32 = crate::ui::kit::ICON_BUTTON;
@@ -124,10 +155,15 @@ pub fn placement() -> Placement {
     }
 }
 
-/// The left margin given to the mute button's pair (`account-input-pair`) while a button is
-/// shown, in pixels at 100 % zoom: room for one button and a little gap, so the name and status
-/// beside it end before the button instead of running under it.
-pub const ROOM: f32 = ICON_BUTTON + 4.0;
+/// The left margin given to the mute button's pair (`account-input-pair`) while `buttons` are
+/// shown, in pixels at 100 % zoom: room for them and a little gap, so the name and status
+/// beside them end before the buttons instead of running under them.
+pub fn room(buttons: usize) -> f32 {
+    match buttons {
+        0 => 0.0,
+        n => n as f32 * (ICON_BUTTON + GAP) + 4.0,
+    }
+}
 
 /// The zooms a measured place is believed at (the client's own range is 50 % to 200 %).
 const ZOOMS: std::ops::RangeInclusive<f32> = 0.4..=3.0;
@@ -226,6 +262,7 @@ pub fn wanted(config: &phoecord_transport::config::Config) -> Vec<PanelButton> {
     BUTTONS
         .iter()
         .filter(|b| !hidden(config, b))
+        .filter(|b| b.kind == Kind::Switch || config.is_enabled(b.plugin))
         .take(MAX_BUTTONS)
         .copied()
         .collect()
@@ -243,6 +280,8 @@ pub trait Toggles: Send + Sync + 'static {
     fn shown(&self, _plugin: &str) -> bool {
         true
     }
+    /// The interface's text `key`, about `seconds`. Called for every draw.
+    fn text(&self, key: &str, seconds: u32) -> String;
 }
 
 /// The `index`th button in the state `on` (`None`: not known, drawn unstruck).
@@ -266,24 +305,68 @@ pub fn button_node(index: usize, b: &PanelButton, on: Option<bool>) -> Node {
         })
 }
 
-/// The row of `buttons`, each with its state; the first is drawn rightmost (nearest the mute
-/// button). `None` for none.
-pub fn row(buttons: &[(PanelButton, Option<bool>)]) -> Option<Node> {
-    let indexed: Vec<(usize, PanelButton, Option<bool>)> = buttons
-        .iter()
-        .enumerate()
-        .map(|(i, (b, on))| (i, *b, *on))
-        .collect();
-    row_of(&indexed)
+/// The hover group of [`replay_node`]'s tooltip.
+const REPLAY_GROUP: &str = "phoecord-panel-replay";
+/// The mark without the button.
+const MARK: f32 = 10.0;
+
+/// VoiceTimeMachine's button `b`, the `index`th, as `now` is; with `shown` off only the mark while
+/// sound is kept. `tip` is the tooltip's text for a key of the interface's language, `None` when
+/// it cannot be drawn. `None` when there is nothing to draw.
+pub fn replay_node(
+    index: usize,
+    b: &PanelButton,
+    now: voice_replay::Now,
+    shown: bool,
+    tip: Option<&dyn Fn(&str) -> String>,
+) -> Option<Node> {
+    let (key, surface) = match now.state {
+        WireReplay::Recording if !shown => ("voice-replay-mark", Surface::IconButton),
+        WireReplay::Recording => ("voice-replay-recording", Surface::IconSwitch(Tone::Danger)),
+        _ if !shown => return None,
+        WireReplay::Off => return None,
+        WireReplay::Idle => ("voice-replay-idle", Surface::IconButton),
+        WireReplay::Left => ("voice-replay-left", Surface::IconButton),
+    };
+    let node = if shown {
+        let icon = Node::Icon {
+            path: b.icon,
+            size: ICON_SIZE,
+            color: match now.state {
+                WireReplay::Recording => 0x00ff_ffff,
+                _ => super::icon_colour::rest(),
+            },
+            text: b.glyph.into(),
+        };
+        Node::row(0.0, vec![icon]).surface(surface).press(Press {
+            id: format!("phoecord-panel-{}", b.plugin),
+            key: index,
+        })
+    } else {
+        // The box of a button, so the dot stands where the button would.
+        Node::row(0.0, vec![Node::dot(Tone::Danger, MARK)]).surface(surface)
+    };
+    let mut layers = vec![node];
+    if let Some(tip) = tip {
+        let text = Node::text(tip(key), Tone::Rgb(0x00db_dee1), Size::Caption);
+        layers.push(
+            Node::column(0.0, vec![text])
+                .surface(Surface::Tip { above: ICON_BUTTON })
+                .hover(Hover::Reveal {
+                    group: REPLAY_GROUP,
+                    until: 0.0,
+                }),
+        );
+    }
+    Some(
+        Node::row(0.0, layers)
+            .occlude()
+            .hover(Hover::Group(REPLAY_GROUP)),
+    )
 }
 
-/// [`row`] with each button's own index (its click key).
-fn row_of(buttons: &[(usize, PanelButton, Option<bool>)]) -> Option<Node> {
-    let mut children: Vec<Node> = buttons
-        .iter()
-        .take(MAX_BUTTONS)
-        .map(|(i, b, on)| button_node(*i, b, *on))
-        .collect();
+/// The row of `children`; the first is drawn rightmost (nearest the mute button). `None` for none.
+pub fn row(mut children: Vec<Node>) -> Option<Node> {
     match children.len() {
         0 => None,
         1 => children.pop(),
@@ -427,6 +510,11 @@ impl<T: Toggles> PanelButtons<T> {
         let Some(b) = self.buttons.get(index).copied() else {
             return;
         };
+        if b.kind == Kind::Replay {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            voice_replay::save();
+            return;
+        }
         let on = !self.state(index).unwrap_or(false);
         let now = Instant::now();
         self.shown
@@ -509,7 +597,29 @@ impl<T: Toggles> PanelButtons<T> {
         crate::hooks::click::route(PANEL_BUTTON_KEYS, move |key, app| me.click(key, app))
     }
 
+    /// The buttons drawn now, each with its own index as its click key; `tips` whether tooltips
+    /// are drawn.
+    fn nodes(&self, now: voice_replay::Now, tips: bool) -> Vec<Node> {
+        let tip = |key: &str| self.toggles.text(key, now.seconds);
+        self.buttons
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| {
+                let shown = self.toggles.shown(b.plugin);
+                match b.kind {
+                    Kind::Switch => shown.then(|| button_node(i, b, self.state(i))),
+                    Kind::Replay => {
+                        let tip: &dyn Fn(&str) -> String = &tip;
+                        replay_node(i, b, now, shown, tips.then_some(tip))
+                    }
+                }
+            })
+            .collect()
+    }
+
     fn fail(&self, why: String) {
+        // Without the mark nothing may be kept.
+        voice_replay::no_mark();
         if !self.failed.swap(true, Ordering::AcqRel) {
             (self.log)(&format!("panel buttons: off ({why})"));
         }
@@ -521,14 +631,17 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         if self.failed.load(Ordering::Acquire) {
             return;
         }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if self.buttons.iter().any(|b| b.kind == Kind::Replay) {
+            voice_replay::start();
+        }
+        let now = voice_replay::now();
         // A button switched off leaves its place in the row; the others keep their click keys.
-        let states: Vec<(usize, PanelButton, Option<bool>)> = (0..self.buttons.len())
-            .filter(|&i| self.toggles.shown(self.buttons[i].plugin))
-            .map(|i| (i, self.buttons[i], self.state(i)))
-            .collect();
+        let nodes = self.nodes(now, true);
+        let count = nodes.len();
         // No room beside the mute button while nothing stands there.
-        set_room(if states.is_empty() { 0.0 } else { ROOM });
-        let Some(node) = row_of(&states) else {
+        set_room(room(count));
+        let Some(node) = row(nodes) else {
             return;
         };
         let kit = KitDraw {
@@ -538,8 +651,17 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
         };
         // SAFETY: the trait's contract: the live stack `Div` of the running render, on the UI
         // thread; the builders are the client's own (`new`). The element is used once, here.
-        let Some(element) = (unsafe { kit.draw(&node) }) else {
+        let drawn = unsafe { kit.draw(&node) }.or_else(|| {
+            // No room for a tooltip's text: the buttons and the mark have none of their own.
+            let node = crate::hooks::element::strings_full()
+                .then(|| row(self.nodes(now, false)))
+                .flatten()?;
+            // SAFETY: as above.
+            unsafe { kit.draw(&node) }
+        });
+        let Some(element) = drawn else {
             if crate::hooks::element::strings_full() {
+                voice_replay::no_mark();
                 return;
             }
             return self.fail("the row could not be built".into());
@@ -582,13 +704,11 @@ impl<T: Toggles> StackPin for PanelButtons<T> {
                     (self.log)(&match (how, boxes) {
                         (Placed::Measured, Some([stack, mute])) => format!(
                             "panel buttons: {} pinned left of the mute button at bottom {:.2} right {:.2} (stack {stack:?}, mute {mute:?})",
-                            states.len(),
-                            at.top,
-                            at.right
+                            count, at.top, at.right
                         ),
                         _ => format!(
                             "panel buttons: {} pinned at the fixed place, bottom {} right {} at 100 % zoom ({})",
-                            states.len(),
+                            count,
                             at.top,
                             at.right,
                             match anchors {
@@ -987,8 +1107,49 @@ mod tests {
 
     #[test]
     fn no_button_no_row() {
-        assert_eq!(row(&[]), None);
-        assert!(row(&[(GAME_ACTIVITY, Some(true))]).is_some());
+        assert_eq!(row(Vec::new()), None);
+        assert!(row(vec![button_node(0, &GAME_ACTIVITY, Some(true))]).is_some());
+        assert_eq!(room(0), 0.0);
+        assert_eq!(room(1), ICON_BUTTON + 4.0);
+        assert_eq!(room(2), 2.0 * ICON_BUTTON + 4.0);
+    }
+
+    #[test]
+    fn the_replay_button_is_there_only_while_its_plugin_is_on() {
+        let on = wanted(&config("[plugins.voice_time_machine]\nenabled = true"));
+        assert_eq!(on.contains(&VOICE_REPLAY), cfg!(windows));
+        let bare = config("[plugins.voice_time_machine]\nenabled = true\nshowButton = false");
+        assert!(!wanted(&bare).contains(&VOICE_REPLAY));
+    }
+
+    #[test]
+    fn recording_always_shows_a_red_mark() {
+        let node = |state, shown, tips: bool| {
+            let now = voice_replay::Now { state, seconds: 60 };
+            let tip: &dyn Fn(&str) -> String = &|key| key.to_string();
+            replay_node(1, &VOICE_REPLAY, now, shown, tips.then_some(tip))
+        };
+        use WireReplay::{Idle, Left, Off, Recording};
+        // The button: red with its tooltip, and pressed to save.
+        let button = node(Recording, true, true).unwrap();
+        assert!(format!("{button:?}").contains("IconSwitch(Danger)"));
+        assert_eq!(button.texts(), ["voice-replay-recording"]);
+        assert_eq!(button.presses()[0].key, 1);
+        // `showButton` off: a red dot, not a button.
+        let mark = node(Recording, false, true).unwrap();
+        assert!(format!("{mark:?}").contains("Dot { tone: Danger"));
+        assert_eq!(mark.texts(), ["voice-replay-mark"]);
+        assert!(mark.presses().is_empty());
+        // Without room for the text, the mark alone.
+        assert!(node(Recording, false, false).unwrap().texts().is_empty());
+        // No red when nothing is kept.
+        for (state, text) in [(Idle, "voice-replay-idle"), (Left, "voice-replay-left")] {
+            let button = node(state, true, true).unwrap();
+            assert!(!format!("{button:?}").contains("Danger"));
+            assert_eq!(button.texts(), [text]);
+            assert_eq!(node(state, false, true), None);
+        }
+        assert_eq!(node(Off, true, true), None);
     }
 
     /// A plugin switch that remembers what it was set to.
@@ -1002,6 +1163,10 @@ mod tests {
     impl Toggles for Arc<Switch> {
         fn shown(&self, _plugin: &str) -> bool {
             !self.hidden.load(Ordering::Relaxed)
+        }
+
+        fn text(&self, key: &str, _seconds: u32) -> String {
+            key.into()
         }
 
         fn enabled(&self, _plugin: &str) -> Option<bool> {
