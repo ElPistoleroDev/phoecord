@@ -1,6 +1,6 @@
 # Discord Phoenix on Android: what is known before we start
 
-Collected on 25.12.2026, from builds 356207 to 359211. **None of this has been checked by us yet:** 5.1.1 confirms or corrects it on the newest build.
+Collected on 25.12.2026, from builds 356207 to 359211. What 5.1.1 and 5.1.2 confirmed or corrected on 361205 is in [`android-361205.md`](android-361205.md); the rest is still unchecked.
 
 ## The app
 
