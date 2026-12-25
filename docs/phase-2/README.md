@@ -32,7 +32,7 @@ The engineering questions were answered or dropped with the plan. One stays for 
 |:---|:---|:---|:---|:---|:---|:---|
 | Area | RE for Nanda's own tasks and a contributor's (ken, buslan, matvee and jinjer do their own, rulings 2026-11-29, 2026-11-30 and 2026-12-03); decisions, Plugin API, security, release, review and merging | proxy, transport, wire format, degradation; his own RE in his own Ghidra | discovery, tooling, installer, signatures, UI hooks | locators, UI hooks, theme engine | user names, themes picker, media (2.3.18); his own RE in his own Ghidra | chat input, channel and server lists, theme plugins; his own RE in his own Ghidra (ruling 2026-12-05) |
 
-Owners are in the task tables below. One PR delivers a whole task (ruling, 2026-12-01). Every developer does the RE for their own tasks; Nanda does it for a contributor. Plugin API changes are made by Nanda only.
+Owners are in the task tables below. One PR delivers a whole task (ruling, 2026-12-01). Every developer does the RE for their own tasks; I do it for a contributor. Only I make Plugin API changes.
 
 ## Open tasks
 

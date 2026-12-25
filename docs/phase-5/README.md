@@ -1,6 +1,6 @@
 # Phase 5. PhoeCord on Android: the trial
 
-Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth making a real PhoeCord Mobile? Opened by the owner on 25.12.2026, beside Phase 4.
+Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth making a real PhoeCord Mobile? I opened it on 25.12.2026, beside Phase 4.
 
 > The rulings are in [`ai/ledger.md`](ai/ledger.md). How to work, and the reverse-engineering rules: [`../phase-3/AGENTS.md`](../phase-3/AGENTS.md).
 
@@ -10,7 +10,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## Decisions
 
-- Same repository, own crates and own branches. Code shared with the desktop is changed only after asking Nanda, and nothing of Phase 5 goes into 1.6.0.
+- Same repository, own crates and own branches. Code shared with the desktop is changed only after asking me, and nothing of Phase 5 goes into 1.6.0.
 - Android only (arm64, Android 9 or later). iOS is not part of the trial.
 - No ready Discord APK in our releases or anywhere else of ours: the user's own copy is patched on the user's side.
 - The trial can end with "no". Stage 5.2 starts only when 5.1.2 finds enough functions.

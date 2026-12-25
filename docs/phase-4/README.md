@@ -1,12 +1,12 @@
 # Phase 4. Users' wishes: plan for people
 
-What users of Discord mods like most and PhoeCord does not have yet, picked by the owner on 25.12.2026. New tasks are made here.
+What users of Discord mods like most and PhoeCord does not have yet, as I picked them on 25.12.2026. New tasks are made here.
 
 > The rulings are in [`ai/ledger.md`](ai/ledger.md). How to work, and the reverse-engineering rules: [`../phase-3/AGENTS.md`](../phase-3/AGENTS.md).
 
 ## Status
 
-**Closed 25.12.2026** (owner) with release 1.6.0: **25 tasks: 23 closed, 1 not needed (4.2.6), 1 goes on by itself after the release (4.5.1, ChannelTabs, ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
+**I closed it on 25.12.2026** with release 1.6.0: **25 tasks: 23 closed, 1 not needed (4.2.6), 1 goes on by itself after the release (4.5.1, ChannelTabs, ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
@@ -38,7 +38,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | ✅ closed (2026-12-25) |
 | **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | ✅ closed (2026-12-25) |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | ✅ closed (2026-12-25) |
-| **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (seen live by the owner) |
+| **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | ✅ closed 2026-12-25, not needed: Discord Phoenix does it itself (I saw it live) |
 | **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | ✅ closed (2026-12-25) |
 | **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | ✅ closed (2026-12-25) |
 | **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | ✅ closed (2026-12-25) |

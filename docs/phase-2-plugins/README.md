@@ -21,7 +21,7 @@ Released, tested on stand-ins and found in the client's code, but nobody of the 
 | Nanda | loader, sounds, themes, everything not assigned | P.1, P.13, P.27, P.29, P.33, P.46, P.71, P.72, P.74, P.76, P.81, P.84, P.85, P.87, P.88, P.94, P.99, P.100, P.103, P.98, P.104, P.105, P.108 | — |
 | ken | profile, Friends, the Linux locators (Phase 2's 2.4.34) | P.2, P.3, P.4, P.32, P.61, P.63, P.70, P.73, P.79 | — |
 | meeeooooowwwwwww | message rows, chat input, server rail, DM list | P.6, P.7, P.8, P.9, P.10, P.11, P.14, P.26, P.35, P.36, P.40, P.42, P.45, P.62, P.64, P.69, P.90, P.91, P.101, P.102, P.106 | — |
-| jinjer | media, pictures, stickers, role colours in voice; the main session runs his Windows checks | P.16, P.28, P.34, P.44, P.47, P.48, P.49, P.50, P.51, P.52, P.53, P.55, P.56, P.78, P.83, P.96, P.97 | — |
+| jinjer | media, pictures, stickers, role colours in voice; I run the Windows checks | P.16, P.28, P.34, P.44, P.47, P.48, P.49, P.50, P.51, P.52, P.53, P.55, P.56, P.78, P.83, P.96, P.97 | — |
 | ctyzc | macOS, plugin windows, settings pages | P.18, P.19, P.22, P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.66, P.68, P.75, P.77, P.89, P.92, P.93, P.95 | — |
 | buslan | voice, channel list | P.12, P.25, P.80, P.82 | — |
 | ibryew | chat input, message rows | P.37, P.38, P.39, P.107 | — |
