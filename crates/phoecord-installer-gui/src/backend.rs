@@ -228,6 +228,9 @@ impl System for DrySystem {
             "a dry run would write {}",
             lnk.display()
         );
+        if let Some(dir) = lnk.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         std::fs::write(lnk, b"dry-run shortcut")?;
         Ok(())
     }

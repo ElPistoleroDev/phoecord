@@ -480,6 +480,9 @@ mod tests {
         assert!(run().is_ok(), "{:?}", run());
         let cfg = phoecord_proxy::config::Config::load(&config).unwrap();
         assert_eq!(cfg.clients, std::slice::from_ref(&app));
+        if cfg!(windows) {
+            assert!(t.path().join("desktop").read_dir().unwrap().count() == 1);
+        }
     }
 
     /// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
