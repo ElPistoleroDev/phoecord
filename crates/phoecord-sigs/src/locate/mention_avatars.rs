@@ -15,7 +15,8 @@
 //!   stores those three bytes as a constant;
 //! - **the emoji URL** `url(out, media, id, animated, options)` writes the CDN URL of a custom emoji
 //!   (`/emojis/<id>.webp?size=`): the five-argument wrapper of the function that loads that
-//!   template (2.0.101652 also inlines the wrapper elsewhere).
+//!   template (2.0.101652 also inlines the wrapper elsewhere), or that function itself where it
+//!   takes the five arguments (Canary 2.0.102209).
 //!
 //! All four found on Stable 2.0.101321 and 2.0.101652 (the same layouts, read offline).
 //!
@@ -211,6 +212,11 @@ pub fn inline_push(ix: &Index<'_>, walk: &Func<'_>) -> Found<usize> {
 /// The wrapper of the function loading the `/emojis/<id>.webp?size=` template: its one caller
 /// that calls nothing else and takes five arguments (2.0.101652 also inlines the wrapper into a
 /// large function, which calls the builder itself).
+///
+/// Up to Canary 2.0.102201 the builder takes seven arguments: the wrapper splits `media`'s base
+/// URL into a pointer and a length. Canary 2.0.102209 has no wrapper: the builder takes `media`
+/// alone and formats the base URL from it, so it has the wrapper's own five arguments and is
+/// the target itself.
 pub fn emoji_url(ix: &Index<'_>) -> Found<usize> {
     let mut sites = Vec::new();
     for hit in ix.text(b"/emojis/") {
@@ -239,6 +245,7 @@ pub fn emoji_url(ix: &Index<'_>) -> Found<usize> {
         .collect();
     match wrappers.as_slice() {
         [one] => Ok(*one),
+        [] if matches_arity(ix, &builder, 5) => Ok(start),
         [] => Err(format!(
             "no five-argument wrapper calls the emoji URL builder {start:#x}"
         )),
