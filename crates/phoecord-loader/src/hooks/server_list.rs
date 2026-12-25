@@ -121,6 +121,21 @@ fn tip_top(text: &str) -> f32 {
     -(10.0 + 19.0 * text.lines().count().max(1) as f32)
 }
 
+/// Where the tooltip sits in a server row, whose edges cut off what reaches past them: over its
+/// button.
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+fn row_tip_top(text: &str) -> f32 {
+    (crate::ui::kit::ICON_BUTTON + tip_top(text)) / 2.0
+}
+
+/// Whether an entry is being drawn for the server list in a row ([`crate::hooks::server_row`]).
+fn in_row() -> bool {
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    return crate::hooks::server_row::drawing();
+    #[cfg(not(all(native_hooks, target_arch = "x86_64")))]
+    false
+}
+
 /// The `index`th button as a kit node, and the name its tooltip shows. Every button is a round
 /// [`Surface::RailIcon`], as wide as the list's own icons, so none is wider than the list:
 /// the plugin's icon when it names one (Read All has its own), else the first words of its text
@@ -323,6 +338,7 @@ pub unsafe fn decorate(
     if nodes.is_empty() {
         return false;
     }
+    let row = in_row();
     let kit = KitDraw {
         builders,
         key_base: RAIL_KEYS,
@@ -352,17 +368,22 @@ pub unsafe fn decorate(
                         group,
                         text,
                         width: TIP_WIDTH,
-                        top: tip_top(text),
+                        top: if row {
+                            row_tip_top(text)
+                        } else {
+                            tip_top(text)
+                        },
                     },
                 )
             },
             None => element,
         });
     }
+    let axis = if row { Axis::Row } else { Axis::Column };
     let column = Block {
         style: Style {
-            width: Some(Length::Fraction(1.0)),
-            ..surface_style(Surface::Centered, Axis::Column, 4.0)
+            width: (!row).then_some(Length::Fraction(1.0)),
+            ..surface_style(Surface::Centered, axis, if row { 8.0 } else { 4.0 })
         },
         children: &drawn,
         ..Block::default()
@@ -372,6 +393,14 @@ pub unsafe fn decorate(
         .map(|built| built.element)
         .into_iter()
         .collect();
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    if row {
+        let Some(Child::Ready(buttons)) = children.first() else {
+            return false;
+        };
+        // SAFETY: the caller's element, and the buttons built just now.
+        return unsafe { crate::hooks::server_row::beside_home(out, *buttons) };
+    }
     let composed = Composed {
         below: &children,
         ..Composed::default()
@@ -408,7 +437,31 @@ impl Live {
             };
         }
     }
+
+    /// Asks for the list to be rendered again at the next frame: what its row shows changed.
+    ///
+    /// # Safety
+    /// `window` is the live window being drawn, on the UI thread.
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    unsafe fn draw_again(&self, window: usize) {
+        let entity = ENTITY.load(Ordering::Relaxed);
+        if ROW_ASKED.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let asked = self.frames.as_ref().is_some_and(|frames| {
+            // SAFETY: forwarded from the caller's contract.
+            unsafe { frames.request_entity(self.memory.as_ref(), window, entity) }.is_ok()
+        });
+        if !asked {
+            // The next entry seen to change tries again; the list renders every few seconds too.
+            ROW_ASKED.store(false, Ordering::Relaxed);
+        }
+    }
 }
+
+/// Whether the row already asked to be drawn again since its last render.
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+static ROW_ASKED: AtomicBool = AtomicBool::new(false);
 
 static LIVE: OnceLock<Live> = OnceLock::new();
 static ENTRY: AtomicUsize = AtomicUsize::new(0);
@@ -442,6 +495,13 @@ unsafe extern "C-unwind" fn entry_detour(
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::hooks::open_server::note(live.memory.as_ref(), rail);
         }));
+        #[cfg(all(native_hooks, target_arch = "x86_64"))]
+        crate::hooks::server_row::guard("reading an entry's badges", || {
+            if crate::hooks::server_row::saw(index, a3, a4, a5, a6) {
+                // SAFETY: the window the list is being drawn in, on the UI thread.
+                unsafe { live.draw_again(a6) };
+            }
+        });
     }
     // SAFETY: the client's own call, with the arguments it made it with.
     let returned = unsafe { original(out, rail, index, a3, a4, a5, a6, a7) };
@@ -497,7 +557,27 @@ unsafe extern "C-unwind" fn render_detour(
     // SAFETY: `prepare` stored the trampoline before the detour could be installed.
     let original: RenderFn = unsafe { std::mem::transmute(RENDER.load(Ordering::Acquire)) };
     // SAFETY: the client's own call, with the arguments it made it with.
-    unsafe { original(out, rail, window, cx) }
+    let returned = unsafe { original(out, rail, window, cx) };
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    if returned != 0 && crate::hooks::server_row::active() {
+        ROW_ASKED.store(false, Ordering::Relaxed);
+        crate::hooks::server_row::guard("building the row", || {
+            // The row stands in for the list, so its entries get the buttons too.
+            let draw = |index: usize, state: crate::hooks::server_row::State| {
+                let [count, marked, media] = state.arguments();
+                let mut slot = [0usize; 4];
+                let at = slot.as_mut_ptr() as usize;
+                // SAFETY: the drawer with the arguments the list hands it, the list's own render
+                // running; it writes the whole element.
+                let drawn =
+                    unsafe { entry_detour(at, rail, index, count, marked, media, window, cx) };
+                (drawn != 0).then_some(slot)
+            };
+            // SAFETY: the render's finished `Div`, on the drawing thread.
+            unsafe { crate::hooks::server_row::wrap(returned, rail, window, draw) };
+        });
+    }
+    returned
 }
 
 /// Prepares both detours (not active until the set is installed). One rail per process.

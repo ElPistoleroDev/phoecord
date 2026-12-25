@@ -496,6 +496,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             }
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
+                if views.contains(&"server_list") {
+                    crate::hooks::server_row::installed(log);
+                    crate::hooks::server_row::report(log);
+                }
             }
             if views.contains(&"hover_bar") {
                 crate::hooks::toolbar::activate();

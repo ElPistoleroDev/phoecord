@@ -23,7 +23,7 @@ use std::cell::{Cell, LazyCell, RefCell};
 const GLYPH: usize = 0;
 const IMAGE: usize = 1;
 const SVG: usize = 2;
-const QUAD: usize = 3;
+pub(super) const QUAD: usize = 3;
 pub(super) const ENDINGS: [Target; 4] = [Target::Text, Target::Image, Target::Icon, Target::Box];
 
 pub(super) static HOOKS: [Hook; 4] = [
@@ -36,7 +36,7 @@ pub(super) static HOOKS: [Hook; 4] = [
     hook!("paint quad", painted::<QUAD>),
 ];
 
-type Floats = [f32; 4];
+pub(crate) type Floats = [f32; 4];
 
 thread_local! {
     /// What a hooked call reads in place of Discord's own argument.
@@ -60,10 +60,78 @@ struct Memo {
 /// # Safety
 /// `call` is Discord's, of the paint function `KIND`.
 unsafe fn painted<const KIND: usize>(mut call: Call) -> usize {
-    // SAFETY: `Window`'s paint function's own arguments, decoded by `paints`.
-    guard("painting", || unsafe { repaint(KIND, &mut call.x) });
+    #[cfg(target_arch = "x86_64")]
+    let mut clip = None;
+    guard("painting", || {
+        #[cfg(target_arch = "x86_64")]
+        if KIND == QUAD && crate::hooks::server_row::active() {
+            // SAFETY: `paint_quad`'s own arguments, decoded by `paints`.
+            clip = unsafe { turn_marker(&mut call.x) };
+        }
+        // SAFETY: `Window`'s paint function's own arguments, decoded by `paints`.
+        unsafe { repaint(KIND, &mut call.x) };
+    });
     // SAFETY: the caller's call, its subject at most swapped for a copy.
-    unsafe { HOOKS[KIND].pass(&call) }
+    let out = unsafe { HOOKS[KIND].pass(&call) };
+    #[cfg(target_arch = "x86_64")]
+    if let Some((at, clip)) = clip {
+        // SAFETY: the window's own clip, which painting a quad neither moves nor drops.
+        unsafe { at.write_unaligned(clip) };
+    }
+    out
+}
+
+/// Moves the marker of an entry of the server list in a row from the entry's left to the row's
+/// edge ([`crate::hooks::server_row::turned`]): the quad is a copy, and the narrow box the marker
+/// slides out of, the last of the window's content masks, gives way to the one around it for this
+/// call. What it returns puts the mask back.
+///
+/// # Safety
+/// `x` are the arguments of `paint_quad`.
+#[cfg(target_arch = "x86_64")]
+unsafe fn turn_marker(x: &mut [usize; 8]) -> Option<(*mut Floats, Floats)> {
+    let found = FOUND.get()?;
+    let paints = found.rules.paints.as_ref().ok()?;
+    let subject = paints.subject[QUAD];
+    let masks = paints.clips?;
+    if x[0] == 0 || *x.get(subject)? == 0 {
+        return None;
+    }
+    // SAFETY: the decoded field is the pointer of the live window's `Vec` of content masks.
+    let (masks, len) =
+        unsafe { crate::hooks::server_row::vec_of(x[0], isize::try_from(masks).ok()?) }?;
+    if !(2..=DEEPEST).contains(&len) {
+        return None;
+    }
+    let masks = masks as *mut Floats;
+    // SAFETY: the last two of the stack's entries, of 16 bytes each.
+    let (at, clip, outer) = unsafe {
+        let at = masks.add(len - 1);
+        (at, at.read_unaligned(), at.sub(1).read_unaligned())
+    };
+    // SAFETY: `paint_quad`'s `&PaintQuad`, of the shape `paints` read.
+    let mut quad = unsafe { Quad::read(x[subject] as *const u8, &paints.shape) };
+    let shape = quad.shape;
+    let bounds = crate::hooks::server_row::turned(quad.get(shape.bounds), clip)?;
+    // SAFETY: the window being painted.
+    let in_row = unsafe { found.stack(x[0]) }?
+        .names(0)
+        .any(|name| name == crate::hooks::server_row::ID.as_bytes());
+    if !in_row || !quad.filled() || quad.bordered() {
+        return None;
+    }
+    // A quarter turn to the left: the top right corner is the top left one.
+    let mut radii = quad.get(shape.corner_radii);
+    radii.rotate_left(1);
+    quad.put(shape.bounds, bounds);
+    quad.put(shape.corner_radii, radii);
+    x[subject] = QUAD_COPY.with(|cell| {
+        cell.set(quad.bytes);
+        cell.as_ptr() as usize
+    });
+    // SAFETY: the stack's last entry, as above.
+    unsafe { at.write_unaligned(outer) };
+    Some((at, clip))
 }
 
 /// `paint_svg`'s detour on Win64, where it can take more arguments than a [`Call`] holds (nine on

@@ -243,6 +243,7 @@ pub fn rail_wanted() -> bool {
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     RAIL_PLUGINS.iter().any(|id| config.is_enabled(id))
+        || crate::hooks::server_row::configured(&config).is_some()
 }
 
 /// The plugin buttons under Home in the server list (2.4.24): the two detours of
@@ -364,7 +365,73 @@ pub fn rail_surface(
         log.log("server list: off (could not route or refresh the buttons)");
         return false;
     }
+    server_row_surface(set, scan, base, builders, log);
     true
+}
+
+/// The server list as a row (HorizontalServerList): its own detours, prepared in `set` after the
+/// list's, on which it rests. Without any of them the list stays at the left.
+#[cfg(target_arch = "x86_64")]
+fn server_row_surface(
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    builders: crate::hooks::element::Builders,
+    log: &Logger,
+) {
+    use crate::hooks::server_row;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(bottom) = server_row::configured(&config) else {
+        return;
+    };
+    if crate::hooks::skip::skipped("server_row") {
+        return log.log("server row: off (skipped)");
+    }
+    let targets = match scan.structural.map(|s| &s.targets) {
+        Some(targets) => targets,
+        None => return log.log("server row: off (no structural locators)"),
+    };
+    let mut row = match &targets.server_row {
+        Ok(row) => row.clone(),
+        Err(e) => return log.log(&format!("server row: off ({e})")),
+    };
+    if !targets
+        .rail
+        .as_ref()
+        .is_ok_and(|_| builders.styling.is_some())
+    {
+        return log.log("server row: off (no style functions)");
+    }
+    row.folders.contains += base;
+    row.area += base;
+    row.transition += base;
+    row.width.func += base;
+    row.width.boxes += base;
+    row.width.boxed += base;
+    row.width.beside.iter_mut().for_each(|at| *at += base);
+    let tooltips = match &targets.rail_tooltips {
+        Ok(found) => found
+            .iter()
+            .map(|tip| phoecord_sigs::locate::server_row::Tooltip {
+                entry: tip.entry + base,
+                ..*tip
+            })
+            .collect(),
+        Err(e) => {
+            log.log(&format!(
+                "server row: tooltips open over the next servers ({e})"
+            ));
+            Vec::new()
+        }
+    };
+    let before = set.len();
+    // SAFETY: each address is the structural locators' match for that function in this image.
+    if let Err(e) = unsafe { server_row::prepare(set, &row, &tooltips, builders, bottom) } {
+        let _ = set.roll_back(before);
+        server_row::not_prepared();
+        log.log(&format!("server row: off ({e})"));
+    }
 }
 
 /// The parts of plugins that are off on a Linux client ([`phoecord_transport::parts::REQUIRES`]):

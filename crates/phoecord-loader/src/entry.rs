@@ -555,6 +555,8 @@ fn analyze(log: &Logger) -> Option<Report> {
         crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
         crate::hooks::element_rules::start(log, base, image_len() as usize);
         crate::hooks::icon_pack::start(log, base);
+        #[cfg(target_arch = "x86_64")]
+        crate::hooks::server_row::report(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -5703,6 +5705,9 @@ fn install_view_wraps(
         match set.install_since(before) {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
+                if rail_on {
+                    crate::hooks::server_row::installed(log);
+                }
                 // Install optional toolbar hooks separately. The verified row and menu
                 // hooks stay active even if the toolbar cannot be installed.
                 let before_toolbar = set.len();

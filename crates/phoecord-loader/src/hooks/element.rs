@@ -1205,6 +1205,95 @@ impl Builders {
         Some(element.0)
     }
 
+    /// A new `div` of the client's own whose base `StyleRefinement` `style` writes, named `id`
+    /// when given, holding `children` in order, as an element: the server list in a row
+    /// ([`crate::hooks::server_row`]). `None`, with nothing made, without the style functions, or
+    /// a name asked for without the click functions.
+    ///
+    /// # Safety
+    /// As [`Builders::styled_div`], during a render or a layout; each of `children` is an
+    /// `AnyElement` used here and nowhere else.
+    pub unsafe fn framed(
+        &self,
+        style: impl FnOnce(*mut u8),
+        id: Option<&'static str>,
+        children: &[[usize; ANY_ELEMENT_WORDS]],
+    ) -> Option<[usize; ANY_ELEMENT_WORDS]> {
+        let styling = self.styling?;
+        if id.is_some() && self.clicks.is_none() {
+            return None;
+        }
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: forwarded from the caller's contract; the `Div` is consumed once.
+        unsafe {
+            let mut div = self.filled(&styling, style, children);
+            if let (Some(id), Some(clicks)) = (id, self.clicks) {
+                clicks.name(address(&mut div), id);
+            }
+            (self.into_any)(address(&mut element), address(&mut div));
+        }
+        Some(element.0)
+    }
+
+    /// Puts a new `div`, whose base style `style` writes, in place of the finished `Div` a render
+    /// left at `out`, holding that one, then `after`. `false`, with `out` as it was, without the
+    /// style functions or when a `Div` of `size` bytes has no room here.
+    ///
+    /// # Safety
+    /// As [`Builders::framed`]; `out` holds the render's own `Div` of `size` bytes, not yet an
+    /// element.
+    pub unsafe fn reframe(
+        &self,
+        out: usize,
+        size: usize,
+        style: impl FnOnce(*mut u8),
+        after: &[[usize; ANY_ELEMENT_WORDS]],
+    ) -> bool {
+        let Some(styling) = self.styling.filter(|_| size <= DIV_ROOM) else {
+            return false;
+        };
+        let mut inner = DivSlot([0; DIV_ROOM]);
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: the caller's `Div`, moved out of `out` once, which then gets the new one of the
+        // same size.
+        unsafe {
+            std::ptr::copy_nonoverlapping(out as *const u8, inner.0.as_mut_ptr(), size);
+            (self.into_any)(address(&mut element), address(&mut inner));
+            let mut children = vec![element.0];
+            children.extend_from_slice(after);
+            let frame = self.filled(&styling, style, &children);
+            std::ptr::copy_nonoverlapping(frame.0.as_ptr(), out as *mut u8, size);
+        }
+        true
+    }
+
+    /// A fresh `Div` with its base style written by `style`, holding `children`.
+    ///
+    /// # Safety
+    /// As [`Builders::framed`].
+    unsafe fn filled(
+        &self,
+        styling: &Styling,
+        style: impl FnOnce(*mut u8),
+        children: &[[usize; ANY_ELEMENT_WORDS]],
+    ) -> DivSlot {
+        let mut div = DivSlot([0; DIV_ROOM]);
+        // SAFETY: forwarded from the caller's contract. The `Div` has just been made, so its style
+        // is the client's default; each child is moved once onto its children.
+        unsafe {
+            (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+            let refinement = (styling.style)(address(&mut div)) as *mut u8;
+            if !refinement.is_null() {
+                style(refinement);
+            }
+            for child in children {
+                let mut child = AnySlot(*child);
+                (self.push_child)(address(&mut div) + CHILDREN, address(&mut child));
+            }
+        }
+        div
+    }
+
     /// Pushes onto the children of the `Div` at `div`, which is not yet an element, a new `div`
     /// pinned at `at` (counted from that `div`'s own edges) that holds `children`: they lie over
     /// what `div` holds and take no room in it. `at` is in pixels at Discord's 100 % zoom and

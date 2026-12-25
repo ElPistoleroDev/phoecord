@@ -53,16 +53,16 @@ thread_local! {
 }
 
 /// `Option<ElementId>`'s `None`.
-const NO_ID: u8 = 0xFF;
+pub(crate) const NO_ID: u8 = 0xFF;
 /// `Some(Length::Auto)`.
-const LENGTH_AUTO: u64 = 0xFFFF_FFFF;
+pub(crate) const LENGTH_AUTO: u64 = 0xFFFF_FFFF;
 /// taffy's `Display::None`.
 const DISPLAY_NONE: u8 = 3;
 /// The inline capacity of a `Div`'s children.
 const INLINE: usize = 2;
 
 /// `Some(AbsoluteLength::Pixels(px))`.
-fn gpui_px(px: f32) -> u64 {
+pub(crate) fn gpui_px(px: f32) -> u64 {
     u64::from(px.to_bits()) << 32
 }
 
@@ -72,7 +72,7 @@ fn zoomed(px: f32) -> u64 {
 }
 
 /// `Some(Length::Definite(DefiniteLength::Fraction(f)))`, a share of the parent.
-fn fraction(f: f32) -> u64 {
+pub(crate) fn fraction(f: f32) -> u64 {
     (u64::from(f.to_bits()) << 32) | 2
 }
 
@@ -369,16 +369,29 @@ pub(crate) unsafe fn write_div(div: usize, props: &[Prop]) -> bool {
     if div == 0 || !div.is_multiple_of(8) {
         return false;
     }
+    // SAFETY: the caller's live `Div`.
+    let Some(style) = (unsafe { base_of(div, found) }) else {
+        return false;
+    };
+    let under = style.solid();
+    write(&style, under, props.iter());
+    true
+}
+
+/// The base style of the `Div` at `div`, when it has one that looks like it.
+///
+/// # Safety
+/// `div` is a live `Div`, on the UI thread.
+pub(crate) unsafe fn base_of(div: usize, found: &'static Found) -> Option<Style> {
     let rules = &found.rules;
-    // SAFETY: as `style` reads them: a laid-out `Div` boxes its `Interactivity`, which boxes its
-    // base style.
+    // SAFETY: a `Div` boxes its `Interactivity`, which boxes its base style.
     let base = unsafe {
         let interactivity = (div as *const u8)
             .add(rules.div.interactivity)
             .cast::<*mut u8>()
             .read_unaligned();
         if interactivity.is_null() {
-            return false;
+            return None;
         }
         interactivity
             .add(rules.styles.style)
@@ -386,11 +399,7 @@ pub(crate) unsafe fn write_div(div: usize, props: &[Prop]) -> bool {
             .read_unaligned()
     };
     // SAFETY: the `Div`'s base style, as its `Interactivity` has it.
-    let Some(boxed) = (unsafe { Boxed::open(base, found) }) else {
-        return false;
-    };
-    write(&boxed.style, boxed.under, props.iter());
-    true
+    unsafe { Boxed::open(base, found) }.map(|boxed| boxed.style)
 }
 
 /// For the element ID recorder: the place of the `Div` at `div` among the children of its parent
@@ -474,7 +483,7 @@ fn place(index: usize, count: usize, [before, after]: [bool; 2]) -> Option<(u32,
 ///
 /// # Safety
 /// `div` is null or a live `Div` whose children no one changes while the slice lives.
-unsafe fn children<'a>(div: *mut u8) -> Option<&'a mut [[usize; ANY_ELEMENT_WORDS]]> {
+pub(crate) unsafe fn children<'a>(div: *mut u8) -> Option<&'a mut [[usize; ANY_ELEMENT_WORDS]]> {
     let found = FOUND.get()?;
     if div.is_null() {
         return None;
@@ -753,7 +762,7 @@ unsafe fn added(
 }
 
 /// A `StyleRefinement`, written through the decoded field offsets.
-pub(super) struct Style {
+pub(crate) struct Style {
     ptr: *mut u8,
     pub at: &'static StyleOffsets,
 }
@@ -767,7 +776,15 @@ impl Style {
         Self { ptr, at }
     }
 
-    fn put<T>(&self, field: usize, value: T) {
+    /// What `field` holds.
+    pub(crate) fn read<T: Copy>(&self, field: usize) -> Option<T> {
+        (field + size_of::<T>() <= self.at.bytes)
+            // SAFETY: `ptr` is a live `StyleRefinement` of `at.bytes` bytes, and the read is
+            // inside it, of a plain value.
+            .then(|| unsafe { self.ptr.add(field).cast::<T>().read_unaligned() })
+    }
+
+    pub(crate) fn put<T>(&self, field: usize, value: T) {
         if field + size_of::<T>() <= self.at.bytes {
             // SAFETY: `ptr` is a live `StyleRefinement` of `at.bytes` bytes, and the write is
             // inside it.
@@ -776,12 +793,12 @@ impl Style {
     }
 
     /// A one-byte enum field.
-    fn set(&self, field: usize, value: u8) {
+    pub(crate) fn set(&self, field: usize, value: u8) {
         self.put(field, value);
     }
 
     /// An `Option<Length>` or similar 8-byte field.
-    fn length(&self, field: usize, value: u64) {
+    pub(crate) fn length(&self, field: usize, value: u64) {
         self.put(field, value);
     }
 
@@ -794,7 +811,7 @@ impl Style {
     }
 
     /// `Some(f32)`: a `u32` tag, then the value.
-    fn float(&self, field: usize, value: f32) {
+    pub(crate) fn float(&self, field: usize, value: f32) {
         if field + 8 <= self.at.bytes {
             self.put(field, 1u32);
             self.put(field + 4, value);

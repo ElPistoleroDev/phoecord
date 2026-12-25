@@ -359,6 +359,9 @@ pub mod send_limit;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;
+/// The server list as a row along the window's top or bottom edge (HorizontalServerList).
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+pub mod server_row;
 /// MemberCount's online and total counts in the server list's tooltip (task P.81).
 #[cfg(feature = "dll")]
 pub mod server_tooltip;

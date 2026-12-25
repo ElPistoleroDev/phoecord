@@ -25,7 +25,7 @@
 
 pub mod fonts;
 pub mod layout;
-mod paint;
+pub(crate) mod paint;
 pub(crate) mod path;
 pub mod refresh;
 
@@ -235,6 +235,9 @@ pub fn start(log: &Logger, base: usize, image_len: usize) {
         names: path::Names::new(rules.ids.layout.names, image),
         rules,
     });
+    if ROW.load(Ordering::Acquire) {
+        sync(None, log);
+    }
     if let Some(theme) = PENDING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -307,6 +310,42 @@ fn apply_elements(elements: Option<&Arc<Elements>>, dir: Option<&Path>, log: &Lo
     refresh::want();
 }
 
+/// Whether the server list in a row ([`crate::hooks::server_row`]) needs the container layout and
+/// the painted boxes, whatever the theme's rules need.
+static ROW: AtomicBool = AtomicBool::new(false);
+
+/// Keeps the hooks the server list in a row needs in from now on, with or without a theme's rules.
+/// Before [`start`] located them they go in as it does.
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn want_row(log: &Logger) {
+    if ROW.swap(true, Ordering::AcqRel) || FOUND.get().is_none() {
+        return;
+    }
+    let now = PUBLISHED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    sync(now, log);
+}
+
+/// Whether the container layout's hook runs for the server list in a row.
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn lays_row() -> bool {
+    ROW.load(Ordering::Relaxed) && DIV_IN.load(Ordering::Relaxed) && !IS_OFF.load(Ordering::Relaxed)
+}
+
+/// Why it does not, when it does not.
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn row_off() -> Option<String> {
+    let missing = MISSING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    missing
+        .or_else(off_reason)
+        .or_else(|| (!lays_row()).then(|| "the container layout is not hooked".to_owned()))
+}
+
 /// Publishes `now` and puts in the hooks it needs, takes the others out: before the rules when
 /// they come, after them when they go, so a hook never runs without its rules.
 fn sync(now: Option<Arc<InEffect>>, log: &Logger) {
@@ -371,6 +410,17 @@ struct Wanted {
 }
 
 fn wanted(sheet: Option<&Sheet>, found: &Found) -> Wanted {
+    let mut wanted = wanted_by(sheet, found);
+    if ROW.load(Ordering::Acquire) {
+        wanted.div = true;
+        let turns = |paints: &phoecord_sigs::locate::paint::Paints| paints.clips.is_some();
+        wanted.paints[paint::QUAD] |= found.rules.paints.as_ref().is_ok_and(turns);
+    }
+    wanted
+}
+
+/// Which hooks the rules in effect need.
+fn wanted_by(sheet: Option<&Sheet>, found: &Found) -> Wanted {
     let Some(sheet) = sheet else {
         return Wanted {
             div: fonts::waiting(),
