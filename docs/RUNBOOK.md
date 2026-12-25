@@ -153,6 +153,18 @@ If you start `phoecord` from a packaged (MSIX / Store) app, for example the Clau
 
 macOS 13 (Ventura) or later is required (the client starts with `open --env`).
 
+### Safe mode: Discord started with every plugin off
+
+Two starts of Discord Phoenix in a row that crashed or froze make the next one a safe start: no plugin runs (in the loader or in the proxy), PhoeCord's settings pages stay, `config.toml` is not changed. A window in Discord, a card on PhoeCord's settings pages and a card on the Install tab of PhoeCord's window offer "Turn my plugins back on", "Keep them off and let me choose" and "Do not do this again".
+
+- **What counts.** Within the first 75 s: the process ended with the exit code of a crash, or (Windows only) its window did not answer for 30 s. A quick quit, Ctrl+R, an update, the Task Manager, a sign-out and a power cut do not count. Both failures have to be of the same Discord build and PhoeCord version, at most 3 days old, with the plugins of then still on. Stable, Canary, PTB and Development are counted apart.
+- **Where it stands.** `<data>/safe-mode/<client>.json` (`stable.json`, `canary.json`): `failures`, the plugins of the last `good` start, and `safe` while a safe start runs. Deleting the file starts the count anew.
+- **Log lines.** `phoecord.log`: `safe mode: Discord crashed soon after its start`, `… window has not answered for 30 s`, `… answers again`, `… this start of Discord went well`. A crash in a safe start says that the plugins are not the cause. `loader.log`: `safe mode: every plugin is off for this start (Failed; new since the last good start: <plugin>)` and `safe mode: the user picked …`.
+- **By hand.** `phoecord launch --channel phoenix --safe` starts one safe start. `phoecord safe-mode off` (or the "Safe mode" switch on PhoeCord's page in Discord or in the window's Settings; `[phoenix] safe_mode` in `config.toml`) turns the feature off; `--safe` still works then.
+- **Gate-only** (`[phoenix] gate_only`) is something else: it is for a Discord build where PhoeCord does not find its hooks, and leaves out everything but the access gate, also the settings pages. A gate-only start is never counted and `--safe` changes nothing in it.
+- **Not a plugin.** Safe mode turns plugins off, not PhoeCord's own hooks or a theme. Discord still crashes in it: go on with `PHOECORD_SKIP` ([2b](#2b-is-it-a-phoecord-hook-phoecord_skip)) or `--gate-only`.
+- `phoecord launch` stays for up to 75 s after a normal start, to see how it went, and as long as the client in a safe one. On macOS a client opened through LaunchServices gives no exit code, so crashes there are not seen; `--safe` works.
+
 ### macOS: "Operation not permitted" / `installer.db` / "Installation paused"
 
 `launch.log` (`~/Library/Application Support/phoecord/`) shows `Reading .../discord/settings.json: Operation not permitted` or `unable to open database file: .../installer.db`, and Discord's updater says "Installation paused". macOS (TCC) denied a client that PhoeCord started as its own child. Fixed in 0.5.1: the client is started with `open -n -a`. On 0.5.0: update PhoeCord; or allow PhoeCord under System Settings, Privacy and Security, App Management / Full Disk Access, then start Discord again.
