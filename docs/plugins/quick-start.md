@@ -18,6 +18,8 @@ Back to the [index](README.md).
 
 ## Rust
 
+The short way: press **Use this template** on [phoecord/plugin-template](https://github.com/phoecord/plugin-template), which has the files below and a workflow that builds and releases the plugin. By hand:
+
 ### 1. Create the crate
 
 ```sh

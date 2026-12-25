@@ -22,7 +22,7 @@ const gh = (path: string) => `https://github.com/${path}`;
 
 export const GROUP_LINKS: Link[] = [
   { label: "GitHub", href: "https://github.com/nanda070" },
-  { label: "ChetTeam", href: "https://github.com/orgs/ChetTeam" },
+  { label: "PhoeCord", href: "https://github.com/phoecord" },
 ];
 
 /** The contact block's label for the person who answers mail: a founder, not the only developer. */

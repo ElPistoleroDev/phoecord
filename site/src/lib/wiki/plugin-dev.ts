@@ -94,7 +94,7 @@ export const PAGE: TPage = {
               "Template",
               "Шаблон",
               "Şablon",
-            ], "`examples/hello-plugin`", "`examples/hello-plugin-ts`"],
+            ], "[plugin-template](https://github.com/phoecord/plugin-template)", "`examples/hello-plugin-ts`"],
           ],
         } },
         { p: [

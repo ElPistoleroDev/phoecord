@@ -55,10 +55,10 @@ async function load(): Promise<Release> {
   }
 }
 
-// PhoeCord Portable (github.com/Nanda070/phoecord-portable): its latest release. When GitHub does
+// PhoeCord Portable (github.com/phoecord/phoecord-portable): its latest release. When GitHub does
 // not answer or the release has no zip, the button leads to the releases/latest page; only "no
 // release at all" (404) leaves `zip` null, and the download page then says "coming soon".
-export const PORTABLE_REPO = "https://github.com/Nanda070/phoecord-portable";
+export const PORTABLE_REPO = "https://github.com/phoecord/phoecord-portable";
 export const PORTABLE_LATEST = `${PORTABLE_REPO}/releases/latest`;
 
 export interface PortableRelease {
@@ -77,7 +77,7 @@ async function loadPortable(): Promise<PortableRelease> {
   try {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
     if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const res = await fetch("https://api.github.com/repos/Nanda070/phoecord-portable/releases/latest", {
+    const res = await fetch("https://api.github.com/repos/phoecord/phoecord-portable/releases/latest", {
       headers,
       signal: AbortSignal.timeout(10_000),
     });

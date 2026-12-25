@@ -313,7 +313,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Is there a portable version?",
-          a: "Yes, on Windows. PhoeCord Portable (Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) has its own [repository](https://github.com/Nanda070/phoecord-portable). Unzip it anywhere and run `PhoeCord Portable.exe`: it downloads PhoeCord and Discord Phoenix on first start, updates itself and keeps your data in its `data` folder. Only the local certificate is outside it: Windows asks you to allow it once per PC. It writes `data\\phoecord\\portable.log` if something stalls. The [Download](/download) page links the zip.",
+          a: "Yes, on Windows. PhoeCord Portable (Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) has its own [repository](https://github.com/phoecord/phoecord-portable). Unzip it anywhere and run `PhoeCord Portable.exe`: it downloads PhoeCord and Discord Phoenix on first start, updates itself and keeps your data in its `data` folder. Only the local certificate is outside it: Windows asks you to allow it once per PC. It writes `data\\phoecord\\portable.log` if something stalls. The [Download](/download) page links the zip.",
         },
         {
           id: "languages",
@@ -736,7 +736,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Есть ли портативная версия?",
-          a: "Да, на Windows. У PhoeCord Portable (Discord Phoenix с PhoeCord в одной папке, без установщика и прав администратора) свой [репозиторий](https://github.com/Nanda070/phoecord-portable). Распакуйте архив куда угодно и запустите `PhoeCord Portable.exe`: при первом запуске он скачает PhoeCord и Discord Phoenix, сам обновляется и хранит ваши данные в своей папке `data`. Вне её только локальный сертификат: Windows один раз на компьютер попросит его разрешить. Если что-то зависло, он пишет `data\\phoecord\\portable.log`. Ссылка на архив есть на странице [Скачать](/ru/download).",
+          a: "Да, на Windows. У PhoeCord Portable (Discord Phoenix с PhoeCord в одной папке, без установщика и прав администратора) свой [репозиторий](https://github.com/phoecord/phoecord-portable). Распакуйте архив куда угодно и запустите `PhoeCord Portable.exe`: при первом запуске он скачает PhoeCord и Discord Phoenix, сам обновляется и хранит ваши данные в своей папке `data`. Вне её только локальный сертификат: Windows один раз на компьютер попросит его разрешить. Если что-то зависло, он пишет `data\\phoecord\\portable.log`. Ссылка на архив есть на странице [Скачать](/ru/download).",
         },
         {
           id: "languages",
@@ -1159,7 +1159,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "portable",
           q: "Taşınabilir bir sürümü var mı?",
-          a: "Evet, Windows'ta. PhoeCord Portable (Discord Phoenix ve PhoeCord tek klasörde, kurulum ve yönetici izni gerekmez) kendi [deposunda](https://github.com/Nanda070/phoecord-portable). İstediğin yere çıkar ve `PhoeCord Portable.exe` dosyasını çalıştır: ilk başlatmada PhoeCord'u ve Discord Phoenix'i indirir, kendini günceller ve verilerini `data` klasöründe tutar. Bunun dışında yalnızca yerel sertifika kalır: Windows her bilgisayarda bir kez izin ister. Bir şey takılırsa `data\\phoecord\\portable.log` dosyasına yazar. Zip dosyasının bağlantısı [İndir](/tr/download) sayfasında.",
+          a: "Evet, Windows'ta. PhoeCord Portable (Discord Phoenix ve PhoeCord tek klasörde, kurulum ve yönetici izni gerekmez) kendi [deposunda](https://github.com/phoecord/phoecord-portable). İstediğin yere çıkar ve `PhoeCord Portable.exe` dosyasını çalıştır: ilk başlatmada PhoeCord'u ve Discord Phoenix'i indirir, kendini günceller ve verilerini `data` klasöründe tutar. Bunun dışında yalnızca yerel sertifika kalır: Windows her bilgisayarda bir kez izin ister. Bir şey takılırsa `data\\phoecord\\portable.log` dosyasına yazar. Zip dosyasının bağlantısı [İndir](/tr/download) sayfasında.",
         },
         {
           id: "languages",

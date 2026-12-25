@@ -148,9 +148,9 @@ export const PAGE: TPage = {
       title: "PhoeCord Portable",
       blocks: [
         { p: [
-          "A separate download for Windows that keeps PhoeCord, its settings, Discord Phoenix and your sign-in in one folder, for example on a USB stick: [phoecord-portable](https://github.com/Nanda070/phoecord-portable). A file `portable.txt` beside the program or one folder up is what makes it portable.",
-          "Отдельная загрузка для Windows: PhoeCord, его настройки, Discord Phoenix и ваш вход лежат в одной папке, например на флешке: [phoecord-portable](https://github.com/Nanda070/phoecord-portable). Портативным его делает файл `portable.txt` рядом с программой или на папку выше.",
-          "Windows için ayrı bir indirme: PhoeCord'u, ayarlarını, Discord Phoenix'i ve oturumunu tek bir klasörde, örneğin bir USB bellekte tutar: [phoecord-portable](https://github.com/Nanda070/phoecord-portable). Onu taşınabilir yapan, programın yanındaki veya bir üst klasördeki `portable.txt` dosyasıdır.",
+          "A separate download for Windows that keeps PhoeCord, its settings, Discord Phoenix and your sign-in in one folder, for example on a USB stick: [phoecord-portable](https://github.com/phoecord/phoecord-portable). A file `portable.txt` beside the program or one folder up is what makes it portable.",
+          "Отдельная загрузка для Windows: PhoeCord, его настройки, Discord Phoenix и ваш вход лежат в одной папке, например на флешке: [phoecord-portable](https://github.com/phoecord/phoecord-portable). Портативным его делает файл `portable.txt` рядом с программой или на папку выше.",
+          "Windows için ayrı bir indirme: PhoeCord'u, ayarlarını, Discord Phoenix'i ve oturumunu tek bir klasörde, örneğin bir USB bellekte tutar: [phoecord-portable](https://github.com/phoecord/phoecord-portable). Onu taşınabilir yapan, programın yanındaki veya bir üst klasördeki `portable.txt` dosyasıdır.",
         ] },
         { ul: [
           [
