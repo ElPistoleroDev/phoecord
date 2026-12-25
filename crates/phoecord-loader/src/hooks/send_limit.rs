@@ -36,13 +36,17 @@ static MAX_PARTS: AtomicUsize = AtomicUsize::new(0);
 
 /// Takes the settings of `config`: at start and after an edit on the settings page.
 pub fn apply(config: &Config) {
-    let max = if config.is_enabled(ID) {
+    MAX_PARTS.store(allowed(config), Ordering::Relaxed);
+}
+
+/// The most messages `config` allows one text; 0 with the plugin off.
+fn allowed(config: &Config) -> usize {
+    if config.is_enabled(ID) {
         let set = config.plugins.get(ID).and_then(|t| t.get(SETTING_MAX));
         split::max_parts(set.and_then(|v| v.as_integer().or(v.as_float().map(|f| f as i64))))
     } else {
         0
-    };
-    MAX_PARTS.store(max, Ordering::Relaxed);
+    }
 }
 
 /// How many messages `text` becomes when the client's limit is `limit`; `None` with the plugin
@@ -50,11 +54,14 @@ pub fn apply(config: &Config) {
 /// answer, which is then the faked one.
 pub fn parts(text: &str, limit: usize) -> Option<usize> {
     let real = shared_view().real_premium().map(|t| limit_for(Some(t)));
-    fits(text, real.unwrap_or(limit))
+    fits(
+        text,
+        real.unwrap_or(limit),
+        MAX_PARTS.load(Ordering::Relaxed),
+    )
 }
 
-fn fits(text: &str, limit: usize) -> Option<usize> {
-    let max = MAX_PARTS.load(Ordering::Relaxed);
+fn fits(text: &str, limit: usize, max: usize) -> Option<usize> {
     (max > 0)
         .then(|| split::parts_of(text, limit, max))
         .flatten()
@@ -233,20 +240,22 @@ mod install {
 mod tests {
     use super::*;
 
-    /// The one test that sets the process's settings.
+    /// Without the process's settings, which other tests set at the same time.
     #[test]
     fn a_text_is_let_through_when_it_fits_in_the_messages_allowed() {
-        let apply = |text: &str| apply(&toml::from_str(text).unwrap());
         let long = "word ".repeat(1000);
-        apply("[plugins.split_large_messages]\nmaxParts = 5");
-        assert_eq!(fits(&long, 2000), None, "off");
-        apply("[plugins.split_large_messages]\nenabled = true");
-        assert_eq!(fits(&long, 2000), Some(3));
-        assert_eq!(fits(&long, 4000), Some(2));
-        assert_eq!(fits("hi", 2000), Some(1));
-        apply("[plugins.split_large_messages]\nenabled = true\nmaxParts = 2");
-        assert_eq!(fits(&long, 2000), None, "too many");
-        apply("[plugins.split_large_messages]\nenabled = false");
-        assert_eq!(fits(&long, 2000), None);
+        let fits = |config: &str, text: &str, limit| {
+            fits(text, limit, allowed(&toml::from_str(config).unwrap()))
+        };
+        let off = "[plugins.split_large_messages]\nmaxParts = 5";
+        assert_eq!(fits(off, &long, 2000), None, "off");
+        let on = "[plugins.split_large_messages]\nenabled = true";
+        assert_eq!(fits(on, &long, 2000), Some(3));
+        assert_eq!(fits(on, &long, 4000), Some(2));
+        assert_eq!(fits(on, "hi", 2000), Some(1));
+        let two = "[plugins.split_large_messages]\nenabled = true\nmaxParts = 2";
+        assert_eq!(fits(two, &long, 2000), None, "too many");
+        let switched_off = "[plugins.split_large_messages]\nenabled = false";
+        assert_eq!(fits(switched_off, &long, 2000), None);
     }
 }
