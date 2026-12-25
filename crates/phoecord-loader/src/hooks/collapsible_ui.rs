@@ -332,6 +332,7 @@ impl Follower {
             RAIL_GONE.store(self.effect.rail, Ordering::Release);
             let column = self.effect.column.unwrap_or(f32::NAN);
             COLUMN.store(column.to_bits(), Ordering::Release);
+            OVER.store(self.effect.over, Ordering::Release);
             let own =
                 self.effect.css.as_ref().map(|css| {
                     Arc::new(Elements::parse(std::slice::from_ref(css), &BTreeMap::new()))
@@ -341,6 +342,53 @@ impl Follower {
         } else if new {
             refresh::want_frame();
         }
+    }
+}
+
+/// [`Effect::over`].
+static OVER: AtomicBool = AtomicBool::new(false);
+/// The id of the window's body, under its title bar. Its first child holds the two lists and the
+/// user panel, the page comes after it.
+const BODY: &[u8] = b"app-body";
+
+/// Before a container's layout: the window's body, when what is in it is to be painted in another
+/// order. For [`raise`] once it is laid out.
+///
+/// # Safety
+/// `call` is Discord's, of the container layout, before the original runs.
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+pub(crate) unsafe fn body(call: &crate::hooks::element_ids::Call) -> Option<usize> {
+    if !OVER.load(Ordering::Acquire) {
+        return None;
+    }
+    let found = element_rules::FOUND.get()?;
+    let [window, _, env, ..] = call.x;
+    if env == 0 {
+        return None;
+    }
+    // SAFETY: the closure's first word is the `Div` being laid out.
+    let div = unsafe { *(env as *const usize) };
+    if div == 0 {
+        return None;
+    }
+    // SAFETY: the window Discord is laying out in, the container's own id pushed last.
+    let stack = unsafe { found.stack(window) }?;
+    let last = stack.len().checked_sub(1)?;
+    (stack.name(last) == Some(BODY)).then_some(div)
+}
+
+/// Has the first child of the body at `div` painted, and so clicked, over the others. Its place
+/// is laid out already and stays.
+///
+/// # Safety
+/// `div` is the live `Div` [`body`] gave, just laid out and not painted yet.
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+pub(crate) unsafe fn raise(div: usize) {
+    // SAFETY: the caller's `Div`, which only its own frame touches.
+    if let Some(children) = unsafe { element_rules::layout::children(div as *mut u8) }
+        && children.len() > 1
+    {
+        children.rotate_left(1);
     }
 }
 
