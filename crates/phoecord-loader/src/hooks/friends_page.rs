@@ -169,14 +169,7 @@ fn turned(mem: &dyn Memory, page: usize, at: &FriendsPage) -> Option<u8> {
 
 /// The account on screen among the ones whose people are known; `None` when nobody can say.
 fn shown_account(people: &People) -> Option<u64> {
-    let known = people.accounts();
-    if known.len() < 2 {
-        return known.first().copied();
-    }
-    match phoecord_transport::on_screen::shown(&known, None)[..] {
-        [account] => Some(account),
-        _ => None,
-    }
+    crate::hooks::shown_account::among(&people.accounts())
 }
 
 /// Which of the counted tabs number `tab` is.

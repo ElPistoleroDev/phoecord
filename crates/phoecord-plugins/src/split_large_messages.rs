@@ -190,10 +190,11 @@ impl SplitLargeMessages {
     /// The message limit of the account the event came from. The tier FakeNitro remembers comes
     /// first: what this plugin sees of the account is then the faked one.
     fn limit(&self, host: &dyn Host) -> usize {
-        let own = host
-            .self_id()
-            .and_then(|me| self.state.lock().tiers.get(&me).copied());
-        let real = crate::fake_nitro_view::shared_view().real_premium();
+        let Some(me) = host.self_id() else {
+            return limit_for(None);
+        };
+        let own = self.state.lock().tiers.get(&me).copied();
+        let real = crate::fake_nitro_view::shared_view().real_premium(me);
         limit_for(real.or(own))
     }
 

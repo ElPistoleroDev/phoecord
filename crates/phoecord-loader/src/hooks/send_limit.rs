@@ -2,11 +2,14 @@
 //!
 //! When you press Enter, Phoenix makes the message with `compose` and that asks for the longest
 //! message the account may send (`phoecord_sigs::locate::send_limit`). Over it the client opens
-//! its "Your message is too long" window and sends nothing. Two detours change that alone: the
-//! one on `compose` notes the text for as long as it runs, the one on the limit answers a high
-//! one inside it, when the text fits in as many messages as the plugin may make of it. A text
-//! that does not fit gets the client's own window as before, and stays in the message box. The
-//! counter, edits and forum posts ask for the limit outside `compose` and get the true one.
+//! its "Your message is too long" window and sends nothing. What was made is checked once more
+//! where it is sent, and a message over the limit is dropped there without a word, its text with
+//! it. Three detours change that alone: the ones on `compose` and on the check of a sent message
+//! note the text for as long as they run, the one on the limit answers a high one inside them,
+//! when the text fits in as many messages as the plugin may make of it. A text that does not fit
+//! gets the client's own window as before, and stays in the message box. The counter, edits and
+//! forum posts ask for the limit outside both and get the true one. A build where one of the
+//! three is not found gets none of them.
 //!
 //! The message then leaves with its whole text, and the plugin cuts it on the way
 //! (`phoecord_plugins::split_large_messages`).
@@ -53,7 +56,10 @@ fn allowed(config: &Config) -> usize {
 /// off, and when it is more than allowed. The tier FakeNitro remembers comes before the client's
 /// answer, which is then the faked one.
 pub fn parts(text: &str, limit: usize) -> Option<usize> {
-    let real = shared_view().real_premium().map(|t| limit_for(Some(t)));
+    let view = shared_view();
+    let real = crate::hooks::shown_account::among(&view.accounts())
+        .and_then(|account| view.real_premium(account))
+        .map(|t| limit_for(Some(t)));
     fits(
         text,
         real.unwrap_or(limit),
@@ -99,17 +105,31 @@ mod install {
         usize,
     ) -> usize;
 
+    /// `sent(out, _, text, len)`: the locator refuses one that takes more.
+    type SentFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
+
     static LIMIT: AtomicUsize = AtomicUsize::new(0);
+    static SENT: AtomicUsize = AtomicUsize::new(0);
     static COMPOSE: AtomicUsize = AtomicUsize::new(0);
     static LOGGED: AtomicBool = AtomicBool::new(false);
 
     thread_local! {
-        /// The text `compose` is making a message of, while it runs.
+        /// The text `compose` or the check of a sent message was given, while it runs.
         static TEXT: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
     }
 
     /// Puts what was noted before back, on a panic of the client's too.
     struct Noted(Option<(usize, usize)>);
+
+    impl Noted {
+        /// Notes `text` until this is dropped.
+        fn text(text: usize, len: usize) -> Noted {
+            Noted(
+                TEXT.try_with(|t| t.replace(Some((text, len))))
+                    .unwrap_or(None),
+            )
+        }
+    }
 
     impl Drop for Noted {
         fn drop(&mut self) {
@@ -117,7 +137,7 @@ mod install {
         }
     }
 
-    /// Prepares both detours in `set` when `config` switches the plugin on, from the structural
+    /// Prepares the detours in `set` when `config` switches the plugin on, from the structural
     /// `send_limit` layout of the client at `base`, and takes the settings. Logs why not; returns
     /// what to log once the set is installed.
     ///
@@ -157,16 +177,21 @@ mod install {
                     (base + found.compose) as *const (),
                     compose as ComposeFn as *const (),
                 )?;
-                Ok((limit, compose))
+                let sent = set.add(
+                    (base + found.sent) as *const (),
+                    sent as SentFn as *const (),
+                )?;
+                Ok((limit, compose, sent))
             })
         };
         match hooks {
-            Ok((limit, compose)) => {
+            Ok((limit, compose, sent)) => {
                 LIMIT.store(limit.original() as usize, Ordering::Release);
                 COMPOSE.store(compose.original() as usize, Ordering::Release);
+                SENT.store(sent.original() as usize, Ordering::Release);
                 Some(format!(
-                    "{ID}: on (limit rva {:#x}, compose rva {:#x})",
-                    found.limit, found.compose
+                    "{ID}: on (limit rva {:#x}, compose rva {:#x}, sent rva {:#x})",
+                    found.limit, found.compose, found.sent
                 ))
             }
             Err(e) => {
@@ -191,15 +216,21 @@ mod install {
         a10: usize,
         a11: usize,
     ) -> usize {
-        let before = TEXT
-            .try_with(|t| t.replace(Some((text, len))))
-            .unwrap_or(None);
-        let _noted = Noted(before);
+        let _noted = Noted::text(text, len);
         // SAFETY: stored by `prepare_configured` before the hook was installed; the client's own
         // argument words, those past its own read from the caller's frame and ignored.
         unsafe {
             let original: ComposeFn = std::mem::transmute(COMPOSE.load(Ordering::Acquire));
             original(out, a1, a2, text, len, a5, a6, a7, a8, a9, a10, a11)
+        }
+    }
+
+    unsafe extern "C-unwind" fn sent(out: usize, a1: usize, text: usize, len: usize) -> usize {
+        let _noted = Noted::text(text, len);
+        // SAFETY: as above.
+        unsafe {
+            let original: SentFn = std::mem::transmute(SENT.load(Ordering::Acquire));
+            original(out, a1, text, len)
         }
     }
 
@@ -219,8 +250,8 @@ mod install {
         }
         // Nothing may unwind into the client; without an answer its own limit stands.
         let parts = panic::catch_unwind(AssertUnwindSafe(|| {
-            // SAFETY: the text `compose` was given, borrowed until it returns; this runs inside
-            // it, on its thread.
+            // SAFETY: the text `compose` or `sent` was given, borrowed until it returns; this
+            // runs inside it, on its thread.
             let bytes = unsafe { std::slice::from_raw_parts(text as *const u8, len) };
             super::parts(std::str::from_utf8(bytes).ok()?, own)
         }));

@@ -11,15 +11,15 @@
 //! the composer is not readable yet.
 //!
 //! This plugin reads no traffic except your own account's tier (`READY`, `USER_UPDATE`) and keeps
-//! it in [`shared_tier`]; the loader draws the counter ([`phoecord_loader::hooks::character_counter`])
+//! it in [`shared_tiers`], one for each account signed in; the loader draws the counter ([`phoecord_loader::hooks::character_counter`])
 //! from [`Counter`] over the composer's text, which it reads from the client. When FakeNitro is
 //! on, the client is told the account has Nitro: the tier used is the real one FakeNitro
 //! remembers ([`crate::fake_nitro_view`]), never the faked one.
 
 use crate::fake_nitro_view;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub const PLUGIN_ID: &str = "character_counter";
 
@@ -28,30 +28,33 @@ pub const LIMIT_BASE: usize = 2000;
 /// The limit with Nitro (`premium_type` 2).
 pub const LIMIT_NITRO: usize = 4000;
 
-/// What `premium_type` of the account is: `-1` until a `READY` says.
-#[derive(Debug)]
-pub struct Tier(AtomicI64);
+/// `premium_type` of each account signed in: the account switcher keeps several, and the last to
+/// connect is not the one on screen.
+#[derive(Debug, Default)]
+pub struct Tiers(Mutex<BTreeMap<u64, i64>>);
 
-impl Default for Tier {
-    fn default() -> Self {
-        Tier(AtomicI64::new(-1))
+impl Tiers {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<u64, i64>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set(&self, account: u64, tier: i64) {
+        self.lock().insert(account, tier);
+    }
+
+    /// The tier this plugin saw; `None` before the account's `READY`.
+    pub fn get(&self, account: u64) -> Option<i64> {
+        self.lock().get(&account).copied()
+    }
+
+    pub fn accounts(&self) -> BTreeSet<u64> {
+        self.lock().keys().copied().collect()
     }
 }
 
-impl Tier {
-    pub fn set(&self, tier: i64) {
-        self.0.store(tier, Ordering::Release);
-    }
-
-    /// The tier this plugin saw; `None` before a `READY`.
-    pub fn get(&self) -> Option<i64> {
-        Some(self.0.load(Ordering::Acquire)).filter(|t| *t >= 0)
-    }
-}
-
-/// The tier the built-in plugin and the loader share.
-pub fn shared_tier() -> Arc<Tier> {
-    static SHARED: OnceLock<Arc<Tier>> = OnceLock::new();
+/// The tiers the built-in plugin and the loader share.
+pub fn shared_tiers() -> Arc<Tiers> {
+    static SHARED: OnceLock<Arc<Tiers>> = OnceLock::new();
     SHARED.get_or_init(Arc::default).clone()
 }
 
@@ -64,11 +67,12 @@ pub fn limit_for(tier: Option<i64>) -> usize {
     }
 }
 
-/// The real tier: what FakeNitro remembered before it faked one, else what this plugin saw.
-pub fn real_tier(own: &Tier) -> Option<i64> {
+/// The real tier of `account`: what FakeNitro remembered before it faked one, else what this
+/// plugin saw.
+pub fn real_tier(own: &Tiers, account: u64) -> Option<i64> {
     fake_nitro_view::shared_view()
-        .real_premium()
-        .or_else(|| own.get())
+        .real_premium(account)
+        .or_else(|| own.get(account))
 }
 
 /// The length of `text` as Discord counts it: UTF-16 code units (JavaScript's `.length`).
@@ -139,15 +143,15 @@ impl Counter {
 
 pub struct CharacterCounter {
     manifest: Manifest,
-    tier: Arc<Tier>,
+    tiers: Arc<Tiers>,
 }
 
 impl CharacterCounter {
     pub fn new() -> CharacterCounter {
-        CharacterCounter::with_tier(shared_tier())
+        CharacterCounter::with_tiers(shared_tiers())
     }
 
-    pub fn with_tier(tier: Arc<Tier>) -> CharacterCounter {
+    pub fn with_tiers(tiers: Arc<Tiers>) -> CharacterCounter {
         let mut m = Manifest::new(
             PLUGIN_ID,
             "CharacterCounter",
@@ -157,7 +161,7 @@ impl CharacterCounter {
         m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["thororen".into(), "creations".into()];
         m.vencord = Some("CharacterCounter".into());
-        CharacterCounter { manifest: m, tier }
+        CharacterCounter { manifest: m, tiers }
     }
 }
 
@@ -194,10 +198,11 @@ impl Plugin for CharacterCounter {
                 _ => None,
             };
             if let Some(user) = user
-                && (name == "READY" || user.id_at(&["id"]) == host.self_id())
+                && let Some(id) = user.id_at(&["id"])
+                && (name == "READY" || host.self_ids().contains(&id))
             {
-                self.tier
-                    .set(user.get("premium_type").and_then(Val::as_i64).unwrap_or(0));
+                let tier = user.get("premium_type").and_then(Val::as_i64);
+                self.tiers.set(id, tier.unwrap_or(0));
             }
         }
         Verdict::Pass
@@ -268,23 +273,41 @@ mod tests {
 
     #[test]
     fn the_plugin_learns_the_tier_of_your_own_account_only() {
-        let tier = Arc::new(Tier::default());
-        let p = CharacterCounter::with_tier(tier.clone());
+        let tiers = Arc::new(Tiers::default());
+        let p = CharacterCounter::with_tiers(tiers.clone());
         let mut h = Rec {
             self_id: Some(7),
             ..Rec::default()
         };
-        assert_eq!(tier.get(), None);
+        assert_eq!(tiers.get(7), None);
         feed(
             &p,
             &mut h,
             "READY",
             r#"{"user":{"id":"7","premium_type":2}}"#,
         );
-        assert_eq!(tier.get(), Some(2));
+        assert_eq!(tiers.get(7), Some(2));
         feed(&p, &mut h, "USER_UPDATE", r#"{"id":"8","premium_type":0}"#);
-        assert_eq!(tier.get(), Some(2));
+        assert_eq!(tiers.get(7), Some(2));
         feed(&p, &mut h, "USER_UPDATE", r#"{"id":"7","premium_type":0}"#);
-        assert_eq!(tier.get(), Some(0));
+        assert_eq!(tiers.get(7), Some(0));
+        assert_eq!(tiers.get(8), None);
+    }
+
+    #[test]
+    fn a_second_account_does_not_change_the_limit_of_the_first() {
+        let tiers = Arc::new(Tiers::default());
+        let p = CharacterCounter::with_tiers(tiers.clone());
+        let mut h = Rec {
+            self_id: Some(7),
+            ..Rec::default()
+        };
+        let nitro = r#"{"user":{"id":"7","premium_type":2}}"#;
+        feed(&p, &mut h, "READY", nitro);
+        h.self_id = Some(9);
+        feed(&p, &mut h, "READY", r#"{"user":{"id":"9"}}"#);
+        assert_eq!(limit_for(tiers.get(7)), LIMIT_NITRO);
+        assert_eq!(limit_for(tiers.get(9)), LIMIT_BASE);
+        assert_eq!(tiers.accounts(), [7, 9].into());
     }
 }

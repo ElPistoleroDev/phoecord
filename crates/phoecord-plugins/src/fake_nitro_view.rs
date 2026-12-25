@@ -32,6 +32,7 @@
 use crate::state::Bounded;
 use phoecord_core::route::query_pairs;
 use phoecord_core::{Host, Val};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -321,8 +322,8 @@ struct Found {
 }
 
 struct State {
-    me: Option<u64>,
-    premium: Option<i64>,
+    /// The real tier of each account signed in.
+    premium: BTreeMap<u64, i64>,
     names: Names,
     messages: Bounded<u64, Found>,
     /// Counts the changes of `messages`.
@@ -332,8 +333,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         State {
-            me: None,
-            premium: None,
+            premium: BTreeMap::new(),
             names: Names::default(),
             messages: Bounded::new(MESSAGES),
             generation: 0,
@@ -355,10 +355,15 @@ impl View {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Your real Nitro tier (0 none, 1 Classic, 2 Nitro, 3 Basic), not the one the client is
-    /// told; `None` before `READY`.
-    pub fn real_premium(&self) -> Option<i64> {
-        self.lock().premium
+    /// The real Nitro tier of `account` (0 none, 1 Classic, 2 Nitro, 3 Basic), not the one the
+    /// client is told; `None` before its `READY`.
+    pub fn real_premium(&self, account: u64) -> Option<i64> {
+        self.lock().premium.get(&account).copied()
+    }
+
+    /// The accounts [`View::real_premium`] knows.
+    pub fn accounts(&self) -> BTreeSet<u64> {
+        self.lock().premium.keys().copied().collect()
     }
 
     /// Says that rows now draw the emoji and stickers: from then on [`View::hide_embeds`] hides
@@ -535,20 +540,21 @@ impl View {
         let tier = |user: &Val| user.get("premium_type").and_then(Val::as_i64);
         match name {
             "READY" => {
-                if let Some(user) = d.get("user") {
-                    state.me = user.id_at(&["id"]);
-                    state.premium = Some(tier(user).unwrap_or(0));
+                if let Some(user) = d.get("user")
+                    && let Some(me) = user.id_at(&["id"])
+                {
+                    state.premium.insert(me, tier(user).unwrap_or(0));
                 }
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
                     state.names.guild(g);
                 }
             }
             "USER_UPDATE" => {
-                if d.id_at(&["id"]).is_some()
-                    && d.id_at(&["id"]) == state.me
+                if let Some(id) = d.id_at(&["id"])
                     && let Some(t) = tier(d)
+                    && let Some(known) = state.premium.get_mut(&id)
                 {
-                    state.premium = Some(t);
+                    *known = t;
                 }
             }
             "GUILD_CREATE" | "GUILD_EMOJIS_UPDATE" | "GUILD_STICKERS_UPDATE" => {
@@ -743,20 +749,25 @@ mod tests {
     #[test]
     fn the_real_tier_is_yours_only() {
         let view = View::default();
-        assert_eq!(view.real_premium(), None);
+        assert_eq!(view.real_premium(1), None);
         view.observe("READY", &j(r#"{"user":{"id":"1"}}"#), Rules::default());
-        assert_eq!(view.real_premium(), Some(0));
+        assert_eq!(view.real_premium(1), Some(0));
         view.observe(
             "USER_UPDATE",
             &j(r#"{"id":"2","premium_type":2}"#),
             Rules::default(),
         );
-        assert_eq!(view.real_premium(), Some(0));
+        assert_eq!(view.real_premium(1), Some(0));
         view.observe(
             "USER_UPDATE",
             &j(r#"{"id":"1","premium_type":2}"#),
             Rules::default(),
         );
-        assert_eq!(view.real_premium(), Some(2));
+        assert_eq!(view.real_premium(1), Some(2));
+        // A second account signs in: each keeps its own.
+        view.observe("READY", &j(r#"{"user":{"id":"3"}}"#), Rules::default());
+        assert_eq!(view.real_premium(1), Some(2));
+        assert_eq!(view.real_premium(3), Some(0));
+        assert_eq!(view.accounts(), [1, 3].into());
     }
 }

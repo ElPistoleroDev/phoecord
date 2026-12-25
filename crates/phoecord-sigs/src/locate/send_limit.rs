@@ -5,8 +5,10 @@
 //! sent messages, the forum and the message box all call it. The message box does so from
 //! `compose` (`expressions/src/compose.rs`), which makes the message to send of the typed text
 //! and answers "too long" instead when the text is over; the client then opens its window about
-//! it and sends nothing. The loader notes the text `compose` is given and answers a higher limit
-//! inside it alone.
+//! it and sends nothing. What `compose` made is checked once more where it is sent
+//! (`ops/premium.rs`, from `ops/messages.rs`): over the limit there, the message is dropped
+//! without a word and its text is gone. The loader notes the text both are given and answers a
+//! higher limit inside them alone.
 
 use crate::{
     Found,
@@ -14,6 +16,8 @@ use crate::{
 };
 
 const SOURCE: &str = "crates/expressions/src/compose.rs";
+const CHECK: &str = "crates/client/src/ops/premium.rs";
+const SENDERS: &str = "crates/client/src/ops/messages.rs";
 const PLAIN: u64 = 2000;
 const NITRO: u64 = 4000;
 /// Most bytes and first steps of the limit's function.
@@ -22,6 +26,8 @@ const HEAD: usize = 12;
 /// Where `compose` takes the text, and the most arguments the loader's hook passes on.
 const TEXT: usize = 3;
 pub const ARGS: usize = 12;
+/// Where the check of a sent message takes the text; its length follows, and nothing after it.
+const SENT_TEXT: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SendLimit {
@@ -29,6 +35,8 @@ pub struct SendLimit {
     pub limit: usize,
     /// `fn(out, _, _, text: *const u8, len: usize, uploads: bool, ..)`: the message to send.
     pub compose: usize,
+    /// `fn(out, _, text: *const u8, len: usize)`: whether a composed message may be sent.
+    pub sent: usize,
 }
 
 /// Locates [`SendLimit`].
@@ -49,13 +57,30 @@ pub fn send_limit(ix: &Index<'_>) -> Found<SendLimit> {
     if args > ARGS {
         return Err(format!("{compose:?} takes {args} arguments"));
     }
-    for at in [limit.start, compose.start] {
+    // It asks for the limit itself, or through the small function that also counts the text.
+    let mut asks: Vec<usize> = limit.callers().iter().map(|f| f.start).collect();
+    asks.push(limit.start);
+    let senders = ix.source(SENDERS);
+    let sent = ix
+        .source(CHECK)
+        .filter(|f| f.calls().iter().any(|c| asks.contains(c)))
+        .filter(|f| !f.callers().and(&senders).is_empty())
+        .one("check of a sent message")?;
+    let takes = |arg| crate::locate::kept(ix, &sent, arg, HEAD);
+    if !takes(SENT_TEXT) || !takes(SENT_TEXT + 1) {
+        return Err(format!("{sent:?} takes no text"));
+    }
+    if crate::locate::places(ix, &sent).is_some_and(|n| n > SENT_TEXT + 2) {
+        return Err(format!("{sent:?} takes more than a text"));
+    }
+    for at in [limit.start, compose.start, sent.start] {
         crate::locate::entry_hookable(ix, at)?;
         super::floats::no_floats(ix, at)?;
     }
     Ok(SendLimit {
         limit: limit.start,
         compose: compose.start,
+        sent: sent.start,
     })
 }
 

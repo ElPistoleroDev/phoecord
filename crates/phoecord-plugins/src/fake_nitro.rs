@@ -899,7 +899,7 @@ mod tests {
         let mut extra = Vec::new();
         chain.dispatch(&mut host, "READY", &mut ready(0), &mut extra);
         assert_eq!(
-            view.real_premium(),
+            view.real_premium(1),
             Some(0),
             "not the tier the client is told"
         );

@@ -4623,10 +4623,13 @@ pub fn character_counter_surface(
     };
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    let own = phoecord_plugins::character_counter::shared_tier();
+    let own = phoecord_plugins::character_counter::shared_tiers();
     let settings = character_counter::Settings {
         effects,
-        tier: Box::new(move || phoecord_plugins::character_counter::real_tier(&own)),
+        tier: Box::new(move || {
+            let account = crate::hooks::shown_account::among(&own.accounts())?;
+            phoecord_plugins::character_counter::real_tier(&own, account)
+        }),
         enabled: Box::new(|| {
             crate::start::engine()
                 .map(|e| e.cfg().is_enabled(ID))

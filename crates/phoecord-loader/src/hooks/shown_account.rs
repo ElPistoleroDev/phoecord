@@ -205,6 +205,17 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for Arc<ShownAccount<M>> {
     }
 }
 
+/// The account on screen among the `known` ones; `None` when nobody can say.
+pub fn among(known: &std::collections::BTreeSet<u64>) -> Option<u64> {
+    if known.len() < 2 {
+        return known.first().copied();
+    }
+    match phoecord_transport::on_screen::shown(known, None)[..] {
+        [account] => Some(account),
+        _ => None,
+    }
+}
+
 /// How often the account is said again: the proxy may have started anew.
 const AGAIN_EVERY: Duration = Duration::from_secs(10);
 

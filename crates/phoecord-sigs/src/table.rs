@@ -733,6 +733,7 @@ impl Layouts {
             send_limit: locate::send_limit::send_limit(ix).map(|l| locate::send_limit::SendLimit {
                 limit: rva(l.limit),
                 compose: rva(l.compose),
+                sent: rva(l.sent),
             }),
             format_bar: locate::format_bar::format_bar(ix).map(|b| locate::format_bar::FormatBar {
                 list: rva(b.list),
