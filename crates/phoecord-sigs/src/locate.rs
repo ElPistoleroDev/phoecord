@@ -47,6 +47,8 @@ pub(crate) mod floats;
 #[cfg(desktop_locators)]
 pub mod folder_icon;
 #[cfg(desktop_locators)]
+pub mod format_bar;
+#[cfg(desktop_locators)]
 pub mod forward;
 #[cfg(desktop_locators)]
 pub mod frames;
@@ -134,6 +136,8 @@ pub mod scroll;
 pub mod selectable;
 #[cfg(desktop_locators)]
 pub mod self_mute;
+#[cfg(desktop_locators)]
+pub mod send_limit;
 #[cfg(desktop_locators)]
 pub mod serde_layout;
 #[cfg(desktop_locators)]

@@ -362,6 +362,8 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "message author",
     "pending delete",
     "gif picker start",
+    "send limit",
+    "format bar",
     "attach button",
     "dm name",
     "voice row flags",
@@ -482,6 +484,14 @@ pub struct Layouts {
     /// (`locate::gif_picker_start`, `hooks::gif_picker_start`), the constructor as an RVA.
     #[serde(default = "not_decoded")]
     pub gif_picker_start: Found<locate::gif_picker_start::GifPickerStart>,
+    /// The check of a message's length in the message box, for SplitLargeMessages
+    /// (`locate::send_limit`, `hooks::send_limit`), as RVAs.
+    #[serde(default = "not_decoded")]
+    pub send_limit: Found<locate::send_limit::SendLimit>,
+    /// The bar over selected text in the message box, for FormattingBar (`locate::format_bar`,
+    /// `hooks::format_bar`), as RVAs.
+    #[serde(default = "not_decoded")]
+    pub format_bar: Found<locate::format_bar::FormatBar>,
     /// The search box's menu, for BetterSearch's filters in it (`locate::search_menu`,
     /// `hooks::search_menu`): its list, a row's drawing and its choice, as RVAs.
     #[serde(default = "not_decoded")]
@@ -624,6 +634,8 @@ impl Layouts {
             message_author: Err(why.to_owned()),
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
+            send_limit: Err(why.to_owned()),
+            format_bar: Err(why.to_owned()),
             search_menu: Err(why.to_owned()),
             attach_button: Err(why.to_owned()),
             codec_list: Err(why.to_owned()),
@@ -717,6 +729,16 @@ impl Layouts {
                     new: rva(start.new),
                     ..start
                 }
+            }),
+            send_limit: locate::send_limit::send_limit(ix).map(|l| locate::send_limit::SendLimit {
+                limit: rva(l.limit),
+                compose: rva(l.compose),
+            }),
+            format_bar: locate::format_bar::format_bar(ix).map(|b| locate::format_bar::FormatBar {
+                list: rva(b.list),
+                label: rva(b.label),
+                active: rva(b.active),
+                wrap: rva(b.wrap),
             }),
             search_menu: locate::search_menu::search_menu(ix).map(|m| {
                 locate::search_menu::SearchMenu {
@@ -917,6 +939,20 @@ impl Layouts {
             (
                 "gif picker start",
                 self.gif_picker_start
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "send limit",
+                self.send_limit
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "format bar",
+                self.format_bar
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
