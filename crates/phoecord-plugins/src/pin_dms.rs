@@ -34,7 +34,8 @@
 //! **A pinned DM the client does not list (P.5).** A DM that was closed is not in `READY`, and
 //! an id the list hook adds for it draws an empty row, since the client holds no such channel
 //! (2.3.19's live runs). So the plugin keeps the recipient of each pinned DM ([`KV_SAVED`], from
-//! `READY`'s `private_channels` and `users`, `CHANNEL_CREATE` and the pin itself) and, after a
+//! `READY`'s `private_channels` and `users`, the DMs `READY_SUPPLEMENTAL` adds to them
+//! (`lazy_private_channels`), `CHANNEL_CREATE` and the pin itself) and, after a
 //! `READY` that lacks one, sends the client a `CHANNEL_CREATE` of that DM of its own
 //! ([`channel_create`]), as the gateway does when a DM is opened. Only the client is told:
 //! nothing is sent to Discord, so the DM stays closed for the account and on other clients. Its
@@ -52,7 +53,7 @@
 
 pub mod categories;
 
-use crate::state::dispatch_data;
+use crate::state::{dispatch_data, private_channels, recipient_ids};
 use categories::Category;
 use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
@@ -652,25 +653,29 @@ pub fn recipient(channel: &Val, users: &[Val]) -> Option<Val> {
     if channel.get("type").and_then(Val::as_i64) != Some(1) {
         return None;
     }
-    let user = match channel.get("recipients").map(Val::as_list) {
-        Some(list) if !list.is_empty() => list[0].clone(),
-        _ => {
-            let id = channel
-                .get("recipient_ids")?
-                .as_list()
-                .first()?
-                .snowflake()?;
-            users.iter().find(|u| u.id_at(&["id"]) == Some(id))?.clone()
+    let whole = channel
+        .get("recipients")
+        .and_then(|list| list.as_list().first())
+        .filter(|u| u.id_at(&["id"]).is_some());
+    let user = match whole {
+        Some(user) => user,
+        None => {
+            let id = *recipient_ids(channel).first()?;
+            users.iter().find(|u| u.id_at(&["id"]) == Some(id))?
         }
     };
-    user.id_at(&["id"])?;
+    Some(kept_fields(user))
+}
+
+/// The [`USER_FIELDS`] of a user.
+fn kept_fields(user: &Val) -> Val {
     let mut out = Val::map();
     for key in USER_FIELDS {
         if let Some(v) = user.get(key) {
             out.set(key, v.clone());
         }
     }
-    Some(out)
+    out
 }
 
 /// A `CHANNEL_CREATE` of the DM `channel` with `user`, shaped as the gateway's, its `s` that of
@@ -744,6 +749,9 @@ pub struct PinDms {
     pins: Arc<Pins>,
     /// The recipient of each one-to-one DM seen in this run, by channel.
     recipients: Mutex<HashMap<u64, Val>>,
+    /// Each account's users of `READY` ([`USER_FIELDS`]), until its `READY_SUPPLEMENTAL`, whose
+    /// DMs name them by id only.
+    users: Mutex<HashMap<Option<u64>, Vec<Val>>>,
     /// The pinned DMs' recipients, as the store keeps them; `None` until read.
     saved: Mutex<Option<HashMap<u64, Val>>>,
     /// The category dialog that is open.
@@ -786,6 +794,7 @@ impl PinDms {
             manifest: m,
             pins,
             recipients: Mutex::new(HashMap::new()),
+            users: Mutex::new(HashMap::new()),
             saved: Mutex::new(None),
             dialog: Mutex::new(None),
             migrated: Mutex::new(false),
@@ -930,13 +939,48 @@ impl PinDms {
         if channel.get("type").and_then(Val::as_i64) != Some(1) {
             return;
         }
-        let other = channel
-            .get("recipient_ids")
-            .and_then(|ids| ids.as_list().first().and_then(Val::snowflake))
-            .or_else(|| channel.get("recipients")?.as_list().first()?.id_at(&["id"]));
+        let other = recipient_ids(channel).first().copied();
         if let (Some(id), Some(user)) = (channel.id_at(&["id"]), other) {
             self.pins.see_dm(account, user, id);
         }
+    }
+
+    /// Remembers the DMs a login of `account` lists, and their recipients (looked up in `users`);
+    /// gives the ids of the listed channels.
+    fn see_login(&self, account: Option<u64>, d: &Val, users: &[Val]) -> Vec<u64> {
+        let mut open = Vec::new();
+        for c in private_channels(d) {
+            self.see_channel(account, c);
+            if let Some(id) = c.id_at(&["id"]) {
+                open.push(id);
+                if let Some(user) = recipient(c, users) {
+                    self.note_recipient(id, user);
+                }
+            }
+        }
+        open
+    }
+
+    /// `READY_SUPPLEMENTAL`: the DMs `READY` left out, beside the ones it named.
+    fn ready_rest(&self, host: &mut dyn Host, d: &Val) {
+        let account = host.self_id();
+        let users = self.users().remove(&account).unwrap_or_default();
+        let open = self.see_login(account, d, &users);
+        if open.is_empty() {
+            return;
+        }
+        host.log(&format!(
+            "pin_dms: {} DM(s) came after READY, {} one-to-one DM(s) known",
+            open.len(),
+            self.pins.dms().len()
+        ));
+        self.note_owner(host, account, open.into_iter().map(|id| (id, true)));
+        host.kv_set(KV_DMS, self.pins.dms_value());
+        self.keep_saved(host);
+    }
+
+    fn users(&self) -> MutexGuard<'_, HashMap<Option<u64>, Vec<Val>>> {
+        self.users.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The one-to-one DM with `user`: the one seen, else asked of the client's own DM list.
@@ -1242,7 +1286,10 @@ impl Plugin for PinDms {
         match event {
             // The first event of a session: the pins are read then.
             EventKind::Dispatch { name } => {
-                matches!(*name, "READY" | "CHANNEL_CREATE" | TIMER_EVENT)
+                matches!(
+                    *name,
+                    "READY" | "READY_SUPPLEMENTAL" | "CHANNEL_CREATE" | TIMER_EVENT
+                )
             }
             EventKind::Ui { name } => matches!(
                 *name,
@@ -1273,20 +1320,9 @@ impl Plugin for PinDms {
             } else if name == "READY" {
                 let account = data.id_at(&["user", "id"]).or_else(|| host.self_id());
                 let users = data.get("users").map(Val::as_list).unwrap_or_default();
-                let mut open = Vec::new();
-                for c in data
-                    .get("private_channels")
-                    .map(Val::as_list)
-                    .unwrap_or_default()
-                {
-                    self.see_channel(account, c);
-                    if let Some(id) = c.id_at(&["id"]) {
-                        open.push(id);
-                        if let Some(user) = recipient(c, users) {
-                            self.note_recipient(id, user);
-                        }
-                    }
-                }
+                let open = self.see_login(account, data, users);
+                let users = users.iter().map(kept_fields).collect();
+                self.users().insert(account, users);
                 // P.5: the pinned DMs the client was not given come back as their own
                 // `CHANNEL_CREATE`, after this `READY`: this account's own, not another's.
                 self.note_owner(host, account, open.iter().map(|id| (*id, true)));
@@ -1317,6 +1353,8 @@ impl Plugin for PinDms {
                     // A read-only host has no timers, and nothing to bring back.
                     let _ = host.schedule_as_event(OWNERS_MS, OWNERS_TAG);
                 }
+            } else if name == "READY_SUPPLEMENTAL" {
+                self.ready_rest(host, data);
             } else {
                 let account = host.self_id();
                 self.see_channel(account, data);
@@ -1621,6 +1659,66 @@ mod tests {
         assert_eq!(loader.dm_of(7), Some(10));
         loader.note_listed(&[5, 20]);
         assert_eq!(loader.dm_of(7), Some(20));
+    }
+
+    fn feed_supplemental(p: &PinDms, h: &mut Rec, d: &str) {
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "READY_SUPPLEMENTAL"
+        }));
+        let mut payload = j(&format!(
+            r#"{{"op":0,"s":2,"t":"READY_SUPPLEMENTAL","d":{d}}}"#
+        ));
+        let mut extra = Vec::new();
+        p.on_event(
+            h,
+            Event::Dispatch {
+                name: "READY_SUPPLEMENTAL",
+                payload: &mut payload,
+                extra: &mut extra,
+            },
+        );
+        assert!(extra.is_empty());
+    }
+
+    /// Discord may leave `READY`'s list empty (or short) and send the rest right after it.
+    #[test]
+    fn dms_that_come_after_ready_are_known_beside_readys() {
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        h.kv_set(KV_PINNED, j(r#"["20"]"#));
+        let p = PinDms::with_model(Arc::new(Pins::default()));
+        // `READY` names the user of DM 20, but not the DM.
+        let mut first = ready_of(1, &[(10, 7)]);
+        first.get_mut("d").unwrap().set(
+            "users",
+            j(r#"[{"id":"7","username":"user7"},{"id":"8","username":"user8","email":"x"}]"#),
+        );
+        feed_ready(&p, &mut h, &mut first);
+        assert_eq!(p.pins.dm_of(8), None);
+        feed_supplemental(
+            &p,
+            &mut h,
+            r#"{"lazy_private_channels":[
+                {"id":"20","type":1,"recipient_ids":["8"]},
+                {"id":"21","type":1,"recipients":["9"]},
+                {"id":"22","type":3,"recipient_ids":["8","9"]}]}"#,
+        );
+        assert_eq!(p.pins.dm_of(7), Some(10), "READY's stay");
+        assert_eq!(p.pins.dm_of(8), Some(20));
+        assert_eq!(p.pins.dm_of(9), Some(21));
+        // The loader's copy learns them too, and the pinned one is this account's, its user kept.
+        let loader = Pins::default();
+        loader.refresh_dms(h.kv_get(KV_DMS));
+        assert_eq!(loader.dm_of(8), Some(20));
+        assert!(owners(&h)[&20][&1]);
+        let saved = h.kv_get(KV_SAVED).unwrap();
+        assert_eq!(saved.str_at(&["20", "username"]), Some("user8"));
+        assert!(saved.get("20").unwrap().get("email").is_none());
+        // Without a list it changes nothing.
+        feed_supplemental(&p, &mut h, r#"{"guilds":[]}"#);
+        assert_eq!(p.pins.dm_of(8), Some(20));
     }
 
     #[test]
