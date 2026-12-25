@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Discord Canary 2.0.102209 and 2.0.102213: PhoeCord's buttons in the server list, PlainFolderIcon and MentionAvatars did not work there, nor did the marks that need the open server (ForceOwnerCrown, ShowHiddenThings), and on 2.0.102213 StreamerModeOnStream. Discord rewrote how it names the server list's entries and builds an emoji's address; PhoeCord finds both again, and the builds are supported. Not seen live yet.
+
 ## [1.5.10] - 2026-12-25
 
 ### Added
