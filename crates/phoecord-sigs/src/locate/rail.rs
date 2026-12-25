@@ -109,14 +109,14 @@ pub struct OpenServer {
 pub fn open_server(ix: &Index<'_>) -> Found<OpenServer> {
     let item = item(ix)?;
     let rail = ix.isa.slot_arg(0).ok_or("no register for the rail")?;
-    let fields = open_fields(&ix.func(item)?.steps(), rail);
+    let fields = open_fields(ix.isa, &ix.func(item)?.steps(), rail);
     let field = one("the open server's field in the server list", &fields)?;
     Ok(OpenServer { item, field })
 }
 
 /// The offsets [`open_server`] is read at in the entry function's `steps`, `rail` being the
 /// register the function takes the rail in.
-fn open_fields(steps: &[Step], rail: Reg) -> Vec<isize> {
+fn open_fields(isa: Isa, steps: &[Step], rail: Reg) -> Vec<isize> {
     // The function is large and branches a lot, so a straight walk loses the rail's register to
     // writes on other paths: the rail is the argument register and the register it is copied into
     // at the head, before anything else is written to it.
@@ -140,7 +140,7 @@ fn open_fields(steps: &[Step], rail: Reg) -> Vec<isize> {
         return fields;
     }
     // Linux Canary 2.0.102209 keeps the rail in the frame and loads it again where it is needed.
-    let runs = reloads(steps, held);
+    let runs = reloads(isa, steps, held);
     tagged_words(steps, |at, reg| {
         runs.iter()
             .any(|&(from, to, run)| run == reg && from < at && at <= to)
@@ -151,9 +151,15 @@ fn open_fields(steps: &[Step], rail: Reg) -> Vec<isize> {
 const RSP: Reg = 4;
 
 /// Where a register holds the rail again, loaded from the frame word the head kept it in: `(load,
-/// last step it holds in, register)`. Only a word that nothing else in the function writes, or
-/// takes the address of, and only up to the register's next write, a call or a jump away.
-fn reloads(steps: &[Step], held: impl Fn(usize, Reg) -> bool) -> Vec<(usize, usize, Reg)> {
+/// last step it holds in, register)`. Only a word that no other general-purpose store in the
+/// function writes, and nothing takes the address of, and only up to the register's next write, a
+/// call that may change it or a jump away. Linux Canary 2.0.102216 loads it into `r15`, which the
+/// call before the open server's words keeps.
+fn reloads(
+    isa: Isa,
+    steps: &[Step],
+    held: impl Fn(usize, Reg) -> bool,
+) -> Vec<(usize, usize, Reg)> {
     let kept_at = steps
         .iter()
         .enumerate()
@@ -201,8 +207,9 @@ fn reloads(steps: &[Step], held: impl Fn(usize, Reg) -> bool) -> Vec<(usize, usi
                     .iter()
                     .position(|step| {
                         step.writes & 1 << reg != 0
-                            || flow::calls(step)
-                            || matches!(step.op, Op::Jump(_))
+                            || flow::calls(step) && isa.caller_saved() & 1 << reg != 0
+                            || matches!(step.op, Op::Jump(_) | Op::Ret)
+                            || flow::jumps_away(step)
                     })
                     .map_or(steps.len(), |after| at + 1 + after);
                 Some((at, to, reg))
@@ -592,7 +599,8 @@ mod tests {
         let code = parts.concat();
         let end = BASE + code.len();
         let isa = Isa::X86_64 { win64: false };
-        open_fields(&op::decode(&image(Format::Elf, code), isa, BASE, end), RAIL)
+        let steps = op::decode(&image(Format::Elf, code), isa, BASE, end);
+        open_fields(isa, &steps, RAIL)
     }
 
     #[test]
@@ -619,5 +627,33 @@ mod tests {
     fn a_reloaded_register_holds_the_rail_until_it_is_written() {
         // xor eax, eax after the reload.
         assert!(fields(&[&KEEP, &CLEAR_RSI, &READ[..5], &[0x31, 0xC0], &READ[5..]]).is_empty());
+    }
+
+    /// Linux Canary 2.0.102216: the rail read back into `r15`.
+    const RELOAD_R15: [u8; 5] = [0x4C, 0x8B, 0x7C, 0x24, 0x08]; // mov r15, [rsp+8]
+    const CALL: [u8; 6] = [0xFF, 0x15, 0, 0, 0, 0]; // call [rip]
+    /// And the open server read through it.
+    const READ_R15: [u8; 18] = [
+        0x49, 0x8B, 0x8F, 0x78, 0x07, 0, 0, // mov rcx, [r15+0x778]
+        0x49, 0x8B, 0x87, 0x80, 0x07, 0, 0, // mov rax, [r15+0x780]
+        0x48, 0x83, 0xF9, 0x01, // cmp rcx, 1
+    ];
+
+    #[test]
+    fn a_reload_a_call_keeps_holds_the_rail_past_it() {
+        assert_eq!(
+            fields(&[&KEEP, &CLEAR_RSI, &RELOAD_R15, &CALL, &READ_R15]),
+            [0x778]
+        );
+    }
+
+    #[test]
+    fn a_reload_a_call_may_change_or_a_jump_leaves_is_not_read_through() {
+        // rax is the call's to change.
+        assert!(fields(&[&KEEP, &CLEAR_RSI, &READ[..5], &CALL, &READ[5..]]).is_empty());
+        // jmp rax, ret and jmp +0: what follows is another path.
+        for away in [&[0xFF, 0xE0][..], &[0xC3], &[0xEB, 0x00]] {
+            assert!(fields(&[&KEEP, &CLEAR_RSI, &RELOAD_R15, away, &READ_R15]).is_empty());
+        }
     }
 }
