@@ -7,6 +7,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Canary 2.0.102220: the channel list's rows, the colours of names in voice channels (RoleColorEverywhere) and the buttons in the message toolbar are found again on Windows.
+- VoiceMessages: a recording that could not be sent (no connection, an error from Discord) stays in the window to be sent again. Until now it was thrown away.
+- VoiceMessages: when the microphone is pulled out, the recording ends and what it has is kept. Until now the window went on showing a recording.
+- Quick CSS: a file saved again without a change at the moment it is switched on is applied.
+- CollapsibleUI: "Hide everything" works at the first press when the server list is hidden in the settings but is a row (HorizontalServerList). A key for a part that cannot be hidden here no longer changes its setting.
 
 ## [1.6.0] - 2026-12-25
 

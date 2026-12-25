@@ -23,7 +23,8 @@
 //! macOS) the loader leaves the button out. While it records the window shows a red mark,
 //! the time and the level of the last seconds, and the button is lit ([`recording`]). A take can
 //! be listened to before it is sent. A recording also ends when another channel is shown: the
-//! take stays, and still goes to the channel it was started for, as the window then says.
+//! take stays, and still goes to the channel it was started for, as the window then says. One that
+//! could not be sent stays in the window too.
 //!
 //! The microphone is the setting `microphone` (its name or a part of it), also picked in the
 //! window; empty, or one that is not there: the system's default.
