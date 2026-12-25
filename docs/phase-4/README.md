@@ -6,10 +6,11 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks for release 1.5.12: 1 closed as not needed (4.2.6), 20 in work.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.6.0: 1 closed as not needed (4.2.6), 20 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
+- Everything here ships together in one release, 1.6.0, once every task is closed; it is announced as an event.
 - New plugins, settings and effects are off by default. Safe mode is on, because it protects, and is easy to switch off.
 - VoiceTimeMachine records one mixed track without the user's own microphone, writes nothing to disk until the user saves, and always shows that it records.
 - Previews of received links tell the user that the mirror sees their IP address and the links.

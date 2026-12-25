@@ -19,7 +19,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | [Phase 2](phase-2/README.md) | 79, closed 25.12.2026 | none |
 | [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 put off (P.86) | none |
 | [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc), 3.5.2 (Windows Canary, ken); 3.4.6 deferred |
-| [Phase 4](phase-4/README.md) | 21 | 20 in work, for 1.5.12 (Nanda) |
+| [Phase 4](phase-4/README.md) | 21 | 20 in work, for 1.6.0 (Nanda) |
 
 ---
 
@@ -45,7 +45,7 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 ## Phase 4. Users' wishes
 
-Picked by the owner on 25.12.2026, for 1.5.12: safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds. Tasks: [`phase-4/README.md`](phase-4/README.md).
+Picked by the owner on 25.12.2026, for 1.6.0: safe mode, new chat and voice tools, themes by link, Quick CSS, icon packs, animated backgrounds. Tasks: [`phase-4/README.md`](phase-4/README.md).
 
 ---
 
