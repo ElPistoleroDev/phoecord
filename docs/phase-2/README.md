@@ -6,7 +6,7 @@ The work plan from Phoenix Canary to v1.0, written 25.11.2026 at Nanda's request
 
 ## Status
 
-25.12.2026, release 1.5.10: **79 tasks: 74 closed, 3 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (2.3.18's rest, 2.4.16, 2.4.24), 1 closed without its check (2.4.8), 1 open (2.4.34).**
+25.12.2026, release 1.5.11: **79 tasks: 74 closed, 3 moved to [`docs/phase-2-plugins/`](../phase-2-plugins/README.md) (2.3.18's rest, 2.4.16, 2.4.24), 1 closed without its check (2.4.8), 1 open (2.4.34).**
 
 - **v1.0** was released as `1.0.0` on 12.12.2026 (2.4.7). What each release brought: [`docs/releases/`](../releases/) and [`docs/CHANGELOG.md`](../CHANGELOG.md).
 - **Open: 2.4.34** (ken), the locators Linux still missed (#1112, #1226): all 325 it needs are found since 2026-12-24, and the hooks wait for a live check on Linux. Windows has none left: Stable 2.0.102170 and Canary 2.0.102213 are at 337 of 337 in `phoecord sigs`. The history of each task is in [the archive](../re/notes/plan-phase-2-2026-12-22.md).

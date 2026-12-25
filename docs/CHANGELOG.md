@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.5.11] - 2026-12-25
+
 ### Added
 
 - TextReplace (`text_replace`): settings editor and live rule tester inside the plugin's `⚙` modal in PhoeCord → Plugins (searchable simple and regex rule lists, expandable rule editor, `↑`/`↓` reorder, live regex error alerts, live preview, applies without restarting Discord); `string_rules` and `regex_rules` are also carried by Vencord import (`phoecord import-vencord` and the installer's Plugins tab) and **Backup & Restore**. By Nescabir (#1287). The editor is seen live on Windows, Stable 2.0.102170.
