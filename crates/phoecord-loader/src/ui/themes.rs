@@ -139,7 +139,7 @@ impl From<std::io::Error> for ThemeError {
 }
 
 /// Whether `id` is a bare file stem: not empty, no path separator, not `.` or `..`.
-pub(super) fn is_bare_id(id: &str) -> bool {
+pub(crate) fn is_bare_id(id: &str) -> bool {
     !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', ':', '\0'])
 }
 
@@ -225,6 +225,8 @@ pub fn save_new(dir: &Path, name: &str, text: &str) -> Result<String, ThemeError
         id = format!("{base}-{n}");
         n += 1;
     }
+    // A deleted theme of this name may have come from a link; this one did not.
+    crate::theme::link::forget(dir, &id);
     Ok(id)
 }
 
@@ -566,7 +568,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
 const RECORD_FILE: &str = ".shipped";
 
 /// SHA-256 of `bytes` with CR removed (so a CRLF checkout hashes like the LF one), as hex.
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let lf: Vec<u8> = bytes.iter().copied().filter(|b| *b != b'\r').collect();
     Sha256::digest(&lf)

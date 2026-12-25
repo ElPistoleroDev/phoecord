@@ -39,7 +39,10 @@ mod css_color;
 #[cfg(test)]
 mod cyberpunk_elements;
 pub mod elements;
+#[cfg(feature = "links")]
+pub mod fetch;
 pub mod import;
+pub mod link;
 #[cfg(test)]
 mod midnight_elements;
 #[cfg(test)]
@@ -131,6 +134,8 @@ impl Hsla {
 pub struct Theme {
     /// `name`, or the file name without `.toml`.
     pub name: String,
+    /// `author`: who made it.
+    pub author: Option<String>,
     /// Phoenix palette token name → colour, sorted by name.
     pub colors: BTreeMap<String, Hsla>,
     /// `[remap]`: colours outside the palette, hex → hex (3.1.4, [`remap`]).
@@ -533,14 +538,18 @@ impl Theme {
             }
             None => fallback_name.to_string(),
         };
+        let author = match table.get("author") {
+            Some(toml::Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+            _ => None,
+        };
         for key in table.keys() {
             if !matches!(
                 key.as_str(),
-                "name" | "colors" | "remap" | "background" | "elements"
+                "name" | "author" | "colors" | "remap" | "background" | "elements"
             ) {
                 problems.push(Problem {
                     key: key.clone(),
-                    reason: "unknown key (only `name`, `[colors]`, `[remap]`, `[background]` \
+                    reason: "unknown key (only `name`, `author`, `[colors]`, `[remap]`, `[background]` \
                              and `[elements]`)"
                         .into(),
                 });
@@ -603,6 +612,7 @@ impl Theme {
         Ok((
             Theme {
                 name,
+                author,
                 colors,
                 remap,
                 background,

@@ -137,14 +137,16 @@ dll = [
     "dep:phoecord-plugins",
     "dep:phoecord-i18n",
     "dep:phoecord-catalog",
-    "dep:ureq",
+    "links",
     "dep:image",
     "dep:windows",
     "dep:windows-numerics",
 ]
 # What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`):
 # the CLI's proxy runs the plugins on the proxy transport.
-player = ["dep:phoecord-plugins", "dep:ureq"]
+player = ["dep:phoecord-plugins", "dep:phoecord-transport", "links"]
+# Themes and icon packs from a link (`theme::fetch`): the setup window, the CLI and the DLL.
+links = ["dep:ureq"]
 
 [dev-dependencies]
 phoecord-plugin-runtime.workspace = true

@@ -80,7 +80,16 @@ pub struct Imported {
 impl Imported {
     /// The `theme.toml` text: `name`, then `[colors]` in field order.
     pub fn to_toml(&self, name: &str) -> String {
-        let mut out = format!("name = {}\n\n[colors]\n", toml_str(name));
+        self.to_toml_by(name, None)
+    }
+
+    /// [`Imported::to_toml`] with who made the theme.
+    pub fn to_toml_by(&self, name: &str, author: Option<&str>) -> String {
+        let mut out = format!("name = {}\n", toml_str(name));
+        if let Some(author) = author {
+            out.push_str(&format!("author = {}\n", toml_str(author)));
+        }
+        out.push_str("\n[colors]\n");
         for (k, v) in &self.colors {
             let key = if k.contains('.') {
                 toml_str(k)
