@@ -355,6 +355,24 @@ fn under_a_window(tree_taken: bool) {
         }
     };
 
+    // Making a device and the shaders takes a while the first time.
+    let showing = || {
+        let start = Instant::now();
+        while super::super::status() != Status::Showing {
+            assert!(start.elapsed() < Duration::from_secs(10), "it never shows");
+            pump(Duration::from_millis(50));
+        }
+    };
+
+    let ended = || {
+        let start = Instant::now();
+        while lock().running {
+            assert!(start.elapsed() < Duration::from_secs(10), "it never ends");
+            pump(Duration::from_millis(50));
+        }
+        pump(Duration::from_millis(100));
+    };
+
     // The client's own picture.
     let gpu = Gpu::new(D3D_DRIVER_TYPE_HARDWARE).unwrap();
     // SAFETY: plain calls on live objects.
@@ -491,8 +509,8 @@ fn under_a_window(tree_taken: bool) {
     lock().settings.pause_unfocused = false;
     let look = super::super::follow(Some(&theme));
     assert_eq!(look, super::super::Look::default(), "nothing shown yet");
-    pump(Duration::from_millis(1500));
-    assert_eq!(super::super::status(), Status::Showing);
+    showing();
+    pump(Duration::from_millis(300));
     assert!(super::super::follow(Some(&theme)).covers);
     let first = shot(hwnd);
     pump(Duration::from_millis(2500));
@@ -547,8 +565,7 @@ fn under_a_window(tree_taken: bool) {
     // The switch off: idle at once, taken down after a second, the thread gone.
     assert_eq!(super::super::follow(None), super::super::Look::default());
     assert!(lock().running);
-    pump(Duration::from_millis(1600));
-    assert!(!lock().running);
+    ended();
     let after = shot(hwnd);
     println!("after: {:?}", at(&after, 400, 150));
     assert_eq!(
@@ -558,13 +575,12 @@ fn under_a_window(tree_taken: bool) {
     );
     // The window closed under a running layer.
     super::super::follow(Some(&theme));
-    pump(Duration::from_millis(800));
+    showing();
     // SAFETY: the test's own window.
     unsafe { DestroyWindow(hwnd) };
     pump(Duration::from_millis(700));
     assert_eq!(super::super::status(), Status::Showing);
     super::super::follow(None);
-    pump(Duration::from_millis(1600));
-    assert!(!lock().running);
+    ended();
     drop(lower);
 }

@@ -75,12 +75,13 @@ impl Drop for Window {
     }
 }
 
-/// The client's composition device, hooked as its import is.
+/// The client's composition device, made through this program's own import, which
+/// `early_install` hooks as it does the client's.
 pub(crate) fn client_device() -> IDCompositionDesktopDevice {
+    early_install();
+    assert_ne!(CREATE_DEVICE.at.load(Ordering::SeqCst), 0, "the import");
     // SAFETY: a plain call; a device without a renderer makes trees.
-    let device: IDCompositionDesktopDevice = unsafe { DCompositionCreateDevice3(None) }.unwrap();
-    watch(&device);
-    device
+    unsafe { DCompositionCreateDevice3(None) }.unwrap()
 }
 
 /// The target, the root, the pages' visual and the backdrop.
