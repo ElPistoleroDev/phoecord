@@ -9,15 +9,15 @@
 //! committed.
 //!
 //! What this does **not** do, because 5.1.3 only needs to prove the loader runs: merge the
-//! other splits, touch the access gate, or sign with anything stronger than a plain JAR (v1)
-//! signature — `apksigner` and `zipalign` are not installed on this machine. Whether a v1-only,
-//! unaligned split installs and starts is for 5.1.4, on a real phone.
+//! other splits or touch the access gate. Whether the result installs and starts is for 5.1.4,
+//! on a real phone.
 
 mod apk;
 mod needed;
+mod sdk;
+mod sign;
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::{env, fs};
 
 use anyhow::{Context, bail, ensure};
@@ -27,10 +27,6 @@ use anyhow::{Context, bail, ensure};
 const INJECTED: &str = "libpcl.so";
 const REPLACED: &str = "liblog.so";
 const TARGET_ENTRY: &str = "lib/arm64-v8a/libapp.so";
-const KEYSTORE_ALIAS: &str = "phoecord";
-/// A local, throwaway password for a key that exists only to let one person sideload their own
-/// patched copy of their own app; it protects nothing a stranger could use against them.
-const KEYSTORE_PASSWORD: &str = "phoecord-android-trial";
 
 const USAGE: &str = "usage: phoecord-android-patcher --loader <libpcl.so> --out <patched.apk> \
                       [--keystore <path>] <arm64-v8a split.apk>";
@@ -64,9 +60,11 @@ fn run() -> anyhow::Result<()> {
     let at = needed::rename(&mut libapp, REPLACED, INJECTED)?;
     println!("renamed DT_NEEDED {REPLACED} -> {INJECTED} at file offset {at} of {TARGET_ENTRY}");
 
+    let unsigned = args.out.with_extension("unsigned");
+    let aligned = args.out.with_extension("aligned");
     apk::rebuild(
         &args.apk,
-        &args.out,
+        &unsigned,
         Some(&apk::Patch {
             entry: TARGET_ENTRY,
             bytes: &libapp,
@@ -74,7 +72,10 @@ fn run() -> anyhow::Result<()> {
             added_bytes: &loader_bytes,
         }),
     )?;
-    sign(&args.out, &args.keystore)?;
+    let tools = sdk::Tools::find()?;
+    sign::Signer::new(&tools, &args.keystore)?.align_and_sign(&unsigned, &aligned, &args.out)?;
+    fs::remove_file(&unsigned)?;
+    fs::remove_file(&aligned)?;
     println!("wrote {}", args.out.display());
     println!(
         "signed with {}; install with `adb install {}` after uninstalling the Play Store Discord \
@@ -116,70 +117,4 @@ fn default_keystore() -> anyhow::Result<PathBuf> {
         .context("no local data directory on this platform; pass --keystore")?
         .join("phoecord")
         .join("android-signing.jks"))
-}
-
-fn sign(apk: &Path, keystore: &Path) -> anyhow::Result<()> {
-    ensure_keystore(keystore)?;
-    let status = Command::new("jarsigner")
-        .arg("-keystore")
-        .arg(keystore)
-        .args([
-            "-storepass",
-            KEYSTORE_PASSWORD,
-            "-sigalg",
-            "SHA256withRSA",
-            "-digestalg",
-            "SHA-256",
-        ])
-        .arg(apk)
-        .arg(KEYSTORE_ALIAS)
-        .status()
-        .context("running jarsigner (needs a JDK's bin on PATH)")?;
-    ensure!(
-        status.success(),
-        "jarsigner failed signing {}",
-        apk.display()
-    );
-    Ok(())
-}
-
-fn ensure_keystore(keystore: &Path) -> anyhow::Result<()> {
-    if keystore.exists() {
-        return Ok(());
-    }
-    if let Some(dir) = keystore.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    }
-    let status = Command::new("keytool")
-        .arg("-genkeypair")
-        .arg("-keystore")
-        .arg(keystore)
-        .args([
-            "-storepass",
-            KEYSTORE_PASSWORD,
-            "-keypass",
-            KEYSTORE_PASSWORD,
-            "-alias",
-            KEYSTORE_ALIAS,
-            "-keyalg",
-            "RSA",
-            "-keysize",
-            "2048",
-            "-validity",
-            "10000",
-            "-dname",
-            "CN=PhoeCord Android trial, OU=Phase 5, O=PhoeCord",
-        ])
-        .status()
-        .context("running keytool (needs a JDK's bin on PATH)")?;
-    ensure!(
-        status.success(),
-        "keytool failed making {}",
-        keystore.display()
-    );
-    println!(
-        "made a new signing key at {} (local only; never committed, never shared)",
-        keystore.display()
-    );
-    Ok(())
 }
