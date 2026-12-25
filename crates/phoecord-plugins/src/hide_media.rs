@@ -24,7 +24,7 @@ use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, UiEvent, Val, Verdict,
 };
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 const PLUGIN_ID: &str = "hide_media";
 /// The message menu entry (Vencord's hover button).
@@ -94,8 +94,30 @@ fn is_history(method: &str, route: &str) -> bool {
 
 pub struct HideMedia {
     manifest: Manifest,
-    /// The hidden ids, read from the store at the first need.
-    hidden: Mutex<Option<Hidden>>,
+    hidden: Arc<HiddenStore>,
+}
+
+/// The hidden ids, read from the plugin's store at its first need.
+#[derive(Default)]
+pub struct HiddenStore(Mutex<Option<Hidden>>);
+
+impl HiddenStore {
+    /// Whether HideMedia is on and hides message `id`, for a plugin that adds media to messages.
+    /// HideMedia sees each message before anything is added to it later, so its ids are loaded.
+    pub fn hides(&self, host: &dyn Host, id: u64) -> bool {
+        let hidden = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        hidden.as_ref().is_some_and(|h| h.contains(id))
+            && host.plugin_enabled(PLUGIN_ID) == Some(true)
+    }
+}
+
+/// The hidden ids of the built-in plugin. In this crate's tests each caller gets its own.
+pub fn shared_hidden() -> Arc<HiddenStore> {
+    static SHARED: OnceLock<Arc<HiddenStore>> = OnceLock::new();
+    if cfg!(test) {
+        return Arc::default();
+    }
+    SHARED.get_or_init(Arc::default).clone()
 }
 
 /// The hidden ids: a set to look them up, and the order they were hidden in.
@@ -154,6 +176,11 @@ impl Hidden {
 
 impl HideMedia {
     pub fn new() -> HideMedia {
+        HideMedia::with_store(shared_hidden())
+    }
+
+    /// A plugin that keeps the hidden ids in `hidden`.
+    pub fn with_store(hidden: Arc<HiddenStore>) -> HideMedia {
         let mut m = Manifest::new(
             PLUGIN_ID,
             "HideMedia",
@@ -170,13 +197,13 @@ impl HideMedia {
         ];
         HideMedia {
             manifest: m,
-            hidden: Mutex::new(None),
+            hidden,
         }
     }
 
     /// The hidden ids, loaded from the store once.
     fn with_hidden<R>(&self, host: &dyn Host, f: impl FnOnce(&mut Hidden) -> R) -> R {
-        let mut hidden = self.hidden.lock().unwrap_or_else(|e| e.into_inner());
+        let mut hidden = self.hidden.0.lock().unwrap_or_else(|e| e.into_inner());
         let set = hidden.get_or_insert_with(|| Hidden::load(host.kv_get(KEY)));
         f(set)
     }
