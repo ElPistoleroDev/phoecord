@@ -57,7 +57,7 @@ fn only_discord_plus_has_a_picture() {
             .background
             .expect("a [background]")
             .image,
-        Picture::Url("https://i.imgur.com/3AiL3yN.png".into())
+        Some(Picture::Url("https://i.imgur.com/3AiL3yN.png".into()))
     );
     for text in [DARK_MATTER, ANIME] {
         assert!(theme(text).background.is_none());
