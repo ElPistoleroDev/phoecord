@@ -608,7 +608,8 @@ mod tests {
         let frame = [
             level("app-body", None, Target::Div),
             level("", Some((1, 2)), Target::Div),
-            level("", Some((1, 3)), Target::Div),
+            // A component draws it, so it has no number among its parent's children.
+            level("", None, Target::Div),
         ];
         let hit = |path: &[Level], hidden| {
             rules.dark.rules.iter().any(|rule| {
@@ -622,8 +623,10 @@ mod tests {
             !hit(&frame, true),
             "pages of friends and forums are there too"
         );
-        let chat = [frame[0], frame[1], level("chat", Some((1, 3)), Target::Div)];
+        let chat = [frame[0], frame[1], level("chat", None, Target::Div)];
         assert!(!hit(&chat, false) && !hit(&chat, true));
+        let first = [frame[0], frame[1], level("", Some((1, 3)), Target::Div)];
+        assert!(!hit(&first, false), "the lists' own columns stay");
         let shown = Effect::of(now(&[Part::Servers]), Look::default()).css;
         assert!(!shown.unwrap().contains(PANEL_FRAME));
     }
