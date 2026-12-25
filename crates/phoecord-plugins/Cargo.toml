@@ -20,6 +20,8 @@ symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "o
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# GlobalBadges: the keys of PhoeCord's badge list.
+sha2 = "0.11"
 time = { workspace = true, features = ["local-offset"] }
 # TimezoneDB: local time in a named zone, from the bundled zone database (MIT or Unlicense).
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }

@@ -57,16 +57,15 @@ pub struct Connection {
     pub verified: bool,
 }
 
-/// A badge GlobalBadges put into the profile answer: its name and its picture's address (the
-/// client cannot draw another host's picture, so the name is what shows).
+/// A badge GlobalBadges put into the profile answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Badge {
     pub name: String,
+    /// The address of its picture.
+    pub image: String,
+    /// What a click opens.
     pub link: String,
 }
-
-/// The start of the ids GlobalBadges gives its badges.
-const BADGE_ID_PREFIX: &str = "phoecord_global_";
 
 /// A group DM you share with the user (MutualGroupDMs).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,7 +106,7 @@ pub struct Facts {
     /// The server the profile was opened in; `None` outside one.
     pub guild: Option<u64>,
     pub connections: Vec<Connection>,
-    /// Other client mods' badges (GlobalBadges).
+    /// PhoeCord's badges and other client mods' (GlobalBadges).
     pub badges: Vec<Badge>,
     /// ShowConnections' `iconSize` and `iconSpacing`; the defaults until [`Models::fill`] reads
     /// them for a user with linked accounts.
@@ -233,17 +232,14 @@ impl Facts {
             })
             .collect();
         let badges = body
-            .get("badges")
+            .get(phoecord_plugins::global_badges::KEY)
             .map(Val::as_list)
             .unwrap_or_default()
             .iter()
-            .filter(|b| {
-                b.str_at(&["id"])
-                    .is_some_and(|id| id.starts_with(BADGE_ID_PREFIX))
-            })
             .filter_map(|b| {
                 Some(Badge {
-                    name: b.str_at(&["description"])?.to_string(),
+                    name: b.str_at(&["name"])?.to_string(),
+                    image: b.str_at(&["image"]).unwrap_or_default().to_string(),
                     link: b.str_at(&["link"]).unwrap_or_default().to_string(),
                 })
             })

@@ -162,7 +162,7 @@ pub fn nodes(
             "platform_indicators" => platforms(facts, section, &palette),
             "view_icons" => pictures(user, facts, section, &palette, ctx),
             "show_connections" => connections(user, facts, section, &palette, ctx),
-            "global_badges" => badges(user, section, &palette, ctx),
+            "global_badges" => badges(user, facts, section, &palette, ctx),
             _ => rows(section, &palette),
         };
         if body.is_empty() {
@@ -291,21 +291,46 @@ fn connections(
     vec![Node::row(options.spacing.px(), icons).wrap_children()]
 }
 
-/// GlobalBadges: each badge's name; a click opens its picture.
-fn badges(user: u64, section: &Section, palette: &Palette, ctx: &mut Ctx<'_>) -> Vec<Node> {
-    let buttons: Vec<Node> = section
-        .rows
+/// GlobalBadges: each badge's picture, where the client's image element can be built, and its
+/// name; a click opens its link.
+fn badges(
+    user: u64,
+    facts: &Facts,
+    section: &Section,
+    palette: &Palette,
+    ctx: &mut Ctx<'_>,
+) -> Vec<Node> {
+    /// The side of a picture, in pixels.
+    const PICTURE: f32 = 18.0;
+    // The rows are the badges, in order.
+    let buttons: Vec<Node> = facts
+        .badges
         .iter()
+        .zip(&section.rows)
         .enumerate()
-        .map(|(i, row)| match &row.action {
-            Some(Action::OpenUrl(url)) if ctx.clickable => {
-                let press = ctx.press(
+        .map(|(i, (badge, row))| {
+            let press = match &row.action {
+                Some(Action::OpenUrl(url)) if ctx.clickable => Some(ctx.press(
                     format!("pc-pf-badge-{user}-{i}"),
                     ProfileAction::OpenUrl(url.clone()),
-                );
-                Node::button(row.text.clone(), palette.accent, press)
+                )),
+                _ => None,
+            };
+            if ctx.images && !badge.image.is_empty() {
+                let parts = vec![
+                    Node::image(badge.image.clone(), PICTURE, PICTURE),
+                    Node::text(row.text.clone(), palette.text, Size::Small),
+                ];
+                let pill = Node::row(6.0, parts).surface(Surface::Pill(palette.muted));
+                return match press {
+                    Some(press) => pill.press(press),
+                    None => pill,
+                };
             }
-            _ => Node::pill(row.text.clone(), palette.muted),
+            match press {
+                Some(press) => Node::button(row.text.clone(), palette.accent, press),
+                None => Node::pill(row.text.clone(), palette.muted),
+            }
         })
         .collect();
     vec![Node::row(6.0, buttons).wrap_children()]
@@ -642,6 +667,7 @@ mod tests {
             ],
             badges: vec![crate::ui::profile::Badge {
                 name: "Dev".into(),
+                image: String::new(),
                 link: String::new(),
             }],
             ..Facts::default()
@@ -754,11 +780,37 @@ mod tests {
     }
 
     #[test]
+    fn a_badge_has_its_picture_beside_its_name() {
+        let facts = Facts {
+            badges: vec![crate::ui::profile::Badge {
+                name: "PhoeCord User".into(),
+                image: "https://discord.com/__phoecord/badges/user.png".into(),
+                link: phoecord_plugins::global_badges::PAGE.into(),
+            }],
+            ..Facts::default()
+        };
+        let mut f = fixture(false);
+        let out = draw(&mut f, &facts, &ProfileState::default(), Instant::now());
+        let drawn = format!("{out:?}");
+        assert!(drawn.contains("/__phoecord/badges/user.png"), "{drawn}");
+        let texts: Vec<_> = out.iter().flat_map(Node::texts).collect();
+        assert!(texts.contains(&"PhoeCord User"), "{texts:?}");
+        let presses: Vec<_> = out.iter().flat_map(Node::presses).collect();
+        assert_eq!(
+            f.actions.get(presses[0].key).cloned(),
+            Some(ProfileAction::OpenUrl(
+                phoecord_plugins::global_badges::PAGE.into()
+            ))
+        );
+    }
+
+    #[test]
     fn without_the_image_element_connections_are_not_drawn_and_badges_are_named_buttons() {
         let facts = Facts {
             connections: vec![account("github", "1", "octocat")],
             badges: vec![crate::ui::profile::Badge {
                 name: "Vencord Contributor".into(),
+                image: "https://badges.vencord.dev/a.png".into(),
                 link: "https://badges.vencord.dev/a.png".into(),
             }],
             ..Facts::default()

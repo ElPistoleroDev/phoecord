@@ -8,7 +8,11 @@ use std::sync::{Mutex, PoisonError};
 /// The most users kept; the one answered longest ago goes first.
 const MAX_USERS: usize = 64;
 /// What of an answer the loader's sections use.
-const KEPT: [&str; 3] = ["user", "connected_accounts", "badges"];
+const KEPT: [&str; 3] = [
+    "user",
+    "connected_accounts",
+    phoecord_plugins::global_badges::KEY,
+];
 
 struct Entry {
     user: u64,

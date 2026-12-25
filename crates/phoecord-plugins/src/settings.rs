@@ -1895,12 +1895,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-keyword-notify-servers",
             ),
         ],
-        "global_badges" => vec![SettingSpec::new(
-            "badgeVault",
-            SettingKind::Bool,
-            Val::Bool(false),
-            "setting-global-badges-vault",
-        )],
+        "global_badges" => vec![
+            SettingSpec::new(
+                "otherMods",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-global-badges-others",
+            ),
+            SettingSpec::new(
+                "badgeVault",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-global-badges-vault",
+            ),
+        ],
         "usrbg" => vec![SettingSpec::new(
             "nitroFirst",
             SettingKind::Bool,
