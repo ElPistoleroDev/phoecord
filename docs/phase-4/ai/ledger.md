@@ -19,3 +19,6 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.4.5 | complete | Nanda (owner) | Dark Matter, Discord+ and NotAnotherAnimeTheme built in; live look before 1.6.0
 2026-12-25 | 4.1.1 | complete | Nanda (owner) | safe mode after two bad starts, with an off switch; live steps before 1.6.0
 2026-12-25 | 4.1.3 | complete | Nanda (owner) | the "Performance" check: instructions, memory and sizes of a PR against its base; label `perf-ok`
+2026-12-25 | 4.2.5 | complete | Nanda (owner) | `fixReceived` in FixEmbeds, off by default, from fixed mirrors only; the label names what the mirror sees
+2026-12-25 | 4.3.2 | complete | Nanda (owner) | a typed volume in VolumeBooster, written where Discord's own slider writes it
+2026-12-25 | 4.3.3 | complete | Nanda (owner) | WaitForSlot: a card with "Join", a sound and a notification; never joins by itself
