@@ -483,7 +483,7 @@ pub fn view_render_candidates(ix: &Index<'_>, type_name: &[u8], into_any: usize)
 /// The client's types whose path ends in the module and the type of `type_name`, whatever crate
 /// they are in now: `discord_desktop_guild_rail_view::rail::tile_view::RailTileView` for
 /// `discord_desktop_guild_rail::rail::tile_view::RailTileView`.
-fn moved_names(ix: &Index<'_>, type_name: &[u8]) -> Vec<Vec<u8>> {
+pub(super) fn moved_names(ix: &Index<'_>, type_name: &[u8]) -> Vec<Vec<u8>> {
     /// What the names of the client's own crates start with.
     const CLIENT: &[u8] = b"discord_desktop";
     const LONGEST: usize = 0x80;
