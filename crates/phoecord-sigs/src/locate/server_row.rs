@@ -899,7 +899,7 @@ fn decode(ix: &Index<'_>, step: &Step) -> Option<iced_x86::Instruction> {
 }
 
 /// The memory a step reads or writes, `(base, offset, size)`: every operand
-/// on x86, where arithmetic takes memory too, and the [`Op`]'s on arm64.
+/// on x86, where arithmetic takes memory too, else the [`Op`]'s.
 fn memory(ix: &Index<'_>, step: &Step) -> Vec<(Reg, isize, usize)> {
     if matches!(step.native, Native::X86(_)) {
         return selectable::accesses(ix, step)

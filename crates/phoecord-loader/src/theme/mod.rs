@@ -184,7 +184,7 @@ const SERVER_ROW: [&str; 3] = ["server_row", "server_row_top", "server_row_botto
 
 /// Whether HorizontalServerList is on at this start, and whether it is at the bottom.
 fn server_row() -> Option<bool> {
-    #[cfg(all(native_hooks, target_arch = "x86_64", not(test)))]
+    #[cfg(all(feature = "dll", native_hooks, target_arch = "x86_64", not(test)))]
     {
         use phoecord_transport::config::{Config, Paths};
         static ROW: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
@@ -193,7 +193,7 @@ fn server_row() -> Option<bool> {
             crate::hooks::server_row::configured(&config)
         })
     }
-    #[cfg(not(all(native_hooks, target_arch = "x86_64", not(test))))]
+    #[cfg(not(all(feature = "dll", native_hooks, target_arch = "x86_64", not(test))))]
     None
 }
 
@@ -1419,11 +1419,17 @@ css = '''
         let rules = |text: &str, row| {
             let table: toml::Table = text.parse().unwrap();
             let mut problems = Vec::new();
+            let colors = table.get("colors").and_then(toml::Value::as_table);
+            let palette = colors
+                .into_iter()
+                .flatten()
+                .filter_map(|(name, color)| Some((format!("--{name}"), color.as_str()?.to_owned())))
+                .collect();
             let read = read_elements(
                 table["elements"].as_table().unwrap(),
                 text,
                 None,
-                &BTreeMap::new(),
+                &palette,
                 row,
                 &mut problems,
             );

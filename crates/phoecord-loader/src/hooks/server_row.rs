@@ -203,7 +203,8 @@ pub fn active() -> bool {
 
 /// Whether an entry of the row is being drawn.
 pub fn drawing() -> bool {
-    DRAWING.try_with(Cell::get).unwrap_or(false)
+    // A panic inside the drawing leaves the cell set; the row is off then.
+    !BROKEN.load(Ordering::Relaxed) && DRAWING.try_with(Cell::get).unwrap_or(false)
 }
 
 /// The row as the list's box was last placed.
@@ -1209,6 +1210,19 @@ mod tests {
         let row = [0.0, 30.0, 1280.0, 72.0];
         assert_eq!(turned_in(at, [116.0, 46.0, 40.0, 40.0], row), None);
         assert_eq!(turned_in(Row::default(), selected, clip), None);
+    }
+
+    /// The stub hands its caller's return address on and brings the original's answer back.
+    #[test]
+    fn the_width_stub_answers_for_the_original() {
+        extern "C-unwind" fn wide() -> f32 {
+            72.0
+        }
+        WIDTH.store(wide as *const () as usize, Ordering::Release);
+        // SAFETY: the stub takes nothing and answers as `WidthFn` does.
+        let stub = unsafe { std::mem::transmute::<unsafe extern "C" fn(), WidthFn>(width) };
+        // SAFETY: as above; the row is off, so the original's answer comes back.
+        assert_eq!(unsafe { stub() }, 72.0);
     }
 
     #[test]

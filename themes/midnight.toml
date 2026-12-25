@@ -723,7 +723,7 @@ css = '''
 # window, not an island at the left. Worked out from the rules above, not tuned live.
 server_row = '''
 /* The island at the left goes; the strip gets one of its own. */
-#workspace::before { display: none; }
+#workspace::before { width: 0; background: #00000000; border-width: 0; }
 #phoecord-server-bar {
     margin: 4px 12px;
     background: var(--panel);

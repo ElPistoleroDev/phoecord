@@ -123,7 +123,6 @@ fn tip_top(text: &str) -> f32 {
 
 /// Where the tooltip sits in a server row, whose edges cut off what reaches past them: over its
 /// button.
-#[cfg(all(native_hooks, target_arch = "x86_64"))]
 fn row_tip_top(text: &str) -> f32 {
     (crate::ui::kit::ICON_BUTTON + tip_top(text)) / 2.0
 }
