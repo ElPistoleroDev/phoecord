@@ -201,6 +201,16 @@ pub fn uninstall_all(env: &Env, sys: &dyn System) -> Result<UninstallReport> {
             path: env.data_dir.join(crate::phoenix::CACHE_FILE),
         });
     }
+    // The counts of safe mode, written by `launch` too.
+    let safe_mode = phoecord_loader::safe_mode::folder(&env.data_dir);
+    if safe_mode.is_dir() {
+        match std::fs::remove_dir_all(&safe_mode) {
+            Ok(()) => report.removed.push(Step::Dir { path: safe_mode }),
+            Err(e) => report
+                .failed
+                .push((Step::Dir { path: safe_mode }, e.to_string())),
+        }
+    }
     // The loader in early-access Phoenix: every `Discord\phoenix-*` folder, also those Discord
     // made after the log's last copy (the logged ones are undone below as well).
     if let Some(discord_dir) = crate::early_access::wanted(&entries) {
