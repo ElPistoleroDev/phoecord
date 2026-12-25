@@ -70,6 +70,13 @@ pub const REQUIRES: &[Part] = &[
         label: "member-list",
         whole: false,
     },
+    // Its tags in messages need no view of the member list.
+    Part {
+        plugin: "staff_tags",
+        views: &[MEMBER_NODES],
+        label: "member-list",
+        whole: false,
+    },
     // `memberList` colours the role groups' headers, which only the header builder's hook does
     // (no build draws them through the member row).
     Part {

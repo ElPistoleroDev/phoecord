@@ -10,13 +10,16 @@
 //! * ForceOwnerCrown ([`force_owner_crown::crown`]): a crown after the name, in the member list.
 //! * ShowHiddenThings ([`Hidden::timed_out`], P.3): a timeout mark after a timed-out member's
 //!   name, in the member list, with its `showTimeouts` on.
+//! * StaffTags ([`staff_tag`]): a tag after the name, in the chat and in the member list.
 //!
 //! A plugin counts when it was on at start ([`On`]), like the loader's other surfaces; its
 //! settings are the ones it last read, so a change applies at the next draw.
 
 use phoecord_plugins::force_owner_crown;
+use phoecord_plugins::header_marks::Mark;
 use phoecord_plugins::names::{Names, Place};
 use phoecord_plugins::show_hidden_things::Hidden;
+use phoecord_plugins::staff_tags;
 
 /// Which name plugins were on at start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,6 +67,22 @@ impl NameStyle {
     pub fn is_plain(&self) -> bool {
         self.icons.is_empty()
     }
+}
+
+/// StaffTags' tag of `user`'s name on server `guild` (`None`: a DM), if they get one. A server
+/// whose owner is not known is asked about, as for the crown: without the owner nobody has a tag.
+pub fn staff_tag(
+    names: &Names,
+    place: staff_tags::Place,
+    guild: Option<u64>,
+    user: u64,
+) -> Option<Mark> {
+    #[cfg(not(test))]
+    if let Some(guild) = guild.filter(|&guild| names.owner(guild).is_none()) {
+        crate::owner_fetch::want(guild);
+    }
+    let options = staff_tags::shared_options().options();
+    staff_tags::mark(names, &options, place, guild, user)
 }
 
 /// The plugins' models a name reads.

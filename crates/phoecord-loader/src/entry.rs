@@ -4729,6 +4729,7 @@ fn voice_row_part(
 #[cfg(target_arch = "x86_64")]
 fn member_nodes_surface(base: usize, log: &Logger) -> bool {
     use crate::hooks::member_nodes;
+    use phoecord_plugins::staff_tags;
     use phoecord_transport::config::{Config, Paths};
     // Only where the member list's rows are UI nodes (Discord 2.0.x): 0.1.0.2498's rows are GPUI
     // views, drawn on by the member-row and name-icon surfaces.
@@ -4749,7 +4750,8 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
     let platforms = config.is_enabled("platform_indicators");
     let voice_on = config.is_enabled("user_voice_show")
         && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
-    if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on {
+    let staff = config.is_enabled(staff_tags::PLUGIN_ID);
+    if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on && !staff {
         // Located, so a plugin switched on (after a restart) draws.
         return true;
     }
@@ -4776,6 +4778,9 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
                     },
                     voice_on,
                     in_voice: voice_on && voice.channel_of(user).is_some(),
+                    staff: guild
+                        .filter(|_| staff)
+                        .map(|guild| staff_tags::rank(&names, guild, user)),
                 },
             )
         })
@@ -4800,7 +4805,10 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
             Vec::new()
         };
         let badge = voice_on.then(|| voice.badge_of(user)).flatten();
-        member_nodes::pieces(badge, &marks, &indicators)
+        let tag = staff
+            .then(|| crate::ui::name::staff_tag(&names, staff_tags::Place::MemberList, guild, user))
+            .flatten();
+        member_nodes::pieces(badge, &marks, tag.as_ref(), &indicators)
     });
     let at = |rva: usize| base + rva;
     let fns = member_nodes::NodeFns {
@@ -4838,7 +4846,7 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
     match done {
         Ok(n) => {
             log.log(&format!(
-                "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, icons: {icons})",
+                "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, staff tags: {staff}, icons: {icons})",
                 on.force_owner_crown, on.show_hidden_things
             ));
             true
@@ -5095,6 +5103,7 @@ const OPEN_SERVER_PLUGINS: &[&str] = &[
     "account_panel_server_profile",
     "force_owner_crown",
     "show_hidden_things",
+    "staff_tags",
 ];
 
 /// Where the server list keeps the server that is open, when a plugin that marks the member list

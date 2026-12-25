@@ -14,14 +14,17 @@
 //! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! What is drawn comes from the same plugin state the 0.1.0.2498 member-row surfaces read:
-//! ForceOwnerCrown's crown and ShowHiddenThings' timeout mark ([`crate::ui::name::style`]) and
+//! ForceOwnerCrown's crown and ShowHiddenThings' timeout mark ([`crate::ui::name::style`]),
+//! StaffTags' tag ([`crate::ui::name::staff_tag`]) and
 //! PlatformIndicators' platforms ([`crate::hooks::member_row::presence`]). UserVoiceShow's voice
 //! badge (the reference mod voice-indicator) goes first, right after the name: the client's speaker,
 //! crossed microphone or crossed headphones icon in green or red
 //! (`phoecord_plugins::user_voice_show::Voice::badge_of`).
 
 use crate::ui::name::Icon;
+use phoecord_plugins::header_marks::Mark;
 use phoecord_plugins::platform_indicators::{Indicator, Status};
+use phoecord_plugins::staff_tags::{Rank, Unknown};
 use phoecord_plugins::user_voice_show::Badge;
 
 /// One thing after the name, in `color` (`0xRRGGBBAA`) or the row's own.
@@ -60,35 +63,45 @@ pub fn voice_piece(badge: Badge) -> Piece {
     }
 }
 
-/// The pieces after a member's name: a space, the voice badge, the name marks, then one icon (or
-/// glyph) per platform the member is on, in its status colour. Empty when there is nothing to
-/// show.
-pub fn pieces(voice: Option<Badge>, marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
+/// The pieces after a member's name: a space, the voice badge, the name marks, StaffTags' tag, then
+/// one icon (or glyph) per platform the member is on, in its status colour. Empty when there is
+/// nothing to show.
+pub fn pieces(
+    voice: Option<Badge>,
+    marks: &[Icon],
+    tag: Option<&Mark>,
+    platforms: &[Indicator],
+) -> Vec<Piece> {
     let mut out = Vec::new();
-    if voice.is_none() && marks.is_empty() && platforms.is_empty() {
+    if voice.is_none() && marks.is_empty() && platforms.is_empty() && tag.is_none() {
         return out;
     }
+    let plain = |text: &str| Piece {
+        text: text.to_owned(),
+        color: None,
+        icon: None,
+    };
     let glyphs: String = marks.iter().map(|mark| mark.glyph()).collect();
     match voice {
-        None => out.push(Piece {
-            text: format!(" {glyphs}"),
-            color: None,
-            icon: None,
-        }),
+        // The tag brings its own space.
+        None if glyphs.is_empty() && tag.is_some() => {}
+        None => out.push(plain(&format!(" {glyphs}"))),
         Some(badge) => {
-            out.push(Piece {
-                text: " ".to_owned(),
-                color: None,
-                icon: None,
-            });
+            out.push(plain(" "));
             out.push(voice_piece(badge));
             if !glyphs.is_empty() {
-                out.push(Piece {
-                    text: glyphs,
-                    color: None,
-                    icon: None,
-                });
+                out.push(plain(&glyphs));
             }
+        }
+    }
+    if let Some(tag) = tag {
+        out.push(Piece {
+            text: format!(" {}", tag.text),
+            color: Some(tag.color << 8 | 0xff),
+            icon: None,
+        });
+        if !platforms.is_empty() {
+            out.push(plain(" "));
         }
     }
     for indicator in platforms {
@@ -129,6 +142,8 @@ pub struct RowFacts {
     pub voice_on: bool,
     /// The member is in a voice channel, as far as the gateway said.
     pub in_voice: bool,
+    /// What StaffTags knows of the member's rank; `None` when it is off or no server is open.
+    pub staff: Option<Result<Option<Rank>, Unknown>>,
 }
 
 /// Why `user`'s row gets what it gets: one clause per plugin that is on.
@@ -175,6 +190,13 @@ pub fn explain_row(user: u64, facts: RowFacts) -> String {
             }
             .to_owned(),
         );
+    }
+    match facts.staff {
+        None => {}
+        Some(Ok(Some(rank))) => why.push(format!("staff: {}", rank.key())),
+        Some(Ok(None)) => why.push("no staff".to_owned()),
+        Some(Err(Unknown::Owner)) => why.push("staff: owner unknown, no tag".to_owned()),
+        Some(Err(Unknown::Roles)) => why.push("staff: roles unknown, no tag".to_owned()),
     }
     why.join(", ")
 }
@@ -589,7 +611,7 @@ mod tests {
 
     #[test]
     fn nothing_to_show_appends_nothing() {
-        assert!(pieces(None, &[], &[]).is_empty());
+        assert!(pieces(None, &[], None, &[]).is_empty());
     }
 
     #[test]
@@ -597,6 +619,7 @@ mod tests {
         let p = pieces(
             None,
             &[Icon::Crown, Icon::Timeout],
+            None,
             &[Indicator {
                 platform: Platform::Mobile,
                 status: Status::Idle,
@@ -612,6 +635,7 @@ mod tests {
         let only = pieces(
             None,
             &[],
+            None,
             &[Indicator {
                 platform: Platform::Desktop,
                 status: Status::Online,
@@ -624,12 +648,12 @@ mod tests {
     #[test]
     fn the_voice_badge_comes_right_after_the_name() {
         use phoecord_plugins::state::Quiet;
-        let p = pieces(Some(Badge::of(None)), &[Icon::Crown], &[]);
+        let p = pieces(Some(Badge::of(None)), &[Icon::Crown], None, &[]);
         assert_eq!(p[0].text, " ");
         assert_eq!(p[1].icon, Some("icons/VoiceNormal.svg"));
         assert_eq!(p[1].color, Some(0x23a5_5aff));
         assert_eq!(p[2].text, "👑");
-        let alone = pieces(Some(Badge::of(Some(Quiet::Deafened))), &[], &[]);
+        let alone = pieces(Some(Badge::of(Some(Quiet::Deafened))), &[], None, &[]);
         assert_eq!(alone.len(), 2, "no empty marks piece");
         assert_eq!(alone[1].icon, Some("icons/HeadphonesSlash.svg"));
         assert_eq!(alone[1].color, Some(0xf23f_43ff));
@@ -639,6 +663,33 @@ mod tests {
             ..RowFacts::default()
         };
         assert!(explain_row(7, facts).ends_with("platforms off, in voice"));
+    }
+
+    #[test]
+    fn a_staff_tag_stands_between_the_marks_and_the_platforms() {
+        let tag = Mark {
+            text: "[Admin]".into(),
+            color: 0x00FF00,
+        };
+        let platform = Indicator {
+            platform: Platform::Mobile,
+            status: Status::Online,
+        };
+        let texts = |pieces: Vec<Piece>| pieces.into_iter().map(|p| p.text).collect::<Vec<_>>();
+        let alone = pieces(None, &[], Some(&tag), &[]);
+        assert_eq!(alone[0].color, Some(0x00FF_00FF));
+        assert_eq!(texts(alone), [" [Admin]"]);
+        let all = texts(pieces(None, &[Icon::Crown], Some(&tag), &[platform]));
+        assert_eq!(all[..3], [" 👑", " [Admin]", " "]);
+        assert_eq!(all.len(), 4, "then the platform");
+        // The longest tag fits a node's text.
+        let longest = phoecord_plugins::staff_tags::TEXT_MAX + " []".len();
+        assert!(longest <= INLINE);
+        let facts = RowFacts {
+            staff: Some(Err(Unknown::Roles)),
+            ..RowFacts::default()
+        };
+        assert!(explain_row(7, facts).ends_with("roles unknown, no tag"));
     }
 
     #[test]
