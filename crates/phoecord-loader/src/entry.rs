@@ -4914,6 +4914,7 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
         node_new: at(nodes.node_new),
         text_color: at(nodes.text_color),
         push_text: at(nodes.push_text),
+        style: nodes.style.map(at),
         svg: nodes.svg.map(|svg| member_nodes::SvgFns {
             new: at(svg.new),
             push: at(svg.push),

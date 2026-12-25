@@ -321,6 +321,9 @@ pub fn moved(at: &StyleOffsets) -> Option<String> {
         .map(|(name, at, ours)| format!("the style's {name} is {at:#x}, PhoeCord's is {ours:#x}"))
 }
 
+/// `Option<WhiteSpace>`, one byte (`StyleOffsets::white_space`); `Nowrap` is 1.
+const WHITE_SPACE: usize = 0xcd;
+const NOWRAP: u8 = 1;
 const FLEX: u8 = 1;
 const WRAPPING: u8 = 1;
 const POINTING: u8 = 5;
@@ -561,6 +564,16 @@ pub unsafe fn write(into: *mut u8, style: &Style) -> bool {
         }
     }
     true
+}
+
+/// Keeps the text inside on one line (`white-space: nowrap`). Apart from [`write()`]: what this
+/// client leaves in an unset one is not known, and a byte of plain data is safe to set over it.
+///
+/// # Safety
+/// As [`write()`].
+pub unsafe fn set_nowrap(into: *mut u8) {
+    // SAFETY: inside the style, by the caller's contract.
+    unsafe { into.add(WHITE_SPACE).write(NOWRAP) };
 }
 
 /// Whether the `StyleRefinement` at `from` sets a text colour of its own.

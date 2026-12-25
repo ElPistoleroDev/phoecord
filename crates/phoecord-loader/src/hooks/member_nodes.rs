@@ -20,7 +20,11 @@
 //! badge (the reference mod voice-indicator) goes first, right after the name: the client's speaker,
 //! crossed microphone or crossed headphones icon in green or red
 //! (`phoecord_plugins::user_voice_show::Voice::badge_of`).
+//!
+//! The list is narrow, so the tag gives way before the name ([`giving_way`]): its node's style is
+//! written through the client's `style_mut`, the call every node style setter starts with.
 
+use crate::hooks::style::{Length, Style};
 use crate::ui::name::Icon;
 use phoecord_plugins::header_marks::Mark;
 use phoecord_plugins::platform_indicators::{Indicator, Status};
@@ -34,6 +38,9 @@ pub struct Piece {
     pub color: Option<u32>,
     /// A bundled icon drawn instead of `text` where the node SVG leaf is located.
     pub icon: Option<&'static str>,
+    /// Narrows, to nothing if it must, before anything else on the row does ([`giving_way`]):
+    /// StaffTags' tag, which matters less than the name.
+    pub gives_way: bool,
 }
 
 /// The side of a platform icon, in pixels.
@@ -60,18 +67,31 @@ pub fn voice_piece(badge: Badge) -> Piece {
         text: badge.glyph.to_owned(),
         color: Some(badge.color << 8 | 0xff),
         icon: Some(badge.icon),
+        gives_way: false,
+    }
+}
+
+/// The style of a piece that gives way: it shrinks far more than the name does (whose share of
+/// the row's missing width is then next to none), down to nothing, and cuts what no longer fits.
+pub fn giving_way() -> Style {
+    Style {
+        shrink: Some(1000.0),
+        min_width: Some(Length::Px(0.0)),
+        clip: true,
+        ..Style::default()
     }
 }
 
 /// The pieces after a member's name: a space, the voice badge, the name marks, StaffTags' tag, then
 /// one icon (or glyph) per platform the member is on, in its status colour. Empty when there is
-/// nothing to show.
+/// nothing to show. A row with the crown gets no tag: the crown already says who it is.
 pub fn pieces(
     voice: Option<Badge>,
     marks: &[Icon],
     tag: Option<&Mark>,
     platforms: &[Indicator],
 ) -> Vec<Piece> {
+    let tag = tag.filter(|_| !marks.contains(&Icon::Crown));
     let mut out = Vec::new();
     if voice.is_none() && marks.is_empty() && platforms.is_empty() && tag.is_none() {
         return out;
@@ -80,6 +100,7 @@ pub fn pieces(
         text: text.to_owned(),
         color: None,
         icon: None,
+        gives_way: false,
     };
     let glyphs: String = marks.iter().map(|mark| mark.glyph()).collect();
     match voice {
@@ -99,6 +120,7 @@ pub fn pieces(
             text: format!(" {}", tag.text),
             color: Some(tag.color << 8 | 0xff),
             icon: None,
+            gives_way: true,
         });
         if !platforms.is_empty() {
             out.push(plain(" "));
@@ -109,6 +131,7 @@ pub fn pieces(
             text: crate::hooks::member_row::platform_glyph(indicator.platform).to_owned(),
             color: Some(status_rgba(indicator.status)),
             icon: Some(crate::hooks::member_row::platform_icon(indicator.platform)),
+            gives_way: false,
         });
     }
     out
@@ -225,6 +248,8 @@ mod install {
     type SvgNewFn = unsafe extern "C" fn(*mut u8, *const u8, usize, f32) -> *mut u8;
     /// `push_svg(node, &leaf) -> node`, moving the leaf.
     type PushSvgFn = unsafe extern "C" fn(*mut c_void, *mut u8) -> *mut c_void;
+    /// `style_mut(&mut node) -> *mut StyleRefinement`.
+    type StyleMutFn = unsafe extern "C" fn(*mut *mut c_void) -> *mut u8;
 
     /// Room for the client to build a node SVG leaf in.
     #[repr(C, align(16))]
@@ -243,6 +268,8 @@ mod install {
         pub node_new: usize,
         pub text_color: usize,
         pub push_text: usize,
+        /// `style_mut`; without it the tag is as wide as its text.
+        pub style: Option<usize>,
         /// The node SVG leaf; without it platforms are text glyphs.
         pub svg: Option<SvgFns>,
     }
@@ -271,6 +298,7 @@ mod install {
         node_new: NodeNewFn,
         text_color: TextColorFn,
         push_text: PushTextFn,
+        style_mut: Option<StyleMutFn>,
         svg: Option<Svg>,
         decorate: Decorate,
         explain: Explain,
@@ -359,6 +387,9 @@ mod install {
                 node_new: std::mem::transmute::<usize, NodeNewFn>(fns.node_new),
                 text_color: std::mem::transmute::<usize, TextColorFn>(fns.text_color),
                 push_text: std::mem::transmute::<usize, PushTextFn>(fns.push_text),
+                style_mut: fns
+                    .style
+                    .map(|at| std::mem::transmute::<usize, StyleMutFn>(at)),
                 svg: fns.svg.filter(|svg| svg.fits()).map(|svg| Svg {
                     new: std::mem::transmute::<usize, SvgNewFn>(svg.new),
                     push: std::mem::transmute::<usize, PushSvgFn>(svg.push),
@@ -525,6 +556,9 @@ mod install {
                 if node.is_null() {
                     break;
                 }
+                if let Some(style_mut) = state.style_mut.filter(|_| piece.gives_way) {
+                    give_way(style_mut, &mut node);
+                }
                 let next = (state.child_node)(row, node);
                 if next.is_null() {
                     break;
@@ -533,6 +567,22 @@ mod install {
             }
         }
         row
+    }
+
+    /// Writes [`super::giving_way`] into `node`'s style, one line only.
+    ///
+    /// # Safety
+    /// `style_mut` must be the client's, `node` a live node handle, and the call be on the render
+    /// thread while the client builds its nodes.
+    unsafe fn give_way(style_mut: StyleMutFn, node: &mut *mut c_void) {
+        // SAFETY: the caller's contract: the node's own `StyleRefinement`, of the layout the
+        // element locators check, which [`crate::hooks::style::write`] fills only where unset.
+        unsafe {
+            let style = style_mut(node);
+            if !style.is_null() && crate::hooks::style::write(style, &super::giving_way()) {
+                crate::hooks::style::set_nowrap(style);
+            }
+        }
     }
 
     /// Adds the bundled icon at `path`, in `rgba` (`0xRRGGBBAA`), to `row` as a node SVG leaf;
@@ -677,11 +727,21 @@ mod tests {
         };
         let texts = |pieces: Vec<Piece>| pieces.into_iter().map(|p| p.text).collect::<Vec<_>>();
         let alone = pieces(None, &[], Some(&tag), &[]);
+        assert!(alone[0].gives_way);
         assert_eq!(alone[0].color, Some(0x00FF_00FF));
         assert_eq!(texts(alone), [" [Admin]"]);
-        let all = texts(pieces(None, &[Icon::Crown], Some(&tag), &[platform]));
-        assert_eq!(all[..3], [" 👑", " [Admin]", " "]);
+        let all = pieces(None, &[Icon::Timeout], Some(&tag), &[platform]);
+        assert_eq!(
+            all.iter().map(|p| p.gives_way).collect::<Vec<_>>(),
+            [false, true, false, false],
+            "only the tag gives way"
+        );
+        let all = texts(all);
+        assert_eq!(all[..3], [" ⏱", " [Admin]", " "]);
         assert_eq!(all.len(), 4, "then the platform");
+        let owner = texts(pieces(None, &[Icon::Crown], Some(&tag), &[platform]));
+        assert_eq!(owner[0], " 👑");
+        assert_eq!(owner.len(), 2, "the crown, then the platform: no tag");
         // The longest tag fits a node's text.
         let longest = phoecord_plugins::staff_tags::TEXT_MAX + " []".len();
         assert!(longest <= INLINE);
@@ -690,6 +750,15 @@ mod tests {
             ..RowFacts::default()
         };
         assert!(explain_row(7, facts).ends_with("roles unknown, no tag"));
+    }
+
+    /// A tag shrinks before the name and can go to nothing.
+    #[test]
+    fn a_tag_shrinks_first_and_is_cut() {
+        let style = giving_way();
+        assert!(style.shrink.is_some_and(|shrink| shrink > 1.0));
+        assert_eq!(style.min_width, Some(Length::Px(0.0)));
+        assert!(style.clip);
     }
 
     #[test]
