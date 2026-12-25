@@ -1,6 +1,6 @@
 # PhoeCord roadmap
 
-The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). This page is the overview; task status is tracked only in the plans' tables: [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (where the open work is), [`docs/phase-2/`](phase-2/README.md), [`docs/phase-3/`](phase-3/README.md) and the closed [`docs/phase-1/`](phase-1/README.md).
+The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). This page is the overview; task status is tracked only in the plans' tables: [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (the plugin tasks), [`docs/phase-2/`](phase-2/README.md), [`docs/phase-3/`](phase-3/README.md) and the closed [`docs/phase-1/`](phase-1/README.md).
 
 | Phase | When | Goal | Versions |
 |:---|:---|:---|:---|
