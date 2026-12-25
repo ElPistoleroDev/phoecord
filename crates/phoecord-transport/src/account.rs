@@ -278,6 +278,7 @@ impl Account {
                 }
                 places.channels(d, "private_channels");
             }
+            "READY_SUPPLEMENTAL" => places.channels(d, "lazy_private_channels"),
             "GUILD_CREATE" => places.guild(d),
             // `unavailable: true` is an outage, not a leave.
             "GUILD_DELETE" if d.get("unavailable").and_then(Val::as_bool) != Some(true) => {
@@ -296,6 +297,27 @@ impl Account {
             "THREAD_LIST_SYNC" => places.channels(d, "threads"),
             "MESSAGE_CREATE" => places.channels.extend(d.id_at(&["channel_id"])),
             _ => {}
+        }
+    }
+
+    /// The account whose login a `READY_SUPPLEMENTAL` completes, where nothing says whose connection
+    /// it came on (in-process): it names no account, only the servers of its `READY`. Where these
+    /// fit several accounts, the newest `READY`'s.
+    pub fn account_of_login(&self, d: &Val) -> Option<u64> {
+        let list = d.get("guilds").map(Val::as_list).unwrap_or_default();
+        let guilds: HashSet<u64> = list.iter().filter_map(|g| g.id_at(&["id"])).collect();
+        let fitting = |fits: &dyn Fn(&Places) -> bool| -> Vec<u64> {
+            let fit = self.places.iter().filter(|(_, p)| fits(p));
+            fit.map(|(account, _)| *account).collect()
+        };
+        let mut accounts = fitting(&|p| p.guilds == guilds);
+        if accounts.is_empty() {
+            // A server joined between the two.
+            accounts = fitting(&|p| guilds.is_subset(&p.guilds));
+        }
+        match accounts[..] {
+            [one] => Some(one),
+            _ => self.user_id,
         }
     }
 

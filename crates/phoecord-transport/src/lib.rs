@@ -549,6 +549,10 @@ impl Engine {
                 sends: Vec::new(),
             };
         };
+        let session = session.or_else(|| {
+            let d = payload.get("d").filter(|_| name == "READY_SUPPLEMENTAL")?;
+            self.shared.account.lock().unwrap().account_of_login(d)
+        });
         self.shared
             .dev
             .remember("dispatch", name.clone(), || dev::Replay::Dispatch {

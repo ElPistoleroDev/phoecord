@@ -217,6 +217,37 @@ fn an_event_without_a_place_is_the_account_on_screen() {
     crate::on_screen::gone(client);
 }
 
+/// In-process nothing says whose connection a dispatch came on, and `READY_SUPPLEMENTAL` names no
+/// account, only the servers of its `READY`.
+#[test]
+fn the_second_part_of_a_login_is_the_account_of_the_first() {
+    let rig = Rig::empty("supplemental");
+    let rest = |guilds: &[u64], dm: u64| {
+        let guilds: Vec<_> = (guilds.iter())
+            .map(|g| json!({"id": g.to_string()}))
+            .collect();
+        let d =
+            json!({"guilds": guilds, "lazy_private_channels": [{"id": dm.to_string(), "type": 1}]});
+        rig.engine
+            .on_dispatch(j(json!({"op": 0, "t": "READY_SUPPLEMENTAL", "d": d})));
+        rig.accounts()
+    };
+    rig.engine.on_dispatch(ready(FIRST, &[10, 20]));
+    rig.accounts();
+    assert_eq!(rest(&[10, 20], 901), [Some(FIRST)]);
+    rig.open(FIRST, 101);
+    // The first account is on screen while the second signs in.
+    rig.engine.on_dispatch(ready(SECOND, &[20]));
+    rig.accounts();
+    assert_eq!(rest(&[20], 902), [Some(SECOND)]);
+    // Both signed in at once: the servers tell.
+    assert_eq!(rest(&[10, 20], 903), [Some(FIRST)]);
+    // A DM of it is a place of that account.
+    let account = rig.engine.shared.account.lock().unwrap();
+    assert_eq!(account.account_at(Some(901), None), Some(FIRST));
+    assert_eq!(account.account_at(Some(902), None), Some(SECOND));
+}
+
 #[test]
 fn an_account_that_signed_out_is_nobodys_choice() {
     let rig = Rig::new("logout");
