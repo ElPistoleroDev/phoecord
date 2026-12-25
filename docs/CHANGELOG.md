@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- VoiceMessages has a chat bar button (`showButton`, off by default, Windows): the recording window for the channel on screen, which it names. The window shows a red recording mark, the time and the level; a take can be listened to before it is sent; the microphone is picked in the window or in the `microphone` setting (empty: the system's default). A recording ends at 10 minutes, when another channel is opened (the take stays and still goes to the first channel) and when the window closes (thrown away).
+- SuperReactionTweaks: `alwaysSuper` (off by default, every system): with Nitro, every reaction you add goes out as a super reaction, from the picker, the hover bar, the quick reactions or a click on a reaction. When Discord refuses it a normal one is added, and for a minute after that only normal ones.
+
 ### Changed
 
 - The terms of use moved from the repository's root to `docs/TERMS.md` and `docs/TERMS.ru.md`; the text, and where the archives put it, are the same. 115 old documents were deleted.
@@ -16,6 +21,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PinDMs did not know the direct messages Discord sends right after sign-in (`READY_SUPPLEMENTAL`'s `lazy_private_channels`), only the ones of `READY`. The same in MutualGroupDMs, OnePingPerDM, ReadAllNotificationsButton, ReadReceipts, rmcord, UserVoiceShow, ViewIcons, RelationshipNotifier, QuestMaster and the lists of who is in a DM call.
 - RelationshipNotifier names a group without a name of its own by its people when Discord lists them by id only.
 - With several accounts signed in and PhoeCord working inside Discord (no proxy), the second part of a sign-in (`READY_SUPPLEMENTAL`) counts for the account that signed in, not for the one that last opened a channel.
+- A chat bar button that is switched off (`showButton`) no longer takes one of the four places.
 
 ## [1.5.11] - 2026-12-25
 

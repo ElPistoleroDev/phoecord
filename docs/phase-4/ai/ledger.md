@@ -13,3 +13,5 @@ Ruling: the popular plugins to build are WriteUppercase, StaffTags, BetterFriend
 2026-12-25 | 4.2.6 | complete | Nanda (owner) | no plugin: Phoenix has its own middle-click autoscroll (`mana-gpui`, on by default since 2.0.101321 at the latest); the owner tried it and it works
 Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, not as 1.5.12 (owner Nanda, 2026-12-25, "давай тогда после закрытия phase4 выложим один 1.6.0 и уже как событие" (translated: "then let us put out one 1.6.0 after phase 4 is closed, and as an event")) — why: 59 small releases in a month are no news — risk: fixes wait longer; an urgent one still gets its own 1.5.x
 2026-12-25 | 4.1.2 | complete | Nanda (owner) | presences without devices and the DMs of `READY_SUPPLEMENTAL`; the same mistakes fixed in 12 more places
+2026-12-25 | 4.2.1 | complete | Nanda (owner) | VoiceMessages has a chat bar button with a level, a microphone to pick and listening before sending
+2026-12-25 | 4.2.2 | complete | Nanda (owner) | `alwaysSuper` in SuperReactionTweaks, on the network, so on every system

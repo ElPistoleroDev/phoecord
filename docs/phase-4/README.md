@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks for release 1.6.0: 1 closed (4.1.2), 1 not needed (4.2.6), 19 in work.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.6.0: 3 closed (4.1.2, 4.2.1, 4.2.2), 1 not needed (4.2.6), 17 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -32,8 +32,8 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **4.2.1** | A voice message button in the chat bar, with listening before sending | Nanda | 🛠 in work |
-| **4.2.2** | SuperReactionTweaks: a setting that makes every reaction a super reaction | Nanda | 🛠 in work |
+| **4.2.1** | A voice message button in the chat bar, with listening before sending | Nanda | ✅ closed (2026-12-25) |
+| **4.2.2** | SuperReactionTweaks: a setting that makes every reaction a super reaction | Nanda | ✅ closed (2026-12-25) |
 | **4.2.3** | SplitLargeMessages: a text over the limit goes out as several messages | Nanda | 🛠 in work |
 | **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | 🛠 in work |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | 🛠 in work |
