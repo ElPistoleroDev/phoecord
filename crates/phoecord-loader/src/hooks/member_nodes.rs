@@ -24,7 +24,7 @@
 //! The list is narrow, so the tag gives way before the name ([`giving_way`]): its node's style is
 //! written through the client's `style_mut`, the call every node style setter starts with.
 
-use crate::hooks::style::{Length, Style};
+use crate::hooks::style::{Align, Direction, Length, Style};
 use crate::ui::name::Icon;
 use phoecord_plugins::header_marks::Mark;
 use phoecord_plugins::platform_indicators::{Indicator, Status};
@@ -71,13 +71,41 @@ pub fn voice_piece(badge: Badge) -> Piece {
     }
 }
 
-/// The style of a piece that gives way: it shrinks far more than the name does (whose share of
-/// the row's missing width is then next to none), down to nothing, and cuts what no longer fits.
+/// The height of the box a piece that gives way sits in: the name's line.
+const LINE: Length = Length::Px(20.0);
+
+/// The style of the box around a piece that gives way: it shrinks before the name does, down to
+/// nothing. One line high and wrapping, so that a piece that no longer fits beside
+/// [`strut`] goes to a second line, which is cut: it is there whole or not at all.
 pub fn giving_way() -> Style {
     Style {
-        shrink: Some(1000.0),
+        flex: Some(Direction::Row),
+        wrap: true,
+        align: Some(Align::Center),
+        height: Some(LINE),
+        // The name's share of the missing width must round to none: it ends in "…" once it is
+        // any narrower than its text.
+        shrink: Some(1e9),
         min_width: Some(Length::Px(0.0)),
         clip: true,
+        ..Style::default()
+    }
+}
+
+/// The first thing in that box: the gap after the name, which keeps the box's first line.
+pub fn strut() -> Style {
+    Style {
+        width: Some(Length::Px(4.0)),
+        height: Some(LINE),
+        shrink: Some(0.0),
+        ..Style::default()
+    }
+}
+
+/// The piece in that box: never narrower than its text.
+pub fn whole() -> Style {
+    Style {
+        shrink: Some(0.0),
         ..Style::default()
     }
 }
@@ -537,7 +565,13 @@ mod install {
                 row = next;
                 continue;
             }
-            let text = inline_text(&piece.text);
+            let boxed = state.style_mut.filter(|_| piece.gives_way);
+            // The box has a gap of its own.
+            let text = inline_text(if boxed.is_some() {
+                piece.text.trim_start()
+            } else {
+                &piece.text
+            });
             // SAFETY: on the render thread inside the row renderer, where the client makes its own
             // nodes; each call takes a live handle and returns one, and `push_text` moves 24 bytes
             // of an inline text that owns nothing.
@@ -556,8 +590,11 @@ mod install {
                 if node.is_null() {
                     break;
                 }
-                if let Some(style_mut) = state.style_mut.filter(|_| piece.gives_way) {
-                    give_way(style_mut, &mut node);
+                if let Some(style_mut) = boxed {
+                    node = give_way(state, style_mut, node);
+                    if node.is_null() {
+                        break;
+                    }
                 }
                 let next = (state.child_node)(row, node);
                 if next.is_null() {
@@ -569,19 +606,36 @@ mod install {
         row
     }
 
-    /// Writes [`super::giving_way`] into `node`'s style, one line only.
+    /// `node` in a box that gives way ([`super::giving_way`]); null when the client makes no node.
     ///
     /// # Safety
     /// `style_mut` must be the client's, `node` a live node handle, and the call be on the render
     /// thread while the client builds its nodes.
-    unsafe fn give_way(style_mut: StyleMutFn, node: &mut *mut c_void) {
-        // SAFETY: the caller's contract: the node's own `StyleRefinement`, of the layout the
+    unsafe fn give_way(state: &State, style_mut: StyleMutFn, mut node: *mut c_void) -> *mut c_void {
+        // SAFETY: the caller's contract: each node's own `StyleRefinement`, of the layout the
         // element locators check, which [`crate::hooks::style::write`] fills only where unset.
-        unsafe {
+        let write = |node: &mut *mut c_void, wanted: &crate::hooks::style::Style| unsafe {
             let style = style_mut(node);
-            if !style.is_null() && crate::hooks::style::write(style, &super::giving_way()) {
+            let written = !style.is_null() && crate::hooks::style::write(style, wanted);
+            written.then_some(style)
+        };
+        // SAFETY: as where the client makes its own nodes; each call takes a live handle and
+        // returns one.
+        unsafe {
+            if let Some(style) = write(&mut node, &super::whole()) {
                 crate::hooks::style::set_nowrap(style);
             }
+            let (mut around, mut strut) = ((state.node_new)(), (state.node_new)());
+            if around.is_null() || strut.is_null() {
+                return std::ptr::null_mut();
+            }
+            write(&mut around, &super::giving_way());
+            write(&mut strut, &super::strut());
+            around = (state.child_node)(around, strut);
+            if around.is_null() {
+                return around;
+            }
+            (state.child_node)(around, node)
         }
     }
 
@@ -752,13 +806,18 @@ mod tests {
         assert!(explain_row(7, facts).ends_with("roles unknown, no tag"));
     }
 
-    /// A tag shrinks before the name and can go to nothing.
+    /// A tag's box shrinks before the name and can go to nothing; what is in it does not shrink,
+    /// but goes to the line that is cut.
     #[test]
-    fn a_tag_shrinks_first_and_is_cut() {
+    fn a_tag_gives_way_first_and_is_there_whole_or_not_at_all() {
         let style = giving_way();
-        assert!(style.shrink.is_some_and(|shrink| shrink > 1.0));
+        // 100 pixels missing beside a name of 200: its share is below what an `f32` can tell.
+        let share = 100.0 * 200.0 / (200.0 + style.shrink.unwrap_or(1.0) * 40.0);
+        assert_eq!(200.0_f32 - share, 200.0);
         assert_eq!(style.min_width, Some(Length::Px(0.0)));
-        assert!(style.clip);
+        assert!(style.clip && style.wrap);
+        assert_eq!(style.height, strut().height);
+        assert_eq!((strut().shrink, whole().shrink), (Some(0.0), Some(0.0)));
     }
 
     #[test]

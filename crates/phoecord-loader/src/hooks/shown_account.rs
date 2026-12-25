@@ -75,12 +75,9 @@ fn places(mem: &dyn Memory, state: usize, known: &[u64]) -> Vec<(u64, Place)> {
         .collect()
 }
 
-/// The one account of `known` in the state at `state` or in what it points to, and where it is
-/// first; `None` when none or several are there.
-fn search(mem: &dyn Memory, state: usize, known: &[u64]) -> Option<(u64, Place)> {
-    let found = places(mem, state, known);
-    let first = *found.first()?;
-    found.iter().all(|(id, _)| *id == first.0).then_some(first)
+/// Whether `found` names no account but `id`.
+fn one_account(found: &[(u64, Place)], id: u64) -> bool {
+    found.iter().all(|(other, _)| *other == id)
 }
 
 /// `found` for the log: the accounts by number, never their ids.
@@ -112,6 +109,8 @@ struct Seen {
     early: Vec<u64>,
     /// The miss was logged.
     missed: bool,
+    /// Where the id was first read was logged.
+    said: bool,
 }
 
 /// Above every address, below any flag word: what an id of this decade looks like.
@@ -175,11 +174,16 @@ impl<M: Memory> ShownAccount<M> {
             .is_none_or(|at| now.saturating_duration_since(at) >= SEARCH_EVERY);
         if account.is_none() || due {
             seen.searched = Some(now);
-            if let Some((id, place)) = search(&self.memory, state, &known) {
-                seen.place = Some(place);
+            let found = places(&self.memory, state, &known);
+            if let Some(&(id, place)) = found.first().filter(|f| one_account(&found, f.0)) {
+                if seen.place.replace(place) != Some(place)
+                    && !std::mem::replace(&mut seen.said, true)
+                {
+                    let at = places_line(&found, &known);
+                    (self.note)(&format!("shown account: read off the panel, {at}"));
+                }
                 account = Some(id);
             } else if account.is_none() && !std::mem::replace(&mut seen.missed, true) {
-                let found = places(&self.memory, state, &known);
                 (self.note)(&format!(
                     "shown account: the panel names none of the {} accounts, or several: {}",
                     known.len(),

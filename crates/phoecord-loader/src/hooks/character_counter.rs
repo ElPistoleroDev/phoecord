@@ -25,7 +25,7 @@ use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::input::Inputs;
 use crate::hooks::input_handler::{Draft, DraftReader, Slot, entity_slot};
-use crate::hooks::style::{Align, Direction, Edges, Hsla, Length, Style};
+use crate::hooks::style::{Align, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use phoecord_plugins::character_counter::{Counter, Tone};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -83,10 +83,27 @@ fn colour(tone: Tone) -> Hsla {
     )
 }
 
-fn row_style(tone: Tone) -> Style {
+/// The least width of the count: digits are not equally wide ("1" is narrower than "0"), and a
+/// count that changes its width with every key moves the text in the box, and the end of its lines.
+/// Room for as many digits as the limit has, twice, or for the longer count, each as wide as the
+/// widest one at 12 px, and the slash.
+fn room((count, limit, parts, _): Shown) -> f32 {
+    let digits = |n: usize| Counter::digits(n).len();
+    let mut chars = digits(count).max(digits(limit)) + digits(limit);
+    if parts > 1 {
+        // " ×2"
+        chars += 1 + digits(parts);
+    }
+    chars as f32 * 8.0 + 5.0
+}
+
+fn row_style(shown: Shown) -> Style {
+    let (.., tone) = shown;
     Style {
         flex: Some(Direction::Row),
         align: Some(Align::Center),
+        justify: Some(Justify::FlexEnd),
+        min_width: Some(Length::Px(room(shown))),
         height: Some(Length::Px(16.0)),
         text_size: Some(12.0),
         text_color: Some(colour(tone)),
@@ -123,13 +140,13 @@ fn show(value: Option<Shown>) -> bool {
 static COMPOSER_ENTITY: AtomicU64 = AtomicU64::new(0);
 
 /// The count's block in the button row: the same pieces, with a gap before the buttons.
-fn row_style_in_row(tone: Tone) -> Style {
+fn row_style_in_row(shown: Shown) -> Style {
     Style {
         margin: Some(Edges {
             right: 8.0,
             ..Edges::default()
         }),
-        ..row_style(tone)
+        ..row_style(shown)
     }
 }
 
@@ -137,7 +154,8 @@ fn row_style_in_row(tone: Tone) -> Style {
 /// each draw from [`SHOWN`], `None` when there is nothing to show.
 pub fn lead(builders: Builders) -> crate::hooks::chat_bar::Lead {
     std::sync::Arc::new(move || {
-        let (count, limit, parts, tone) = SHOWN.lock().ok().and_then(|s| *s)?;
+        let shown = SHOWN.lock().ok().and_then(|s| *s)?;
+        let (count, limit, parts, _) = shown;
         let children: Vec<Child> = pieces(count, limit, parts)
             .into_iter()
             .map(Child::Text)
@@ -145,7 +163,7 @@ pub fn lead(builders: Builders) -> crate::hooks::chat_bar::Lead {
         let block = Block {
             style: Style {
                 shrink: Some(0.0),
-                ..row_style(tone)
+                ..row_style(shown)
             },
             children: &children,
             ..Block::default()
@@ -191,10 +209,10 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CounterRow<M> {
         if crate::hooks::chat_bar::LEAD_TAKEN.swap(false, Ordering::AcqRel) {
             return;
         }
-        let shown = SHOWN.lock().ok().and_then(|s| *s);
-        let Some((count, limit, parts, tone)) = shown else {
+        let Some(shown) = SHOWN.lock().ok().and_then(|s| *s) else {
             return;
         };
+        let (count, limit, parts, _) = shown;
         if !holds_element(&self.memory, call.out) && !holds_nothing(&self.memory, call.out) {
             return;
         }
@@ -203,7 +221,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CounterRow<M> {
             .map(Child::Text)
             .collect();
         let block = Block {
-            style: row_style_in_row(tone),
+            style: row_style_in_row(shown),
             children: &children,
             ..Block::default()
         };
@@ -650,7 +668,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
             .map(Child::Text)
             .collect();
         let block = Block {
-            style: row_style(counter.tone),
+            style: row_style((counter.count, counter.limit, parts, counter.tone)),
             children: &children,
             ..Block::default()
         };
@@ -787,6 +805,14 @@ mod tests {
         let all = lines.lock().unwrap().join("\n");
         assert!(all.contains("drawn over the composer"), "{all}");
         assert!(all.contains("first read, 7 bytes"), "{all}");
+    }
+
+    #[test]
+    fn the_count_keeps_its_width_while_typing() {
+        let at = |count| room((count, 4000, 1, Tone::Muted));
+        assert_eq!(at(1), at(3999));
+        assert!(at(10_000) > at(9999), "past the limit by a digit");
+        assert!(room((4800, 4000, 2, Tone::Red)) > at(4800));
     }
 
     #[test]
