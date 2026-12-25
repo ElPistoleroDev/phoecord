@@ -58,7 +58,7 @@ export const en: Guide[] = [
             { name: "PlatformIndicators" },
             { name: "Translate", note: "Text goes to Google Translate" },
             { name: "SilentTyping" },
-            { name: "NoTrack", note: "The only plugin that is on from the start" },
+            { name: "NoTrack", note: "On from the start" },
             { name: "ClearURLs" },
             { name: "PermissionsViewer" },
             { name: "ViewIcons" },

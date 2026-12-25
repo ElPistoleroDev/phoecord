@@ -183,7 +183,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "How do I turn plugins on and off?",
-          a: "On Phoenix: in Discord's own settings, PhoeCord's section at the end of the sidebar, page **Plugins**. Anywhere: on the **Plugins** tab of the PhoeCord window, or with `phoecord enable <id>`, `phoecord disable <id>` and `phoecord toggle <id>`. Only `no_track` is on by default; everything else is off until you turn it on. `phoecord plugins` lists them.",
+          a: "On Phoenix: in Discord's own settings, PhoeCord's section at the end of the sidebar, page **Plugins**. Anywhere: on the **Plugins** tab of the PhoeCord window, or with `phoecord enable <id>`, `phoecord disable <id>` and `phoecord toggle <id>`. Only `no_track` and `global_badges` are on by default; everything else is off until you turn it on. `phoecord plugins` lists them.",
         },
         {
           id: "slash-commands",
@@ -606,7 +606,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "Как включать и выключать плагины?",
-          a: "В Phoenix: в настройках самого Discord, раздел PhoeCord в конце боковой панели, страница **Плагины**. Везде: на вкладке **Плагины** окна PhoeCord или командами `phoecord enable <id>`, `phoecord disable <id>`, `phoecord toggle <id>`. По умолчанию включён только `no_track`, остальное выключено, пока вы не включите. Список: `phoecord plugins`.",
+          a: "В Phoenix: в настройках самого Discord, раздел PhoeCord в конце боковой панели, страница **Плагины**. Везде: на вкладке **Плагины** окна PhoeCord или командами `phoecord enable <id>`, `phoecord disable <id>`, `phoecord toggle <id>`. По умолчанию включены только `no_track` и `global_badges`, остальное выключено, пока вы не включите. Список: `phoecord plugins`.",
         },
         {
           id: "slash-commands",
@@ -1029,7 +1029,7 @@ export const FAQ: Record<Lang, Category[]> = {
         {
           id: "switch-plugins",
           q: "Eklentileri nasıl açıp kapatırım?",
-          a: "Phoenix'te: Discord'un kendi ayarlarında, kenar çubuğunun sonundaki PhoeCord bölümünde, **Eklentiler** sayfasında. Her yerde: PhoeCord penceresinin **Eklentiler** sekmesinde ya da `phoecord enable <id>`, `phoecord disable <id>` ve `phoecord toggle <id>` komutlarıyla. Varsayılan olarak yalnızca `no_track` açıktır, geri kalan her şey sen açana kadar kapalıdır. `phoecord plugins` hepsini listeler.",
+          a: "Phoenix'te: Discord'un kendi ayarlarında, kenar çubuğunun sonundaki PhoeCord bölümünde, **Eklentiler** sayfasında. Her yerde: PhoeCord penceresinin **Eklentiler** sekmesinde ya da `phoecord enable <id>`, `phoecord disable <id>` ve `phoecord toggle <id>` komutlarıyla. Varsayılan olarak yalnızca `no_track` ve `global_badges` açıktır, geri kalan her şey sen açana kadar kapalıdır. `phoecord plugins` hepsini listeler.",
         },
         {
           id: "slash-commands",

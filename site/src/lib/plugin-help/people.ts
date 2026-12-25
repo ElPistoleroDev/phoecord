@@ -75,9 +75,9 @@ export const PEOPLE: Record<string, Help> = {
   },
   GlobalBadges: {
     group: "people",
-    en: "Profiles list the badges a person has from other client mods. A click opens the badge's picture. The plugin downloads the list from `badges.equicord.org`, which sees your IP address.",
-    ru: "В профиле перечислены значки человека из других модов. Щелчок открывает картинку значка. Плагин скачивает список с `badges.equicord.org`, и этот сайт видит ваш IP-адрес.",
-    tr: "Profilde kişinin diğer istemci modlarındaki rozetleri listelenir. Tıklamak rozetin resmini açar. Eklenti listeyi `badges.equicord.org` adresinden indirir ve bu site IP adresini görür.",
+    en: "Shows PhoeCord badges on profiles, so PhoeCord users can see each other. It is on by default. [How to get a badge](/badge). With **{:setting-global-badges-others}** on, badges from other client mods are listed too: that list comes from `badges.equicord.org`, which sees your IP address.",
+    ru: "Показывает в профилях значки PhoeCord, чтобы его пользователи видели друг друга. Включён по умолчанию. [Как получить значок](/badge). С настройкой **{:setting-global-badges-others}** видны и значки других модов: их список скачивается с `badges.equicord.org`, и этот сайт видит ваш IP-адрес.",
+    tr: "Profillerde PhoeCord rozetlerini gösterir, böylece PhoeCord kullanıcıları birbirini görür. Varsayılan olarak açıktır. [Rozet nasıl alınır](/badge). **{:setting-global-badges-others}** açıkken diğer istemci modlarının rozetleri de listelenir: o liste `badges.equicord.org` adresinden iner ve bu site IP adresini görür.",
   },
   Decor: {
     group: "people",

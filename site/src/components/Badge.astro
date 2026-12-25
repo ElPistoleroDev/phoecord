@@ -1,0 +1,31 @@
+---
+// /badge: how to get a PhoeCord badge. PhoeCord itself opens this page (the card that asks once, and a
+// click on a badge), so its address stays and the button's target can change here.
+import { DISCORD, t, type Lang } from "../i18n";
+import { badge } from "../lib/badge";
+import { page } from "../lib/links";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const s = t(lang);
+const b = badge[lang];
+---
+<section class="page-head">
+  <div class="wrap">
+    <h1>{b.title}</h1>
+    <p>{b.lead}</p>
+  </div>
+</section>
+
+<div class="wrap">
+  <ol class="steps-about">
+    {b.steps.map((step) => (
+      <li class="step">
+        <h2>{step.title}</h2>
+        <p>{step.text}</p>
+      </li>
+    ))}
+  </ol>
+  <p><a class="btn btn-discord" href={DISCORD}>{b.button}</a></p>
+  <p class="about-more">{b.privacy} <a href={page(`${s.prefix}/wiki/privacy`)}>{b.more} →</a></p>
+</div>

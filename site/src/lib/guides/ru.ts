@@ -58,7 +58,7 @@ export const ru: Guide[] = [
             { name: "PlatformIndicators" },
             { name: "Translate", note: "Текст уходит в Google Переводчик" },
             { name: "SilentTyping" },
-            { name: "NoTrack", note: "Единственный включён сразу" },
+            { name: "NoTrack", note: "Включён сразу" },
             { name: "ClearURLs" },
             { name: "PermissionsViewer" },
             { name: "ViewIcons" },

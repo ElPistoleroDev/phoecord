@@ -30,9 +30,9 @@ export const PAGE: TPage = {
         ] },
         { ul: [
           [
-            "**Plugins:** {#built} of them are built in, most named and set up as in Vencord. Only NoTrack is on from the start, you pick the rest. The list by topic: [Plugins](/wiki/plugins).",
-            "**Плагины:** встроено {#built}, большинство называется и настраивается как в Vencord. Сразу включён только NoTrack, остальное выбираете вы. Список по темам: [Плагины](/wiki/plugins).",
-            "**Eklentiler:** {#built} tanesi yerleşik, çoğunun adı ve ayarları Vencord'daki gibi. Baştan yalnızca NoTrack açıktır, gerisini sen seçersin. Konulara göre liste: [Eklentiler](/wiki/plugins).",
+            "**Plugins:** {#built} of them are built in, most named and set up as in Vencord. Only NoTrack and GlobalBadges are on from the start, you pick the rest. The list by topic: [Plugins](/wiki/plugins).",
+            "**Плагины:** встроено {#built}, большинство называется и настраивается как в Vencord. Сразу включены только NoTrack и GlobalBadges, остальное выбираете вы. Список по темам: [Плагины](/wiki/plugins).",
+            "**Eklentiler:** {#built} tanesi yerleşik, çoğunun adı ve ayarları Vencord'daki gibi. Baştan yalnızca NoTrack ve GlobalBadges açıktır, gerisini sen seçersin. Konulara göre liste: [Eklentiler](/wiki/plugins).",
           ],
           [
             "**Looks:** ready themes, themes from a link, your own CSS rules, icon packs and moving backgrounds: [Themes](/wiki/themes).",

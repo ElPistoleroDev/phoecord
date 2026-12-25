@@ -75,9 +75,9 @@ export const PAGE: TPage = {
       blocks: [
         { ul: [
           [
-            "**On and off:** on the **{phoenix-sidebar-plugins}** page in Discord's settings, on the window's **{gui-tab-plugins}** tab, with `phoecord enable` and `phoecord disable`, or with `/phoecord toggle` in chat. Only NoTrack is on from the start.",
-            "**Включить и выключить:** на странице **{phoenix-sidebar-plugins}** в настройках Discord, на вкладке **{gui-tab-plugins}** в окне, командами `phoecord enable` и `phoecord disable` или `/phoecord toggle` в чате. Сразу включён только NoTrack.",
-            "**Açmak ve kapatmak:** Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında, penceredeki **{gui-tab-plugins}** sekmesinde, `phoecord enable` ve `phoecord disable` komutlarıyla veya sohbette `/phoecord toggle` ile. Baştan yalnızca NoTrack açıktır.",
+            "**On and off:** on the **{phoenix-sidebar-plugins}** page in Discord's settings, on the window's **{gui-tab-plugins}** tab, with `phoecord enable` and `phoecord disable`, or with `/phoecord toggle` in chat. Only NoTrack and GlobalBadges are on from the start.",
+            "**Включить и выключить:** на странице **{phoenix-sidebar-plugins}** в настройках Discord, на вкладке **{gui-tab-plugins}** в окне, командами `phoecord enable` и `phoecord disable` или `/phoecord toggle` в чате. Сразу включены только NoTrack и GlobalBadges.",
+            "**Açmak ve kapatmak:** Discord ayarlarındaki **{phoenix-sidebar-plugins}** sayfasında, penceredeki **{gui-tab-plugins}** sekmesinde, `phoecord enable` ve `phoecord disable` komutlarıyla veya sohbette `/phoecord toggle` ile. Baştan yalnızca NoTrack ve GlobalBadges açıktır.",
           ],
           [
             "**Names and ids:** names are Vencord's where Vencord has the plugin. In commands and in `config.toml` the id is used, the same name in small letters with underscores: MessageLogger is `message_logger`.",

@@ -59,7 +59,7 @@ export const tr: Guide[] = [
             { name: "PlatformIndicators" },
             { name: "Translate", note: "Metin Google Çeviri'ye gider" },
             { name: "SilentTyping" },
-            { name: "NoTrack", note: "Baştan açık gelen tek eklenti" },
+            { name: "NoTrack", note: "Baştan açık gelir" },
             { name: "ClearURLs" },
             { name: "PermissionsViewer" },
             { name: "ViewIcons" },

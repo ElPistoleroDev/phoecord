@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Badge from "../../components/Badge.astro";
+import { badge } from "../../lib/badge";
+---
+<Base lang="ru" path="/badge" title={badge.ru.head} description={badge.ru.lead}>
+  <Badge lang="ru" />
+</Base>
