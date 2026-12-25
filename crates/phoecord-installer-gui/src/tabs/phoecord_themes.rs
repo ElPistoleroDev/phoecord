@@ -15,7 +15,7 @@ use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Color32, Id, Rect, Sense, StrokeKind, pos2, vec2};
 use egui_phosphor::regular as icon;
-use phoecord_loader::theme::Theme;
+use phoecord_loader::theme::{Theme, link};
 use phoecord_loader::ui::themes::{self as loader_themes, SHIPPED};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -53,6 +53,8 @@ pub struct Card {
     pub swatches: Vec<[u8; 4]>,
     /// Who made it, for the shipped ones.
     pub credit: Option<&'static str>,
+    /// The site it came from, for a theme installed from a link.
+    pub from: Option<String>,
 }
 
 /// Credit line of a shipped theme. The `.toml` has no author field (its comments carry the
@@ -148,8 +150,10 @@ pub fn cards(dir: &Path, active_file: &Path) -> Vec<Card> {
                 || (listed.is_none() && nothing_applied && *id == "default"),
             swatches: swatches(&theme),
             credit: credit(id),
+            from: None,
         });
     }
+    let links = link::links(dir);
     for e in &page.entries {
         if SHIPPED.iter().any(|(id, _)| *id == e.id) {
             continue;
@@ -164,6 +168,10 @@ pub fn cards(dir: &Path, active_file: &Path) -> Vec<Card> {
             active: e.active,
             swatches: swatches(&theme),
             credit: None,
+            from: links
+                .get(&e.id)
+                .and_then(|l| link::host(&l.url))
+                .map(str::to_string),
         });
     }
     out
@@ -193,6 +201,7 @@ pub fn delete(dir: &Path, id: &str) -> std::io::Result<()> {
     }
     std::fs::remove_file(dir.join(format!("{id}.toml")))?;
     let _ = std::fs::remove_file(dir.join(format!("{id}.bg.png")));
+    link::forget(dir, id);
     Ok(())
 }
 
@@ -227,6 +236,8 @@ impl State {
 pub enum Pick {
     Apply(String),
     Edit(String),
+    /// Fetch it again from its link.
+    Update(String),
     Delete(String),
 }
 
@@ -276,6 +287,14 @@ impl App {
             {
                 self.themes.cards.open = !open;
                 self.sounds.play(Sfx::Tick);
+            }
+            let from_link = self.tr.t("gui-pt-link");
+            if Button::new(&from_link, Kind::Ghost)
+                .icon(icon::LINK)
+                .show(ui)
+                .clicked()
+            {
+                self.open_dialog(Dialog::ThemeLink(Default::default()));
             }
             if open {
                 widgets::caption(ui, self.tr.t("gui-pt-hint"));
@@ -360,6 +379,11 @@ impl App {
                     &[("name", name.as_str()), ("n", &read.len().to_string())],
                 );
                 self.toast(ctx, t, Tone::Ok);
+            }
+            Pick::Update(id) => {
+                let name = self.card_name(&id);
+                self.sounds.play(Sfx::Click);
+                self.update_theme(ctx, id, name);
             }
             Pick::Delete(id) => {
                 let name = self.card_name(&id);
@@ -504,10 +528,11 @@ fn card_ui(ui: &mut egui::Ui, tr: &crate::text::Tr, card: &Card, enter: f32) -> 
     );
     let name_pos = pos2(strip.left(), text_top);
     p.galley(name_pos, name_galley.clone(), fade(color::TEXT));
-    let sub = match (card.builtin, card.credit) {
-        (true, Some(c)) => tr.f("gui-pt-by", &[("who", c)]),
-        (true, None) => tr.t("gui-pt-builtin"),
-        (false, _) => tr.t("gui-pt-saved"),
+    let sub = match (card.builtin, card.credit, &card.from) {
+        (true, Some(c), _) => tr.f("gui-pt-by", &[("who", c)]),
+        (true, None, _) => tr.t("gui-pt-builtin"),
+        (false, _, Some(host)) => tr.f("gui-pt-from", &[("host", host)]),
+        (false, _, None) => tr.t("gui-pt-saved"),
     };
     p.text(
         pos2(strip.left(), name_pos.y + name_galley.size().y + 1.0),
@@ -561,6 +586,17 @@ fn card_ui(ui: &mut egui::Ui, tr: &crate::text::Tr, card: &Card, enter: f32) -> 
     .clicked()
     {
         pick = Some(Pick::Edit(card.id.clone()));
+    }
+    if card.from.is_some()
+        && widgets::icon_button(
+            &mut row_ui,
+            icon::ARROW_CLOCKWISE,
+            &tr.t("phoenix-themes-linked-check"),
+            false,
+        )
+        .clicked()
+    {
+        pick = Some(Pick::Update(card.id.clone()));
     }
     if !card.builtin
         && widgets::icon_button(&mut row_ui, icon::TRASH, &tr.t("gui-pt-delete"), true).clicked()

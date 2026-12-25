@@ -459,6 +459,8 @@ pub enum Msg {
     DiscordAutostart(Result<(), String>),
     Launched(Result<(), Box<LaunchFailure>>),
     Plugin(crate::packages::Msg),
+    /// A theme's link was fetched (`tabs/theme_link.rs`).
+    Theme(crate::tabs::theme_link::Done),
     /// PhoeCord's own update (`crate::update`).
     Update(crate::update::Note),
     /// The "Check for updates" button finished.

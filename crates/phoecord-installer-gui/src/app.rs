@@ -123,6 +123,8 @@ pub enum Dialog {
         id: String,
         name: String,
     },
+    /// Install a PhoeCord theme from a link (`tabs/theme_link.rs`).
+    ThemeLink(crate::tabs::theme_link::State),
     /// The result of "Import plugins from Vencord" (the text shown).
     VencordDone(String),
     /// No Vencord settings found: offer a file picker.
@@ -562,6 +564,7 @@ impl App {
                     Err(e) => self.open_dialog(Dialog::StartFailed(e)),
                 }
             }
+            Msg::Theme(done) => self.theme_fetched(ctx, done),
             Msg::Plugin(p) => {
                 self.plugin_busy = false;
                 match p {

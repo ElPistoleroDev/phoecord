@@ -23,7 +23,7 @@ phoecord-core.workspace = true
 phoecord-i18n = { path = "../phoecord-i18n" }
 phoecord-installer = { path = "../phoecord-installer" }
 # The supported Discord build's manifest (2.4.22); without the DLL itself.
-phoecord-loader = { path = "../phoecord-loader", default-features = false }
+phoecord-loader = { path = "../phoecord-loader", default-features = false, features = ["links"] }
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 phoecord-proxy.workspace = true

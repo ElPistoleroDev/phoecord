@@ -10,6 +10,7 @@ pub(crate) mod plugin_list;
 pub(crate) mod plugins;
 mod safe_mode;
 mod settings;
+pub mod theme_link;
 mod theme_preview;
 pub mod themes;
 mod vencord_import;
