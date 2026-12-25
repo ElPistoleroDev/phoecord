@@ -607,6 +607,7 @@ impl Theme {
                 remap,
                 background,
                 tint: None,
+                veil: None,
                 elements,
                 elements_dir,
             },
@@ -1030,12 +1031,12 @@ mod tests {
             theme.background.unwrap().image
         };
         // Nowhere: the place the documentation names is the one the log then gives.
-        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
+        assert_eq!(picture(), Some(Picture::File(cfg.join("mine.bg.png"))));
         std::fs::write(themes.join("mine.bg.png"), b"x").unwrap();
-        assert_eq!(picture(), Picture::File(themes.join("mine.bg.png")));
+        assert_eq!(picture(), Some(Picture::File(themes.join("mine.bg.png"))));
         // One next to the theme file wins.
         std::fs::write(cfg.join("mine.bg.png"), b"x").unwrap();
-        assert_eq!(picture(), Picture::File(cfg.join("mine.bg.png")));
+        assert_eq!(picture(), Some(Picture::File(cfg.join("mine.bg.png"))));
     }
 
     #[test]
@@ -1146,7 +1147,8 @@ mod tests {
         assert_eq!(
             theme.background,
             Some(Background {
-                image: Picture::File(base.join("night.webp")),
+                image: Some(Picture::File(base.join("night.webp"))),
+                effect: None,
                 fit: BackgroundFit::Cover,
             })
         );
@@ -1163,7 +1165,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
             theme.background.unwrap().image,
-            Picture::Url("https://example.com/a.jpg".into())
+            Some(Picture::Url("https://example.com/a.jpg".into()))
         );
         for bad in ["https://", "https://a b.jpg"] {
             let text = format!("[background]\nimage = \"{bad}\"\n");
@@ -1171,6 +1173,24 @@ mod tests {
             assert_eq!(problems[0].key, "background.image", "{bad}");
             assert!(theme.background.is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_effect_stands_alone_or_over_a_picture_and_a_bad_one_is_reported() {
+        let read = |text: &str| {
+            let (theme, problems) = Theme::from_toml(text, "t").unwrap();
+            (theme.background, problems)
+        };
+        let (b, p) = read("[background]\neffect = \"Stars\"\n");
+        let b = b.unwrap();
+        assert_eq!((b.effect, b.image, p.len()), (Some(Effect::Stars), None, 0));
+        let (b, _) = read("[background]\nimage = \"a.png\"\neffect = \"none\"\n");
+        assert_eq!(b.unwrap().effect, None);
+        let (b, p) = read("[background]\nimage = \"a.png\"\neffect = \"lava\"\n");
+        assert_eq!(p[0].key, "background.effect");
+        let b = b.unwrap();
+        assert!(b.effect.is_none() && b.image.is_some());
+        assert_eq!(read("[background]\nfit = \"cover\"\n").0, None);
     }
 
     #[test]

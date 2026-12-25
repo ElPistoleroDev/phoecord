@@ -64,7 +64,12 @@ impl Canvas {
                     .cast::<u8>()
                     .add((y * mapped.RowPitch) as usize);
                 let row = std::slice::from_raw_parts(row, self.size.0 as usize * 4);
-                out.extend(row.as_chunks::<4>().0.iter().map(|p| [p[2], p[1], p[0], p[3]]));
+                out.extend(
+                    row.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|p| [p[2], p[1], p[0], p[3]]),
+                );
             }
             gpu.context.Unmap(&copy, 0);
             out
@@ -124,7 +129,11 @@ fn every_effect_moves_is_opaque_and_follows_the_themes_colours() {
         assert!(first.iter().any(|p| p[..3] != first[0][..3]), "{e:?}");
         let later = effect(&gpu, e, size, LOOK_DARK, 9.0);
         let moved = |a: &[u8; 4], b: &[u8; 4]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 1);
-        let changed = first.iter().zip(&later).filter(|(a, b)| moved(a, b)).count();
+        let changed = first
+            .iter()
+            .zip(&later)
+            .filter(|(a, b)| moved(a, b))
+            .count();
         assert!(changed > first.len() / 200, "{e:?}: {changed} pixels moved");
         let of_green = effect(&gpu, e, size, green, 1.0);
         assert!(sum(&of_green, 1) > sum(&of_green, 2), "{e:?} is green");
@@ -356,7 +365,7 @@ fn the_layer_shows_under_a_window_like_the_clients() {
         (target, visual, swap, comp)
     };
 
-    /// The window as Windows composes it, RGB, at a point.
+    // The window as Windows composes it, RGB.
     let shot = |hwnd: Raw| -> Vec<[u8; 3]> {
         // SAFETY: a bitmap of the window's size, read back into as many bytes.
         unsafe {
@@ -429,7 +438,15 @@ fn the_layer_shows_under_a_window_like_the_clients() {
     // Resized, minimized and back.
     // SAFETY: the test's own window.
     unsafe {
-        SetWindowPos(hwnd, std::ptr::null_mut(), 60, 60, 500, 300, SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            60,
+            60,
+            500,
+            300,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        );
     }
     pump(Duration::from_millis(400));
     assert_eq!(super::super::status(), Status::Showing);

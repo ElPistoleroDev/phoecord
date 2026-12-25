@@ -12,7 +12,7 @@
 use super::movie::Movie;
 use super::pace::{self, Around};
 use super::settings::Effect;
-use super::{Colours, Job, Scene, Status, lock, report, say, state};
+use super::{Colours, Scene, Status, lock, report, say, state};
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HMODULE, HWND};
@@ -407,11 +407,11 @@ impl Playing {
     /// Reads `count` frames on and shows the last of them.
     fn show_next(&mut self, gpu: &Gpu, count: usize) -> Result<(), Stop> {
         for n in 1..=count.max(1) {
-            let frame = self.movie.next().map_err(Stop::Failed)?;
+            let frame = self.movie.next_frame().map_err(Stop::Failed)?;
             self.left += frame.delay;
             if n == count {
                 // SAFETY: the frame holds `height` rows of `width * 4` bytes, the texture's size
-                // (`Movie::next` checks it).
+                // (`Movie::next_frame` checks it).
                 unsafe {
                     gpu.context.UpdateSubresource(
                         &self.texture,

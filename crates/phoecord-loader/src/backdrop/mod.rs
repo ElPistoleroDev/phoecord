@@ -279,7 +279,7 @@ pub fn dress(theme: &crate::theme::Theme, look: Look) -> crate::theme::Theme {
         let under = Elements::parse(&[css], &Default::default());
         let over = theme.elements.take();
         theme.elements = Some(Arc::new(match over {
-            Some(over) => over.over(under),
+            Some(over) => Elements::clone(&over).over(under),
             None => under,
         }));
     }

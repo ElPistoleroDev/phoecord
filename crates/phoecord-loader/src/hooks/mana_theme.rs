@@ -1700,6 +1700,51 @@ background-base-lowest = \"#ff0000\"
         assert!(!tokens().resolve(&theme("")).tinted());
     }
 
+    /// The animated background's veil: over any theme and over none, only on what is opaque, and
+    /// the client's own colours come back without it.
+    #[test]
+    fn the_veil_thins_opaque_panels_only_and_goes_again() {
+        let mut t = theme("[colors]\nchat-background = \"#10203040\"\n");
+        t.veil = Some(0xc0);
+        let mut table = Buf::filled(SHAPE.colors_size, 0);
+        for (name, colour) in [
+            ("chat-background", 0x313338ff),
+            ("background-base-lower", 0x2b2d31ff),
+            ("app-frame-background", 0x121214ff),
+            ("background-surface-high", 0x3a3a40ff),
+        ] {
+            table.set_u32(at(name), colour);
+        }
+        let p = tokens().resolve(&t);
+        p.paint(&mut table);
+        p.paint_veil(&mut table);
+        assert_eq!(table.u32_at(at("chat-background")), Some(0x10203040));
+        assert_eq!(table.u32_at(at("background-base-lower")), Some(0x2b2d31c0));
+        assert_eq!(table.u32_at(at("app-frame-background")), Some(0x12121400));
+        let menu = table.u32_at(at("background-surface-high")).unwrap();
+        assert_eq!(menu & 0xff, 0xff, "menus stay solid");
+
+        // Without a theme: painted, then given back.
+        let client = Client0::new();
+        let fake = Fake::new();
+        let veil = Theme {
+            veil: Some(0xc0),
+            ..Theme::default()
+        };
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&veil));
+        let slot = at("background-base-lower");
+        let own = original(slot);
+        let incoming = client.value();
+        engine.on_set_global(&fake, incoming.bytes().as_ptr() as usize);
+        fake.install(incoming);
+        if own & 0xff == 0xff {
+            assert_eq!(client.colour(slot, false), own & !0xff | 0xc0);
+        }
+        engine.set_palette(tokens().resolve(&Theme::default()));
+        unsafe { engine.flush(&fake, 1) };
+        assert_eq!(client.colour(slot, false), own);
+    }
+
     #[test]
     fn surfaces_a_theme_leaves_unset_follow_its_background() {
         let p = tokens().resolve(&theme(

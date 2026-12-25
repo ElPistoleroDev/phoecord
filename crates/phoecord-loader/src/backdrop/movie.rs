@@ -14,6 +14,8 @@ pub const MAX_FILE: u64 = crate::theme::serve::MAX_PICTURE;
 pub const MAX_PIXELS: u64 = 3840 * 2160;
 
 type Bytes = Cursor<Arc<[u8]>>;
+/// The frames of an animation, and its size.
+type Opened = (Frames<'static>, (u32, u32));
 
 /// Whether the file at `path` is of a kind that can hold an animation, by its name.
 pub fn may_move(path: &Path) -> bool {
@@ -42,7 +44,7 @@ pub struct Movie {
 }
 
 /// The frames of `bytes` from the first one, and their size; `None` when it is one picture.
-fn open(bytes: &Arc<[u8]>) -> Result<Option<(Frames<'static>, (u32, u32))>, String> {
+fn open(bytes: &Arc<[u8]>) -> Result<Option<Opened>, String> {
     let reader = || Bytes::new(bytes.clone());
     let text = |e: image::ImageError| e.to_string();
     let mut limits = Limits::default();
@@ -91,9 +93,10 @@ impl Movie {
 
     fn of(bytes: Arc<[u8]>) -> Result<Option<Movie>, String> {
         // One frame is a still picture, whatever its format says.
-        match open(&bytes)? {
-            Some((frames, _)) if frames.take(2).filter(Result::is_ok).count() == 2 => {}
-            _ => return Ok(None),
+        let moves = open(&bytes)?
+            .is_some_and(|(frames, _)| frames.take(2).filter(Result::is_ok).count() == 2);
+        if !moves {
+            return Ok(None);
         }
         Ok(open(&bytes)?.map(|(frames, (width, height))| Movie {
             bytes,
@@ -105,7 +108,7 @@ impl Movie {
     }
 
     /// The next frame; after the last one, or after one that does not read, the first again.
-    pub fn next(&mut self) -> Result<Frame, String> {
+    pub fn next_frame(&mut self) -> Result<Frame, String> {
         let next = match self.frames.next() {
             Some(Ok(frame)) => Some(frame),
             _ if self.read == 0 => None,
@@ -160,7 +163,7 @@ pub(crate) mod tests {
         assert_eq!((movie.width, movie.height), (4, 2));
         let seen: Vec<[u8; 3]> = (0..7)
             .map(|_| {
-                let f = movie.next().unwrap();
+                let f = movie.next_frame().unwrap();
                 assert_eq!(f.delay, Duration::from_millis(50));
                 assert_eq!(f.pixels.len(), 4 * 2 * 4);
                 [f.pixels[0], f.pixels[1], f.pixels[2]]
@@ -193,7 +196,7 @@ pub(crate) mod tests {
             let mut movie = Movie::of(bytes.to_vec().into())
                 .unwrap()
                 .unwrap_or_else(|| panic!("{name} is animated"));
-            let (a, b) = (movie.next().unwrap(), movie.next().unwrap());
+            let (a, b) = (movie.next_frame().unwrap(), movie.next_frame().unwrap());
             assert_ne!(a.pixels, b.pixels, "{name}");
         }
     }
