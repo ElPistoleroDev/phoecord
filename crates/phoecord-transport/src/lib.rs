@@ -722,7 +722,11 @@ impl Engine {
                     "IDENTIFY: asked for a full READY ({n} cached guild versions dropped)"
                 );
             }
-            dropped.is_some()
+            let first = full_ready::ask_initial_guild_in_ready(payload);
+            if first {
+                tracing::info!("IDENTIFY: asked for the server last open in READY too");
+            }
+            dropped.is_some() || first
         };
         // ReadAllNotificationsButton needs every read state and every DM's last message (#782).
         let read_all = cfg.is_enabled("read_all_notifications_button");

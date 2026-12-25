@@ -9,6 +9,12 @@
 //! `{}`. So the detour on that function zeroes `len` on entry, calls the original and puts `len`
 //! back: the client's own state is unchanged afterwards.
 //!
+//! `initial_guild_id`, an `Option<String>` right before the map ([`INITIAL_GUILD`]), goes the same
+//! way: the server that was open when Discord closed comes ahead of `READY` in an `INITIAL_GUILD`
+//! and is left out of `READY`, so the plugins would know nothing of it. Its capacity word is
+//! [`NONE`] for the call, as the client itself writes none (Stable 2.0.102170: `cmp [state + 70h],
+//! -1` skips the field), only where the words are a server's id ([`is_id`]).
+//!
 //! The function has had two shapes: `fn(out, &state)`, and from Canary 2.0.101722 on, where JSON is
 //! written straight into the buffer, `fn(&state, &mut serializer) -> error`. The locator reads from
 //! its code which argument the state is and where `guild_versions` lies in it.
@@ -24,6 +30,19 @@
 
 /// The most guild versions believed; anything larger is a wrong reading, left alone.
 pub const MAX_GUILDS: usize = 100_000;
+
+/// How far before `guild_versions` the `initial_guild_id` lies: a `String`, three words.
+pub const INITIAL_GUILD: usize = 0x18;
+
+/// The capacity word of an `Option<String>` that is `None`.
+pub const NONE: usize = usize::MAX;
+
+/// Whether a `String` of capacity `cap` holding `text` is a Discord id.
+pub fn is_id(cap: usize, text: &[u8]) -> bool {
+    (15..=20).contains(&text.len())
+        && (text.len()..=64).contains(&cap)
+        && text.iter().all(u8::is_ascii_digit)
+}
 
 /// The state among the function's first two arguments, `None` for an argument it cannot be.
 pub fn state_of(args: [usize; 2], state_arg: usize) -> Option<usize> {
@@ -41,7 +60,7 @@ pub use imp::*;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod imp {
-    use super::{should_empty, state_of};
+    use super::{INITIAL_GUILD, NONE, is_id, should_empty, state_of};
     use crate::found::{CLIENT_STATE, GUILD_VERSIONS};
     use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
@@ -67,6 +86,8 @@ mod imp {
     /// Calls that emptied the map, and the length the last one found.
     static EMPTIED: AtomicU32 = AtomicU32::new(0);
     static LAST_LEN: AtomicUsize = AtomicUsize::new(0);
+    /// Calls that left the server last open out.
+    static INITIAL: AtomicU32 = AtomicU32::new(0);
 
     /// Installs the detour from `DllMain`, before the client runs; never panics out. The result is
     /// kept for [`status`].
@@ -156,10 +177,15 @@ mod imp {
         )
     }
 
+    /// How many serialisations left `initial_guild_id` out.
+    pub fn initial_dropped() -> u32 {
+        INITIAL.load(Ordering::Relaxed)
+    }
+
     /// The detour: the `ClientState` is `rcx` or `rdx` ([`STATE_ARG`]); both go to [`before`] and
     /// [`after`], which pick it, and both reach the original unchanged. On entry `rsp` is 8 mod
-    /// 16; two pushes and `0x48` realign it and leave the shadow space plus four saved words
-    /// (`r8`, `r9`, the saved length, `rax`). `rbx` / `rsi` (callee-saved) keep `rcx` / `rdx`.
+    /// 16; two pushes and `0x48` realign it and leave the shadow space plus five saved words
+    /// (`r8`, `r9`, [`Saved`], `rax`). `rbx` / `rsi` (callee-saved) keep `rcx` / `rdx`.
     #[unsafe(naked)]
     unsafe extern "C" fn entry() {
         std::arch::naked_asm!(
@@ -172,19 +198,19 @@ mod imp {
             "mov [rsp + 0x28], r9",
             "mov rcx, rbx",
             "mov rdx, rsi",
+            "lea r8, [rsp + 0x30]",
             "call {before}",
-            "mov [rsp + 0x30], rax",
             "mov rcx, rbx",
             "mov rdx, rsi",
             "mov r8, [rsp + 0x20]",
             "mov r9, [rsp + 0x28]",
             "call qword ptr [rip + {original}]",
-            "mov [rsp + 0x38], rax",
+            "mov [rsp + 0x40], rax",
             "mov rcx, rbx",
             "mov rdx, rsi",
-            "mov r8, [rsp + 0x30]",
+            "lea r8, [rsp + 0x30]",
             "call {after}",
-            "mov rax, [rsp + 0x38]",
+            "mov rax, [rsp + 0x40]",
             "add rsp, 0x48",
             "pop rsi",
             "pop rbx",
@@ -198,43 +224,120 @@ mod imp {
     /// Nothing to put back.
     const UNTOUCHED: usize = usize::MAX;
 
-    /// Before the original: empties `guild_versions` when on and it looks right; returns the
-    /// length to put back, or [`UNTOUCHED`]. No allocation, no panic.
-    extern "C" fn before(first: usize, second: usize) -> usize {
-        if !ENABLED.load(Ordering::Acquire) {
-            return UNTOUCHED;
-        }
-        let Some(state) = state_of([first, second], STATE_ARG.load(Ordering::Acquire)) else {
-            return UNTOUCHED;
-        };
-        let mem = ProcessMemory;
-        let at = state + MAP.load(Ordering::Acquire);
-        let (Some(root), Some(height), Some(len)) =
-            (mem.word(at), mem.word(at + 8), mem.word(at + 16))
-        else {
-            return UNTOUCHED;
-        };
-        if !should_empty(root, height, len) {
-            return UNTOUCHED;
-        }
-        // SAFETY: `at + 16` is the map's length word in the `ClientState` the client handed this
-        // function, just read; the client's own thread is inside the call, and the word is put
-        // back by `after` before the call returns to the client.
-        unsafe { ((at + 16) as *mut usize).write_volatile(0) };
-        EMPTIED.fetch_add(1, Ordering::Relaxed);
-        LAST_LEN.store(len, Ordering::Relaxed);
-        len
+    /// The words [`before`] changed, for [`after`]; [`UNTOUCHED`] where it left one alone.
+    #[repr(C)]
+    struct Saved {
+        /// The length of `guild_versions`.
+        len: usize,
+        /// The capacity of `initial_guild_id`.
+        initial: usize,
     }
 
-    /// After the original: puts the length back.
-    extern "C" fn after(first: usize, second: usize, saved: usize) {
-        if saved == UNTOUCHED {
-            return;
+    /// Before the original: empties `guild_versions` and leaves `initial_guild_id` out, when on
+    /// and they look right; `saved` keeps what to put back. No allocation, no panic.
+    ///
+    /// # Safety
+    /// The first two arguments are the client's own, `saved` two writable words.
+    unsafe extern "C" fn before(first: usize, second: usize, saved: *mut Saved) {
+        let mut kept = Saved {
+            len: UNTOUCHED,
+            initial: UNTOUCHED,
+        };
+        if ENABLED.load(Ordering::Acquire)
+            && let Some(state) = state_of([first, second], STATE_ARG.load(Ordering::Acquire))
+        {
+            let map = state + MAP.load(Ordering::Acquire);
+            kept.len = empty_versions(map).unwrap_or(UNTOUCHED);
+            kept.initial = drop_initial(map).unwrap_or(UNTOUCHED);
         }
-        if let Some(state) = state_of([first, second], STATE_ARG.load(Ordering::Acquire)) {
-            let at = state + MAP.load(Ordering::Acquire) + 16;
-            // SAFETY: the same word `before` zeroed, in the same `ClientState`.
-            unsafe { (at as *mut usize).write_volatile(saved) };
+        // SAFETY: the caller's contract: the detour's own stack.
+        unsafe { saved.write(kept) };
+    }
+
+    /// Empties the map of guild versions at `map`; its length before.
+    fn empty_versions(map: usize) -> Option<usize> {
+        let mem = ProcessMemory;
+        let (root, height, len) = (mem.word(map)?, mem.word(map + 8)?, mem.word(map + 16)?);
+        if !should_empty(root, height, len) {
+            return None;
+        }
+        // SAFETY: the map's length word in the `ClientState` the client handed this function, just
+        // read; the client's own thread is inside the call, and the word is put back by `after`
+        // before the call returns to the client.
+        unsafe { ((map + 16) as *mut usize).write_volatile(0) };
+        EMPTIED.fetch_add(1, Ordering::Relaxed);
+        LAST_LEN.store(len, Ordering::Relaxed);
+        Some(len)
+    }
+
+    /// Makes the `initial_guild_id` before `map` a `None`; its capacity before.
+    fn drop_initial(map: usize) -> Option<usize> {
+        let at = map.checked_sub(INITIAL_GUILD)?;
+        let mem = ProcessMemory;
+        let (cap, text, len) = (mem.word(at)?, mem.word(at + 8)?, mem.word(at + 16)?);
+        if cap > 64 || len > cap {
+            return None;
+        }
+        let mut id = [0u8; 24];
+        for (i, word) in id.chunks_exact_mut(8).enumerate() {
+            // A string may end right before a page that cannot be read: a word past it is not
+            // asked for.
+            if i * 8 < len {
+                word.copy_from_slice(&mem.word(text.checked_add(i * 8)?)?.to_le_bytes());
+            }
+        }
+        if !is_id(cap, id.get(..len)?) {
+            return None;
+        }
+        // SAFETY: as in `empty_versions`: the string's capacity word, just read, put back by
+        // `after`. The serializer only reads the state, so the text is neither freed nor lost.
+        unsafe { (at as *mut usize).write_volatile(NONE) };
+        INITIAL.fetch_add(1, Ordering::Relaxed);
+        Some(cap)
+    }
+
+    /// After the original: puts back what [`before`] changed.
+    ///
+    /// # Safety
+    /// As [`before`], with the same arguments.
+    unsafe extern "C" fn after(first: usize, second: usize, saved: *const Saved) {
+        // SAFETY: the words `before` wrote.
+        let saved = unsafe { saved.read() };
+        let Some(state) = state_of([first, second], STATE_ARG.load(Ordering::Acquire)) else {
+            return;
+        };
+        let map = state + MAP.load(Ordering::Acquire);
+        for (at, word) in [(map + 16, saved.len), (map - INITIAL_GUILD, saved.initial)] {
+            if word != UNTOUCHED {
+                // SAFETY: the same word `before` changed, in the same `ClientState`.
+                unsafe { (at as *mut usize).write_volatile(word) };
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A `ClientState` as Stable 2.0.102170 lays it out: the id at +0x70, the map at +0x88.
+        #[test]
+        fn the_call_sees_neither_and_the_state_is_put_back() {
+            let id = b"1562126624974045348\0\0\0\0\0";
+            let mut state = [0usize; 20];
+            state[14..20].copy_from_slice(&[19, id.as_ptr() as usize, 19, 0x1000, 0, 8]);
+            let own = state;
+            MAP.store(0x88, Ordering::Release);
+            STATE_ARG.store(1, Ordering::Release);
+            let at = state.as_mut_ptr() as usize;
+            let mut saved = Saved { len: 0, initial: 0 };
+            // SAFETY: a state and a record of this test's own.
+            unsafe { before(0, at, &mut saved) };
+            // SAFETY: the word is in `state`.
+            let read = |i: usize| unsafe { ((at + i * 8) as *const usize).read_volatile() };
+            assert_eq!((read(14), read(19)), (NONE, 0));
+            // SAFETY: as above.
+            unsafe { after(0, at, &saved) };
+            assert_eq!((0..20).map(read).collect::<Vec<_>>(), own);
         }
     }
 }
@@ -249,6 +352,14 @@ mod tests {
         assert_eq!(state_of([0x10, 0x20], 0), Some(0x10), "JSON directly");
         assert_eq!(state_of([0x10, 0], 1), None);
         assert_eq!(state_of([0x10, 0x20], 2), None);
+    }
+
+    #[test]
+    fn only_an_id_is_left_out() {
+        assert!(is_id(19, b"1562126624974045348"));
+        assert!(!is_id(NONE, b""), "none already");
+        assert!(!is_id(8, b"1562126624974045348"), "capacity");
+        assert!(!is_id(19, b"156212662497404534x"));
     }
 
     #[test]

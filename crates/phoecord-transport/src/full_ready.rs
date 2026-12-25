@@ -60,6 +60,19 @@ pub fn ask_full_ready(payload: &mut Val) -> Option<usize> {
     Some(n)
 }
 
+/// Drops `d.client_state.initial_guild_id` of an `IDENTIFY`: the server that was open when Discord
+/// closed. The gateway sends that one ahead of `READY`, in an `INITIAL_GUILD` of its own, and
+/// leaves it out of `READY`, where the plugins look for their servers: they knew nothing of the
+/// server on screen (no owner, no roles) after a restart. Without the field it is in `READY` like
+/// the others, as when Discord closed on the direct messages. Whether it changed.
+pub fn ask_initial_guild_in_ready(payload: &mut Val) -> bool {
+    payload.get("op").and_then(Val::as_i64) == Some(2)
+        && payload
+            .get_mut("d")
+            .and_then(|d| d.get_mut("client_state"))
+            .is_some_and(|state| state.remove("initial_guild_id"))
+}
+
 /// Sets `d.client_state.private_channels_version` of an `IDENTIFY` to "none cached" the same way,
 /// so `READY` carries every DM channel: PinDMs finds a user's DM among them, since the user menu
 /// of Phoenix 0.1.0.2498 gives no channel, and ReadAllNotificationsButton sees every DM's last
@@ -121,6 +134,20 @@ mod tests {
 
     fn j(s: &str) -> Val {
         Val::from_json(serde_json::from_str(s).unwrap())
+    }
+
+    #[test]
+    fn an_identify_names_no_server_to_send_ahead_of_ready() {
+        let mut p =
+            j(r#"{"op":2,"d":{"client_state":{"guild_versions":{},"initial_guild_id":"7"}}}"#);
+        assert!(ask_initial_guild_in_ready(&mut p));
+        assert_eq!(
+            p,
+            j(r#"{"op":2,"d":{"client_state":{"guild_versions":{}}}}"#)
+        );
+        assert!(!ask_initial_guild_in_ready(&mut p), "already gone");
+        let mut other = j(r#"{"op":3,"d":{"client_state":{"initial_guild_id":"7"}}}"#);
+        assert!(!ask_initial_guild_in_ready(&mut other));
     }
 
     #[test]

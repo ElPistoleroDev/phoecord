@@ -875,7 +875,9 @@ fn report_full_ready(log: &Logger, sigs: &[signatures::Signature]) {
                     let (n, len) = cs::emptied();
                     if n > 0 {
                         return log.log(&format!(
-                            "full_ready: IDENTIFY's client_state sent its {len} guild versions as {{}}"
+                            "full_ready: IDENTIFY's client_state sent its {len} guild versions as \
+                             {{}}, the server last open left to READY in {} of {n}",
+                            cs::initial_dropped()
                         ));
                     }
                     std::thread::sleep(Duration::from_millis(100));
