@@ -4,14 +4,16 @@
 Asks Discord's own Phoenix manifest API for the newest Stable and Canary build of each platform
 PhoeCord supports (Windows x64, Linux x64, macOS arm64), skips builds already checked (one file
 per platform, arch and version in the `--checked` folder, which the workflow caches), and for a
-new Windows or Linux build downloads Discord's package, checks its SHA-256 and unpacks the client
-so the workflow can run `phoecord sigs` on it. macOS builds are only reported: `phoecord sigs`
-reads no Mach-O yet.
+new build downloads Discord's package, checks its SHA-256 and unpacks the client so the workflow
+can run `phoecord sigs` on it. Many hooks have no arm64 locator, so on macOS a build is held to the
+names in `signatures/macos-needed.txt`: what `phoecord sigs` found on a build PhoeCord works on.
 
     python scripts/discord_watch.py new --checked DIR --work DIR [--recheck SPEC]
         # JSON list of builds to check; SPEC: all, a version, a channel or a platform
     python scripts/discord_watch.py report SIGS_OUTPUT VERSION CHANNELS [--platform NAME]
         # issue title, title prefix and body
+    python scripts/discord_watch.py needed SIGS_OUTPUT VERSION
+        # rewrites signatures/macos-needed.txt from a macOS build that works
     python scripts/discord_watch.py post --title T [--desc D] [--url U] [--kind missed|ok|info]
         # one GitHub-style embed to the DISCORD_BUILDS_WEBHOOK URL
     python scripts/discord_watch.py bump VERSION CHANNEL    # rewrites signatures/discord.json
@@ -35,11 +37,11 @@ API = (
 )
 # The releases PhoeCord supports (2.4.31); Development and PTB are not followed.
 CHANNELS = ["stable", "canary"]
-# (platform, arch, name, whether `phoecord sigs` can read it). macOS ships Apple Silicon only.
+# (platform, arch, name, whether `phoecord sigs` runs on it). macOS ships Apple Silicon only.
 TARGETS = [
     ("win", "x64", "Windows", True),
     ("linux", "x64", "Linux", True),
-    ("osx", "arm64", "macOS", False),
+    ("osx", "arm64", "macOS", True),
 ]
 HOSTS = ("dl.discordapp.net", "dl2.discordapp.net")
 AGENT = "PhoeCord-discord-watch"
@@ -156,8 +158,8 @@ def cmd_new(args):
     for key, rec in records(args.checked).items():
         if key in by_key or not matches(args.recheck, rec):
             continue
-        rec = {**rec, "recheck": True, "name": rec.get("name") or rec["platform"],
-               "sigs": rec.get("sigs", rec["platform"] != "osx")}
+        # Not the record's own `sigs`: macOS builds seen before 2026-12-25 say false.
+        rec = {**rec, "recheck": True, "name": rec.get("name") or rec["platform"], "sigs": True}
         by_key[key] = rec
     found = []
     for key, rec in by_key.items():
@@ -177,6 +179,41 @@ def cmd_new(args):
     json.dump(found, sys.stdout, indent=2)
 
 
+NEEDED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "signatures", "macos-needed.txt")
+
+
+def rows(text):
+    """`{name: (found, line)}` of the rows `phoecord sigs` printed."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"  (\S.*?) +(found|missed)\b", line)
+        if m:
+            out[m.group(1)] = (m.group(2) == "found", line.strip())
+    return out
+
+
+def needed_names():
+    with open(NEEDED, encoding="utf-8") as f:
+        return [line.strip() for line in f if line.strip() and not line.startswith("#")]
+
+
+def cmd_needed(args):
+    """Writes the names a macOS build needs: every needed one found, and what only macOS has."""
+    text = open(args.sigs, encoding="utf-8", errors="replace").read()
+    main, _, optional = text.partition("\nOptional (")
+    names = [n for n, (ok, _) in rows(main).items() if ok]
+    names += [n for n, (ok, _) in rows(optional).items() if ok and "access" in n]
+    if not names:
+        sys.exit(f"{args.sigs}: no locator found")
+    with open(NEEDED, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# What `phoecord sigs` finds on Discord Phoenix for macOS (arm64), one name per line.\n"
+                f"# From {args.version}. The build watch opens an issue when a newer build misses one.\n"
+                "# Written by `python scripts/discord_watch.py needed SIGS_OUTPUT VERSION`: run it again\n"
+                "# when a locator learns arm64 or is renamed.\n")
+        f.write("".join(f"{n}\n" for n in names))
+    print(f"{len(names)} names")
+
+
 def cmd_report(args):
     text = open(args.sigs, encoding="utf-8", errors="replace").read()
     # The total counts every locator, layout, plugin target, table name, view render and startup
@@ -188,6 +225,13 @@ def cmd_report(args):
     missed_re = r"^\s+\S.*\s(missed|не найден)"
     missed = [line.strip() for line in needed.splitlines() if re.match(missed_re, line)]
     optional_missed = [line.strip() for line in optional.splitlines() if re.match(missed_re, line)]
+    if args.platform == "macOS":
+        # Without a "Total" line `phoecord sigs` stopped early: nothing counts as found then.
+        got = rows(text) if re.search(r"^Total: ", text, re.M) else {}
+        names = needed_names()
+        missed = [got[n][1] if n in got else f"{n}  not printed by `phoecord sigs`"
+                  for n in names if not got.get(n, (False,))[0]]
+        found, total, optional_missed = len(names) - len(missed), len(names), []
     # Windows keeps the title issues had before Linux and macOS were watched.
     where = "" if args.platform in ("", "Windows") else f" ({args.platform})"
     prefix = f"Discord build {args.version}{where}"
@@ -201,6 +245,9 @@ def cmd_report(args):
     ]
     if missed:
         body += ["", "Missed:", "", "```", *missed, "```"]
+    if args.platform == "macOS":
+        body += ["", "Counted are the names in `signatures/macos-needed.txt`, found on a macOS build "
+                 "PhoeCord works on. Hooks that have no arm64 locator are left out."]
     if optional_missed:
         body += ["", "Optional, missed (a build may do without them; they fail nothing):", "",
                  "```", *optional_missed, "```"]
@@ -286,6 +333,9 @@ def main():
     r.add_argument("version")
     r.add_argument("channels")
     r.add_argument("--platform", default="Windows")
+    ne = sub.add_parser("needed")
+    ne.add_argument("sigs")
+    ne.add_argument("version")
     po = sub.add_parser("post")
     po.add_argument("--title", required=True)
     po.add_argument("--desc", default="")
@@ -295,7 +345,7 @@ def main():
     b.add_argument("version")
     b.add_argument("channel")
     args = p.parse_args()
-    {"new": cmd_new, "report": cmd_report, "post": cmd_post, "bump": cmd_bump}[args.cmd](args)
+    {"new": cmd_new, "report": cmd_report, "needed": cmd_needed, "post": cmd_post, "bump": cmd_bump}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 name: Discord build watch
 
 # Task 2.4.30: every 30 minutes, ask Discord's own Phoenix manifest API for the newest Stable and
-# Canary build for Windows x64, Linux x64 and macOS arm64, and run `phoecord sigs` on any Windows
-# or Linux build not checked before (macOS builds are only reported: `sigs` reads no Mach-O yet).
+# Canary build for Windows x64, Linux x64 and macOS arm64, and run `phoecord sigs` on any
+# build not checked before. A macOS build is held to `signatures/macos-needed.txt`, as many hooks
+# have no arm64 locator, and gets its issue only: nothing about macOS goes to #discord-builds.
 # The count is `phoecord sigs`'s "Total: N of M needed" (locators, layouts, plugin targets,
 # required table names and view renders, startup checks; optional misses fail nothing).
 # When locators miss, opens one issue per build and platform, "Discord build <version>[ (Linux)]:
@@ -111,6 +112,10 @@ jobs:
               return subprocess.run(cmd, text=True, capture_output=True, **kw)
 
           def post(title, desc, url="", kind="info"):
+              if name == "macOS":
+                  # Owner, 2026-12-15: #discord-builds without macOS.
+                  print(f"{title}: {desc} (not posted)")
+                  return
               r = run("python", "-I", "scripts/discord_watch.py", "post", "--title", title,
                       "--desc", desc, "--url", url, "--kind", kind)
               if r.returncode:
@@ -122,7 +127,6 @@ jobs:
               head = f"{'Recheck' if b['recheck'] else 'New Discord build'}: {channels.title()} {version} ({name} {b['arch']})"
               ref = f"\nChecked with PhoeCord `{os.environ['REF']}` ({sha})." if b["recheck"] else ""
               if not b["sigs"]:
-                  # macOS: remembered, not posted (owner, 2026-12-15: #discord-builds without macOS).
                   print(f"{b['key']}: no locator check on {name}, not posted")
               else:
                   out = pathlib.Path(f"watch/sigs-{b['key']}.txt")

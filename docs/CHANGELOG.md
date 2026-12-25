@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
+
 ## [1.5.11] - 2026-12-25
 
 ### Added

@@ -1,0 +1,209 @@
+# What `phoecord sigs` finds on Discord Phoenix for macOS (arm64), one name per line.
+# From 2.0.102170. The build watch opens an issue when a newer build misses one.
+# Written by `python scripts/discord_watch.py needed SIGS_OUTPUT VERSION`: run it again
+# when a locator learns arm64 or is renamed.
+gateway registry
+handler ok word
+http transport
+http responses
+gateway send
+gateway receive
+dispatch observers
+host allocator
+access enforced
+gpui layouts
+style offsets
+img builders
+icon names
+native modal
+build expiry
+media fetch
+spotify auto pause
+spotify idle activity
+gpui builders
+composer buttons
+message header
+header name color
+composer gift
+native text fields
+element layout
+dismiss stack
+mana select
+svg builders
+image element
+asset loader
+gif picker
+stay after forward
+quick reaction take
+call buttons
+sticker send
+sticker gates
+stream quality
+stream gates
+stream hd gate
+streamer mode
+animation settings
+message context menu
+user menu builder
+voice join
+menu submenu
+commands
+client new
+staff flag
+emoji check
+video fallbacks
+dm row
+message row
+message to_value
+scroll handle
+wheel line height
+mouse move
+selectable text
+window validation
+message body
+settings label
+settings section
+settings sidebar rows
+settings sidebar group
+settings title
+settings page changed
+settings layer
+animation frame
+mana theme
+scene draw
+optimistic delete
+views
+call idle
+pending counts
+home count
+home badge
+relationship counts
+favorite media
+favorite poster
+server list entry
+server folder grid
+server list heights
+server tooltip
+channel sidebar
+channel row
+channel toolbar
+ready text
+ready session
+resolve font
+name font
+layout bounds
+element styles
+element svg
+window refresh
+http_send
+http_poll
+http request layout
+http response layout
+rust_alloc
+rust_dealloc
+gateway_inflate
+gateway_frame
+gateway_send_text
+frame_schedule
+app_notify
+overlay_render
+mana_theme
+switch row layout
+settings page byte
+settings captures
+text input size
+menu item size
+menu icon
+menu submenu item
+sidebar captures
+view layout
+text field
+element writes
+header nodes
+message body colors
+pending delete
+codec list
+plugin spotify_auto_pause
+plugin spotify_idle_activity
+plugin quick_reactions
+plugin stay_after_forward
+plugin composer_gift
+plugin call_idle_dm
+plugin call_idle_afk
+plugin no_friend_count
+plugin no_message_fade
+plugin status_shape
+plugin round_down
+plugin streamer_mode
+plugin stream_gates
+plugin stream_hd
+plugin animate_emoji
+plugin animate_gifs
+plugin animate_stickers
+plugin svg
+plugin img
+plugin nav_nitro
+plugin nav_shop
+plugin nav_quests
+plugin nav_icymi
+plugin call_buttons
+plugin resolve_font
+plugin gif_send
+plugin voice_join
+plugin channel_sidebar_column
+plugin server_list
+plugin server_tooltip
+plugin folder_grid
+plugin hover_bar
+plugin build_expiry
+plugin element_ids
+plugin element_rules
+plugin name_font
+plugin layout_bounds
+table element_div
+table element_into_any
+table element_push_child
+table element_style
+table element_text
+table element_input_bar
+table element_input_into_any
+table dismiss_build
+table dismiss_register
+table press_hitbox_is_hovered
+table press_mouse_down_listeners
+table press_propagate_event
+table layer_host_render
+table settings_header
+table settings_title
+table settings_sidebar_push
+table server_menu_dispatch
+table settings_sidebar_row
+table settings_sidebar_row_vtable
+table settings_sidebar_clone_weak
+table link_suspicious_download
+table picture_url_avatar
+table picture_url_user_banner
+table picture_url_guild_banner
+table picture_url_channel_icon
+table picture_url_guild_icon
+table picture_url_decoration
+table picture_attachment_url
+table element_group
+table element_style_default
+table element_layout
+table element_click
+table element_id
+table element_input_new
+table status_dot_metrics
+table status_bubble_render
+table composer_buttons_render
+table gif_picker_render
+table server_tooltip_render
+table reaction_add
+table reaction_command_step
+view app_render
+view rail_folder_render
+view video_player_render
+view video_view_render
+check menu record layout
+plugin access_gate
