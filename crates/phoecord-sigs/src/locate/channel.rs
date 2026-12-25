@@ -774,6 +774,8 @@ pub struct RenderArgs {
 /// mov [rax+18h],rdx
 /// mov [rax+8],rcx
 /// ```
+///
+/// Canary 2.0.102220 builds the id in the frame itself: `[rbp+6D8h]` and `[rbp+6C8h]`.
 pub fn channel_row(ix: &Index<'_>) -> Found<ChannelRow> {
     // A second view keys its element by the same id but builds no name label.
     crate::locate::one_decoded("channel row", ix.literal(CHANNEL_ROW_ID), |func| {
@@ -805,21 +807,23 @@ fn frame_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
             Op::Store {
                 value: Value::Reg(reg),
                 base,
+                offset,
                 size: 8,
-                ..
-            } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => Some(base),
+            } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => {
+                Some((base, offset))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
-    let id = one("channel name id store", &ids)?;
+    let (id, name_field) = one("channel name id store", &ids)?;
     let channels = keyed
         .filter_map(|at| match steps[at].op {
             Op::Store {
                 value: Value::Reg(reg),
                 base,
-                offset: 8,
+                offset,
                 size: 8,
-            } if base == id => Some((at, reg)),
+            } if base == id && offset == name_field - CHANNEL_BELOW_NAME => Some((at, reg)),
             _ => None,
         })
         .collect::<Vec<_>>();
