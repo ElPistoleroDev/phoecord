@@ -8,7 +8,8 @@
 #   base   default: where the branch left origin/main
 #   head   default: what is checked out, with uncommitted changes to tracked files
 # Environment:
-#   PERF_DIR     where the commits are checked out and the results go (default target/perf)
+#   PERF_DIR     where the commits are checked out and the results go (default target/perf;
+#                its src is a git work tree, "git worktree remove --force target/perf/src" ends it)
 #   PERF_ROUNDS  how often each case runs, the smallest number counts (default 1: ten runs of
 #                one commit were within 0.3 % of each other)
 #   PERF_JOBS    cargo's -j; CARGO_TARGET_DIR is respected
