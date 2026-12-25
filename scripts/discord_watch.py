@@ -283,7 +283,8 @@ def cmd_post(args):
         "description": args.desc[:4000],
         "color": COLORS.get(args.kind, COLORS["info"]),
     }
-    if args.url:
+    # A link turns the title blue, so only a build that misses something has one.
+    if args.url and args.kind == "missed":
         embed["url"] = args.url
     data = json.dumps({"username": "GitHub Actions", "avatar_url": ACTIONS_ICON,
                        "embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
