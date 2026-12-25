@@ -16,6 +16,7 @@ on:
       - "catalog/plugins.json"
       - "crates/phoecord-plugins/src/settings.rs"
       - "crates/phoecord-plugins/i18n/**"
+      - "crates/phoecord-i18n/i18n/**"
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - "catalog/plugins.json"
       - "crates/phoecord-plugins/src/settings.rs"
       - "crates/phoecord-plugins/i18n/**"
+      - "crates/phoecord-i18n/i18n/**"
       - ".github/workflows/pages.yml"
   # Daily, so the download buttons pick up a newly published release. (A `release` trigger
   # would run on the tag, which the github-pages environment does not allow to deploy.)
