@@ -438,10 +438,15 @@ impl ChatBar {
     /// [`ChatBar::now`] with the icon buttons apart, as they stand next to the client's icons and
     /// have tooltips: each as `(plugin button, its label, on)`, then the row of the others.
     pub fn split(&self) -> (Vec<Icon>, Option<Node>) {
-        let (mut icons, rest): (Vec<_>, Vec<_>) = self
-            .buttons_now()
-            .into_iter()
-            .partition(|(i, b, _)| is_icon(b) && *i < MAX_BUTTONS);
+        // Counted among the shown ones: a hidden button (`showButton`) takes no other's place.
+        let (mut icons, mut rest) = (Vec::new(), Vec::new());
+        for (place, button) in self.buttons_now().into_iter().enumerate() {
+            if is_icon(&button.1) && place < MAX_BUTTONS {
+                icons.push(button);
+            } else {
+                rest.push(button);
+            }
+        }
         // The bell stays nearest the client's icons.
         icons.sort_by_key(|(_, b, _)| b.plugin != SILENT);
         self.log_drawn(&icons, &rest);
@@ -1100,6 +1105,28 @@ mod tests {
         assert_eq!(keys, [KEY_PLUGIN + 1], "Go keeps its key");
         *shown.lock().unwrap() = Some("↩ ann".into());
         assert_eq!(bar.now().unwrap().texts(), ["↩ ann", "Go"]);
+    }
+
+    #[test]
+    fn a_hidden_button_takes_no_other_ones_place() {
+        let _guard = shared();
+        let items = (0..=MAX_BUTTONS)
+            .map(|i| {
+                let mut one = item(&format!("p{i}"), "x", "L", "chat_bar");
+                one.icon = Some("Eye".into());
+                one
+            })
+            .collect();
+        let (tx, _rx) = mpsc::channel();
+        let sink: Arc<dyn MenuSink> = Arc::new(Sink {
+            items,
+            clicks: Mutex::new(tx),
+        });
+        let texts: Texts = Box::new(|plugin, _| (plugin == "p0").then_some(None));
+        let bar = ChatBar::with_texts(Some(sink), no_states(), texts);
+        bar.refresh();
+        let keys: Vec<usize> = bar.split().0.iter().map(|icon| icon.key).collect();
+        assert_eq!(keys, (1..=MAX_BUTTONS).collect::<Vec<_>>());
     }
 
     #[test]
