@@ -19,6 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
 - `phoecord launch` of Discord Phoenix that leaves the proxy to another process, or needs none, stays up to 75 s after the start to see whether it went well, then exits.
 - "Turn all plugins off" and the switches on the settings pages follow the user's choice (`Config::switched_on`), not whether a plugin runs right now.
+- phoecord.dev is in Turkish too, beside English and Russian: every page, the FAQ and the wiki. The Turkish app's links to plugin pages open the Turkish ones. The site's tests fail when an FAQ or wiki entry misses a language.
 
 ### Fixed
 
