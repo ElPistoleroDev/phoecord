@@ -325,7 +325,7 @@ impl RowSource for Plugins {
             return HeaderColor::default();
         }
         let options = irc_colors::shared_options().options();
-        let guild = message.guild.or(known.map(|(guild, _)| guild));
+        let guild = server_of(message, &names, known.map(|(guild, _)| guild));
         let asked = irc_colors::Options {
             only_without_color: false,
             ..options
@@ -388,7 +388,7 @@ impl RowSource for Plugins {
         let names = phoecord_plugins::names::shared_names();
         let known = names.author_of(message.id);
         let author = message.author.or(known.map(|(_, author)| author))?;
-        let guild = message.guild.or(known.map(|(guild, _)| guild))?;
+        let guild = server_of(message, &names, known.map(|(guild, _)| guild))?;
         let place = phoecord_plugins::staff_tags::Place::Message;
         let mark = crate::ui::name::staff_tag(&names, place, guild, author)?;
         let who = names.who(guild, author)?;
@@ -424,6 +424,22 @@ impl RowSource for Plugins {
             .flatten()
             .collect()
     }
+}
+
+/// The server `message` is on: `Some(None)` for a DM, `None` where nothing tells. A message of a
+/// server's history names no server, as one of a DM does: its channel says which it is. `known` is
+/// what the model noted for the message.
+fn server_of(
+    message: &header_nodes::Message,
+    names: &phoecord_plugins::names::Names,
+    known: Option<Option<u64>>,
+) -> Option<Option<u64>> {
+    let named = message.guild.flatten();
+    named
+        .or_else(|| message.channel.and_then(|channel| names.server_of(channel)))
+        .map(Some)
+        .or(message.guild)
+        .or(known)
 }
 
 /// IrcColors' or EditUsers' colour for a header's name ([`RowSource::header_color`]).
@@ -2950,13 +2966,15 @@ mod tests {
     fn a_staff_tag_comes_first_after_the_name() {
         const SERVER: u64 = 1_410_000_000_000_000_001;
         const OWNER: u64 = 1_410_000_000_000_000_002;
+        const CHANNEL: u64 = 1_410_000_000_000_000_003;
         let json = serde_json::json!({
             "id": SERVER.to_string(), "owner_id": OWNER.to_string(), "roles": [],
+            "channels": [{ "id": CHANNEL.to_string() }],
             "members": [{ "user": { "id": OWNER.to_string(), "username": "o" }, "roles": [] }],
         });
         phoecord_plugins::names::shared_names()
             .observe("GUILD_CREATE", &phoecord_core::Val::from_json(json));
-        let texts = |staff_tags: bool, guild: Option<u64>| {
+        let texts = |staff_tags: bool, guild: Option<u64>, channel: Option<u64>| {
             let plugins = Plugins {
                 voice: false,
                 latency: false,
@@ -2969,13 +2987,16 @@ mod tests {
                 id: SERVER + 5,
                 author: Some(OWNER),
                 guild: Some(guild),
+                channel,
                 ..Default::default()
             };
             let decor = header_decor(&plugins, &message);
             decor.pieces.into_iter().map(|p| p.text).collect::<Vec<_>>()
         };
-        assert_eq!(texts(true, Some(SERVER)), [" [Owner]"]);
-        assert!(texts(true, None).is_empty(), "a DM");
-        assert!(texts(false, Some(SERVER)).is_empty(), "off");
+        assert_eq!(texts(true, Some(SERVER), None), [" [Owner]"]);
+        assert_eq!(texts(true, None, Some(CHANNEL)), [" [Owner]"], "history");
+        assert!(texts(true, None, Some(CHANNEL + 1)).is_empty(), "a DM");
+        assert!(texts(true, None, None).is_empty(), "nothing tells");
+        assert!(texts(false, Some(SERVER), None).is_empty(), "off");
     }
 }

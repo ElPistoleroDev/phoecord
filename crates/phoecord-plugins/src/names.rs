@@ -882,6 +882,11 @@ impl Names {
         self.lock().owner_only(guild, owner);
     }
 
+    /// The server `channel` (or a thread) is in; `None` for a DM or a channel not seen.
+    pub fn server_of(&self, channel: u64) -> Option<u64> {
+        self.lock().channels.get(&channel).copied()
+    }
+
     /// Whether `user` owns server `guild`; `false` when the owner is not known.
     pub fn is_owner(&self, guild: u64, user: u64) -> bool {
         self.owner(guild) == Some(user)
