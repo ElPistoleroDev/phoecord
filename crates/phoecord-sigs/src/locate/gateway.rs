@@ -134,11 +134,13 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
 ///
 /// The client is behind a pointer, so a slot of the function's own frame as far from the stack
 /// pointer is not it: Linux Canary 2.0.102219 boxes `0x3B8` bytes, one of the locks, in a
-/// function that 38 others give a vtable, and writes `[rsp + 0x3D0]`.
+/// function that 38 others give a vtable, and writes `[rsp + 0x3D0]`. Not on arm64: with it
+/// there the registration of macOS Stable 2.0.102170 is not found.
 fn pushes(isa: Isa, steps: &[Step], lock: isize) -> bool {
+    let frame = (isa != Isa::Aarch64).then(|| isa.sp());
     steps.iter().any(|step| {
         matches!(step.op, Op::Store { base, offset, size: 8, .. }
-            if offset == lock + OBSERVERS_LEN && base != isa.sp())
+            if offset == lock + OBSERVERS_LEN && Some(base) != frame)
     })
 }
 
