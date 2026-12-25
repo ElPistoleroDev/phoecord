@@ -60,7 +60,12 @@ tokio = { version = "1", features = ["test-util"] }
 name = "chain"
 harness = false
 
-# What `scripts/perf.sh` runs: one case, counted instead of timed.
+# What `scripts/perf.sh` runs: one case, counted instead of timed. Only with its feature: its
+# allocator clashes with the Windows loader's when the whole workspace is built at once.
 [[bench]]
 name = "perf"
 harness = false
+required-features = ["perf-count"]
+
+[features]
+perf-count = []

@@ -65,7 +65,7 @@ build() { # <base|head> <commit>
   # A commit from before the bench has none of its numbers.
   local bench=() programs=()
   if grep -q '^name = "perf"' "$src/crates/phoecord-proxy/Cargo.toml"; then
-    bench=(-p phoecord-proxy --bench perf)
+    bench=(-p phoecord-proxy --bench perf --features phoecord-proxy/perf-count)
   fi
   if [ "$sizes" = 1 ]; then
     programs=(-p phoecord-cli -p phoecord-loader -p phoecord-installer-gui --lib --bins)
