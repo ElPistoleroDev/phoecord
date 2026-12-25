@@ -1,6 +1,6 @@
 // Draws the pictures links to a guide show: public/og/<lang>/<slug>.png, 1200x630, in the look of
 // social.png. Run it by hand after adding a guide or changing a title, and commit the pictures:
-//   npm i --no-save satori @resvg/resvg-js @fontsource/onest && node scripts/og.mjs
+//   npm i --no-save satori @resvg/resvg-js @fontsource/onest@5 && node scripts/og.mjs
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Resvg } from "@resvg/resvg-js";
