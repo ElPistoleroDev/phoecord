@@ -340,6 +340,22 @@ pub struct Targets {
     /// like `read_from_primary`.
     #[serde(default = "middle_press_not_run")]
     pub middle_press: Found<crate::locate::middle_paste::MiddlePress>,
+    /// The client's text area of several lines (`locate::fields::text_area`): the Quick CSS
+    /// editor. Its functions as RVAs. Kept apart from [`Targets::report`] like `element_ids`.
+    #[serde(default = "text_area_not_run")]
+    pub text_area: Found<crate::locate::fields::TextArea>,
+    /// Where a bundled icon is asked for and read (`locate::svg::bundled_icons`), as RVAs: an icon
+    /// pack answers there. Kept apart from [`Targets::report`] like `element_ids`.
+    #[serde(default = "bundled_icons_not_run")]
+    pub bundled_icons: Found<crate::locate::svg::BundledIcons>,
+}
+
+fn text_area_not_run() -> Found<crate::locate::fields::TextArea> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn bundled_icons_not_run() -> Found<crate::locate::svg::BundledIcons> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn middle_press_not_run() -> Found<crate::locate::middle_paste::MiddlePress> {
@@ -1122,6 +1138,8 @@ impl Targets {
             layout_bounds: Err(not_x86()),
             read_from_primary: Err(not_x86()),
             middle_press: Err(not_x86()),
+            text_area: Err(not_x86()),
+            bundled_icons: Err(not_x86()),
         }
     }
 
@@ -1448,6 +1466,20 @@ impl Targets {
                     ..p
                 }
             }),
+            text_area: crate::locate::fields::text_area(ix).map(|a| {
+                crate::locate::fields::TextArea {
+                    new: rva(a.new),
+                    area: rva(a.area),
+                    into_any: rva(a.into_any),
+                    ..a
+                }
+            }),
+            bundled_icons: crate::locate::svg::bundled_icons(ix).map(|i| {
+                crate::locate::svg::BundledIcons {
+                    load: rva(i.load),
+                    path: rva(i.path),
+                }
+            }),
             layouts,
         }
     }
@@ -1760,6 +1792,26 @@ impl Targets {
                             p.press, p.captures_window, p.focus_handle, p.armed, p.window_focus
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "text_area",
+                self.text_area
+                    .as_ref()
+                    .map(|a| {
+                        format!(
+                            "new {:#010x}, area {:#010x}, into any {:#010x}, {:#x} bytes, rows \
+                             {:x?}, placeholder +{:#x}",
+                            a.new, a.area, a.into_any, a.size, a.rows, a.placeholder
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "bundled_icons",
+                self.bundled_icons
+                    .as_ref()
+                    .map(|i| format!("load {:#010x}, path {:#010x}", i.load, i.path))
                     .map_err(Clone::clone),
             ),
             (

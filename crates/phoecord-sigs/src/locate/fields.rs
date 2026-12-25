@@ -100,6 +100,39 @@ pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
     ix.memo("text_fields", || text_fields_now(ix))
 }
 
+/// The hosted `TextArea`, a field of several lines, as the loader builds one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TextArea {
+    /// `cx.new(FieldState::new_multiline)`: `(out, app, window)`.
+    pub new: usize,
+    /// `TextArea::new`: `(out, &entity)`.
+    pub area: usize,
+    /// `(out, area) -> AnyElement`.
+    pub into_any: usize,
+    /// What `area` writes, in bytes.
+    pub size: usize,
+    /// `min_rows: Option<u8>`, `max_rows` 2 bytes on.
+    pub rows: Option<usize>,
+    /// The placeholder, an `Option<SharedString>`.
+    pub placeholder: usize,
+}
+
+/// Locates [`TextArea`] among the [`TextFields`].
+pub fn text_area(ix: &Index<'_>) -> Found<TextArea> {
+    let fields = text_fields(ix)?;
+    let Placeholders::Elements { text_area, .. } = fields.layout.placeholders else {
+        return Err("TextArea's placeholder is not its own on this build".to_owned());
+    };
+    Ok(TextArea {
+        new: fields.cx_new_multiline,
+        area: fields.text_area_new,
+        into_any: fields.text_area_into_any,
+        size: fields.layout.text_area_size,
+        rows: fields.layout.text_area_rows,
+        placeholder: text_area,
+    })
+}
+
 fn text_fields_now(ix: &Index<'_>) -> Found<TextFields> {
     let (ctor_single, ctor_multi, inner, slots) = field_state_new(ix)?;
     let single = cx_new(ix, ctor_single, inner, "cx.new(FieldState::new)")?;

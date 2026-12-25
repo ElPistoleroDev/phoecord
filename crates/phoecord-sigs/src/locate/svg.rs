@@ -200,6 +200,28 @@ fn asset_load_with(ix: &Index<'_>, extra: &[u8]) -> Found<usize> {
     Ok(loaders.one("asset loader")?.start)
 }
 
+/// Where the client asks for a bundled icon and where it reads one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BundledIcons {
+    /// [`asset_load`].
+    pub load: usize,
+    /// [`SvgBuilders::path`].
+    pub path: usize,
+}
+
+/// Locates [`BundledIcons`], both functions a detour can go on.
+pub fn bundled_icons(ix: &Index<'_>) -> Found<BundledIcons> {
+    let load = asset_load(ix)?;
+    let path = svg_builders(ix)?.path;
+    if load == path {
+        return Err("the asset loader and Svg::path are one function".to_owned());
+    }
+    for func in [load, path] {
+        crate::locate::hookable(ix, func)?;
+    }
+    Ok(BundledIcons { load, path })
+}
+
 /// What [`svg_layout`] finds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SvgLayout {
