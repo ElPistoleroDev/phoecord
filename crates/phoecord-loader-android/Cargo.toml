@@ -1,0 +1,21 @@
+[package]
+name = "phoecord-loader-android"
+description = "Phase 5, 5.1.3: a loader that takes libapp.so's place for liblog.so and proves our code runs inside Discord Phoenix on Android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+# Built for aarch64-linux-android; the output file name is libpcl.so.
+name = "pcl"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

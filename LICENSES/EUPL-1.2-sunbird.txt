@@ -24,6 +24,7 @@ PhoeCord files and modules are:
   crates/phoecord-sigs/src/lib.rs and src/locate/{ctrl_enter,elements,gif_send,gpui,paint,
     server_row,svg,voice_join}.rs, and the locate.rs item marked as third-party code
   crates/phoecord-transport/src/phoenix_store.rs
+  crates/phoecord-android-patcher/src/needed.rs
 
 ----------------------------------------------------------------------------
 

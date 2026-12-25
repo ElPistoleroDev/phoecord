@@ -1,0 +1,5 @@
+# Phase 5. Only `aarch64-linux-android` needs this: it is the one target in the workspace that
+# links into a different OS's libc, so it needs the NDK's own clang as its linker. Every other
+# target keeps cargo's default. See `scripts/android-clang.sh` for how the NDK is found.
+[target.aarch64-linux-android]
+linker = "scripts/android-clang.sh"

@@ -18,6 +18,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 |:---|:---|:---|
 | `Cargo.toml` | Workspace: members `crates/*`, default member `phoecord-cli`, shared `[workspace.package]` (edition 2024, MSRV 1.88, GPL-3.0-or-later), shared dependency versions, lints, release profile |
 | `Cargo.lock` | Locked versions; committed because the workspace ships binaries |
+| `.cargo/config.toml` | Phase 5: the linker for `aarch64-linux-android`, found through `scripts/android-clang.sh` so no machine's NDK path is hard-coded here; every other target keeps cargo's default |
 | `catalog/` | The plugin catalog (1.3.11): `plugins.json` (the index, empty until a community plugin has a hashed download), `plugins.schema.json`, `README.md` (how to add an entry) |
 | `README.md` | Product overview |
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | Process, security policy, conduct |
@@ -70,6 +71,8 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-flow` | `crates/phoecord-flow/` | lib, bin `phoecord-flow` (Windows) | bypass |
 | `phoecord-catalog` | `crates/phoecord-catalog/` | lib | core, plugin-runtime, plugins, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
+| `phoecord-loader-android` | `crates/phoecord-loader-android/` | cdylib (`libpcl.so`, `aarch64-linux-android` only) | none |
+| `phoecord-android-patcher` | `crates/phoecord-android-patcher/` | bin `phoecord-android-patcher` | none |
 
 ## 3. Files by crate
 
@@ -1016,11 +1019,29 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | `src/plugin_list.rs` | `phoecord plugins export` / `import` | Import shows the changes and asks first (`--yes`) |
 | `src/verbose_log.rs` | With verbose logs on, every `phoecord` process also writes `proxy.log` | The switch is read again every second |
 
+### `phoecord-loader-android`
+
+Phase 5, 5.1.3: the Android trial's loader. `aarch64-linux-android` only; everything else is behind `#[cfg(target_os = "android")]` so the rest of the workspace's `cargo check`/`clippy`/`test` see an empty crate.
+
+| File | What | Easy to break |
+|:---|:---|:---|
+| `src/lib.rs` | An `.init_array` constructor (no `ctor` crate needed) that marks `/data/data/com.discord/files/phoecord_loader.log` on load, and `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | Panics are caught at the constructor boundary; a missing log file is swallowed, never fatal to Discord's own start |
+
+### `phoecord-android-patcher`
+
+Phase 5, 5.1.3: builds a Discord Android split APK with the loader above in `libapp.so`'s place. The `DT_NEEDED` rename (`src/needed.rs`) follows the same idea as EUPL-1.2 code we have the owner's permission to learn from (`crates/patcher` of the mod named in `LICENSES/`), written fresh here.
+
+| File | What | Easy to break |
+|:---|:---|:---|
+| `src/needed.rs` | Renames one `DT_NEEDED` entry of an ELF64 library in place, from the program headers alone (never section headers, which a stripped release build such as `libapp.so` may lack): finds `DT_STRTAB`'s virtual address, turns it into a file offset through the `PT_LOAD` segment that maps it, and requires exactly one `DT_NEEDED` match | The two names must be the same length (an offset into a shared string table, not its own slot); `cargo test -p phoecord-android-patcher` builds a minimal ELF64 by hand to check it without a real Android library |
+| `src/main.rs` | `phoecord-android-patcher --loader <libpcl.so> --out <patched.apk> [--keystore <path>] <arm64-v8a split.apk>`: renames `libapp.so`'s `liblog.so` need to the loader's own name, adds the loader's file, drops Discord's own `META-INF/` signature, and signs the result with a key made on first use (`keytool`/`jarsigner`, outside the repository, never committed) | Only a v1 (JAR) signature: this machine has no `apksigner`/`zipalign`; whether that installs and the split's own libraries still load unaligned is for 5.1.4, on a real phone |
+
 ## 4. Scripts
 
 | Script | What | Watch out |
 |:---|:---|:---|
 | `scripts/check.sh`, `scripts/check.ps1` | All checks in order, stop at first failure (see `AGENTS.md`) |
+| `scripts/android-clang.sh` | Phase 5: the `aarch64-linux-android` linker `.cargo/config.toml` points to; finds the NDK through `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT` or under `ANDROID_SDK_ROOT`/`ANDROID_HOME`'s `ndk/`, newest installed version, and execs its versioned clang for API 29 |
 | `scripts/new-update-key.ps1` | Owner only, once: makes the minisign release key; the public key goes to `crates/phoecord-installer/update-key.pub` (committed, compiled into the updater), the secret key stays offline (`%USERPROFILE%\.minisign\phoecord-update.key` by default) | Refuses to replace an existing key: a new key cuts installed copies off automatic updates |
 | `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key-2.pub` (`-PublicKey`), uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
 | `scripts/gen_experiment_names.py` | Reads experiment names out of a client executable into `experiment_names.txt`; recorded READYs verify them by hash |
