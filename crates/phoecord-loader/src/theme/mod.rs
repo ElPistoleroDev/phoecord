@@ -1439,7 +1439,7 @@ css = '''
                 .filter(|why| why.contains("server_row"))
                 .collect();
             assert!(problems.is_empty(), "{problems:?}");
-            read.map_or(0, |e| e.dark.rules.len())
+            read.0.map_or(0, |e| e.dark.rules.len())
         };
         let own = "[elements]\ncss = '#a { gap: 1px; }'\nserver_row = '#b { gap: 1px; }'\n\
                    server_row_top = '#c, #d { gap: 1px; }'\n";
