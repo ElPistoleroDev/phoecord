@@ -380,7 +380,8 @@ fn node_mount(
         && has(body(*name)?, &[0x80, 0xa0, 0xfc, 0, 0, 0, 0xfb])
         && has(inner, &[0x48, 0x8d, 0xbe, 0xb0, 0, 0, 0])
         && has(inner, &[0x48, 0x8b, 0x81, 0xd0, 0, 0, 0])
-        && has(inner, &[0x49, 0xc1, 0xe0, 5]))
+        // `shl r8,5`, and `shl rcx,5` from Canary 2.0.102220 on.
+        && (has(inner, &[0x49, 0xc1, 0xe0, 5]) || has(inner, &[0x48, 0xc1, 0xe1, 5])))
     .then_some([*new, *name, *test])
 }
 
