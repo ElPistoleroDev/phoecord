@@ -1,7 +1,11 @@
 ---
 import { t, type Lang } from "../i18n";
 import { absoluteLinks, releaseOf, type Plugin } from "../lib/plugins";
-import { labelOf, settingsOf } from "../lib/settings";
+import { labelOf, optionOf, optionsOf, settingsOf, idOf } from "../lib/settings";
+import { GROUPS, HELP, SETTING_SINCE, helpText, systemsOf } from "../lib/plugin-help/index";
+import { LOOPED, SLASH } from "../lib/plugin-help/slash-words";
+import { slashCommands } from "../lib/slash";
+import { restartOf } from "../lib/restart";
 import { page } from "../lib/links";
 import { guidePath } from "../lib/guides/index";
 import { pluginText } from "../lib/ui";
@@ -23,6 +27,21 @@ const filterable = plugin.layer !== "na" && plugin.layer !== "replaced";
 const typeText = plugin.layer === "na" ? s.status.na : s.layer[plugin.layer];
 const own = settingsOf(plugin.name);
 const settings = own?.settings ?? [];
+const built = plugin.status === "done" || plugin.status === "partial";
+const how = helpText(plugin.name, lang);
+const group = built ? GROUPS.find((g) => g.id === HELP[plugin.name].group) : undefined;
+const systems = systemsOf(plugin);
+const id = idOf(plugin.name);
+// The three plugins without a card are read by the loader when Discord starts.
+const restart = built && HELP[plugin.name].en.includes("restart Discord.") ? "switch" : restartOf(id ?? "");
+const commands = [
+  ...slashCommands().map((c) => ({ ...c, module: c.module === "exact" ? "volume_booster" : c.module === "read_all_notifications" ? "read_all_notifications_button" : c.module })),
+  ...Object.entries(LOOPED).map(([name, module]) => ({ name, module, options: [{ name: "message", required: false }] })),
+].filter((c) => built && c.module === id);
+const option = (label: string, value: string) => {
+  const name = own && optionOf(own.id, label, value, lang);
+  return name ? ` (${name})` : "";
+};
 ---
 <article class="wrap plugin-page" data-type={plugin.layer}>
   <a class="back" href={list}>← {p.back}</a>
@@ -53,31 +72,70 @@ const settings = own?.settings ?? [];
     )}
     <div class="fact">
       <dt>{p.section}</dt>
-      <dd>{s.sections[plugin.section]}</dd>
+      <dd>{group ? <a href={`${page(`${t(lang).prefix}/wiki/plugins`)}#${group.id}`}>{group[lang]}</a> : s.sections[plugin.section]}</dd>
     </div>
   </dl>
 
-  {plugin.note && (
+  {how && (
     <>
-      <h2>{p.note}</h2>
-      <div class="note" set:html={note} />
+      <h2>{p.how}</h2>
+      <p set:html={inline(how)} />
     </>
   )}
 
+  {built && (
+    <>
+      <h2>{p.worksOn}</h2>
+      <dl class="works">
+        {(["windows", "linux", "macos", "electron"] as const).map((k) => (
+          <div><dt>{p.systems[k]}</dt><dd class={`w-${systems[k]}`}>{p.works[systems[k]]}</dd></div>
+        ))}
+        <div><dt>{p.restart}</dt><dd>{p.restarts[restart]}</dd></div>
+      </dl>
+      {Object.values(systems).includes("some") && <p class="muted">{p.worksHint}</p>}
+    </>
+  )}
+
+  {built && !own && <p class="muted">{p.noSettings}</p>}
   {own && settings.length > 0 && (
     <>
-      <h2>{p.settings}</h2>
+      <h2 id="settings">{p.settings}</h2>
       <p class="muted">{p.settingsLead} <code>[plugins.{own.id}]</code>.</p>
       <div class="wiki-table">
         <table class="settings-table">
           <thead><tr><th>{p.setting}</th><th>{p.key}</th><th>{p.kind}</th><th>{p.default}</th></tr></thead>
           <tbody>
-            {settings.map((st) => (
+            {settings.map((st) => {
+              const options = optionsOf(own.id, st);
+              const since = SETTING_SINCE[`${plugin.name}.${st.key}`];
+              return (
+                <tr>
+                  <td data-label={p.setting}>{labelOf(own.id, st.label, lang)}{since && <> <span class="since">{p.since} {since}</span></>}</td>
+                  <td data-label={p.key}><code>{st.key}</code></td>
+                  <td data-label={p.kind}>
+                    {p.kinds[st.kind]}{st.range && <>, {p.ranges.replace("{a}", String(st.range[0])).replace("{b}", String(st.range[1]))}</>}{options.length > 0 && <>: {options.map((o, i) => <>{i > 0 && ", "}<code>{o}</code>{option(st.label, o)}</>)}</>}
+                  </td>
+                  <td data-label={p.default}>{st.default === null ? <span class="muted">{p.computed}</span> : <code>{st.default}</code>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )}
+
+  {commands.length > 0 && (
+    <>
+      <h2>{p.commands}</h2>
+      <div class="wiki-table">
+        <table class="settings-table">
+          <thead><tr><th>{p.command}</th><th>{p.commandDoes}</th></tr></thead>
+          <tbody>
+            {commands.map((c) => (
               <tr>
-                <td data-label={p.setting}>{labelOf(own.id, st.label, lang)}</td>
-                <td data-label={p.key}><code>{st.key}</code></td>
-                <td data-label={p.kind}>{p.kinds[st.kind]}{st.options.length > 0 && <>: {st.options.map((o, i) => <>{i > 0 && ", "}<code>{o}</code></>)}</>}</td>
-                <td data-label={p.default}>{st.default === null ? <span class="muted">{p.computed}</span> : <code>{st.default}</code>}</td>
+                <td data-label={p.command}><code>/phoecord {c.name}{c.options.map((o) => (o.required ? ` ${o.name}` : ` [${o.name}]`))}</code></td>
+                <td data-label={p.commandDoes}>{SLASH[c.name][lang]}</td>
               </tr>
             ))}
           </tbody>
@@ -85,6 +143,18 @@ const settings = own?.settings ?? [];
       </div>
     </>
   )}
+
+  {plugin.note && (built ? (
+    <details class="faq-item dev-note">
+      <summary>{p.developers}</summary>
+      <div class="note faq-a" lang="en" set:html={note} />
+    </details>
+  ) : (
+    <>
+      <h2>{p.note}</h2>
+      <div class="note" set:html={note} />
+    </>
+  ))}
 
   <p class="foot">
     {p.start} <a href={page(guidePath(lang, "get-discord-phoenix"))}>{p.startLinks.install}</a>

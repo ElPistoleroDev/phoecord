@@ -261,6 +261,12 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .fact dd a { color: var(--text); }
 .fact dd a:hover { color: var(--link); }
 .fact .hint { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; font-size: 14.4px; }
+.works { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 20px; margin: 0 0 14px; }
+.works dt { color: var(--muted); font-size: 14.4px; }
+.works dd { margin: 0; font-weight: 600; }
+.works .w-no { color: var(--muted); font-weight: 400; }
+.since { display: inline-block; padding: 0 8px; border: 1px solid var(--rim); border-radius: 999px; color: var(--muted); font-size: 13.4px; font-weight: 500; white-space: nowrap; }
+.dev-note { margin-top: 34px; }
 .plugin-page h2 { margin: 34px 0 12px; font-size: 24px; }
 .note { padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
 .plugin-page .foot { margin-top: 36px; color: var(--muted); font-size: 15.5px; }
