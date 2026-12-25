@@ -34,6 +34,7 @@ pub mod call_timer;
 pub mod character_counter;
 pub mod clear_urls;
 pub mod client_theme;
+pub mod collapsible_ui;
 pub mod color_sighted;
 pub mod commands;
 pub mod composer_select;
@@ -638,6 +639,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_role_dot",
         "tr",
         include_str!("../i18n/tr/better_role_dot.ftl"),
+    ),
+    (
+        "collapsible_ui",
+        "en",
+        include_str!("../i18n/en/collapsible_ui.ftl"),
+    ),
+    (
+        "collapsible_ui",
+        "ru",
+        include_str!("../i18n/ru/collapsible_ui.ftl"),
+    ),
+    (
+        "collapsible_ui",
+        "pl",
+        include_str!("../i18n/pl/collapsible_ui.ftl"),
+    ),
+    (
+        "collapsible_ui",
+        "es",
+        include_str!("../i18n/es/collapsible_ui.ftl"),
+    ),
+    (
+        "collapsible_ui",
+        "tr",
+        include_str!("../i18n/tr/collapsible_ui.ftl"),
     ),
     (
         "copy_user_urls",
@@ -3798,6 +3824,7 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `staff_tags`: feeds the names model and keeps its settings (the tags after names).
 /// - `role_color_everywhere`: feeds the names model and keeps its settings (the role colours the
 ///   loader draws, P.57).
+/// - `collapsible_ui`: notes whether you are in a call, for which the loader keeps the user panel.
 /// - `better_role_dot`: feeds the names model (the role colours of the dots under a profile's roles, P.58).
 /// - `better_role_context`: feeds the names model (what the role menus say of a role); its window's button
 ///   goes to the proxy's copy.
@@ -3878,6 +3905,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "message_latency",
     "anti_rickroll",
     "instant_screenshare",
+    "collapsible_ui",
     // Which message sound is a mention's, for the loader's sounds.
     "custom_sounds",
     "edit_users",
@@ -4169,6 +4197,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(better_role_dot::BetterRoleDot::new()),
+        Box::new(collapsible_ui::CollapsibleUi::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(ignore_calls::IgnoreCalls::new()),

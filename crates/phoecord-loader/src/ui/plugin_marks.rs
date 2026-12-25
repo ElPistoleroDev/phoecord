@@ -69,6 +69,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("write_uppercase", "1.6.0"),
     ("better_friend_list", "1.5.12"),
     ("media_playback_speed", "1.5.12"),
+    ("collapsible_ui", "1.5.12"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

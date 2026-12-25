@@ -32,6 +32,8 @@ pub const AT_START: &[&str] = &[
     tweaks::ONBOARDING_ID,
     tweaks::ROUND_DOWN_ID,
     tweaks::REACTIONS_ID,
+    // Its title bar button, menu and widths are hooked at start; off again works at once.
+    phoecord_plugins::collapsible_ui::PLUGIN_ID,
     tweaks::BETTER_SETTINGS_ID,
     tweaks::COLOR_SIGHTED_ID,
     tweaks::PLAYBACK_SPEED_ID,
