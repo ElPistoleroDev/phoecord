@@ -285,6 +285,16 @@ A theme's `[elements]` CSS (`docs/element-rules.md`) is applied by the loader as
 5. `element rules: off for this run: …`: a hook did not go in, or one panicked; every hook came out and the colours still apply. Restart Discord to try again, and report the line with the build. `element rules: the allocator knows no style box at …`: this build keeps its style boxes elsewhere; such rules do nothing.
 6. Discord closes or draws wrongly with rules on: remove `[elements]` from `theme.toml` (the hooks come out within 2 seconds), or start once with `PHOECORD_SKIP=element_rules` (2b), and report it with the rule and the build. `PHOECORD_SKIP=element_ids` also takes out the container layout the rules share.
 
+## 3k. A pull request is marked slower or heavier (`Performance`)
+
+`.github/workflows/perf.yml` runs `scripts/perf.sh` on every pull request that changes code: it builds the pull request and the commit it goes on top of on one machine and compares instructions (callgrind), memory (a counting allocator) and the sizes of the three programs. The table is in the run's summary. The check is not required for a merge.
+
+- **What is measured** (`crates/phoecord-proxy/benches/perf.rs`): a first READY of 5 MB, 200 messages and a page of 50 messages from REST, and a session of 60 000 messages (does the proxy keep growing); a theme with element rules read and matched; `phoecord sigs` on Rust's own library. The last one covers only reading and indexing a program and searches that find nothing, not the work inside each locator, as that needs Discord's code.
+- **Limits** (`scripts/ci/perf_table.py`): instructions +10 %, memory +15 %, size +5 %, and small growth in absolute numbers is never too much. Ten runs of one commit differed by 0.3 % in instructions and not at all in peak memory.
+- **Red and wanted:** give the pull request the label `perf-ok` and re-run the job. **Red and not wanted:** the row says which case; `callgrind_annotate` on `target/perf/head/<case>.1.callgrind` after a run by hand names the functions.
+- **What it cannot see:** time spent waiting, code that is only in the Windows or macOS build (the runner is Linux), and the programs are built without link-time optimisation, so the sizes are not those of a release.
+- **By hand:** `scripts/perf.sh [base] [head]`, by default the branch's start against what is checked out, uncommitted changes included. On Linux with Valgrind it gives the same table; on Windows (Git Bash) and macOS instructions are left out. `PERF_SIZES=0` skips the three programs.
+
 ## 4. Removing everything
 
 ```bash
