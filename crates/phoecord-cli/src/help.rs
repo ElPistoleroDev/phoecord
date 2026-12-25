@@ -143,7 +143,14 @@ fn nested(
                     }
                 });
             }
-            c
+            nested(
+                c,
+                &format!("{parent}-{child}"),
+                l,
+                template,
+                opts,
+                args_heading,
+            )
         });
     }
     cmd
