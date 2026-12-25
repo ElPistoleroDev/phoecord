@@ -75,6 +75,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-catalog` | `crates/phoecord-catalog/` | lib | core, plugin-runtime, plugins, transport |
 | `phoecord-installer-gui` | `crates/phoecord-installer-gui/` | bin `phoecord-installer` | catalog, core, i18n, installer, loader (without `dll`), plugin-runtime, plugins, proxy |
 | `phoecord-loader-android` | `crates/phoecord-loader-android/` | cdylib (`libpcl.so`, `aarch64-linux-android` only) | none |
+| `phoecord-android-bridge` | `crates/phoecord-android-bridge/` | lib | `core`, `transport` |
 | `phoecord-android-patcher` | `crates/phoecord-android-patcher/` | bin `phoecord-android-patcher` | none |
 
 ## 3. Files by crate
@@ -1031,6 +1032,14 @@ Phase 5, 5.1.3: the Android trial's loader. `aarch64-linux-android` only; everyt
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | An `.init_array` constructor (no `ctor` crate needed) that marks `/data/data/com.discord/files/phoecord_loader.log` on load, and `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | Panics are caught at the constructor boundary; a missing log file is swallowed, never fatal to Discord's own start |
+
+### `phoecord-android-bridge`
+
+Phase 5, 5.2.2: what Discord Phoenix on Android passes between Rust and Java, as bytes in and bytes out, with the plugin engine behind it. No JNI and no `unsafe`, so its tests run on a desktop; `phoecord-loader-android` calls it.
+
+| File | What | Easy to break |
+|:---|:---|:---|
+| `src/lib.rs` | `Bridge::on_invoke` (a call from Rust to Java: pass, replace or answer it ourselves) and `with_events` (our events in a `nativeDispatch` batch) | An answer must not be delivered from inside the call it answers |
 
 ### `phoecord-android-patcher`
 

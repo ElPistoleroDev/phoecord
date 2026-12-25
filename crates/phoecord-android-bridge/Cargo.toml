@@ -1,0 +1,18 @@
+[package]
+name = "phoecord-android-bridge"
+description = "Phase 5, 5.2.2: reads and changes what Discord Phoenix on Android passes between Rust and Java, for the plugin engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+anyhow = "1"
+phoecord-core.workspace = true
+phoecord-transport.workspace = true
+
+[lints]
+workspace = true
