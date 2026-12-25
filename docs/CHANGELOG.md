@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Discord Canary 2.0.102220: the channel list's rows, the colours of names in voice channels (RoleColorEverywhere) and the buttons in the message toolbar are found again on Windows.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added
