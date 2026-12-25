@@ -27,16 +27,17 @@ const KEPT_LAG: Duration = Duration::from_millis(100);
 #[derive(Default)]
 struct Segment {
     bytes: Vec<u8>,
-    /// Where each packet ends in `bytes`.
-    ends: Vec<usize>,
+    /// Where each packet ends in `bytes`: a second of the largest packets is under 64 KB.
+    ends: Vec<u16>,
 }
 
 impl Segment {
     fn packets(&self) -> impl Iterator<Item = &[u8]> {
-        let starts = std::iter::once(0).chain(self.ends.iter().copied());
-        starts
-            .zip(&self.ends)
-            .map(|(from, &to)| &self.bytes[from..to])
+        let ends = self.ends.iter().map(|&end| usize::from(end));
+        std::iter::once(0)
+            .chain(ends.clone())
+            .zip(ends)
+            .map(|(from, to)| &self.bytes[from..to])
     }
 }
 
@@ -79,12 +80,21 @@ impl Ring {
             .back()
             .is_none_or(|s| s.ends.len() >= PER_SEGMENT)
         {
-            self.segments.push_back(Segment::default());
+            // A full second takes only what it needs from now on.
+            if let Some(full) = self.segments.back_mut() {
+                full.bytes.shrink_to_fit();
+            }
+            self.segments.push_back(Segment {
+                bytes: Vec::new(),
+                ends: Vec::with_capacity(PER_SEGMENT),
+            });
             self.trim();
         }
-        if let Some(last) = self.segments.back_mut() {
+        if let Some(last) = self.segments.back_mut()
+            && let Ok(end) = u16::try_from(last.bytes.len() + packet.len())
+        {
             last.bytes.extend_from_slice(packet);
-            last.ends.push(last.bytes.len());
+            last.ends.push(end);
         }
     }
 
@@ -227,6 +237,16 @@ mod tests {
         let mut ring = Ring::new(seconds);
         (0..packets).for_each(|i| ring.push(&packet(i)));
         ring
+    }
+
+    #[test]
+    fn a_full_second_takes_no_more_memory_than_its_sound() {
+        let ring = filled(120, 50 * 200);
+        let full = ring.segments.iter().take(ring.segments.len() - 1);
+        for s in full {
+            assert_eq!((s.ends.len(), s.ends.capacity()), (50, 50));
+            assert!(s.bytes.capacity() <= s.bytes.len() + 16);
+        }
     }
 
     #[test]
