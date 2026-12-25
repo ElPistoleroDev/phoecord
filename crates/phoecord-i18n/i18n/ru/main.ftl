@@ -154,6 +154,7 @@ plugin-desc-pdf_preview = Открывает PDF из сообщения в от
 plugin-desc-super_reaction_tweaks = Пикер реакций открывается с включённой супер-реакцией
 plugin-desc-no_server_emojis = Эмодзи серверов не показываются в автодополнении эмодзи
 plugin-desc-quick_switcher_filter = Серверы, каналы, ЛС и друзья стоят выше остальных людей в быстром поиске (Ctrl+K, Phoenix)
+plugin-desc-better_friend_list = Сортирует страницу друзей по имени, статусу или времени дружбы и показывает, сколько людей на её вкладках (Phoenix)
 plugin-desc-gif_provider_switcher = Поиск GIF в Tenor или Giphy вместо Klipy
 plugin-desc-gif_names = Дайте GIF имена, и :имя: в сообщении отправит их
 plugin-desc-server_list_indicators = Число друзей онлайн и серверов под значком «Главная» в списке серверов

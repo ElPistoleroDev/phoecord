@@ -138,6 +138,7 @@ plugin-desc-show_me_your_name = Pokazuje nazwę użytkownika obok wyświetlanej 
 plugin-desc-force_owner_crown = Korona właściciela na liście członków na każdym serwerze (Phoenix)
 plugin-desc-pin_dms = Przypięte wiadomości prywatne na górze listy (Phoenix)
 plugin-desc-quick_switcher_filter = Serwery, kanały, DM-y i znajomi stoją wyżej niż inne osoby w szybkim przełączaniu (Ctrl+K, Phoenix)
+plugin-desc-better_friend_list = Sortuje stronę znajomych według nazwy, statusu lub długości znajomości i pokazuje liczbę osób na jej kartach (Phoenix)
 plugin-desc-account_panel_server_profile = Prawy przycisk na panelu konta otwiera twój profil na bieżącym serwerze (Phoenix)
 plugin-desc-call_timer = Pokazuje, jak długo jesteś w rozmowie głosowej (Phoenix)
 plugin-desc-volume_booster = Głośność powyżej 200% w Phoenix; twoje konto nigdy nie wysyła więcej niż 200%

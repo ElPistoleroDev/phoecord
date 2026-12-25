@@ -17,6 +17,7 @@ pub mod ansi_colors;
 pub mod anti_rickroll;
 pub mod app_icon;
 pub mod better_activities;
+pub mod better_friend_list;
 pub mod better_gif_alt_text;
 pub mod better_gif_picker;
 pub mod better_role_context;
@@ -2224,6 +2225,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/no_server_emojis.ftl"),
     ),
     (
+        "better_friend_list",
+        "en",
+        include_str!("../i18n/en/better_friend_list.ftl"),
+    ),
+    (
+        "better_friend_list",
+        "ru",
+        include_str!("../i18n/ru/better_friend_list.ftl"),
+    ),
+    (
+        "better_friend_list",
+        "pl",
+        include_str!("../i18n/pl/better_friend_list.ftl"),
+    ),
+    (
+        "better_friend_list",
+        "es",
+        include_str!("../i18n/es/better_friend_list.ftl"),
+    ),
+    (
+        "better_friend_list",
+        "tr",
+        include_str!("../i18n/tr/better_friend_list.ftl"),
+    ),
+    (
         "quick_switcher_filter",
         "en",
         include_str!("../i18n/en/quick_switcher_filter.ftl"),
@@ -3773,6 +3799,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 ///
 /// - `quick_switcher_filter`: the ids of your friends (the order of the quick switcher's rows,
 ///   P.108).
+/// - `better_friend_list`: your friends, requests and blocked people, since when, and who is online
+///   (the order and the tabs' counts of the Friends page).
 /// - `edit_users`: what is set for each user, read from the settings, for the colour and picture
 ///   hooks. The observer's copy never touches a payload.
 ///
@@ -3828,6 +3856,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "custom_sounds",
     "edit_users",
     "quick_switcher_filter",
+    "better_friend_list",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -3969,6 +3998,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_server_emojis::NoServerEmojis::new()),
         // P.108: the loader's hook on the quick switcher's search reads the friends it keeps.
         Box::new(quick_switcher_filter::QuickSwitcherFilter::builtin()),
+        // The loader's hooks on the Friends page read the people it keeps.
+        Box::new(better_friend_list::BetterFriendList::builtin()),
         Box::new(silent_typing::SilentTyping::with_on(
             silent_typing::shared_on(),
         )),

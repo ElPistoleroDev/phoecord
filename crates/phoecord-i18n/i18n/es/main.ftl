@@ -149,6 +149,7 @@ plugin-desc-pdf_preview = Abre un PDF adjunto en una ventana sin descargarlo (Wi
 plugin-desc-super_reaction_tweaks = El selector de reacciones se abre con Súper reacción activada
 plugin-desc-no_server_emojis = Los emojis de servidor no aparecen en el autocompletado de emojis
 plugin-desc-quick_switcher_filter = Los servidores, canales, MD y amigos aparecen por encima de las demás personas en el cambiador rápido (Ctrl+K, Phoenix)
+plugin-desc-better_friend_list = Ordena la página de amigos por nombre, estado o tiempo de amistad y muestra cuántas personas hay en sus pestañas (Phoenix)
 plugin-desc-gif_provider_switcher = Busca GIF en Tenor o Giphy en lugar de en Klipy
 plugin-desc-gif_names = Pon nombre a tus GIF para que :name: en un mensaje los envíe
 plugin-desc-server_list_indicators = Contadores de amigos en línea y servidores debajo de Inicio en la lista de servidores

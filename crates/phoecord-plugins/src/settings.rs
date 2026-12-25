@@ -48,6 +48,7 @@ pub const KNOWN: &[&str] = &[
     "server_list_indicators",
     "no_server_emojis",
     "quick_switcher_filter",
+    "better_friend_list",
     "read_receipts",
     "split_large_messages",
     "formatting_bar",
@@ -602,6 +603,22 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Str("lower".into()),
             "setting-quick-switcher-others",
         )],
+        "better_friend_list" => vec![
+            SettingSpec::choice(
+                crate::better_friend_list::SORT,
+                crate::better_friend_list::Sort::ALL
+                    .map(|sort| Val::Str(sort.as_str().into()))
+                    .to_vec(),
+                Val::Str("name".into()),
+                "setting-better-friend-list-sort",
+            ),
+            SettingSpec::new(
+                crate::better_friend_list::COUNTS,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-better-friend-list-counts",
+            ),
+        ],
         "server_list_indicators" => vec![SettingSpec::choice(
             "mode",
             vec![

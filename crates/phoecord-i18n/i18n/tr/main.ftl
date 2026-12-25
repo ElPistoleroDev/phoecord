@@ -149,6 +149,7 @@ plugin-desc-pdf_preview = PDF ekini indirmeden bir pencerede açar (Windows)
 plugin-desc-super_reaction_tweaks = Tepki seçici, Süper Tepki açık olarak açılır
 plugin-desc-no_server_emojis = Sunucu emojilerini emoji otomatik tamamlamasından çıkarır
 plugin-desc-quick_switcher_filter = Hızlı geçişte sunucular, kanallar, DM'ler ve arkadaşlar diğer kişilerin üstünde yer alır (Ctrl+K, Phoenix)
+plugin-desc-better_friend_list = Arkadaşlar sayfasını ada, duruma veya arkadaşlık süresine göre sıralar ve sekmelerindeki kişi sayısını gösterir (Phoenix)
 plugin-desc-gif_provider_switcher = GIF'leri Klipy yerine Tenor veya Giphy'de arar
 plugin-desc-gif_names = GIF'lerine ad verirsin, mesajdaki :name: o GIF'i gönderir
 plugin-desc-server_list_indicators = Sunucu listesinde Ana Sayfa'nın altında çevrim içi arkadaş ve sunucu sayıları

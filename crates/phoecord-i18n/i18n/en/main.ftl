@@ -149,6 +149,7 @@ plugin-desc-pdf_preview = Open a PDF attachment in a window without downloading 
 plugin-desc-super_reaction_tweaks = The reaction picker opens with Super Reaction on
 plugin-desc-no_server_emojis = Server emoji are left out of the emoji autocomplete
 plugin-desc-quick_switcher_filter = Servers, channels, DMs and friends stand above other people in the quick switcher (Ctrl+K, Phoenix)
+plugin-desc-better_friend_list = Sorts the Friends page by name, status or how long you are friends, and shows how many people its tabs hold (Phoenix)
 plugin-desc-gif_provider_switcher = Search GIFs on Tenor or Giphy instead of Klipy
 plugin-desc-gif_names = Name your GIFs so :name: in a message sends them
 plugin-desc-server_list_indicators = Online friend and server counts under Home in the server list
