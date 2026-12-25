@@ -48,6 +48,9 @@ mod kept;
 pub mod linux;
 pub mod locators;
 pub mod log;
+/// What another process plays (VoiceTimeMachine), for the proxy.
+#[cfg(windows)]
+pub mod loopback;
 /// The macOS loader (P.89): its constructor, the arm64 detours and the re-signed copy it runs in.
 /// The parsing parts build on every OS.
 pub mod macos;
