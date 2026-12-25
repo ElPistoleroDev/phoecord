@@ -69,5 +69,6 @@ what `phoecord setup` did. CLI archives are never updated automatically.
 
 ## Not signed
 
-Releases are not code-signed (rulings, 1.4.5 and 2.4.5 Q8). Windows SmartScreen and macOS Gatekeeper
+Releases have no publisher certificate (rulings, 1.4.5 and 2.4.5 Q8); the Mac app's own one only keeps
+its identity between versions. Windows SmartScreen and macOS Gatekeeper
 warn on first start: on macOS, right-click PhoeCord.app → Open. Check downloads against `SHA256SUMS`.

@@ -61,15 +61,18 @@ jobs:
         shell: bash
         run: |
           # Installed copies refuse updates signed with no key, and a build without the key
-          # (update-key.pub holding only its comment line) could never be updated automatically.
-          lines=$(grep -c '[^[:space:]]' crates/phoecord-installer/update-key.pub || true)
-          if [ "$lines" -lt 2 ]; then
-            if [ "$GITHUB_REF_TYPE" = tag ]; then
-              echo "::error::crates/phoecord-installer/update-key.pub has no key: run scripts/new-update-key.ps1 and commit the public key before tagging"
-              exit 1
+          # (a file holding only its comment line) could never be updated automatically. Releases are
+          # signed with update-key-2.pub's key; update-key.pub is the one used up to 0.10.4.
+          for key in update-key-2.pub update-key.pub; do
+            lines=$(grep -c '[^[:space:]]' "crates/phoecord-installer/$key" || true)
+            if [ "$lines" -lt 2 ]; then
+              if [ "$GITHUB_REF_TYPE" = tag ]; then
+                echo "::error::crates/phoecord-installer/$key has no key: run scripts/new-update-key.ps1 and commit the public key before tagging"
+                exit 1
+              fi
+              echo "::warning::crates/phoecord-installer/$key has no key yet"
             fi
-            echo "::warning::crates/phoecord-installer/update-key.pub has no key yet"
-          fi
+          done
 
   installers:
     name: installers
@@ -184,7 +187,7 @@ jobs:
 
           ## Before you install
 
-          These builds have no publisher certificate (the Mac app is only ad-hoc signed). Check them against `SHA256SUMS` before you run them. `SHA256SUMS` itself is signed with PhoeCord's minisign release key: with [minisign](https://jedisct1.github.io/minisign/) installed, `minisign -Vm SHA256SUMS -p update-key-2.pub` (the key is `crates/phoecord-installer/update-key-2.pub` in the repository; 0.10.4 and older use `update-key.pub`) must print "Signature and comment signature verified" and `phoecord <version>`.
+          These builds have no publisher certificate (the Mac app is signed with PhoeCord's own certificate, which macOS does not know). Check them against `SHA256SUMS` before you run them. `SHA256SUMS` itself is signed with PhoeCord's minisign release key: with [minisign](https://jedisct1.github.io/minisign/) installed, `minisign -Vm SHA256SUMS -p update-key-2.pub` (the key is `crates/phoecord-installer/update-key-2.pub` in the repository; 0.10.4 and older use `update-key.pub`) must print "Signature and comment signature verified" and `phoecord <version>`.
 
           - **Windows:** SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**. Verify a file with `Get-FileHash .\<file> -Algorithm SHA256` and compare it with the line in `SHA256SUMS`.
           - **macOS:** Gatekeeper blocks the app on first start. Press **Done**, open System Settings, Privacy and Security, scroll to the message about PhoeCord and choose **Open Anyway** (on macOS 13 and 14 you can also right-click the app, choose **Open**, then **Open** again). As a last resort, run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.
