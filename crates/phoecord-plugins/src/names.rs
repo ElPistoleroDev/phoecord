@@ -101,8 +101,16 @@ struct Role {
     position: i64,
     /// The hash of the role's own picture.
     icon: Option<String>,
+    /// The permissions it gives; `None` until the gateway said.
+    permissions: Option<u64>,
+}
+
+impl Role {
     /// Whether it lets its members manage roles.
-    manages: bool,
+    fn manages(&self) -> bool {
+        self.permissions
+            .is_some_and(|mask| mask & MANAGE_ROLES != 0)
+    }
 }
 
 /// The permissions that let a member manage roles: Administrator and Manage Roles.
@@ -156,9 +164,9 @@ pub enum Fact {
         /// The picture's hash of each role that has one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         icons: Vec<(u64, String)>,
-        /// The roles that let their members manage roles.
+        /// The permissions of each role whose permissions are known.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        managers: Vec<u64>,
+        permissions: Vec<(u64, u64)>,
     },
     Member {
         server: u64,
@@ -175,6 +183,8 @@ pub enum Fact {
         global_name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         avatar: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bot: bool,
     },
 }
 
@@ -182,6 +192,8 @@ struct State {
     users: Bounded<u64, User>,
     /// Each user's avatar hash, for the typing line's avatars (TypingTweaks, 2.3.15).
     avatars: Bounded<u64, String>,
+    /// The users that are bots.
+    bots: Bounded<u64, ()>,
     members: Bounded<(u64, u64), Member>,
     /// Who wrote each message seen (id to server and author), for the message colouring
     /// (RoleColorEverywhere, P.57).
@@ -207,6 +219,7 @@ impl Default for State {
         State {
             users: Bounded::new(USERS),
             avatars: Bounded::new(USERS),
+            bots: Bounded::new(USERS),
             members: Bounded::new(MEMBERS),
             authors: Bounded::new(AUTHORS),
             servers: HashMap::new(),
@@ -236,6 +249,10 @@ impl State {
                 self.avatars.remove(&id);
             }
             None => {}
+        }
+        // An object without the field is a person's; nobody turns from a bot into one.
+        if u.get("bot").and_then(Val::as_bool) == Some(true) {
+            self.bots.insert(id, ());
         }
         self.users.insert(
             id,
@@ -277,17 +294,16 @@ impl State {
             .filter(|h| plausible_hash(h))
             .map(str::to_string);
         // A string, as every permission mask Discord sends.
-        let manages = r
+        let permissions = r
             .str_at(&["permissions"])
-            .and_then(|mask| mask.parse::<u64>().ok())
-            .is_some_and(|mask| mask & MANAGE_ROLES != 0);
+            .and_then(|mask| mask.parse::<u64>().ok());
         self.servers.entry(guild).or_default().roles.insert(
             id,
             Role {
                 color,
                 position,
                 icon,
-                manages,
+                permissions,
             },
         );
     }
@@ -376,11 +392,12 @@ impl State {
                 owner,
                 roles,
                 icons,
-                managers,
+                permissions,
             } => {
                 let server = self.servers.entry(*id).or_default();
                 server.owner = server.owner.or(*owner);
                 let icons: HashMap<_, _> = icons.iter().map(|(role, hash)| (*role, hash)).collect();
+                let permissions: HashMap<_, _> = permissions.iter().copied().collect();
                 for &(role, color, position) in roles {
                     server.roles.entry(role).or_insert_with(|| Role {
                         color,
@@ -389,7 +406,7 @@ impl State {
                             .get(&role)
                             .filter(|h| plausible_hash(h))
                             .map(|h| (*h).clone()),
-                        manages: managers.contains(&role),
+                        permissions: permissions.get(&role).copied(),
                     });
                 }
             }
@@ -418,6 +435,7 @@ impl State {
                 username,
                 global_name,
                 avatar,
+                bot,
             } => {
                 if self.users.get(id).is_some() || self.users.is_full() {
                     return;
@@ -431,6 +449,9 @@ impl State {
                 );
                 if let Some(hash) = avatar.as_ref().filter(|h| plausible_hash(h)) {
                     self.avatars.insert(*id, hash.clone());
+                }
+                if *bot {
+                    self.bots.insert(*id, ());
                 }
             }
         }
@@ -512,6 +533,12 @@ impl State {
                     && let Some(server) = self.servers.get_mut(&guild)
                 {
                     server.roles.remove(&role);
+                    // Its members lose it too, and no dispatch says so for each of them.
+                    for (&(of, _), member) in self.members.iter_mut() {
+                        if let Some(roles) = member.roles.as_mut().filter(|_| of == guild) {
+                            roles.retain(|&own| own != role);
+                        }
+                    }
                 }
             }
             "GUILD_MEMBER_REMOVE" => {
@@ -615,11 +642,10 @@ impl Names {
                 .iter()
                 .filter_map(|(&role, r)| Some((role, r.icon.clone()?)))
                 .collect(),
-            managers: server
+            permissions: server
                 .roles
                 .iter()
-                .filter(|(_, r)| r.manages)
-                .map(|(&role, _)| role)
+                .filter_map(|(&role, r)| Some((role, r.permissions?)))
                 .collect(),
         });
         let members = state
@@ -636,6 +662,7 @@ impl Names {
             username: u.username.clone(),
             global_name: u.global_name.clone(),
             avatar: state.avatars.get(&id).cloned(),
+            bot: state.bots.get(&id).is_some(),
         });
         accounts
             .chain(servers)
@@ -676,6 +703,28 @@ impl Names {
         let own = state.members.get(&(guild, user));
         own.and_then(|m| m.roles.as_ref())
             .is_some_and(|own| own.iter().any(|role| roles.contains(role)))
+    }
+
+    /// Everything `user`'s own roles on `guild` permit together (not `@everyone`'s, nor an
+    /// owner's rights). `None` while their roles, or what one of the roles permits, are not known.
+    pub fn permissions(&self, guild: u64, user: u64) -> Option<u64> {
+        let state = self.lock();
+        let roles = state.members.get(&(guild, user))?.roles.as_ref()?;
+        let server = state.servers.get(&guild)?;
+        roles
+            .iter()
+            // The server's id is its `@everyone` role.
+            .filter(|&&id| id != guild)
+            .try_fold(0, |all, id| Some(all | server.roles.get(id)?.permissions?))
+    }
+
+    /// Whether `user` is a bot; `None` for a user never seen.
+    pub fn is_bot(&self, user: u64) -> Option<bool> {
+        let state = self.lock();
+        state
+            .users
+            .get(&user)
+            .map(|_| state.bots.get(&user).is_some())
     }
 
     /// The colour of `user`'s highest role on `guild` that has one, as `0xRRGGBB`; `None` when
@@ -740,7 +789,7 @@ impl Names {
             .find(|(_, server)| server.roles.contains_key(&role))?;
         let own = &server.roles[&role];
         let can_edit = me.is_some_and(|me| {
-            let manages = |id: &u64| server.roles.get(id).is_some_and(|r| r.manages);
+            let manages = |id: &u64| server.roles.get(id).is_some_and(Role::manages);
             // The server's id is its `@everyone` role.
             server.owner == Some(me)
                 || manages(&guild)
@@ -986,6 +1035,41 @@ mod tests {
         late.learn(&serde_json::from_str::<Vec<Fact>>(&told).unwrap());
         assert_eq!(late.role(1, |_| Vec::new()), names.role(1, |_| Vec::new()));
         assert!(late.role(1, |_| Vec::new()).unwrap().can_edit);
+    }
+
+    #[test]
+    fn a_members_permissions_are_known_whole_or_not_at_all() {
+        let names = Names::default();
+        names.observe(
+            "GUILD_CREATE",
+            &j(r#"{"id":"10","owner_id":"1","roles":[{"id":"10","permissions":"8"},
+               {"id":"11","permissions":"2"},{"id":"12","permissions":"8192"},{"id":"13"}],
+               "members":[{"user":{"id":"1","username":"a"},"roles":["11","12"]},
+                          {"user":{"id":"2","username":"b","bot":true},"roles":["11","14"]},
+                          {"user":{"id":"3","username":"c"},"roles":["13"]},
+                          {"user":{"id":"4","username":"d"},"roles":[]}]}"#),
+        );
+        assert_eq!(names.permissions(10, 1), Some(8194));
+        assert_eq!(names.permissions(10, 2), None, "a role never seen");
+        assert_eq!(names.permissions(10, 3), None, "a role that said nothing");
+        assert_eq!(names.permissions(10, 4), Some(0), "not @everyone's");
+        assert_eq!(names.permissions(10, 5), None);
+        assert_eq!(names.permissions(11, 1), None);
+        assert_eq!((names.is_bot(1), names.is_bot(2)), (Some(false), Some(true)));
+        assert_eq!(names.is_bot(5), None);
+        // Another process's model is told the same.
+        let late = Names::default();
+        let told = serde_json::to_string(&names.facts()).unwrap();
+        late.learn(&serde_json::from_str::<Vec<Fact>>(&told).unwrap());
+        assert_eq!(late.permissions(10, 1), Some(8194));
+        assert_eq!(late.permissions(10, 3), None);
+        assert_eq!(late.is_bot(2), Some(true));
+        // A deleted role is nobody's.
+        names.observe(
+            "GUILD_ROLE_DELETE",
+            &j(r#"{"guild_id":"10","role_id":"12"}"#),
+        );
+        assert_eq!(names.permissions(10, 1), Some(2));
     }
 
     #[test]

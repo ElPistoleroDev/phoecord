@@ -751,6 +751,11 @@ impl<K: Copy + Eq + std::hash::Hash, V> Bounded<K, V> {
         Some(value)
     }
 
+    /// Every entry, in no order.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&K, &mut V)> {
+        self.items.iter_mut().map(|(key, (_, value))| (key, value))
+    }
+
     pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
         let order = &mut self.order;
         self.items.retain(|key, (age, _)| {
