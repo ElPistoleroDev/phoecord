@@ -11,7 +11,7 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 
 Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`). What each release brought is on [GitHub](https://github.com/Nanda070/phoecord/releases) and, in detail, in [`docs/CHANGELOG.md`](CHANGELOG.md).
 
-**Where things stand (25.12.2026, release 1.6.0):**
+**Where things stand (26.12.2026, release 1.6.1):**
 
 | Plan | Tasks | Open |
 |:---|:---|:---|

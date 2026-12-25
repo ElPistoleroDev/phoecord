@@ -1,6 +1,6 @@
 # Release notes
 
-`docs/releases/<version>.md` is the short, user-facing summary of a release. `release.yml` puts it at the top of the GitHub release (before "Which file do I download?"), and the Discord bot (`Nanda070/phoecord-bot`) posts it to #changelog as a card (Components V2) when the release is published. Nobody posts a release by hand (owner, 2026-12-15).
+`docs/releases/<version>.md` is the short, user-facing summary of a release. `release.yml` puts it at the top of the GitHub release (before "Which file do I download?"), and the Discord bot (`phoecord/phoecord-bot`) posts it to #changelog as a card (Components V2) when the release is published. Nobody posts a release by hand (owner, 2026-12-15).
 
 Write a few bullets, users' words, no internals:
 

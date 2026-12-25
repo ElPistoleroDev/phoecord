@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
 ### Added
 
 - **PhoeCord badges.** PhoeCord users can see each other: a badge on the profile, under "Badges", drawn with PhoeCord's flame. You get one in #badges on our Discord server and take it off there too; nobody has one without asking. There are four: PhoeCord User, Developer, Contributor and Bug Hunter. A card in PhoeCord asks once whether you want one.
