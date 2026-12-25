@@ -189,6 +189,7 @@ plugin-desc-no_blocked_messages = Engellenen/yok sayılan tüm mesajları sohbet
 plugin-desc-no_reply_mention = Yanıtlardaki bahsetmeyi varsayılan olarak kapatır
 plugin-desc-no_profile_themes = Senin dışında herkesin Nitro profil temasını kaldırır
 plugin-desc-fake_profile_themes = Kişilerin biyografilerine gizlediği profil teması renklerini gösterir
+plugin-desc-write_uppercase = Gönderdiğin her cümleyi büyük harfle başlatır
 plugin-desc-text_replace = Gönderdiğin mesajlardaki metinleri değiştirir
 plugin-desc-ansi_colors = Gönderdiğin ansi kod bloklarında renkli metin
 plugin-desc-split_large_messages = Sınırı aşan mesaj birkaç mesaj olarak gönderilir (Phoenix)

@@ -189,6 +189,7 @@ plugin-desc-no_blocked_messages = Hide all blocked/ignored messages from chat co
 plugin-desc-no_reply_mention = Disables reply pings by default
 plugin-desc-no_profile_themes = Removes Nitro profile themes from everyone but you
 plugin-desc-fake_profile_themes = Shows profile theme colours that people hide in their bio
+plugin-desc-write_uppercase = Starts each sentence you send with a capital letter
 plugin-desc-text_replace = Replace text in the messages you send
 plugin-desc-ansi_colors = Coloured text in the ansi code blocks you send
 plugin-desc-split_large_messages = A message over the limit goes out as several messages (Phoenix)

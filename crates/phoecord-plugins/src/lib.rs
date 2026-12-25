@@ -207,6 +207,7 @@ pub mod volume_booster;
 pub mod wait_for_slot;
 pub mod web_screen_share;
 pub mod who_reacted;
+pub mod write_uppercase;
 
 #[cfg(test)]
 mod archived_tests {
@@ -3661,6 +3662,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "tr",
         include_str!("../i18n/tr/composer_select.ftl"),
     ),
+    (
+        "write_uppercase",
+        "en",
+        include_str!("../i18n/en/write_uppercase.ftl"),
+    ),
+    (
+        "write_uppercase",
+        "ru",
+        include_str!("../i18n/ru/write_uppercase.ftl"),
+    ),
+    (
+        "write_uppercase",
+        "pl",
+        include_str!("../i18n/pl/write_uppercase.ftl"),
+    ),
+    (
+        "write_uppercase",
+        "es",
+        include_str!("../i18n/es/write_uppercase.ftl"),
+    ),
+    (
+        "write_uppercase",
+        "tr",
+        include_str!("../i18n/tr/write_uppercase.ftl"),
+    ),
 ];
 
 /// Hand [`I18N`] to the host's plugin strings, which answer `Host::t`.
@@ -3950,6 +3976,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(normalize_message_links::NormalizeMessageLinks::new()),
         Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
+        // After the plugins that rewrite the text: what a TextReplace rule wrote starts a sentence too.
+        Box::new(write_uppercase::WriteUppercase::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
         Box::new(spoiler_mode),

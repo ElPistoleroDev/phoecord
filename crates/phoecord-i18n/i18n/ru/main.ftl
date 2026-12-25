@@ -194,6 +194,7 @@ plugin-desc-no_blocked_messages = Полностью скрывает сообщ
 plugin-desc-no_reply_mention = По умолчанию отключает уведомление автору при ответе
 plugin-desc-no_profile_themes = Убирает темы профиля Nitro у всех, кроме вас
 plugin-desc-fake_profile_themes = Показывает цвета темы профиля, которые люди прячут в «О себе»
+plugin-desc-write_uppercase = Начинает каждое отправленное предложение с заглавной буквы
 plugin-desc-text_replace = Заменяет текст в отправляемых сообщениях по вашим правилам
 plugin-desc-ansi_colors = Цветной текст в блоках кода ansi, которые вы отправляете
 plugin-desc-split_large_messages = Сообщение длиннее лимита уходит несколькими сообщениями (Phoenix)

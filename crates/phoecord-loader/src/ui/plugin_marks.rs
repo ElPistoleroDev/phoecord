@@ -65,6 +65,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("split_large_messages", "1.6.0"),
     ("formatting_bar", "1.6.0"),
     ("horizontal_server_list", "1.6.0"),
+    ("write_uppercase", "1.5.12"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

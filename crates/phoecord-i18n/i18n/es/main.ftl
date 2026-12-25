@@ -189,6 +189,7 @@ plugin-desc-no_blocked_messages = Oculta por completo del chat todos los mensaje
 plugin-desc-no_reply_mention = Desactiva las notificaciones de respuesta de forma predeterminada
 plugin-desc-no_profile_themes = Elimina los temas de perfil de Nitro para todos menos para ti
 plugin-desc-fake_profile_themes = Muestra los colores de los temas de perfil que la gente oculta en su biografía
+plugin-desc-write_uppercase = Empieza con mayúscula cada frase que envías
 plugin-desc-text_replace = Sustituye texto en los mensajes que envías
 plugin-desc-ansi_colors = Texto en color en los bloques de código ansi que envías
 plugin-desc-split_large_messages = Un mensaje que supera el límite se envía como varios mensajes (Phoenix)

@@ -55,6 +55,7 @@ pub const KNOWN: &[&str] = &[
     "implicit_relationships",
     "message_latency",
     "timezone_db",
+    "write_uppercase",
     "message_link_embeds",
     "message_logger",
     "music_rich_presence",
@@ -1927,6 +1928,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 ],
                 Val::Str("both".into()),
                 "setting-typing-indicator-mode",
+            ),
+        ],
+        "write_uppercase" => vec![
+            SettingSpec::new(
+                crate::write_uppercase::EVERY_LINE,
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-uppercase-every-line",
+            ),
+            SettingSpec::new(
+                crate::write_uppercase::SKIP_WORDS,
+                SettingKind::List,
+                Val::List(vec![]),
+                "setting-uppercase-skip-words",
             ),
         ],
         "irc_colors" => vec![
