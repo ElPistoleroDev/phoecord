@@ -1,5 +1,5 @@
 ---
-import { chrome, DISCORD, type SiteLang } from "../i18n";
+import { DISCORD, LANGS, t, type Lang } from "../i18n";
 import { REPO, getRelease } from "../lib/release";
 import { page } from "../lib/links";
 import { guidePath } from "../lib/guides/index";
@@ -9,9 +9,7 @@ import TabIcon from "../components/TabIcon.astro";
 import "../styles/global.css";
 
 interface Props {
-  lang: SiteLang;
-  /** The languages the page exists in. */
-  langs?: SiteLang[];
+  lang: Lang;
   /** Path without the language prefix, e.g. "/plugins". */
   path: string;
   title?: string;
@@ -26,10 +24,10 @@ interface Props {
   /** A page search engines leave out (404): no canonical address, no other-language twin. */
   noindex?: boolean;
 }
-const { lang, langs = ["en", "ru"], path, title, description, bodyClass, noindex = false, schema = [] } = Astro.props;
-const s = chrome(lang);
-const inLang = (l: SiteLang, p: string) => page((l === "en" ? "" : `/${l}`) + p);
-const alternates = langs.map((l) => ({ lang: l, href: new URL(inLang(l, path), Astro.site).href }));
+const { lang, path, title, description, bodyClass, noindex = false, schema = [] } = Astro.props;
+const s = t(lang);
+const inLang = (l: Lang, p: string) => page(t(l).prefix + p);
+const alternates = LANGS.map((l) => ({ lang: l, href: new URL(inLang(l, path), Astro.site).href }));
 const link = (p: string) => page(s.prefix + p);
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
 const canonical = new URL(inLang(lang, path), Astro.site).href;
@@ -56,7 +54,7 @@ const tabs = [
   { href: "/download", label: s.nav.download, icon: "download" },
   { href: "/wiki", label: s.nav.wiki, icon: "wiki" },
 ] as const;
-const switcher = langs.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLang(l, noindex ? "/" : path) }));
+const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLang(l, noindex ? "/" : path) }));
 ---
 <!doctype html>
 <html lang={s.htmlLang}>
@@ -69,6 +67,8 @@ const switcher = langs.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
     <meta name="theme-color" content="#0E0A0B" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    {/* ğ, ş and İ sit inside words: their file comes at once, or the words change shape as it loads. */}
+    {lang === "tr" && <link rel="preload" href="/fonts/onest-latin-ext-wght-normal.woff2" as="font" type="font/woff2" crossorigin />}
     {noindex ? <meta name="robots" content="noindex" /> : (
       <>
         <link rel="canonical" href={canonical} />

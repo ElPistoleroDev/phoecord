@@ -1,7 +1,8 @@
 // sitemap.xml: every page in every language it has, found from the pages folder at build time.
 import type { APIRoute } from "astro";
+import { LANGS, t } from "../i18n";
 import { page } from "../lib/links";
-import { GUIDES, GUIDE_LANGS, guidePath } from "../lib/guides/index";
+import { GUIDES, guidePath } from "../lib/guides/index";
 import { loadPlugins } from "../lib/plugins";
 
 export const GET: APIRoute = ({ site }) => {
@@ -11,8 +12,8 @@ export const GET: APIRoute = ({ site }) => {
   );
   const paths = files
     .map((f) => f.slice(1).replace(/\.astro$/, "").replace(/\/index$/, "/"))
-    .concat(loadPlugins().flatMap((p) => [`/plugins/${p.slug}`, `/ru/plugins/${p.slug}`]))
-    .concat(GUIDE_LANGS.flatMap((l) => GUIDES[l].map((g) => guidePath(l, g.slug))))
+    .concat(loadPlugins().flatMap((p) => LANGS.map((l) => `${t(l).prefix}/plugins/${p.slug}`)))
+    .concat(LANGS.flatMap((l) => GUIDES[l].map((g) => guidePath(l, g.slug))))
     .sort();
   const urls = paths.map((p) => `  <url><loc>${new URL(page(p), base).href}</loc></url>`).join("\n");
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;

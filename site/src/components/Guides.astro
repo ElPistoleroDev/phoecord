@@ -1,10 +1,10 @@
 ---
 // /guides: the list of guides.
-import type { SiteLang } from "../i18n";
+import type { Lang } from "../i18n";
 import { GUIDES, GUIDE_WORDS } from "../lib/guides/index";
 import GuideCards from "./GuideCards.astro";
 
-interface Props { lang: SiteLang }
+interface Props { lang: Lang }
 const { lang } = Astro.props;
 const w = GUIDE_WORDS[lang];
 ---
@@ -12,7 +12,6 @@ const w = GUIDE_WORDS[lang];
   <div class="wrap">
     <h1>{w.title}</h1>
     <p>{w.lead}</p>
-    {w.siteLanguage && <p>{w.siteLanguage}</p>}
     <p>{w.note}</p>
   </div>
 </section>

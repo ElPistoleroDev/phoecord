@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
 import GuidePage from "../../components/Guide.astro";
-import { GUIDES, GUIDE_LANGS, type Guide } from "../../lib/guides/index";
+import { GUIDES, type Guide } from "../../lib/guides/index";
 import { guideSchema } from "../../lib/guides/schema";
 
 export function getStaticPaths() {
@@ -12,7 +12,6 @@ const { guide } = Astro.props as { guide: Guide };
 ---
 <Base
   lang="en"
-  langs={GUIDE_LANGS}
   path={`/guides/${guide.slug}`}
   title={guide.title}
   description={guide.description}

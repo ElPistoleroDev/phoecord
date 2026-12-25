@@ -2,6 +2,7 @@
 // never drifts from the repository's single source of truth.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { Lang } from "../i18n";
 
 export type Section = "vencord" | "core" | "userplugin" | "desktop";
 export type Layer = "network" | "network+ui" | "ui" | "theme" | "replaced" | "na";
@@ -118,7 +119,7 @@ function fit(head: string, more: string[]): string {
  * page's language, or null when nobody wrote it down in that language. A plugin PhoeCord does not
  * have says so.
  */
-export function searchText(p: Plugin, what: string | null, lang: "en" | "ru"): { title: string; description: string } {
+export function searchText(p: Plugin, what: string | null, lang: Lang): { title: string; description: string } {
   const does = what && what.replace(/[.\s]+$/, "");
   const head = (start: string) => (does ? `${start}: ${does}.` : `${start}.`);
   const built = p.status === "done" || p.status === "partial";
@@ -133,6 +134,19 @@ export function searchText(p: Plugin, what: string | null, lang: "en" | "ru"): {
         p.status === "partial" ? "Работает не целиком." : `В PhoeCord с версии ${p.since}, бесплатно.`,
         only ? "Включён сразу." : "По умолчанию выключен.",
         ...(p.layer === "network" ? ["Работает и в обычном Discord."] : []),
+      ]),
+    };
+  }
+  if (lang === "tr") {
+    const title = built ? `${p.name}: Discord Phoenix eklentisi` : `${p.name} ve Discord Phoenix`;
+    if (p.status === "replaced") return { title, description: fit(head(`Discord Phoenix'te ${p.name}`), ["Ayrı bir eklenti gerekmez, bunu PhoeCord veya Discord zaten yapıyor."]) };
+    if (!built) return { title, description: fit(`Discord Phoenix için ${p.name}: PhoeCord'da bu eklenti yok.`, does ? [`Ne yapar: ${does}.`] : []) };
+    return {
+      title,
+      description: fit(head(`Discord Phoenix için ${p.name}`), [
+        p.status === "partial" ? "Bir kısmı çalışıyor." : `${p.since} sürümünden beri PhoeCord'da, ücretsiz.`,
+        only ? "Baştan açık gelir." : "Varsayılan olarak kapalı.",
+        ...(p.layer === "network" ? ["Normal Discord'da da çalışır."] : []),
       ]),
     };
   }

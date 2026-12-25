@@ -1,10 +1,10 @@
-// Site copy in English and Russian. Plugin names and descriptions come from docs/PLUGINS.md
-// and stay English in the lists of both versions. Turkish exists for the guides only: `chrome("tr")`
-// has the header and footer around them, and its links lead to the English site.
+// Site copy in English, Russian and Turkish. Plugin names and descriptions come from docs/PLUGINS.md
+// and stay English in the lists of every version. Turkish says "sen", as the app does, and names
+// buttons as crates/phoecord-i18n/i18n/tr/main.ftl has them.
 
-export type Lang = "en" | "ru";
-/** The languages a page can be in: the site's two, and Turkish for the guides. */
-export type SiteLang = Lang | "tr";
+/** The site's languages: every page exists in each of them (scripts/check-dist.mjs checks). */
+export const LANGS = ["en", "ru", "tr"] as const;
+export type Lang = (typeof LANGS)[number];
 
 export const DISCORD = "https://discord.gg/dV3pVd2aDY";
 
@@ -359,32 +359,183 @@ const ru: typeof en = {
   },
 };
 
-export function t(lang: Lang) {
-  return lang === "ru" ? ru : en;
-}
-
-type Chrome = Pick<typeof en, "htmlLang" | "prefix" | "title" | "description" | "nav" | "skip" | "switchLang" | "footer" | "community">;
-
-const tr: Chrome = {
+const tr: typeof en = {
   htmlLang: "tr",
-  prefix: "",
+  prefix: "/tr",
   title: "PhoeCord: Discord'un yerel istemcisi için eklentiler",
-  description: "PhoeCord, Discord'un yerel istemcisi Phoenix'e ve bugünkü Discord'a Vencord tarzı eklentiler ekler. Ücretsiz, açık kaynak, GPL-3.0.",
-  nav: { home: "Ana sayfa", plugins: "Eklentiler", download: "İndir", guides: "Rehberler", wiki: "Wiki", faq: "SSS", credits: "Ekip", source: "Kaynak kod", discord: "Discord", about: "Hakkında", menu: "Menü", main: "Ana menü" },
+  description:
+    "PhoeCord, Discord'un yerel istemcisi Phoenix'e ve bugünkü Discord'a Vencord tarzı eklentiler ekler. Ücretsiz, açık kaynak, GPL-3.0.",
+  nav: { home: "Ana sayfa", plugins: "Eklentiler", download: "İndir", guides: "Rehberler", wiki: "Wiki", faq: "SSS", credits: "Ekip", source: "Kaynak kodu", discord: "Discord", about: "Hakkında", menu: "Menü", main: "Ana menü" },
   skip: "İçeriğe geç",
   switchLang: "Dil",
-  footer: {
-    license: "Ücretsiz ve açık kaynak, GPL-3.0-or-later.",
-    disclaimer: "Discord Inc. veya Vencord ile bağlantısı yoktur. İstemci modları Discord'un Hizmet Koşulları'na aykırıdır; riski sana aittir.",
+  heads: {
+    plugins: "Discord Phoenix eklentileri",
+    download: "Windows, Mac ve Linux için indir",
+    faq: "Discord Phoenix ve PhoeCord hakkında sorular",
+    wiki: "Wiki: kurulum, ayarlar, sorun giderme",
+    about: "PhoeCord, Discord Phoenix'te nasıl çalışır?",
   },
+  hero: {
+    tag: "Discord'un yeni yerel istemcisi için",
+    title1: "Senin Discord'un,",
+    title2: "istediğin gibi.",
+    lead: "PhoeCord, Discord Phoenix'e ve bugün kullandığın Discord'a eklenti ve tema ekler. Telemetri yok, hesap yok, bir güncellemenin bozabileceği yamalar yok.",
+    download: "İndir",
+    downloadFor: { windows: "Windows için indir", macos: "macOS için indir", linux: "Linux için indir" },
+    about: "Hakkında",
+    version: "Son sürüm",
+  },
+  stats: { ready: "eklenti bugün çalışıyor", planned: "eklenti daha yolda", systems: "Windows · macOS · Linux" },
+  fig: {
+    you: "Sen",
+    discord: "Discord",
+    caption: "şekil 1: yerel proxy dört gerçek istekle ne yapıyor. Eklentilerin çoğu burada çalışır, bu yüzden bir istemci güncellemesi onları bozamaz.",
+    verdict: { pass: "geçti", rewrite: "değişti", drop: "durdu" },
+    lanes: [
+      { request: "POST /channels/…/messages", body: "gg, 8'de görüşürüz", verdict: "pass", result: "gg, 8'de görüşürüz", plugin: "ClearURLs", note: "temizlenecek bir şey yok" },
+      { request: "POST /channels/…/messages", body: "youtu.be/abc?si=XYZ", verdict: "rewrite", result: "youtu.be/abc", plugin: "ClearURLs", note: "izleme kodu silindi" },
+      { request: "POST /science", body: "analiz olayı", verdict: "drop", result: "POST /science", plugin: "NoTrack", note: "yerel yanıt verildi" },
+      { request: "POST /channels/…/typing", body: "yazıyorsun", verdict: "drop", result: "POST /channels/…/typing", plugin: "SilentTyping", note: "yerel yanıt verildi" },
+    ],
+  },
+  about: {
+    title: "PhoeCord hakkında",
+    lead: "PhoeCord nedir ve nasıl çalışır, altı adımda. Ayrıntılar wiki'de.",
+    steps: [
+      { net: true, title: "Discord ile internet arasında durur", text: "PhoeCord, bilgisayarında küçük bir proxy çalıştırır. Discord isteklerini onun üzerinden gönderir; iş yerinde veya okulda tarayıcının bir proxy'den geçmesi gibi." },
+      { net: false, title: "Yalnızca Discord'a bakar", text: "PhoeCord bu trafiği okuyabilmek için bilgisayarında kendi sertifikasını oluşturur. Sertifika yalnızca Discord'un adreslerinde geçerlidir, bilgisayarından hiç çıkmaz ve tek tıkla kaldırılır. Telemetri yok, hesap yok." },
+      { net: true, title: "Eklentiler her istekle ilgilenir", text: "Eklentilerin çoğu proxy'de çalışır. Bir isteği geçirir, değiştirir veya kendileri yanıtlar, o zaman Discord isteği hiç görmez. Discord güncellemesi onları bozmaz, çünkü istekler aynı kalır." },
+      { net: false, title: "Phoenix'te gördüklerini de değiştirir", text: "Discord'un yeni yerel istemcisinde küçük bir yükleyici temalar, ayar sayfaları ve ekrana yeni öğeler ekler. Bir güncelleme bir şeylerin yerini değiştirirse yalnızca bunlar kapanır. Proxy'deki eklentiler çalışmaya devam eder." },
+      { net: false, title: "Başkalarının eklentileri korumalı alanda çalışır", text: "Başkalarının yazdığı eklentiler, ne yapabileceklerini baştan söyleyen WASM paketleridir. Hiçbir şeyi yeniden derlemeden eklersin, tek komutla kaldırırsın." },
+      { net: false, title: "Kendini günceller, ayarlarını da getirir", text: "PhoeCord imzalı güncellemeleri kendisi kurar, önce her dosyayı kontrol eder. Eklenti adları Vencord'dakilerle aynıdır, bu yüzden ayarların birebir taşınır; Vencord temaları da tek komutla dönüştürülür." },
+    ],
+    more: "Ayrıntıları mı merak ediyorsun? Wiki her parçayı anlatıyor.",
+    wiki: "Wiki'yi oku",
+  },
+  highlights: { title: "Popüler eklentiler", all: "Tüm eklentiler" },
+  homeGuides: { title: "Nereden başlamalı", all: "Tüm rehberler" },
   community: {
     title: "Topluluğa katıl",
     text: "Yardım al, tema ve eklenti paylaş, geliştirmeyi takip et, sırada ne olacağına oy ver.",
     button: "Discord sunucumuza katıl",
   },
+  footer: {
+    license: "Ücretsiz ve açık kaynak, GPL-3.0-or-later.",
+    disclaimer: "Discord Inc. veya Vencord ile bağlantısı yoktur. İstemci modları Discord'un Hizmet Koşulları'na aykırıdır; riski sana aittir.",
+  },
+  pluginsPage: {
+    title: "Eklentiler",
+    lead: "Yerel bir istemcide anlamı olan her Vencord eklentisinin buradaki karşılığı, tek tek. Liste depodan oluşturulur, yani hep günceldir.",
+    search: "Eklenti ara…",
+    all: "Tümü",
+    empty: "Aramanla eşleşen eklenti yok.",
+    sections: { vencord: "Vencord eklentileri", userplugin: "Ek eklentiler", core: "Çekirdek modüller", desktop: "Diğer masaüstü eklentileri" },
+    status: { done: "Hazır", partial: "Kısmen", planned: "Planlandı", replaced: "Yerleşik", na: "Uygulanamaz" },
+    layer: { network: "Ağ", "network+ui": "Ağ + ekran", ui: "Ekran", theme: "Tema", replaced: "Yerleşik", na: "Uygulanamaz" },
+    layerIcon: { network: "🌐", "network+ui": "🌐 + 🎨", ui: "🎨", theme: "🖌️", replaced: "♻️", na: "⛔" },
+    layerHint: {
+      network: "Yerel proxy'de çalışır, bugünkü Discord'da da Phoenix'te de.",
+      "network+ui": "Veri kısmı proxy'de çalışır, ekranda görünen kısmı için istemcinin içindeki yükleyici gerekir.",
+      ui: "Ekranda görünür: Phoenix'te istemcinin içindeki yükleyici gerekir.",
+      theme: "Bunu tema motoru yapar.",
+      replaced: "PhoeCord bunu kendi yöntemiyle yapar.",
+      na: "Yerel bir istemcide karşılığı yok.",
+    },
+    filters: { status: "Durum", release: "Geldiği sürüm", type: "Tür" },
+    filtersButton: "Filtreler",
+    counts: { total: "eklenti", ready: "hazır", partial: "kısmen", planned: "planlandı" },
+    legendTitle: "Karttaki şerit",
+    legend: { network: "Yerel proxy'de çalışır", ui: "İstemcinin içindeki yükleyici gerekir", theme: "Bunu tema motoru yapar" },
+    page: {
+      back: "Tüm eklentiler",
+      start: "Burada yeni misin? Şunlara bak:",
+      startLinks: { install: "Discord Phoenix nasıl kurulur", vencord: "Vencord eklentileri nasıl taşınır" },
+      or: "ve",
+      type: "Tür",
+      release: "Geldiği sürüm",
+      status: "Durum",
+      section: "Liste",
+      note: "Neler yapıldı",
+      settings: "Ayarlar",
+      setting: "Ayar",
+      settingsLead: "PhoeCord'un Eklentiler sayfasından veya config.toml dosyasından değiştirebilirsin. Dosyadaki bölümü:",
+      key: "Anahtar",
+      kind: "Tür",
+      default: "Varsayılan",
+      computed: "eklenti belirler",
+      kinds: { bool: "anahtar", number: "sayı", text: "metin", choice: "seçenek", list: "liste" },
+      source: "Bu sayfa docs/PLUGINS.md dosyasından ve eklentinin kodundan oluşturuldu.",
+      edit: "GitHub'da düzenle",
+    },
+    community: "Topluluk eklentileri",
+    communityEmpty: "Katalogda henüz topluluk eklentisi yok. Sen bir tane yaz: rehberi depoda.",
+    writeOne: "Eklenti yazma rehberi",
+  },
+  downloadPage: {
+    title: "İndir",
+    lead: "Sistemini seç. Kurulum programı her şeyi ayarlar, sonra PhoeCord kendini günceller.",
+    release: "Sürüm",
+    allFiles: "Tüm dosyalar ve sağlama toplamları",
+    os: {
+      windows: { name: "Windows", note: "Windows 10 ve 11, x64", button: "Kurulum dosyasını indir (.exe)" },
+      macos: { name: "macOS", note: "Apple Silicon (M serisi)", arm: "Apple Silicon (.dmg)", intel: "Intel işlemcili Mac: 0.10.1'den beri hazır indirme yok, kaynak koddan derle.", intelLink: "Nasıl?" },
+      linux: { name: "Linux", note: "x86_64", deb: "Debian / Ubuntu (.deb)", rpm: "Fedora / openSUSE (.rpm)" },
+    },
+    stepsTitle: "Kurduktan sonra",
+    steps: [
+      "PhoeCord'u Başlat menüsünden, Launchpad'den veya uygulama menüsünden aç.",
+      "Kullandığın Discord'u seç ve \"PhoeCord'u kur\" düğmesine bas. Sistemin yerel sertifikayı onaylamanı isteyebilir.",
+      "Discord'u PhoeCord'dan (veya yeni kısayolundan) aç ve eklentileri aç: Eklentiler sekmesinde ya da Discord Phoenix ayarlarındaki PhoeCord Eklentiler sayfasında.",
+    ],
+    cliTitle: "Terminali mi tercih edersin?",
+    cliText: "Sürümde her sistem için yalnızca komut satırı aracını içeren bir arşiv de var. Ya da kaynak koddan derle:",
+    uninstallTitle: "Kaldırmak",
+    uninstallText: "Windows'ta Yüklü uygulamalar'dan kaldır. Ya da PhoeCord penceresinde Kaldır düğmesine bas (veya phoecord uninstall çalıştır), sonra uygulamayı sil. Sertifika, kısayollar ve PhoeCord'un eklediği dosyalar silinir; config.toml dosyan ve eklenti paketlerin kalır.",
+    portable: {
+      title: "Taşınabilir sürüm (Windows)",
+      text: "İçinde PhoeCord olan Discord Phoenix, tek klasörde: kurulum yok, yönetici izni gerekmez. Verileri o klasörde durur, bilgisayarda yalnızca PhoeCord'un yerel sertifikası kalır. İstediğin klasörden veya USB bellekten çalıştır; PhoeCord'u ve Phoenix'i kendisi günceller.",
+      button: "Portable'ı indir (.zip)",
+      soon: "Yakında",
+      repo: "GitHub'da PhoeCord Portable",
+    },
+    verify: "Her sürüm imzalı: SHA256SUMS dosyası minisign imzasıyla gelir.",
+  },
+  faqPage: {
+    title: "Sık sorulan sorular",
+    lead: "En çok sorulan soruların yanıtları: PhoeCord nedir, güvenli mi, nasıl kurulur ve bir şey bozulursa ne yapmalı.",
+    search: "Sorularda ara…",
+    empty: "Hiçbir şey bulunamadı. Discord sunucumuzda sor, yanıtını buraya ekleyelim.",
+    stillTitle: "Yanıtını bulamadın mı?",
+    stillText: "Adım adım bir rehberi izle, wiki'yi oku veya Discord'da topluluğa ve ekibe sor.",
+    guides: "Rehberleri aç",
+    wiki: "Wiki'yi aç",
+  },
+  wikiPage: {
+    title: "Wiki",
+    lead: "Eksiksiz kılavuz: kurulum, kullanım, perde arkasında nasıl çalıştığı, sorun giderme ve eklenti yazma.",
+    contents: "İçindekiler",
+    top: "Başa dön",
+    editHint: "Bir hata mı buldun? Belgeler depoda duruyor, pull request gönderebilirsin.",
+  },
+  creditsPage: {
+    group: "Cheterin Group",
+    title: "Ekip",
+    lead: "PhoeCord, Cheterin Group'un bir parçası. Botlar, Minecraft eklentileri ve açık kaynaklı araçlar yapan küçük bir geliştirici ekibiyiz.",
+    team: "Ekip üyeleri",
+    helped: "Yardımı dokunanlar",
+    thanks: "Teşekkürler",
+    thanksLead: "PhoeCord, başkalarının açık kaynaklı emeği üzerinde duruyor.",
+    contact: "İletişim",
+    contactLead: "PhoeCord, eklentiler veya proje hakkındaki sorularını Nanda'ya yaz.",
+    security: "Bir güvenlik açığı veya sızıntı mı buldun? SECURITY.md dosyasında anlatıldığı gibi özel olarak bildir.",
+    open: "Aç",
+    viewOnGithub: "GitHub'da gör",
+    commits: ["commit", "commit"],
+  },
 };
 
-/** The words every page has around its content. */
-export function chrome(lang: SiteLang): Chrome {
-  return lang === "tr" ? tr : t(lang);
+const COPY: Record<Lang, typeof en> = { en, ru, tr };
+
+export function t(lang: Lang) {
+  return COPY[lang];
 }

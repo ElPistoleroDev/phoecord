@@ -94,7 +94,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 /* ---------- Page heads ---------- */
 .page-head { padding: 64px 0 36px; }
 .page-head h1 { font-size: clamp(36px, 5vw, 60px); line-height: 1.05; font-weight: 700; letter-spacing: -.035em; }
-.page-head h1:lang(ru) { font-size: clamp(32px, 4.2vw, 48px); }
+.page-head h1:is(:lang(ru), :lang(tr)) { font-size: clamp(32px, 4.2vw, 48px); }
 .page-head p { max-width: 40em; margin: 14px 0 0; color: var(--muted); font-size: 19px; }
 
 /* ---------- Home: hero ---------- */
@@ -108,8 +108,8 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .kicker { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 22px; color: var(--muted); font-weight: 500; }
 .kicker::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--flame-1); box-shadow: 0 0 0 4px var(--flame-tint); }
 .hero h1 { font-size: clamp(48px, 6.4vw, 92px); line-height: 1.02; font-weight: 700; letter-spacing: -.035em; }
-/* Russian words are longer: the hero one step down the scale. */
-.hero h1:lang(ru) { font-size: clamp(40px, 5.2vw, 76px); }
+/* Russian and Turkish words are longer: the hero one step down the scale. */
+.hero h1:is(:lang(ru), :lang(tr)) { font-size: clamp(40px, 5.2vw, 76px); }
 .hero h1 span { display: block; }
 .hero h1 .l2 { font-weight: 300; }
 .lead { max-width: 33em; margin: 24px 0 32px; color: var(--muted); font-size: 19.5px; line-height: 1.65; }
@@ -284,7 +284,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 /* ---------- FAQ and wiki ---------- */
 .doc { max-width: 860px; padding-top: 40px; }
 .doc-hero h1 { margin: 0 0 12px; font-size: clamp(36px, 5vw, 60px); line-height: 1.05; font-weight: 700; letter-spacing: -.035em; }
-.doc-hero h1:lang(ru) { font-size: clamp(32px, 4.2vw, 48px); }
+.doc-hero h1:is(:lang(ru), :lang(tr)) { font-size: clamp(32px, 4.2vw, 48px); }
 .doc-lead { max-width: 40em; margin: 0 0 24px; color: var(--muted); font-size: 19px; }
 .doc-search { width: 100%; padding: 12px 16px; border: 1px solid var(--rim); border-radius: var(--r-control); background: var(--surface); color: var(--text); font: inherit; }
 .doc-search:focus { border-color: var(--flame-2); outline: none; box-shadow: 0 0 0 3px var(--flame-tint); }
@@ -353,7 +353,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .credits { max-width: 860px; padding-top: 40px; }
 .cr-hero { padding: 44px 40px; border: 1px solid var(--line); border-radius: var(--r-panel); background: radial-gradient(80% 140% at 0% 0%, var(--flame-haze), transparent 60%), var(--surface); }
 .cr-hero h1 { margin: 10px 0 12px; font-size: clamp(36px, 5vw, 60px); line-height: 1.05; font-weight: 700; letter-spacing: -.035em; }
-.cr-hero h1:lang(ru) { font-size: clamp(32px, 4.2vw, 48px); }
+.cr-hero h1:is(:lang(ru), :lang(tr)) { font-size: clamp(32px, 4.2vw, 48px); }
 .cr-lead { max-width: 620px; margin: 0; color: var(--muted); font-size: 19px; }
 .cr-eyebrow { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--flame-3); font-weight: 600; font-size: 16px; }
 .cr-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
@@ -497,7 +497,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .nav-inner { gap: 12px; }
   .nav .brand span { display: none; }
-  /* The tab bar replaces the Menu; EN/RU and Discord stay in the header. */
+  /* The tab bar replaces the Menu; the languages and Discord stay in the header. */
   .menu { display: none; }
   .nav-inner > .lang { display: flex; margin-left: auto; }
   .tabbar {
@@ -514,7 +514,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 
   .hero { padding: 48px 0 40px; }
   .hero h1 { font-size: 46px; }
-  .hero h1:lang(ru) { font-size: 40px; }
+  .hero h1:is(:lang(ru), :lang(tr)) { font-size: 40px; }
   .lead { margin: 18px 0 26px; font-size: 18.4px; }
   .actions .btn { flex: 1 1 100%; }
   .ledger { gap: 16px 24px; }
@@ -548,7 +548,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .community::after { right: -160px; top: auto; bottom: -200px; }
   .page-head { padding: 36px 0 20px; }
   .page-head h1 { font-size: 41.4px; }
-  .page-head h1:lang(ru), .doc-hero h1:lang(ru), .cr-hero h1:lang(ru) { font-size: 34.5px; }
+  .page-head h1:is(:lang(ru), :lang(tr)), .doc-hero h1:is(:lang(ru), :lang(tr)), .cr-hero h1:is(:lang(ru), :lang(tr)) { font-size: 34.5px; }
   .mfilters { margin: 0 -16px 20px; padding: 10px 16px; }
 
   .step { grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; padding: 20px 18px; }

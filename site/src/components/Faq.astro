@@ -2,6 +2,7 @@
 import { t, DISCORD, type Lang } from "../i18n";
 import { FAQ } from "../lib/faq";
 import { page } from "../lib/links";
+import { fold } from "../lib/fold";
 import { inline } from "../lib/richtext";
 
 interface Props { lang: Lang }
@@ -25,7 +26,7 @@ const cats = FAQ[lang];
     <section class="faq-cat" id={c.id} data-cat>
       <h2>{c.title}</h2>
       {c.items.map((it) => (
-        <details class="faq-item" data-q={(it.q + " " + it.a).toLowerCase()}>
+        <details class="faq-item" data-q={fold(it.q + " " + it.a)}>
           <summary set:html={inline(it.q)} />
           <div class="faq-a" set:html={inline(it.a)} />
         </details>
@@ -45,26 +46,23 @@ const cats = FAQ[lang];
   </section>
 </div>
 
-<script is:inline>
-  (function () {
-    var input = document.getElementById("faq-search");
-    var empty = document.getElementById("faq-empty");
-    if (!input) return;
-    input.addEventListener("input", function () {
-      var q = input.value.trim().toLowerCase();
-      var any = false;
-      document.querySelectorAll("[data-cat]").forEach(function (cat) {
-        var shown = 0;
-        cat.querySelectorAll(".faq-item").forEach(function (it) {
-          var hit = !q || it.getAttribute("data-q").indexOf(q) !== -1;
-          it.hidden = !hit;
-          if (hit) { shown++; it.open = !!q; }
-        });
-        cat.hidden = shown === 0;
-        if (shown) any = true;
+<script>
+  import { fold } from "../lib/fold";
+  const input = document.getElementById("faq-search") as HTMLInputElement;
+  const empty = document.getElementById("faq-empty")!;
+  input.addEventListener("input", () => {
+    const q = fold(input.value.trim());
+    let any = false;
+    document.querySelectorAll<HTMLElement>("[data-cat]").forEach((cat) => {
+      let shown = 0;
+      cat.querySelectorAll<HTMLDetailsElement>(".faq-item").forEach((it) => {
+        const hit = !q || it.dataset.q!.includes(q);
+        it.hidden = !hit;
+        if (hit) { shown++; it.open = !!q; }
       });
-      empty.hidden = any;
+      cat.hidden = shown === 0;
+      if (shown) any = true;
     });
-    // Open the question a link points at (e.g. /faq#basics keeps categories visible).
-  })();
+    empty.hidden = any;
+  });
 </script>

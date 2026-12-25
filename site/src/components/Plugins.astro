@@ -154,6 +154,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
 </div>
 
 <script>
+  import { fold } from "../lib/fold";
   // The search and the three filters combine; their state lives in the URL query
   // (?q=…&status=…&release=…&type=…), so a reload or a shared link shows the same list.
   // The desktop sidebar and the phone bar are two views of the same state.
@@ -213,7 +214,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
     const params = new URLSearchParams(location.search);
     const q = params.get("q") ?? "";
     inputs.forEach((i) => (i.value = q));
-    term = q.trim().toLowerCase();
+    term = fold(q.trim());
     for (const k of KEYS) {
       const v = params.get(k);
       // Only values a button offers; anything else in a hand-edited link falls back to "all".
@@ -225,7 +226,7 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
   inputs.forEach((input) =>
     input.addEventListener("input", () => {
       inputs.forEach((other) => other !== input && (other.value = input.value));
-      term = input.value.trim().toLowerCase();
+      term = fold(input.value.trim());
       apply();
       save();
     }),

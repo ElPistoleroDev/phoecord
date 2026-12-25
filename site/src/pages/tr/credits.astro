@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Credits from "../../components/Credits.astro";
+import { t } from "../../i18n";
+---
+<Base lang="tr" path="/credits" title={t("tr").creditsPage.title} description={t("tr").creditsPage.lead}>
+  <Credits lang="tr" />
+</Base>

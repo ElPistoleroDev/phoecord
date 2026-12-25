@@ -1,5 +1,6 @@
 ---
 import { releaseOf, type Plugin } from "../lib/plugins";
+import { fold } from "../lib/fold";
 import { page } from "../lib/links";
 import { t, type Lang } from "../i18n";
 
@@ -11,7 +12,7 @@ const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
 ---
 <article
   class="plugin"
-  data-text={(plugin.name + " " + plugin.description).toLowerCase()}
+  data-text={fold(plugin.name + " " + plugin.description)}
   data-status={plugin.status}
   data-release={releaseOf(plugin.since)}
   data-type={plugin.layer}

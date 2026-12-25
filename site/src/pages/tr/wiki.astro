@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import Wiki from "../../components/Wiki.astro";
+import { t } from "../../i18n";
+---
+<Base lang="tr" path="/wiki" title={t("tr").heads.wiki} description={t("tr").wikiPage.lead}>
+  <Wiki lang="tr" />
+</Base>

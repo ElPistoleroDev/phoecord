@@ -15,8 +15,8 @@ const p = s.page;
 const list = page(`${t(lang).prefix}/plugins`);
 const release = releaseOf(plugin.since);
 const filterLink = (key: string, value: string) => `${list}?${new URLSearchParams({ [key]: value })}`;
-// The app describes its plugins in Russian; docs/PLUGINS.md only in English.
-const lead = (lang === "ru" && pluginText("ru", plugin.name)) || plugin.description;
+// The app describes its plugins in Russian and Turkish; docs/PLUGINS.md only in English.
+const lead = (lang !== "en" && pluginText(lang, plugin.name)) || plugin.description;
 const note = inline(absoluteLinks(plugin.note, `${REPO}/blob/main/docs`));
 // The catalogue filters by the four kinds of plugin; ♻️ and ⛔ rows have no type chip.
 const filterable = plugin.layer !== "na" && plugin.layer !== "replaced";

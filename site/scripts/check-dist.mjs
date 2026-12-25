@@ -19,6 +19,7 @@ for (const f of readdirSync(DIST, { recursive: true, withFileTypes: true })) {
   pages.set(`/${file.replace(/index\.html$/, "")}`, {
     html,
     ids: new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => decode(m[1]))),
+    lang: one(/<html lang="([^"]*)"/),
     title: one(/<title>([^<]*)<\/title>/),
     description: one(/<meta name="description" content="([^"]*)"/),
     canonical: one(/<link rel="canonical" href="([^"]*)"/),
@@ -57,7 +58,9 @@ for (const [path, p] of pages) {
   }
   if (p.canonical !== SITE + path) bad(`canonical address ${p.canonical}`);
   if (!sitemap.has(SITE + path)) bad("not in sitemap.xml");
-  if (!p.twins.some(([l]) => l === "x-default")) bad("no x-default");
+  const langs = p.twins.map(([l]) => l).sort().join();
+  if (langs !== "en,ru,tr,x-default") bad(`its languages are ${langs}, not en, ru, tr and x-default`);
+  if (p.lang !== (/^\/(ru|tr)\//.exec(path)?.[1] ?? "en")) bad(`<html lang="${p.lang}">`);
   for (const [lang, href] of p.twins) {
     const twin = pages.get(href.slice(SITE.length));
     if (!twin) bad(`its ${lang} version ${href} does not exist`);

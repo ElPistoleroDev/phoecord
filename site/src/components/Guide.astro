@@ -1,21 +1,21 @@
 ---
 // One guide. The text is in src/lib/guides/, the names of buttons come from the app (lib/ui.ts), and a
 // plugin's state comes from docs/PLUGINS.md, so neither can go stale here.
-import { DISCORD, t, type SiteLang } from "../i18n";
-import { CHECKED, GUIDES, GUIDE_WORDS, STATE_TR, guidePath, type Guide } from "../lib/guides/index";
+import { DISCORD, t, type Lang } from "../i18n";
+import { CHECKED, GUIDES, GUIDE_WORDS, guidePath, type Guide } from "../lib/guides/index";
 import { page } from "../lib/links";
 import { loadPlugins, type Plugin } from "../lib/plugins";
 import { inline } from "../lib/richtext";
 import { pluginText, withAppText } from "../lib/ui";
 import Blocks from "./Blocks.astro";
 
-interface Props { guide: Guide; lang: SiteLang }
+interface Props { guide: Guide; lang: Lang }
 const { guide, lang } = Astro.props;
 const w = GUIDE_WORDS[lang];
 const html = (text: string) => inline(withAppText(lang, text));
 const others = GUIDES[lang].filter((g) => g.slug !== guide.slug);
-const site = lang === "ru" ? "/ru" : "";
-const states = lang === "tr" ? STATE_TR : t(lang).pluginsPage.status;
+const site = t(lang).prefix;
+const states = t(lang).pluginsPage.status;
 
 const catalogue = new Map(loadPlugins().map((p) => [p.name, p]));
 function plugin(name: string): Plugin {
@@ -30,7 +30,7 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
   <header class="doc-hero">
     <h1>{guide.title}</h1>
     <p class="doc-lead">{guide.lead}</p>
-    <p class="guide-meta">{w.checked.replace("{v}", CHECKED.version)}{w.siteLanguage && ` ${w.siteLanguage}`}</p>
+    <p class="guide-meta">{w.checked.replace("{v}", CHECKED.version)}</p>
   </header>
 
   {guide.sections.map((sec) => (

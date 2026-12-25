@@ -1,7 +1,7 @@
 import type { Guide } from "./types.ts";
 import { MACOS, STABLE, STABLE_OLDER, list } from "../builds.ts";
 
-// The app says "sen", so the guides do too. Links lead to the English site, except between guides.
+// The app says "sen", so the site does too.
 const DC = "https://discord.gg/dV3pVd2aDY";
 const SHORTCUT = "**Discord Phoenix (PhoeCord)**";
 
@@ -24,7 +24,7 @@ export const tr: Guide[] = [
         howto: true,
         blocks: [
           { ol: [
-            "[PhoeCord'u indir](/download), kur ve penceresini aç.",
+            "[PhoeCord'u indir](/tr/download), kur ve penceresini aç.",
             "**{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas. Bilgisayarında henüz Phoenix yok mu? [Discord Phoenix nasıl kurulur](/tr/guides/get-discord-phoenix) sayfasına bak.",
             "**{gui-tab-plugins}** sekmesine geç ve **{gui-plugins-vencord}** düğmesine bas. PhoeCord; Vencord, Vesktop veya Equicord ayarlarını kendisi bulur. Bulamazsa **{gui-vencord-pick}** düğmesine basıp dosyayı göster.",
             "Sonuca bak. PhoeCord hangi eklentileri açtığını ve hangilerinin kendisinde olmadığını yazar.",
@@ -50,7 +50,7 @@ export const tr: Guide[] = [
       {
         title: "Bilinen Vencord eklentileri ve buradaki durumları",
         blocks: [
-          { p: "Bu kısa bir liste. Tüm eklentiler, ayarlarıyla birlikte [eklentiler sayfasında](/plugins)." },
+          { p: "Bu kısa bir liste. Tüm eklentiler, ayarlarıyla birlikte [eklentiler sayfasında](/tr/plugins)." },
           { plugins: [
             { name: "MessageLogger", note: "Ayrı bir düzenleme geçmişi penceresi yok" },
             { name: "FakeNitro", note: "Başkaları bağlantı ya da görsel görür. Yayın kalitesi: Windows" },
@@ -82,7 +82,7 @@ export const tr: Guide[] = [
         blocks: [
           { ul: [
             "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp ve VcNarrator PhoeCord'da yok. CustomRPC açılamıyor.",
-            "QuickCSS ve CSS parçaları çalışmaz, çünkü biçimlendirilecek bir web sayfası yok. PhoeCord temalarının kendi [öğe kuralları](/wiki#themes) var.",
+            "QuickCSS ve CSS parçaları çalışmaz, çünkü biçimlendirilecek bir web sayfası yok. PhoeCord temalarının kendi [öğe kuralları](/tr/wiki#themes) var.",
             "Tarayıcının geliştirici araçları için yazılan eklentilerin ve web sürümü düzeltmelerinin Phoenix'te bir işi yok.",
             "Mac'te, ekranda bir şey gösteren eklentilerin daha azı çalışır. Bkz. [Mac'te Discord Phoenix](/tr/guides/discord-phoenix-mac).",
           ] },
@@ -92,7 +92,7 @@ export const tr: Guide[] = [
     questions: [
       { q: "Eski Discord'umda Vencord kalabilir mi?", a: "Evet. PhoeCord, Vencord'un dosyalarına dokunmaz. Phoenix de normal Discord'un yanında durur." },
       { q: "PhoeCord normal Discord'da da çalışır mı?", a: "Kısmen. Orada ClearURLs ve SilentTyping gibi, Discord trafiği üzerinde çalışan eklentiler iş görür. Temalar, ayar sayfaları ve düğmeler için Phoenix gerekir." },
-      { q: "Vencord için yazılmış üçüncü taraf eklentiler (userplugin) çalışır mı?", a: "Hayır, TypeScript kodları Phoenix'te çalışamaz. Başkalarının yazdığı eklentiler için PhoeCord'un kendi biçimi var: [eklenti yazma](/wiki#plugin-dev)." },
+      { q: "Vencord için yazılmış üçüncü taraf eklentiler (userplugin) çalışır mı?", a: "Hayır, TypeScript kodları Phoenix'te çalışamaz. Başkalarının yazdığı eklentiler için PhoeCord'un kendi biçimi var: [eklenti yazma](/tr/wiki#plugin-dev)." },
     ],
   },
   {
@@ -110,7 +110,7 @@ export const tr: Guide[] = [
             "**Switch to Phoenix** düğmesine bas. Discord, Phoenix olarak yeniden başlar.",
           ] },
           { p: "Aynı sayfadan geri dönebilirsin. Bu seçim yalnızca o bilgisayar için geçerli. Bu Phoenix'i Discord kendisi günceller." },
-          { p: `Eklenti ve tema da istiyorsan [PhoeCord'u kur](/download) ve bundan sonra Discord'u ${SHORTCUT} kısayoluyla aç. Discord'un kendi kısayolu Phoenix'i PhoeCord olmadan başlatır.` },
+          { p: `Eklenti ve tema da istiyorsan [PhoeCord'u kur](/tr/download) ve bundan sonra Discord'u ${SHORTCUT} kısayoluyla aç. Discord'un kendi kısayolu Phoenix'i PhoeCord olmadan başlatır.` },
         ],
       },
       {
@@ -119,7 +119,7 @@ export const tr: Guide[] = [
         blocks: [
           { p: "Bu yol Windows 10 ve 11 (x64) ile Linux (x86_64) için." },
           { ol: [
-            "[PhoeCord'u indir](/download), kur ve penceresini aç.",
+            "[PhoeCord'u indir](/tr/download), kur ve penceresini aç.",
             "**{gui-tab-install}** sekmesinde **{gui-phoenix-install-title}** kartını bul.",
             "Seçimi **{gui-dbuild-channel-stable}** olarak bırak ve **{gui-phoenix-install-action|Stable}** düğmesine bas. PhoeCord, Discord'un kendi paketini Discord'dan indirir ve SHA-256 değerini kontrol eder.",
             "Daha önce basmadıysan **{gui-install-action}** düğmesine bas. Sistemin, PhoeCord'un yerel sertifikasını onaylamanı isteyebilir.",
@@ -137,7 +137,7 @@ export const tr: Guide[] = [
       {
         title: "Stable mı, Canary mi?",
         blocks: [
-          { p: `Stable'ı seç. PhoeCord'un bu sürümü Stable ${STABLE} ile kontrol edildi. Canary'ye değişiklikler daha erken gelir ve daha sık bozulur. Desteklenen tüm sürümler [gereksinimler](/wiki#requirements) bölümünde.` },
+          { p: `Stable'ı seç. PhoeCord'un bu sürümü Stable ${STABLE} ile kontrol edildi. Canary'ye değişiklikler daha erken gelir ve daha sık bozulur. Desteklenen tüm sürümler [gereksinimler](/tr/wiki#requirements) bölümünde.` },
           { p: "Windows'ta PhoeCord yeni bir Discord sürümünü henüz tanımıyorsa Discord yine açılır, ama PhoeCord güncellenene kadar eklentisiz çalışır." },
         ],
       },
@@ -146,7 +146,7 @@ export const tr: Guide[] = [
       { q: "Phoenix eski Discord'umun yerine mi geçer?", a: "Hayır. Onun yanında durur, eskisini kullanmaya devam edebilirsin." },
       { q: "Discord \"This app isn't available for your account\" diyor.", a: `Phoenix, PhoeCord olmadan başlatılmış. Kapat ve ${SHORTCUT} kısayoluyla ya da PhoeCord penceresinden aç.` },
       { q: "Discord \"Build expired\" diyor.", a: "Discord bir sürümü, çıkışından 14 gün sonra durdurur. Güncelle: **{gui-tab-install}** sekmesi, **{gui-dbuild-title}** kartı. Daha yenisi yoksa Discord ayarlarındaki PhoeCord sayfasında **{phoenix-pc-no-expiry}** seçeneğini aç. Discord çok eski bir sürümü yine de kabul etmeyebilir." },
-      { q: "Hiçbir şey kurmadan deneyebilir miyim?", a: "Windows'ta evet. [PhoeCord Portable](/download#portable), Phoenix ve PhoeCord'u tek klasörde sunar. Klasörün dışında yalnızca PhoeCord'un yerel sertifikası kalır." },
+      { q: "Hiçbir şey kurmadan deneyebilir miyim?", a: "Windows'ta evet. [PhoeCord Portable](/tr/download#portable), Phoenix ve PhoeCord'u tek klasörde sunar. Klasörün dışında yalnızca PhoeCord'un yerel sertifikası kalır." },
     ],
   },
   {
@@ -201,7 +201,7 @@ export const tr: Guide[] = [
         howto: true,
         blocks: [
           { ol: [
-            "[PhoeCord'u indir](/download), kur ve **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas.",
+            "[PhoeCord'u indir](/tr/download), kur ve **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas.",
             "**{gui-tab-plugins}** sekmesini aç, arama kutusuna adını yaz ve eklentiyi aç.",
             `Discord'u ${SHORTCUT} kısayoluyla aç. Aynı liste Discord ayarlarında da var: PhoeCord bölümü, **{phoenix-sidebar-plugins}** sayfası.`,
           ] },
@@ -222,7 +222,7 @@ export const tr: Guide[] = [
     ],
     questions: [
       { q: "BetterDiscord ve PhoeCord aynı bilgisayarda olabilir mi?", a: "Evet. BetterDiscord normal Discord'unda kalır, PhoeCord ise Phoenix'te çalışır. Bunlar iki ayrı program." },
-      { q: "Eklentim tabloda yok.", a: "[Eklentiler sayfasında](/plugins) ne yaptığına göre ara (sayfa İngilizce). Bir şey çıkmazsa [Discord sunucumuzda](" + DC + ") iste." },
+      { q: "Eklentim tabloda yok.", a: "[Eklentiler sayfasında](/tr/plugins) ne yaptığına göre ara. Bir şey çıkmazsa [Discord sunucumuzda](" + DC + ") iste." },
     ],
   },
   {
@@ -246,7 +246,7 @@ export const tr: Guide[] = [
         howto: true,
         blocks: [
           { ol: [
-            "[PhoeCord'u indir](/download): Debian, Ubuntu ve Mint için `.deb`, Fedora ve openSUSE için `.rpm`.",
+            "[PhoeCord'u indir](/tr/download): Debian, Ubuntu ve Mint için `.deb`, Fedora ve openSUSE için `.rpm`.",
             "Dosyayı `sudo apt install ./<dosya>` ya da `sudo dnf install ./<dosya>` ile kur.",
             "Uygulama menüsünden **PhoeCord**'u aç.",
             "Phoenix henüz yok mu? **{gui-tab-install}** sekmesinde **{gui-phoenix-install-action|Stable}** düğmesine bas. PhoeCord, Discord'un kendi Linux paketini indirir.",
@@ -263,11 +263,11 @@ export const tr: Guide[] = [
           { p: `PhoeCord'un Linux'ta desteklediği Phoenix Stable sürümleri: ${list([STABLE, ...STABLE_OLDER], "tr")}. Temalar, ayar sayfaları, menü girdileri ve eklentilerin çoğu çalışıyor.` },
           { p: "PhoeCord 1.5.11'de Linux'ta olmayanlar:" },
           { ul: [
-            "[CharacterCounter](/plugins/CharacterCounter), [VolumeBooster](/plugins/VolumeBooster), [CustomSounds](/plugins/CustomSounds) ve [WebScreenShare](/plugins/WebScreenShare).",
+            "[CharacterCounter](/tr/plugins/CharacterCounter), [VolumeBooster](/tr/plugins/VolumeBooster), [CustomSounds](/tr/plugins/CustomSounds) ve [WebScreenShare](/tr/plugins/WebScreenShare).",
             "Üye listesindeki sunucu sahibi tacı ve yayıncı modunun kendiliğinden açılması.",
             "Eklentinin kendi sayfasında yalnızca Windows (\"Windows only\") denen her şey.",
           ] },
-          { p: "[NoMiddleClickPaste](/plugins/NoMiddleClickPaste) ise yalnızca Linux için: farenin orta tuşunun yapıştırmasını engeller." },
+          { p: "[NoMiddleClickPaste](/tr/plugins/NoMiddleClickPaste) ise yalnızca Linux için: farenin orta tuşunun yapıştırmasını engeller." },
         ],
       },
       {
@@ -297,7 +297,7 @@ export const tr: Guide[] = [
         title: "Neler gerekiyor?",
         blocks: [
           { ul: [
-            "M1 veya daha yeni işlemcili bir Mac. Intel işlemcili Mac'ler için hazır indirme yok, yalnızca [kaynak koddan derleme](/wiki#build) var.",
+            "M1 veya daha yeni işlemcili bir Mac. Intel işlemcili Mac'ler için hazır indirme yok, yalnızca [kaynak koddan derleme](/tr/wiki#build) var.",
             "macOS 13 Ventura veya daha yenisi.",
             "Discord'un kendisinden gelen Phoenix: **Kullanıcı Ayarları → Phoenix → Switch to Phoenix**. PhoeCord, Mac'e Phoenix kuramaz. Ayarlarında bu sayfa yoksa erken erişimi beklemen gerekir.",
           ] },
@@ -308,7 +308,7 @@ export const tr: Guide[] = [
         howto: true,
         blocks: [
           { ol: [
-            "Apple Silicon için `.dmg` dosyasını [indir](/download) ve **PhoeCord**'u **Uygulamalar** klasörüne sürükle.",
+            "Apple Silicon için `.dmg` dosyasını [indir](/tr/download) ve **PhoeCord**'u **Uygulamalar** klasörüne sürükle.",
             "PhoeCord'u aç. macOS uygulamayı doğrulayamadığını söyler. **Bitti** düğmesine bas, uygulamayı Çöp Sepeti'ne taşıma.",
             "**Sistem Ayarları → Gizlilik ve Güvenlik** bölümünü aç, PhoeCord ile ilgili satıra kadar in ve **Yine de Aç** düğmesine bas. Bunu bir kez yaparsın.",
             "**{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas. macOS, PhoeCord'un yerel sertifikasına güvenmek için parolanı sorar.",
@@ -361,7 +361,7 @@ export const tr: Guide[] = [
         howto: true,
         blocks: [
           { ol: [
-            "[PhoeCord'u indir](/download), kur ve **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas.",
+            "[PhoeCord'u indir](/tr/download), kur ve **{gui-tab-install}** sekmesinde **{gui-install-action}** düğmesine bas.",
             "**{gui-tab-bypass}** sekmesine geç ve **{gui-bypass-switch}** seçeneğini aç. **{gui-bypass-far}** ayarını şimdilik **{gui-bypass-far-light}** olarak bırak.",
             "Discord'u tamamen kapat (sistem tepsisinden de) ve PhoeCord penceresinden aç.",
             "**{gui-tab-bypass}** sekmesini izle. İlk arama birkaç dakika sürebilir. **{gui-bypass-working}** yazıyorsa giriş ve sohbet çalışıyor demektir.",

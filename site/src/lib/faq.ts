@@ -1,4 +1,4 @@
-// FAQ copy, English and Russian. Facts come from README.md, docs/TERMS.md, SECURITY.md and docs/RUNBOOK.md;
+// FAQ copy in English, Russian and Turkish: a change goes into all three (content.test.ts checks). Facts come from README.md, docs/TERMS.md, SECURITY.md and docs/RUNBOOK.md;
 // when those change, update the answers here. Inline formatting: `code`, **bold**, [text](url).
 import type { Lang } from "../i18n";
 import { CANARY, MACOS, STABLE, STABLE_OLDER, list } from "./builds.ts";
@@ -6,12 +6,10 @@ import { CANARY, MACOS, STABLE, STABLE_OLDER, list } from "./builds.ts";
 export interface QA { q: string; a: string }
 export interface Category { id: string; title: string; items: QA[] }
 
-type Bi<T> = Record<Lang, T>;
-
 const REPO = "https://github.com/Nanda070/phoecord";
 const DC = "https://discord.gg/dV3pVd2aDY";
 
-export const FAQ: Bi<Category[]> = {
+export const FAQ: Record<Lang, Category[]> = {
   en: [
     {
       id: "basics",
@@ -257,7 +255,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What languages does it speak?",
-          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1) and Turkish (since 1.5.6): the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site is in English and Russian, and the [guides](/guides) are in Turkish too.",
+          a: "The installer, the window, PhoeCord's pages in Discord and the plugins come in English, Russian, Polish (since 1.0.8), Spanish (since 1.4.1) and Turkish (since 1.5.6): the system's language is picked, and you can change it in the settings. Some plugins' `/phoecord` answers are in English only. This site, the [guides](/guides) included, is in English, Russian and Turkish.",
         },
       ],
     },
@@ -591,7 +589,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "На каких языках он работает?",
-          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1) и турецком (с 1.5.6): берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт на английском и русском, а [инструкции](/ru/guides) есть и на турецком.",
+          a: "Установщик, окно, страницы PhoeCord в Discord и плагины есть на английском, русском, польском (с 1.0.8), испанском (с 1.4.1) и турецком (с 1.5.6): берётся язык системы, поменять его можно в настройках. Ответы `/phoecord` у некоторых плагинов есть только на английском. Этот сайт, вместе с [инструкциями](/ru/guides), есть на английском, русском и турецком.",
         },
       ],
     },
@@ -676,6 +674,340 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Как добавить плагин в каталог?",
           a: "Упакуйте его, заполните `plugin.toml` и следуйте руководству по публикации в репозитории (`docs/plugins/publishing.md`, `catalog/README.md`). При проверке каталога смотрят на запрошенные права: просите минимум.",
+        },
+      ],
+    },
+  ],
+  tr: [
+    {
+      id: "basics",
+      title: "Temel bilgiler",
+      items: [
+        {
+          q: "PhoeCord nedir?",
+          a: "PhoeCord, Discord'un yerel masaüstü istemcisi (Project Phoenix, Rust ve GPUI ile yazılmış) için ücretsiz ve açık kaynaklı bir mod. Bugünkü Discord ile de çalışır. Vencord'un Electron istemcisinde yaptığı gibi eklenti ve tema ekler. Lisans: GPL-3.0-or-later.",
+        },
+        {
+          q: "Discord Phoenix nedir?",
+          a: "Phoenix, Discord'un yeni yerel masaüstü istemcisi: JavaScript uygulaması değil, Rust ile yazılıp derlenmiş bir program. Vencord bu yüzden onu değiştiremiyor, PhoeCord da bu yüzden Vencord'dan farklı çalışıyor.",
+        },
+        {
+          q: "PhoeCord'un Vencord'dan farkı ne?",
+          a: "Vencord, Electron'un içindeki JavaScript'i değiştirir. Phoenix'te değiştirilecek JavaScript yok, bu yüzden PhoeCord iki katmanda çalışır: Discord'un REST ve Gateway trafiğini değiştiren yerel bir **ağ** katmanı ve temalar, ayar sayfaları ve ekranda görünen eklentiler için istemcinin içinde çalışan küçük bir **arayüz** katmanı (yükleyici). Eklenti adları Vencord'dakilerle aynı, yani ayarların birebir içe aktarılır.",
+        },
+        {
+          q: "Şu an kullandığım Discord (Electron) ile çalışır mı?",
+          a: "Kısmen. Ağ katmanı normal Discord'da (Stable, PTB, Canary) çalışır ve 80'den fazla eklentiyi kapsar; bazılarını tamamen, bazılarının yalnızca veri kısmını (ekranda görünenlerle birlikte toplam 180 eklenti çalışıyor). PhoeCord'un ekrana çizdiği her şey (ayar sayfaları, temalar, menü girdileri, düğmeler, pencereler) için Windows veya Linux'ta Discord Phoenix gerekir (1.2.0'dan beri Apple Silicon işlemcili macOS'ta da olur). Electron istemcisinde PhoeCord yalnızca ağ katmanıyla çalışır.",
+        },
+        {
+          q: "Ücretsiz mi?",
+          a: "Evet, tamamen. Reklam, hesap, abonelik yok. Kod GPL-3.0-or-later lisanslı; eklenti SDK'sı ve eklenti sözleşmesi (`wit/`) MIT lisanslı.",
+        },
+        {
+          q: "Kim yapıyor?",
+          a: "PhoeCord'u, başında Nanda'nın olduğu Cheterin Group yapıyor, GitHub'dan katkıda bulunanlar da var. [Ekip](/tr/credits) sayfasına bak.",
+        },
+        {
+          q: "Resmî mi? Discord veya Vencord ile bağlantısı var mı?",
+          a: "Hayır. PhoeCord resmî değil. Discord Inc., Vencord ve Zed Industries ile bağlantısı yok; bu şirketler ve projeler onu onaylamıyor, desteklemiyor.",
+        },
+      ],
+    },
+    {
+      id: "safety",
+      title: "Güvenlik ve kurallar",
+      items: [
+        {
+          q: "Kullandığım için banlanabilir miyim?",
+          a: "Discord istemcisini değiştirmek, Vencord ve diğer tüm istemci modlarında olduğu gibi, Discord'un Hizmet Koşulları'na aykırıdır. Discord, mod kullanan bir hesabı kısıtlayabilir, askıya alabilir veya banlayabilir. PhoeCord'u kurarken bu riski kabul edersin; ekip, banlanan bir hesabı geri getiremez. Aynı anda çok sayıda işlem yapan eklentiler (toplu silme, toplu gönderme, toplu katılma) riski artırır.",
+        },
+        {
+          q: "PhoeCord verilerimi topluyor mu? Telemetri var mı?",
+          a: "Telemetri, analiz, hesap yok ve geliştiricilere hiçbir şey gönderilmez. PhoeCord'un kendisi internete üç şey için bağlanır: GitHub'daki güncelleme kontrolü (en fazla saatte bir, kapatabilirsin), PhoeCord'un kurduğu bir Phoenix'i başlattığında Discord sunucularındaki daha yeni bir Discord Phoenix sürümü (Windows) ve açtığında GitHub'daki topluluk eklentileri kataloğu. Bazı eklentiler açıkken kendi hizmetlerini kullanır (örneğin Translate veya USRBG); hangisi olduğu eklentinin sayfasında yazar. TimezoneDB, `lookUp` ayarı açıkken (varsayılan böyle), mesaj yazanların ve yerel saatini sorduğun kişilerin Discord kullanıcı ID'lerini `timezonedb.catvibers.me` adresine gönderir. Yalnızca kendi listeni kullanmak için `lookUp` ayarını kapat.",
+        },
+        {
+          q: "Neden sertifika kuruyor?",
+          a: "PhoeCord, Discord'un API ve Gateway trafiğini bilgisayarında okuyabilmek için yerel bir proxy çalıştırır ve istemciye kendi yerel sertifika yetkilisinden (CA) bir sertifika gösterir. Bu CA ilk çalıştırmada senin bilgisayarında oluşturulur, oradan hiç çıkmaz ve her kurulumda farklıdır. X.509 ad kısıtlaması sayesinde yalnızca `discord.com`, `discordapp.com`, `discord.gg` ve bunların alt alan adlarında geçerlidir. Bankanın veya başka bir sitenin yerine geçemez. İstediğin zaman `phoecord untrust` ile kaldırabilirsin.",
+        },
+        {
+          q: "PhoeCord parolamı veya token'ımı okuyabilir mi?",
+          a: "Parolanı hiçbir zaman sormaz. Eklentiler Discord API'sini istemcinin yaptığı gibi çağırabilsin diye PhoeCord, kendi istemcinin son isteğindeki `Authorization` başlığını (giriş yapılmış her hesap için bir tane) yalnızca bellekte tutar: diske yazılmaz, günlüklere girmez, eklentilere verilmez (eklentiler yalnızca yanıtı alır). İstemciden 30 dakika trafik gelmezse veya Discord 401 yanıtı verirse silinir.",
+        },
+        {
+          q: "Trafiğimin şifresi çözülüyor mu?",
+          a: "Yalnızca Discord'un API ve Gateway trafiğinin, o da senin bilgisayarında, yerel proxy tarafından. Geri kalan her şey (CDN, medya, ses, diğer siteler) PhoeCord'un şifresini çözmediği düz bir tünelden geçer. Proxy yalnızca `127.0.0.1` adresinden gelen bağlantıları kabul eder.",
+        },
+        {
+          q: "İndirdiğim dosyanın gerçek olduğunu nasıl anlarım?",
+          a: "Her sürümün bir `SHA256SUMS` dosyası var ve bu dosya PhoeCord'un minisign sürüm anahtarlarından biriyle imzalanır (1.0.0'dan beri ikincisiyle). Dosyanın özetini (hash) `SHA256SUMS` ile karşılaştır, imzayı da `minisign -Vm SHA256SUMS -p update-key-2.pub` ile kontrol et (0.10.4 ve öncesi için `update-key.pub`; ikisi de depodaki `crates/phoecord-installer/` klasöründe). Yalnızca [phoecord.dev](/tr/download) veya [GitHub sürümleri](" + REPO + "/releases) üzerinden indir.",
+        },
+        {
+          q: "Bir güvenlik açığı veya sızıntı buldum. Ne yapmalıyım?",
+          a: "Herkese açık bir issue açma, özel olarak bildir: [SECURITY.md](" + REPO + "/blob/main/SECURITY.md) dosyasında anlatıldığı gibi Discord'da `nandak070` hesabına DM at.",
+        },
+      ],
+    },
+    {
+      id: "install",
+      title: "Kurulum ve güncelleme",
+      items: [
+        {
+          q: "Hangi sistemler destekleniyor?",
+          a: "Windows 10 ve 11 (x64), macOS 13 Ventura veya daha yenisi (yalnızca Apple Silicon; Intel işlemcili Mac'lerde 0.10.1'den beri kaynak koddan derlemek gerekiyor) ve Linux x86_64 (Debian, Ubuntu, Mint için `.deb`; Fedora, openSUSE için `.rpm`). Diğer Linux dağıtımlarında komut satırı arşivi kullanılabilir. PhoeCord'un Discord Phoenix'te ekranda görünen kısmı Windows'ta, Linux'ta (1.0.0'dan beri, Phoenix Stable) ve Apple Silicon işlemcili macOS'ta (1.2.0'dan beri, ekranda görünen daha az eklentiyle) çalışır.",
+        },
+        {
+          q: "Hangi dosyayı indirmeliyim?",
+          a: "Windows: `PhoeCord_<version>_x64-setup.exe`. Apple Silicon işlemcili Mac (M1 ve sonrası): `..._aarch64.dmg`. Intel işlemcili Mac: 0.10.1'den beri kurulum dosyası yok, [kaynak koddan derle](/tr/wiki#build). Debian, Ubuntu, Mint: `..._amd64.deb`. Fedora, openSUSE: `..._x86_64.rpm`. `phoecord-*` arşivleri penceresi olmayan komut satırı aracıdır (yanında Linux yükleyicisiyle). Doğru dosyanın bağlantısı [İndir](/tr/download) sayfasında.",
+        },
+        {
+          q: "Windows \"Windows kişisel bilgisayarınızı korudu\" (\"Windows protected your PC\") diyor. Bu normal mi?",
+          a: "Evet. Sürümlerde yayıncı sertifikası yok, bu yüzden SmartScreen uyarıyor. **Ek bilgi** (More info), ardından **Yine de çalıştır** (Run anyway) seçeneğine tıkla. Önce dosyayı `Get-FileHash .\\<file> -Algorithm SHA256` ile `SHA256SUMS` dosyasına göre kontrol et.",
+        },
+        {
+          q: "macOS uygulamanın engellendiğini veya \"hasarlı\" olduğunu söylüyor.",
+          a: "PhoeCord'un Apple geliştirici sertifikası yok, bu yüzden macOS onu ilk seferde engeller. Uygulamayı bir kez aç, **Bitti** düğmesine bas, sonra Sistem Ayarları'nda Gizlilik ve Güvenlik bölümüne gidip **Yine de Aç** düğmesine bas (eski macOS'ta: uygulamaya sağ tıkla, **Aç**, sonra yeniden **Aç**). Discord Phoenix PhoeCord'da listelenmiyorsa Gizlilik ve Güvenlik içindeki **Tam Disk Erişimi** bölümünde PhoeCord'a izin ver (1.5.10 veya daha yeni bir sürüme güncelledikten sonra onu bu listeden çıkarıp yeniden ekle). Adım adım: [Kurulum ve güncelleme](/tr/wiki#install). Son çare olarak Terminal'de `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` komutunu çalıştır.",
+        },
+        {
+          q: "Antivirüsüm `version.dll` dosyasına takılıyor (Windows Defender: `Trojan:Win32/Posilod`).",
+          a: "`version.dll` (PhoeCord'un `loader` klasöründe) PhoeCord'un yükleyicisi, yani Discord Phoenix'in içinde çalışan parçası. Discord, Windows'un kendi `version.dll` dosyası yerine onu yükler, o da Discord'un süreci içinde çalışır. Gerçek zararlı yazılımlar da aynı yöntemi kullandığı için Microsoft'un bulut taraması (addaki `!cl`) bunu yapan her imzasız dosyayı işaretler. Dosyanın özeti (hash) `SHA256SUMS` ile aynıysa bu yanlış bir alarmdır. Üretici düzeltene kadar: Windows Güvenliği → Virüs ve tehdit koruması → **Koruma geçmişi** (Protection history) bölümünden dosyayı geri yükle, sonra `%LOCALAPPDATA%\\PhoeCord` klasörünü **Dışlamalar** (Exclusions) listesine ekle. Üreticiye bildirebilmemiz için sürümü ve algılanan adı [Discord](" + DC + ") üzerinden bize yaz. Özet aynı değilse dosyayı çalıştırma ve bunu özel olarak bildir.",
+        },
+        {
+          q: "Kendini günceller mi?",
+          a: "Evet. Kurulu PhoeCord en fazla saatte bir GitHub'da yayımlanmış yeni bir sürüm arar (PhoeCord penceresi ve proxy'si arka planda çalışırken, bir de Discord kısayolla başladıktan birkaç saniye sonra), kurulum dosyasını indirir, `SHA256SUMS` ve imzasıyla kontrol eder. Güncellemeyi, hiçbir Discord açık değilken Discord'u PhoeCord'un kısayoluyla bir sonraki başlatışında (Windows'ta kurulum sürerken PhoeCord'un güncellendiğini söyleyen küçük bir pencere çıkar, sonra Discord yeni sürümle açılır), PhoeCord penceresi veya arka plandaki proxy'si başladığında ya da Discord kapandıktan sonra arka planda kurar. Sen Discord'u kullanırken asla güncellenmez. İndirme bittikten birkaç saniye sonra Discord'un içinde **PhoeCord <version> hazır** diyen bir not çıkar ve ne yapman gerektiğini yazar (Discord'u yeniden başlat, Windows'ta Ctrl+R: güncelleme istemci başlamadan kurulur). Güncellemeden sonra da yeniliklere bağlantı veren bir not görürsün. Hemen kontrol etmek için PhoeCord penceresindeki Ayarlar'da **Güncellemeleri kontrol et** düğmesine bas (1.0.4 ve sonrası). Komut satırı arşivleri ve kaynak koddan derlenen sürümler hiçbir zaman kendiliğinden güncellenmez.",
+        },
+        {
+          q: "Otomatik güncellemeleri nasıl durdururum?",
+          a: "Penceredeki Ayarlar'da \"Güncellemeleri otomatik kur\" seçeneğini kapat veya `config.toml` dosyasına `[update] auto = false` yaz. `phoecord upgrade`, sen istediğinde yine kontrol eder.",
+        },
+        {
+          q: "Elle nasıl güncellerim?",
+          a: "Yeni dosyayı eskisinin üzerine kur: yeni kurulum programını çalıştır (ayarların kalır), yeni uygulamayı Uygulamalar'a sürükle ya da yeni `.deb`/`.rpm` paketini kur. Ayarlar, CA ve eklentiler veri klasöründedir ve yerinde kalır.",
+        },
+        {
+          q: "Nasıl kaldırırım?",
+          a: "Windows: Ayarlar, Yüklü uygulamalar, PhoeCord'u kaldır. macOS ve Linux: önce PhoeCord penceresinde **Kaldır** düğmesine bas (veya `phoecord uninstall` çalıştır), sonra uygulamayı Çöp Sepeti'ne taşı ya da `sudo apt remove phoecord` / `sudo dnf remove phoecord` komutunu çalıştır. Sertifika, otomatik başlatma girdisi, kısayollar, PhoeCord'un günlükleri ve eklediği dosyalar silinir. `config.toml` dosyan, temaların ve eklenti paketlerin sen silene kadar kalır.",
+        },
+      ],
+    },
+    {
+      id: "using",
+      title: "Kullanım",
+      items: [
+        {
+          q: "Discord Phoenix'i nasıl edinirim?",
+          a: "Discord sana erken erişim sunuyorsa: Discord'u aç, sonra **Ayarlar → Phoenix → Switch to Phoenix**. Discord, Phoenix olarak yeniden başlar. Bundan sonra onu **Discord Phoenix (PhoeCord)** kısayoluyla başlat (Başlat menüsünde veya masaüstünde): PhoeCord yalnızca Phoenix'i kendisi başlattığında yüklenir, Discord'un kendi kısayolu Phoenix'i onsuz açar. Aynı yerden geri dönebilirsin; bu seçim yalnızca o bilgisayar için geçerli. Ayarlarında **Phoenix** sayfası yok mu? PhoeCord uygulamasını aç, **Kur** sekmesinde **Discord Phoenix Stable sürümünü kur** düğmesine bas (istersen Canary seç). PhoeCord, Discord'un kendi paketini indirir, SHA-256 değerini kontrol eder, kurar ve onu PhoeCord üzerinden açan kısayollar ekler. Terminalde: `phoecord phoenix install`.",
+        },
+        {
+          q: "Hangi Discord Phoenix sürümleri destekleniyor?",
+          a: "Windows'ta: **Stable " + STABLE + "** (varsayılan; Discord'un erken erişim Phoenix'i de bu, **Discord Phoenix (PhoeCord)** kısayoluyla açılır); daha eski " + list(STABLE_OLDER, "tr") + " da hâlâ çalışır; ayrıca **Canary** " + list(CANARY, "tr") + ". Linux'ta: aynı Stable sürümleri. macOS'ta (Apple Silicon): Stable " + list(MACOS, "tr") + ". Daha yeni bir sürüm genellikle hemen çalışır, çünkü PhoeCord hook'larını Discord'un kendi kodunda bulur. Bulamazsa Discord, PhoeCord güncellenene kadar eklentisiz açılır (gate-only). Development sürümleri desteklenmiyor.",
+        },
+        {
+          q: "Discord'u PhoeCord ile nasıl başlatırım?",
+          a: "**Discord Phoenix (PhoeCord)** kısayoluyla ya da PhoeCord penceresindeki **Discord uygulamasını aç** düğmesiyle. Kısayol silinirse PhoeCord onu yeniden oluşturur. Masaüstündeki geri gelmesin istiyorsan PhoeCord penceresindeki Ayarlar'da **Masaüstünde kısayol tut** seçeneğini kapat; 1.4.0'dan beri güncellemeler ve Phoenix kurulumları da buna uyar. Terminalde: `phoecord launch --channel phoenix` (`--release stable|canary`, varsayılan Stable; `--build latest` önce en yeni sürümü indirir). Normal Discord `phoecord launch --channel stable` ile başlar (`ptb` ve `canary` da olur). Birden fazla istemci kuruluysa ve `--channel` verilmemişse `launch` tahmin yürütmez, onları listeler ve durur.",
+        },
+        {
+          q: "Phoenix'te neler çalışıyor?",
+          a: "Bütün ağ eklentilerinin yanında: Discord ayarlarındaki PhoeCord bölümü (Vencord'un filtreleriyle **Eklentiler**, **Temalar**, **Yedekle ve geri yükle** ve Experiments, BetterSessions, ImplicitRelationships, QuestMaster gibi eklentilerin sayfaları), temalar, mesaj, kullanıcı ve kanal menülerinde PhoeCord'un kendi simgeli girdileri, mesaj kutusundaki düğmeler, bildirim balonları, eklenti pencereleri ve MessageLogger, PinDMs, PermissionsViewer, CallTimer, ShowConnections ve ViewIcons gibi ekranda görünen birçok eklenti. Her eklentinin durumu [eklenti listesinde](/tr/plugins).",
+        },
+        {
+          q: "Henüz ne çalışmıyor?",
+          a: "Bazı eklentiler şimdilik yalnızca Windows'ta çalışıyor, bazılarının da henüz taşınmamış kısımları var. Bu, eklentinin sayfasında yazar; Eklentiler sayfası da senin Discord sürümünde kapalı olan kısmı işaretler. Sunucu menüsünde PhoeCord'un girdileri tek bir \"PhoeCord\" alt menüsünde durur. Üye listesindeki bir satıra tıklamak ne profil ne de menü açar: bu Phoenix'in kendi sorunu (PhoeCord eklentileri olmadan da oluyor), onun yerine bir mesajın yazarına tıkla veya DM'yi aç. Daha yeni bir Canary, desteklenene kadar gate-only başlayabilir.",
+        },
+        {
+          q: "PhoeCord, Linux'taki Discord Phoenix'te çalışır mı?",
+          a: "Evet, 1.0.0'dan beri, Discord Phoenix **Stable** sürümünde (x86_64): " + list([STABLE, ...STABLE_OLDER], "tr") + ". `.deb` veya `.rpm` paketini kur, uygulama menüsünden **PhoeCord**'u aç, **PhoeCord'u kur** düğmesine bas ve Discord'u **Discord Phoenix (PhoeCord)** girdisiyle başlat. PhoeCord'un ayar sayfaları, sağ tık menülerindeki eklenti girdileri, profil bölümleri, eklenti pencereleri, temalar ve eklentilerin sohbetteki kısımlarının çoğu orada çalışır (taşıma işi için mKonic ve VitzS7'ye teşekkürler). Proxy üzerinden çalıştığı için sertifikaya güvenilmesi gerekir (NSS `certutil`). Linux'ta olmayanlar: süreç içi taşıma, sunucu sahibi tacı, yayıncı modunun kendiliğinden açılması, CharacterCounter ve eklentinin sayfasında yalnızca Windows (\"Windows only\") denenler. Phoenix'in kendisi için `libxkbcommon-x11` gerekir.",
+        },
+        {
+          q: "Eklentileri nasıl açıp kapatırım?",
+          a: "Phoenix'te: Discord'un kendi ayarlarında, kenar çubuğunun sonundaki PhoeCord bölümünde, **Eklentiler** sayfasında. Her yerde: PhoeCord penceresinin **Eklentiler** sekmesinde ya da `phoecord enable <id>`, `phoecord disable <id>` ve `phoecord toggle <id>` komutlarıyla. Varsayılan olarak yalnızca `no_track` açıktır, geri kalan her şey sen açana kadar kapalıdır. `phoecord plugins` hepsini listeler.",
+        },
+        {
+          q: "`/phoecord` komutları ne işe yarar?",
+          a: "Veriyle çalışan birçok eklenti sohbette bir `/phoecord ...` komutuna yanıt verir (örneğin `/phoecord members`, `/phoecord tags`, `/phoecord sessions`). Yanıt, yalnızca senin gördüğün yerel bir mesajdır.",
+        },
+        {
+          q: "Ayarlarım nerede?",
+          a: "PhoeCord'un veri klasöründeki `config.toml` dosyasında, PhoeCord penceresindeki Ayarlar'da ve Phoenix'te Discord ayarlarının PhoeCord bölümünde (PhoeCord, Eklentiler, Temalar, Yedekle ve geri yükle). `phoecord paths` yapılandırmanın, CA'nın ve eklentilerin yerini yazdırır; günlükler de aynı veri klasöründe.",
+        },
+        {
+          q: "Vencord ayarlarımı taşıyabilir miyim?",
+          a: "Evet. Eklenti adları Vencord'dakilerle aynı, bu yüzden Eklentiler sekmesindeki \"Vencord'dan içe aktar\" düğmesi (veya `phoecord import-vencord`) eklentilerini açar ve ayarlarını kopyalar. Vencord temaları `phoecord theme import <theme.css>` ile dönüştürülür; komut, aktarılamayanları da listeler.",
+        },
+        {
+          q: "Windows'ta oturum açınca Discord PhoeCord olmadan açılıyor.",
+          a: "PhoeCord, 1.0'dan beri Discord'un kendi otomatik başlatmasının yerine \"Oturum açınca Discord'u PhoeCord ile aç\" seçeneğini koyar (varsayılan olarak açık; PhoeCord uygulamasının Ayarlar'ında bir anahtar veya `phoecord autostart discord on|off`). Discord'un kendi \"Open Discord\" ayarı girdisini geri koyarsa PhoeCord bir sonraki başlayışında onu yine kaldırır.",
+        },
+        {
+          q: "Hangi eklentiler var?",
+          a: "Yerel bir istemcide anlamı olan bütün Vencord eklentileri ve birkaç fazlası, tek tek, durumlarıyla birlikte. [Eklenti listesine](/tr/plugins) bak (arama yapılabilir, her zaman depodan oluşturulur).",
+        },
+        {
+          q: "Bir eklentide neden Planlandı veya Kısmen yazıyor?",
+          a: "Eklentilerin neredeyse hepsi yapıldı. \"Hazır\" bugün çalışıyor demek, \"Kısmen\" bir kısmı çalışıyor demek (neyin eksik olduğu eklentinin sayfasında), \"Planlandı\" ise henüz yapılmadı demek. Kartta eklentinin hangi sürümle geldiği de yazar.",
+        },
+        {
+          q: "VPN, zapret veya proxy ile kullanabilir miyim?",
+          a: "Evet, tek bir ayarla. PhoeCord'un proxy'si Discord'a kendisi bağlanır, VPN uygulamandaki uygulama kurallarının dışında kalır. Bağlantılarını aynı tünelden göndermek için `config.toml` dosyasına `upstream = \"socks5://127.0.0.1:1080\"` (veya `http://host:port`) yaz, sonra `phoecord selftest` ile kontrol et. Bu adreste kullanıcı adı ve parola desteklenmiyor. Güncelleme kontrolü `upstream` ayarını kullanmaz.",
+        },
+        {
+          q: "Diğer modlarla birlikte çalışır mı?",
+          a: "Phoenix'te, kendi yükleyicisinin yanında başka bir modun DLL'ini de yükleyebilir: `phoecord launch --channel phoenix --also-inject <DLL>` (birden fazla kez yazılabilir) veya `config.toml` dosyasındaki `[phoenix] also_inject`.",
+        },
+        {
+          q: "Discord, Phoenix'i güncelledi ve PhoeCord kayboldu. Ne yapmalıyım?",
+          a: "Discord'u tamamen kapat (sistem tepsisinden de) ve **Discord Phoenix (PhoeCord)** kısayoluyla başlat: bu kısayol her zaman en yeni Phoenix'i PhoeCord ile başlatır. O sürüm henüz desteklenmiyorsa Discord, bir sonraki PhoeCord güncellemesine kadar gate-only, yani eklentisiz açılır.",
+        },
+        {
+          q: "En yeni Phoenix'i nasıl alırım?",
+          a: "Erken erişim Phoenix'ini Discord kendisi günceller, kısayol da yenisini başlatır. PhoeCord'un kurduğu Phoenix ise kendi sürüm kanalını kendiliğinden izler: her başlatmada daha yeni bir sürüm arar, onu arka planda indirir (Discord'un SHA-256 değeriyle kontrol ederek) ve PhoeCord'un kontrolünden geçince bir dahaki sefere kullanır; o zamana kadar öncekinde kalırsın. Uygulamada **Kur** sekmesindeki **Discord sürümü** kartında **Stable** veya **Canary** seç ve **… sürümüne güncelle** düğmesine bas; terminalde `phoecord launch --channel phoenix --release canary --build latest`.",
+        },
+        {
+          q: "Gate-only ne demek?",
+          a: "Phoenix'in eklentisiz, proxy'siz ve PhoeCord'un hook'ları olmadan başlaması demek (PhoeCord'un kurduğu bir Phoenix'te yalnızca erişim ekranını atlatma özelliği kalır). PhoeCord bunu, hook'larını bulamadığı bir Discord sürümünde (örneğin daha yeni bir Canary'de) kendisi yapar, böylece yeni sürüm yine de açılır. Uygulamanın Ayarlar'ında **Gate-only başlatma** var (Otomatik, Her zaman, Asla); `phoecord launch` da `--gate-only` ve `--full` seçeneklerini kabul eder.",
+        },
+        {
+          q: "Bir eklenti veya bölüm neden kayboldu?",
+          a: "Bazıları, Phoenix o işi kendisi yaptığı veya artık bir işe yaramadıkları için kaldırıldı: 0.10.3'te QuickDelete eklentisi (kendi mesajını tıklayarak silmek MessageClickActions'ın işi), 0.10.4'te BetterActivities'in profillerdeki \"Activities\" bölümü (etkinliği Phoenix'in profil kartı gösteriyor) ve MutualGroupDMs'in küçük profildeki bölümü (Phoenix'in tam profilinde kendi \"Mutual Groups\" sekmesi var), 1.0.3'te de proje sahibinin tutmak istemediği on beş eklenti: ServerInfo, FavoriteAnything (favoriler Discord'da zaten var), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, IgnoreActivities, AutoDNDWhilePlaying ve CustomIdle, `/phoecord` komutlarıyla birlikte. NotificationVolume 1.4.4'te, BetterRoleContext 1.5.6'da geri geldi. CustomRPC arşivde: listelenmez ve açılamaz, kodu saklanıyor. Translate'in mesaj kutusundaki düğmesi de kaldırılmıştı; 1.5.8'den beri varsayılan olarak kapalı bir ayar olarak geri döndü (**Mesaj kutusunda düğme göster**). Mesaj menüsündeki girdisi duruyor, Discord'un kendi mesaj araç çubuğunda da bir düğmesi var (Windows'ta 1.4.4'ten, Linux'ta 1.5.8'den beri). Bu eklentilerden `config.toml` dosyasında kalan ayarlar yok sayılır.",
+        },
+        {
+          q: "Experiments ve Sessions nerede?",
+          a: "İkisi de Discord ayarlarının PhoeCord bölümünde birer sayfa: **Deneyler** ve **Oturumlar**. Experiments veya BetterSessions eklentisi açıkken listelenirler.",
+        },
+        {
+          q: "Bir eklentinin mesaj kutusundaki düğmesini nasıl gizlerim?",
+          a: "Discord ayarlarında PhoeCord'un **Eklentiler** sayfasını aç ve **Eklentilerin arayüz ögelerini yönet** düğmesine bas: eklentilerin mesaj kutusunun üzerine koyduğu her düğmenin orada bir anahtarı var. 1.4.4'ten beri FakeDeafen ve GameActivityToggle eklentilerinin (ikincisinin düğmesi hesap panelinde) kendi ayarlarında da düğmeyi gösterme seçeneği var (`showButton`).",
+        },
+        {
+          q: "MessageLogger: kırmızı metni nasıl açarım, düzenleme geçmişi nerede?",
+          a: "PhoeCord'un **Eklentiler** sayfasında MessageLogger'ın ayarlarını aç. **Silinen mesajlar** varsayılan olarak **Kırmızı arka plan** değerindedir (mesaj, Vencord'daki gibi soluk kırmızı bir zeminle yerinde kalır); kırmızı yazı için **Kırmızı metin**, hiç saklamamak için **Kapalı** seç. **Düzenleme geçmişi** varsayılan olarak **\"Geçmiş\" bağlantısının arkasında** durur; **Mesajın altında** önceki halleri tıklamadan gösterir, **Kapalı** ise hiç saklamaz. (Vencord'un metnin üstündeki görünümü yalnızca `config.toml` ile seçilir: `[plugins.message_logger]` altında `editHistory = \"above\"`; güncel Discord sürümlerinde birçok mesaj geçmişi yine altta gösterir.) **Silinen mesajları daralt** silinenleri katlar. Bunlar istemci başlarken okunur, yani değiştirdikten sonra Discord'u yeniden başlat. Kendi sildiğin mesajlar da kalır ve saklanan bir mesaj sana asla bildirim göndermez.",
+        },
+        {
+          q: "PinDMs kategorileri nasıl çalışıyor?",
+          a: "Bir DM'ye sağ tıkla: PinDMs'in bütün satırları tek bir **DM'leri sabitle ›** alt menüsünde (en fazla 15 kategori, bir de Yeni kategori ve Kategorileri düzenle). Bir kategoriyi daraltmak veya genişletmek için başlığına tıkla: daraltılan kategori boşluk bırakmaz, genişletince DM'leri hemen görünür.",
+        },
+        {
+          q: "Temalar kendiliğinden güncellenir mi?",
+          a: "PhoeCord ile gelen temalar 1.0.5'ten beri güncellenir (Default, High Contrast, Light, Midnight; 1.3.9'dan beri ClearVision, system24 ve dört Catppuccin çeşidi; 1.4.1'den beri Cyberpunk; 1.4.4'ten beri Modern Glass ve Modern Glass Light): PhoeCord daha yeni bir hâliyle geldiyse ve dosyayı düzenlemediysen, tema bir sonraki başlatmada değiştirilir. Düzenlediğin tema olduğu gibi kalır; yenisini almak için temalar klasöründeki `high-contrast.toml` veya `light.toml` dosyasını sil. Yeni eklenen bir tema (örneğin Cyberpunk), daha önce silmediysen Temalar sayfasında kendiliğinden çıkar. 1.2.0'dan beri Midnight, Midnight'ın düzenini de getirir (yuvarlak köşeli adalar, küçük kullanıcı paneli, nokta biçiminde pencere düğmeleri): Discord'un **Ayarlar → Görünüm** sayfası **Koyu** iken onu PhoeCord'un Temalar sayfasından seç.",
+        },
+        {
+          q: "PhoeCord, macOS'taki Discord Phoenix'te çalışır mı?",
+          a: "Evet, Apple Silicon'da. Ekranda görünen kısım 1.2.0'dan beri orada çalışıyor (Discord Phoenix Stable " + list(MACOS, "tr") + "): `phoecord launch --channel phoenix` komutu veya kurulumun `~/Applications` klasörüne koyduğu `Discord <channel> (PhoeCord)` uygulaması, Phoenix'in yeniden imzalanmış bir kopyasını başlatır. İçinde PhoeCord'un ayar sayfası, temalar (arka plan resmiyle), 1.3.0'dan beri sağ tık menülerindeki eklenti girdileri ve arm64'te bulunan eklentiler var; Apple Silicon'a henüz taşınmayan eklentiler orada kapalı kalır. Discord \"Build expired\" diyorsa Discord ayarlarındaki PhoeCord sayfasında **Süresi dolmuş Discord sürümünü kullanmaya devam et** seçeneğini aç (varsayılan olarak kapalı).",
+        },
+        {
+          q: "Bir eklentinin girdisi neden yalnızca bazı mesajlarda çıkıyor?",
+          a: "PhoeCord 1.0.3'ten beri bir eklentinin girdisini mesaj menüsünde yalnızca işe yaradığı yerde gösterir: Sessizce sil kendi mesajlarında; Resim dosyası adları, Görseli ara ve Görseli yakınlaştır görsel içeren mesajlarda; Dosya içeriğini kopyala metin dosyası olan mesajlarda; Resim içinde resim video içeren mesajlarda; Ekleri indir ekli mesajlarda; Medyayı gizle veya göster ek, gömülü içerik, çıkartma veya bileşen içeren mesajlarda; Emoji markdown'ını kopyala ve Emoji... özel emoji içeren mesajlarda. Mesajları yönetme iznin olsa bile Sessizce sil başkasının mesajında çıkmaz.",
+        },
+        {
+          q: "Nitro renk temam griye döndü.",
+          a: "Bunu ClientTheme yapıyor. Varsayılan rengiyle Discord'un kendi Nitro renk temasını griye boyar. **Eklentiler** sayfasında ClientTheme'i kapat (gri kalırsa Discord'u yeniden başlat), teman geri gelir.",
+        },
+        {
+          q: "Bir PhoeCord teması seçtim ama hiçbir şey değişmedi.",
+          a: "**Ayarlar → Görünüm** sayfasında Discord'un kendi renk temasına bak. Bir Nitro renk teması (örneğin Midnight Blurple) PhoeCord'un renklerinin üzerine kendi arka planlarını çizer, yani tema yüklenir ama neredeyse hiç görünmez. Discord'u **Koyu** veya **Açık** temaya geçir. PhoeCord bunu fark ederse Temalar sayfasında söyler.",
+        },
+        {
+          q: "Emojiler ve GIF'ler, Game Mode açıkken kapalı olduklarını söylüyor.",
+          a: "AlwaysAnimate eklentisini aç ve Discord'u yeniden başlat. O zaman hareketli emojiler, GIF'ler, çıkartmalar, sunucu simgeleri ve bannerlar, ayarların ne derse desin, Discord öndeki pencere değilken bile hareket eder ve PhoeCord istemcinin içinde Game Mode'u kapatır. Hesabının kendi ayarları değişmez: geri dönmek için eklentiyi kapat ve Discord'u yeniden başlat.",
+        },
+        {
+          q: "Karakter sayacı var mı?",
+          a: "Evet: CharacterCounter (varsayılan olarak kapalı) mesaj kutusunun düğme sırasında soluk bir \"152/2000\" gösterir (Nitro ile 4000); sınıra yaklaştıkça sarı, turuncu ve kırmızı olur. Windows'ta Discord Phoenix Stable'da çalışır, Linux ve macOS'ta yok. Bir sorun çıkarırsa Discord'u `PHOECORD_DRAFT_READER=off` ortam değişkeniyle başlat.",
+        },
+        {
+          q: "USRBG bannerları yok veya bir banner hareket etmiyor.",
+          a: "PhoeCord'u güncelle, USRBG eklentisinin açık olduğuna bak ve açtıktan sonra Discord'u yeniden başlat. Hareketli (GIF) bannerlar da oynar.",
+        },
+        {
+          q: "Taşınabilir bir sürümü var mı?",
+          a: "Evet, Windows'ta. PhoeCord Portable (Discord Phoenix ve PhoeCord tek klasörde, kurulum ve yönetici izni gerekmez) kendi [deposunda](https://github.com/Nanda070/phoecord-portable). İstediğin yere çıkar ve `PhoeCord Portable.exe` dosyasını çalıştır: ilk başlatmada PhoeCord'u ve Discord Phoenix'i indirir, kendini günceller ve verilerini `data` klasöründe tutar. Bunun dışında yalnızca yerel sertifika kalır: Windows her bilgisayarda bir kez izin ister. Bir şey takılırsa `data\\phoecord\\portable.log` dosyasına yazar. Zip dosyasının bağlantısı [İndir](/tr/download) sayfasında.",
+        },
+        {
+          q: "Hangi dilleri biliyor?",
+          a: "Kurulum programı, pencere, PhoeCord'un Discord'daki sayfaları ve eklentiler İngilizce, Rusça, Lehçe (1.0.8'den beri), İspanyolca (1.4.1'den beri) ve Türkçe (1.5.6'dan beri). Sistemin dili seçilir, ayarlardan değiştirebilirsin. Bazı eklentilerin `/phoecord` yanıtları yalnızca İngilizce. Bu site, [rehberler](/tr/guides) dahil İngilizce, Rusça ve Türkçe.",
+        },
+      ],
+    },
+    {
+      id: "problems",
+      title: "Bir şey bozuldu",
+      items: [
+        {
+          q: "Discord durmadan \"bağlanıyor\" diyor.",
+          a: "Proxy çalışıyor mu (`phoecord run`)? Port boş mu (`config.toml` içindeki `listen`)? Mesaj adresi başka bir programın kullandığını söylüyorsa portu başka bir şey tutuyor: `listen` değerini değiştir. Discord'u doğrudan değil, `phoecord launch` ile başlat.",
+        },
+        {
+          q: "İstemcide sertifika veya TLS hataları var.",
+          a: "Yerel CA'ya güvenilmiyor. `phoecord trust` komutunu çalıştır ve Discord'u yeniden başlat. Linux'ta NSS `certutil` aracı kurulu olmalı; Flatpak ve Snap'in kendi NSS veritabanları var. Discord sürekli yeniden başlıyorsa veya \"Starting\" ekranından çıkamıyorsa neden genellikle budur.",
+        },
+        {
+          q: "Tarayıcıda çalışıyor ama uygulamada çalışmıyor.",
+          a: "Uygulama proxy olmadan başlatılmış. Discord'dan tamamen çık ve onu PhoeCord üzerinden başlat (`phoecord launch` veya kısayol).",
+        },
+        {
+          q: "Bir eklenti hiçbir şey yapmıyor.",
+          a: "Gateway eklentileri Discord yeniden bağlanınca çalışmaya başlar: Discord ayarlarındaki PhoeCord sayfasında **Discord'u yeniden başlat** düğmesine bas (Windows'ta Ctrl+R de aynı işi yapar). Günlükte `config not reloaded` satırını ara: TOML dosyasında hata var demektir. `phoecord plugins` ile eklentinin açık olduğunu kontrol et.",
+        },
+        {
+          q: "Discord güncellemesinden sonra eklentiler bozuldu.",
+          a: "Önce Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla başlat. Discord eklentisiz açılıyorsa yeni sürüm henüz desteklenmiyor ve gate-only başlamış demektir: bu beklenen bir durum, desteği bir PhoeCord güncellemesi getirir. Ağ eklentileri nadiren bozulur; `phoecord selftest`, REST ve Gateway'i giriş yapmadan gerçek Discord'a karşı dener.",
+        },
+        {
+          q: "Discord \"No Access\" ekranıyla açılıyor.",
+          a: "PhoeCord'u güncelle (kendini günceller, istersen yeni dosyayı eskisinin üzerine kur) ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla başlat. Ekran yine çıkıyorsa `%LOCALAPPDATA%\\PhoeCord\\loader.log` dosyasını gönder.",
+        },
+        {
+          q: "Yeni mesajlarda bildirim de ses de gelmiyor.",
+          a: "Windows'ta, Discord'un kendisinin henüz Phoenix'e almadığı hesaplarda Discord bu bildirimleri tutuyordu. PhoeCord 1.4.4 onları geçiriyor: güncelle ve Discord'u yeniden başlat. Hâlâ gelmiyorsa Discord'un bildirim ayarlarına, susturduklarına ve Rahatsız Etmeyin durumuna bak, sonra `%LOCALAPPDATA%\\PhoeCord\\loader.log` dosyasının `message_alerts:` ile başlayan satırını gönder.",
+        },
+        {
+          q: "Phoenix \"This app isn't available for your account\" diyor.",
+          a: "Phoenix, PhoeCord olmadan başlatılmış. Kapat ve PhoeCord penceresinden veya **Discord Phoenix (PhoeCord)** kısayoluyla başlat (Discord'un kendi kısayolu Phoenix'i PhoeCord olmadan açar).",
+        },
+        {
+          q: "Yükleyici kuruluyken istemci açılışta çöküyor.",
+          a: "Onu bir kez `phoecord launch --channel phoenix --gate-only` ile başlat, istemci sürümünü ve `loader.log` dosyasını ekleyerek hatayı bildir: bir hook o sürüme uymuyor.",
+        },
+        {
+          q: "Bir güncelleme reddedildi.",
+          a: "Hiçbir şey kurulmadı ve böyle olması gerekiyor: indirilen dosya `SHA256SUMS` ile eşleşmedi ya da `SHA256SUMS` PhoeCord'un sürüm anahtarlarından biriyle imzalanmamıştı. **PhoeCord 0.10.3 ve öncesi** yalnızca ilk anahtarı tanır ve 1.0.0'dan sonraki sürümleri doğrulayamaz (\"SHA256SUMS.minisig does not verify with PhoeCord's key\"): en son sürümü bir kez [phoecord.dev](/tr/download) üzerinden elle kur, ondan sonra güncellemeler kendiliğinden kurulur. Başka durumlarda `phoecord upgrade` komutunu yeniden çalıştır; yine olmazsa sürümü ve dosya adını yazarak özel olarak bildir.",
+        },
+        {
+          q: "Günlükleri nerede bulurum?",
+          a: "Hata bildirimine günlük eklemek için PhoeCord penceresinde **Günlükleri topla** düğmesine bas (Windows ve macOS): İndirilenler klasöründeki zip dosyasında PhoeCord'un günlükleri, Windows'ta ayrıca Discord Phoenix'in kendi günlükleri olur; token'lar, çerezler, e-postalar ve telefon numaraları gizlenir. Elle: `phoecord.log` ve `launch.log` veri klasöründe (`phoecord paths` dosyaların yerini yazdırır), Windows'ta yükleyici `%LOCALAPPDATA%\\PhoeCord\\loader.log` dosyasına yazar. Daha fazla ayrıntı için `phoecord run` komutunu `PHOECORD_LOG=phoecord=debug` ortam değişkeniyle çalıştır. (`phoecord log` başka bir şey: MessageLogger'ın sakladığı silinen ve düzenlenen mesajları listeler.) Kişisel veri içeren günlükleri önce kontrol etmeden asla paylaşma.",
+        },
+        {
+          q: "Hatayı nasıl bildiririm?",
+          a: "Bir [issue](" + REPO + "/issues) aç veya [Discord](" + DC + ") sunucumuzda sor. Ne zaman başladığını (UTC), Discord istemcini ve sürümünü, PhoeCord sürümünü, ne gördüğünü ve günlükte ne yazdığını belirt.",
+        },
+      ],
+    },
+    {
+      id: "plugins",
+      title: "Eklenti yazmak",
+      items: [
+        {
+          q: "Kendi eklentimi yazabilir miyim?",
+          a: "Evet. Üçüncü taraf eklentiler Rust veya TypeScript ile yazılan WASM bileşenleridir (bileşen üretebilen her dil olur). PhoeCord'u yeniden derlemen gerekmez: paketi `plugins/<id>/` klasörüne koy veya `phoecord install` çalıştır. [Wiki'ye](/tr/wiki#plugin-dev) ve [eklenti rehberine](" + REPO + "/tree/main/docs/plugins) bak.",
+        },
+        {
+          q: "Plugin API kararlı mı?",
+          a: "Plugin API v1 donduruldu: bugün derlenen bir eklenti sonraki bütün 1.x PhoeCord sürümlerinde yüklenir. Eklemeler, var olan eklentileri bozmadan yapılır.",
+        },
+        {
+          q: "Üçüncü taraf eklentiler güvenli mi?",
+          a: "WASM eklentileri korumalı bir alanda çalışır: dosyalara, ağa ve süreçlere erişemezler, yalnızca PhoeCord'un sunduğu API'yi ve `plugin.toml` dosyalarındaki `rights` listesinde yazan izinleri kullanırlar (varsayılan olarak hiçbiri). Eklentinin ne istediğini görür ve kurmadan önce onaylarsın. Her olay için bir süre sınırı ve 32 MiB bellek sınırı var. Yerel (native) eklentiler ise tam yetkiyle çalışır: onları yalnızca güvendiğin kaynaklardan kur.",
+        },
+        {
+          q: "Bir Vencord eklentisini nasıl taşırım?",
+          a: "Onu yerleşik bir Rust eklentisi olarak taşı, kodu kaynağını belirterek uyarla (iki proje de GPL-3.0-or-later). Adım adım rehber: [PORTING_PLUGINS.md](" + REPO + "/blob/main/docs/PORTING_PLUGINS.md).",
+        },
+        {
+          q: "Nasıl katkıda bulunurum?",
+          a: "Depoyu fork'la, bir dal aç, pull request gönder: [CONTRIBUTING.md](" + REPO + "/blob/main/CONTRIBUTING.md) dosyasına bak. Eklentiler, testler, test verileri, belgeler ve araştırma herkese açık. Her pull request'i Nanda inceler ve birleştirir.",
+        },
+        {
+          q: "Eklentimi kataloğa nasıl ekletirim?",
+          a: "Onu paketle, `plugin.toml` dosyasını doldur ve depodaki yayımlama rehberini izle (`docs/plugins/publishing.md`, `catalog/README.md`). Katalog incelemesinde istediğin izinlere bakılır: en azını iste.",
         },
       ],
     },

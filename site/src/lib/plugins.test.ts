@@ -164,7 +164,7 @@ test("plugin names meet module ids", () => {
   assert.equal(idKey("GifProviderSwitcher"), idKey("gif_provider_switcher"));
 });
 
-test("every plugin module with settings has a row and labels in both languages", () => {
+test("every plugin module with settings has a row and labels in every language", () => {
   const names = loadPlugins().map((p) => p.name);
   const ids = names.map((n) => settingsOf(n)?.id).filter(Boolean);
   assert.ok(ids.length >= 50);
@@ -172,7 +172,7 @@ test("every plugin module with settings has a row and labels in both languages",
   assert.equal(s.id, "anonymise_file_names");
   for (const set of s.settings) {
     assert.notEqual(labelOf(s.id, set.label, "en"), set.label);
-    assert.notEqual(labelOf(s.id, set.label, "ru"), labelOf(s.id, set.label, "en"));
+    for (const lang of ["ru", "tr"] as const) assert.notEqual(labelOf(s.id, set.label, lang), labelOf(s.id, set.label, "en"));
   }
 });
 
