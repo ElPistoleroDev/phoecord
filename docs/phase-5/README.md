@@ -6,7 +6,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## Status
 
-25.12.2026: **8 tasks, 4 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. The patcher was run on the real APKs of build 361205; nothing has been started on a phone yet, that is 5.1.4.
+25.12.2026: **9 tasks, 4 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. The patcher was run on the real APKs of build 361205; nothing has been started on a phone yet, that is 5.1.4.
 
 ## Decisions
 
@@ -14,7 +14,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 - Android only (arm64, Android 9 or later). iOS is not part of the trial.
 - No ready Discord APK in our releases or anywhere else of ours: the user's own copy is patched on the user's side.
 - The trial can end with "no". Stage 5.2 starts only when 5.1.2 finds enough functions.
-- An emulator on a PC is good for a first look only: it translates ARM code, so what our hooks do there proves nothing about a phone.
+- An emulator on a PC is good for a first look only: it translates ARM code, so what our hooks do there proves nothing about a phone. On a Mac with Apple Silicon the emulator runs ARM code directly, so there the hooks can be tried too; the last word is still a phone's.
 
 ## What is known
 
@@ -38,6 +38,7 @@ In this order: each task needs the one before it.
 | **5.1.2** | The way for the network plugins. First the bridge between Rust and Java: do requests and the gateway pass through it, can they be read and changed there. Only if not: our locators for the gateway and the requests on that library. The answer: go on or stop | ken | ✅ go on: [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a program that patches the user's own APK and signs it with all its splits | ken | ✅ closed (2026-12-25): `phoecord-loader-android`, `phoecord-android-patcher` |
 | **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken. On matvee's phone (Galaxy S24+, Discord 359.20) the patched app installs, starts and signs in; Phoenix did not start without Nitro, so the loader is not checked yet ([#1351](https://github.com/Nanda070/phoecord/issues/1351)) | matvee; the last step: Nanda, on his own phone | open |
+| **5.1.5** | Phoenix without Nitro: the patcher makes the app choose Phoenix by itself, as the desktop loader already takes its access gate away. First by hand: is the switch `launch_client` = `phoenix` enough, does the old client set it back, is there a second check inside Phoenix or on the server | Nanda | open, after 5.1.4 |
 
 ### Stage 5.2. First plugins
 
