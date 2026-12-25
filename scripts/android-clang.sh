@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Phase 5: the linker `cargo build --target aarch64-linux-android` calls for
-# `phoecord-loader-android`. Finds the NDK from the usual environment variables or SDK layout
-# instead of a path hard-coded to one machine, and execs its versioned clang, which already
-# knows the right sysroot for the API level named in its own file name.
+# Phase 5: the linker `cargo build --target aarch64-linux-android` calls, and (5.2.1, as
+# CC_aarch64_linux_android) the C compiler cc-rs build scripts want for the same target, such as
+# wasmtime's helpers.c. Finds the NDK from the usual environment variables or SDK layout instead
+# of a path hard-coded to one machine, and execs its versioned clang, which already knows the
+# right sysroot for the API level named in its own file name.
 set -euo pipefail
 
 api=29 # README.md: "Android only (arm64, Android 9 or later)"; 9 is API 28, round up to 29.

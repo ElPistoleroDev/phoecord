@@ -18,7 +18,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 |:---|:---|:---|
 | `Cargo.toml` | Workspace: members `crates/*`, default member `phoecord-cli`, shared `[workspace.package]` (edition 2024, MSRV 1.88, GPL-3.0-or-later), shared dependency versions, lints, release profile |
 | `Cargo.lock` | Locked versions; committed because the workspace ships binaries |
-| `.cargo/config.toml` | Phase 5: the linker for `aarch64-linux-android`, found through `scripts/android-clang.sh` so no machine's NDK path is hard-coded here; every other target keeps cargo's default |
+| `.cargo/config.toml` | Phase 5: the linker for `aarch64-linux-android`, and (5.2.1) `CC_aarch64_linux_android`/`AR_aarch64_linux_android` for crates whose build script compiles C (`phoecord-plugin-runtime`'s `wasmtime`), through `scripts/android-clang.sh`/`android-ar.sh` so no machine's NDK path is hard-coded here; every other target keeps cargo's default |
 | `catalog/` | The plugin catalog (1.3.11): `plugins.json` (the index, empty until a community plugin has a hashed download), `plugins.schema.json`, `README.md` (how to add an entry) |
 | `README.md` | Product overview |
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | Process, security policy, conduct |
@@ -1046,7 +1046,8 @@ Phase 5, 5.1.3: builds a Discord Android split APK with the loader above in `lib
 | Script | What | Watch out |
 |:---|:---|:---|
 | `scripts/check.sh`, `scripts/check.ps1` | All checks in order, stop at first failure (see `AGENTS.md`) |
-| `scripts/android-clang.sh` | Phase 5: the `aarch64-linux-android` linker `.cargo/config.toml` points to; finds the NDK through `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT` or under `ANDROID_SDK_ROOT`/`ANDROID_HOME`'s `ndk/`, newest installed version, and execs its versioned clang for API 29 |
+| `scripts/android-clang.sh` | Phase 5: the `aarch64-linux-android` linker and C compiler `.cargo/config.toml` points to; finds the NDK through `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT` or under `ANDROID_SDK_ROOT`/`ANDROID_HOME`'s `ndk/`, newest installed version, and execs its versioned clang for API 29 |
+| `scripts/android-ar.sh` | Phase 5, 5.2.1: the same target's archiver (`AR_aarch64_linux_android`), the same way, for a build script that compiles C (`cc-rs`) |
 | `scripts/new-update-key.ps1` | Owner only, once: makes the minisign release key; the public key goes to `crates/phoecord-installer/update-key.pub` (committed, compiled into the updater), the secret key stays offline (`%USERPROFILE%\.minisign\phoecord-update.key` by default) | Refuses to replace an existing key: a new key cuts installed copies off automatic updates |
 | `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key-2.pub` (`-PublicKey`), uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
 | `scripts/gen_experiment_names.py` | Reads experiment names out of a client executable into `experiment_names.txt`; recorded READYs verify them by hash |

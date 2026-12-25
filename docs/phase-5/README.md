@@ -6,7 +6,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## Status
 
-25.12.2026: **8 tasks, 2 closed.** 5.1.1 and 5.1.2 are answered. 5.1.3's loader and patcher are built and tested against real builds; the task closes once Nanda merges it.
+25.12.2026: **8 tasks, 2 closed.** 5.1.1 and 5.1.2 are answered. 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built and checked against real builds; both close once Nanda merges them.
 
 ## Decisions
 
@@ -45,7 +45,7 @@ Split among people after 5.1.
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | after 5.1 | open |
+| **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | 🛠 code done, waits merge: [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | after 5.1 | open |
 | **5.2.3** | The simplest way to switch plugins on and off on the phone | after 5.1 | open |
 

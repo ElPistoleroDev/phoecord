@@ -3,3 +3,10 @@
 # target keeps cargo's default. See `scripts/android-clang.sh` for how the NDK is found.
 [target.aarch64-linux-android]
 linker = "scripts/android-clang.sh"
+
+# 5.2.1: a crate whose build.rs compiles C (wasmtime's helpers.c, through cc-rs) needs a C
+# compiler and archiver for this target too, not only a linker for the final binary; cc-rs falls
+# back to a plain "aarch64-linux-android-clang" this NDK does not provide otherwise.
+[env]
+CC_aarch64_linux_android = { value = "scripts/android-clang.sh", relative = true }
+AR_aarch64_linux_android = { value = "scripts/android-ar.sh", relative = true }

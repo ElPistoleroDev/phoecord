@@ -73,7 +73,10 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 
 ## Our code
 
-- `phoecord-core`, `-transport`, `-plugins`, `-plugin-runtime` and `-i18n` pass the check unchanged, and a test library with all built-in plugins links.
+5.2.1 closed: `cargo check`/`clippy --tests` for `aarch64-linux-android` (fresh `target/`, nothing cached) over `phoecord-core`, `-transport`, `-plugins`, `-plugin-runtime` and `-i18n`, including every test that links the built-in plugins (`phoecord-transport/tests/upgrade_and_reload.rs`), with no custom Linker interface and no `phoecord-loader`.
+
+- `phoecord-plugin-runtime` pulls in `wasmtime`, whose build script compiles a C helper (`helpers.c`) through `cc-rs`. `cc-rs` falls back to a plain `aarch64-linux-android-clang`, which this NDK does not provide (only versioned ones, `aarch64-linux-android29-clang` and so on): without `CC_aarch64_linux_android`/`AR_aarch64_linux_android` the build script fails before any of our own code is touched. Fixed in `.cargo/config.toml`'s `[env]` table, reusing `scripts/android-clang.sh` (the same one the linker uses) and a new `scripts/android-ar.sh`, both NDK-version-agnostic.
+- With that fixed, `phoecord-core`, `-transport`, `-plugins`, `-plugin-runtime` and `-i18n` (and their tests) pass unchanged; `phoecord-bypass`, pulled in by `-transport`, does too.
 - `phoecord-sigs` needed one condition in `build.rs`: `desktop_locators` is on for Android arm64 (Nanda's yes, 25.12.2026). `arm64_desktop` and the desktop builds stay as they were.
 - `phoecord-loader` is not meant for Android; the new crate drives the engine itself. It has to supply the folders, the settings, notifications and timers, because the shared defaults treat Android as desktop Linux.
 - MessageLogger turns a delete into an update, so the way in must be able to change an event, not only drop it. On the phone it shows its text mark, not red rows, and has no entries in the message menu.
