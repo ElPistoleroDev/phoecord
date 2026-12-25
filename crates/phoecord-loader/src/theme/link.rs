@@ -368,7 +368,7 @@ fn read_toml(url: &str, text: &str) -> Result<Preview, LinkError> {
     let (theme, problems) =
         Theme::from_toml(&alone, &stem(url)).map_err(|e| LinkError::Theme(e.to_string()))?;
     let mut picture = None;
-    match theme.background.as_ref().map(|b| &b.image) {
+    match theme.background.as_ref().and_then(|b| b.image.as_ref()) {
         Some(Picture::File(file)) => lost_files.push(file.display().to_string()),
         Some(Picture::Url(link)) => picture = host(link).map(str::to_string),
         None => {}
