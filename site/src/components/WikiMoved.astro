@@ -1,0 +1,33 @@
+---
+// For a day the wiki was a page per topic (`/wiki/config/`). Such an address goes on to the topic's
+// place on the one page and keeps the `#anchor`, as FaqMoved.astro does for /faq.
+import { t, type Lang } from "../i18n";
+import { page } from "../lib/links";
+import { wikiPath, type Page } from "../lib/wiki/index";
+
+interface Props { lang: Lang; entry: Page }
+const { lang, entry } = Astro.props;
+const s = t(lang);
+const to = page(wikiPath(lang));
+const id = entry.slug;
+---
+<!doctype html>
+<html lang={s.htmlLang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline define:vars={{ to, id }}>location.replace(to + (location.hash || `#${id}`));</script>
+    <noscript><meta http-equiv="refresh" content={`1; url=${to}#${id}`} /></noscript>
+    <title>{`${entry.title} · ${s.wikiPage.title}`}</title>
+    <link rel="canonical" href={new URL(to, Astro.site).href} />
+    <meta name="phoecord-moved" content={to} />
+    <style is:inline>
+      :root { color-scheme: light dark; }
+      body { max-width: 36em; margin: 12vh auto; padding: 0 20px; font: 18px/1.6 system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <h1>{s.wikiPage.title}</h1>
+    <p><a href={`${to}#${id}`}>{entry.title}</a></p>
+  </body>
+</html>

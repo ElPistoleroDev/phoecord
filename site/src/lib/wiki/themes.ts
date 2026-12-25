@@ -211,9 +211,9 @@ export const PAGE: TPage = {
       title: ["Plugins that change the look", "Плагины, которые меняют вид", "Görünümü değiştiren eklentiler"],
       blocks: [
         { p: [
-          "[ClientTheme](/plugins/ClientTheme) tints Discord's greys with one colour, [RadialStatus](/plugins/RadialStatus) draws the status as a ring, [HorizontalServerList](/plugins/HorizontalServerList) moves the servers to the top or the bottom, [AppIcon](/plugins/AppIcon) changes the program's icon. More: [Look and window](/wiki/plugins#look).",
-          "[ClientTheme](/plugins/ClientTheme) окрашивает серые тона Discord в один цвет, [RadialStatus](/plugins/RadialStatus) рисует статус кольцом, [HorizontalServerList](/plugins/HorizontalServerList) переносит серверы наверх или вниз, [AppIcon](/plugins/AppIcon) меняет значок программы. Ещё: [Внешний вид и окно](/wiki/plugins#look).",
-          "[ClientTheme](/plugins/ClientTheme) Discord'un grilerini tek renkle boyar, [RadialStatus](/plugins/RadialStatus) durumu halka olarak çizer, [HorizontalServerList](/plugins/HorizontalServerList) sunucuları üste veya alta taşır, [AppIcon](/plugins/AppIcon) programın simgesini değiştirir. Daha fazlası: [Görünüm ve pencere](/wiki/plugins#look).",
+          "[ClientTheme](/plugins/ClientTheme) tints Discord's greys with one colour, [RadialStatus](/plugins/RadialStatus) draws the status as a ring, [HorizontalServerList](/plugins/HorizontalServerList) moves the servers to the top or the bottom, [AppIcon](/plugins/AppIcon) changes the program's icon. More: [Look and window](/wiki/plugins#plugins-look).",
+          "[ClientTheme](/plugins/ClientTheme) окрашивает серые тона Discord в один цвет, [RadialStatus](/plugins/RadialStatus) рисует статус кольцом, [HorizontalServerList](/plugins/HorizontalServerList) переносит серверы наверх или вниз, [AppIcon](/plugins/AppIcon) меняет значок программы. Ещё: [Внешний вид и окно](/wiki/plugins#plugins-look).",
+          "[ClientTheme](/plugins/ClientTheme) Discord'un grilerini tek renkle boyar, [RadialStatus](/plugins/RadialStatus) durumu halka olarak çizer, [HorizontalServerList](/plugins/HorizontalServerList) sunucuları üste veya alta taşır, [AppIcon](/plugins/AppIcon) programın simgesini değiştirir. Daha fazlası: [Görünüm ve pencere](/wiki/plugins#plugins-look).",
         ] },
       ],
     },

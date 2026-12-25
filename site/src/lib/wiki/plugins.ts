@@ -46,7 +46,7 @@ function row(p: Plugin, lang: Lang): string[] {
 }
 
 const lists: TSection[] = GROUPS.map((g) => ({
-  id: g.id,
+  id: `plugins-${g.id}`,
   title: [g.en, g.ru, g.tr],
   blocks: [(lang) => ({ table: { head: HEAD[lang], rows: built.filter((p) => HELP[p.name].group === g.id).sort((a, b) => a.name.localeCompare(b.name)).map((p) => row(p, lang)) } })],
 }));

@@ -7,7 +7,7 @@ import { LANGS, t, type Lang } from "../i18n.ts";
 import { FOUNDER_ROLE, HELPED, OTHERS, TEAM, THANKS } from "./credits.ts";
 import { FAQ } from "./faq.ts";
 import { fold } from "./fold.ts";
-import { MOVED, PAGES, wikiPages } from "./wiki/index.ts";
+import { PAGES, wikiPages } from "./wiki/index.ts";
 import { GUIDES } from "./guides/index.ts";
 import { CLI, NOT_SHOWN, OPTIONS } from "./wiki/commands.ts";
 import { loadPlugins } from "./plugins.ts";
@@ -66,27 +66,14 @@ test("the wiki has the same pages, sections, blocks, links and versions in every
   }
 });
 
-test("a wiki page has unique sections and a description for a search result", () => {
-  assert.equal(new Set(PAGES.map((p) => p.slug)).size, PAGES.length);
+test("the one page of the wiki has every anchor once, the old ones too", () => {
+  const old = ["overview", "quick-start", "requirements", "launch", "bypass", "plugins-use", "settings-pages", "vencord-migration", "commands", "config", "themes", "how-it-works", "security", "data", "troubleshooting", "plugin-dev", "events", "rights", "publishing", "porting", "build", "contributing", "releases", "glossary"];
   for (const lang of LANGS) {
-    for (const p of wikiPages(lang)) {
-      assert.equal(new Set(p.sections.map((s) => s.id)).size, p.sections.length, p.slug);
-      assert.ok(p.description.length >= 70 && p.description.length <= 165, `${p.description.length}: ${p.description}`);
-    }
-  }
-});
-
-test("every section of the old one-page wiki leads somewhere that exists", () => {
-  const old = ["overview", "quick-start", "requirements", "install", "launch", "bypass", "plugins-use", "settings-pages", "plugin-notes", "vencord-migration", "commands", "config", "themes", "how-it-works", "security", "data", "troubleshooting", "plugin-dev", "events", "rights", "publishing", "porting", "build", "contributing", "releases", "glossary"];
-  assert.deepEqual(Object.keys(MOVED).sort(), old.sort());
-  for (const to of Object.values(MOVED)) {
-    const [path, id] = to.split("#");
-    const slug = path.split("/")[2];
-    if (path.startsWith("/guides/")) assert.ok(GUIDES.en.some((g) => g.slug === slug), to);
-    else {
-      const page = wikiPages("en").find((p) => p.slug === slug);
-      assert.ok(page && (!id || page.sections.some((s) => s.id === id)), to);
-    }
+    const sections = wikiPages(lang).flatMap((p) => p.sections.map((s) => s.id));
+    // "install" is the note at the top; a topic without a section of its own name has it on its title.
+    const all = [...sections, "install", ...PAGES.map((p) => p.slug).filter((slug) => !wikiPages(lang).find((p) => p.slug === slug)!.sections.some((s) => s.id === slug))];
+    assert.equal(new Set(all).size, all.length, lang);
+    assert.deepEqual(old.filter((id) => !sections.includes(id)), [], lang);
   }
 });
 

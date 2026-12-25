@@ -3,5 +3,8 @@
 
 /** A site path with its closing slash, before any `?query` or `#anchor`: `/wiki#build` → `/wiki/#build`. */
 export function page(path: string): string {
+  // The wiki is one page: a topic of it is an anchor there, `/wiki/config` → `/wiki/#config`.
+  const topic = /^((?:\/(?:ru|tr))?\/wiki)\/([a-z-]+)\/?(#.*)?$/.exec(path);
+  if (topic) return `${topic[1]}/${topic[3] ?? `#${topic[2]}`}`;
   return path.replace(/^([^?#]*[^/?#])(?=[?#]|$)/, "$1/");
 }

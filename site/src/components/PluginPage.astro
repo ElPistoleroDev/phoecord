@@ -72,7 +72,7 @@ const option = (label: string, value: string) => {
     )}
     <div class="fact">
       <dt>{p.section}</dt>
-      <dd>{group ? <a href={`${page(`${t(lang).prefix}/wiki/plugins`)}#${group.id}`}>{group[lang]}</a> : s.sections[plugin.section]}</dd>
+      <dd>{group ? <a href={page(`${t(lang).prefix}/wiki/plugins#plugins-${group.id}`)}>{group[lang]}</a> : s.sections[plugin.section]}</dd>
     </div>
   </dl>
 

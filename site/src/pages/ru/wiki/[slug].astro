@@ -1,20 +1,11 @@
 ---
-import Base from "../../../layouts/Base.astro";
-import WikiPage from "../../../components/WikiPage.astro";
-import { t } from "../../../i18n";
-import { page } from "../../../lib/links";
-import { breadcrumbs } from "../../../lib/schema";
-import { wikiPages, wikiPath, type Page } from "../../../lib/wiki/index";
+import WikiMoved from "../../../components/WikiMoved.astro";
+import { wikiPages, type Page } from "../../../lib/wiki/index";
 
 export function getStaticPaths() {
   return wikiPages("ru").map((entry) => ({ params: { slug: entry.slug }, props: { entry } }));
 }
 
 const { entry } = Astro.props as { entry: Page };
-const wiki = t("ru").wikiPage.title;
-const url = (slug?: string) => new URL(page(wikiPath("ru", slug)), Astro.site).href;
-const crumbs = breadcrumbs([{ name: wiki, url: url() }, { name: entry.title, url: url(entry.slug) }]);
 ---
-<Base lang="ru" path={`/wiki/${entry.slug}`} title={`${entry.title} · ${wiki}`} description={entry.description} schema={[crumbs]}>
-  <WikiPage lang="ru" entry={entry} />
-</Base>
+<WikiMoved lang="ru" entry={entry} />

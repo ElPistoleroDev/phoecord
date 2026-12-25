@@ -1,4 +1,5 @@
-// The wiki: one page per topic (`/wiki/<slug>/`), every page in English, Russian and Turkish.
+// The wiki: one page (`/wiki/`) of topics, each a file here, in English, Russian and Turkish. A link
+// names a topic as `/wiki/config` or a section as `/wiki/config#files`; ../links.ts makes it the anchor.
 // Facts come from the code and the repository's docs (ARCHITECTURE, RUNBOOK, SECURITY, BYPASS,
 // plugins/*); lists that the code knows (plugins, settings, commands) are read from it at build
 // time. Steps to follow belong in a guide, the wiki links there.
@@ -27,7 +28,7 @@ import { PAGE as privacy } from "./privacy.ts";
 import { PAGE as pluginDev } from "./plugin-dev.ts";
 import { PAGE as development } from "./development.ts";
 import { PAGE as glossary } from "./glossary.ts";
-import type { GroupId, Page, T, TBlock, TPage } from "./types.ts";
+import type { Page, T, TBlock, TPage } from "./types.ts";
 
 export type { Page, Section } from "./types.ts";
 
@@ -36,45 +37,7 @@ export const PAGES: TPage[] = [
   commands, config, files, troubleshooting, howItWorks, privacy, pluginDev, development, glossary,
 ];
 
-export const GROUPS: { id: GroupId; title: [string, string, string] }[] = [
-  { id: "start", title: ["Start here", "С чего начать", "Buradan başla"] },
-  { id: "use", title: ["Using PhoeCord", "Как пользоваться", "PhoeCord'u kullanmak"] },
-  { id: "reference", title: ["Reference", "Справочник", "Başvuru"] },
-  { id: "inside", title: ["Under the hood", "Как это устроено", "Perde arkası"] },
-  { id: "developers", title: ["For developers", "Для разработчиков", "Geliştiriciler için"] },
-];
-
-/** Where each section of the one-page wiki (up to December 2026) is now: `/wiki/#install` still lands. */
-export const MOVED: Record<string, string> = {
-  overview: "/wiki/start#overview",
-  "quick-start": "/wiki/start#quick-start",
-  requirements: "/wiki/start#requirements",
-  install: "/guides/install-phoecord",
-  launch: "/wiki/launch#launch",
-  bypass: "/wiki/bypass#bypass",
-  "plugins-use": "/wiki/plugins#plugins-use",
-  "settings-pages": "/wiki/settings#settings-pages",
-  "plugin-notes": "/wiki/plugins",
-  "vencord-migration": "/wiki/updates#vencord-migration",
-  commands: "/wiki/commands#commands",
-  config: "/wiki/config#config",
-  themes: "/wiki/themes#themes",
-  "how-it-works": "/wiki/how-it-works#how-it-works",
-  security: "/wiki/privacy#security",
-  data: "/wiki/files#data",
-  troubleshooting: "/wiki/troubleshooting#troubleshooting",
-  "plugin-dev": "/wiki/plugin-dev#plugin-dev",
-  events: "/wiki/plugin-dev#events",
-  rights: "/wiki/plugin-dev#rights",
-  publishing: "/wiki/plugin-dev#publishing",
-  porting: "/wiki/plugin-dev#porting",
-  build: "/wiki/development#build",
-  contributing: "/wiki/development#contributing",
-  releases: "/wiki/development#releases",
-  glossary: "/wiki/glossary#glossary",
-};
-
-/** The address of the wiki's index or of one page of it. */
+/** The address of the wiki, or of a topic of it. */
 export function wikiPath(lang: Lang, slug = ""): string {
   return `${t(lang).prefix}/wiki${slug && `/${slug}`}`;
 }

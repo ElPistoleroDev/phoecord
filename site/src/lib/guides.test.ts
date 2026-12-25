@@ -69,11 +69,11 @@ test("links in the guides, the FAQ and the wiki lead to pages and sections that 
   /** Every page and the anchors on it; `null` where this test does not know them (check-dist.mjs does). */
   const pages = new Map<string, Set<string> | null>();
   for (const l of LANGS) {
-    for (const p of ["/", "/plugins", "/download", "/wiki", "/credits", "/about"]) pages.set(page(t(l).prefix + p), null);
+    for (const p of ["/", "/plugins", "/download", "/credits", "/about"]) pages.set(page(t(l).prefix + p), null);
     for (const p of loadPlugins()) pages.set(page(`${t(l).prefix}/plugins/${p.slug}`), new Set());
     pages.set(page(guidePath(l)), new Set(["faq", ...FAQ[l].flatMap((c) => [c.id, ...c.items.map((i) => i.id)])]));
     for (const g of GUIDES[l]) pages.set(page(guidePath(l, g.slug)), new Set());
-    for (const w of wikiPages(l)) pages.set(page(wikiPath(l, w.slug)), new Set(w.sections.map((s) => s.id)));
+    pages.set(page(wikiPath(l)), new Set(["install", ...wikiPages(l).flatMap((w) => [w.slug, ...w.sections.map((s) => s.id)])]));
   }
   for (const l of LANGS) {
     for (const [where, content] of Object.entries({ guides: GUIDES[l], faq: FAQ[l], wiki: wikiPages(l) })) {
