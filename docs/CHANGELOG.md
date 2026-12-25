@@ -55,6 +55,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - With several accounts signed in and PhoeCord working inside Discord (no proxy), the second part of a sign-in (`READY_SUPPLEMENTAL`) counts for the account that signed in, not for the one that last opened a channel.
 - A chat bar button that is switched off (`showButton`) no longer takes one of the four places.
 - Linux Discord Phoenix Canary 2.0.102216: PhoeCord finds the open server in the server list and the clip pipeline's `vapostproc` lookup again, so every locator the build needs is found (325 of 325; issue 1323).
+- BetterGifAltText (4.5.2): a GIF whose name says nothing without its digits, such as `image0.gif` or `12345.gif`, gets its whole file name (`GIF - image0.gif`) instead of "GIF - image" or just "GIF"; other names stay as they were. A GIF posted as a bare link to a Discord file gets its alt text too. Thanks to UnLedMann for the report.
 
 ## [1.5.11] - 2026-12-25
 

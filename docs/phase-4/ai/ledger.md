@@ -37,3 +37,4 @@ Ruling: Phase 4 ships as one release, 1.6.0, after every task in it is closed, n
 2026-12-25 | 4.5.1 | added | ibryew | ChannelTabs, P.86 before
 2026-12-25 | 4.5.2 | added | jinjer | BetterGifAltText shows the file name instead of "image"
 Ruling: ChannelTabs is taken up again, by ibryew; BetterGifAltText shows the file name instead of "image", by jinjer (owner Nanda, 2026-12-25, "ChannelTabs делай на ibryew / BetterGifAltText: показывать имя файла вместо «image» ... Давай на jinjer" (translated: "give ChannelTabs to ibryew / BetterGifAltText: show the file name instead of 'image' ... give it to jinjer")) — why: users asked for both — risk: ChannelTabs is weeks of RE; neither holds 1.6.0 back
+2026-12-25 | 4.5.2 | complete | jinjer | BetterGifAltText: the whole file name when the rest says nothing; bare links to Discord files too, as an embed's picture has a `description` (Discord's API docs); not seen live
