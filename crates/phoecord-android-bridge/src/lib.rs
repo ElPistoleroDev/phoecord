@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use guests::Guests;
 use phoecord_core::Val;
-use phoecord_transport::{Effects, Engine};
+use phoecord_transport::{Effects, Engine, account};
 
 pub use names::Names;
 
@@ -104,12 +104,23 @@ impl Bridge {
 
     /// When [`Bridge::fire_timers`] has something to do; it may change with every call above.
     pub fn next_timer(&self) -> Option<Instant> {
-        None
+        self.engine.shared.timers.next_due()
     }
 
     /// Runs the plugins' timers due at `now`; the guests that have events to take afterwards.
-    pub fn fire_timers(&self, _now: Instant) -> Vec<i64> {
-        Vec::new()
+    pub fn fire_timers(&self, now: Instant) -> Vec<i64> {
+        for (account, plugin, tag) in self.engine.shared.timers.take_due(now) {
+            let effects = self.engine.fire_timer_as(account, &plugin, &tag);
+            self.lose_frames(effects.frames.len());
+            for local in effects.locals {
+                // A timer set by a gateway event has no account: the channel tells it.
+                let account = effects.account.or_else(|| self.account_of(&local));
+                let guest = self.guests.of(account);
+                let lost = guest.map_or(1, |g| self.guests.queue(g, account, local));
+                self.lose_locals(lost);
+            }
+        }
+        self.guests.waiting()
     }
 
     /// The guest is destroyed, and its number may be given to another.
@@ -123,6 +134,12 @@ impl Bridge {
             locals: self.lost_locals.load(Ordering::Relaxed),
             frames: self.lost_frames.load(Ordering::Relaxed),
         }
+    }
+
+    /// The account that surely has the channel or server `local` is about.
+    fn account_of(&self, local: &Val) -> Option<u64> {
+        let (channel, guild) = account::place_of(local.str_at(&["t"])?, local.get("d")?);
+        self.engine.account_of_place(channel, guild)
     }
 
     /// What a request queued waits for the guest it came from.

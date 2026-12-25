@@ -165,6 +165,26 @@ impl Guests {
         over
     }
 
+    /// The guest `account` is signed in on, the one that showed itself last if several have it;
+    /// an only guest whatever the account.
+    pub fn of(&self, account: Option<u64>) -> Option<i64> {
+        let state = self.lock();
+        if state.guests.len() == 1 {
+            return state.guests.keys().next().copied();
+        }
+        let account = account?;
+        let having = state.guests.iter();
+        let having = having.filter(|(_, g)| g.accounts.contains(&account));
+        having.max_by_key(|(_, g)| g.seen).map(|(id, _)| *id)
+    }
+
+    /// The guests something waits for.
+    pub fn waiting(&self) -> Vec<i64> {
+        let state = self.lock();
+        let waiting = state.guests.iter().filter(|(_, g)| !g.queue.is_empty());
+        waiting.map(|(id, _)| *id).collect()
+    }
+
     /// Everything that waits for `guest`, which then waits no more.
     pub fn take_queue(&self, guest: i64) -> VecDeque<(Option<u64>, Val)> {
         let mut state = self.lock();

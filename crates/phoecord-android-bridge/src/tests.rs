@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 const NAMES: Names = Names {
     networking: 43,
@@ -578,4 +579,115 @@ fn a_new_session_takes_over_from_a_connection_that_died_in_silence() {
     test.message(GUEST, 8, &ready(901, 20));
     queue();
     assert_eq!(test.taken(GUEST)[0].0, 7);
+}
+
+#[test]
+fn a_timer_reaches_the_guest_that_has_its_channel() {
+    let test = Test::new();
+    let (other, later) = (GUEST + 1, Instant::now() + Duration::from_secs(60));
+    // As if a row drew the marks: MessageLogger then drops the deletion and sends a bare update
+    // from a timer.
+    test.marks.show_in_rows();
+    test.passes(ready(ME, 10));
+    test.message(other, SOCKET, &ready(901, 20));
+    assert_eq!(test.bridge.next_timer(), None);
+    test.message(
+        other,
+        SOCKET,
+        &event("MESSAGE_CREATE", 2, chat(20, 200, "b")),
+    );
+    let new = test.message(
+        other,
+        SOCKET,
+        &event("MESSAGE_DELETE", 3, deletion(20, 200)),
+    );
+    assert_eq!(new[0]["t"], "PHOECORD_DROPPED");
+
+    assert!(test.bridge.next_timer().is_some_and(|due| due < later));
+    assert!(test.bridge.fire_timers(Instant::now()).is_empty());
+    assert_eq!(test.bridge.fire_timers(later), [other]);
+    assert_eq!(test.bridge.next_timer(), None);
+    assert_eq!(test.taken(GUEST), []);
+    assert_eq!(test.taken(other), [(SOCKET, "MESSAGE_UPDATE".to_string())]);
+}
+
+#[test]
+fn a_closed_guest_is_forgotten() {
+    let test = Test::new();
+    test.marks.show_in_rows();
+    test.passes(ready(ME, 10));
+    test.passes(event("MESSAGE_CREATE", 2, chat(10, 100, "a")));
+    test.gateway(event("MESSAGE_DELETE", 3, deletion(10, 100)));
+    test.request(Some(GUEST), 1, TOKEN, "POST", "/queue");
+    test.bridge.closed(GUEST);
+    assert_eq!(test.taken(GUEST), []);
+    // The timer it left has nobody to go to.
+    let later = Instant::now() + Duration::from_secs(60);
+    assert!(test.bridge.fire_timers(later).is_empty());
+    assert_eq!(test.bridge.dropped().locals, 1);
+    // Its number, given to another: no connection is known of that one.
+    test.request(Some(GUEST), 1, TOKEN, "POST", "/queue");
+    assert_eq!(test.bridge.dropped().locals, 2);
+}
+
+#[test]
+fn two_guests_do_not_mix() {
+    let test = Test::new();
+    let other = GUEST + 1;
+    test.passes(ready(ME, 10));
+    test.message(other, 6, &ready(901, 20));
+    // The same request number on both.
+    test.request(Some(GUEST), 1, TOKEN, "POST", "/queue");
+    test.request(Some(other), 1, "OTAx.x.y", "GET", "/channels/20/messages");
+    assert_eq!(test.taken(other), []);
+    assert_eq!(test.taken(GUEST), [(SOCKET, "LOCAL".to_string())]);
+    let page = json!([chat(20, 200, "b")]).to_string();
+    let batch = [answer(1, 200, page.as_bytes())];
+    test.bridge.closed(GUEST);
+    assert_eq!(test.records(GUEST, &batch), batch);
+    test.records(other, &batch);
+    let new = test.message(other, 6, &event("MESSAGE_DELETE", 3, deletion(20, 200)));
+    assert!(content(&new[0]).starts_with("b\n"));
+}
+
+/// What a batch costs. `cargo test --release -p phoecord-android-bridge -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn what_batches_cost() {
+    let test = Test::new();
+    let channel = |id: u64| {
+        json!({"id": id.to_string(), "type": 0, "name": format!("channel-{id}"),
+            "topic": "Something about this channel, as people write it", "position": 3,
+            "permission_overwrites": [{"id": "1", "type": 0, "allow": "0", "deny": "1024"}]})
+    };
+    let guild = |id: u64| {
+        let channels: Vec<Value> = (0..150).map(|c| channel(id * 1000 + c)).collect();
+        json!({"id": id.to_string(), "name": "A server", "channels": channels, "emojis": []})
+    };
+    let guilds: Vec<Value> = (1..=100).map(guild).collect();
+    let d = json!({"user": {"id": ME.to_string()}, "guilds": guilds});
+    let bytes = |records: &[Vec<u8>]| with_events(&[], records).unwrap();
+    let measure = |what: &str, times: u32, batch: &[u8]| {
+        let started = Instant::now();
+        for _ in 0..times {
+            assert_eq!(test.bridge.on_dispatch(GUEST, batch), None);
+        }
+        let each = started.elapsed() / times;
+        eprintln!("{what}, {} bytes: {each:?}", batch.len());
+    };
+    let ready = bytes(&[ws(SOCKET, &event("READY", 1, d))]);
+    measure("READY", 10, &ready);
+    let message = bytes(&[ws(
+        SOCKET,
+        &event("MESSAGE_CREATE", 2, chat(10, 100, "hello")),
+    )]);
+    measure("one message", 10_000, &message);
+    let other = vec![host_event(9, &[], &[0; 200]); 20];
+    measure("20 other events", 100_000, &bytes(&other));
+    let picture = [answer(1, 200, &vec![0; 4 << 20])];
+    measure("an answer nobody asked for", 100_000, &bytes(&picture));
+    let mut off = Config::default();
+    off.set_enabled("message_logger", false).unwrap();
+    test.bridge.engine().apply(off);
+    measure("READY that no plugin wants", 100_000, &ready);
 }
