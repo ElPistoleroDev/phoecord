@@ -204,8 +204,8 @@ pub fn checked(ix: &Index<'_>) -> Found<FolderGrid> {
     })
 }
 
-/// The grid is the loader of [`MEDIA_BADGE`] that only the loader of
-/// [`rail::FOLDER`] calls, from `GRID_SITES` places. `img_new` is `img(&str)`
+/// The grid is the loader of [`MEDIA_BADGE`] that only the function
+/// that draws a folder ([`rail::folders`]) calls, from `GRID_SITES` places. `img_new` is `img(&str)`
 /// from [`crate::locate::image::img_builders`].
 ///
 /// 2.0.100825 has the folder load the id and hand it to the grid as a `&str`,
@@ -215,7 +215,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
     const NAME_REACH: usize = 0x80;
     /// The longest outlined stub, in instructions.
     const OUTLINED: usize = 12;
-    let folders = rail::loader(ix, rail::FOLDER)?;
+    let folders = rail::folders(ix)?;
     // macOS 2.0.100825 loads the id in an outlined stub, which stands for
     // the calls to it.
     let loads = ix

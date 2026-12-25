@@ -13,6 +13,8 @@ use crate::{
 pub const HOME: &[u8] = b"rail-home";
 /// A server folder's element id.
 pub const FOLDER: &[u8] = b"rail-folder";
+/// The element id of a server folder's context menu, which the same function names.
+const FOLDER_MENU: &[u8] = b"folder-menu";
 /// The list's element id, which the server list's render names it with.
 pub const LIST: &[u8] = b"rail-list";
 /// The list state's source, whose `RefCell` borrow panics `remeasure` names.
@@ -48,11 +50,12 @@ pub struct List {
 /// out`, which draws the server list's entry `index`: Home first, then the
 /// notifications, the servers and the folders.
 ///
-/// It is the one function that loads both Home's and a folder's element ids,
-/// with `ENTRY_CALLERS` callers.
+/// It is the one function that loads Home's element id and draws a folder
+/// ([`folders`]), itself or in a callee only it calls, with `ENTRY_CALLERS`
+/// callers.
 pub fn item(ix: &Index<'_>) -> Found<usize> {
     let home = loader(ix, HOME)?;
-    let folder = loader(ix, FOLDER)?;
+    let folder = folders(ix)?;
     // Build 2383 draws folders in a callee of the entry's own.
     let outlined = || {
         ix.func(folder)
@@ -106,7 +109,14 @@ pub struct OpenServer {
 pub fn open_server(ix: &Index<'_>) -> Found<OpenServer> {
     let item = item(ix)?;
     let rail = ix.isa.slot_arg(0).ok_or("no register for the rail")?;
-    let steps = ix.func(item)?.steps();
+    let fields = open_fields(&ix.func(item)?.steps(), rail);
+    let field = one("the open server's field in the server list", &fields)?;
+    Ok(OpenServer { item, field })
+}
+
+/// The offsets [`open_server`] is read at in the entry function's `steps`, `rail` being the
+/// register the function takes the rail in.
+fn open_fields(steps: &[Step], rail: Reg) -> Vec<isize> {
     // The function is large and branches a lot, so a straight walk loses the rail's register to
     // writes on other paths: the rail is the argument register and the register it is copied into
     // at the head, before anything else is written to it.
@@ -125,6 +135,86 @@ pub fn open_server(ix: &Index<'_>) -> Found<OpenServer> {
         }
     }
     let held = |at: usize, reg: Reg| copies & 1 << reg != 0 || (reg == rail && at < kept);
+    let fields = tagged_words(steps, held);
+    if !fields.is_empty() {
+        return fields;
+    }
+    // Linux Canary 2.0.102209 keeps the rail in the frame and loads it again where it is needed.
+    let runs = reloads(steps, held);
+    tagged_words(steps, |at, reg| {
+        runs.iter()
+            .any(|&(from, to, run)| run == reg && from < at && at <= to)
+    })
+}
+
+/// The stack pointer on x86-64.
+const RSP: Reg = 4;
+
+/// Where a register holds the rail again, loaded from the frame word the head kept it in: `(load,
+/// last step it holds in, register)`. Only a word that nothing else in the function writes, or
+/// takes the address of, and only up to the register's next write, a call or a jump away.
+fn reloads(steps: &[Step], held: impl Fn(usize, Reg) -> bool) -> Vec<(usize, usize, Reg)> {
+    let kept_at = steps
+        .iter()
+        .enumerate()
+        .take(HEAD)
+        .find_map(|(at, step)| match step.op {
+            Op::Store {
+                value: Value::Reg(reg),
+                base: RSP,
+                offset,
+                size: 8,
+            } if held(at, reg) => Some((at, offset)),
+            _ => None,
+        });
+    let Some((kept_at, slot)) = kept_at else {
+        return Vec::new();
+    };
+    let overlaps = |offset: isize, size: u8| offset < slot + 8 && slot < offset + isize::from(size);
+    let changed = steps.iter().enumerate().any(|(at, step)| match step.op {
+        Op::Store {
+            base: RSP,
+            offset,
+            size,
+            ..
+        } => at != kept_at && overlaps(offset, size),
+        Op::Offset {
+            base: RSP, offset, ..
+        } => offset == slot,
+        _ => false,
+    });
+    if changed {
+        return Vec::new();
+    }
+    steps
+        .iter()
+        .enumerate()
+        .skip(kept_at + 1)
+        .filter_map(|(at, step)| match step.op {
+            Op::Load {
+                reg,
+                base: RSP,
+                offset,
+                size: 8,
+            } if offset == slot => {
+                let to = steps[at + 1..]
+                    .iter()
+                    .position(|step| {
+                        step.writes & 1 << reg != 0
+                            || flow::calls(step)
+                            || matches!(step.op, Op::Jump(_))
+                    })
+                    .map_or(steps.len(), |after| at + 1 + after);
+                Some((at, to, reg))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The offsets of the word pairs loaded through a register `held` says holds the rail at a step,
+/// whose first word is compared with 1.
+fn tagged_words(steps: &[Step], held: impl Fn(usize, Reg) -> bool) -> Vec<isize> {
     // Every word read through the rail: (step, register, offset).
     let mut words: Vec<(usize, Reg, isize)> = Vec::new();
     for (at, step) in steps.iter().enumerate() {
@@ -159,8 +249,7 @@ pub fn open_server(ix: &Index<'_>) -> Found<OpenServer> {
         .collect::<Vec<_>>();
     fields.sort_unstable();
     fields.dedup();
-    let field = one("the open server's field in the server list", &fields)?;
-    Ok(OpenServer { item, field })
+    fields
 }
 
 /// Whether `tag` is compared with 1 within [`TAG_REACH`] of `steps`, before
@@ -440,6 +529,21 @@ fn until_written(steps: &[Step], reg: Reg) -> &[Step] {
     &steps[..end]
 }
 
+/// The function that draws a server folder: the one loading [`FOLDER`].
+///
+/// Canary 2.0.102209 reads the entries' ids out of a table indexed by the
+/// entry's kind, so no code loads a folder's own. There, and only when nothing
+/// loads it, it is the one function loading [`FOLDER_MENU`], which is the same
+/// function on the builds that have both.
+pub(crate) fn folders(ix: &Index<'_>) -> Found<usize> {
+    let ids = ix.text(FOLDER);
+    let loaded = ids.iter().any(|&at| !ix.loads_of(at..at + 1).is_empty());
+    if ids.is_empty() || loaded {
+        return loader(ix, FOLDER);
+    }
+    loader(ix, FOLDER_MENU)
+}
+
 /// The one function loading `key`. Ids sit back to back without a NUL, so
 /// this counts loads of the id's first byte, as `counts` does.
 pub(crate) fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
@@ -457,4 +561,63 @@ pub(crate) fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
     funcs.sort_unstable();
     funcs.dedup();
     one(&format!("{name} loader"), &funcs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    /// `rsi`, the rail under System V.
+    const RAIL: Reg = 6;
+
+    /// Linux Canary 2.0.102209: the rail put into the frame at the head.
+    const KEEP: [u8; 5] = [0x48, 0x89, 0x74, 0x24, 0x08]; // mov [rsp+8], rsi
+    /// And read back for the open server.
+    const READ: [u8; 23] = [
+        0x48, 0x8B, 0x44, 0x24, 0x08, // mov rax, [rsp+8]
+        0x48, 0x8B, 0x88, 0x58, 0x07, 0, 0, // mov rcx, [rax+0x758]
+        0x48, 0x8B, 0x80, 0x60, 0x07, 0, 0, // mov rax, [rax+0x760]
+        0x48, 0x83, 0xF9, 0x01, // cmp rcx, 1
+    ];
+    const CLEAR_RSI: [u8; 2] = [0x31, 0xF6]; // xor esi, esi
+
+    fn fields(parts: &[&[u8]]) -> Vec<isize> {
+        let code = parts.concat();
+        let end = BASE + code.len();
+        let isa = Isa::X86_64 { win64: false };
+        open_fields(&op::decode(&image(Format::Elf, code), isa, BASE, end), RAIL)
+    }
+
+    #[test]
+    fn the_open_server_is_read_through_a_rail_kept_in_the_frame() {
+        assert_eq!(fields(&[&KEEP, &CLEAR_RSI, &READ]), [0x758]);
+    }
+
+    #[test]
+    fn a_frame_word_that_is_not_only_the_rail_is_not_read_through() {
+        // Something else was kept there.
+        assert!(fields(&[&CLEAR_RSI, &KEEP, &READ]).is_empty());
+        // mov [rsp+8], rdi: written again.
+        let again = [0x48, 0x89, 0x7C, 0x24, 0x08];
+        assert!(fields(&[&KEEP, &CLEAR_RSI, &again, &READ]).is_empty());
+        // mov dword [rsp+12], 0: half of it written.
+        let half = [0xC7, 0x44, 0x24, 0x0C, 0, 0, 0, 0];
+        assert!(fields(&[&KEEP, &CLEAR_RSI, &half, &READ]).is_empty());
+        // lea rdi, [rsp+8]: handed out to be written.
+        let lent = [0x48, 0x8D, 0x7C, 0x24, 0x08];
+        assert!(fields(&[&KEEP, &CLEAR_RSI, &lent, &READ]).is_empty());
+    }
+
+    #[test]
+    fn a_reloaded_register_holds_the_rail_until_it_is_written() {
+        // xor eax, eax after the reload.
+        assert!(fields(&[&KEEP, &CLEAR_RSI, &READ[..5], &[0x31, 0xC0], &READ[5..]]).is_empty());
+    }
 }

@@ -1057,3 +1057,42 @@ fn the_message_box_is_read_from_its_render_on_the_given_builds() {
         }
     }
 }
+
+/// A server folder's drawing function read from its menu's id, as on Canary 2.0.102209, where no
+/// code loads `rail-folder` any more: on every build that still loads it, both ids name the same
+/// one function.
+#[test]
+fn the_folder_menu_id_names_the_folder_renderer_on_the_given_builds() {
+    let builds = ["PHOECORD_PHOENIX_EXE", "PHOECORD_PHOENIX_ELF"].map(std::env::var_os);
+    for path in builds.iter().flatten().flat_map(std::env::split_paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        let loaders = |id: &[u8]| {
+            let sites = ix
+                .text(id)
+                .into_iter()
+                .flat_map(|at| ix.loads_of(at..at + 1))
+                .map(|(site, _)| site)
+                .collect::<Vec<_>>();
+            ix.funcs(sites)
+                .iter()
+                .map(|func| func.start)
+                .collect::<Vec<_>>()
+        };
+        let (folder, menu) = (loaders(b"rail-folder"), loaders(b"folder-menu"));
+        eprintln!("{name}: rail-folder {folder:x?}, folder-menu {menu:x?}");
+        assert_eq!(menu.len(), 1, "{name}");
+        if !folder.is_empty() {
+            assert_eq!(folder, menu, "{name}");
+        }
+        let item = phoecord_sigs::locate::rail::item(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            ix.func(menu[0]).is_ok_and(|func| func.start == item
+                || func.callers().iter().all(|caller| caller.start == item)),
+            "{name}"
+        );
+    }
+}
