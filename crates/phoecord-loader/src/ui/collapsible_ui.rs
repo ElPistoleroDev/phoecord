@@ -256,8 +256,6 @@ pub struct Effect {
     pub rail: bool,
     /// The channel column's width it is told, when not its own.
     pub column: Option<f32>,
-    /// The user panel floats over the page: the lists, which it stands in, are painted after it.
-    pub over: bool,
 }
 
 impl Effect {
@@ -346,7 +344,6 @@ impl Effect {
             css: Some(css),
             rail: servers,
             column: channels.then_some(gap),
-            over: channels && keep_panel,
         }
     }
 }
@@ -684,7 +681,6 @@ mod tests {
                 // Out of the column it has a width of its own, and the message box moves over.
                 let floats = e.css.unwrap().contains("width: 264px");
                 assert_eq!(floats, parts.contains(&Part::Channels), "{parts:?}");
-                assert_eq!(e.over, floats, "{parts:?}");
             }
             let e = Effect::of(now(parts), Look::default());
             assert!(hides(&parse(e.css.as_deref().unwrap()), &HOST), "{parts:?}");

@@ -785,16 +785,8 @@ unsafe fn run(call: Call) -> usize {
             crate::hooks::server_row::lay_out(&call);
         });
     }
-    // SAFETY: the caller's call.
-    #[cfg(all(native_hooks, target_arch = "x86_64"))]
-    let body = unsafe { crate::hooks::collapsible_ui::body(&call) };
     // SAFETY: the caller's call, its places passed on unchanged.
     let layout_id = unsafe { call.pass() };
-    #[cfg(all(native_hooks, target_arch = "x86_64"))]
-    if let Some(div) = body {
-        // SAFETY: laid out just now, painted later in this frame.
-        unsafe { crate::hooks::collapsible_ui::raise(div) };
-    }
     if let Some(entry) = entered.and_then(|e| e.entry) {
         keep(layout_id as u64, entry);
     }
