@@ -10,8 +10,9 @@
 //! that Discord places from them follows: the chat, the resize handle, the user panel.
 //!
 //! **A call.** The panel at the bottom left holds mute and "Disconnect". While you are in a call,
-//! and while it is not known whether you are, it is never hidden: with the channel list gone it
-//! floats over the chat's corner, and the message box moves out from under it.
+//! and while it is not known whether you are, it is never hidden, and neither is the channel list it
+//! stands in: Discord paints the page over the lists, so a panel left alone there would lie under
+//! the page.
 //!
 //! **Themes.** The rules are read after the theme's and win over them. A theme that draws the
 //! lists as islands with gaps of its own (Midnight, system24) puts the server list further right
@@ -38,12 +39,6 @@ pub const RAIL: f32 = 64.0;
 pub const RAIL_BORDER: f32 = 1.0;
 /// Between the islands of a theme that gives the server list a width of its own.
 const ISLAND_GAP: f32 = 12.0;
-/// The floating user panel: Discord's own place, and the least width its buttons need.
-const PANEL_LEFT: f32 = 8.0;
-const PANEL_WIDTH: f32 = 264.0;
-/// How much of the floating panel in a call stands higher than the message box beside it.
-const PANEL_OVER_BOX: f32 = 96.0;
-
 /// Which parts are hidden.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hidden([bool; Part::ALL.len()]);
@@ -265,9 +260,10 @@ impl Effect {
             return Effect::default();
         }
         let gone = |part| hidden.has(part) && !now.revealed;
-        let (servers, channels) = (gone(Part::Servers) && !now.row, gone(Part::Channels));
-        let gap = look.gap(servers || now.row);
         let keep_panel = now.in_call != Some(false);
+        let servers = gone(Part::Servers) && !now.row;
+        let channels = gone(Part::Channels) && !keep_panel;
+        let gap = look.gap(servers || now.row);
         // Matches nothing: it keeps the engine's hooks in while the lists are back for a while, so
         // that the pointer never waits for them.
         let mut css = String::from("#phoecord-collapsible { opacity: 1; }\n");
@@ -322,17 +318,7 @@ impl Effect {
             // Room Discord keeps under the channels for the panel.
             css.push_str("#sidebar-nav > #channels { padding-bottom: 0; }\n");
         }
-        if channels && keep_panel {
-            let chat = if servers || now.row { 0.0 } else { RAIL } + RAIL_BORDER + gap;
-            let _ = write!(
-                css,
-                "#user-panels-host {{ left: {PANEL_LEFT}px; bottom: {PANEL_LEFT}px; width: \
-                 {PANEL_WIDTH}px; margin: 0; padding: 0; }}\n\
-                 #phoecord-spotify-card {{ margin: 0; }}\n\
-                 #composer-area {{ padding-left: {}px; margin-top: {PANEL_OVER_BOX}px; }}\n",
-                2.0 * PANEL_LEFT + PANEL_WIDTH - chat,
-            );
-        } else if servers && !panel && look.inset_panel {
+        if servers && !channels && !panel && look.inset_panel {
             // Midnight's insets count the server list's width in: the card keeps to the channel
             // list's island without it.
             css.push_str(
@@ -678,27 +664,13 @@ mod tests {
                 let css = parse(e.css.as_deref().unwrap());
                 assert!(!hides(&css, &HOST), "{parts:?} {in_call:?}");
                 assert!(!hides(&css, &["user-panels-host", "user-panels"]));
-                // Out of the column it has a width of its own, and the message box moves over.
-                let floats = e.css.unwrap().contains("width: 264px");
-                assert_eq!(floats, parts.contains(&Part::Channels), "{parts:?}");
+                // The list it stands in stays too, at its own width.
+                assert!(!hides(&css, &SIDEBAR), "{parts:?} {in_call:?}");
+                assert_eq!(e.column, None, "{parts:?} {in_call:?}");
             }
             let e = Effect::of(now(parts), Look::default());
             assert!(hides(&parse(e.css.as_deref().unwrap()), &HOST), "{parts:?}");
         }
-    }
-
-    #[test]
-    fn the_message_box_clears_the_floating_panel() {
-        let css = |parts: &[Part]| {
-            let n = Now {
-                in_call: Some(true),
-                ..now(parts)
-            };
-            Effect::of(n, Look::default()).css.unwrap()
-        };
-        // The panel ends at 272; the chat starts at 65, or at 1 without the server list.
-        assert!(css(&[Part::Channels]).contains("padding-left: 215px"));
-        assert!(css(&[Part::Servers, Part::Channels]).contains("padding-left: 279px"));
     }
 
     #[test]
