@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- The terms of use moved from the repository's root to `docs/TERMS.md` and `docs/TERMS.ru.md`; the text, and where the archives put it, are the same. 115 old documents were deleted.
+- The site's plugin list names the release each plugin came with and filters by it, in place of the plan for 1.0.
 - The build watch checks Discord's macOS builds too and opens an issue when a new one lost something PhoeCord finds on a build it works on.
 
 ## [1.5.11] - 2026-12-25
