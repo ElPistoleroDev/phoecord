@@ -14,6 +14,7 @@ use phoecord_loader::theme::{fetch, user_theme_path};
 use phoecord_proxy::config::Config;
 
 /// What a fetch of this module ended with.
+#[derive(Debug)]
 pub enum Done {
     Looked(Result<Box<Preview>, LinkError>),
     Updated {
