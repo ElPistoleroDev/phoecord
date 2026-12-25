@@ -62,6 +62,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("web_screen_share", "1.5.8"),
     ("wait_for_slot", "1.6.0"),
     ("voice_time_machine", "1.6.0"),
+    ("split_large_messages", "1.5.12"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

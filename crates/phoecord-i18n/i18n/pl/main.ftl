@@ -194,6 +194,7 @@ plugin-desc-no_profile_themes = Usuwa motywy profilu Nitro wszystkim oprócz cie
 plugin-desc-fake_profile_themes = Pokazuje kolory motywu profilu ukryte przez ludzi w opisie
 plugin-desc-text_replace = Zamieniaj tekst w wysyłanych wiadomościach
 plugin-desc-ansi_colors = Kolorowy tekst w blokach kodu ansi, które wysyłasz
+plugin-desc-split_large_messages = Wiadomość dłuższa niż limit jest wysyłana jako kilka wiadomości (Phoenix)
 plugin-desc-normalize_message_links = Usuwa canary. i ptb. z linków do wiadomości, które wysyłasz
 plugin-desc-send_timestamps = Zamienia `12:34` w twoich wiadomościach na znacznik czasu Discorda
 plugin-desc-anonymise_file_names = Anonimizuje nazwy przesyłanych plików

@@ -48,6 +48,7 @@ pub const KNOWN: &[&str] = &[
     "no_server_emojis",
     "quick_switcher_filter",
     "read_receipts",
+    "split_large_messages",
     "spotify_controls",
     "implicit_relationships",
     "message_latency",
@@ -2318,6 +2319,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-character-counter-color-effects",
         )],
+        "split_large_messages" => vec![
+            SettingSpec::new(
+                crate::split_large_messages::SETTING_MAX,
+                SettingKind::Number,
+                Val::Int(crate::split_large_messages::MAX_PARTS),
+                "setting-split-large-messages-max-parts",
+            ),
+            SettingSpec::new(
+                crate::split_large_messages::SETTING_DELAY,
+                SettingKind::Number,
+                Val::Int(crate::split_large_messages::DELAY),
+                "setting-split-large-messages-delay",
+            ),
+        ],
         "composer_select" => vec![SettingSpec::new(
             "wholeText",
             SettingKind::Bool,

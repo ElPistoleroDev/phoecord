@@ -191,6 +191,7 @@ plugin-desc-no_profile_themes = Removes Nitro profile themes from everyone but y
 plugin-desc-fake_profile_themes = Shows profile theme colours that people hide in their bio
 plugin-desc-text_replace = Replace text in the messages you send
 plugin-desc-ansi_colors = Coloured text in the ansi code blocks you send
+plugin-desc-split_large_messages = A message over the limit goes out as several messages (Phoenix)
 plugin-desc-normalize_message_links = Remove canary. and ptb. from the message links you send
 plugin-desc-send_timestamps = Turn `12:34` in your messages into a Discord timestamp
 plugin-desc-anonymise_file_names = Anonymise uploaded file names

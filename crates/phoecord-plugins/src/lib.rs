@@ -168,6 +168,7 @@ pub mod silent_typing;
 pub mod sort_friend_requests;
 pub mod soundboard_sound;
 pub mod soundboard_to_voice;
+pub mod split_large_messages;
 pub mod spoiler_mode;
 pub mod spotify_controls;
 pub mod spotify_share_commands;
@@ -1661,6 +1662,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_activities",
         "tr",
         include_str!("../i18n/tr/better_activities.ftl"),
+    ),
+    (
+        "split_large_messages",
+        "en",
+        include_str!("../i18n/en/split_large_messages.ftl"),
+    ),
+    (
+        "split_large_messages",
+        "ru",
+        include_str!("../i18n/ru/split_large_messages.ftl"),
+    ),
+    (
+        "split_large_messages",
+        "pl",
+        include_str!("../i18n/pl/split_large_messages.ftl"),
+    ),
+    (
+        "split_large_messages",
+        "es",
+        include_str!("../i18n/es/split_large_messages.ftl"),
+    ),
+    (
+        "split_large_messages",
+        "tr",
+        include_str!("../i18n/tr/split_large_messages.ftl"),
     ),
     (
         "ansi_colors",
@@ -4049,6 +4075,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(status_presets),
         // Last, so every other plugin reads the names Discord sent, and a request is looked at
         // after all of them.
+        // After every plugin that changes what you send: it cuts the text they made.
+        Box::new(split_large_messages::SplitLargeMessages::new()),
         Box::new(if observer {
             edit_users::EditUsers::observer()
         } else {

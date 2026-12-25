@@ -191,6 +191,7 @@ plugin-desc-no_profile_themes = Senin dışında herkesin Nitro profil temasın�
 plugin-desc-fake_profile_themes = Kişilerin biyografilerine gizlediği profil teması renklerini gösterir
 plugin-desc-text_replace = Gönderdiğin mesajlardaki metinleri değiştirir
 plugin-desc-ansi_colors = Gönderdiğin ansi kod bloklarında renkli metin
+plugin-desc-split_large_messages = Sınırı aşan mesaj birkaç mesaj olarak gönderilir (Phoenix)
 plugin-desc-normalize_message_links = Gönderdiğin mesaj bağlantılarından canary. ve ptb. kısımlarını çıkarır
 plugin-desc-send_timestamps = Mesajlarındaki `12:34` gibi saatleri Discord zaman damgasına çevirir
 plugin-desc-anonymise_file_names = Yüklenen dosyaların adlarını anonimleştirir
