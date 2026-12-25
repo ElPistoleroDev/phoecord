@@ -1224,3 +1224,36 @@ fn text_replace_card_has_settings_cog_and_modal_renders_tester_and_sections() {
     apply_text_replace(&mut cfg, &edit).unwrap();
     assert_eq!(text_replace::Rules::from_config(&cfg).string[0].find, "teh");
 }
+
+#[test]
+fn a_safe_start_has_its_card_on_the_pages_until_a_choice_is_made() {
+    let safe = crate::safe_mode::Safe {
+        at: 1,
+        why: crate::safe_mode::Why::Failed,
+        suspect: None,
+        watcher: 1,
+        choice: None,
+    };
+    let tr = phoecord_i18n::Localizer::new("en");
+    let mut state = State {
+        safe: Some(safe_mode::words(&safe, &tr, str::to_string)),
+        ..State::default()
+    };
+    let config = Config::default();
+    let page = phoecord(&state, &config, &ui);
+    assert_unique(&page);
+    for (choice, ..) in safe_mode::CHOICES {
+        assert!(has(&page, &Press::Safe(choice)));
+        assert!(has(&list(&state, &config, 0), &Press::Safe(choice)));
+    }
+    assert!(has(&page, &Press::SafeMode), "the switch");
+    let effect = state.press(&Press::Safe(Choice::KeepOff), true);
+    assert!(matches!(effect, Some(Effect::Safe(Choice::KeepOff))));
+    let page = phoecord(&state, &config, &ui);
+    assert!(!has(&page, &Press::Safe(Choice::BackOn)));
+    let off = state.press(&Press::SafeMode, false);
+    assert!(matches!(
+        off,
+        Some(Effect::Own(phoecord_page::Edit::SafeMode(false)))
+    ));
+}
