@@ -1,6 +1,6 @@
 # Discord on Android, build 361205: what we found
 
-Read on 25.12.2026 from 361.5 Alpha (`versionCode` 361205), with 359.24 Stable (359024) as the second build. Both carry Discord's own signature. **This is static reading: nothing has been run on a phone.** It checks [`android-facts.md`](android-facts.md) and holds the answer of 5.1.2.
+Read on 25.12.2026 from 361.5 Alpha (`versionCode` 361205), with 359.24 Stable (359024) as the second build. Both carry Discord's own signature. **This is static reading: nothing has been run on a phone.** It checks [`android-facts.md`](android-facts.md) and holds the answers of 5.1.1 and 5.1.2.
 
 ## The answer of 5.1.2: go on
 
@@ -17,8 +17,28 @@ Read on 25.12.2026 from 361.5 Alpha (`versionCode` 361205), with 359.24 Stable (
 - `liblibdiscord_wasm_host.so` (8.5 MB) is the host: JNI, platform services and Discord's updater. The name is misleading, it holds no wasm engine. `libdiscord.so` is the C++ voice engine.
 - The arm64-v8a, armeabi-v7a and x86_64 splits all hold `libapp.so`. Libraries are stored uncompressed, aligned to 16 KB and mapped from the APK (`extractNativeLibs` is false).
 - Start of the libraries: Kotlin loads the host library, then finds and loads the APK's `libapp.so`, and gives its path to the host.
-- The old client and Phoenix share the APK. The choice is read from the app's preferences; how it is made by default is **still open**, and with it 5.1.1.
-- Discord can update `libapp.so` by itself, outside the APK. How such a copy is loaded is open. We have to search the library that is really loaded, never the file in the APK.
+- The old client and Phoenix share the APK. How the choice is made and kept: below, "How Phoenix is chosen and started" (5.1.1).
+- Discord can update `libapp.so` by itself, outside the APK: below, "Discord's own update of `libapp.so`" (5.1.1).
+
+## How Phoenix is chosen and started
+
+Read from the app's Kotlin (jadx on both builds; class names below are 361205's, obfuscated and different on another build, the packages are not). This closes 5.1.1's first half.
+
+- **The switch.** `SharedPreferences` file `discord_fat_client`, key `launch_client`, value `"phoenix"` or `"legacy"`; absent means legacy (`com.discord.phoenix_launch.PhoenixLaunch.b`, enum `ri.j`). A second file, `pk.a.PHOENIX_LAUNCH`'s own prefs, holds `rollout_owner_id` and `rollout_client`: a crash-loop escape hatch, not the switch itself.
+- **Who sets it.** `com.discord.phoenix_launch.PhoenixLaunchModule`, a React Native bridge module (`setClient`, `setRollout`, `getState`), called from the old client's own JS. The percentage rollout and the experiment lookup happen there, by numeric id, matching `android-facts.md`'s "looked up by id" note; nothing native picks a side on its own.
+- **The gate, each launch.** `PhoenixLaunch.u(context)`: `launch_client == "phoenix"` **and** `ri.t.a()`, which only checks that `liblog.so`'s `BaseDexClassLoader` already resolves `libdiscord_wasm_host` (i.e. this build and processor split actually ship the Phoenix host) — a capability probe, not a remote flag. Three failed Phoenix launches in a row with no `phoenix_welcome_pending`/`rollout_owner_id` cover (`PhoeCordLaunch.u`'s crash-loop branch) reset the switch to `legacy` by itself.
+- **The activity check.** `PhoenixLaunch.q(context)`: Phoenix's `MainActivity` must resolve in this build's manifest. `android-facts.md`'s "looked up by id" line is about this: older builds could be grepped by an experiment's name string, current ones only by id.
+- **The actual start.** `FatClient.start(application, warm)` → `FatClient.h`, called once per process from `PhoenixLaunch.w`, which also flips `last_launch_client` in `discord_fat_client` to `"phoenix"`/`"legacy"` after the fact (`FatClient.i` reads that key too, so a later push or activity in the same process agrees with the first choice even if the user-set switch changes mid-process).
+- **Our loader runs regardless.** Its `.init_array` constructor fires when `libapp.so` is `dlopen`'d, which only happens after `u()`+`q()` pick Phoenix; getting Phoenix selected by default is a JS/experiment matter (out of this trial's scope), not something the loader or patcher need to force.
+
+## Discord's own update of `libapp.so`
+
+`com.discord.nativeapp.ota.OtaRuntime` and `bi.m` (jadx names on 361205). Closes 5.1.1's second half.
+
+- `OtaRuntime.nativeApplyNative` is a binary patch applied to a known base `libapp.so` (by SHA-256 and size of base, patch and result), writing a new file; `libdiscord_wasm_host`'s own updater drives it, outside the APK entirely.
+- Finding the library that is *really* loaded, never trusting the file in the APK: `bi.m.l` takes a list of candidate APK paths, keeps a JSON manifest (`key`, `abi`, `sha256`, `size`, `apk`, `offset`) cached by key, and otherwise scans each candidate for an uncompressed `lib/<abi>/libapp.so` zip entry, verifying it by CRC-32 and SHA-256 as it reads it once. The `offset` it records is the entry's position in that APK file: Phoenix's host maps the library straight out of the APK (or the OTA file) at that offset, the same way our patcher's own split reading does.
+- This scan is structural (zip entry presence, not a hash comparison to any prior value), so a 9-byte `DT_NEEDED` rename does not make Discord's own locate logic reject the file; only the OS-level signature check does, which the patcher's own re-signing answers.
+- Whether an OTA update actually lands on top of our patched copy, and what that does to our loader, is 5.1.4's: only a phone has a real update channel.
 
 ## The bridge
 
@@ -63,4 +83,4 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 - Does Phoenix accept our own 204 answer to a request, and a changed event?
 - Is the gateway JSON on Android? The library can do ETF too.
 - What do the host's checks for unexpected libraries do? Only their names were seen (`integrity_native_libs`, `unexpected_libs`).
-- Does Discord's own update of `libapp.so` leave us working?
+- Does an OTA update of `libapp.so` (now that we know how one is applied and found, "Discord's own update of `libapp.so`" above) land on top of our patched split, and does it undo the `DT_NEEDED` rename?
