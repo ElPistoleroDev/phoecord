@@ -23,7 +23,7 @@ use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::log::Logger;
 use crate::theme::elements::Elements;
 use crate::ui::collapsible_ui::{
-    Ask, Effect, Hidden, Look, Now, Reveal, Settings, Texts, asked, at_edge, button, menu,
+    Ask, Effect, Hidden, Look, Now, Reveal, Settings, Texts, asked, button, menu,
 };
 use crate::ui::kit::Node;
 use phoecord_plugins::collapsible_ui::{PLUGIN_ID, Part, in_call};
@@ -332,11 +332,10 @@ impl Follower {
             RAIL_GONE.store(self.effect.rail, Ordering::Release);
             let column = self.effect.column.unwrap_or(f32::NAN);
             COLUMN.store(column.to_bits(), Ordering::Release);
-            let own = self
-                .effect
-                .css
-                .as_ref()
-                .map(|css| Arc::new(Elements::parse(&[css.clone()], &BTreeMap::new())));
+            let own =
+                self.effect.css.as_ref().map(|css| {
+                    Arc::new(Elements::parse(std::slice::from_ref(css), &BTreeMap::new()))
+                });
             element_rules::set_own(own, &self.log);
             refresh::want_frame();
         } else if new {
@@ -811,7 +810,7 @@ mod messages {
         }
         let zoom = super::element_rules::zoom();
         if let Some((x, y)) = super::pointer::in_window(hwnd, at, zoom)
-            && super::at_edge(hidden, row, x, y)
+            && crate::ui::collapsible_ui::at_edge(hidden, row, x, y)
         {
             super::send(super::Event::Edge { hwnd, zoom });
         }
