@@ -204,7 +204,8 @@ fn calls_passing<'ix>(
 /// `vaBeginPicture: invalid VASurfaceID` (build 2233), freezing the clip. A
 /// failed lookup tests the returned pointer (`je` on x86, `cbz x0` on arm64)
 /// and branches where the skip goes. arm64 loads the name in a stub the
-/// builder calls.
+/// builder calls. The two branches go to one place, or on Linux Canary
+/// 2.0.102216 to two copies of it ([`same_way_on`]).
 pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
     const BEFORE: usize = 4;
     const AFTER: usize = 6;
@@ -241,15 +242,18 @@ pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
         .filter_map(|site| {
             let steps = ix.function(site)?.steps();
             let at = steps.iter().position(|step| step.at == site)?;
-            let skip = steps[at.saturating_sub(BEFORE)..at]
-                .iter()
-                .rfind(|step| skips_lookup(step))?;
-            let fails = steps[at + 1..steps.len().min(at + 1 + AFTER)]
-                .iter()
-                .find(|step| lookup_failed(step))?;
-            match (skip.op, fails.op) {
-                (Op::Branch(target), Op::Branch(failed)) if target == failed => {
-                    Some((skip.at, target))
+            let head = at.saturating_sub(BEFORE);
+            let skip = head + steps[head..at].iter().rposition(skips_lookup)?;
+            let fails = at
+                + 1
+                + steps[at + 1..steps.len().min(at + 1 + AFTER)]
+                    .iter()
+                    .position(lookup_failed)?;
+            match (steps[skip].op, steps[fails].op) {
+                (Op::Branch(target), Op::Branch(failed))
+                    if target == failed || same_way_on(ix.image, ix.isa, &steps, skip, fails) =>
+                {
+                    Some((steps[skip].at, target))
                 }
                 _ => None,
             }
@@ -266,5 +270,150 @@ pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
         Some([0x75, _]) => CodePatch::at(ix, site, &[0xEB]),
         Some([0x0F, 0x85]) => CodePatch::at(ix, site, &[0x90, 0xE9]),
         _ => Err(format!("VA scaler branch at {site:#x} is no jne")),
+    }
+}
+
+/// Whether the branches at `steps[skip]` and `steps[fails]`, the first over
+/// the lookup and the second after it, go on the same way from two places.
+///
+/// The compiler may give a failed lookup its own copy of the few instructions
+/// the skip goes to, ending in a jump into the skip's. Linux Canary 2.0.102216:
+/// `mov rbp, r14; mov qword [rsp+0x10], 0; xor r15d, r15d`, which the skip
+/// follows with `mov r13, [rsp+0xA0]`, a word the way to the lookup had loaded
+/// already. So the copy is the same bytes, and all the skip does more is load
+/// registers that hold the same word after the lookup too.
+fn same_way_on(image: &Image<'_>, isa: Isa, steps: &[Step], skip: usize, fails: usize) -> bool {
+    const COPY: usize = 8;
+    const RELOADS: usize = 2;
+    let (Op::Branch(target), Op::Branch(failed)) = (steps[skip].op, steps[fails].op) else {
+        return false;
+    };
+    let from = |at: usize| steps.iter().position(|step| step.at == at);
+    let (Some(target), Some(failed)) = (from(target), from(failed)) else {
+        return false;
+    };
+    let code = |step: &Step| image.read(step.at, usize::from(step.len));
+    let same = |a: &Step, b: &Step| a.op == b.op && code(a).is_some() && code(a) == code(b);
+    let copy = steps[failed..]
+        .iter()
+        .take(COPY + 1)
+        .position(|step| matches!(step.op, Op::Jump(_)));
+    let Some(copy @ 1..) = copy else {
+        return false;
+    };
+    let Op::Jump(joins) = steps[failed + copy].op else {
+        return false;
+    };
+    let copied = &steps[failed..failed + copy];
+    let Some(skipped) = steps.get(target..target + copy) else {
+        return false;
+    };
+    if !copied.iter().zip(skipped).all(|(a, b)| same(a, b)) {
+        return false;
+    }
+    let after = &steps[target + copy..];
+    let Some(more) = after
+        .iter()
+        .take(RELOADS + 1)
+        .position(|step| step.at == joins)
+    else {
+        return false;
+    };
+    let lookup = &steps[skip + 1..fails];
+    after[..more].iter().all(|load| {
+        let Op::Load {
+            reg,
+            base,
+            offset,
+            size: 8,
+        } = load.op
+        else {
+            return false;
+        };
+        let Some(loaded) = lookup.iter().position(|step| same(step, load)) else {
+            return false;
+        };
+        let keeps = |step: &Step| {
+            let stored = match step.op {
+                Op::Store {
+                    base: to,
+                    offset: at,
+                    size,
+                    ..
+                } => to != base || at < offset + 8 && offset < at + isize::from(size),
+                Op::StorePair { .. } | Op::Atomic { .. } => true,
+                _ => false,
+            };
+            !stored && step.writes & 1 << reg == 0
+        };
+        base == isa.sp()
+            && isa.caller_saved() & 1 << reg == 0
+            && lookup[loaded + 1..].iter().chain(copied).all(keeps)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    /// Linux Canary 2.0.102216's lookup, the skip's way on and the failed lookup's copy of it.
+    const LOOKUP: [&[u8]; 5] = [
+        &[0x75, 0x15],                            // jne skipped
+        &[0x4C, 0x8B, 0xAC, 0x24, 0xA0, 0, 0, 0], // mov r13, [rsp+0xa0]
+        &[0x41, 0xFF, 0x55, 0x28],                // call [r13+0x28]
+        &[0x48, 0x85, 0xC0],                      // test rax, rax
+        &[0x74, 0x1D, 0x90, 0x90, 0x90, 0x90],    // je failed; the lookup's use
+    ];
+    const WAY_ON: [&[u8]; 3] = [
+        &[0x4C, 0x89, 0xF5],                         // mov rbp, r14
+        &[0x48, 0xC7, 0x44, 0x24, 0x10, 0, 0, 0, 0], // mov qword [rsp+0x10], 0
+        &[0x45, 0x31, 0xFF],                         // xor r15d, r15d
+    ];
+    const RELOAD: &[u8] = &[0x4C, 0x8B, 0xAC, 0x24, 0xA0, 0, 0, 0]; // mov r13, [rsp+0xa0]
+    const JOINED: &[u8] = &[0x90, 0xC3]; // nop; ret
+    const BACK: &[u8] = &[0xEB, 0xED]; // jmp joined
+
+    fn same_way(lookup: [&[u8]; 5], skipped: &[&[u8]], reload: &[u8], copy: &[&[u8]]) -> bool {
+        let parts = [&lookup[..], skipped, &[reload, JOINED], copy, &[BACK]].concat();
+        let code = parts.concat();
+        let end = BASE + code.len();
+        let isa = Isa::X86_64 { win64: false };
+        let image = image(Format::Elf, code);
+        let steps = op::decode(&image, isa, BASE, end);
+        same_way_on(&image, isa, &steps, 0, 4)
+    }
+
+    #[test]
+    fn a_failed_lookup_may_go_on_through_its_own_copy_of_the_skip() {
+        assert!(same_way(LOOKUP, &WAY_ON, RELOAD, &WAY_ON));
+    }
+
+    #[test]
+    fn a_failed_lookup_that_does_something_else_is_not_the_skip() {
+        // xor r14d, r14d where the skip clears r15.
+        let other: [&[u8]; 3] = [WAY_ON[0], WAY_ON[1], &[0x45, 0x31, 0xF6]];
+        assert!(!same_way(LOOKUP, &WAY_ON, RELOAD, &other));
+    }
+
+    #[test]
+    fn a_skip_that_loads_what_the_lookup_did_not_is_not_the_same_way() {
+        // mov r13, [rsp+0xa8]
+        let another = [0x4C, 0x8B, 0xAC, 0x24, 0xA8, 0, 0, 0];
+        assert!(!same_way(LOOKUP, &WAY_ON, &another, &WAY_ON));
+        // The copy writes r13 after the lookup loaded it: xor r13d, r13d.
+        let writes: [&[u8]; 3] = [WAY_ON[0], WAY_ON[1], &[0x45, 0x31, 0xED]];
+        assert!(!same_way(LOOKUP, &writes, RELOAD, &writes));
+        // The copy clears the frame word the skip loads: mov r13, [rsp+0x10].
+        let low = [0x4C, 0x8B, 0xAC, 0x24, 0x10, 0, 0, 0];
+        let mut lookup = LOOKUP;
+        lookup[1] = &low;
+        assert!(!same_way(lookup, &WAY_ON, &low, &WAY_ON));
     }
 }
