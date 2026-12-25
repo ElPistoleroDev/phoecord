@@ -140,6 +140,61 @@ pub struct Inputs {
     pub dealloc: Dealloc,
     /// How many bytes `bar` writes on this build ([`bar_len_for_build`]), at most [`BAR_MAX`].
     pub bar_len: usize,
+    /// The field of several lines, where the build's is known.
+    pub area: Option<Area>,
+}
+
+/// Mana's `TextArea`: a field of several lines over the same kind of state.
+#[derive(Clone, Copy)]
+pub struct Area {
+    /// Makes an empty state of several lines.
+    pub new: NewFn,
+    /// A text area over a state.
+    pub area: Two,
+    /// Turns it into an `AnyElement`.
+    pub into_any: Two,
+    /// How many bytes `area` writes, at most [`BAR_MAX`].
+    pub len: usize,
+    /// Its `min_rows: Option<u8>`; `max_rows` is two bytes on.
+    pub rows: Option<usize>,
+    /// Its placeholder, an `Option<SharedString>`.
+    pub placeholder: usize,
+}
+
+impl Area {
+    /// The running build's, when the structural locators found it and it fits the buffer. `call`
+    /// turns an RVA into the address of a function that returns through its first argument.
+    ///
+    /// # Safety
+    /// `call` gives, for each function the locators found in this process, an address to call it
+    /// at with the return slot first.
+    #[cfg(target_pointer_width = "64")]
+    pub unsafe fn of_build(call: &dyn Fn(u32) -> usize) -> Result<Area, String> {
+        let targets = &crate::structural::current()
+            .ok_or("no structural locators on this build")?
+            .targets;
+        let found = targets.text_area.as_ref().map_err(Clone::clone)?;
+        let end = found.rows.map_or(0, |at| at + 4);
+        if found.size > BAR_MAX || found.placeholder + 24 > found.size || end > found.size {
+            return Err(format!(
+                "a text area of {:#x} bytes does not fit",
+                found.size
+            ));
+        }
+        let at = |rva: usize| u32::try_from(rva).map(call).map_err(|e| e.to_string());
+        let (new, area, into_any) = (at(found.new)?, at(found.area)?, at(found.into_any)?);
+        // SAFETY: the caller's contract; a function pointer is one address.
+        unsafe {
+            Ok(Area {
+                new: std::mem::transmute::<usize, NewFn>(new),
+                area: std::mem::transmute::<usize, Two>(area),
+                into_any: std::mem::transmute::<usize, Two>(into_any),
+                len: found.size,
+                rows: found.rows,
+                placeholder: found.placeholder,
+            })
+        }
+    }
 }
 
 /// The draw a field is part of.
@@ -211,8 +266,14 @@ impl Inputs {
                 value: two(value),
                 dealloc: std::mem::transmute::<usize, Dealloc>(dealloc),
                 bar_len,
+                area: None,
             }
         }
+    }
+
+    /// These functions with the field of several lines too.
+    pub fn with_area(self, area: Option<Area>) -> Inputs {
+        Inputs { area, ..self }
     }
 
     /// Whether a new field holds the value it is given (and takes a placeholder).
@@ -221,7 +282,8 @@ impl Inputs {
     }
 
     /// The field `key` as an `AnyElement`, holding `value` when it is new and
-    /// [`Inputs::holds_value`], with `placeholder` shown while it is empty. `on_change` is told
+    /// [`Inputs::holds_value`], with `placeholder` shown while it is empty; with `lines`, the field
+    /// of so many lines, where the build has one ([`Inputs::area`]). `on_change` is told
     /// the text when it is not what the last draw saw. `value` is what the caller keeps: give back
     /// what `on_change` said, as it said it, or the unchanged old value to refuse it. Any other
     /// value replaces the field's text (and its cursor).
@@ -242,8 +304,14 @@ impl Inputs {
         key: usize,
         value: &str,
         placeholder: &str,
+        lines: Option<u8>,
         on_change: impl FnOnce(&str),
     ) -> Option<[usize; 4]> {
+        // Only a build whose fields take a value has a text area ([`Inputs::set_value`]).
+        let area = match lines {
+            Some(_) => Some(self.area.filter(|_| self.holds_value())?),
+            None => None,
+        };
         if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 || self.bar_len > BAR_MAX {
             return None;
         }
@@ -274,7 +342,7 @@ impl Inputs {
             }
             let mut entity = Entity([0; 4]);
             // SAFETY: the caller's contract.
-            unsafe { (self.new)(address(&mut entity), at.app, at.window) };
+            unsafe { area.map_or(self.new, |a| a.new)(address(&mut entity), at.app, at.window) };
             fields.made += 1;
             // SAFETY: as above; the entity has just been made.
             let mut text = unsafe { self.text(mem, &entity, at.app) }?;
@@ -314,6 +382,30 @@ impl Inputs {
         let id = crate::hooks::element::intern(&format!("phoecord-input-{key}"))?;
         let mut bar = Bar([0; BAR_MAX]);
         let mut element = Any([0; 4]);
+        if let (Some(area), Some(lines)) = (area, lines) {
+            // SAFETY: as below: the area takes its own handle of the entity and is consumed once;
+            // its rows are plain bytes and its placeholder is unset, so nothing is dropped.
+            unsafe {
+                (area.area)(address(&mut bar), address(&mut { field.entity }));
+                if let Some(rows) = area.rows {
+                    for at in [rows, rows + 2] {
+                        bar.0[at..at + 2].copy_from_slice(&[1, lines]);
+                    }
+                }
+                if !placeholder.is_empty()
+                    && bar.0[area.placeholder] == 0xff
+                    && let Some(text) = crate::hooks::element::intern(placeholder)
+                {
+                    bar.0
+                        .as_mut_ptr()
+                        .add(area.placeholder)
+                        .cast::<crate::hooks::element::SharedString>()
+                        .write_unaligned(crate::hooks::element::SharedString::of(text));
+                }
+                (area.into_any)(address(&mut element), address(&mut bar));
+            }
+            return Some(element.0);
+        }
         // SAFETY: the caller's contract. The bar takes its own handle of the entity, and is
         // consumed once. Its id is unset (`0xff`) and owns nothing, so it may be written over
         // with a name that is `'static`.
@@ -1086,6 +1178,7 @@ pub(crate) mod stand_in {
         value,
         dealloc,
         bar_len: 0xe8,
+        area: None,
     };
 
     /// Reads any address: the stand-ins' strings.
@@ -1117,7 +1210,7 @@ mod tests {
         let mut told = None;
         // SAFETY: the functions are the stand-ins.
         let element = unsafe {
-            INPUTS.draw(&All, fields, at, 1, value, "", |text| {
+            INPUTS.draw(&All, fields, at, 1, value, "", None, |text| {
                 told = Some(text.to_string());
             })
         };
@@ -1217,7 +1310,7 @@ mod tests {
             ..INPUTS
         };
         // SAFETY: the stand-ins are the "client"; a draw with this build's `AT`.
-        let drawn = unsafe { too_big.draw(&All, &mut fields, AT, 1, "", "", |_| ()) };
+        let drawn = unsafe { too_big.draw(&All, &mut fields, AT, 1, "", "", None, |_| ()) };
         assert!(drawn.is_none());
     }
 
@@ -1298,7 +1391,7 @@ mod tests {
                 let mut told = None;
                 // SAFETY: the stand-ins.
                 let drawn = unsafe {
-                    inputs.draw(&All, &mut fields, AT, 1, value, placeholder, |text| {
+                    inputs.draw(&All, &mut fields, AT, 1, value, placeholder, None, |text| {
                         told = Some(text.to_string());
                     })
                 };
@@ -1313,6 +1406,47 @@ mod tests {
             assert_eq!(draw("abc", ""), None);
             COMMITTED.with(|c| c.borrow_mut().clear());
             assert_eq!(draw("abc", ""), Some(String::new()), "the user cleared it");
+        }
+
+        thread_local! {
+            static ROWS: RefCell<[u8; 4]> = const { RefCell::new([0; 4]) };
+        }
+
+        unsafe extern "C-unwind" fn area_into_any(out: usize, area: usize) {
+            // SAFETY: a bar `bar` wrote and four words.
+            unsafe {
+                ROWS.with(|r| *r.borrow_mut() = *((area + 0x20) as *const [u8; 4]));
+                (out as *mut [usize; 4]).write([0x1B, 2, 0x3B, 0]);
+            }
+        }
+
+        #[test]
+        fn a_field_of_several_lines_is_the_text_area_or_nothing() {
+            let inputs = Inputs {
+                read,
+                value,
+                bar,
+                into_any,
+                bar_len: TEXT_INPUT_LEN,
+                ..INPUTS
+            };
+            let mut fields = Fields::default();
+            let mut draw = |inputs: Inputs| {
+                // SAFETY: the stand-ins.
+                unsafe { inputs.draw(&All, &mut fields, AT, 1, "a\nb", "", Some(12), |_| {}) }
+            };
+            assert_eq!(draw(inputs), None, "a line field would lose the line ends");
+            let area = Area {
+                new: inputs.new,
+                area: bar,
+                into_any: area_into_any,
+                len: 0x300,
+                rows: Some(0x20),
+                placeholder: PLACEHOLDER,
+            };
+            assert_eq!(draw(inputs.with_area(Some(area))).map(|e| e[1]), Some(2));
+            assert_eq!(pending(), "a\nb");
+            assert_eq!(ROWS.with(|r| *r.borrow()), [1, 12, 1, 12]);
         }
     }
 }

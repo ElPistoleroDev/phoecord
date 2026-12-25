@@ -1057,11 +1057,12 @@ impl Builders {
         key: usize,
         value: &str,
         placeholder: &str,
+        lines: Option<u8>,
         on_change: impl FnOnce(&str),
     ) -> Option<Child> {
         let inputs = self.inputs?;
         // SAFETY: forwarded from the caller's contract.
-        unsafe { inputs.draw(mem, fields, at, key, value, placeholder, on_change) }
+        unsafe { inputs.draw(mem, fields, at, key, value, placeholder, lines, on_change) }
             .map(Child::Ready)
     }
 
@@ -4253,11 +4254,11 @@ mod tests {
         // SAFETY: the builders are the stand-ins.
         unsafe {
             assert_eq!(
-                plain.text_input(&All, &mut fields, at, 1, "a", "", |_| {}),
+                plain.text_input(&All, &mut fields, at, 1, "a", "", None, |_| {}),
                 None
             );
             assert_eq!(
-                stand_in::BUILDERS.text_input(&All, &mut fields, at, 1, "a", "", |_| {}),
+                stand_in::BUILDERS.text_input(&All, &mut fields, at, 1, "a", "", None, |_| {}),
                 Some(Child::Ready([0x1B, 1, 0x3B, 0]))
             );
         }
