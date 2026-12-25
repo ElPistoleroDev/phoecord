@@ -6174,7 +6174,13 @@ fn prepare_linux_chat_and_menus(
             ))
         });
     }
-    if wanted(search_menu::ID, "search_menu") {
+    // The rows are freed by the client's own function, picked by a weaker rule than on Windows and
+    // never seen running: a wrong one would break the client's memory. On by hand until it is.
+    if wanted(search_menu::ID, "search_menu")
+        && std::env::var_os("PHOECORD_SEARCH_MENU").is_none_or(|v| v != "1")
+    {
+        log.log("better_search: its rows in the search menu are off on Linux until they are seen live (PHOECORD_SEARCH_MENU=1 shows them); typed filters work");
+    } else if wanted(search_menu::ID, "search_menu") {
         put(search_menu::ID, &mut |set| {
             let found = layouts.search_menu.clone()?;
             let parts = search_menu::Parts {
