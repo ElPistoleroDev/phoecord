@@ -9,8 +9,10 @@
 //! for idle (the moon), a bar for do not disturb, a circle in the middle for offline (the ring), a
 //! triangle for streaming, nothing for online. `movzx eax, dl`, the table's index, becomes
 //! `xor eax, eax`. A mobile or typing mark never gets here. Located by code flow: a callee of a
-//! callee of the functions that load the "status-morph" id (the avatar's body asks a function that
-//! picks the mark's kind, which asks this one), with that opening and a table whose five statuses
+//! callee of the functions that load the "status-morph" id or can panic in
+//! `components/avatar_status.rs` (the avatar's body asks a function that picks the mark's kind,
+//! which asks this one; on Windows Canary 2.0.102215 the part of the body that asks is a function
+//! of its own in that file, without the id), with that opening and a table whose five statuses
 //! differ and whose first one reads `r9b`.
 //!
 //! **On the move**: while a mark changes from one status to another, the avatar animates between
@@ -73,7 +75,7 @@ const STATUS_KEPT: [u8; 4] = [0x31, 0xDB, 0x90, OPENING[3]];
 /// `xor r8d, r8d`, and the unchanged byte after it.
 const STATUS_TESTED: [u8; 4] = [0x45, 0x31, 0xC0, OPENING[9]];
 
-/// The string only the avatar's body and its render load: the id of the mark's animation.
+/// The string the avatar's body and its render load: the id of the mark's animation.
 const MORPH_ID: &[u8] = b"status-morph";
 /// `mulss xmm7, xmm2`: the size of the mark, in eighths, before the table.
 const EIGHTHS: [u8; 4] = [0xF3, 0x0F, 0x59, 0xFA];
@@ -182,7 +184,8 @@ fn hole_index(ix: &Index<'_>, hole: &Hole) -> Found<usize> {
         all.dedup();
         all
     };
-    let avatar = ix.literal(MORPH_ID).iter().map(|f| f.start).collect();
+    let mut avatar: Vec<usize> = ix.literal(MORPH_ID).iter().map(|f| f.start).collect();
+    avatar.extend(ix.source(SOURCE).iter().map(|f| f.start));
     let sites: Vec<usize> = callees(callees(avatar))
         .into_iter()
         .filter_map(|start| {
