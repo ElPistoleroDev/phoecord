@@ -362,7 +362,6 @@ impl WriteUppercase {
             "Starts each sentence you send with a capital letter",
         );
         m.authors = vec!["Cheterin Group".into()];
-        m.vencord = Some("WriteUpperCase".into());
         WriteUppercase { manifest: m }
     }
 }

@@ -270,7 +270,6 @@ impl StaffTags {
         );
         m.layers = vec![phoecord_core::Layer::Ui];
         m.authors = vec!["Cyn".into(), "TheSun".into(), "LordElias".into()];
-        m.vencord = Some("MoreUserTags".into());
         StaffTags {
             manifest: m,
             names,
