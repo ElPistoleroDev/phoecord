@@ -7,6 +7,9 @@
 //! volume)`, the volume an `f32` in the client's own measure. A detour notes the last two arguments
 //! and runs the original with all four. Without it the entries only follow later.
 
+// Elsewhere nothing notes a volume: the labels are the plugin's.
+#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
