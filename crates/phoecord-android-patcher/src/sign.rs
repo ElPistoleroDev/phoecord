@@ -127,6 +127,16 @@ fn run(command: &mut Command) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `~/.local/share/phoecord/android-signing.jks` (or the platform's equivalent): next to other
+/// local app data, never inside the repository, because a signing key is not something to
+/// commit even when it is this disposable.
+pub fn default_keystore() -> anyhow::Result<PathBuf> {
+    Ok(dirs::data_local_dir()
+        .context("no local data directory on this platform; pass --keystore")?
+        .join("phoecord")
+        .join("android-signing.jks"))
+}
+
 /// Makes the signing key on first use; the same one signs every run after that.
 fn ensure_keystore(keystore: &Path) -> anyhow::Result<()> {
     if keystore.exists() {
