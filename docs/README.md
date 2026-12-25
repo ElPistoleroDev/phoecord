@@ -24,7 +24,7 @@ One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (t
 | What was done in the closed plans | [`phase-1/README.md`](phase-1/README.md), [`phase-2/README.md`](phase-2/README.md), [`phase-2-plugins/README.md`](phase-2-plugins/README.md) |
 | Phase 4 (users' wishes, for 1.6.0 and later; new tasks are made here) | [`phase-4/README.md`](phase-4/README.md) (tasks and their status), [`phase-4/ai/`](phase-4/ai/) |
 | Phase 5 (the Android trial, open) | [`phase-5/README.md`](phase-5/README.md) (tasks and their status), [`phase-5/ai/`](phase-5/ai/) |
-| Phase 3 (themes tab, site, Linux; open: 3.5.1 and 3.5.2, the new Canary) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
+| Phase 3 (themes tab, site, Linux; open: 3.5.1, the new Canary on macOS) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
 | Security | [`SECURITY.md`](../SECURITY.md) |
 
 ## Housekeeping

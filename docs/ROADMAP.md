@@ -18,7 +18,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | [Phase 1](phase-1/README.md) | 75, closed 26.11.2026 | none |
 | [Phase 2](phase-2/README.md) | 79, closed 25.12.2026 | none |
 | [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 put off (P.86) | none |
-| [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc), 3.5.2 (Windows Canary, ken); 3.4.6 deferred |
+| [Phase 3](phase-3/README.md) | 22 | 3.5.1 (macOS Canary, ctyzc); 3.4.6 deferred |
 | [Phase 4](phase-4/README.md) | 22 | 14 in work, for 1.6.0 (Nanda) |
 | [Phase 5](phase-5/README.md) | 8 | all open: the Android trial (ken, Nanda) |
 
@@ -34,7 +34,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 
 ## Phase 3. After v1.0
 
-Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but for the deferred 3.4.6 and 3.5.1 and 3.5.2, the new Canary on macOS (ctyzc) and Windows (ken); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
+Planned for after the v1.0 release (owner's ruling, 2026-12-04) and closed but for the deferred 3.4.6 and 3.5.1, the new Canary on macOS (ctyzc); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
 
 ### 3.1 PDSTheme in the setup ✅
 
