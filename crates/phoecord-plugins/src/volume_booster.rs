@@ -18,12 +18,20 @@
 //! numbers as published in dolfies/discord-protos (MIT). Everything else is copied byte for byte,
 //! and settings that do not parse are left as they are.
 //!
-//! Nothing here talks to Discord by itself.
+//! PhoeCord's own addition is [`exact`] (`exactVolume`): a volume typed as a number. It is the only
+//! part that talks to Discord by itself, and only after a click or `/phoecord volume`.
 
-use crate::state::{dispatch_data_mut, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+pub mod exact;
 
-const PLUGIN_ID: &str = "volume_booster";
+use crate::commands::{Kept, Subcommand, invocation, is_interaction};
+use crate::state::{VoiceStates, dispatch_data, dispatch_data_mut, is_one_of};
+use exact::{Levels, Pages};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
+use std::sync::Arc;
+
+pub const PLUGIN_ID: &str = "volume_booster";
 const ROUTE: &str = "/users/@me/settings-proto/1";
 const EVENTS: &[&str] = &["READY", "USER_SETTINGS_PROTO_UPDATE"];
 /// The highest volume the account is told, in percent.
@@ -34,10 +42,18 @@ const KV_CAP: usize = 1000;
 
 pub struct VolumeBooster {
     manifest: Manifest,
+    levels: Arc<Levels>,
+    pages: Pages,
+    kept: Kept,
 }
 
 impl VolumeBooster {
     pub fn new() -> VolumeBooster {
+        VolumeBooster::with_levels(exact::shared_levels())
+    }
+
+    /// With volumes of its own, for the tests.
+    pub fn with_levels(levels: Arc<Levels>) -> VolumeBooster {
         let mut manifest = Manifest::new(
             PLUGIN_ID,
             "VolumeBooster",
@@ -47,7 +63,27 @@ impl VolumeBooster {
         manifest.layers = vec![phoecord_core::Layer::Network, phoecord_core::Layer::Ui];
         manifest.authors = vec!["Nuckyz".into(), "sadan".into()];
         manifest.vencord = Some("VolumeBooster".into());
-        VolumeBooster { manifest }
+        // The loader puts the volume into these labels, and leaves them out of the menu of someone
+        // who is not in voice (not streaming).
+        manifest.menu = vec![
+            MenuEntry::new(exact::MENU_USER, "menu-volume")
+                .in_menu(MenuKind::User)
+                .with_icon("VoiceNormal"),
+            MenuEntry::new(exact::MENU_STREAM, "menu-stream-volume")
+                .in_menu(MenuKind::User)
+                .with_icon("ScreenStream"),
+        ];
+        VolumeBooster {
+            manifest,
+            levels,
+            pages: Pages::default(),
+            kept: Kept::default(),
+        }
+    }
+
+    /// `/phoecord volume`, for the systems with no menu entries.
+    pub fn command(&self) -> Box<dyn Subcommand> {
+        exact::command(&self.kept)
     }
 }
 
@@ -121,27 +157,49 @@ enum Direction {
     In,
 }
 
-/// Rewrites the base64 settings in `value`. Returns whether it changed.
-fn rewrite_setting(host: &mut dyn Host, value: &mut Val, direction: Direction) -> bool {
+/// Rewrites the base64 settings in `value`, and keeps the volumes the client then has in `levels`.
+/// `full`: these are all the settings, not what changed of them. Returns whether it changed.
+fn rewrite_setting(
+    host: &mut dyn Host,
+    levels: &Levels,
+    value: &mut Val,
+    direction: Direction,
+    full: bool,
+) -> bool {
     let Some(settings) = value.as_str().and_then(base64::decode) else {
         return false;
     };
+    let me = host.self_id().unwrap_or(0);
     let mut boosted = Boosted::load(host);
     let mut seen = Vec::new();
-    let rewritten = proto::rewrite_volumes(&settings, &mut |kind, id, volume| {
+    let mut now = Vec::new();
+    let rewritten = proto::rewrite_volumes(&settings, &mut |kind, id, volume, at| {
         let key = format!("{kind}:{id}");
-        match direction {
+        let (client, new) = match direction {
             Direction::Out => {
-                seen.push((key, volume));
-                (volume > SYNCED_MAX).then_some(SYNCED_MAX)
+                // An edit of the slider made before a typed volume, sent after it.
+                let volume = levels.newer(me, &key, at).unwrap_or(volume);
+                seen.push((key.clone(), volume));
+                let sent = if volume > SYNCED_MAX {
+                    SYNCED_MAX
+                } else {
+                    volume
+                };
+                (volume, Some(sent))
             }
-            Direction::In => boosted.get(&key),
-        }
+            Direction::In => {
+                let kept = boosted.get(&key);
+                (kept.unwrap_or(volume), kept)
+            }
+        };
+        now.push((key, client));
+        new
     });
     // Settings that do not parse are left alone and teach nothing.
     let Some(rewritten) = rewritten else {
         return false;
     };
+    levels.learn(me, now, full || proto::has_audio(&settings));
     if !seen.is_empty() {
         let before = boosted.clone();
         for (key, volume) in seen {
@@ -166,6 +224,17 @@ fn verdict(changed: bool) -> Verdict {
     }
 }
 
+impl VolumeBooster {
+    fn on_ui(&self, host: &mut dyn Host, event: UiEvent<'_>) {
+        match event {
+            UiEvent::UserMenuAction { entry, user_id, .. } if exact::on(host) => {
+                self.pages.open(host, &self.levels, entry, user_id);
+            }
+            event => self.pages.on_modal(host, &self.levels, event),
+        }
+    }
+}
+
 impl Plugin for VolumeBooster {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -177,16 +246,29 @@ impl Plugin for VolumeBooster {
 
     fn wants(&self, event: &EventKind) -> bool {
         match event {
-            EventKind::RestRequest { method, route } => *method == "PATCH" && *route == ROUTE,
+            EventKind::RestRequest { method, route } => {
+                (*method == "PATCH" && *route == ROUTE) || is_interaction(method, route)
+            }
             EventKind::RestResponse { method, route } => {
                 matches!(*method, "GET" | "PATCH") && *route == ROUTE
             }
-            EventKind::Dispatch { name } => is_one_of(name, EVENTS),
+            EventKind::Dispatch { name } => {
+                is_one_of(name, EVENTS)
+                    || is_one_of(name, VoiceStates::EVENTS)
+                    || is_one_of(name, exact::NAMES)
+            }
+            EventKind::Ui { name } => matches!(
+                *name,
+                "user_menu_action" | "modal_field" | "modal_action" | "modal_closed"
+            ),
             _ => false,
         }
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        // Asked for on every event, so the menu follows the switch.
+        self.levels.allow(exact::on(host), exact::limit(host));
+        let levels = &*self.levels;
         match event {
             Event::RestRequest {
                 method: "PATCH",
@@ -194,19 +276,43 @@ impl Plugin for VolumeBooster {
                 body: Some(body),
             } => verdict(
                 body.get_mut("settings")
-                    .is_some_and(|s| rewrite_setting(host, s, Direction::Out)),
+                    .is_some_and(|s| rewrite_setting(host, levels, s, Direction::Out, false)),
             ),
+            Event::RestRequest {
+                method,
+                route,
+                body: Some(body),
+            } if is_interaction(method, route) => {
+                if let Some(inv) = invocation(body)
+                    && inv.sub == exact::COMMAND
+                {
+                    let answer = exact::run_command(host, levels, &inv);
+                    *self.kept.lock() = Some(answer);
+                }
+                Verdict::Pass
+            }
             Event::RestResponse {
-                method: "GET" | "PATCH",
+                method: method @ ("GET" | "PATCH"),
                 route: ROUTE,
                 status: 200..=299,
                 body,
-            } => verdict(
-                body.get_mut("settings")
-                    .is_some_and(|s| rewrite_setting(host, s, Direction::In)),
-            ),
+            } => {
+                let full = method == "GET";
+                verdict(
+                    body.get_mut("settings")
+                        .is_some_and(|s| rewrite_setting(host, levels, s, Direction::In, full)),
+                )
+            }
+            Event::Ui(event) => {
+                self.on_ui(host, event);
+                Verdict::Pass
+            }
             Event::Dispatch { name, payload, .. } => {
+                let me = host.self_id().unwrap_or(0);
+                levels.observe(me, name, dispatch_data(payload));
                 let data = dispatch_data_mut(payload);
+                let full =
+                    name == "READY" || data.get("partial").and_then(Val::as_bool) == Some(false);
                 let settings = match name {
                     "READY" => data.get_mut("user_settings_proto"),
                     // Type 1 is the settings above; the others carry no volumes.
@@ -216,7 +322,9 @@ impl Plugin for VolumeBooster {
                         .and_then(|s| s.get_mut("proto")),
                     _ => None,
                 };
-                verdict(settings.is_some_and(|s| rewrite_setting(host, s, Direction::In)))
+                verdict(
+                    settings.is_some_and(|s| rewrite_setting(host, levels, s, Direction::In, full)),
+                )
             }
             _ => Verdict::Pass,
         }
@@ -269,9 +377,9 @@ pub(crate) mod base64 {
 /// As much of the protobuf wire format as the volumes (and BetterFolders' folders) need.
 pub(crate) mod proto {
     pub(crate) const VARINT: u64 = 0;
-    const FIXED64: u64 = 1;
+    pub(crate) const FIXED64: u64 = 1;
     pub(crate) const LEN: u64 = 2;
-    const FIXED32: u64 = 5;
+    pub(crate) const FIXED32: u64 = 5;
 
     pub(crate) struct Field<'a> {
         pub(crate) number: u64,
@@ -388,18 +496,23 @@ pub(crate) mod proto {
         Some(out)
     }
 
-    /// One map entry (`1`: id, `2`: setting).
-    fn entry(
-        buf: &[u8],
-        kind: &str,
-        volume_for: &mut dyn FnMut(&str, u64, f32) -> Option<f32>,
-    ) -> Option<Vec<u8>> {
-        let parts = fields(buf)?;
-        let id = parts
+    /// A `fixed64` field; 0 when it is left out, `None` if `buf` does not parse.
+    pub(crate) fn fixed64(buf: &[u8], number: u64) -> Option<u64> {
+        fields(buf)?
             .iter()
-            .rfind(|f| f.number == 1 && f.wire == FIXED64)
-            .map_or(Some(0), |f| f.data.try_into().ok().map(u64::from_le_bytes))?;
+            .rfind(|f| f.number == number && f.wire == FIXED64)
+            .map_or(Some(0), |f| f.data.try_into().ok().map(u64::from_le_bytes))
+    }
+
+    /// What a volume becomes, given its kind, id, percent and when it was changed (Unix ms);
+    /// `None` keeps it.
+    pub(crate) type VolumeFor<'a> = dyn FnMut(&str, u64, f32, u64) -> Option<f32> + 'a;
+
+    /// One map entry (`1`: id, `2`: setting).
+    fn entry(buf: &[u8], kind: &str, volume_for: &mut VolumeFor<'_>) -> Option<Vec<u8>> {
+        let id = fixed64(buf, 1)?;
         map_messages(buf, |n| n == 2, &mut |_, setting| {
+            let at = fixed64(setting, 3)?;
             // proto3 leaves a zero volume out.
             let volume = fields(setting)?
                 .iter()
@@ -407,7 +520,7 @@ pub(crate) mod proto {
                 .map_or(Some(0.0), |f| {
                     f.data.try_into().ok().map(f32::from_le_bytes)
                 })?;
-            match volume_for(kind, id, volume) {
+            match volume_for(kind, id, volume, at) {
                 Some(new) if new.to_bits() != volume.to_bits() => with_volume(setting, new),
                 _ => Some(setting.to_vec()),
             }
@@ -416,9 +529,9 @@ pub(crate) mod proto {
 
     /// `PreloadedUserSettings` with every user and stream volume passed through `volume_for`
     /// (`kind` is `user` or `stream`; `None` keeps the volume). `None` if it does not parse.
-    pub fn rewrite_volumes(
+    pub(crate) fn rewrite_volumes(
         settings: &[u8],
-        volume_for: &mut dyn FnMut(&str, u64, f32) -> Option<f32>,
+        volume_for: &mut VolumeFor<'_>,
     ) -> Option<Vec<u8>> {
         map_messages(settings, |n| n == 16, &mut |_, audio| {
             map_messages(audio, |n| n == 1 || n == 2, &mut |map, buf| {
@@ -427,12 +540,22 @@ pub(crate) mod proto {
             })
         })
     }
+
+    /// Whether the settings carry `audio_context_settings` at all: an update leaves out what did
+    /// not change.
+    pub(crate) fn has_audio(settings: &[u8]) -> bool {
+        fields(settings).is_some_and(|f| f.iter().any(|f| f.number == 16))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testutil::{Rec, j};
+
+    fn plugin() -> VolumeBooster {
+        VolumeBooster::with_levels(Arc::default())
+    }
 
     /// `AudioContextSetting { muted: true, volume, modified_at: 7 }`; no volume field for `None`.
     fn setting(volume: Option<f32>) -> Vec<u8> {
@@ -475,7 +598,7 @@ mod tests {
     fn volumes(value: &Val) -> Vec<(String, u64, f32)> {
         let bytes = base64::decode(value.as_str().unwrap()).unwrap();
         let mut out = Vec::new();
-        proto::rewrite_volumes(&bytes, &mut |kind, id, volume| {
+        proto::rewrite_volumes(&bytes, &mut |kind, id, volume, _| {
             out.push((kind.to_string(), id, volume));
             None
         })
@@ -493,7 +616,7 @@ mod tests {
     }
 
     fn upload(host: &mut Rec, body: &mut Val) -> Verdict {
-        VolumeBooster::new().on_event(
+        plugin().on_event(
             host,
             Event::RestRequest {
                 method: "PATCH",
@@ -504,7 +627,7 @@ mod tests {
     }
 
     fn answer(host: &mut Rec, status: u16, body: &mut Val) -> Verdict {
-        VolumeBooster::new().on_event(
+        plugin().on_event(
             host,
             Event::RestResponse {
                 method: "GET",
@@ -574,7 +697,7 @@ mod tests {
         let mut host = Rec::default();
         upload(&mut host, &mut body(Some(450.0), None));
         let proto = base64::encode(&settings(Some(200.0), Some(100.0)));
-        let plugin = VolumeBooster::new();
+        let plugin = plugin();
         let mut dispatch = |name: &str, mut payload: Val| {
             let mut extra = Vec::new();
             let verdict = plugin.on_event(
@@ -644,7 +767,7 @@ mod tests {
 
     #[test]
     fn only_the_settings_route_and_dispatches_are_asked_for() {
-        let p = VolumeBooster::new();
+        let p = plugin();
         let request = |method, route| p.wants(&EventKind::RestRequest { method, route });
         assert!(request("PATCH", ROUTE));
         assert!(!request("GET", ROUTE));

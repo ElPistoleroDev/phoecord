@@ -1135,12 +1135,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-loop",
         )],
-        "volume_booster" => vec![SettingSpec::new(
-            "multiplier",
-            SettingKind::Number,
-            Val::Int(2),
-            "setting-multiplier",
-        )],
+        "volume_booster" => vec![
+            SettingSpec::new(
+                "multiplier",
+                SettingKind::Number,
+                Val::Int(2),
+                "setting-multiplier",
+            ),
+            SettingSpec::new(
+                crate::volume_booster::exact::SETTING,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-exactVolume",
+            ),
+        ],
         "unlocked_avatar_zoom" => vec![SettingSpec::new(
             "zoomMultiplier",
             SettingKind::Number,

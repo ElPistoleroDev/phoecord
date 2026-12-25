@@ -3774,6 +3774,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let petpet_command = petpet.command();
     let status_presets = status_presets::StatusPresets::new();
     let status_presets_command = status_presets.command();
+    let volume_booster = volume_booster::VolumeBooster::new();
+    let volume_booster_command = volume_booster.command();
     let custom_commands = custom_commands::CustomCommands::new();
     let custom_commands_commands = custom_commands.commands();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
@@ -3960,7 +3962,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
         Box::new(quest_master),
         Box::new(voice_messages),
-        Box::new(volume_booster::VolumeBooster::new()),
+        Box::new(volume_booster),
         Box::new(voice_download::VoiceDownload::new()),
         // Task 2.4.13: what a message's row shows (the loader's row hook reads the notes).
         Box::new(message_click_actions::MessageClickActions::new()),
@@ -4079,6 +4081,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         commands = commands.with(c);
     }
     commands = commands.with(status_presets_command);
+    commands = commands.with(volume_booster_command);
     commands = commands.with(petpet_command);
     for c in friend_invites_commands {
         commands = commands.with(c);
@@ -4191,6 +4194,7 @@ mod tests {
             "UserArrowDiagonalBottomRight",
             "UserCircle",
             "UserSquare",
+            "VoiceNormal",
             "WindowLaunch",
             "WindowTop",
             "Wrench",
