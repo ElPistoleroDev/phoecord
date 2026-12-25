@@ -3699,8 +3699,13 @@ name = "phoecord-android-bridge"
 version = "1.5.11"
 dependencies = [
  "anyhow",
+ "memchr",
  "phoecord-core",
+ "phoecord-plugin-runtime",
+ "phoecord-plugins",
  "phoecord-transport",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

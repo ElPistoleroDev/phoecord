@@ -4,11 +4,12 @@
 //! Nothing here knows about JNI, threads or Android, so all of it is tested on a desktop.
 //! `phoecord-loader-android` catches the calls, hands their bytes over and acts on the answer.
 
+mod dex;
+mod names;
+
 use phoecord_transport::Engine;
 
-/// The numbers this build gives the modules, methods, events and fields we use.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Names {}
+pub use names::Names;
 
 /// What to do with one `GuestHost.invoke([B)[B` call.
 #[derive(Debug, PartialEq)]

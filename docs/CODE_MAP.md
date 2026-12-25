@@ -1040,6 +1040,8 @@ Phase 5, 5.2.2: what Discord Phoenix on Android passes between Rust and Java, as
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | `Bridge::on_invoke` (a call from Rust to Java: pass, replace or answer it ourselves) and `with_events` (our events in a `nativeDispatch` batch) | An answer must not be delivered from inside the call it answers |
+| `src/names.rs` | `Names`: the numbers this build gives the module, method, event and fields we use, from one dex (`from_dex`) or from `base.apk` (`from_apk`, which unpacks its dex files in order and stops at the one with the table) | The number is the line, empty lines counted; a name missing or there twice is an error; `tests/android_names.rs` checks the `base.apk` files `PHOECORD_PHOENIX_ANDROID_APK` names |
+| `src/dex.rs` | Finds the method that joins the table's string constants and reads their order from its `filled-new-array` | The order of the constants in the code is not the order of the table |
 
 ### `phoecord-android-patcher`
 
