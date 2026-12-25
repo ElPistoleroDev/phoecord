@@ -91,6 +91,10 @@ struct Manifest {
     version: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     icons: BTreeMap<String, String>,
+    /// How many icons [`install`] wrote: the page lists the packs every second, and need not count
+    /// their files.
+    #[serde(default)]
+    count: usize,
 }
 
 /// A pack that was read.
@@ -434,6 +438,7 @@ pub fn install(dir: &Path, pack: &Pack) -> Result<String, PackError> {
             author: pack.author.clone(),
             version: pack.version.clone(),
             icons: BTreeMap::new(),
+            count: pack.icons.len(),
         };
         let text = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
         std::fs::write(stage.join(MANIFEST), text)?;
@@ -495,6 +500,7 @@ pub fn list(dir: &Path) -> Vec<Installed> {
             let text = files.get(MANIFEST, MAX_MANIFEST).ok()?;
             let manifest: Manifest = serde_json::from_slice(&text).ok()?;
             let icons = match manifest.icons.len() {
+                0 if manifest.count > 0 => manifest.count,
                 0 => files.names().iter().filter(|n| n.ends_with(".svg")).count(),
                 count => count,
             };
