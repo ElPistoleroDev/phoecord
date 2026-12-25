@@ -47,7 +47,7 @@ use crate::hook::{HookError, HookSet};
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::{MenuKind, MenuWhen};
-use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db};
+use phoecord_plugins::{fake_deafen, permissions_viewer, pin_dms, timezone_db, volume_booster};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -2563,13 +2563,16 @@ fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
 }
 
 /// What `slot`'s entry says in the menu of `click`: its own label, except TimezoneDB's, which has
-/// the user's local time in it. `None` leaves the entry out.
+/// the user's local time in it, and VolumeBooster's, which have their volume. `None` leaves the entry out.
 fn label_for(slot: &Slot, click: &MenuClick) -> Option<&'static str> {
     match *click {
         MenuClick::User { user_id, .. }
             if slot.plugin == timezone_db::PLUGIN_ID && slot.entry == timezone_db::MENU_TIME =>
         {
             super::user_time::label(slot.label, user_id)
+        }
+        MenuClick::User { user_id, .. } if slot.plugin == volume_booster::PLUGIN_ID => {
+            super::user_volume::label(&slot.entry, slot.label, user_id, voice_menu_open())
         }
         _ => Some(slot.label),
     }

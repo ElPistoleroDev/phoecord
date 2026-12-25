@@ -512,6 +512,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_emoji_command_patch(log, sigs, text, &v);
             patched |= install_list_order(log, sigs, text, &v);
             patched |= install_volume_booster(log, sigs, text, &v);
+            patched |= install_volume_live(log, sigs, text, &v);
             patched |= install_avatar_zoom(log, sigs, text, &v);
             patched |= install_picture_hook(log, sigs, text, &v);
             patched |= install_attachment_size(log, sigs, text, &v);
@@ -4286,6 +4287,69 @@ fn install_volume_booster(
         // users and streams alike.
         crate::hooks::media_gain::watch(log, ceiling);
         true
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// VolumeBooster's menu entries follow the client's own sliders at once, if they are on. Returns
+/// whether the detours are in.
+fn install_volume_live(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use crate::found::VolumeSite;
+        use crate::hooks::volume_live;
+        use crate::ui::voice::ID;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        let exact = phoecord_plugins::volume_booster::exact::SETTING;
+        let off = cfg.plugins.get(ID).and_then(|t| t.get(exact)?.as_bool()) == Some(false);
+        if !cfg.is_enabled(ID) || off {
+            return false;
+        }
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let setter = |site| -> Result<usize, String> {
+            let clamp = scan.volume_load(site).map_err(|e| e.to_string())?;
+            // SAFETY: the clamp is the unique match of its locator in this image.
+            unsafe { volume_live::setter_of(base + clamp.rva as usize) }
+                .ok_or_else(|| "the function of the clamp is not as expected".to_owned())
+        };
+        let installed = setter(VolumeSite::UserClamp).and_then(|user| {
+            let stream = setter(VolumeSite::StreamClamp)?;
+            let mut set = crate::hook::global()
+                .lock()
+                .map_err(|_| "hook set poisoned".to_owned())?;
+            // SAFETY: both are the entries `setter_of` checked.
+            set.install_new(|set| unsafe { volume_live::prepare(set, user, stream) })
+                .map_err(|e| e.to_string())
+        });
+        match &installed {
+            Ok(()) => log.log(&format!("{ID}: the menu entries follow the sliders")),
+            Err(e) => log.log(&format!(
+                "{ID}: a dragged slider shows in the menu entries only once Discord saves it ({e})"
+            )),
+        }
+        installed.is_ok()
     }
     #[cfg(not(target_arch = "x86_64"))]
     {

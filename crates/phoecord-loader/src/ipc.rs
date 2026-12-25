@@ -32,6 +32,8 @@
 //! | `zone.get` | loader → proxy | `id`, `message` |
 //! | `zone.user.get` | loader → proxy | `id`, `user` (whose context menu is open); answered with `zone.value` |
 //! | `zone.value` | proxy → loader | `id`, `offset_min?`, `h24`, `pending` (TimezoneDB's clock of the message's author) |
+//! | `volume.get` | loader → proxy | `id`, `user` (whose context menu is open) |
+//! | `volume.value` | proxy → loader | `id`, `on` (whether the volume entries are for this user), `voice`, `streaming`, `user`, `stream` (percent; VolumeBooster), `typed` (how many volumes were typed) |
 //! | `reactions.get` | loader → proxy | `message` (one message row being drawn) |
 //! | `reactions.value` | proxy → loader | `message`, `shown` ([`WireReaction`]), `pending` |
 //! | `menu.show.get` | loader → proxy | `id`, `code`, `target` (a message or channel id) |
@@ -171,6 +173,26 @@ pub enum Msg {
         h24: bool,
         #[serde(default)]
         pending: bool,
+    },
+    /// Ask for the volumes of the user whose context menu is open (VolumeBooster's entries there).
+    #[serde(rename = "volume.get")]
+    VolumeGet { id: u64, user: u64 },
+    /// The proxy's answer to `volume.get`: whether there are entries for this user, whether they are
+    /// in voice and stream there, and both volumes in percent.
+    #[serde(rename = "volume.value")]
+    VolumeValue {
+        id: u64,
+        on: bool,
+        #[serde(default)]
+        voice: bool,
+        #[serde(default)]
+        streaming: bool,
+        #[serde(default)]
+        user: u32,
+        #[serde(default)]
+        stream: u32,
+        #[serde(default)]
+        typed: u32,
     },
     /// One visible message. Only the plugin knows its channel and reactions.
     #[serde(rename = "reactions.get")]
@@ -1821,6 +1843,16 @@ mod tests {
             },
             Msg::ZoneGet { id: 1, message: 9 },
             Msg::ZoneUserGet { id: 1, user: 9 },
+            Msg::VolumeGet { id: 1, user: 9 },
+            Msg::VolumeValue {
+                id: 1,
+                on: true,
+                voice: true,
+                streaming: false,
+                user: 137,
+                stream: 100,
+                typed: 2,
+            },
             Msg::FakeNitroSub,
             Msg::FakeNitroPush {
                 reset: true,

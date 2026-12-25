@@ -404,6 +404,7 @@ pub mod user_stack;
 /// TimezoneDB's "Local time" in the user's context menu.
 #[cfg(native_hooks)]
 pub mod user_time;
+pub mod user_volume;
 pub mod view_layout;
 pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).
@@ -423,6 +424,7 @@ pub mod voice_user_card;
 pub mod voice_user_row;
 #[cfg(windows)]
 pub mod volume;
+pub mod volume_live;
 /// WebScreenShare (P.104): the quality and sound of your stream.
 pub mod web_screen_share;
 

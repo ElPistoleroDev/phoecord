@@ -443,6 +443,12 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::VolumeGet { id, user } => {
+                let shown = phoecord_plugins::volume_booster::exact::shared_levels().shown(user);
+                if let Err(e) = reply_to(&mut writer, &volume_reply(id, shown)) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::ReactionsGet { message } => {
                 let snapshot = UI.get().and_then(|ui| ui.reactions(message));
                 if let Err(e) = reply_to(&mut writer, &reactions_reply(message, snapshot)) {
@@ -637,6 +643,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::TimeoutValue { .. }
             | Msg::RickrollValue { .. }
             | Msg::ZoneValue { .. }
+            | Msg::VolumeValue { .. }
             | Msg::ReactionsValue { .. }
             | Msg::MenuShowValue { .. }
             | Msg::MenuGatePush { .. }
@@ -1248,6 +1255,18 @@ fn zone_reply(id: u64, clock: Option<phoecord_plugins::timezone_db::Clock>) -> M
         offset_min: clock.offset_min,
         h24: clock.h24,
         pending: clock.pending,
+    }
+}
+
+fn volume_reply(id: u64, shown: Option<phoecord_plugins::volume_booster::exact::Shown>) -> Msg {
+    Msg::VolumeValue {
+        id,
+        on: shown.is_some(),
+        voice: shown.is_some_and(|s| s.in_voice),
+        streaming: shown.is_some_and(|s| s.streaming),
+        user: shown.map_or(0, |s| s.user),
+        stream: shown.map_or(0, |s| s.stream),
+        typed: shown.map_or(0, |s| s.typed),
     }
 }
 

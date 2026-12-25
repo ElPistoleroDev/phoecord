@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_millis(40);
 const STALE: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_secs(1);
-/// The most labels made: the times of a day in both forms, in a few languages.
+/// The most labels made: the times of a day in both forms, in a few languages, and the volumes of
+/// `user_volume`.
 const LABELS: usize = 8192;
 
 /// What the entry says about a user.
@@ -93,7 +94,7 @@ pub fn label(label: &'static str, user: u64) -> Option<&'static str> {
 
 /// `text` for as long as the client may hold it (a menu record points at its label): one copy of
 /// each, at most [`LABELS`].
-fn kept(text: String) -> Option<&'static str> {
+pub(super) fn kept(text: String) -> Option<&'static str> {
     static KEPT: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     let mut kept = KEPT
         .get_or_init(Mutex::default)
