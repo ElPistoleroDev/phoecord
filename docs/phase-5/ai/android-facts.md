@@ -1,6 +1,6 @@
 # Discord Phoenix on Android: what is known before we start
 
-Collected on 25.12.2026, from builds 356207 to 359211. What 5.1.1 and 5.1.2 confirmed or corrected on 361205 is in [`android-361205.md`](android-361205.md); the rest is still unchecked.
+Collected on 25.12.2026, from builds 356207 to 359211. Checked against 361205 the same day by reading the code; the results are below and the details in [`android-361205.md`](android-361205.md). Nothing has been run on a phone.
 
 ## The app
 
@@ -22,3 +22,23 @@ Collected on 25.12.2026, from builds 356207 to 359211. What 5.1.1 and 5.1.2 conf
 - The access gate and the choice between the old client and Phoenix are patched in the APK. Newer builds look the experiment up by id, so its name no longer leads to the function.
 - The patched APK has to be signed with another key, so it does not install over Discord from the store: the user signs in again. We need a key of our own for this.
 - Inline hooks: ShadowHook (MIT) works on arm64. The bridge does not need them.
+
+## Checked on 361205
+
+| Claim | Result |
+|:--|:--|
+| Phoenix is `libapp.so`, the library beside it is the JNI host | confirmed; 82 MB and 8.5 MB on this build |
+| Splits per processor | confirmed; there is an x86_64 one too |
+| The interface is Kotlin, drawing operations come in batches | the batches are confirmed; the interface itself was not studied |
+| Requests and the gateway pass through Java, headers set by Rust | confirmed; the headers were not traced |
+| The gateway's messages are already inflated | only with `zstd-stream`; on the `zlib-stream` fallback they are compressed |
+| `GuestHost.invoke`, `GuestHost.applyOps`, `WasmRuntime.nativeDispatch` | confirmed |
+| Names are numbers from a table in the dex | confirmed, on 359024 too |
+| The network plugins need no locator at all | true for NoTrack; for MessageLogger the event table in `libapp.so` is the better way |
+| `nativeDispatch` is honoured only on `wasm-guest` | Java calls it there; whether the library refuses other threads is not checked |
+| Filtering through the JNI function table | not checked |
+| Drawing operations not from the main thread; everything under "Getting in" | not checked |
+
+## Known limit of NoTrack
+
+At the bridge it stops Discord's own analytics (`/science`, `/metrics/v2`). Sentry crash reports, AppsFlyer and Google's SDKs are sent from Java past the bridge and are **not** stopped. The plugin's description on Android has to say so.

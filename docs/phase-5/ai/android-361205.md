@@ -32,10 +32,10 @@ Confirmed: the three methods named in `android-facts.md`, the modules `Networkin
 
 ## The event table
 
-- One entry per event name with the address of its handler, which gets the event's data as JSON. 178 events on 361205, 181 on 359024.
+- One entry per event name with the address of its handler, which gets the event's data as JSON. The table with the message events has 90 entries on both builds; with the client's smaller tables it is 178 events on 361205 and 181 on 359024.
 - It is better for MessageLogger than the bridge: compression does not matter, and an event can be left out without hiding its sequence number from the gateway session.
 - It is **not** the exported `LIBDISCORD_REDUCERS_TABLE`: that one holds a part of the events, and no `MESSAGE_CREATE`, `MESSAGE_UPDATE` or `MESSAGE_DELETE`.
-- Our own locator does not find it yet. It accepts only handlers listed in the unwind table, which covers about 2% of the code here. With function starts recovered from calls and data pointers it finds all 178.
+- `phoecord_sigs::android_events` finds it on both builds. The desktop's locator does not: it accepts only handlers listed in the unwind table, which covers about 2% of the code here.
 
 ## Our locators
 
@@ -54,7 +54,7 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 ## Our code
 
 - `phoecord-core`, `-transport`, `-plugins`, `-plugin-runtime` and `-i18n` pass the check unchanged, and a test library with all built-in plugins links.
-- `phoecord-sigs` fails on one condition: `build.rs` leaves `android` out of `arm64_desktop`. **Shared code, so it waits for Nanda's yes.**
+- `phoecord-sigs` needed one condition in `build.rs`: `desktop_locators` is on for Android arm64 (Nanda's yes, 25.12.2026). `arm64_desktop` and the desktop builds stay as they were.
 - `phoecord-loader` is not meant for Android; the new crate drives the engine itself. It has to supply the folders, the settings, notifications and timers, because the shared defaults treat Android as desktop Linux.
 - MessageLogger turns a delete into an update, so the way in must be able to change an event, not only drop it. On the phone it shows its text mark, not red rows, and has no entries in the message menu.
 
