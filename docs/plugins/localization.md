@@ -14,11 +14,11 @@ my_plugin/
 ├── plugin.wasm
 └── i18n/
     ├── en.ftl        the source language and the fallback: always ship it
-    └── ru.ftl        also read: pl.ftl, es.ftl
+    └── ru.ftl        also read: pl.ftl, es.ftl, tr.ftl
 ```
 
 - The format is [Fluent](https://projectfluent.org/): `key = text`, with `{ $name }` placeholders. One file per language, named by the language code.
-- **Languages today: `en`, `ru`, `pl` and `es`** (`phoecord_i18n::SUPPORTED`). A file for another language is ignored with a warning in the log (an install also accepts names like `pt-BR`, but nothing would read them). English is the source of truth; every other file is optional, and a key it does not have falls back to English.
+- **Languages today: `en`, `ru`, `pl`, `es` and `tr`** (`phoecord_i18n::SUPPORTED`). A file for another language is ignored with a warning in the log (an install also accepts names like `pt-BR`, but nothing would read them). English is the source of truth; every other file is optional, and a key it does not have falls back to English.
 - The files are loaded with the package and **again on every hot reload**; a deleted `.ftl` file disappears with the next reload. `phoecord dev watch` copies `i18n/*.ftl` for you.
 - Limits: at most 16 files per package, each at most 256 KiB (a bigger one is skipped and reported).
 - A syntax error in a file keeps the messages that did parse, so one bad line does not blank your strings.
