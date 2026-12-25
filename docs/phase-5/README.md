@@ -18,6 +18,9 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## What is known
 
+- The app's layout, the bridge and how to get in: [`ai/android-facts.md`](ai/android-facts.md), read in another mod's open code, not checked by us yet.
+- Requests and the gateway seem to pass through a bridge between Rust and Java. If that holds, the network plugins need no address in Discord's library.
+
 - The interface of Phoenix on phones is the system's own, not GPUI. The logic in Rust is shared with the desktop.
 - By the layers in [`../PLUGINS.md`](../PLUGINS.md): 39 network plugins could move almost as they are, 45 only in their network part, 98 on-screen ones would have to be written anew. This is an estimate from the code; the trial tells.
 
@@ -32,7 +35,7 @@ In this order: each task needs the one before it.
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
 | **5.1.1** | Discord's Android app taken apart: which library holds Phoenix, for which processors, how it is loaded, how the interface talks to it; the version written down | ken | open, after 3.5.2 |
-| **5.1.2** | Our locators on that library: which functions are found, which are not and why. First what NoTrack and MessageLogger need: the gateway and the requests to Discord's API. The answer: go on or stop | ken | open |
+| **5.1.2** | The way for the network plugins. First the bridge between Rust and Java: do requests and the gateway pass through it, can they be read and changed there. Only if not: our locators for the gateway and the requests on that library. The answer: go on or stop | ken | open |
 | **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a script that patches the user's own APK | ken | open |
 | **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken | Nanda | open |
 
