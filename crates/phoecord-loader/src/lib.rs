@@ -178,8 +178,9 @@ pub mod hook;
 /// SoundboardToVoice's sounds, added to the microphone's block (P.72).
 #[cfg(all(windows, target_arch = "x86_64", feature = "dll"))]
 pub mod mic_mixer;
-/// The microphone VoiceMessages records from (P.14).
-#[cfg(all(windows, feature = "dll"))]
+/// The microphone VoiceMessages records from (P.14): in the DLL for the in-process transport, and
+/// with `player` in the CLI for the proxy's.
+#[cfg(all(windows, any(feature = "dll", feature = "player")))]
 pub mod microphone;
 #[cfg(all(windows, feature = "dll"))]
 pub mod proxy_dll;

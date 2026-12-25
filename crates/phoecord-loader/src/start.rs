@@ -90,7 +90,7 @@ pub fn engine_from(
     ));
     phoecord_plugins::register_strings(&engine.shared.strings);
     // VoiceMessages records from an input device (P.14), only while it runs; its chat bar button
-    // is for the channel on screen.
+    // is for the channel on screen. (On a proxy launch `phoecord.exe` lends its own.)
     #[cfg(windows)]
     {
         let running = Arc::downgrade(&engine);

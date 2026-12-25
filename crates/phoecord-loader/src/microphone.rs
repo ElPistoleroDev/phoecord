@@ -12,6 +12,9 @@
 //! longer runs (switched off, crashed; the take is thrown away), when the take is full, and at
 //! [`LIMIT`] by the clock, should the device give less sound than time passes.
 //! Nothing is written to disk.
+//!
+//! The loader lends it in an in-process launch (`start::engine_from`); on a proxy launch the
+//! plugin runs in `phoecord.exe`, which lends its own (feature `player`).
 
 use phoecord_plugins::voice_messages::{BARS, MAX_MS, Microphone, RATE, device_at, loudness};
 use std::collections::VecDeque;
@@ -196,6 +199,12 @@ impl Microphone for WaveIn {
         };
         stop.store(true, Ordering::SeqCst);
         thread.join().map(Take::into_samples).unwrap_or_default()
+    }
+
+    fn is_recording(&self) -> bool {
+        lock(&self.running)
+            .as_ref()
+            .is_some_and(|r| !r.thread.is_finished())
     }
 
     fn devices(&self) -> Vec<String> {
@@ -579,6 +588,7 @@ mod tests {
     fn stop_without_a_start_gives_nothing() {
         let mic = WaveIn::new(|| true);
         assert!(mic.stop().is_empty());
+        assert!(!mic.is_recording());
         assert_eq!(mic.recorded_ms(), 0);
         mic.stop_playing();
         assert_eq!(mic.played_ms(), None);

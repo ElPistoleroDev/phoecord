@@ -8,18 +8,19 @@
 //!
 //! **Recording (P.14).** `/phoecord voicemessage` with no link opens a PhoeCord window for the
 //! channel it was typed in: Record, then Stop (the time recorded is shown while it records), then
-//! Send, Record again or Cancel. The microphone is the loader's ([`set_microphone`]: the default
+//! Send, Record again or Cancel. The microphone is a lent one ([`set_microphone`]: the default
 //! input device, mono at [`RATE`]); the plugin encodes the take as Ogg Opus with `opus-pure`
 //! (pure Rust, BSD-3-Clause; speech settings, [`BITRATE`]) and, like Vencord, works out the
 //! waveform from the recorded samples: the root mean square of each bin. A take stops by itself
 //! at [`MAX_MS`]. Escape, a click outside the window or signing out of the account it was opened
-//! as throws the take away; switched off, the loader's microphone stops by itself. Without the loader
-//! (the proxy) there is no microphone, and the command says so.
+//! as throws the take away; switched off, the microphone stops by itself. On a proxy launch the
+//! plugin runs in `phoecord.exe`, which has a microphone of the same kind; the loader tells it the
+//! channel on screen (`channel.shown`). Without a microphone (Linux, macOS) the command says so.
 //!
 //! **The button.** With `showButton` (off by default) the chat bar has a microphone that opens
 //! the same window for the channel on screen, which the loader tells ([`set_shown_channel`]); a
-//! window opened this way names that channel. Where nothing can record ([`can_record`]: Linux, macOS
-//! and the proxy) the loader leaves the button out. While it records the window shows a red mark,
+//! window opened this way names that channel. Where nothing can record ([`can_record`]: Linux and
+//! macOS) the loader leaves the button out. While it records the window shows a red mark,
 //! the time and the level of the last seconds, and the button is lit ([`recording`]). A take can
 //! be listened to before it is sent. A recording also ends when another channel is shown: the
 //! take stays, and still goes to the channel it was started for, as the window then says.
@@ -43,7 +44,7 @@ use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub const PLUGIN_ID: &str = "voice_messages";
@@ -60,7 +61,7 @@ pub const BITRATE: i32 = 32_000;
 /// The longest take, in milliseconds (Vencord has no limit; this one bounds the memory).
 pub const MAX_MS: u64 = 10 * 60 * 1000;
 /// The recording window's id.
-const WINDOW: &str = "record";
+pub const WINDOW: &str = "record";
 /// The timer that shows the time recorded.
 const TICK: &str = "tick";
 /// Its pace while something is recorded or played, and while the window only waits.
@@ -77,8 +78,8 @@ const MAX_LISTED: usize = 12;
 /// The bars of the level and of a finished take.
 pub const BARS: usize = 40;
 
-/// The microphone the loader lends the plugin (an in-process launch on Windows), and the output
-/// a take is listened to on. It stops by itself when the plugin no longer runs (which hears
+/// The microphone the process that runs the plugin lends it (Windows: the loader, or `phoecord.exe`
+/// on a proxy launch), and the output a take is listened to on. It stops by itself when the plugin no longer runs (which hears
 /// nothing then, not even its timer) and a little after [`MAX_MS`], whatever the plugin does.
 pub trait Microphone: Send + Sync {
     /// Start recording from the input device `device` ([`device_at`] finds it; empty or not
@@ -89,6 +90,10 @@ pub trait Microphone: Send + Sync {
     /// Stop, and give what was recorded: samples from -1 to 1 at [`RATE`]. Nothing recording:
     /// nothing.
     fn stop(&self) -> Vec<f32>;
+    /// Whether it still records: a take may have ended by itself.
+    fn is_recording(&self) -> bool {
+        true
+    }
     /// The names of the input devices there are now.
     fn devices(&self) -> Vec<String> {
         Vec::new()
@@ -112,21 +117,37 @@ pub trait Microphone: Send + Sync {
 
 static MICROPHONE: OnceLock<Arc<dyn Microphone>> = OnceLock::new();
 
-/// The loader lends its microphone once, before the plugin runs.
+/// The microphone is lent once, before the plugin runs.
 pub fn set_microphone(microphone: Arc<dyn Microphone>) {
     let _ = MICROPHONE.set(microphone);
 }
 
-/// Whether a take can be recorded here: the loader lent its microphone.
+/// What the proxy said of its plugin, in the loader of a proxy launch: it cannot record (0), it can
+/// (1), it records now (2).
+static AT_PROXY: AtomicU8 = AtomicU8::new(0);
+
+/// The loader of a proxy launch keeps what the proxy said: `None`, no microphone there (or the
+/// plugin is off), else whether a take is being recorded.
+pub fn set_at_proxy(recording: Option<bool>) {
+    AT_PROXY.store(
+        recording.map_or(0, |on| 1 + u8::from(on)),
+        Ordering::Relaxed,
+    );
+}
+
+/// Whether a take can be recorded: a microphone was lent here, or the proxy has one.
 pub fn can_record() -> bool {
-    MICROPHONE.get().is_some()
+    MICROPHONE.get().is_some() || AT_PROXY.load(Ordering::Relaxed) > 0
 }
 
 /// Whether a take is being recorded now, for the chat bar's button.
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
 pub fn recording() -> bool {
-    RECORDING.load(Ordering::Relaxed)
+    let here = RECORDING.load(Ordering::Relaxed)
+        // Switched off while it recorded, the plugin hears nothing; the microphone has stopped.
+        && MICROPHONE.get().is_none_or(|m| m.is_recording());
+    here || AT_PROXY.load(Ordering::Relaxed) == 2
 }
 
 /// The channel the client shows; `None` while that is not known.
@@ -134,7 +155,7 @@ pub type ShownChannel = fn() -> Option<u64>;
 
 static SHOWN_CHANNEL: OnceLock<ShownChannel> = OnceLock::new();
 
-/// The loader says once how to ask which channel is on screen.
+/// Said once: how to ask which channel is on screen.
 pub fn set_shown_channel(shown: ShownChannel) {
     let _ = SHOWN_CHANNEL.set(shown);
 }
@@ -195,9 +216,9 @@ struct Session {
 pub struct VoiceMessages {
     manifest: Manifest,
     kept: Kept,
-    /// The microphone, when not the loader's ([`set_microphone`]); for tests.
+    /// The microphone, when not the lent one ([`set_microphone`]); for tests.
     microphone: Option<Arc<dyn Microphone>>,
-    /// The channel on screen, when not as the loader says ([`set_shown_channel`]); for tests.
+    /// The channel on screen, when not as was said ([`set_shown_channel`]); for tests.
     shown: Option<ShownChannel>,
     session: Mutex<Option<Session>>,
 }
@@ -230,7 +251,7 @@ impl VoiceMessages {
         }
     }
 
-    /// With its own microphone instead of the loader's.
+    /// With its own microphone instead of the lent one.
     pub fn with_microphone(microphone: Arc<dyn Microphone>) -> VoiceMessages {
         VoiceMessages {
             microphone: Some(microphone),
@@ -571,7 +592,9 @@ impl VoiceMessages {
                     host.notify(&title, &error);
                 }
             }
-            "cancel" => self.cancel(),
+            "cancel" => {
+                self.cancel();
+            }
             _ => {
                 if let Some(n) = action.strip_prefix(PICK).and_then(|n| n.parse().ok()) {
                     self.pick(host, n);
@@ -580,18 +603,27 @@ impl VoiceMessages {
         }
     }
 
-    /// The window is gone: throw the take away.
-    fn cancel(&self) {
+    /// The window is gone: throw the take away. `false` when there was none.
+    fn cancel(&self) -> bool {
         let Some(session) = self.session().take() else {
-            return;
+            return false;
         };
         let Some(microphone) = self.microphone() else {
-            return;
+            return true;
         };
         microphone.stop_playing();
         if matches!(session.take, Take::Recording) {
             microphone.stop();
             RECORDING.store(false, Ordering::Relaxed);
+        }
+        true
+    }
+
+    /// The user left the window. On a proxy launch the timer may have drawn it once more before
+    /// this was heard, so it is closed again.
+    fn left(&self, host: &mut dyn Host) {
+        if self.cancel() {
+            host.close_modal(WINDOW);
         }
     }
 
@@ -626,8 +658,10 @@ impl VoiceMessages {
             self.stop(host, Some(Ended::Moved));
         } else if recording && microphone.recorded_ms() >= MAX_MS {
             self.stop(host, Some(Ended::Limit));
-        } else {
-            let _ = self.show(host);
+        } else if self.show(host).is_err() && recording {
+            // Nowhere to draw it any more (the client is gone): nobody could stop the take.
+            self.cancel();
+            return;
         }
         let busy = microphone.played_ms().is_some()
             || matches!(
@@ -1076,7 +1110,7 @@ impl Plugin for VoiceMessages {
             Event::Ui(UiEvent::ModalClosed {
                 modal: WINDOW,
                 reason,
-            }) if !matches!(reason, CloseReason::Replaced | CloseReason::Button) => self.cancel(),
+            }) if !matches!(reason, CloseReason::Replaced | CloseReason::Button) => self.left(host),
             _ => {}
         }
         Verdict::Pass
@@ -1185,6 +1219,8 @@ mod tests {
         settings: HashMap<String, Val>,
         /// What `GET /channels/..` answers.
         channel: Option<Val>,
+        /// There is no client to draw a window in.
+        no_window: bool,
     }
 
     impl Host for Files {
@@ -1225,6 +1261,9 @@ mod tests {
             crate::testutil::tr("", key, args)
         }
         fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
+            if self.no_window {
+                return Err("no client window to show it in".into());
+            }
             self.windows.push(modal);
             Ok(())
         }
@@ -1549,9 +1588,42 @@ mod tests {
         click(&p, &mut h, "stop");
         assert_eq!(h.notes, ["Could not record: nothing was recorded"]);
         assert_eq!(last(&h).1, ["record", "cancel"]);
-        // The proxy lends no microphone.
+        // None was lent (Linux, macOS).
         let p = VoiceMessages::new();
-        assert!(run(&p, &mut Files::default(), "").contains("inside Phoenix"));
+        assert!(run(&p, &mut Files::default(), "").contains("on Windows only"));
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_drawn_any_more_ends_the_take() {
+        let mic = Arc::new(Mic::default());
+        let p = with_screen(&mic);
+        let mut h = Files::default();
+        SCREEN.set(Some(9));
+        press(&p, &mut h);
+        click(&p, &mut h, "record");
+        // The client has closed.
+        h.no_window = true;
+        mic.ms.store(1_000, Ordering::SeqCst);
+        let timers = h.timers;
+        tick(&p, &mut h);
+        assert!(!mic.on.load(Ordering::SeqCst));
+        assert_eq!(h.timers, timers, "and nothing ticks on");
+        h.no_window = false;
+        tick(&p, &mut h);
+        click(&p, &mut h, "stop");
+        assert!(h.uploads.is_empty() && h.notes.is_empty());
+    }
+
+    #[test]
+    fn the_loader_of_a_proxy_launch_knows_only_what_the_proxy_said() {
+        // No microphone is lent in the tests' process.
+        assert!(!can_record());
+        set_at_proxy(Some(false));
+        assert!(can_record());
+        set_at_proxy(Some(true));
+        assert!(can_record() && recording());
+        set_at_proxy(None);
+        assert!(!can_record());
     }
 
     #[test]

@@ -145,8 +145,8 @@ dll = [
     "dep:windows",
     "dep:windows-numerics",
 ]
-# What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`):
-# the CLI's proxy runs the plugins on the proxy transport.
+# What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`)
+# and the microphone they record from: the CLI's proxy runs the plugins on the proxy transport.
 player = ["dep:phoecord-plugins", "links"]
 # Themes and icon packs from a link (`theme::fetch`): the setup window, the CLI and the DLL.
 links = ["dep:ureq", "dep:zip", "dep:base64"]

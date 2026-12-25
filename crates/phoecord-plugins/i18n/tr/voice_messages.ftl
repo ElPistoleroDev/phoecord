@@ -2,7 +2,7 @@
 voice_messages-bad-url = cdn.discordapp.com veya media.discordapp.net üzerindeki bir .ogg dosyasının bağlantısını ver.
 voice_messages-not-opus = Yalnızca Ogg Opus dosyaları (.ogg) sesli mesaj olabilir: { $error }.
 voice_messages-failed = Sesli mesaj gönderilemedi: { $error }
-voice_messages-no-microphone = Kayıt yalnızca PhoeCord Phoenix içindeyken çalışır (burada mikrofon yok). Bunun yerine bir .ogg dosyasının bağlantısını ver.
+voice_messages-no-microphone = Kayıt yalnızca Windows'ta çalışır (burada mikrofon yok). Bunun yerine bir .ogg dosyasının bağlantısını ver.
 voice_messages-opened = Kayıt penceresi açık.
 voice_messages-empty = hiçbir şey kaydedilmedi
 voice_messages-record-failed = Kaydedilemedi: { $error }

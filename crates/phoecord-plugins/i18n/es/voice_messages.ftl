@@ -2,7 +2,7 @@
 voice_messages-bad-url = Indica un enlace a un archivo .ogg en cdn.discordapp.com o media.discordapp.net.
 voice_messages-not-opus = Solo los archivos Ogg Opus (.ogg) pueden ser mensajes de voz: { $error }.
 voice_messages-failed = No se pudo enviar el mensaje de voz: { $error }
-voice_messages-no-microphone = La grabación solo funciona con PhoeCord dentro de Phoenix (aquí no hay micrófono). Indica en su lugar un enlace a un archivo .ogg.
+voice_messages-no-microphone = La grabación solo funciona en Windows (aquí no hay micrófono). Indica en su lugar un enlace a un archivo .ogg.
 voice_messages-opened = La ventana de grabación está abierta.
 voice_messages-empty = no se grabó nada
 voice_messages-record-failed = No se pudo grabar: { $error }
