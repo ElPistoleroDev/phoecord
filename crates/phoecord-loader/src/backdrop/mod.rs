@@ -25,6 +25,8 @@ pub mod movie;
 pub mod pace;
 pub mod settings;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod clear;
 #[cfg(windows)]
 mod layer;
 #[cfg(windows)]
@@ -207,7 +209,10 @@ pub fn follow(background: Option<&Background>) -> Look {
             }
         }
     }
-    look(&shared)
+    let look = look(&shared);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    clear::shown(look.covers);
+    look
 }
 
 fn look(shared: &Shared) -> Look {
@@ -220,10 +225,20 @@ fn look(shared: &Shared) -> Look {
         })
     );
     Look {
-        veil: (showing && effect).then(|| (shared.settings.panels * 255 / 100) as u8),
+        veil: (showing && effect).then(|| veil(shared.settings.panels)),
         covers: showing,
     }
 }
+
+/// The opacity of each panel, `0..=255`, for `percent` of all of them together: Discord fills a
+/// place three to six times over, one panel in another, and [`STACKED`] of them give `percent`.
+fn veil(percent: u32) -> u8 {
+    let seen = 1.0 - f64::from(percent.min(100)) / 100.0;
+    (255.0 * (1.0 - seen.powf(1.0 / STACKED))).round() as u8
+}
+
+/// The title bar's panels, the fewest there are.
+const STACKED: f64 = 3.0;
 
 /// How the layer is doing, for the Themes page.
 pub fn status() -> Status {
@@ -258,7 +273,10 @@ fn report(scene: &Scene, status: Status) {
         if current {
             shared.status = status;
         }
-        look(&shared) != before
+        let after = look(&shared);
+        #[cfg(target_arch = "x86_64")]
+        clear::shown(after.covers);
+        after != before
     };
     if changed {
         crate::theme::RELOAD.now();
@@ -389,7 +407,9 @@ mod tests {
             assert_eq!(look(&shared), Look::default(), "{status:?}");
         }
         shared.status = Status::Showing;
-        assert_eq!(look(&shared).veil, Some(165));
+        // Three panels of this are 65 percent opaque.
+        assert_eq!(look(&shared).veil, Some(75));
+        assert_eq!((veil(100), veil(0)), (255, 0));
         // A theme with a picture has made its own surfaces translucent.
         shared.job = Some(Job {
             scene: Scene::Movie {

@@ -1034,6 +1034,12 @@ fn run() {
 /// Shows `scene` until the job is another one. `stage` is what an earlier scene left, and what
 /// this one leaves.
 fn play(scene: &Scene, stage: &mut Option<Stage>) -> Result<End, Stop> {
+    #[cfg(target_arch = "x86_64")]
+    if !super::clear::ready() {
+        return Err(Stop::Failed(
+            "Discord's frame hides what is under it on this build".into(),
+        ));
+    }
     let movie = match scene {
         Scene::Effect(_) => None,
         Scene::Movie { file, .. } => match Movie::load(file) {

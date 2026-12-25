@@ -438,6 +438,11 @@ fn analyze(log: &Logger) -> Option<Report> {
         == version::ClientKind::Phoenix
         && !crate::hooks::skip::skipped("patches")
         && install_no_system_badge(log);
+    // Before the theme, which gives the animated background its first job.
+    let frame_clear = version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref())
+        == version::ClientKind::Phoenix
+        && !crate::hooks::skip::skipped("patches")
+        && install_frame_clear(log);
     // The theme's palette goes in as soon as the structural result names `ManaTheme` (#1160): it
     // needs nothing the signature table, the view wraps or the settings page find, and installed
     // after them (seconds later on 2.0.x) the client's own colours showed first. Its colour remap
@@ -473,7 +478,7 @@ fn analyze(log: &Logger) -> Option<Report> {
     }
     let kind = version::ClientKind::of(&exe.to_string_lossy(), v.file_version.as_deref());
     let mut menu = false;
-    let mut patched = no_badge;
+    let mut patched = no_badge | frame_clear;
     #[cfg(target_arch = "x86_64")]
     report_full_ready(log, sigs);
     #[cfg(target_arch = "x86_64")]
@@ -3420,6 +3425,44 @@ fn install_no_system_badge(log: &Logger) -> bool {
                 false
             }
         }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// Lets what lies under the frame show while the animated background does
+/// ([`crate::backdrop`]). Returns whether it is in place.
+fn install_frame_clear(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let Some(found) = structural().map(|s| &s.targets.frame_draw) else {
+            return false;
+        };
+        let draw = match found {
+            Ok(rva) => *rva,
+            Err(e) => {
+                log.log(&format!("animated background: not on this build ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the frame's drawing is the unique match of the structural locator in this
+            // image.
+            Ok(mut set) => set
+                .install_new(|set| unsafe { crate::backdrop::clear::prepare(set, base + draw) })
+                .map_err(|e| e.to_string()),
+            Err(_) => Err("hook set poisoned".into()),
+        };
+        if let Err(e) = &installed {
+            log.log(&format!("animated background: not installed ({e})"));
+        }
+        installed.is_ok()
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {

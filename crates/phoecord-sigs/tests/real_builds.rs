@@ -230,6 +230,25 @@ fn the_system_badge_hooks_are_found_on_the_given_builds() {
     }
 }
 
+/// The animated background: the drawing of a frame, whose background argument the loader changes, is
+/// found on Discord 2.0.102170 and later for Windows.
+#[test]
+fn the_frame_drawing_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let draw = phoecord_sigs::locate::frame_draw::frame_draw(&ix);
+        eprintln!("{name}: frame drawing {draw:x?}");
+        assert!(draw.is_ok(), "{name}: {draw:?}");
+    }
+}
+
 /// NoMosaic (2.4.15): the mosaic's item stride covers every field it reads of an item. On Stable
 /// 2.0.101652 the stride of another list (0x238) was taken for the items' (0x2d8), and Discord
 /// aborted when a message with several pictures was drawn. The values are printed

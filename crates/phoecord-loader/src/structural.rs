@@ -723,6 +723,7 @@ pub(crate) mod tests {
             server_tooltip: miss(),
             mosaic: miss(),
             folder_grid: miss(),
+            frame_draw: miss(),
             taskbar_overlay: miss(),
             tray_icon: miss(),
             mention_avatars: miss(),

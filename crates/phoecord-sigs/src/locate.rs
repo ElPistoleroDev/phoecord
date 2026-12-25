@@ -51,6 +51,8 @@ pub mod format_bar;
 #[cfg(desktop_locators)]
 pub mod forward;
 #[cfg(desktop_locators)]
+pub mod frame_draw;
+#[cfg(desktop_locators)]
 pub mod frames;
 #[cfg(desktop_locators)]
 pub mod friends_page;

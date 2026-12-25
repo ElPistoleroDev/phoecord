@@ -219,6 +219,8 @@ pub struct Targets {
     /// `emoji_url`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "mention_avatars_not_run")]
     pub mention_avatars: Found<MentionAvatars>,
+    /// The drawing of a frame on Windows (`locate::frame_draw`), as an RVA; `Err` elsewhere.
+    pub frame_draw: Found<usize>,
     /// The wrapper of `ITaskbarList3::SetOverlayIcon` (`locate::system_badge`), as an RVA;
     /// NoSystemBadge (P.64) detours it so the taskbar button gets no unread overlay. Kept apart
     /// from [`Targets::report`] like `tweaks`.
@@ -1203,6 +1205,7 @@ impl Targets {
             server_tooltip: Err(not_x86()),
             mosaic: Err(not_x86()),
             folder_grid: Err(not_x86()),
+            frame_draw: Err(not_x86()),
             taskbar_overlay: Err(not_x86()),
             tray_icon: Err(not_x86()),
             avatar_viewer: Err(not_x86()),
@@ -1456,6 +1459,7 @@ impl Targets {
                 }),
                 ..g
             }),
+            frame_draw: crate::locate::frame_draw::frame_draw(ix).map(rva),
             taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),
             tray_icon: crate::locate::system_badge::tray_icon(ix).map(|t| TrayIcon {
                 picker: rva(t.picker),

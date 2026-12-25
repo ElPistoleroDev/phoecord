@@ -293,6 +293,7 @@ mod tests {
             server_tooltip: Err("x".into()),
             mosaic: Err("x".into()),
             folder_grid: Err("x".into()),
+            frame_draw: Err("x".into()),
             taskbar_overlay: Err("x".into()),
             tray_icon: Err("x".into()),
             mention_avatars: Err("x".into()),

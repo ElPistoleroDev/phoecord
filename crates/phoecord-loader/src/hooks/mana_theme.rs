@@ -213,8 +213,8 @@ pub struct Palette {
     noted: Option<[usize; 3]>,
 }
 
-/// The tokens the client fills its panels with, one on top of another at most twice. The frame is
-/// under all of them, so it goes wholly.
+/// The tokens the client fills its panels with, three to six on top of one another (2.0.102170).
+/// The frame is under all of them, so it goes wholly.
 const PANELS: [&str; 8] = [
     "background-base-low",
     "background-base-lower",
