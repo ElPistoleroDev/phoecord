@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **15 tasks, all in work, for release 1.5.12.** Owner of every task: Nanda.
+25.12.2026: **21 tasks, all in work, for release 1.5.12.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -37,6 +37,9 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.2.4** | FormattingBar: bold, code, spoiler, quote and so on for the selected text | Nanda | 🛠 in work |
 | **4.2.5** | FixEmbeds: previews for links other people send, off by default, with a plain note on what the mirror sees | Nanda | 🛠 in work |
 | **4.2.6** | MiddleClickAutoscroll: scrolling with the middle mouse button | Nanda | 🛠 in work |
+| **4.2.7** | WriteUppercase: sentences you send begin with a capital letter | Nanda | 🛠 in work |
+| **4.2.8** | StaffTags: Owner, Admin, Manager or Moderator beside the names of server staff | Nanda | 🛠 in work |
+| **4.2.9** | BetterFriendList: sorting, counts and search on the Friends page, as far as Discord lacks them | Nanda | 🛠 in work |
 
 ### Stage 4.3. Voice
 
@@ -45,6 +48,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.3.1** | VoiceTimeMachine: saves the last minutes of a voice chat to a file; one mixed track, without your own microphone, a recording mark that cannot be switched off (Windows) | Nanda | 🛠 in work |
 | **4.3.2** | Exact volume: a person's volume typed as a number | Nanda | 🛠 in work |
 | **4.3.3** | WaitForSlot: a notice when a full voice channel has room; joining stays the user's click | Nanda | 🛠 in work |
+| **4.3.4** | MediaPlaybackSpeed: speed and loop for videos, audio files and voice messages | Nanda | 🛠 in work |
 
 ### Stage 4.4. Look
 
@@ -53,3 +57,5 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 | **4.4.1** | Themes installed from a link, Quick CSS on top of any theme, icon packs | Nanda | 🛠 in work |
 | **4.4.2** | Animated backgrounds | Nanda | 🛠 in work |
 | **4.4.3** | HorizontalServerList: the server list as a row | Nanda | 🛠 in work |
+| **4.4.4** | CollapsibleUI: panels of the window hidden and shown by a button or a key | Nanda | 🛠 in work |
+| **4.4.5** | Three popular themes built in: Dark Matter, Discord+ and NotAnotherAnimeTheme | Nanda | 🛠 in work |
