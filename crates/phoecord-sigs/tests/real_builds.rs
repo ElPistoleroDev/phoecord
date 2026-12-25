@@ -1096,3 +1096,34 @@ fn the_folder_menu_id_names_the_folder_renderer_on_the_given_builds() {
         );
     }
 }
+
+/// The open server's word pair and the VA scaler lookup's skip, as on Linux Canary 2.0.102216,
+/// where the rail is loaded again before a call and a failed lookup goes on through its own copy
+/// of the skip's way: one of each on every build given, the skip a `jne` made a jump.
+#[test]
+fn the_open_server_and_the_va_scaler_skip_are_one_place_on_the_given_builds() {
+    let Some(builds) = std::env::var_os("PHOECORD_PHOENIX_ELF") else {
+        return;
+    };
+    for path in std::env::split_paths(&builds) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let isa = parsed.desktop_isa().expect("desktop Phoenix build");
+        let ix = Index::new(parsed.image(), isa);
+        let open =
+            phoecord_sigs::locate::rail::open_server(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let skip =
+            phoecord_sigs::locate::video::va_scaler(&ix).unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!(
+            "{name}: open server {:#x} +{:#x}, VA scaler skip {:#x}",
+            open.item, open.field, skip.site
+        );
+        assert_eq!(open.field % 8, 0, "{name}");
+        assert!(
+            matches!(skip.shipped[..skip.len], [0x75] | [0x0F, 0x85]),
+            "{name}: {:x?}",
+            skip.shipped
+        );
+    }
+}
