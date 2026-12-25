@@ -4982,6 +4982,7 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
         }
     }
     typing::track(hooks, crate::hooks::ProcessMemory);
+    phoecord_plugins::fix_embeds::shown_channel_with(typing::shown_channel);
     let keys = shortcut::Shortcuts::new(std::sync::Arc::new(LazyMenu), typing::shown_channel);
     if !keys.start() {
         return log.log("shortcuts: off, no thread for the keys");
