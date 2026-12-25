@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** After it: 2 open (4.5.1, 4.5.2). Owner of every task: Nanda.
+25.12.2026: **23 tasks for release 1.6.0: 22 closed (4.1.1, 4.1.2, 4.1.3, 4.1.4, 4.2.1, 4.2.2, 4.2.3, 4.2.4, 4.2.5, 4.2.7, 4.2.8, 4.2.9, 4.2.10, 4.3.1, 4.3.2, 4.3.3, 4.3.4, 4.4.1, 4.4.2, 4.4.3, 4.4.4, 4.4.5), 1 not needed (4.2.6), none open.** After it: 2 open (4.5.1, 4.5.2). Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
