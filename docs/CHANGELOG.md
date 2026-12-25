@@ -46,6 +46,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - RelationshipNotifier names a group without a name of its own by its people when Discord lists them by id only.
 - With several accounts signed in and PhoeCord working inside Discord (no proxy), the second part of a sign-in (`READY_SUPPLEMENTAL`) counts for the account that signed in, not for the one that last opened a channel.
 - A chat bar button that is switched off (`showButton`) no longer takes one of the four places.
+- Linux Discord Phoenix Canary 2.0.102216: PhoeCord finds the open server in the server list and the clip pipeline's `vapostproc` lookup again, so every locator the build needs is found (325 of 325; issue 1323).
 
 ## [1.5.11] - 2026-12-25
 
