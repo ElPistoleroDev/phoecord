@@ -158,6 +158,12 @@ impl Settings {
     }
 }
 
+/// What Discord draws the member list's place with, apart from the list: a frame over the chat's
+/// right side that stays when the list is gone. It has no name, and the pages of friends and
+/// forums are at a path like it, so it is made invisible, never taken away.
+const PANEL_FRAME: &str = "#app-body > div:not([id]) > \
+                           div:not([id]):not(:first-child):not(:last-child)";
+
 /// How the theme in effect places what CollapsibleUI moves; all 0 and `false` for Discord's own
 /// look and for a theme that leaves the places alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -282,6 +288,11 @@ impl Effect {
             hide(
                 "#side-panel-members, #side-panel-dm-profile, #member-list-aside, \
                  #dm-profile-aside, #friends-active-now",
+            );
+            let _ = write!(
+                css,
+                "{PANEL_FRAME} {{ background: transparent; border-width: 0; border-color: \
+                 transparent; }}\n{PANEL_FRAME} > SurfaceFill > div {{ display: none; }}\n",
             );
         }
         // The panel stands in the channel list's column.
@@ -581,6 +592,39 @@ mod tests {
     const HOST: [&str; 3] = ["app-body", "div", "user-panels-host"];
     const RAIL_NAV: [&str; 3] = ["app-body", "div", "rail-nav"];
     const SIDEBAR: [&str; 3] = ["app-body", "div", "sidebar-nav"];
+
+    #[test]
+    fn the_hidden_member_list_takes_its_frame_out_of_sight() {
+        let css = Effect::of(now(&[Part::Members]), Look::default()).css;
+        let rules = parse(&css.unwrap());
+        let level = |name: &'static str, place, target| Level {
+            name: name.as_bytes(),
+            place,
+            target,
+            ..Level::EMPTY
+        };
+        let frame = [
+            level("app-body", None, Target::Div),
+            level("", Some((1, 2)), Target::Div),
+            level("", Some((1, 3)), Target::Div),
+        ];
+        let hit = |path: &[Level], hidden| {
+            rules.dark.rules.iter().any(|rule| {
+                rule.selector.target() == Target::Div
+                    && rule.selector.matches(path)
+                    && rule.props.contains(&Prop::Hidden) == hidden
+            })
+        };
+        assert!(hit(&frame, false), "drawn with nothing");
+        assert!(
+            !hit(&frame, true),
+            "pages of friends and forums are there too"
+        );
+        let chat = [frame[0], frame[1], level("chat", Some((1, 3)), Target::Div)];
+        assert!(!hit(&chat, false) && !hit(&chat, true));
+        let shown = Effect::of(now(&[Part::Servers]), Look::default()).css;
+        assert!(!shown.unwrap().contains(PANEL_FRAME));
+    }
 
     #[test]
     fn nothing_hidden_changes_nothing() {
