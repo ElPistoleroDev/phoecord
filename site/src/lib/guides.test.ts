@@ -7,7 +7,8 @@ import { CHECKED, GUIDES, GUIDE_WORDS, guidePath, type Guide, type GuideBlock } 
 import { LANGS, t } from "../i18n.ts";
 import { guideSchema } from "./guides/schema.ts";
 import { FAQ } from "./faq.ts";
-import { WIKI } from "./wiki.ts";
+import { wikiPages, wikiPath } from "./wiki/index.ts";
+import { page } from "./links.ts";
 import { loadPlugins, searchText } from "./plugins.ts";
 import { appText, pluginText, withAppText } from "./ui.ts";
 import { STABLE } from "./builds.ts";
@@ -45,7 +46,7 @@ test("the names of buttons come from the app, in the page's language", () => {
   for (const lang of LANGS) {
     // JSON.stringify hands every string of the guides to the replacer; an unknown key throws.
     JSON.stringify(GUIDES[lang], (_k, v) => {
-      if (typeof v === "string") assert.doesNotMatch(withAppText(lang, v), /[{}]/, v);
+      if (typeof v === "string") assert.doesNotMatch(withAppText(lang, v), /\{\S|\S\}/, v);
       return v;
     });
   }
@@ -65,15 +66,23 @@ test("every plugin a guide names has a page and a line in the page's language", 
 });
 
 test("links in the guides, the FAQ and the wiki lead to pages and sections that exist", () => {
-  const pages = new Set(["/", "/plugins", "/download", "/wiki", "/faq", "/credits", "/about"].flatMap((p) => LANGS.map((l) => t(l).prefix + p)));
-  for (const p of loadPlugins()) for (const l of LANGS) pages.add(`${t(l).prefix}/plugins/${p.slug}`);
-  for (const l of LANGS) for (const slug of ["", ...GUIDES[l].map((g) => g.slug)]) pages.add(guidePath(l, slug));
-  const wiki = new Set(WIKI.en.flatMap((g) => g.sections.map((s) => s.id)));
-  for (const [where, content] of Object.entries({ ...GUIDES, faq: FAQ, wiki: WIKI })) {
-    for (const [, href] of JSON.stringify(content).matchAll(/\]\((\/[^)\s]*)\)/g)) {
-      const [path, id] = href.split("#");
-      assert.ok(pages.has(path), `${where}: ${href}`);
-      if (id && path.endsWith("/wiki")) assert.ok(wiki.has(id), `${where}: ${href}`);
+  /** Every page and the anchors on it; `null` where this test does not know them (check-dist.mjs does). */
+  const pages = new Map<string, Set<string> | null>();
+  for (const l of LANGS) {
+    for (const p of ["/", "/plugins", "/download", "/wiki", "/credits", "/about"]) pages.set(page(t(l).prefix + p), null);
+    for (const p of loadPlugins()) pages.set(page(`${t(l).prefix}/plugins/${p.slug}`), new Set());
+    pages.set(page(guidePath(l)), new Set(["faq", ...FAQ[l].flatMap((c) => [c.id, ...c.items.map((i) => i.id)])]));
+    for (const g of GUIDES[l]) pages.set(page(guidePath(l, g.slug)), new Set());
+    for (const w of wikiPages(l)) pages.set(page(wikiPath(l, w.slug)), new Set(w.sections.map((s) => s.id)));
+  }
+  for (const l of LANGS) {
+    for (const [where, content] of Object.entries({ guides: GUIDES[l], faq: FAQ[l], wiki: wikiPages(l) })) {
+      for (const [, href] of JSON.stringify(content).matchAll(/\]\(([/#][^)\s]*)\)/g)) {
+        const [path, id] = page(href).split("#");
+        const ids = pages.get(path);
+        assert.ok(ids !== undefined, `${where} (${l}): ${href}`);
+        if (id && ids) assert.ok(ids.has(id), `${where} (${l}): ${href}`);
+      }
     }
   }
 });

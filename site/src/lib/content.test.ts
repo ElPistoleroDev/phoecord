@@ -2,11 +2,15 @@
 // the same order, with the same links and versions, and links between sections that lead somewhere.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { LANGS, t, type Lang } from "../i18n.ts";
 import { FOUNDER_ROLE, HELPED, OTHERS, TEAM, THANKS } from "./credits.ts";
 import { FAQ } from "./faq.ts";
 import { fold } from "./fold.ts";
-import { WIKI } from "./wiki.ts";
+import { MOVED, PAGES, wikiPages } from "./wiki/index.ts";
+import { GUIDES } from "./guides/index.ts";
+import { CLI, NOT_SHOWN, OPTIONS } from "./wiki/commands.ts";
+import { loadPlugins } from "./plugins.ts";
 import { inline, type Block } from "./richtext.ts";
 import { CANARY, MACOS, STABLE, STABLE_OLDER, list } from "./builds.ts";
 
@@ -21,11 +25,13 @@ const shape = (b: Block): string => {
 /** A text's links with the language left out, so the same link is equal in every language. */
 const links = (text: string) => [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1].replace(/^\/(ru|tr)(?=\/)/, "")).sort();
 /** The versions, builds and commands a text names: facts, so they are equal in every language too. */
-const facts = (text: string) => [...new Set(text.replaceAll("\\\\", "\\").match(/`[\w.:/~%\\*-]+`|\d+(?:\.\d+){1,2}|--[a-z-]+|https?:\/\/[^\s)"`]+/g))].sort();
+const facts = (text: string) => [...new Set(text.replaceAll("\\\\", "\\").match(/`[\w.:/~%\\*-]+`|\d+(?:\.\d+){1,2}|--[a-z-]+|https?:\/\/[^\s)"`]+/g))]
+  // `http://host:port`: words, translated.
+  .filter((f) => !/\/\/host|[^\x00-\x7f]/.test(f)).sort();
 
 test("the FAQ has the same questions, links and versions in every language", () => {
   for (const lang of LANGS) {
-    assert.deepEqual(FAQ[lang].map((c) => [c.id, c.items.length]), FAQ.en.map((c) => [c.id, c.items.length]), lang);
+    assert.deepEqual(FAQ[lang].map((c) => [c.id, c.items.map((i) => i.id)]), FAQ.en.map((c) => [c.id, c.items.map((i) => i.id)]), lang);
     FAQ[lang].forEach((c, i) => {
       assert.ok(c.title, `${lang}: ${c.id} has no title`);
       c.items.forEach((item, n) => {
@@ -38,16 +44,67 @@ test("the FAQ has the same questions, links and versions in every language", () 
   }
 });
 
-test("the wiki has the same sections, blocks, links and versions in every language", () => {
-  const of = (lang: Lang) => WIKI[lang].map((g) => g.sections.map((s) => [s.id, s.blocks.map(shape)]));
+test("every question has an address of its own, and the old ones are still there", () => {
+  const ids = [...FAQ.en.map((c) => c.id), ...FAQ.en.flatMap((c) => c.items.map((i) => i.id)), "faq"];
+  assert.equal(new Set(ids).size, ids.length);
+  for (const id of ids) assert.match(id, /^[a-z][a-z0-9-]*$/);
+  // The topics had these addresses on /faq; released PhoeCord links to /faq#using.
+  assert.deepEqual(FAQ.en.map((c) => c.id), ["basics", "safety", "install", "using", "problems", "plugins"]);
+  assert.equal(FAQ.en.find((c) => c.id === "using")!.items[0].id, "get-phoenix");
+});
+
+test("the wiki has the same pages, sections, blocks, links and versions in every language", () => {
+  const of = (lang: Lang) => wikiPages(lang).map((p) => [p.slug, p.sections.map((s) => [s.id, s.blocks.map(shape)])]);
   for (const lang of LANGS) {
     assert.deepEqual(of(lang), of("en"), lang);
-    WIKI[lang].forEach((g, i) => g.sections.forEach((s, j) => s.blocks.forEach((b, k) => {
-      const en = WIKI.en[i].sections[j].blocks[k];
-      assert.deepEqual(links(JSON.stringify(b)), links(JSON.stringify(en)), `${lang}: links of ${s.id}, block ${k + 1}`);
-      assert.deepEqual(facts(JSON.stringify(b)), facts(JSON.stringify(en)), `${lang}: ${s.id}, block ${k + 1}`);
+    wikiPages(lang).forEach((p, i) => p.sections.forEach((s, j) => s.blocks.forEach((b, k) => {
+      const en = wikiPages("en")[i].sections[j].blocks[k];
+      assert.deepEqual(links(JSON.stringify(b)), links(JSON.stringify(en)), `${lang}: links of ${p.slug}#${s.id}, block ${k + 1}`);
+      // The lists of plugins are the app's own lines, each translated by itself.
+      if (p.slug !== "plugins") assert.deepEqual(facts(JSON.stringify(b)), facts(JSON.stringify(en)), `${lang}: ${p.slug}#${s.id}, block ${k + 1}`);
     })));
   }
+});
+
+test("a wiki page has unique sections and a description for a search result", () => {
+  assert.equal(new Set(PAGES.map((p) => p.slug)).size, PAGES.length);
+  for (const lang of LANGS) {
+    for (const p of wikiPages(lang)) {
+      assert.equal(new Set(p.sections.map((s) => s.id)).size, p.sections.length, p.slug);
+      assert.ok(p.description.length >= 70 && p.description.length <= 165, `${p.description.length}: ${p.description}`);
+    }
+  }
+});
+
+test("every section of the old one-page wiki leads somewhere that exists", () => {
+  const old = ["overview", "quick-start", "requirements", "install", "launch", "bypass", "plugins-use", "settings-pages", "plugin-notes", "vencord-migration", "commands", "config", "themes", "how-it-works", "security", "data", "troubleshooting", "plugin-dev", "events", "rights", "publishing", "porting", "build", "contributing", "releases", "glossary"];
+  assert.deepEqual(Object.keys(MOVED).sort(), old.sort());
+  for (const to of Object.values(MOVED)) {
+    const [path, id] = to.split("#");
+    const slug = path.split("/")[2];
+    if (path.startsWith("/guides/")) assert.ok(GUIDES.en.some((g) => g.slug === slug), to);
+    else {
+      const page = wikiPages("en").find((p) => p.slug === slug);
+      assert.ok(page && (!id || page.sections.some((s) => s.id === id)), to);
+    }
+  }
+});
+
+test("the wiki lists every plugin PhoeCord has, once", () => {
+  const built = loadPlugins().filter((p) => p.status === "done" || p.status === "partial").map((p) => p.name).sort();
+  for (const lang of LANGS) {
+    const lists = wikiPages(lang).find((p) => p.slug === "plugins")!;
+    // A list's own entries start with the plugin's link.
+    const named = lists.sections.flatMap((s) => s.blocks.flatMap((b) => ("table" in b ? b.table.rows.flatMap((r) => /^\[(\w+)\]\(\/(?:\w\w\/)?plugins\//.exec(r[0])?.[1] ?? []) : [])));
+    assert.deepEqual([...named].sort(), built, lang);
+  }
+});
+
+test("the wiki shows every command and option of phoecord", () => {
+  const ftl = readFileSync("../crates/phoecord-i18n/i18n/en/main.ftl", "utf8");
+  const shown = JSON.stringify([CLI, OPTIONS, NOT_SHOWN]);
+  const missing = [...ftl.matchAll(/^((?:cmd|cli-arg)-[\w-]+) =/gm)].map((m) => m[1]).filter((k) => !new RegExp(`(?<![\\w-])${k}(?![\\w-])`).test(shown));
+  assert.deepEqual(missing, []);
 });
 
 test("the site's words exist in every language", () => {
@@ -65,14 +122,14 @@ test("the site's words exist in every language", () => {
 
 test("each language links to its own pages", () => {
   for (const lang of LANGS) {
-    for (const [, href] of JSON.stringify([FAQ[lang], WIKI[lang]]).matchAll(/\]\((\/[^)\s]*)\)/g)) {
+    for (const [, href] of JSON.stringify([FAQ[lang], wikiPages(lang)]).matchAll(/\]\((\/[^)\s]*)\)/g)) {
       assert.equal(/^\/(ru|tr)\//.exec(href)?.[1] ?? "en", lang, href);
     }
   }
 });
 
 test("the Turkish text has no long dashes and says sen", () => {
-  const text = JSON.stringify([t("tr"), FAQ.tr, WIKI.tr, TEAM.map((m) => m.area.tr)]);
+  const text = JSON.stringify([t("tr"), FAQ.tr, GUIDES.tr, wikiPages("tr"), TEAM.map((m) => m.area.tr)]);
   const found = (re: RegExp) => [...text.matchAll(re)].map((m) => m[0]);
   assert.deepEqual(found(/.{0,40}[—–]/g), []);
   // "-niz" and "siz": the polite form. \b does not know Turkish letters, so the ends are written out.
@@ -84,14 +141,6 @@ test("a search finds Turkish words whatever keyboard they were typed on", () => 
   assert.equal(fold("Çıkartma ğüşö"), "cikartma guso");
 });
 
-test("links inside the wiki name a section of it", () => {
-  for (const lang of LANGS) {
-    const ids = new Set(WIKI[lang].flatMap((g) => g.sections.map((s) => s.id)));
-    const used = [...JSON.stringify(WIKI[lang]).matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1]);
-    assert.deepEqual(used.filter((id) => !ids.has(id)), [], lang);
-  }
-});
-
 test("a link to a section is made a link", () => {
   assert.equal(inline("[Install](#install)"), '<a href="#install">Install</a>');
 });
@@ -101,7 +150,7 @@ test("the supported builds are listed in every language", () => {
   assert.equal(list(["1", "2"], "ru"), "1 и 2");
   assert.equal(list(["1", "2"], "tr"), "1 ve 2");
   for (const lang of LANGS) {
-    for (const page of [JSON.stringify(FAQ[lang]), JSON.stringify(WIKI[lang])]) {
+    for (const page of [JSON.stringify(FAQ[lang]), JSON.stringify(wikiPages(lang))]) {
       for (const b of [STABLE, ...STABLE_OLDER, ...CANARY, ...MACOS]) assert.ok(page.includes(b), `${b} (${lang})`);
     }
   }
