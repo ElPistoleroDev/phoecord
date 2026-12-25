@@ -40,9 +40,8 @@ use crate::jvm::{self, jni};
 use crate::{log, start};
 
 const HOST_LIBRARY: &str = "liblibdiscord_wasm_host.so";
-/// The frame header; its first byte is 1 for a call. Anything else cannot be a request.
+/// The frame header, enough to tell whether the bridge wants the rest.
 const HEADER: usize = 16;
-const KIND_CALL: u8 = 1;
 
 type CallObject =
     unsafe extern "system" fn(*mut JNIEnv, jobject, jmethodID, *const jvalue) -> jobject;
@@ -289,10 +288,11 @@ unsafe fn on_invoke(
         }
         let head = header.as_mut_ptr().cast();
         jni!(env, GetByteArrayRegion, frame, 0, HEADER as i32, head);
-        if header[0] != KIND_CALL {
+        // Learned from every call: the first request may come outside a turn.
+        let guest = guest_of(env, host);
+        if !hooked.bridge.wants(&header) {
             return Decision::Pass;
         }
-        let guest = guest_of(env, host);
 
         let mut bytes = vec![0u8; len as usize];
         jni!(

@@ -45,6 +45,12 @@ impl Bridge {
         &self.engine
     }
 
+    /// Whether [`Bridge::on_invoke`] looks at a frame with these first 16 bytes at all, so that
+    /// a caller need not copy the others.
+    pub fn wants(&self, header: &[u8]) -> bool {
+        wire::called(header) == Some((self.names.networking, self.names.request))
+    }
+
     /// Rust to Java. Anything not understood passes unchanged.
     pub fn on_invoke(&self, frame: &[u8]) -> Invoke {
         request::on_invoke(&self.names, &self.engine, frame).unwrap_or(Invoke::Pass)

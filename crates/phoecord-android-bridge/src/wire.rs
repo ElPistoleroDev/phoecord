@@ -72,6 +72,15 @@ impl<'a> Frame<'a> {
     }
 }
 
+/// The module and method of a call, from its header alone. Drawing operations (four zero bytes
+/// in front) are no call.
+pub fn called(header: &[u8]) -> Option<(u16, u16)> {
+    let &[CALL, _, m0, m1, f0, f1, ..] = header else {
+        return None;
+    };
+    Some((u16::from_le_bytes([m0, m1]), u16::from_le_bytes([f0, f1])))
+}
+
 /// Walks tagged values in place.
 #[derive(Clone)]
 pub struct Reader<'a>(pub &'a [u8]);
@@ -279,6 +288,9 @@ mod tests {
             (7, &[0xaa, 0xbb][..], &[0xcc][..])
         );
         assert_eq!(frame.encode().unwrap(), bytes);
+        assert_eq!(called(&bytes[..HEADER]), Some((43, 168)));
+        assert_eq!(called(&[0; HEADER]), None);
+        assert_eq!(called(&bytes[..5]), None);
         for cut in 0..18 {
             assert_eq!(Frame::parse(&bytes[..cut]), None, "{cut}");
         }

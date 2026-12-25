@@ -65,14 +65,11 @@ fn api_path(url: &str) -> Option<&str> {
 
 /// `None`: pass it.
 pub fn on_invoke(names: &Names, engine: &Engine, frame: &[u8]) -> Option<Invoke> {
-    // Drawing operations (four zero bytes in front) and all other calls end here.
-    if frame.first() != Some(&wire::CALL) {
+    // Drawing operations and all other calls end here.
+    if wire::called(frame)? != (names.networking, names.request) {
         return None;
     }
     let call = Frame::parse(frame)?;
-    if (call.module, call.method) != (names.networking, names.request) {
-        return None;
-    }
     let request = Request::read(names, call.args)?;
     let (path, query) = split_query(api_path(request.url)?);
     let route = route_of(path);

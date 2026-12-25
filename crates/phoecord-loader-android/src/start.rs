@@ -64,7 +64,7 @@ fn start() -> anyhow::Result<()> {
     let app = unsafe { app(env) }.context("application")?;
     log::line("start: application");
 
-    let names = names(&app.base_apk).context("table of names")?;
+    let names = Names::from_apk(&app.base_apk).context("table of names")?;
     log::line("start: table of names");
 
     let bridge = Bridge::new(names, engine(&app.files));
@@ -143,12 +143,6 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
             base_apk: jvm::read_string(env, base_apk)?.into(),
         })
     }
-}
-
-/// NAMES GO HERE: `phoecord-android-bridge` is getting a constructor that reads this build's
-/// numbers from `base_apk`; call it in place of the empty table.
-fn names(_base_apk: &Path) -> anyhow::Result<Names> {
-    Ok(Names {})
 }
 
 /// The engine with NoTrack alone. Its settings are the defaults, which have NoTrack on; reading
