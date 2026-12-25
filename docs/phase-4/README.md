@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 ## Status
 
-25.12.2026: **21 tasks for release 1.6.0: 3 closed (4.1.2, 4.2.1, 4.2.2), 1 not needed (4.2.6), 17 in work.** Owner of every task: Nanda.
+25.12.2026: **21 tasks for release 1.6.0: 4 closed (4.1.2, 4.2.1, 4.2.2, 4.3.1), 1 not needed (4.2.6), 16 in work.** Owner of every task: Nanda.
 
 ## Decisions
 
@@ -46,7 +46,7 @@ What users of Discord mods like most and PhoeCord does not have yet, picked by t
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **4.3.1** | VoiceTimeMachine: saves the last minutes of a voice chat to a file; one mixed track, without your own microphone, a recording mark that cannot be switched off (Windows) | Nanda | 🛠 in work |
+| **4.3.1** | VoiceTimeMachine: saves the last minutes of a voice chat to a file; one mixed track, without your own microphone, a recording mark that cannot be switched off (Windows) | Nanda | ✅ closed (2026-12-25) |
 | **4.3.2** | Exact volume: a person's volume typed as a number | Nanda | 🛠 in work |
 | **4.3.3** | WaitForSlot: a notice when a full voice channel has room; joining stays the user's click | Nanda | 🛠 in work |
 | **4.3.4** | MediaPlaybackSpeed: speed and loop for videos, audio files and voice messages | Nanda | 🛠 in work |
