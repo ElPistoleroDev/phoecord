@@ -14,6 +14,7 @@ anyhow = "1"
 memchr = "2"
 phoecord-core.workspace = true
 phoecord-transport.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

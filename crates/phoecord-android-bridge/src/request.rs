@@ -129,11 +129,13 @@ mod tests {
         networking: 43,
         request: 168,
         http: 321,
+        ws: 378,
         id: 417,
         method: 421,
         url: 422,
         headers: 423,
         status: 430,
+        event: 443,
     };
     /// A field this crate does not read; `redirects` on 361205.
     const REDIRECTS: u16 = 425;

@@ -5,12 +5,18 @@
 //! `phoecord-loader-android` catches the calls, hands their bytes over and acts on the answer.
 
 mod dex;
+mod dispatch;
+mod gateway;
+mod guests;
 mod names;
 mod request;
 mod wire;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use guests::Guests;
+use phoecord_core::Val;
 use phoecord_transport::Engine;
 
 pub use names::Names;
@@ -28,15 +34,33 @@ pub enum Invoke {
     Answer { event: Vec<u8> },
 }
 
+/// How much of what plugins queued did not reach anybody.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dropped {
+    /// Payloads for the client: no gateway connection was known, or too many waited.
+    pub locals: u64,
+    /// Frames for Discord: this bridge has no way to send them yet.
+    pub frames: u64,
+}
+
 /// The plugin engine behind the bridge.
 pub struct Bridge {
     names: Names,
     engine: Engine,
+    guests: Guests,
+    lost_locals: AtomicU64,
+    lost_frames: AtomicU64,
 }
 
 impl Bridge {
     pub fn new(names: Names, engine: Engine) -> Self {
-        Self { names, engine }
+        Self {
+            names,
+            engine,
+            guests: Guests::default(),
+            lost_locals: AtomicU64::new(0),
+            lost_frames: AtomicU64::new(0),
+        }
     }
 
     pub fn names(&self) -> &Names {
@@ -62,14 +86,20 @@ impl Bridge {
 
     /// Java to Rust: a `nativeDispatch` batch, to be sent as the bytes returned instead, or as it
     /// came for `None`. Events that plugins add because of it are in those bytes already.
-    pub fn on_dispatch(&self, _guest: i64, _batch: &[u8]) -> Option<Vec<u8>> {
-        None
+    ///
+    /// The events of [`Bridge::take_events`] and the answers of [`Invoke::Answer`] must not come
+    /// here: plugins would take their own work for Discord's.
+    pub fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
+        dispatch::on_dispatch(self, guest, batch)
     }
 
     /// The host event frames waiting for `guest` outside any batch, each once, in order; for
     /// [`with_events`].
-    pub fn take_events(&self, _guest: i64) -> Vec<Vec<u8>> {
-        Vec::new()
+    pub fn take_events(&self, guest: i64) -> Vec<Vec<u8>> {
+        let queued = self.guests.take_queue(guest).into_iter();
+        queued
+            .filter_map(|(account, local)| self.event_for(guest, account, local))
+            .collect()
     }
 
     /// When [`Bridge::fire_timers`] has something to do; it may change with every call above.
@@ -83,7 +113,34 @@ impl Bridge {
     }
 
     /// The guest is destroyed, and its number may be given to another.
-    pub fn closed(&self, _guest: i64) {}
+    pub fn closed(&self, guest: i64) {
+        self.guests.closed(guest);
+    }
+
+    /// What was dropped so far, for the log.
+    pub fn dropped(&self) -> Dropped {
+        Dropped {
+            locals: self.lost_locals.load(Ordering::Relaxed),
+            frames: self.lost_frames.load(Ordering::Relaxed),
+        }
+    }
+
+    /// `local` as an event on the connection of `account`.
+    fn event_for(&self, guest: i64, account: Option<u64>, local: Val) -> Option<Vec<u8>> {
+        let Some(args) = self.guests.socket(guest, account) else {
+            self.lose_locals(1);
+            return None;
+        };
+        gateway::event_of(self, &args, local)
+    }
+
+    fn lose_locals(&self, n: usize) {
+        self.lost_locals.fetch_add(n as u64, Ordering::Relaxed);
+    }
+
+    fn lose_frames(&self, n: usize) {
+        self.lost_frames.fetch_add(n as u64, Ordering::Relaxed);
+    }
 }
 
 /// A `nativeDispatch` batch (kind 4) with `events` put behind the records it already has;
@@ -92,3 +149,6 @@ impl Bridge {
 pub fn with_events(batch: &[u8], events: &[Vec<u8>]) -> Option<Vec<u8>> {
     wire::append_to_batch(batch, events)
 }
+
+#[cfg(test)]
+mod tests;

@@ -16,22 +16,26 @@ pub struct Names {
     pub(crate) networking: u16,
     pub(crate) request: u16,
     pub(crate) http: u16,
+    pub(crate) ws: u16,
     pub(crate) id: u16,
     pub(crate) method: u16,
     pub(crate) url: u16,
     pub(crate) headers: u16,
     pub(crate) status: u16,
+    pub(crate) event: u16,
 }
 
-const WANTED: [&str; 8] = [
+const WANTED: [&str; 10] = [
     "Networking",
     "Networking.request",
     "@http",
+    "@ws",
     "id",
     "method",
     "url",
     "headers",
     "status",
+    "event",
 ];
 
 impl Names {
@@ -93,16 +97,29 @@ impl Names {
         for (number, at) in numbers.iter_mut().zip(&found) {
             *number = u16::try_from(at[0]).context("the table of names is too long")?;
         }
-        let [networking, request, http, id, method, url, headers, status] = numbers;
-        Ok(Names {
+        let [
             networking,
             request,
             http,
+            ws,
             id,
             method,
             url,
             headers,
             status,
+            event,
+        ] = numbers;
+        Ok(Names {
+            networking,
+            request,
+            http,
+            ws,
+            id,
+            method,
+            url,
+            headers,
+            status,
+            event,
         })
     }
 }
@@ -116,19 +133,21 @@ mod tests {
 
     const PARTS: [&str; 4] = [
         "other",
-        "url\nheaders\n\nstatus",
+        "url\nheaders\n\nstatus\nevent",
         "-\nNetworking\nNetworking.request\n",
-        "@http\n\n\nid\nmethod\n",
+        "@http\n@ws\n\nid\nmethod\n",
     ];
     const NAMES: Names = Names {
         networking: 1,
         request: 2,
         http: 3,
+        ws: 4,
         id: 6,
         method: 7,
         url: 8,
         headers: 9,
         status: 11,
+        event: 12,
     };
 
     #[test]
@@ -141,8 +160,8 @@ mod tests {
     fn an_error_says_which_names_are_wrong() {
         let error = |table: &str| Names::from_table(table).unwrap_err().to_string();
         assert_eq!(
-            error("Networking\nNetworking.request\n@http\nid\nmethod\nheaders"),
-            "the table of names has no url, status"
+            error("Networking\nNetworking.request\n@http\nid\nmethod\nheaders\nstatus"),
+            "the table of names has no @ws, url, event"
         );
         let whole = PARTS[2].to_string() + PARTS[3] + PARTS[1];
         assert_eq!(Names::from_table(&whole).unwrap(), NAMES);

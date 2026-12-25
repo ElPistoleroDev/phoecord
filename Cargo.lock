@@ -3704,6 +3704,7 @@ dependencies = [
  "phoecord-plugin-runtime",
  "phoecord-plugins",
  "phoecord-transport",
+ "serde",
  "serde_json",
  "zip",
 ]

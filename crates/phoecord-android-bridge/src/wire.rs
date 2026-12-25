@@ -81,6 +81,14 @@ pub fn called(header: &[u8]) -> Option<(u16, u16)> {
     Some((u16::from_le_bytes([m0, m1]), u16::from_le_bytes([f0, f1])))
 }
 
+/// The number of a host event, from its header alone.
+pub fn event(header: &[u8]) -> Option<u16> {
+    let &[EVENT, _, 0, 0, e0, e1, ..] = header else {
+        return None;
+    };
+    Some(u16::from_le_bytes([e0, e1]))
+}
+
 /// Walks tagged values in place.
 #[derive(Clone)]
 pub struct Reader<'a>(pub &'a [u8]);
@@ -238,18 +246,85 @@ pub fn number_record(fields: &[(u16, i64)]) -> Vec<u8> {
     out
 }
 
+/// A batch without records.
+const EMPTY_BATCH: [u8; HEADER] = {
+    let mut header = [0; HEADER];
+    header[0] = BATCH;
+    header
+};
+
+/// The records of a batch, each without its length.
+pub struct Records<'a>(Reader<'a>);
+
+impl<'a> Iterator for Records<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<&'a [u8]> {
+        self.0.block()
+    }
+}
+
+/// `None`: not a batch, or a length in it is wrong. Copies nothing.
+pub fn records(batch: &[u8]) -> Option<Records<'_>> {
+    let records = Reader(batch.strip_prefix(&EMPTY_BATCH)?);
+    let mut rest = records.clone();
+    while !rest.0.is_empty() {
+        rest.block()?;
+    }
+    Some(Records(records))
+}
+
+/// A batch with some of its records changed and others put between them. Everything else is
+/// copied as it stands.
+pub struct Rewrite<'a> {
+    batch: &'a [u8],
+    /// How much of `batch` is in `out`, or was replaced there.
+    done: usize,
+    /// Empty: nothing has changed.
+    out: Vec<u8>,
+}
+
+impl<'a> Rewrite<'a> {
+    pub fn new(batch: &'a [u8]) -> Rewrite<'a> {
+        Rewrite {
+            batch,
+            done: 0,
+            out: Vec::new(),
+        }
+    }
+
+    /// Puts `record` in place of the bytes `from..to` of the batch; calls come in the batch's
+    /// order. `None`: the record is too long for the format.
+    pub fn put(&mut self, from: usize, to: usize, record: &[u8]) -> Option<()> {
+        let len = i32::try_from(record.len()).ok()?;
+        self.out.extend_from_slice(self.batch.get(self.done..from)?);
+        self.out.extend_from_slice(&len.to_le_bytes());
+        self.out.extend_from_slice(record);
+        self.done = to;
+        Some(())
+    }
+
+    /// `None`: nothing was put.
+    pub fn finish(mut self) -> Option<Vec<u8>> {
+        if self.out.is_empty() {
+            return None;
+        }
+        self.out.extend_from_slice(self.batch.get(self.done..)?);
+        Some(self.out)
+    }
+}
+
 /// See [`crate::with_events`].
 pub fn append_to_batch(batch: &[u8], events: &[Vec<u8>]) -> Option<Vec<u8>> {
     if events.is_empty() {
         return Some(batch.to_vec());
     }
-    let mut empty = [0; HEADER];
-    empty[0] = BATCH;
-    let batch = if batch.is_empty() { &empty } else { batch };
-    let mut records = Reader(batch.strip_prefix(&empty)?);
-    while !records.0.is_empty() {
-        records.block()?;
-    }
+    let batch = if batch.is_empty() {
+        &EMPTY_BATCH
+    } else {
+        batch
+    };
+    records(batch)?;
     let added: usize = events.iter().map(|e| 4 + e.len()).sum();
     let mut out = Vec::with_capacity(batch.len() + added);
     out.extend_from_slice(batch);
@@ -371,5 +446,32 @@ mod tests {
         assert_eq!(append_to_batch(&call, &events), None);
         let huge = [&head[..], &[0xff, 0xff, 0xff, 0xff, 0]].concat();
         assert_eq!(append_to_batch(&huge, &events), None);
+    }
+
+    #[test]
+    fn a_batch_is_rewritten_around_what_changed() {
+        let batch = append_to_batch(&[], &[vec![1], vec![2, 2], vec![3]]).unwrap();
+        let all: Vec<_> = records(&batch).unwrap().collect();
+        assert_eq!(all, [&[1][..], &[2, 2], &[3]]);
+        assert_eq!(Rewrite::new(&batch).finish(), None);
+
+        let (second, third) = (HEADER + 5, HEADER + 5 + 6);
+        let mut new = Rewrite::new(&batch);
+        new.put(second, second, &[7]).unwrap();
+        new.put(second, third, &[8, 8, 8]).unwrap();
+        new.put(third, third, &[]).unwrap();
+        let expected = [vec![1], vec![7], vec![8, 8, 8], vec![], vec![3]];
+        assert_eq!(
+            new.finish().unwrap(),
+            append_to_batch(&[], &expected).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_event_is_known_by_its_header() {
+        assert_eq!(event(&[3, 0, 0, 0, 0x7a, 1]), Some(378));
+        for other in [&[3, 0, 1, 0, 0x7a, 1][..], &[1, 0, 0, 0, 0x7a, 1], &[3, 0]] {
+            assert_eq!(event(other), None);
+        }
     }
 }
