@@ -1364,6 +1364,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-purge-interval",
             ),
         ],
+        "super_reaction_tweaks" => vec![SettingSpec::new(
+            "alwaysSuper",
+            SettingKind::Bool,
+            Val::Bool(false),
+            "setting-always-super",
+        )],
         "silent_typing" => vec![
             SettingSpec::new(
                 "isEnabled",

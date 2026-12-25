@@ -311,6 +311,20 @@ fn reads_reactors(method: &str, route: &str) -> bool {
         )
 }
 
+/// SuperReactionTweaks' `alwaysSuper` sends the user's reactions itself, one call for each the
+/// user adds: `PUT .../reactions/{emoji}/@me`. They have the reactors' pace, counted apart from
+/// them as each plugin's calls are.
+const SUPER_REACTIONS_PLUGIN: &str = "super_reaction_tweaks";
+
+fn adds_reaction(method: &str, route: &str) -> bool {
+    let path = route.split('?').next().unwrap_or_default();
+    method == "PUT"
+        && matches!(
+            path.trim_matches('/').split('/').collect::<Vec<_>>()[..],
+            ["channels", _, "messages", _, "reactions", _, "@me"]
+        )
+}
+
 /// Links one plugin may open in the client (`Host::open_link_in_client`) per
 /// [`CLIENT_LINK_WINDOW`]: a person clicking about, not a loop.
 pub const CLIENT_LINK_BURST: usize = 5;
@@ -969,7 +983,12 @@ impl Host for ProxyHost<'_> {
         route: &str,
         body: Option<&Val>,
     ) -> Result<HostResponse, String> {
-        self.rest_gate(self.plugin == REACTORS_PLUGIN && reads_reactors(method, route))?;
+        let reactions = match self.plugin.as_str() {
+            REACTORS_PLUGIN => reads_reactors(method, route),
+            SUPER_REACTIONS_PLUGIN => adds_reaction(method, route),
+            _ => false,
+        };
+        self.rest_gate(reactions)?;
         let account = self.self_id();
         self.shared
             .net
@@ -1662,6 +1681,9 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         ] {
             assert!(!reads_reactors(method, route), "{method} {route}");
         }
+        let mine = "/channels/1/messages/2/reactions/party:5/@me?type=1";
+        assert!(adds_reaction("PUT", mine) && !adds_reaction("DELETE", mine));
+        assert!(!adds_reaction("PUT", route), "somebody else's");
         let shared = Shared::new(temp("reactors-limit"));
         let cfg = Config::default();
         let mut h = ProxyHost::new(&shared, &cfg);

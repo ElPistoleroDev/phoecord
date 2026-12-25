@@ -2667,6 +2667,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/game_activity_toggle.ftl"),
     ),
     (
+        "super_reaction_tweaks",
+        "en",
+        include_str!("../i18n/en/super_reaction_tweaks.ftl"),
+    ),
+    (
+        "super_reaction_tweaks",
+        "ru",
+        include_str!("../i18n/ru/super_reaction_tweaks.ftl"),
+    ),
+    (
+        "super_reaction_tweaks",
+        "pl",
+        include_str!("../i18n/pl/super_reaction_tweaks.ftl"),
+    ),
+    (
+        "super_reaction_tweaks",
+        "es",
+        include_str!("../i18n/es/super_reaction_tweaks.ftl"),
+    ),
+    (
+        "super_reaction_tweaks",
+        "tr",
+        include_str!("../i18n/tr/super_reaction_tweaks.ftl"),
+    ),
+    (
         "silent_typing",
         "en",
         include_str!("../i18n/en/silent_typing.ftl"),

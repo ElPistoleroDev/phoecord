@@ -16,7 +16,7 @@ PhoeCord files and modules are:
   crates/phoecord-loader/src/locators/access_gate.rs
   crates/phoecord-loader/src/theme/elements/{mod,props,read,rules,selector}.rs
   crates/phoecord-plugins/src/{anonymise_file_names,ctrl_enter_send,ignore_calls,
-    member_count,message_logger,stream_codec_selector,valid_user,
+    member_count,message_logger,stream_codec_selector,super_reaction_tweaks,valid_user,
     voice_chat_double_click}.rs
   crates/phoecord-sigs/src/lib.rs and src/locate/{ctrl_enter,elements,gif_send,gpui,paint,
     svg,voice_join}.rs, and the locate.rs item marked as third-party code
