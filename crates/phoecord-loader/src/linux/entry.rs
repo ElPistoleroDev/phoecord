@@ -504,6 +504,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             if views.contains(&"hover_bar") {
                 crate::hooks::toolbar::activate();
             }
+            #[cfg(target_arch = "x86_64")]
+            crate::hooks::collapsible_ui::widths_installed();
             // A plugin may open a window only once the root view's render is wrapped.
             if views.contains(&crate::found::View::App.signature()) {
                 crate::ui::modal::set_available(true);

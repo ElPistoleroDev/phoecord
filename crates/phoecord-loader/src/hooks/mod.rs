@@ -202,6 +202,9 @@ pub use crate::found;
 /// MessageLogger's red text where the client takes the body's colour: the body builder.
 #[cfg(feature = "dll")]
 pub mod body_tint;
+/// CollapsibleUI: Discord's lists, panels and buttons hidden by a button or a key.
+#[cfg(feature = "dll")]
+pub mod collapsible_ui;
 /// CtrlEnterSend (P.87): Enter and Ctrl+Enter swap in the message box.
 pub mod ctrl_enter;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).

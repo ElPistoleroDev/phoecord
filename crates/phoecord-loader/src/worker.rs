@@ -5102,6 +5102,8 @@ pub fn title_bar_surface(
         .iter()
         .copied()
         .filter(|id| config.is_enabled(id))
+        // Its rules and widths are hooked on Windows and Linux only.
+        .filter(|id| *id != COLLAPSIBLE_UI || !cfg!(target_os = "macos"))
         .collect();
     if wanted.is_empty() {
         return;
@@ -5175,6 +5177,19 @@ pub fn title_bar_surface(
     let surface = unsafe {
         title_bar::TitleBarHook::new(crate::hooks::ProcessMemory, builders, buttons, frames, out)
     };
+    if wanted.contains(&COLLAPSIBLE_UI) {
+        let out: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+        // SAFETY: the functions are the client's own, and the surface goes on the root view's
+        // render only.
+        let menu = unsafe {
+            crate::hooks::collapsible_ui::MenuHook::new(crate::hooks::ProcessMemory, builders, out)
+        };
+        hooks.add(crate::found::View::App, menu);
+        if !crate::hooks::collapsible_ui::start() {
+            log.log("collapsible_ui: off, its thread did not start");
+        }
+    }
     // On macOS `ChromeView`'s render is not located (arm64): the root view spans the title bar, so
     // the row is pinned over it at the same place.
     if cfg!(target_os = "macos") {
@@ -6342,6 +6357,7 @@ fn prepare_linux_chat_and_menus(
     let alloc = alloc.map_err(|e| e.to_string());
     // SAFETY (all): the structural locators ran on the client's image, which is at `base`.
     for on in [
+        unsafe { crate::hooks::collapsible_ui::prepare_configured(log, set, base, &config) },
         unsafe { loading_tip::prepare_configured(log, set, base, &config) },
         unsafe { quick_switcher::prepare_configured(log, set, base, &config) },
         unsafe { send_limit::prepare_configured(log, set, base, &config) },
@@ -7339,7 +7355,10 @@ pub static BACKGROUND_ON: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 
 /// The built-in plugins that put a button in the title bar (`MenuKind::TitleBar`, #541): the
 /// surface is registered only while one is on at start. QuestMaster's opens its window.
-const TITLE_BAR_PLUGINS: &[&str] = &["rmcord", "quest_master"];
+/// CollapsibleUI's is the loader's own, with a menu.
+const TITLE_BAR_PLUGINS: &[&str] = &["rmcord", "quest_master", COLLAPSIBLE_UI];
+
+const COLLAPSIBLE_UI: &str = phoecord_plugins::collapsible_ui::PLUGIN_ID;
 
 /// ShowTimeoutDuration on the proxy transport: the observer sees no REST responses, so the
 /// authors of the history's messages are known to the proxy's plugin only.

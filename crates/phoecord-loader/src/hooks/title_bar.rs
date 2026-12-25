@@ -41,6 +41,9 @@ pub const TITLE_BAR_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (12 << 20);
 /// Buttons shown at most: the title bar's empty part has room for few.
 pub const MAX_BUTTONS: usize = 4;
 
+/// The click key of CollapsibleUI's button, past the plugins' own.
+const PANELS_KEY: usize = MAX_BUTTONS;
+
 /// How often the buttons are asked for, and the title bar rendered again.
 const REFRESH: Duration = Duration::from_secs(3);
 
@@ -162,19 +165,22 @@ impl TitleButtons {
     }
 
     /// The buttons now; a frame never waits for a refresh.
+    ///
+    /// CollapsibleUI's own goes first, so it is always at the same place.
     pub fn now(&self) -> Vec<Node> {
-        self.buttons
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .enumerate()
-            .map(|(i, b)| node(i, b))
+        let buttons = self.buttons.read().unwrap_or_else(PoisonError::into_inner);
+        crate::hooks::collapsible_ui::title_button(PANELS_KEY)
+            .into_iter()
+            .chain(buttons.iter().enumerate().map(|(i, b)| node(i, b)))
             .collect()
     }
 
     /// The click of `key` (less [`TITLE_BAR_KEYS`]): delivered to the plugin on a thread of its
     /// own.
     pub fn press(&self, key: usize) {
+        if key == PANELS_KEY {
+            return crate::hooks::collapsible_ui::toggle_menu();
+        }
         let Some(button) = self
             .buttons
             .read()

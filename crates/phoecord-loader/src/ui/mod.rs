@@ -45,6 +45,8 @@ pub mod call_timer;
 pub mod chat_buttons;
 pub mod clipboard;
 pub mod clock;
+#[cfg(feature = "dll")]
+pub mod collapsible_ui;
 pub mod context_menu;
 #[cfg(feature = "dll")]
 pub mod contrast;
