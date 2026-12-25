@@ -14,7 +14,8 @@
 //!    loader of the name is only the event's `name()` getter, which no code calls: it sits in the
 //!    event's vtable, and the tracker is then the one function that loads that vtable. On Windows
 //!    the getter is a leaf without unwind data, so the index knows no function there and it is
-//!    found by its bytes;
+//!    found by its bytes. Canary 2.0.102213's tracker loads the name itself: the loader then has
+//!    the tracker's own two callers, one calling the other, and is the tracker;
 //! 3. the setter is the one of the tracker's callers that calls the other.
 
 use crate::{
@@ -93,11 +94,17 @@ pub fn set_streamer_mode(ix: &Index<'_>) -> Found<usize> {
 
 /// The tracker that sends the event `builder` names: the builder's one caller, or, where the
 /// builder is only the event's `name()` getter in a vtable (the macOS arm64 build), the one
-/// function that loads that vtable.
+/// function that loads that vtable. Where the tracker loads the name itself (Canary 2.0.102213),
+/// `builder` has the tracker's two callers, one of which calls the other, and is the tracker.
 fn tracker_of(ix: &Index<'_>, builder: usize) -> Found<usize> {
     let direct = callers(ix, builder);
     if let [tracker] = direct[..] {
         return Ok(tracker);
+    }
+    if direct.len() == 2
+        && one_that_calls_the_other(&direct, |from, to| calls(ix, from, to)).is_some()
+    {
+        return Ok(builder);
     }
     if !direct.is_empty() {
         return Err(format!(
