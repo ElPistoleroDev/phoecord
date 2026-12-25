@@ -230,8 +230,7 @@ pub fn icon_url(kind: &str) -> Option<String> {
         .then(|| format!("{ICON_ORIGIN}{ICON_PATH}{name}.png"))
 }
 
-/// The bundled icon `url` (or a bare path) asks for, if it is one of [`icon_url`]'s or a badge of
-/// PhoeCord's ([`crate::global_badges::art`]); the query
+/// The bundled icon `url` (or a bare path) asks for, if it is one of [`icon_url`]'s; the query
 /// is ignored. What the proxy and the in-process `send` hook answer a `GET` of it with.
 pub fn local_icon(url: &str) -> Option<&'static [u8]> {
     let url = url.split(['?', '#']).next().unwrap_or("");
@@ -240,9 +239,6 @@ pub fn local_icon(url: &str) -> Option<&'static [u8]> {
         None if url.starts_with('/') => url,
         None => return None,
     };
-    if let Some(badge) = crate::global_badges::art(path) {
-        return Some(badge);
-    }
     let name = path.strip_prefix(ICON_PATH)?.strip_suffix(".png")?;
     ICONS.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
 }

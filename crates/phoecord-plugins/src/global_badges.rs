@@ -7,7 +7,8 @@
 //! {"version": 1, "users": {"<sha256 of phoecord-badge:<user id>, 32 hex digits>": ["user", "developer"]}}
 //! ```
 //!
-//! The pictures are in this binary ([`art`]). Once, when none of the user's accounts is on the
+//! They go into Discord's own `badges` of the profile answer, beside Discord's ([`own_badge`]).
+//! Once, when none of the user's accounts is on the
 //! list, a card asks whether they want one.
 //!
 //! **Other mods' badges** (Vencord, Equicord, Aliucord, BetterDiscord and more; 2.4.23), with
@@ -19,10 +20,10 @@
 //! and then every [`LIST_MS`] or [`REFRESH_MS`] (after [`RETRY_MS`] when it failed), and matched
 //! here: its server sees the IP address, and never whose profile is opened or who the user is.
 //!
-//! On the way in, the badges of the profile's user go into the answer to `GET /users/{id}/profile`
-//! (or `@me`) under a key of our own, [`KEY`]: `name`, `image` and `link` (what a click opens). The
-//! profile's own section draws them (`phoecord-loader`, `ui::profile`). Not into Discord's
-//! `badges`: the client looks for those pictures on Discord's CDN, where these are not.
+//! On the way in, other mods' badges go into the answer to `GET /users/{id}/profile` (or `@me`)
+//! under a key of our own, [`KEY`]: `name`, `image` and `link` (what a click opens). The profile's
+//! section draws them (`phoecord-loader`, `ui::profile`). Not into Discord's `badges`: the client
+//! looks for those pictures on Discord's CDN, where most of these are not.
 //!
 //! Settings (`[plugins.global_badges]`): `otherMods` (`false`); `badgeVault` (`false`): with it also
 //! BadgeVault badges, which any user can make for themselves.
@@ -37,7 +38,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 pub const PLUGIN_ID: &str = "global_badges";
-/// Where the badges are in the profile answer.
+/// Where other mods' badges are in the profile answer.
 pub const KEY: &str = "phoecord_badges";
 /// How to get a badge; what a click on one opens.
 pub const PAGE: &str = "https://phoecord.dev/badge";
@@ -46,39 +47,26 @@ const LIST: &str = "https://raw.githubusercontent.com/phoecord/phoecord-badges/m
 const LIST_MS: u64 = 60 * 60 * 1000;
 const LIST_TAG: &str = "phoecord";
 
-/// PhoeCord's badges: the name in the list, what the profile says and the picture. In the order
-/// they are shown.
-const KINDS: &[(&str, &str, &[u8])] = &[
-    (
-        "developer",
-        "PhoeCord Developer",
-        include_bytes!("../assets/badges/developer.png"),
-    ),
-    (
-        "contributor",
-        "PhoeCord Contributor",
-        include_bytes!("../assets/badges/contributor.png"),
-    ),
-    (
-        "bug_hunter",
-        "PhoeCord Bug Hunter",
-        include_bytes!("../assets/badges/bug_hunter.png"),
-    ),
-    (
-        "user",
-        "PhoeCord User",
-        include_bytes!("../assets/badges/user.png"),
-    ),
+/// PhoeCord's badges: the name in the list, what the profile says and the picture, an emoji of our
+/// bot (`assets/badges` in the repository). In the order they are shown.
+const KINDS: &[(&str, &str, &str)] = &[
+    ("developer", "PhoeCord Developer", "1586160876925227140"),
+    ("contributor", "PhoeCord Contributor", "1586160879815102635"),
+    ("bug_hunter", "PhoeCord Bug Hunter", "1586160882587668480"),
+    ("user", "PhoeCord User", "1586160874018840677"),
 ];
-/// The path the pictures are served at on `https://discord.com`, as ShowConnections' icons are
-/// ([`crate::show_connections::local_icon`]): the request never leaves the machine.
-const ART_PATH: &str = "/__phoecord/badges/";
 
-/// The bundled picture at `path`.
-pub fn art(path: &str) -> Option<&'static [u8]> {
-    let name = path.strip_prefix(ART_PATH)?.strip_suffix(".png")?;
-    let (_, _, png) = KINDS.iter().find(|(kind, ..)| *kind == name)?;
-    Some(png)
+/// A badge of [`KINDS`] as Discord's own `badges` have them. The client takes a badge's picture from
+/// `cdn.discordapp.com/badge-icons/{icon}.png` and resolves the `..`, so an emoji on the same CDN
+/// serves (seen live on Windows, Stable 2.0.102170).
+fn own_badge(place: usize) -> Val {
+    let (kind, name, emoji) = KINDS[place];
+    let mut v = Val::map();
+    v.set("id", Val::Str(format!("phoecord_{kind}")));
+    v.set("description", Val::Str(name.into()));
+    v.set("icon", Val::Str(format!("../emojis/{emoji}")));
+    v.set("link", Val::Str(PAGE.into()));
+    v
 }
 
 /// The card that asks whether the user wants a badge.
@@ -498,25 +486,20 @@ impl Plugin for GlobalBadges {
                     return Verdict::Pass;
                 };
                 let (others, vault) = (setting(host, "otherMods"), setting(host, "badgeVault"));
-                let (list, no_list, no_others) = {
+                let (ours, theirs, no_list, no_others) = {
                     let st = self.state.lock();
                     let ours = st.ours.as_ref().and_then(|l| l.get(&list_key(user)));
-                    let ours = ours.into_iter().flatten().map(|&i| {
-                        let (kind, name, _) = KINDS[i];
-                        shown(
-                            name,
-                            &format!("https://discord.com{ART_PATH}{kind}.png"),
-                            PAGE,
-                        )
-                    });
+                    let ours: Vec<Val> =
+                        ours.into_iter().flatten().map(|&i| own_badge(i)).collect();
                     let theirs = st.users.get(&user).filter(|_| others);
-                    let theirs = theirs
+                    let theirs: Vec<Val> = theirs
                         .into_iter()
                         .flatten()
                         .filter(|b| vault || b.kind != "badgevault")
-                        .map(Badge::to_val);
-                    let list: Vec<Val> = ours.chain(theirs).collect();
-                    (list, st.ours.is_none(), others && st.users.is_empty())
+                        .map(Badge::to_val)
+                        .collect();
+                    let no_others = others && st.users.is_empty();
+                    (ours, theirs, st.ours.is_none(), no_others)
                 };
                 // A list never arrived (the plugin, or `otherMods`, was switched on after READY).
                 if no_list {
@@ -525,10 +508,19 @@ impl Plugin for GlobalBadges {
                 if no_others {
                     self.schedule(host, 0);
                 }
-                if list.is_empty() || !matches!(body, Val::Map(_)) {
+                if (ours.is_empty() && theirs.is_empty()) || !matches!(body, Val::Map(_)) {
                     return Verdict::Pass;
                 }
-                body.set(KEY, Val::List(list));
+                if !ours.is_empty() {
+                    let mut badges = body
+                        .get("badges")
+                        .map_or_else(Vec::new, |b| b.as_list().to_vec());
+                    badges.extend(ours);
+                    body.set("badges", Val::List(badges));
+                }
+                if !theirs.is_empty() {
+                    body.set(KEY, Val::List(theirs));
+                }
                 Verdict::Changed
             }
             _ => Verdict::Pass,
@@ -575,7 +567,8 @@ mod tests {
         ev(p, h, TIMER_EVENT, &frame);
     }
 
-    /// What the profile of `route` got under [`KEY`]: each badge's name.
+    /// What the profile of `route` got: the name of each badge in Discord's row, then of each under
+    /// [`KEY`].
     fn names(p: &GlobalBadges, h: &mut Rec, route: &str) -> Vec<String> {
         let mut body = j(r#"{"badges":[{"id":"hypesquad"}]}"#);
         let verdict = p.on_event(
@@ -587,13 +580,14 @@ mod tests {
                 body: &mut body,
             },
         );
-        let own = body.get("badges").unwrap().as_list();
-        assert_eq!(own.len(), 1, "Discord's own are left as they are");
-        let list = body.get(KEY).map(Val::as_list).unwrap_or_default();
-        assert_eq!(verdict == Verdict::Changed, !list.is_empty());
-        list.iter()
-            .map(|b| b.str_at(&["name"]).unwrap().to_owned())
-            .collect()
+        let row = body.get("badges").unwrap().as_list();
+        assert_eq!(row[0].str_at(&["id"]), Some("hypesquad"), "Discord's first");
+        let theirs = body.get(KEY).map(Val::as_list).unwrap_or_default();
+        let ours = row[1..].iter().map(|b| b.str_at(&["description"]));
+        let names = ours.chain(theirs.iter().map(|b| b.str_at(&["name"])));
+        let names: Vec<String> = names.map(|n| n.unwrap().to_owned()).collect();
+        assert_eq!(verdict == Verdict::Changed, !names.is_empty());
+        names
     }
 
     fn tags(h: &Rec) -> Vec<&str> {
@@ -734,13 +728,30 @@ mod tests {
     }
 
     #[test]
-    fn every_badge_has_its_picture() {
-        for (kind, name, _) in KINDS {
-            let url = format!("https://discord.com{ART_PATH}{kind}.png");
-            let png = crate::show_connections::local_icon(&url).unwrap();
-            assert!(png.starts_with(b"\x89PNG") && name.starts_with("PhoeCord "));
+    fn a_badge_of_ours_has_all_that_discords_row_reads() {
+        for (place, (kind, name, emoji)) in KINDS.iter().enumerate() {
+            assert!(emoji.parse::<u64>().is_ok() && name.starts_with("PhoeCord "));
+            let badge = own_badge(place);
+            let at = |key| badge.str_at(&[key]).unwrap().to_owned();
+            assert_eq!(at("id"), format!("phoecord_{kind}"));
+            assert_eq!(at("description"), *name);
+            assert_eq!(at("icon"), format!("../emojis/{emoji}"));
+            assert_eq!(at("link"), PAGE);
         }
-        assert!(art("/__phoecord/badges/nope.png").is_none());
+        // An answer without the list gets one.
+        let mut h = Rec::default().answer_fetch("GET", LIST, 200, &ours(&[(5, r#"["user"]"#)]));
+        let p = GlobalBadges::new();
+        timer(&p, &mut h, LIST_TAG);
+        let mut body = j("{}");
+        let answer = Event::RestResponse {
+            method: "GET",
+            route: "/users/5/profile",
+            status: 200,
+            body: &mut body,
+        };
+        assert_eq!(p.on_event(&mut h, answer), Verdict::Changed);
+        assert_eq!(body.get("badges").unwrap().as_list().len(), 1);
+        assert!(body.get(KEY).is_none());
     }
 
     #[test]

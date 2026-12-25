@@ -106,7 +106,7 @@ pub struct Facts {
     /// The server the profile was opened in; `None` outside one.
     pub guild: Option<u64>,
     pub connections: Vec<Connection>,
-    /// PhoeCord's badges and other client mods' (GlobalBadges).
+    /// Other client mods' badges (GlobalBadges). PhoeCord's own are in Discord's row.
     pub badges: Vec<Badge>,
     /// ShowConnections' `iconSize` and `iconSpacing`; the defaults until [`Models::fill`] reads
     /// them for a user with linked accounts.

@@ -783,8 +783,8 @@ mod tests {
     fn a_badge_has_its_picture_beside_its_name() {
         let facts = Facts {
             badges: vec![crate::ui::profile::Badge {
-                name: "PhoeCord User".into(),
-                image: "https://discord.com/__phoecord/badges/user.png".into(),
+                name: "Equicord Donor".into(),
+                image: "https://badges.equicord.org/user.png".into(),
                 link: phoecord_plugins::global_badges::PAGE.into(),
             }],
             ..Facts::default()
@@ -792,9 +792,9 @@ mod tests {
         let mut f = fixture(false);
         let out = draw(&mut f, &facts, &ProfileState::default(), Instant::now());
         let drawn = format!("{out:?}");
-        assert!(drawn.contains("/__phoecord/badges/user.png"), "{drawn}");
+        assert!(drawn.contains("badges.equicord.org/user.png"), "{drawn}");
         let texts: Vec<_> = out.iter().flat_map(Node::texts).collect();
-        assert!(texts.contains(&"PhoeCord User"), "{texts:?}");
+        assert!(texts.contains(&"Equicord Donor"), "{texts:?}");
         let presses: Vec<_> = out.iter().flat_map(Node::presses).collect();
         assert_eq!(
             f.actions.get(presses[0].key).cloned(),
