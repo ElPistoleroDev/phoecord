@@ -41,6 +41,7 @@ use super::theme_schedule::{self, Mode, Slot};
 use super::themes_page;
 use crate::safe_mode::Choice;
 use crate::theme::Hsla;
+use crate::theme::link::Preview;
 use phoecord_core::Layer;
 use phoecord_core::{Modal as Modal_, ModalItem, SettingKind, Val};
 use phoecord_transport::config::Config;
@@ -187,6 +188,8 @@ pub enum FieldId {
         field: String,
     },
     TextReplace(text_replace::Field),
+    /// The link a theme is installed from.
+    ThemeLink,
 }
 
 /// The icon beside a plugin card's switch: both open the plugin's modal.
@@ -384,6 +387,12 @@ pub enum Press {
     },
     Theme(String),
     ThemeAction(themes_page::Action),
+    /// Shows what the link typed in [`FieldId::ThemeLink`] holds.
+    ThemeLook,
+    /// "Check for updates" of the theme of this id, which came from a link.
+    ThemeUpdate(String),
+    /// Whether that theme updates by itself.
+    ThemeAuto(String),
     /// The theme by the time of day: a mode, a half's theme, or its start moved.
     Schedule(theme_schedule::Edit),
     /// The list of themes for a half: opens or closes it.
@@ -469,6 +478,14 @@ pub enum Effect {
     },
     SelectTheme(String),
     ThemeAction(themes_page::Action),
+    /// Fetch this link and show what it holds ([`Pending::ThemeInstall`]).
+    ThemeLook(String),
+    ThemeInstall(Box<Preview>),
+    ThemeUpdate(String),
+    ThemeAuto {
+        id: String,
+        on: bool,
+    },
     Export,
     PickBackup,
     Restore(Box<Plan>),
@@ -493,6 +510,8 @@ pub enum Pending {
         name: String,
     },
     Restore(Box<Plan>),
+    /// Install the theme a link holds.
+    ThemeInstall(Box<Preview>),
 }
 
 /// How something went, shown at the top of the page until closed.
@@ -529,6 +548,8 @@ pub struct State {
     pub safe: Option<safe_mode::Notice>,
     /// What is typed in the fields of plugins' windows, by plugin and field.
     window_typed: std::collections::BTreeMap<(String, String), String>,
+    /// The link typed on the Themes page.
+    theme_link: String,
     /// Counts the plugin modals opened and the settings reset: a hidden field drawn for an
     /// earlier count starts empty ([`State::opening`]).
     opening: u64,
@@ -758,6 +779,15 @@ impl State {
             }
             Press::Theme(id) => Effect::SelectTheme(id.clone()),
             Press::ThemeAction(action) => Effect::ThemeAction(*action),
+            Press::ThemeLook => {
+                let link = self.theme_link.trim();
+                if link.is_empty() {
+                    return None;
+                }
+                Effect::ThemeLook(link.to_string())
+            }
+            Press::ThemeUpdate(id) => Effect::ThemeUpdate(id.clone()),
+            Press::ThemeAuto(id) => Effect::ThemeAuto { id: id.clone(), on },
             Press::Schedule(edit) => Effect::Own(phoecord_page::Edit::ThemeSchedule(edit.clone())),
             Press::Backdrop(edit) => Effect::Own(phoecord_page::Edit::Backdrop(*edit)),
             Press::ScheduleMenu(slot) => {
@@ -774,6 +804,10 @@ impl State {
                     Effect::Remove { id, name }
                 }
                 Pending::Restore(plan) => Effect::Restore(plan),
+                Pending::ThemeInstall(preview) => {
+                    self.theme_link.clear();
+                    Effect::ThemeInstall(preview)
+                }
             },
             Press::No | Press::Dismiss => return None,
             Press::Window { plugin, action } => {
@@ -817,6 +851,10 @@ impl State {
             FieldId::Window { plugin, field } => {
                 self.window_typed
                     .insert((plugin.clone(), field.clone()), text.to_string());
+                return None;
+            }
+            FieldId::ThemeLink => {
+                self.theme_link = text.to_string();
                 return None;
             }
             FieldId::Upstream => Effect::Own(phoecord_page::Edit::Upstream(text.to_string())),
@@ -1902,6 +1940,57 @@ fn backdrop_card(view: &crate::backdrop::settings::View, ui: Ui<'_>) -> Node {
     card(out)
 }
 
+/// Where a theme is installed from a link.
+fn theme_link_card(state: &State, ui: Ui<'_>) -> Node {
+    let plain = |key: &str| ui(&format!("phoenix-themes-link-{key}"), &[]);
+    let value = state.theme_link.clone();
+    card(vec![
+        Node::Heading(plain("title")),
+        Node::Muted(plain("hint")),
+        Node::Field {
+            id: FieldId::ThemeLink,
+            shown: match value.is_empty() {
+                true => plain("empty"),
+                false => value.clone(),
+            },
+            value,
+        },
+        Node::Buttons(vec![button(
+            plain("look"),
+            ButtonTone::Primary,
+            Press::ThemeLook,
+        )]),
+        Node::NoInput(ui("phoenix-section-read-only", &[])),
+    ])
+}
+
+/// The themes that came from a link: each with its update button and the switch that lets it
+/// update by itself.
+fn linked_themes(linked: &[themes_page::Linked], ui: Ui<'_>) -> Vec<Node> {
+    if linked.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![Node::Heading(ui("phoenix-themes-linked-title", &[]))];
+    let cards = linked.iter().map(|theme| {
+        card(vec![
+            Node::Heading(theme.name.clone()),
+            Node::Muted(ui("phoenix-themes-linked-from", &[("host", &theme.host)])),
+            Node::Switch {
+                label: ui("phoenix-themes-linked-auto", &[]),
+                on: theme.auto,
+                press: Press::ThemeAuto(theme.id.clone()),
+            },
+            Node::Buttons(vec![button(
+                ui("phoenix-themes-linked-check", &[]),
+                ButtonTone::Plain,
+                Press::ThemeUpdate(theme.id.clone()),
+            )]),
+        ])
+    });
+    out.extend(pairs(cards.collect()));
+    out
+}
+
 /// The Themes page, from its model, after Vencord's: the actions as tiles, then the themes as
 /// cards two to a row; a click on one applies it.
 pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
@@ -1913,6 +2002,7 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         .into_iter()
         .map(|(action, label)| button(label, ButtonTone::Plain, Press::ThemeAction(action)));
     out.push(card(vec![Node::Tiles(actions.collect())]));
+    out.push(theme_link_card(state, ui));
     out.push(schedule);
     out.extend(page.backdrop.as_ref().map(|view| backdrop_card(view, ui)));
     out.extend(page.empty.map(Node::Muted));
@@ -1938,7 +2028,17 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         }
     });
     out.extend(pairs(cards.collect()));
+    out.extend(linked_themes(&page.linked, ui));
     out.push(Node::Muted(page.note));
+    if let Some(Pending::ThemeInstall(preview)) = &state.pending {
+        out.push(confirm_modal(
+            ui("phoenix-themes-link-ask", &[("name", &preview.name)]),
+            preview.lines(ui),
+            ui("phoenix-themes-link-yes", &[]),
+            ui("phoenix-themes-link-no", &[]),
+            ButtonTone::Primary,
+        ));
+    }
     out
 }
 

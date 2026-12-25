@@ -6,6 +6,7 @@
 use super::system::System;
 use super::theme_schedule;
 use super::themes::{self, ThemeError};
+use crate::theme::link;
 use phoecord_transport::config::Paths;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,18 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-backdrop-pause",
     "phoenix-themes-backdrop-stops",
     "phoenix-themes-backdrop-failed",
+    "phoenix-themes-link-title",
+    "phoenix-themes-link-hint",
+    "phoenix-themes-link-empty",
+    "phoenix-themes-link-look",
+    "phoenix-themes-link-ask",
+    "phoenix-themes-link-yes",
+    "phoenix-themes-link-no",
+    "phoenix-themes-link-installed",
+    "phoenix-themes-linked-title",
+    "phoenix-themes-linked-from",
+    "phoenix-themes-linked-check",
+    "phoenix-themes-linked-auto",
 ];
 
 /// `<data>/themes`.
@@ -82,6 +95,16 @@ impl Action {
     }
 }
 
+/// A theme of the list that came from a link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    /// It updates by itself.
+    pub auto: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub title: String,
@@ -99,6 +122,8 @@ pub struct Page {
     pub schedule: theme_schedule::View,
     /// The animated background; `None` where there is none (Linux, macOS).
     pub backdrop: Option<crate::backdrop::settings::View>,
+    /// The themes that came from a link ([`link`]).
+    pub linked: Vec<Linked>,
 }
 
 /// [`themes::seed`] the first time this run shows the folder `dir`, and again when it is gone:
@@ -123,6 +148,7 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
     let mut entries = themes::page(&dir, &active).entries;
     let schedule = theme_schedule::View::read(&paths.config, &dir);
     schedule.mark(&mut entries);
+    let linked = linked(&dir, &entries);
     Page {
         title: ui("phoenix-themes-title"),
         subtitle: ui("phoenix-themes-sub"),
@@ -134,7 +160,23 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
         entries,
         schedule,
         backdrop: crate::backdrop::settings::View::read(&paths.config),
+        linked,
     }
+}
+
+fn linked(dir: &Path, entries: &[themes::Entry]) -> Vec<Linked> {
+    link::links(dir)
+        .into_iter()
+        .map(|(id, link)| Linked {
+            name: entries
+                .iter()
+                .find(|e| e.id == id)
+                .map_or_else(|| id.clone(), |e| e.name.clone()),
+            host: link::host(&link.url).unwrap_or_default().to_string(),
+            auto: link.auto,
+            id,
+        })
+        .collect()
 }
 
 /// Shows the themes folder, made when missing (with the shipped themes in it).
@@ -171,13 +213,7 @@ impl ImportError {
 
 /// The theme's name: the `@name` of a Vencord / BetterDiscord header, else the file's name.
 fn css_name(css: &str, path: &Path) -> String {
-    let from_header = css.lines().take(40).find_map(|l| {
-        let rest = l.trim_start().trim_start_matches(['*', '/', ' ']);
-        let name = rest.strip_prefix("@name")?;
-        let name = name.strip_prefix([' ', '\t'])?.trim();
-        (!name.is_empty()).then(|| name.chars().take(80).collect::<String>())
-    });
-    from_header.unwrap_or_else(|| {
+    link::header(css, "name").unwrap_or_else(|| {
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
         // `Name.theme.css` is how Vencord and BetterDiscord themes are named.
         let stem = stem.unwrap_or_else(|| "theme".into());
@@ -334,7 +370,7 @@ mod tests {
     fn every_string_of_the_page_is_in_every_language() {
         for lang in ["en", "ru", "pl", "es", "tr"] {
             let tr = phoecord_i18n::Localizer::new(lang);
-            for key in KEYS {
+            for key in KEYS.iter().chain(link::KEYS) {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
             }
         }

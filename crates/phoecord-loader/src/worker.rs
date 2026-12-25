@@ -919,6 +919,42 @@ pub fn watch_theme(
     if let Err(e) = spawned {
         Logger::from_env().log(&format!("{ID}: no live reload ({e})"));
     }
+    let _ = std::thread::Builder::new()
+        .name("phoecord-theme-links".into())
+        .spawn(update_linked_themes);
+}
+
+/// The themes the user lets update by themselves ([`crate::theme::link`]): each once a day, the
+/// first a few minutes after the start. Without such a theme nothing is ever fetched.
+fn update_linked_themes() {
+    use crate::theme::{fetch, link, user_theme_path};
+    use phoecord_transport::config::{Config, Paths};
+    use std::time::Duration;
+    let paths = Paths::resolve();
+    let dir = paths.data.join("themes");
+    std::thread::sleep(Duration::from_secs(3 * 60));
+    loop {
+        for id in link::due(&dir) {
+            let log = Logger::from_env();
+            // A config that does not read may name a proxy: tomorrow then.
+            let config = match paths.config.is_file() {
+                true => Config::load(&paths.config),
+                false => Ok(Config::default()),
+            };
+            let Ok(config) = config else {
+                log.log(&format!(
+                    "theme {id}: not updated (config.toml does not read)"
+                ));
+                break;
+            };
+            let get = fetch::via(config.upstream.as_deref());
+            match link::update(&dir, &id, &user_theme_path(&paths.config), true, &get) {
+                Ok(done) => log.log(&format!("theme {id}: looked for an update: {done:?}")),
+                Err(e) => log.log(&format!("theme {id}: no update ({e:?})")),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60 * 60));
+    }
 }
 
 /// When a file last changed; `None` when it cannot be read.

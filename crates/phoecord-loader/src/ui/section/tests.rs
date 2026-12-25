@@ -688,6 +688,7 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
             now: None,
         },
         backdrop: None,
+        linked: Vec::new(),
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
@@ -753,6 +754,7 @@ fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
             now: Some(Slot::Day),
         },
         backdrop: None,
+        linked: Vec::new(),
     };
     let mut state = State::default();
     state.enter(SectionPage::Themes);
@@ -817,6 +819,45 @@ fn the_animated_background_shows_its_settings_only_while_it_may_move() {
     assert!(matches!(
         State::default().press(&Press::Backdrop(edit), true),
         Some(Effect::Own(crate::ui::phoecord_page::Edit::Backdrop(e))) if e == edit
+    ));
+}
+
+#[test]
+fn a_theme_of_a_link_is_shown_before_it_is_installed() {
+    let (_t, paths) = {
+        let t = tempfile::tempdir().unwrap();
+        let paths = phoecord_transport::config::Paths {
+            config: t.path().join("config.toml"),
+            data: t.path().join("data"),
+        };
+        (t, paths)
+    };
+    let model = || themes_page::page(&paths, &|key| key.to_string(), false);
+    let mut state = State::default();
+    state.enter(SectionPage::Themes);
+    assert!(state.press(&Press::ThemeLook, true).is_none(), "no link");
+    state.typed(&FieldId::ThemeLink, " https://example.com/sea.toml ");
+    assert!(matches!(
+        state.press(&Press::ThemeLook, true),
+        Some(Effect::ThemeLook(link)) if link == "https://example.com/sea.toml"
+    ));
+    let text = b"name = \"Sea\"\n[colors]\ntext-default = \"#fff\"\n";
+    let found = crate::theme::link::read("https://example.com/sea.toml", text).unwrap();
+    state.pending = Some(Pending::ThemeInstall(Box::new(found)));
+    let page = themes(&state, model(), &ui);
+    assert_unique(&page);
+    assert!(split_modal(&page).1.is_some());
+    let Some(Effect::ThemeInstall(found)) = state.press(&Press::Yes, true) else {
+        panic!("nothing installed");
+    };
+    let id = crate::theme::link::install(&themes_page::folder(&paths), &found).unwrap();
+    let page = themes(&state, model(), &ui);
+    assert_unique(&page);
+    assert!(split_modal(&page).1.is_none());
+    assert!(has(&page, &Press::ThemeUpdate(id.clone())));
+    assert!(matches!(
+        state.press(&Press::ThemeAuto(id), true),
+        Some(Effect::ThemeAuto { on: true, .. })
     ));
 }
 

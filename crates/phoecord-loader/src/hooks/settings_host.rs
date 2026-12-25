@@ -27,6 +27,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
+use crate::theme::{fetch, link};
 use crate::ui::chat_buttons;
 use crate::ui::plugin_marks::{self, Marks};
 use crate::ui::plugin_pages;
@@ -620,6 +621,17 @@ impl Host {
                 }
             }
             Effect::ThemeAction(action) => self.theme_action(action),
+            Effect::ThemeLook(link) => self.background(move |host| host.look_at_theme(&link)),
+            Effect::ThemeInstall(found) => {
+                self.background(move |host| host.install_theme(&found));
+            }
+            Effect::ThemeUpdate(id) => self.background(move |host| host.update_theme(&id)),
+            Effect::ThemeAuto { id, on } => {
+                if let Err(e) = link::set_auto(&self.themes_dir(), &id, on) {
+                    let tr = self.strings();
+                    self.tell(true, vec![e.text(&packages::localized(&tr))]);
+                }
+            }
             Effect::Export => self.background(|host| host.export()),
             Effect::PickBackup => self.background(|host| host.pick_backup()),
             Effect::Restore(plan) => self.restore(&plan),
@@ -904,6 +916,55 @@ impl Host {
                 self.tell(false, lines);
             }
             Err(e) => self.tell(true, vec![e.text(&|key| tr.t(key))]),
+        }
+    }
+
+    /// Fetches what a link holds; the page then shows it and asks.
+    fn look_at_theme(&self, link: &str) {
+        let get = fetch::via(self.config().upstream.as_deref());
+        match link::look(link, &get) {
+            Ok(found) => {
+                let mut state = lock(&self.state);
+                // Only while the user still looks at the page that asked.
+                if state.page() == Some(SectionPage::Themes) {
+                    state.pending = Some(Pending::ThemeInstall(Box::new(found)));
+                }
+            }
+            Err(e) => {
+                let tr = self.strings();
+                self.tell(true, vec![e.text(&packages::localized(&tr))]);
+            }
+        }
+    }
+
+    fn install_theme(&self, found: &link::Preview) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        match link::install(&self.themes_dir(), found) {
+            Ok(id) => {
+                (self.log)(&format!("settings page: theme {id} installed from a link"));
+                let line = ui("phoenix-themes-link-installed", &[("name", &found.name)]);
+                self.tell(false, vec![line]);
+            }
+            Err(e) => self.tell(true, vec![e.text(&ui)]),
+        }
+    }
+
+    fn update_theme(&self, id: &str) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        let get = fetch::via(self.config().upstream.as_deref());
+        let (dir, active) = (self.themes_dir(), self.theme_file());
+        match link::update(&dir, id, &active, false, &get) {
+            Ok(done) => {
+                (self.log)(&format!("settings page: theme {id}: {done:?}"));
+                crate::theme::RELOAD.now();
+                let page = themes::page(&dir, &active);
+                let entry = page.entries.iter().find(|e| e.id == id);
+                let name = entry.map_or(id, |e| e.name.as_str());
+                self.tell(false, vec![done.text(name, &ui)]);
+            }
+            Err(e) => self.tell(true, vec![e.text(&ui)]),
         }
     }
 

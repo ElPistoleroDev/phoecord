@@ -144,7 +144,7 @@ dll = [
 ]
 # What menu entries do outside the client without the DLL (`shell`, `download`, `video_window`):
 # the CLI's proxy runs the plugins on the proxy transport.
-player = ["dep:phoecord-plugins", "dep:phoecord-transport", "links"]
+player = ["dep:phoecord-plugins", "links"]
 # Themes and icon packs from a link (`theme::fetch`): the setup window, the CLI and the DLL.
 links = ["dep:ureq"]
 
