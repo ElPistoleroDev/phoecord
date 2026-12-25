@@ -112,6 +112,8 @@ pub mod panel_height;
 #[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
+pub mod playback_speed;
+#[cfg(desktop_locators)]
 pub mod profile_popout;
 pub mod profile_roles;
 #[cfg(desktop_locators)]
@@ -937,6 +939,19 @@ pub const LOCATORS: &[Locator] = &[
         run: |ix| {
             onboarding::delay_patches(ix)
                 .map(|[first, second]| format!("{:#x}, {:#x}", first.site, second.site))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "playback speed",
+        families: DESKTOP,
+        run: |ix| {
+            let count = |patches: Found<Vec<CodePatch>>| patches.map(|p| p.len());
+            Ok(format!(
+                "video {} patches, voice {} patches",
+                count(playback_speed::video(ix))?,
+                count(playback_speed::voice(ix))?
+            ))
         },
     },
     #[cfg(desktop_locators)]

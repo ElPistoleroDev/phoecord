@@ -685,6 +685,14 @@ pub struct Tweaks {
     /// order.
     #[serde(default = "settings_fade_not_run")]
     pub settings_fade: Found<[Patch; 3]>,
+    /// MediaPlaybackSpeed: the video speed slider made to go from 0.25 to 3
+    /// (`locate::playback_speed::video`).
+    #[serde(default = "playback_speed_not_run")]
+    pub video_speed: Found<Vec<Patch>>,
+    /// MediaPlaybackSpeed: the voice message button made to go through eight speeds from 0.25 to
+    /// 3 (`locate::playback_speed::voice`).
+    #[serde(default = "playback_speed_not_run")]
+    pub voice_speed: Found<Vec<Patch>>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -707,6 +715,10 @@ pub struct Tweaks {
     /// HideNitroClutter: the "In case you missed it" row's slot.
     #[serde(default = "nav_not_run")]
     pub nav_icymi: Found<NavSlot>,
+}
+
+fn playback_speed_not_run() -> Found<Vec<Patch>> {
+    Err("not run on this cached result".into())
 }
 
 fn nav_not_run() -> Found<NavSlot> {
@@ -757,6 +769,8 @@ pub const TWEAK_NAMES: &[&str] = &[
     "animate_stickers",
     "animate_hover",
     "settings_fade",
+    "video_speed",
+    "voice_speed",
     "svg",
     "img",
     "nav_nitro",
@@ -795,6 +809,8 @@ impl Tweaks {
             animate_stickers: Err(why.to_owned()),
             animate_hover: Err(why.to_owned()),
             settings_fade: Err(why.to_owned()),
+            video_speed: Err(why.to_owned()),
+            voice_speed: Err(why.to_owned()),
             svg: Err(why.to_owned()),
             img: Err(why.to_owned()),
             nav_nitro: Err(why.to_owned()),
@@ -808,8 +824,8 @@ impl Tweaks {
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
             animate, call_idle, color_sighted, composer, counts, forward, message_buttons,
-            message_fade, muted_media, onboarding, profile_roles, reactions, relative_time,
-            settings_fade, spotify, streamer_mode,
+            message_fade, muted_media, onboarding, playback_speed, profile_roles, reactions,
+            relative_time, settings_fade, spotify, streamer_mode,
         };
         let go_live = crate::locate::go_live::go_live(ix);
         Tweaks {
@@ -853,6 +869,10 @@ impl Tweaks {
             animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
             animate_hover: animate::hover_patch(ix).map(|p| Patch::of(p, rva)),
             settings_fade: settings_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            video_speed: playback_speed::video(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
+            voice_speed: playback_speed::voice(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -905,6 +925,15 @@ impl Tweaks {
                         )
                     };
                     format!("{}; {}", one(a), one(b))
+                })
+                .map_err(Clone::clone)
+        };
+        // The first site and how many: most of a speed list's patches are its numbers.
+        let sites = |p: &Found<Vec<Patch>>| {
+            p.as_ref()
+                .map(|all| {
+                    let first = all.first().map_or(0, |p| p.site);
+                    format!("{first:#010x} and {} more", all.len().saturating_sub(1))
                 })
                 .map_err(Clone::clone)
         };
@@ -1047,6 +1076,8 @@ impl Tweaks {
                     })
                     .map_err(Clone::clone),
             ),
+            ("video_speed", sites(&self.video_speed)),
+            ("voice_speed", sites(&self.voice_speed)),
             (
                 "svg",
                 self.svg
