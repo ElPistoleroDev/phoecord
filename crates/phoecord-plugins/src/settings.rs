@@ -75,6 +75,7 @@ pub const KNOWN: &[&str] = &[
     "voice_channel_log",
     "voice_chat_utilities",
     "voice_rejoin",
+    "voice_time_machine",
     "volume_booster",
     "unlocked_avatar_zoom",
     "image_zoom",
@@ -2120,6 +2121,36 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-instant-screenshare-deafen",
             ),
         ],
+        "voice_time_machine" => {
+            use crate::voice_time_machine as vtm;
+            vec![
+                SettingSpec::new(
+                    vtm::SECONDS,
+                    SettingKind::Number,
+                    Val::Int(i64::from(vtm::DEFAULT_SECONDS)),
+                    "setting-vtm-seconds",
+                )
+                .ranged(f64::from(vtm::MIN_SECONDS), f64::from(vtm::MAX_SECONDS)),
+                SettingSpec::new(
+                    vtm::HOTKEY,
+                    SettingKind::Text,
+                    Val::Str(String::new()),
+                    "setting-vtm-hotkey",
+                ),
+                SettingSpec::new(
+                    vtm::SHOW_BUTTON,
+                    SettingKind::Bool,
+                    Val::Bool(true),
+                    "setting-vtm-show-button",
+                ),
+                SettingSpec::new(
+                    vtm::FOLDER,
+                    SettingKind::Text,
+                    Val::Str(String::new()),
+                    "setting-vtm-folder",
+                ),
+            ]
+        }
         "voice_chat_double_click" => vec![
             SettingSpec::new(
                 "windowMs",

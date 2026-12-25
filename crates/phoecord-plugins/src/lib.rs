@@ -199,6 +199,7 @@ pub mod voice_chat_utilities;
 pub mod voice_download;
 pub mod voice_messages;
 pub mod voice_rejoin;
+pub mod voice_time_machine;
 pub mod volume_booster;
 pub mod web_screen_share;
 pub mod who_reacted;
@@ -3127,6 +3128,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/voice_rejoin.ftl"),
     ),
     (
+        "voice_time_machine",
+        "en",
+        include_str!("../i18n/en/voice_time_machine.ftl"),
+    ),
+    (
+        "voice_time_machine",
+        "ru",
+        include_str!("../i18n/ru/voice_time_machine.ftl"),
+    ),
+    (
+        "voice_time_machine",
+        "pl",
+        include_str!("../i18n/pl/voice_time_machine.ftl"),
+    ),
+    (
+        "voice_time_machine",
+        "es",
+        include_str!("../i18n/es/voice_time_machine.ftl"),
+    ),
+    (
+        "voice_time_machine",
+        "tr",
+        include_str!("../i18n/tr/voice_time_machine.ftl"),
+    ),
+    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -3764,6 +3790,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     // Stage 1.2.17 plugins (off by default).
     let voice_messages = voice_messages::VoiceMessages::new();
     let voice_messages_command = voice_messages.command();
+    let voice_time_machine = voice_time_machine::VoiceTimeMachine::new();
+    let voice_time_machine_command = voice_time_machine.command();
     let review_db = review_db::ReviewDb::new();
     let review_db_command = review_db.command();
     let translate = translate::Translate::with_model(translate::shared_translations());
@@ -3882,6 +3910,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(voice_chat_utilities),
         Box::new(voice_channel_log::VoiceChannelLog::new()),
         Box::new(voice_rejoin::VoiceRejoin::new()),
+        Box::new(voice_time_machine),
         Box::new(rmcord),
         Box::new(export_messages),
         Box::new(silent_delete),
@@ -4059,6 +4088,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     }
     commands = commands.with(review_db_command);
     commands = commands.with(voice_messages_command);
+    commands = commands.with(voice_time_machine_command);
     plugins.push(Box::new(commands));
     plugins
 }

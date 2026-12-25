@@ -31,6 +31,7 @@ use crate::copy_file_contents::fetch_message;
 use crate::outside::{self, ExportFile};
 use crate::rmcord::{is_interaction, now_ms, opt, parse_date, parse_interaction, retry_in};
 use crate::state::Shared;
+pub(crate) use format::local_time;
 use format::{Channel, EPOCH_MS, Format};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
