@@ -4,17 +4,19 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- TextReplace (`text_replace`): settings editor and live rule tester inside the plugin's `⚙` modal in PhoeCord → Plugins (searchable simple and regex rule lists, expandable rule editor, `↑`/`↓` reorder, live regex error alerts, live preview, applies without restarting Discord); `string_rules` and `regex_rules` are also carried by Vencord import (`phoecord import-vencord` and the installer's Plugins tab) and **Backup & Restore**. By Nescabir (#1287). The editor is seen live on Windows, Stable 2.0.102170.
+
 ### Fixed
 
-- Discord Canary 2.0.102209 and 2.0.102213: PhoeCord's buttons in the server list, PlainFolderIcon and MentionAvatars did not work there, nor did the marks that need the open server (ForceOwnerCrown, ShowHiddenThings), and on 2.0.102213 StreamerModeOnStream. Discord rewrote how it names the server list's entries and builds an emoji's address; PhoeCord finds both again, and the builds are supported. Not seen live yet.
+- Discord Canary 2.0.102209 and 2.0.102213: PhoeCord's buttons in the server list, PlainFolderIcon and MentionAvatars did not work there, nor did the marks that need the open server (ForceOwnerCrown, ShowHiddenThings), and on 2.0.102213 StreamerModeOnStream. Discord rewrote how it names the server list's entries and builds an emoji's address; PhoeCord finds both again, and the builds are supported. Seen live on Windows, 2.0.102213: the server list, both kinds of folder, the open server and the avatars before mentions; StreamerModeOnStream not yet.
 
 ## [1.5.10] - 2026-12-25
 
 ### Added
 
 - Linux, Discord 2.0.x: more plugins do there what they do on Windows. RoleColorEverywhere colours the member list's role headers and the people in voice channels, UserVoiceShow marks direct messages, the lists leave room for SpotifyControls' card, ImageZoom keeps the viewer's zoom, and AlwaysTrust skips all three of its warnings. ColorSighted, MutedServersActivityBadge, DontRoundMyTimestamps, ShowAllMessageButtons, BetterGifPicker, LoadingQuotes, QuickSwitcherFilter and BetterRoleContext work there as well, and so do message alerts. BetterSearch's filters are listed in the search menu only with `PHOECORD_SEARCH_MENU=1` until someone has seen them there; typed ones work. In BetterRoleContext a profile's role menu has no "Edit Role" on Linux, and "View Role Icon" opens PhoeCord's own window. Not seen live yet.
-- TextReplace (`text_replace`): settings editor and live rule tester inside the plugin's `⚙` modal in PhoeCord → Plugins (searchable simple and regex rule lists, expandable rule editor, `↑`/`↓` reorder, live regex error alerts, live preview, applies without restarting Discord); `string_rules` and `regex_rules` are also carried by Vencord import (`phoecord import-vencord` and the installer's Plugins tab) and **Backup & Restore**.
-- Linux, Discord 2.0.x: more plugins do there what they do on Windows. RoleColorEverywhere colours the member list's role headers and the people in voice channels, UserVoiceShow marks direct messages, the lists leave room for SpotifyControls' card, ImageZoom keeps the viewer's zoom, and AlwaysTrust skips all three of its warnings. ColorSighted, MutedServersActivityBadge, DontRoundMyTimestamps, ShowAllMessageButtons, BetterGifPicker, LoadingQuotes, QuickSwitcherFilter, BetterRoleContext and BetterSearch's filters in the search menu work there as well, and so do message alerts. In BetterRoleContext a profile's role menu has no "Edit Role" on Linux, and "View Role Icon" opens PhoeCord's own window. Not seen live yet.
 
 ### Changed
 
