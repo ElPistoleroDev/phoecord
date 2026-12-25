@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Lang } from "../i18n";
-import { idKey, parseFtl } from "./settings.ts";
+import { idKey, parseFtl, pluginFtl } from "./settings.ts";
 
 const cache = new Map<Lang, Map<string, string>>();
 
@@ -41,4 +41,12 @@ export function pluginText(lang: Lang, name: string): string | null {
     descriptions.set(lang, new Map(own.map(([k, v]) => [idKey(k.slice("plugin-desc-".length)), v.replace(/\s*\(Phoenix\)$/, "")])));
   }
   return descriptions.get(lang)!.get(idKey(name)) ?? null;
+}
+
+/** A message of the plugin's own `.ftl` in `lang`: the name of its menu entry, for example. */
+export function pluginWord(name: string, key: string, lang: Lang): string {
+  const text = pluginFtl(name, lang)?.get(key) ?? pluginFtl(name, "en")?.get(key);
+  if (text === undefined) throw new Error(`crates/phoecord-plugins/i18n: ${name} has no "${key}"`);
+  // An emoji in front of a button's name is its icon.
+  return text.replace(/^[^\p{L}\p{N}"]+/u, "").replace(/\s*[›:]\s*$/, "").trim();
 }

@@ -1,7 +1,7 @@
 // Reads the built-in plugins' settings at build time from the same places the setup's settings
 // tab does: the specs in crates/phoecord-plugins/src/settings.rs and their labels in the
 // plugins' own i18n/<lang>/<id>.ftl. Nothing about a setting is written twice.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Lang } from "../i18n";
 
@@ -281,13 +281,29 @@ export function optionOf(id: string, label: string, value: string, lang: Lang): 
   return labelIn(id, `${label}-option-${value.replace(/^"|"$/g, "")}`, lang);
 }
 
+function ftl(id: string, lang: string): Map<string, string> {
+  const file = resolve(CRATE, "i18n", lang, `${id}.ftl`);
+  const k = `${lang}/${id}`;
+  if (!ftlCache.has(k)) ftlCache.set(k, existsSync(file) ? parseFtl(readFileSync(file, "utf8")) : new Map());
+  return ftlCache.get(k)!;
+}
+
 function labelIn(id: string, label: string, lang: Lang): string | null {
-  for (const l of [lang, "en"]) {
-    const file = resolve(CRATE, "i18n", l, `${id}.ftl`);
-    const k = `${l}/${id}`;
-    if (!ftlCache.has(k)) ftlCache.set(k, existsSync(file) ? parseFtl(readFileSync(file, "utf8")) : new Map());
-    const text = ftlCache.get(k)!.get(label);
-    if (text) return text;
-  }
-  return null;
+  return ftl(id, lang).get(label) || ftl(id, "en").get(label) || null;
+}
+
+let modules: Map<string, string> | null = null;
+
+/** The id of the plugin called `name` in docs/PLUGINS.md (`message_logger`), or null. */
+export function idOf(name: string): string | null {
+  modules ??= new Map(readdirSync(resolve(CRATE, "src")).map((f) => f.replace(/\.rs$/, "")).map((id) => [idKey(id), id]));
+  // A few plugins are the loader's own and have no module here.
+  const own: Record<string, string> = { AlwaysTrust: "always_trust", NoUnblockToJump: "no_unblock_to_jump", ShowAllMessageButtons: "show_all_message_buttons", ReadAllNotificationsButton: "read_all_notifications_button" };
+  return modules.get(idKey(name)) ?? own[name] ?? null;
+}
+
+/** A plugin's own messages in `lang`. */
+export function pluginFtl(name: string, lang: Lang): Map<string, string> | null {
+  const id = idOf(name);
+  return id ? ftl(id, lang) : null;
 }

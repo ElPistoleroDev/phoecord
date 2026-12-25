@@ -1,0 +1,136 @@
+import type { Help } from "./types.ts";
+
+export const VOICE: Record<string, Help> = {
+  CallTimer: {
+    group: "voice", on: "YPS",
+    en: "Your time in the call stands on the \"Voice Connected\" line, also while you stream. On Windows, point at someone in a voice channel to see how long they have been there. A quest card above the voice panel can still push the time to a wrong place.",
+    ru: "Ваше время в звонке стоит в строке голосового подключения, и во время трансляции тоже. На Windows наведите мышь на человека в голосовом канале, чтобы увидеть, сколько он там. Карточка задания над голосовой панелью ещё может сдвинуть время не туда.",
+    tr: "Aramadaki süren, yayın yaparken de ses bağlantısı satırında durur. Windows'ta ses kanalındaki birinin üzerine gelince ne kadardır orada olduğunu görürsün. Ses panelinin üstündeki görev kartı süreyi hâlâ yanlış yere itebilir.",
+  },
+  VolumeBooster: {
+    group: "voice", on: "YPP",
+    en: "On Windows the volume slider of a person or a stream goes past 200%: the ceiling is 200% times the number you set, 1 to 10. Since 1.6.0 **{:menu-volume}** in the menu of someone in voice, and **{:menu-stream-volume}** while they stream, take a number, as does `/phoecord volume`. Discord's slider is not even, so the highest number is 300 with the ceiling at 2, 433 at 5 and 533 at 10. Your account is never sent more than 200%.",
+    ru: "На Windows ползунок громкости человека или трансляции идёт дальше 200%: потолок равен 200%, умноженным на заданное число от 1 до 10. С 1.6.0 пункты **{:menu-volume}** в меню человека в голосовом канале и **{:menu-stream-volume}**, пока он ведёт трансляцию, принимают число, как и `/phoecord volume`. Шкала Discord неравномерная, поэтому самое большое число 300 при потолке 2, 433 при 5 и 533 при 10. В ваш аккаунт никогда не уходит больше 200%.",
+    tr: "Windows'ta bir kişinin veya yayının ses kaydırıcısı %200'ün üstüne çıkar: tavan, %200 ile ayarladığın 1 ile 10 arası sayının çarpımıdır. 1.6.0'dan beri sesteki birinin menüsündeki **{:menu-volume}** ve yayın yaparken **{:menu-stream-volume}** sayı alır; `/phoecord volume` da alır. Discord'un kaydırıcısı eşit aralıklı değildir, bu yüzden en büyük sayı tavan 2 iken 300, 5 iken 433, 10 iken 533'tür. Hesabına hiçbir zaman %200'den fazlası gönderilmez.",
+  },
+  VoiceMessages: {
+    group: "voice", on: "YPP",
+    en: "`/phoecord voicemessage` with a link to an .ogg file sends it as a voice message, on every system. On Windows the same command without a link opens a window that records from your microphone, up to 10 minutes, plays the take back and sends it. Since 1.6.0 a button beside the message box can open that window (off by default), and you can pick the microphone.",
+    ru: "`/phoecord voicemessage` со ссылкой на файл .ogg отправляет его голосовым сообщением, на любой системе. На Windows та же команда без ссылки открывает окно записи с микрофона: до 10 минут, с прослушиванием перед отправкой. С 1.6.0 это окно может открывать кнопка у поля сообщения (по умолчанию выключена), и можно выбрать микрофон.",
+    tr: "Bir .ogg dosyasının bağlantısıyla `/phoecord voicemessage` onu her sistemde sesli mesaj olarak gönderir. Windows'ta aynı komut bağlantısız kullanılınca mikrofondan en çok 10 dakika kaydeden, kaydı dinletip gönderen bir pencere açar. 1.6.0'dan beri mesaj kutusunun yanındaki bir düğme bu pencereyi açabilir (varsayılan olarak kapalı) ve mikrofonu seçebilirsin.",
+  },
+  VoiceDownload: {
+    group: "voice",
+    en: "The ⬇ button on a voice message opens its file in the browser, which saves it. **{:menu-voice-download}** in the message's menu posts the file's link, seen only by you.",
+    ru: "Кнопка ⬇ на голосовом сообщении открывает его файл в браузере, и тот его сохраняет. **{:menu-voice-download}** в меню сообщения выводит ссылку на файл, видимую только вам.",
+    tr: "Sesli mesajdaki ⬇ düğmesi dosyayı tarayıcıda açar, tarayıcı da kaydeder. Mesaj menüsündeki **{:menu-voice-download}** dosyanın bağlantısını yalnızca sana gösterir.",
+  },
+  VoiceTimeMachine: {
+    group: "voice", on: "YNN",
+    en: "While you are in a call, PhoeCord keeps the last seconds of what you hear in memory, 30 to 600 of them. The button in the account panel, a hotkey or `/phoecord voicereplay` saves them as an .ogg file in Downloads or the folder you set. Everyone is in one track, together with Discord's own sounds; your microphone is not recorded. Nothing is written until you save. While sound is kept the button is red, or a red dot shows, and no setting hides it.",
+    ru: "Пока вы в звонке, PhoeCord держит в памяти последние секунды того, что вы слышите, от 30 до 600. Кнопка в панели аккаунта, горячая клавиша или `/phoecord voicereplay` сохраняет их файлом .ogg в «Загрузки» или в заданную папку. Все голоса идут одной дорожкой вместе со звуками Discord, ваш микрофон не записывается. До сохранения на диск ничего не пишется. Пока звук хранится, кнопка красная или видна красная точка, и настройкой это не скрыть.",
+    tr: "Aramadayken PhoeCord duyduğun sesin son 30 ile 600 saniyesini bellekte tutar. Hesap panelindeki düğme, bir kısayol veya `/phoecord voicereplay` bunları .ogg dosyası olarak İndirilenler'e ya da ayarladığın klasöre kaydeder. Herkes Discord'un sesleriyle birlikte tek kanaldadır; mikrofonun kaydedilmez. Kaydetmeden önce diske bir şey yazılmaz. Ses tutulurken düğme kırmızıdır veya kırmızı bir nokta görünür, bunu gizleyen bir ayar yoktur.",
+  },
+  VoiceChatDoubleClick: {
+    group: "voice",
+    en: "A single click on a voice channel does nothing, a double click joins. The time between the two clicks can be changed, and a note can tell you when a single click was ignored.",
+    ru: "Один щелчок по голосовому каналу ничего не делает, двойной подключает. Время между щелчками можно изменить, а заметка может сообщать, что одиночный щелчок пропущен.",
+    tr: "Ses kanalına tek tıklamak bir şey yapmaz, çift tıklamak katılır. İki tıklama arasındaki süre değiştirilebilir ve tek tıklama yok sayıldığında bir not gösterilebilir.",
+  },
+  VoiceRejoin: {
+    group: "voice",
+    en: "After Discord was restarted or crashed, you are put back into the voice channel you were in. Not when you left yourself, were disconnected by someone, or are in a call on another device. The settings hold the delay, how old the call may be, and what to do when it is empty.",
+    ru: "После перезапуска или сбоя Discord вы возвращаетесь в голосовой канал, где были. Но не когда вы вышли сами, вас отключили или вы в звонке на другом устройстве. В настройках: задержка, давность звонка и что делать, если он пуст.",
+    tr: "Discord yeniden başladıktan veya çöktükten sonra bulunduğun ses kanalına geri alınırsın. Kendin ayrıldıysan, biri bağlantını kestiyse veya başka bir cihazda aramadaysan alınmazsın. Ayarlarda gecikme, aramanın ne kadar eski olabileceği ve boşsa ne yapılacağı var.",
+  },
+  WaitForSlot: {
+    group: "voice", on: "YPP",
+    en: "Right-click a full voice channel and choose **{:menu-wait-for-slot}** (Windows), or use `/phoecord waitslot`. When a place is free you get a card with a button to join, a sound and a system notification. PhoeCord never joins for you. Up to 25 channels at once; the list is forgotten when Discord restarts. Stage channels do not work.",
+    ru: "Щёлкните полный голосовой канал правой кнопкой и выберите **{:menu-wait-for-slot}** (Windows) или наберите `/phoecord waitslot`. Когда освободится место, появится карточка с кнопкой входа, звук и системное уведомление. Сам PhoeCord за вас не заходит. До 25 каналов сразу, после перезапуска Discord список забывается. С трибунами не работает.",
+    tr: "Dolu bir ses kanalına sağ tıklayıp **{:menu-wait-for-slot}** seç (Windows) veya `/phoecord waitslot` kullan. Yer açılınca katılma düğmesi olan bir kart, bir ses ve sistem bildirimi gelir. PhoeCord senin yerine katılmaz. Aynı anda en çok 25 kanal; Discord yeniden başlayınca liste unutulur. Kürsü kanallarında çalışmaz.",
+  },
+  VoiceChannelLog: {
+    group: "voice",
+    en: "**{:menu-voice-channel-log}** in a voice or stage channel's menu lists the last 100 events there: who joined, left, moved, was muted, turned on a camera or a stream. It starts when the plugin is on; earlier events are not known. Kept until a restart, or on disk with the setting.",
+    ru: "**{:menu-voice-channel-log}** в меню голосового канала или трибуны показывает последние 100 событий: кто вошёл, вышел, был перемещён или заглушён, включил камеру или трансляцию. Запись идёт, пока плагин включён, прежние события неизвестны. Хранится до перезапуска, а с настройкой на диске.",
+    tr: "Ses veya kürsü kanalının menüsündeki **{:menu-voice-channel-log}** oradaki son 100 olayı listeler: kim girdi, çıktı, taşındı, susturuldu, kamera veya yayın açtı. Eklenti açıkken kaydeder, önceki olaylar bilinmez. Yeniden başlatmaya kadar, ayarla diskte saklanır.",
+  },
+  VoiceChatUtilities: {
+    group: "voice",
+    en: "**{:menu-voice-tools}** in a voice or stage channel's menu, or `/phoecord vcu`, does one thing to everyone there: disconnect, mute, deafen or move them. You need the server's permissions for it. People are handled one after another with pauses, as Discord limits such requests.",
+    ru: "**{:menu-voice-tools}** в меню голосового канала или трибуны либо `/phoecord vcu` делает одно действие со всеми в канале: отключить, заглушить, выключить звук или переместить. Нужны права на сервере. Люди обрабатываются по одному с паузами, потому что Discord ограничивает такие запросы.",
+    tr: "Ses veya kürsü kanalının menüsündeki **{:menu-voice-tools}** ya da `/phoecord vcu`, kanaldaki herkese tek bir işlem yapar: bağlantısını kesmek, susturmak, sağırlaştırmak veya taşımak. Sunucuda izinlerin olmalı. Discord bu istekleri sınırladığı için kişiler aralarla tek tek işlenir.",
+  },
+  FollowUser: {
+    group: "voice",
+    en: "**{:menu-follow-user}** in someone's menu, or `/phoecord follow`: when that person joins a voice channel you may enter, you join too. `/phoecord unfollow` stops it. The settings can also leave with them. With several accounts signed in, one of them follows.",
+    ru: "**{:menu-follow-user}** в меню человека или `/phoecord follow`: когда он заходит в голосовой канал, куда вам можно, вы заходите следом. `/phoecord unfollow` прекращает это. Настройки позволяют и выходить вместе с ним. Если аккаунтов несколько, следует один из них.",
+    tr: "Birinin menüsündeki **{:menu-follow-user}** veya `/phoecord follow`: o kişi girebildiğin bir ses kanalına katılınca sen de katılırsın. `/phoecord unfollow` durdurur. Ayarlarla onunla birlikte ayrılabilirsin de. Birden çok hesap açıksa biri takip eder.",
+  },
+  FakeDeafen: {
+    group: "voice",
+    en: "Others see you muted and deafened while you hear and speak as usual. Switch it with the headphones button beside the message box, with **{:menu-on}** in your own voice menu or with `/phoecord fakedeafen`. While it is on the button is struck in red.",
+    ru: "Другие видят вас с выключенными микрофоном и звуком, а вы слышите и говорите как обычно. Включается кнопкой с наушниками у поля сообщения, пунктом **{:menu-on}** в вашем голосовом меню или командой `/phoecord fakedeafen`. Пока это включено, кнопка перечёркнута красным.",
+    tr: "Diğerleri seni susturulmuş ve sağırlaştırılmış görür, sen her zamanki gibi duyar ve konuşursun. Mesaj kutusunun yanındaki kulaklık düğmesiyle, kendi ses menündeki **{:menu-on}** ile veya `/phoecord fakedeafen` ile açılır. Açıkken düğmenin üstü kırmızı çizilidir.",
+  },
+  DisableCallIdle: {
+    group: "voice",
+    en: "Discord leaves a DM call when you are alone in it for a few minutes, and moves or disconnects people who are away on servers. Each of the two can be switched off here. One user reported that it did not work, and the long test is still open.",
+    ru: "Discord выходит из звонка в ЛС, если вы несколько минут в нём один, а на серверах перемещает или отключает тех, кто отошёл. Здесь выключается и то и другое. Один пользователь сообщал, что это не сработало, и долгая проверка ещё не сделана.",
+    tr: "Discord birkaç dakika yalnız kaldığın DM aramasından çıkar, sunucularda da uzaktaki kişileri taşır veya bağlantısını keser. İkisi de burada ayrı ayrı kapatılır. Bir kullanıcı çalışmadığını bildirdi ve uzun deneme henüz yapılmadı.",
+  },
+  IgnoreCalls: {
+    group: "voice",
+    en: "**{:menu-ignore-calls}** in someone's menu: their calls no longer ring, and a notification can tell you about them. The settings can silence every call, or calls in certain DMs by their IDs. The call still shows in its DM.",
+    ru: "**{:menu-ignore-calls}** в меню человека: его звонки больше не звонят, а уведомление может о них сообщать. В настройках можно заглушить все звонки или звонки отдельных ЛС по их ID. Сам звонок в ЛС по-прежнему виден.",
+    tr: "Birinin menüsündeki **{:menu-ignore-calls}**: aramaları artık çalmaz, istersen bir bildirim haber verir. Ayarlarla tüm aramaları veya kimliğini yazdığın DM'lerin aramalarını susturabilirsin. Arama kendi DM'inde yine görünür.",
+  },
+  NoAccidentalCalls: {
+    group: "voice",
+    en: "The call and video buttons at the top of a DM are gone, so a slip of the mouse calls nobody. Call from the + menu or with a right click. There is nothing to set.",
+    ru: "Кнопки звонка и видео вверху ЛС убраны, и случайный щелчок никому не позвонит. Звонить можно из меню + или через правый клик. Настроек нет.",
+    tr: "DM'in üstündeki arama ve görüntü düğmeleri kalkar, yanlış tıklama kimseyi aramaz. + menüsünden veya sağ tıklayarak ararsın. Ayarı yok.",
+  },
+  SoundboardToVoice: {
+    group: "voice", on: "YNN",
+    en: "A click on a soundboard sound plays it into your microphone, so everyone hears it as part of your voice. While you are muted nothing is sent, and PhoeCord tells you. Sounds Discord shows as locked do not work.",
+    ru: "Щелчок по звуку на звуковой панели проигрывает его в ваш микрофон, и все слышат его как часть вашего голоса. Пока микрофон выключен, ничего не отправляется, и PhoeCord об этом скажет. Звуки, которые Discord показывает закрытыми, не работают.",
+    tr: "Ses panelindeki bir sese tıklamak onu mikrofonuna çalar, herkes sesinin bir parçası olarak duyar. Mikrofonun kapalıyken bir şey gönderilmez ve PhoeCord bunu söyler. Discord'un kilitli gösterdiği sesler çalışmaz.",
+  },
+  InstantScreenshare: {
+    group: "voice", on: "YNN",
+    en: "In a voice channel press the hotkey (Ctrl+Alt+Shift+G by default) and your screen is shared without Discord's window; press it again to stop. What is shared, a screen, a window by its title or a camera, is in the settings, as is starting by itself when you join. The quality is the one you used last. It does not work while Discord is minimized.",
+    ru: "В голосовом канале нажмите горячую клавишу (по умолчанию Ctrl+Alt+Shift+G), и экран пойдёт в трансляцию без окна Discord; повторное нажатие останавливает. Что показывать, экран, окно по заголовку или камеру, задаётся в настройках, там же и запуск при входе в канал. Качество берётся последнее, которым вы пользовались. Пока Discord свёрнут, не работает.",
+    tr: "Ses kanalındayken kısayola bas (varsayılan Ctrl+Alt+Shift+G), ekranın Discord'un penceresi açılmadan paylaşılır; tekrar basınca durur. Neyin paylaşılacağı (ekran, başlığına göre pencere veya kamera) ve katılınca kendiliğinden başlaması ayarlardadır. Kalite, en son kullandığındır. Discord simge durumundayken çalışmaz.",
+  },
+  WebScreenShare: {
+    group: "voice", on: "YNN",
+    en: "Set the size, the frame rate, the kind of picture and the sound of your streams once; they count from the next stream, in place of what Discord's window says. Everything stands on Discord's own choice until you change it. Above 1440p and at the source's size 60 frames a second is the most. Discord still lowers the quality when the PC or the network cannot keep up.",
+    ru: "Один раз задайте размер, частоту кадров, вид картинки и звук своих трансляций: они действуют со следующей вместо выбора в окне Discord. Пока вы ничего не меняете, всё как у Discord. Выше 1440p и в исходном размере предел 60 кадров в секунду. Если компьютер или сеть не справляются, Discord всё равно снижает качество.",
+    tr: "Yayınlarının boyutunu, kare hızını, görüntü türünü ve sesini bir kez ayarla; sonraki yayından itibaren Discord penceresindeki seçimin yerine geçer. Sen değiştirene kadar hepsi Discord'un seçimindedir. 1440p üstünde ve kaynak boyutunda en çok saniyede 60 kare olur. Bilgisayar veya ağ yetişemezse Discord kaliteyi yine düşürür.",
+  },
+  StreamCodecSelector: {
+    group: "voice", on: "YYN",
+    en: "Choose the video and audio codecs your stream offers and a second choice for video. Only codecs your Discord already has can be used. If viewers see nothing, go back to `auto`.",
+    ru: "Выберите видео- и аудиокодек, который предлагает ваша трансляция, и запасной для видео. Доступны только кодеки, которые уже есть в вашем Discord. Если зрители ничего не видят, верните `auto`.",
+    tr: "Yayınının sunduğu görüntü ve ses codec'ini, görüntü için bir yedeğini seç. Yalnızca Discord'unda zaten bulunan codec'ler kullanılabilir. İzleyenler bir şey görmüyorsa `auto` seçeneğine dön.",
+  },
+  BiggerStreamPreview: {
+    group: "voice",
+    en: "**{:menu-stream-preview}** in someone's menu shows the preview picture of their stream in a large window. The entry is there for everyone, also for people who do not stream.",
+    ru: "**{:menu-stream-preview}** в меню человека показывает картинку-превью его трансляции в большом окне. Пункт есть у всех, даже у тех, кто трансляцию не ведёт.",
+    tr: "Birinin menüsündeki **{:menu-stream-preview}** yayınının önizleme resmini büyük bir pencerede gösterir. Satır, yayın yapmayanlarda da görünür.",
+  },
+  StreamerModeOnStream: {
+    group: "voice", on: "YNN",
+    en: "Discord's streamer mode goes on when you start a stream and off when you stop. There is nothing to set.",
+    ru: "Режим стримера в Discord включается, когда вы начинаете трансляцию, и выключается, когда заканчиваете. Настроек нет.",
+    tr: "Yayın başlatınca Discord'un yayıncı modu açılır, bitirince kapanır. Ayarı yok.",
+  },
+  UserVoiceShow: {
+    group: "voice", on: "YPS",
+    en: "A speaker icon marks people who are in a voice channel: in the member list, in DMs and after names in chat, and a section on their profile names the channel. `/phoecord voice` lists them. On Linux only the DM list has the icon. A click on it does not open the channel.",
+    ru: "Значок динамика отмечает людей в голосовых каналах: в списке участников, в ЛС и после имён в чате, а раздел в профиле называет канал. `/phoecord voice` выводит список. На Linux значок есть только в списке ЛС. Щелчок по нему канал не открывает.",
+    tr: "Hoparlör simgesi ses kanalındaki kişileri gösterir: üye listesinde, DM'lerde ve sohbette adlardan sonra; profillerindeki bölüm kanalın adını söyler. `/phoecord voice` listeyi verir. Linux'ta simge yalnızca DM listesindedir. Simgeye tıklamak kanalı açmaz.",
+  },
+};

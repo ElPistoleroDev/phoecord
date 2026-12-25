@@ -1,0 +1,142 @@
+import type { Help } from "./types.ts";
+
+export const PEOPLE: Record<string, Help> = {
+  ShowMeYourName: {
+    group: "people",
+    en: "Next to a nickname you see the person's username: in chat, mentions, replies, the member list and profiles. The settings choose the order and whether the display name is used. Your own name is not changed, and nothing of it is saved on Discord.",
+    ru: "Рядом с ником видно имя пользователя: в чате, упоминаниях, ответах, списке участников и профилях. В настройках выбираются порядок и показ отображаемого имени вместо него. Ваше собственное имя не меняется, в Discord ничего из этого не сохраняется.",
+    tr: "Takma adın yanında kişinin kullanıcı adını görürsün: sohbette, bahsetmelerde, yanıtlarda, üye listesinde ve profillerde. Sırayı ve yerine görünen adın kullanılmasını ayarlardan seçersin. Kendi adın değişmez, Discord'a bir şey kaydedilmez.",
+  },
+  EditUsers: {
+    group: "people", on: "YPP",
+    en: "**{:menu-edit-user}** in someone's menu gives them a name, a name colour, an avatar and a banner that only you see. Names count on servers, not in DMs. Colour and pictures need a restart of Discord and work on Windows; Linux and macOS have the name. Pictures are given by their address, not as a file.",
+    ru: "**{:menu-edit-user}** в меню человека задаёт ему имя, цвет имени, аватар и баннер, которые видите только вы. Имена действуют на серверах, но не в ЛС. Цвет и картинки требуют перезапуска Discord и работают на Windows, на Linux и macOS есть только имя. Картинки задаются адресом, а не файлом.",
+    tr: "Birinin menüsündeki **{:menu-edit-user}** ona yalnızca senin gördüğün bir ad, ad rengi, avatar ve afiş verir. Adlar sunucularda geçerlidir, DM'lerde değil. Renk ve resimler Discord'un yeniden başlatılmasını ister ve Windows'ta çalışır; Linux ve macOS'ta yalnızca ad vardır. Resimler dosya olarak değil, adresiyle verilir.",
+  },
+  IrcColors: {
+    group: "people",
+    en: "Every author's name in chat has its own colour, made from their ID, so it is always the same. The settings change the lightness and can leave out people with a role colour, or servers. The member list keeps its colours.",
+    ru: "У имени каждого автора в чате свой цвет, он считается из ID и всегда один и тот же. В настройках меняется яркость и можно не трогать тех, у кого есть цвет роли, или серверы вообще. Список участников остаётся прежним.",
+    tr: "Sohbette her yazarın adının, kimliğinden üretilen ve hep aynı kalan kendi rengi olur. Ayarlardan parlaklığı değiştirebilir, rol rengi olanları veya sunucuları dışarıda bırakabilirsin. Üye listesinin renkleri değişmez.",
+  },
+  RoleColorEverywhere: {
+    group: "people", on: "YPS",
+    en: "The colour of a person's top role shows in more places: role headers in the member list, mentions (on some Windows builds), people in voice channels and, if you switch it on, the text of messages. Lists of reactions and poll votes, the message box and reply previews do not have it yet, though their switches are in the settings.",
+    ru: "Цвет старшей роли виден в большем числе мест: в заголовках ролей списка участников, в упоминаниях (на некоторых сборках для Windows), у людей в голосовых каналах и, если включить, в тексте сообщений. В списках реакций и голосов опросов, в поле ввода и превью ответов его ещё нет, хотя переключатели в настройках уже стоят.",
+    tr: "Kişinin en üst rolünün rengi daha çok yerde görünür: üye listesindeki rol başlıklarında, bahsetmelerde (bazı Windows derlemelerinde), ses kanallarındaki kişilerde ve açarsan mesaj metninde. Tepki ve anket oyu listelerinde, mesaj kutusunda ve yanıt önizlemelerinde henüz yok, ayarlarda anahtarları olsa da.",
+  },
+  BetterRoleDot: {
+    group: "people",
+    en: "Under the roles on a profile there is a row of dots, one for each coloured role. A click copies the colour as `#rrggbb`, or as a link to a picture of the colour with the setting. The setting about showing both styles does nothing in Phoenix.",
+    ru: "Под ролями в профиле стоит ряд точек, по одной на каждую цветную роль. Щелчок копирует цвет как `#rrggbb` или, с настройкой, ссылкой на картинку этого цвета. Настройка про оба стиля в Phoenix ничего не делает.",
+    tr: "Profildeki rollerin altında, renkli her rol için bir nokta olan bir sıra bulunur. Tıklamak rengi `#rrggbb` olarak, ayarla da o rengin resminin bağlantısı olarak kopyalar. İki stili birlikte gösterme ayarı Phoenix'te bir şey yapmaz.",
+  },
+  BetterRoleContext: {
+    group: "people", on: "YPN",
+    en: "Right-click a role on a profile: **{:menu-edit-role}** (if you may manage roles), **{:menu-copy-role-color}** and **{:menu-view-role-icon}**. A role mention in chat has the colour and the icon. On Linux a profile's roles have no **{:menu-edit-role}**, and the icon opens in PhoeCord's own window.",
+    ru: "Щёлкните правой кнопкой роль в профиле: **{:menu-edit-role}** (если вам можно управлять ролями), **{:menu-copy-role-color}** и **{:menu-view-role-icon}**. У упоминания роли в чате есть цвет и значок. На Linux у ролей профиля нет пункта **{:menu-edit-role}**, а значок открывается в окне PhoeCord.",
+    tr: "Profildeki bir role sağ tıkla: **{:menu-edit-role}** (rolleri yönetebiliyorsan), **{:menu-copy-role-color}** ve **{:menu-view-role-icon}**. Sohbetteki rol bahsetmesinde renk ve simge vardır. Linux'ta profildeki rollerde **{:menu-edit-role}** yoktur ve simge PhoeCord'un penceresinde açılır.",
+  },
+  AlwaysExpandRoles: {
+    group: "people",
+    en: "A profile shows all roles at once, without a button to unfold them. In a check in December 2026 it did not work, and it has not been checked again.",
+    ru: "Профиль сразу показывает все роли, без кнопки, которая их раскрывает. При проверке в декабре 2026 года это не сработало, заново её ещё не делали.",
+    tr: "Profil tüm rolleri açma düğmesi olmadan hemen gösterir. Aralık 2026'daki bir denemede çalışmadı ve henüz yeniden denenmedi.",
+  },
+  PermissionsViewer: {
+    group: "people",
+    en: "See what someone may do: **{:menu-view-permissions}** in their menu or the shield beside their roles. Servers and channels have such entries too. The window lists each permission with the role that gives it.",
+    ru: "Показывает, что человеку можно: **{:menu-view-permissions}** в его меню или щит рядом с ролями. Такие пункты есть и у серверов и каналов. Окно перечисляет права и роль, которая каждое даёт.",
+    tr: "Birinin neler yapabildiğini gösterir: menüsündeki **{:menu-view-permissions}** veya rollerinin yanındaki kalkan. Sunucularda ve kanallarda da böyle satırlar var. Pencere her izni ve onu veren rolü listeler.",
+  },
+  ShowConnections: {
+    group: "people",
+    en: "The accounts a person linked to their profile show as icons. A click opens the account, or copies its name where there is no page. The icons are part of PhoeCord, so nothing is loaded for them. Amazon Music, Xbox and unknown services are left out.",
+    ru: "Аккаунты, привязанные к профилю, показаны значками. Щелчок открывает аккаунт или копирует его имя, если страницы нет. Значки встроены в PhoeCord, поэтому для них ничего не загружается. Amazon Music, Xbox и неизвестных сервисов нет.",
+    tr: "Kişinin profiline bağladığı hesaplar simge olarak görünür. Tıklamak hesabı açar, sayfası yoksa adını kopyalar. Simgeler PhoeCord'un içindedir, bunun için bir şey yüklenmez. Amazon Music, Xbox ve bilinmeyen hizmetler yoktur.",
+  },
+  MutualGroupDMs: {
+    group: "people",
+    en: "`/phoecord mutualgdms` with a person lists the group chats you share. Discord's own full profile shows the same in its \"Mutual Groups\" tab. There is nothing to set.",
+    ru: "`/phoecord mutualgdms` с указанием человека выводит ваши общие группы. То же есть в самом Discord, на вкладке общих групп полного профиля. Настроек нет.",
+    tr: "Bir kişiyle `/phoecord mutualgdms`, ortak olduğunuz grup sohbetlerini listeler. Discord'un tam profilindeki ortak gruplar sekmesi de aynısını gösterir. Ayarı yok.",
+  },
+  PlatformIndicators: {
+    group: "people",
+    en: "Small icons on profiles and in the member list say where someone is signed in: desktop, phone, web, console or VR. `/phoecord platforms` prints it. There is nothing to set.",
+    ru: "Маленькие значки в профиле и списке участников говорят, откуда человек в сети: компьютер, телефон, браузер, консоль или VR. `/phoecord platforms` выводит это текстом. Настроек нет.",
+    tr: "Profillerdeki ve üye listesindeki küçük simgeler kişinin nereden bağlı olduğunu söyler: bilgisayar, telefon, web, konsol veya VR. `/phoecord platforms` bunu yazıyla verir. Ayarı yok.",
+  },
+  ReviewDB: {
+    group: "people",
+    en: "Reviews people wrote about a user in ReviewDB: a section on the profile, **{:review_db-menu}** in their menu, or `/phoecord reviews`. You can read reviews but not write them. The plugin sends the user's ID to `manti.vendicated.dev`.",
+    ru: "Отзывы о человеке из ReviewDB: раздел в профиле, **{:review_db-menu}** в его меню или `/phoecord reviews`. Читать отзывы можно, писать нельзя. Плагин отправляет ID пользователя на `manti.vendicated.dev`.",
+    tr: "ReviewDB'de bir kullanıcı için yazılmış yorumlar: profilde bir bölüm, menüsünde **{:review_db-menu}** veya `/phoecord reviews`. Yorumları okuyabilirsin, yazamazsın. Eklenti kullanıcının kimliğini `manti.vendicated.dev` adresine gönderir.",
+  },
+  GlobalBadges: {
+    group: "people",
+    en: "Profiles list the badges a person has from other client mods. A click opens the badge's picture. The plugin downloads the list from `badges.equicord.org`, which sees your IP address.",
+    ru: "В профиле перечислены значки человека из других модов. Щелчок открывает картинку значка. Плагин скачивает список с `badges.equicord.org`, и этот сайт видит ваш IP-адрес.",
+    tr: "Profilde kişinin diğer istemci modlarındaki rozetleri listelenir. Tıklamak rozetin resmini açar. Eklenti listeyi `badges.equicord.org` adresinden indirir ve bu site IP adresini görür.",
+  },
+  Decor: {
+    group: "people",
+    en: "Shows avatar decorations people chose in Decor. One appears after the person's next message or when you open their profile. You cannot pick your own here. The plugin asks `decor.fieryflames.dev` about the people you see.",
+    ru: "Показывает украшения аватаров, которые люди выбрали в Decor. Украшение появляется со следующим сообщением человека или когда вы откроете его профиль. Выбрать своё здесь нельзя. Плагин спрашивает `decor.fieryflames.dev` о людях, которых вы видите.",
+    tr: "Kişilerin Decor'da seçtiği avatar süslerini gösterir. Süs, kişinin sonraki mesajıyla veya profilini açtığında çıkar. Kendininkini buradan seçemezsin. Eklenti gördüğün kişileri `decor.fieryflames.dev` adresine sorar.",
+  },
+  USRBG: {
+    group: "people",
+    en: "People without a Nitro banner get the one they set in USRBG. Animated banners move. The setting decides which one wins when someone has both. The plugin downloads the whole list from `usrbg.is-hardly.online`, so the site does not learn whose profile you open.",
+    ru: "У людей без баннера Nitro появляется тот, что они задали в USRBG. Анимированные движутся. Настройка решает, какой показывать, если есть оба. Плагин скачивает весь список с `usrbg.is-hardly.online`, поэтому сайт не узнаёт, чей профиль вы открываете.",
+    tr: "Nitro afişi olmayanlar USRBG'de ayarladıkları afişi alır. Hareketli afişler oynar. İkisi de varsa hangisinin görüneceğini ayar belirler. Eklenti listenin tamamını `usrbg.is-hardly.online` adresinden indirir, yani site kimin profilini açtığını öğrenmez.",
+  },
+  FakeProfileThemes: {
+    group: "people",
+    en: "Some people hide two profile colours in their bio with invisible characters. With this on you see them as if they had Nitro. When a person has a real Nitro theme, the setting says which one wins.",
+    ru: "Некоторые прячут два цвета профиля в описании невидимыми символами. С этим плагином вы видите их, как если бы у человека был Nitro. Если есть настоящая тема Nitro, настройка решает, какая важнее.",
+    tr: "Bazı kişiler biyografilerine görünmez karakterlerle iki profil rengi saklar. Bu açıkken renkleri Nitro varmış gibi görürsün. Kişinin gerçek bir Nitro teması varsa hangisinin geçerli olacağını ayar belirler.",
+  },
+  NoProfileThemes: {
+    group: "people",
+    en: "Everyone's Nitro profile colours are gone but your own. There is nothing to set.",
+    ru: "Цвета профилей Nitro убираются у всех, кроме вас. Настроек нет.",
+    tr: "Seninki dışında herkesin Nitro profil renkleri kalkar. Ayarı yok.",
+  },
+  CopyUserURLs: {
+    group: "people",
+    en: "**{:menu-copy-user-url}** in someone's menu copies the address of their profile. On Linux the clipboard needs `wl-copy`, `xclip` or `xsel`; without one the address is shown in a notification.",
+    ru: "**{:menu-copy-user-url}** в меню человека копирует адрес его профиля. На Linux для буфера обмена нужен `wl-copy`, `xclip` или `xsel`, без них адрес показывается в уведомлении.",
+    tr: "Birinin menüsündeki **{:menu-copy-user-url}** profil adresini kopyalar. Linux'ta pano için `wl-copy`, `xclip` veya `xsel` gerekir; yoksa adres bir bildirimde gösterilir.",
+  },
+  ImplicitRelationships: {
+    group: "people",
+    en: "People you talk to a lot but who are not your friends, as Discord counts it: on a page **{phoenix-sidebar-implicit}** in PhoeCord's settings, or with `/phoecord implicit`.",
+    ru: "Люди, с которыми вы много общаетесь, но не друзья, по подсчётам самого Discord: на странице **{phoenix-sidebar-implicit}** в настройках PhoeCord или командой `/phoecord implicit`.",
+    tr: "Discord'un hesabına göre çok konuştuğun ama arkadaşın olmayan kişiler: PhoeCord ayarlarındaki **{phoenix-sidebar-implicit}** sayfasında veya `/phoecord implicit` ile.",
+  },
+  SortFriendRequests: {
+    group: "people",
+    en: "Friend requests are sorted, newest first. A button under Home opens a window that lists them, with dates if you switch them on. Discord's own Friends page does not show the dates.",
+    ru: "Заявки в друзья сортируются, новые сверху. Кнопка под «Домой» открывает окно с их списком, а с настройкой и с датами. На странице друзей самого Discord дат нет.",
+    tr: "Arkadaşlık istekleri en yeniden başlayarak sıralanır. Ana Sayfa'nın altındaki düğme bunları listeleyen bir pencere açar; ayarla tarihler de görünür. Discord'un kendi Arkadaşlar sayfası tarih göstermez.",
+  },
+  StaffTags: {
+    group: "people", on: "YPN",
+    en: "A tag stands after the name of a server's owner, administrators, managers and moderators, in messages and in the member list. A manager may manage the server, channels or roles; a moderator may manage messages, kick, ban or time out. Each tag has a switch and its own text. No tag is shown while the server's owner or a person's roles are not known. On Linux only some message headers have tags.",
+    ru: "После имени владельца сервера, администраторов, управляющих и модераторов стоит метка, в сообщениях и в списке участников. Управляющий может управлять сервером, каналами или ролями, модератор управлять сообщениями, выгонять, банить или отправлять в тайм-аут. У каждой метки свой переключатель и текст. Пока владелец сервера или роли человека неизвестны, метки нет. На Linux метки есть только в части заголовков сообщений.",
+    tr: "Sunucu sahibinin, yöneticilerin, idarecilerin ve moderatörlerin adından sonra mesajlarda ve üye listesinde bir etiket durur. İdareci sunucuyu, kanalları veya rolleri yönetebilir; moderatör mesajları yönetebilir, atabilir, yasaklayabilir veya susturabilir. Her etiketin anahtarı ve kendi metni var. Sunucunun sahibi veya kişinin rolleri bilinmiyorsa etiket çıkmaz. Linux'ta etiketler yalnızca bazı mesaj başlıklarındadır.",
+  },
+  ForceOwnerCrown: {
+    group: "people", on: "YNS",
+    en: "The crown beside the owner's name in the member list shows on every server, also on large ones. There is nothing to set.",
+    ru: "Корона рядом с именем владельца в списке участников видна на любом сервере, и на большом тоже. Настроек нет.",
+    tr: "Üye listesinde sahibin adının yanındaki taç, büyükler de dahil her sunucuda görünür. Ayarı yok.",
+  },
+  TimezoneDB: {
+    group: "people",
+    en: "The local time of a message's author stands after their name, and **{:menu-local-time}** is in their menu. Set someone's zone yourself with `/phoecord timezone`. With the lookup setting on, which it is from the start, the plugin asks `timezonedb.catvibers.me` for the zones of authors and of people you check: it sends their user IDs, never your token or messages. Switch it off to keep to your own list.",
+    ru: "После имени автора сообщения стоит его местное время, а в меню человека есть **{:menu-local-time}**. Пояс можно задать самому: `/phoecord timezone`. С настройкой запроса, а она включена сразу, плагин спрашивает у `timezonedb.catvibers.me` пояса авторов и тех, кого вы смотрите: отправляются их ID, но не ваш токен и не сообщения. Выключите её, чтобы пользоваться только своим списком.",
+    tr: "Mesaj yazarının yerel saati adından sonra durur, menüsünde de **{:menu-local-time}** vardır. Birinin saat dilimini `/phoecord timezone` ile kendin de ayarlayabilirsin. Baştan açık gelen sorgu ayarıyla eklenti, yazarların ve baktığın kişilerin saat dilimini `timezonedb.catvibers.me` adresine sorar: kullanıcı kimliklerini gönderir, token'ını veya mesajlarını asla göndermez. Yalnızca kendi listeni kullanmak için kapat.",
+  },
+};
