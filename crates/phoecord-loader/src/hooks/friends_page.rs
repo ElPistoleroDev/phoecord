@@ -945,7 +945,12 @@ mod tests {
             ..at()
         };
         let mut rows = vec![0u64; 1_000 * WIDE / 8];
-        for (n, row) in rows.chunks_exact_mut(WIDE / 8).enumerate() {
+        for (n, row) in rows
+            .as_chunks_mut::<{ WIDE / 8 }>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             row[2] = 1_000 + n as u64;
             row[3] = (n as u64 * 7 % 5) << 8 | 1 << 16;
         }
