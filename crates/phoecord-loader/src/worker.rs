@@ -4165,6 +4165,7 @@ pub fn chat_bar_surface(
     log: &Logger,
 ) {
     use crate::hooks::chat_bar;
+    use phoecord_plugins::voice_messages;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let found = match scan.element_builders() {
@@ -4240,7 +4241,8 @@ pub fn chat_bar_surface(
     let deafen = phoecord_plugins::fake_deafen::shared_on();
     let translate_auto = phoecord_plugins::translate::shared_auto();
     // `showButton` hides FakeDeafen's button (`false`, as in the userplugin) and shows
-    // Translate's (`true`, off by default); the settings page switches them at once.
+    // Translate's and VoiceMessages' (`true`, off by default); the settings page switches them at
+    // once.
     crate::ui::show_button::apply(&config);
     let typing = phoecord_plugins::silent_typing::shared_on();
     let typing_setting = |key: &str| {
@@ -4267,6 +4269,10 @@ pub fn chat_bar_surface(
             ("fake_deafen", phoecord_plugins::fake_deafen::BUTTON) => Some(on(&deafen)),
             ("silent_typing", phoecord_plugins::silent_typing::BUTTON) => Some(on(&typing)),
             ("translate", phoecord_plugins::translate::BUTTON) => Some(on(&translate_auto)),
+            // Lit while it records. Never "off": a click opens a window and flips nothing.
+            (voice_messages::PLUGIN_ID, voice_messages::BUTTON) => {
+                voice_messages::recording().then_some(true)
+            }
             _ => None,
         }
     });
@@ -4275,6 +4281,9 @@ pub fn chat_bar_surface(
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
         if (matches!(plugin, "fake_deafen" | "translate") && crate::ui::show_button::off(plugin))
             || (typing_hidden && plugin == "silent_typing")
+            // No button where nothing can record: only Windows in one process has a microphone.
+            || (plugin == voice_messages::PLUGIN_ID
+                && (!voice_messages::can_record() || crate::ui::show_button::off(plugin)))
         {
             return Some(None);
         }

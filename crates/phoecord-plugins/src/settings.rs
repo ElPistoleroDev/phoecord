@@ -1370,6 +1370,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(false),
             "setting-always-super",
         )],
+        "voice_messages" => vec![
+            // The loader's: the chat bar button.
+            SettingSpec::new(
+                "showButton",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-show-button",
+            ),
+            SettingSpec::new(
+                "microphone",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-microphone",
+            ),
+        ],
         "silent_typing" => vec![
             SettingSpec::new(
                 "isEnabled",

@@ -89,7 +89,8 @@ pub fn engine_from(
         cfg,
     ));
     phoecord_plugins::register_strings(&engine.shared.strings);
-    // VoiceMessages records from the default input device (P.14), only while it runs.
+    // VoiceMessages records from an input device (P.14), only while it runs; its chat bar button
+    // is for the channel on screen.
     #[cfg(windows)]
     {
         let running = Arc::downgrade(&engine);
@@ -101,6 +102,7 @@ pub fn engine_from(
         };
         let microphone = crate::microphone::WaveIn::new(wanted);
         phoecord_plugins::voice_messages::set_microphone(Arc::new(microphone));
+        phoecord_plugins::voice_messages::set_shown_channel(crate::hooks::typing::shown_channel);
     }
     // SoundboardToVoice adds sounds to the microphone inside the voice engine (P.72).
     if soundboard {

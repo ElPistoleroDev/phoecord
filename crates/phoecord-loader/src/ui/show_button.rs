@@ -1,18 +1,23 @@
-//! `[plugins.<id>] showButton`: whether a plugin's own button is shown (FakeDeafen's and
-//! Translate's in the chat bar, GameActivityToggle's in the account panel). On by default but for
-//! [`OFF_BY_DEFAULT`]. Read when the buttons are set up and again after each edit of the settings
-//! page, so its switch applies at once. A change written into `config.toml` by hand applies at the
-//! next start.
+//! `[plugins.<id>] showButton`: whether a plugin's own button is shown (FakeDeafen's,
+//! Translate's and VoiceMessages' in the chat bar, GameActivityToggle's in the account panel). On
+//! by default but for [`OFF_BY_DEFAULT`]. Read when the buttons are set up and again after each
+//! edit of the settings page, so its switch applies at once. A change written into `config.toml`
+//! by hand applies at the next start.
 
 use phoecord_transport::config::Config;
 use std::collections::BTreeSet;
 use std::sync::{PoisonError, RwLock};
 
 /// The plugins whose settings have `showButton`.
-pub const PLUGINS: &[&str] = &["fake_deafen", "game_activity_toggle", "translate"];
+pub const PLUGINS: &[&str] = &[
+    "fake_deafen",
+    "game_activity_toggle",
+    "translate",
+    "voice_messages",
+];
 
 /// Those whose button is shown only with `showButton = true`.
-const OFF_BY_DEFAULT: &[&str] = &["translate"];
+const OFF_BY_DEFAULT: &[&str] = &["translate", "voice_messages"];
 
 static OFF: RwLock<BTreeSet<String>> = RwLock::new(BTreeSet::new());
 
