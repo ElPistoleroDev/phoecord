@@ -222,19 +222,58 @@ const AGAIN_EVERY: Duration = Duration::from_secs(10);
 /// Starts the thread that tells the proxy; the returned function gives it the account. The
 /// connection stays open, so the proxy forgets the account when this client goes.
 pub fn proxy_teller() -> impl Fn(u64) + Send + Sync + 'static {
-    let (accounts, taken) = std::sync::mpsc::channel::<u64>();
+    teller("phoecord-shown-account", Duration::ZERO, |user| {
+        crate::ipc::Msg::AccountShown { user }
+    })
+}
+
+/// How long a channel stays the last one told: with a thread open beside its channel, both are
+/// drawn in every frame.
+const CHANNEL_PAUSE: Duration = Duration::from_millis(200);
+
+/// As [`proxy_teller`], for the channel on screen (`channel.shown`). In an in-process launch it
+/// tells nobody.
+pub fn channel_teller() -> impl Fn(u64) + Send + Sync + 'static {
+    teller("phoecord-shown-channel", CHANNEL_PAUSE, |channel| {
+        crate::ipc::Msg::ChannelShown { channel }
+    })
+}
+
+fn teller(
+    name: &str,
+    pause: Duration,
+    say: fn(u64) -> crate::ipc::Msg,
+) -> impl Fn(u64) + Send + Sync + 'static {
+    let (ids, taken) = std::sync::mpsc::channel::<u64>();
     let spawned = std::thread::Builder::new()
-        .name("phoecord-shown-account".into())
-        .spawn(move || tell_proxy(&taken));
+        .name(name.into())
+        .spawn(move || tell_proxy(&taken, pause, say));
     if let Err(e) = spawned {
-        crate::log::Logger::from_env().log(&format!("shown account: no thread ({e})"));
+        crate::log::Logger::from_env().log(&format!("{name}: no thread ({e})"));
     }
-    move |account| {
-        let _ = accounts.send(account);
+    move |id| {
+        let _ = ids.send(id);
     }
 }
 
-fn tell_proxy(accounts: &std::sync::mpsc::Receiver<u64>) {
+/// Whether this process runs the plugins itself: there is no proxy to tell then. Known by the time
+/// the client draws a channel or its account panel.
+fn no_proxy() -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        crate::start::running().is_some()
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        false
+    }
+}
+
+fn tell_proxy(
+    accounts: &std::sync::mpsc::Receiver<u64>,
+    pause: Duration,
+    say: fn(u64) -> crate::ipc::Msg,
+) {
     use crate::{ipc, pipe};
     use std::io::Write;
     use std::sync::mpsc::RecvTimeoutError;
@@ -243,6 +282,9 @@ fn tell_proxy(accounts: &std::sync::mpsc::Receiver<u64>) {
         return;
     };
     loop {
+        if no_proxy() {
+            return;
+        }
         // Only the newest matters.
         while let Ok(newer) = accounts.try_recv() {
             account = newer;
@@ -252,7 +294,7 @@ fn tell_proxy(accounts: &std::sync::mpsc::Receiver<u64>) {
             connection = name.and_then(|name| pipe::connect_waiting(&name)).ok();
         }
         if let Some(to) = &mut connection
-            && let Ok(line) = ipc::encode_line(&ipc::Msg::AccountShown { user: account })
+            && let Ok(line) = ipc::encode_line(&say(account))
             && to
                 .write_all(line.as_ref())
                 .and_then(|()| to.flush())
@@ -264,6 +306,7 @@ fn tell_proxy(accounts: &std::sync::mpsc::Receiver<u64>) {
                 .and_then(|mut to| to.write_all(line.as_ref()).map(|()| to))
                 .ok();
         }
+        std::thread::sleep(pause);
         match accounts.recv_timeout(AGAIN_EVERY) {
             Ok(newer) => account = newer,
             Err(RecvTimeoutError::Timeout) => {}

@@ -31,6 +31,7 @@ pub mod server;
 pub mod timers;
 pub mod timing;
 pub mod trust;
+pub mod voice_record;
 pub mod voice_replay;
 
 pub use phoecord_transport::{DispatchResult, Effects, Engine, RequestOutcome, SendResult};
@@ -608,8 +609,11 @@ impl Proxy {
 fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
     use phoecord_plugins::{
         fake_deafen as deafen, silent_message_toggle as silent, silent_typing as typing,
-        spoiler_mode as spoiler, translate,
+        spoiler_mode as spoiler, translate, voice_messages as voice,
     };
+    if (plugin, entry) == (voice::PLUGIN_ID, voice::BUTTON) {
+        return voice::can_record().then(voice::recording);
+    }
     let armed = match (plugin, entry) {
         ("silent_message_toggle", silent::BUTTON) => silent::shared_armed(),
         ("spoiler_mode", spoiler::BUTTON) => spoiler::shared_armed(),
@@ -753,6 +757,9 @@ impl ipc::UiHost for Proxy {
         click: &phoecord_loader::ipc::Click,
     ) -> std::result::Result<(), String> {
         self.learn_client(click.channel_id, click.guild_id);
+        if let ("chat_bar", Some(channel)) = (click.menu.as_str(), click.channel_id) {
+            voice_record::clicked(phoecord_loader::ipc::served_client(), channel);
+        }
         Proxy::menu_action(self, plugin, entry, menu_click(click)?)
     }
 

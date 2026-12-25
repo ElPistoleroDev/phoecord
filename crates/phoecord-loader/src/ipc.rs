@@ -49,6 +49,7 @@
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //! | `pictures.sub` | loader → proxy | `banner` (the picture URL hook's banner detour is in); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
 //! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one); see [`pictures_lines`] |
+//! | `channel.shown` | loader → proxy | `channel` (the one on screen now); the loader keeps the connection open and says each change on it |
 //! | `mic.sub` | loader → proxy | `pid?`; the loader can add sounds to the microphone; the proxy keeps this connection and pushes `mic.push` lines on it |
 //! | `mic.push` | proxy → loader | `id`, `until?`, `gain?`, `samples?`, `more?` (SoundboardToVoice: play a sound, or without `gain` ask about the microphone) |
 //! | `mic.done` | loader → proxy | `id`, `mic` ([`WireMic`]), `full?` (the answer, on its own connection) |
@@ -399,6 +400,11 @@ pub enum Msg {
     /// the connection ends. No answer; an older proxy drops the connection.
     #[serde(rename = "account.shown")]
     AccountShown { user: u64 },
+    /// The channel the client shows now (VoiceMessages: where a take goes, and that it ends when
+    /// another one is opened). The loader keeps the connection open and says each change on it; its
+    /// end says that the client is gone. No answer; an older proxy drops the connection.
+    #[serde(rename = "channel.shown")]
+    ChannelShown { channel: u64 },
     /// A change to MessageLogger's marks (pushed on a `logger.sub` connection): `reset` first
     /// empties the loader's copy; `marks` are put (a new one or a changed one, whole), `remove`
     /// are ids that no longer have one. A line with nothing in it is a keep-alive.
@@ -1159,7 +1165,8 @@ pub struct MenuItem {
     /// `chat_bar` (a chat bar button, no ids).
     #[serde(default = "message_menu")]
     pub menu: String,
-    /// A switch's button: whether it is on (absent for other entries).
+    /// A switch's button: whether it is on (absent for other entries). VoiceMessages' button:
+    /// whether a take is being recorded, absent where the proxy has no microphone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
     /// The client icon a context menu shows beside it, by name (absent: none, and from older
@@ -1189,7 +1196,8 @@ fn message_menu() -> String {
     "message".into()
 }
 
-/// The ids of the menu a click was in; which ones are set depends on `menu`.
+/// The ids of the menu a click was in; which ones are set depends on `menu`. A chat bar click has
+/// the channel on screen, when it is known.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Click {
     pub menu: String,
@@ -2287,6 +2295,7 @@ mod tests {
                     }),
                 }],
             },
+            Msg::ChannelShown { channel: 5 },
             Msg::PicturesSub { banner: true },
             Msg::PicturesPush {
                 reset: true,

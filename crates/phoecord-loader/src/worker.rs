@@ -2122,6 +2122,12 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
                     deaf: v.deaf,
                 });
                 phoecord_plugins::fake_deafen::set_own_voice(own);
+                // The plugin records there: whether it can, and whether it does now.
+                use phoecord_plugins::voice_messages as voice;
+                let voice_button = |i: &&crate::ipc::MenuItem| {
+                    i.plugin == voice::PLUGIN_ID && i.entry == voice::BUTTON
+                };
+                voice::set_at_proxy(items.iter().find(voice_button).and_then(|i| i.on));
                 crate::hooks::voice_mark::redraw_if_changed();
                 items
                     .into_iter()
@@ -2209,7 +2215,13 @@ pub fn ipc_click(click: phoecord_transport::menu::MenuClick) -> crate::ipc::Clic
             guild_id: Some(guild_id),
             ..crate::ipc::Click::default()
         },
-        C::ChatBar | C::ServerList | C::SettingsPage => crate::ipc::Click {
+        // The proxy cannot see which channel is open.
+        C::ChatBar => crate::ipc::Click {
+            menu,
+            channel_id: crate::hooks::typing::shown_channel(),
+            ..crate::ipc::Click::default()
+        },
+        C::ServerList | C::SettingsPage => crate::ipc::Click {
             menu,
             ..crate::ipc::Click::default()
         },
@@ -4476,7 +4488,7 @@ pub fn chat_bar_surface(
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
         if (matches!(plugin, "fake_deafen" | "translate") && crate::ui::show_button::off(plugin))
             || (typing_hidden && plugin == "silent_typing")
-            // No button where nothing can record: only Windows in one process has a microphone.
+            // No button where nothing can record: only on Windows is there a microphone.
             || (plugin == voice_messages::PLUGIN_ID
                 && (!voice_messages::can_record() || crate::ui::show_button::off(plugin)))
         {

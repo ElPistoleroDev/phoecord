@@ -164,6 +164,13 @@ impl ModalRelay {
         true
     }
 
+    /// The client the window `id` of `plugin` was last shown in, while that client is there.
+    pub fn client_of(&self, plugin: &str, id: &str) -> Option<Option<u32>> {
+        let state = self.state();
+        let pid = *state.windows.get(&(plugin.to_string(), id.to_string()))?;
+        state.clients.iter().any(|c| c.pid == pid).then_some(pid)
+    }
+
     /// `account` did something in the client `pid`: it is signed in there.
     pub fn signed_in(&self, pid: u32, account: u64) {
         if let Some(client) = self.state().client(Some(pid)) {
@@ -314,10 +321,15 @@ mod tests {
         assert_eq!(told(&relay, STABLE), Some("open"));
         // Later, by a timer: where the window is.
         relay.open("p", window()).unwrap();
+        assert_eq!(relay.client_of("p", "m"), Some(STABLE));
         relay.close("p", "m");
         assert_eq!(told(&relay, CANARY), None);
         assert_eq!(told(&relay, STABLE), Some("open"));
         assert_eq!(told(&relay, STABLE), Some("close"));
+        assert_eq!(relay.client_of("p", "m"), None);
+        relay.open("p", window()).unwrap();
+        relay.gone(CANARY);
+        assert_eq!(relay.client_of("p", "m"), None, "its client has closed");
     }
 
     #[test]

@@ -5151,6 +5151,8 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
         }
     }
     typing::track(hooks, crate::hooks::ProcessMemory);
+    // VoiceMessages in the proxy ends a take when another channel is opened.
+    typing::on_shown(crate::hooks::shown_account::channel_teller());
     phoecord_plugins::fix_embeds::shown_channel_with(typing::shown_channel);
     let keys = shortcut::Shortcuts::new(std::sync::Arc::new(LazyMenu), typing::shown_channel);
     if !keys.start() {

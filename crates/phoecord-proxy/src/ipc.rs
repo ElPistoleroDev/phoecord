@@ -26,9 +26,9 @@ pub const SECTION: &str = "loader";
 /// Longest setting key.
 const MAX_KEY: usize = 64;
 
-/// Most loader connections served at once. One client holds up to nine for as long as it runs
+/// Most loader connections served at once. One client holds up to ten for as long as it runs
 /// (the windows' poll and the pushes of the menu gate, MessageLogger, Translate, MentionAvatars,
-/// USRBG, FakeNitro, SoundboardToVoice and SpotifyControls) and opens short ones beside them for
+/// USRBG, FakeNitro, SoundboardToVoice and SpotifyControls, and the channel on screen) and opens short ones beside them for
 /// what its rows ask;
 /// Stable and Canary may share this proxy.
 #[cfg(any(windows, unix))]
@@ -98,6 +98,10 @@ pub trait UiHost: Send + Sync {
 }
 
 static UI: std::sync::OnceLock<Arc<dyn UiHost>> = std::sync::OnceLock::new();
+
+pub(crate) fn ui() -> Option<&'static Arc<dyn UiHost>> {
+    UI.get()
+}
 
 /// Loader connections served now, by every pipe server of this process: how many each client's
 /// process holds (`None`: a process the system did not tell).
@@ -239,6 +243,8 @@ pub fn serve_connection<R: BufRead, W: Write>(
     };
     // The account panel this connection tells of, if it does.
     let mut panel: Option<PanelEntry> = None;
+    // The channel on this client's screen, if this connection tells it.
+    let mut shown: Option<crate::voice_record::Client> = None;
     let end = loop {
         let line = match ipc::read_line(&mut reader) {
             Err(e) => break format!("read failed: {e}"),
@@ -505,6 +511,11 @@ pub fn serve_connection<R: BufRead, W: Write>(
             Msg::AccountShown { user } => {
                 let panel = panel.get_or_insert_with(PanelEntry::new);
                 phoecord_transport::on_screen::put(panel.0, user);
+            }
+            Msg::ChannelShown { channel } => {
+                shown
+                    .get_or_insert_with(|| crate::voice_record::Client::new(ipc::served_client()))
+                    .shows(channel);
             }
             Msg::LoggerKeptOwn { message } => {
                 phoecord_plugins::message_logger::shared_marks().note_client_kept(message);

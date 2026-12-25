@@ -32,7 +32,7 @@ use crate::ui::kit::{Node, Size, Surface, Tone};
 use phoecord_plugins::typing_tweaks::Part;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// The channel the indicator is for, a `u64` (QuickReply's keys, [`shown_channel`]).
 pub const CHANNEL: usize = 0x10;
@@ -115,13 +115,29 @@ pub fn channel_of(memory: &impl Memory, view: usize) -> Option<u64> {
     plausible_user_id(id).then_some(id)
 }
 
+type Tell = Box<dyn Fn(u64) + Send + Sync>;
+
+/// Who hears each change of [`shown_channel`].
+static TELL: OnceLock<Tell> = OnceLock::new();
+
+/// `tell` gets every channel that comes on screen from now on, on the UI thread: it must not wait.
+/// The first one asked for wins.
+pub fn on_shown(tell: impl Fn(u64) + Send + Sync + 'static) {
+    let _ = TELL.set(Box::new(tell));
+}
+
 /// Keeps the channel of each drawn indicator for [`shown_channel`].
 pub struct ChannelTracker<M>(pub M);
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for ChannelTracker<M> {
     fn before(&self, call: &RenderCall) {
         if let Some(id) = channel_of(&self.0, call.state) {
-            SHOWN.store(id, Ordering::Relaxed);
+            let before = SHOWN.swap(id, Ordering::Relaxed);
+            if before != id
+                && let Some(tell) = TELL.get()
+            {
+                tell(id);
+            }
         }
     }
 }
