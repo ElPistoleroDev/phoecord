@@ -71,7 +71,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.25** | CallTimer | ✅ done, 0.9.6 | buslan | — |
 | **P.80** | TypingIndicator | ✅ done, 0.9.6 | buslan | — |
 | **P.81** | MemberCount | ✅ done, 1.0.3 | Nanda | the member list's counters |
-| **P.82** | UserVoiceShow | ✅ done, 0.9.6 | buslan | — |
+| **P.82** | UserVoiceShow | ✅ done, 0.9.6 | buslan | on Linux, everything but the DM list's icon |
 | **P.83** | PictureInPicture | ✅ done, 1.4.1 | jinjer | handing over pause and seek |
 | **P.84** | PinDMs | ✅ done | Nanda | — |
 | **P.85** | RadialStatus | ✅ done | Nanda | the streaming colour |
