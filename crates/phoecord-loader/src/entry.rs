@@ -553,6 +553,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
         crate::hooks::element_rules::start(log, base, image_len() as usize);
+        crate::hooks::icon_pack::start(log, base);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -1700,6 +1701,7 @@ fn install_settings_page(
                     abs(input.target.dealloc_rva),
                     bar_len,
                 )
+                .with_area(crate::worker::text_area(log, &abs))
             }),
             Err(e) => {
                 log.log(&format!("settings page: no text fields ({e})"));

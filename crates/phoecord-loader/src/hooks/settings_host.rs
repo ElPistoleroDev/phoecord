@@ -27,7 +27,8 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
-use crate::theme::{fetch, link};
+use crate::log::Logger;
+use crate::theme::{fetch, icon_packs, link, looks};
 use crate::ui::chat_buttons;
 use crate::ui::plugin_marks::{self, Marks};
 use crate::ui::plugin_pages;
@@ -632,6 +633,25 @@ impl Host {
                     self.tell(true, vec![e.text(&packages::localized(&tr))]);
                 }
             }
+            Effect::IconPackInstall(link) => {
+                self.background(move |host| host.install_icons(Some(&link)));
+            }
+            Effect::IconPackFile => self.background(|host| host.install_icons(None)),
+            Effect::IconPackRemove(id) => self.background(move |host| host.remove_icons(&id)),
+            Effect::QuickCss(css) => {
+                // The live reload applies it within two seconds: not at every key.
+                if let Err(e) = themes_page::save_quick(&self.paths, &css) {
+                    let tr = self.strings();
+                    let title = tr.t("phoenix-settings-save-failed");
+                    self.tell(true, vec![title, e.to_string()]);
+                }
+            }
+            Effect::QuickCssOpen => {
+                if let Err(why) = themes_page::open_quick(&self.paths, &Desktop) {
+                    let tr = self.strings();
+                    self.tell(true, vec![tr.t("phoenix-pc-err-open"), why]);
+                }
+            }
             Effect::Export => self.background(|host| host.export()),
             Effect::PickBackup => self.background(|host| host.pick_backup()),
             Effect::Restore(plan) => self.restore(&plan),
@@ -774,7 +794,9 @@ impl Host {
         })?;
         if matches!(
             edit,
-            phoecord_page::Edit::ThemeSchedule(_) | phoecord_page::Edit::Backdrop(_)
+            phoecord_page::Edit::ThemeSchedule(_)
+                | phoecord_page::Edit::Backdrop(_)
+                | phoecord_page::Edit::Looks(_)
         ) {
             // Before the frame this click draws, not at the watcher's next poll.
             crate::theme::RELOAD.now();
@@ -946,6 +968,70 @@ impl Host {
                 let line = ui("phoenix-themes-link-installed", &[("name", &found.name)]);
                 self.tell(false, vec![line]);
             }
+            Err(e) => self.tell(true, vec![e.text(&ui)]),
+        }
+    }
+
+    /// Installs an icon pack from `link`, or from a file the user picks. The one in use shows its
+    /// new icons at once; another waits for its switch.
+    fn install_icons(&self, link: Option<&str>) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        let read = match link {
+            Some(link) => {
+                let get = fetch::via(self.config().upstream.as_deref());
+                icon_packs::from_link(link, &get)
+            }
+            None => {
+                let title = tr.t("phoenix-icon-packs-pick");
+                let kind = ("Zip, manifest.json", "*.zip;*.json");
+                let Some(path) = file_dialog::open(&title, kind) else {
+                    return;
+                };
+                icon_packs::from_path(&path)
+            }
+        };
+        let dir = icon_packs::folder(&self.paths.data);
+        match read.and_then(|pack| Ok((icon_packs::install(&dir, &pack)?, pack))) {
+            Ok((id, pack)) => {
+                let (icons, refused) = (pack.icons.len(), pack.refused.len());
+                (self.log)(&format!(
+                    "settings page: icon pack {id}: {icons} icons, {refused} refused"
+                ));
+                let count = icons.to_string();
+                let args = [("name", pack.name.as_str()), ("count", count.as_str())];
+                let mut lines = vec![ui("phoenix-icon-packs-installed", &args)];
+                if refused > 0 {
+                    let count = refused.to_string();
+                    lines.push(ui("phoenix-icon-packs-refused", &[("count", &count)]));
+                }
+                if self.icon_pack().as_deref() == Some(id.as_str()) {
+                    crate::worker::show_icons(Some(&id), &Logger::from_env());
+                }
+                self.tell(false, lines);
+            }
+            Err(e) => self.tell(true, vec![e.text(&ui)]),
+        }
+    }
+
+    /// The icon pack in use.
+    fn icon_pack(&self) -> Option<String> {
+        let config = Config::load(&self.paths.config).ok()?;
+        looks::Looks::read(&config).icon_pack
+    }
+
+    fn remove_icons(&self, id: &str) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        if self.icon_pack().as_deref() == Some(id) {
+            let none = phoecord_page::Edit::Looks(looks::Edit::IconPack(None));
+            if let Err(why) = self.commit_own(&none) {
+                self.tell(true, vec![why]);
+                return;
+            }
+        }
+        match icon_packs::remove(&icon_packs::folder(&self.paths.data), id) {
+            Ok(()) => self.tell(false, vec![ui("phoenix-icon-packs-removed", &[])]),
             Err(e) => self.tell(true, vec![e.text(&ui)]),
         }
     }

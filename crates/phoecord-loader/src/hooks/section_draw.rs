@@ -1111,6 +1111,7 @@ impl Draw<'_> {
                 key,
                 value,
                 placeholder,
+                id.lines(),
                 |text| said = Some(text.to_string()),
             )
         };

@@ -6,8 +6,9 @@
 use super::system::System;
 use super::theme_schedule;
 use super::themes::{self, ThemeError};
-use crate::theme::link;
-use phoecord_transport::config::Paths;
+use crate::theme::looks::Looks;
+use crate::theme::{icon_packs, link, quick};
+use phoecord_transport::config::{Config, Paths};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -63,6 +64,29 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-linked-from",
     "phoenix-themes-linked-check",
     "phoenix-themes-linked-auto",
+    "phoenix-quick-css-title",
+    "phoenix-quick-css-hint",
+    "phoenix-quick-css-on",
+    "phoenix-quick-css-empty",
+    "phoenix-quick-css-line",
+    "phoenix-quick-css-whole",
+    "phoenix-quick-css-long",
+    "phoenix-quick-css-open",
+    "phoenix-quick-css-help",
+    "phoenix-icon-packs-title",
+    "phoenix-icon-packs-hint",
+    "phoenix-icon-packs-empty",
+    "phoenix-icon-packs-install",
+    "phoenix-icon-packs-file",
+    "phoenix-icon-packs-pick",
+    "phoenix-icon-packs-use",
+    "phoenix-icon-packs-about",
+    "phoenix-icon-packs-author",
+    "phoenix-icon-packs-remove",
+    "phoenix-icon-packs-removed",
+    "phoenix-icon-packs-installed",
+    "phoenix-icon-packs-refused",
+    "phoenix-icon-packs-off",
 ];
 
 /// `<data>/themes`.
@@ -105,6 +129,53 @@ pub struct Linked {
     pub auto: bool,
 }
 
+/// The user's own CSS as the page shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Quick {
+    pub on: bool,
+    /// The file's text; `None` when it is too long for a field, or not text.
+    pub css: Option<String>,
+    /// What of it is left out.
+    pub problems: Vec<quick::Problem>,
+}
+
+/// The longest CSS the page's field holds, in bytes: what a field of the client's is given
+/// (`hooks::input::TEXT_LIMIT`). A longer file is edited in an editor.
+pub const MAX_FIELD: usize = 16 * 1024;
+
+impl Quick {
+    fn read(paths: &Paths) -> Quick {
+        let config = Config::load(&paths.config).unwrap_or_default();
+        let on = Looks::read(&config).quick_css;
+        Quick {
+            on,
+            css: quick::read(&quick::path(&paths.config))
+                .ok()
+                // The field's own line ends, so that a file with Windows' is not a change.
+                .map(|css| css.replace("\r\n", "\n"))
+                .filter(|css| css.len() <= MAX_FIELD),
+            problems: match on {
+                true => quick::problems(),
+                false => Vec::new(),
+            },
+        }
+    }
+}
+
+/// Saves what was typed as the user's own CSS.
+pub fn save_quick(paths: &Paths, css: &str) -> std::io::Result<()> {
+    phoecord_core::atomic::write(&quick::path(&paths.config), css.as_bytes())
+}
+
+/// Opens the user's own CSS in the program for `.css` files, made when missing.
+pub fn open_quick(paths: &Paths, system: &dyn System) -> Result<(), String> {
+    let path = quick::path(&paths.config);
+    if !path.exists() {
+        save_quick(paths, "").map_err(|e| e.to_string())?;
+    }
+    system.open(path.as_os_str())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub title: String,
@@ -124,6 +195,30 @@ pub struct Page {
     pub backdrop: Option<crate::backdrop::settings::View>,
     /// The themes that came from a link ([`link`]).
     pub linked: Vec<Linked>,
+    /// The user's own CSS over the theme.
+    pub quick: Quick,
+    pub icons: IconPacks,
+}
+
+/// The icon packs as the page lists them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IconPacks {
+    pub packs: Vec<icon_packs::Installed>,
+    /// The id of the one in use.
+    pub active: Option<String>,
+    /// Why this run cannot draw one.
+    pub off: Option<String>,
+}
+
+impl IconPacks {
+    fn read(paths: &Paths) -> IconPacks {
+        let config = Config::load(&paths.config).unwrap_or_default();
+        IconPacks {
+            packs: icon_packs::list(&icon_packs::folder(&paths.data)),
+            active: Looks::read(&config).icon_pack,
+            off: crate::hooks::icon_pack::off_reason(),
+        }
+    }
 }
 
 /// [`themes::seed`] the first time this run shows the folder `dir`, and again when it is gone:
@@ -161,6 +256,8 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page 
         schedule,
         backdrop: crate::backdrop::settings::View::read(&paths.config),
         linked,
+        quick: Quick::read(paths),
+        icons: IconPacks::read(paths),
     }
 }
 
@@ -370,7 +467,7 @@ mod tests {
     fn every_string_of_the_page_is_in_every_language() {
         for lang in ["en", "ru", "pl", "es", "tr"] {
             let tr = phoecord_i18n::Localizer::new(lang);
-            for key in KEYS.iter().chain(link::KEYS) {
+            for key in KEYS.iter().chain(link::KEYS).chain(icon_packs::KEYS) {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
             }
         }

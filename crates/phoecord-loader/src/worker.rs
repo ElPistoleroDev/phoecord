@@ -881,22 +881,33 @@ pub fn watch_theme(
     // The file as `install_theme` just loaded it: only later changes count.
     let _ = watcher.poll();
     let config_seen = file_stamp(&config);
-    let schedule =
-        Config::load(&config).map_or_else(|_| Schedule::default(), |c| Schedule::read(&c));
-    crate::ui::theme_hint::note_theme(paints(&theme));
-    crate::ui::spotify_player::note_theme(&theme);
-    // The theme's `[elements]` rules: their hooks go in now, or once the locators ran.
-    #[cfg(native_hooks)]
-    crate::hooks::element_rules::apply(&theme, &Logger::from_env());
-    let state = Arc::new(Mutex::new(ThemeState {
+    let read = Config::load(&config).unwrap_or_default();
+    let mut state = ThemeState {
         watcher,
         theme,
+        quick: crate::theme::quick::Watcher::new(crate::theme::quick::path(&config)),
+        looks: crate::theme::looks::Looks::read(&read),
         config,
         config_seen,
         themes: Paths::resolve().data.join("themes"),
-        schedule,
+        schedule: Schedule::read(&read),
         look: Default::default(),
-    }));
+    };
+    let log = Logger::from_env();
+    if state.quick.poll(state.looks.quick_css) {
+        // The user's own CSS over the theme that is in already.
+        show_theme(&state, &log);
+    } else {
+        crate::ui::theme_hint::note_theme(paints(&state.theme));
+        crate::ui::spotify_player::note_theme(&state.theme);
+        // The theme's `[elements]` rules: their hooks go in now, or once the locators ran.
+        #[cfg(native_hooks)]
+        crate::hooks::element_rules::apply(&state.theme, &log);
+    }
+    if let Some(pack) = &state.looks.icon_pack {
+        show_icons(Some(pack), &log);
+    }
+    let state = Arc::new(Mutex::new(state));
     let picker = state.clone();
     crate::theme::RELOAD.set(Box::new(move || {
         let mut state = picker.lock().unwrap_or_else(PoisonError::into_inner);
@@ -975,16 +986,16 @@ struct ThemeState {
     schedule: crate::ui::theme_schedule::Schedule,
     /// How the animated background has the theme look.
     look: crate::backdrop::Look,
+    /// The user's own CSS over the theme.
+    quick: crate::theme::quick::Watcher,
+    /// `[looks]` of `config.toml`.
+    looks: crate::theme::looks::Looks,
 }
 
 /// Looks at the theme file and `config.toml` once and applies what changed: by the live
 /// reload's thread, and by the themes picker on the client's UI thread.
 fn poll_theme(state: &mut ThemeState, log: &Logger) {
-    #[cfg(windows)]
-    use crate::hooks::colour_remap::set_remap;
     use crate::hooks::mana_theme::ID;
-    #[cfg(windows)]
-    use crate::hooks::theme::set_theme;
     use crate::theme::{Change, Theme};
     use crate::ui::theme_schedule::{Now, Schedule, shown_path};
     let seen = file_stamp(&state.config);
@@ -994,6 +1005,11 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         // A file that does not read keeps the schedule there was.
         if let Ok(config) = phoecord_transport::config::Config::load(&state.config) {
             state.schedule = Schedule::read(&config);
+            let looks = crate::theme::looks::Looks::read(&config);
+            if looks.icon_pack != state.looks.icon_pack {
+                show_icons(looks.icon_pack.as_deref(), log);
+            }
+            state.looks = looks;
         }
         crate::backdrop::read_settings(&state.config);
     }
@@ -1002,7 +1018,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         log.log(&format!("theme schedule: now {}", path.display()));
         state.watcher.follow(path.clone());
     }
-    let mut changed = false;
+    let mut changed = state.quick.poll(state.looks.quick_css);
     match state.watcher.poll() {
         None => {}
         Some(Change::Loaded(Ok((loaded, problems)))) => {
@@ -1019,7 +1035,6 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
                 ..loaded
             };
             changed = true;
-            crate::ui::theme_hint::note_theme(paints(&state.theme));
             log.log(&format!(
                 "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
                 state.theme.name,
@@ -1039,7 +1054,6 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
                 ..Theme::default()
             };
             changed = true;
-            crate::ui::theme_hint::note_theme(false);
             log.log(&format!(
                 "{ID}: {} removed: the client's own colours",
                 path.display()
@@ -1052,7 +1066,6 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         if tint != state.theme.tint {
             state.theme.tint = tint;
             changed = true;
-            crate::ui::theme_hint::note_theme(paints(&state.theme));
         }
     }
     let look = crate::backdrop::follow(state.theme.background.as_ref());
@@ -1061,24 +1074,78 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         changed = true;
     }
     if changed {
-        crate::ui::spotify_player::note_theme(&state.theme);
-        let theme = crate::backdrop::dress(&state.theme, look);
-        #[cfg(native_hooks)]
-        crate::hooks::element_rules::apply(&theme, log);
-        match crate::hooks::mana_theme::set_theme(&theme) {
-            Some(unknown) => log_unknown_tokens(log, &unknown),
-            // Before the structural hook, the palette accessor's detour (Windows only).
-            #[cfg(windows)]
-            None => {
-                set_theme(&state.theme);
+        show_theme(state, log);
+    }
+}
+
+/// Puts the icon pack `id` in use, or none; one that does not read leaves the client's icons.
+pub fn show_icons(id: Option<&str>, log: &Logger) {
+    use crate::theme::icon_packs;
+    let dir = icon_packs::folder(&phoecord_transport::config::Paths::resolve().data);
+    let pack = id.and_then(|id| match icon_packs::load(&dir, id) {
+        Ok(pack) => {
+            log.log(&format!(
+                "icon pack: {id}, {} icons, {} refused",
+                pack.icons.len(),
+                pack.refused.len()
+            ));
+            for (name, why) in pack.refused.iter().take(20) {
+                log.log(&format!("icon pack: {name} left out: {why}"));
             }
-            #[cfg(not(windows))]
-            None => {}
+            Some(pack)
         }
+        Err(why) => {
+            log.log(&format!("icon pack: {id} is not used ({why:?})"));
+            None
+        }
+    });
+    crate::hooks::icon_pack::show(pack.as_ref(), log);
+}
+
+/// Puts the theme in force, with the user's own CSS over it, into the client.
+fn show_theme(state: &ThemeState, log: &Logger) {
+    let (theme, problems) = state.quick.over(&state.theme);
+    for p in &problems {
+        log.log(&format!("quick.css: line {}: {}", p.line, p.why));
+    }
+    if crate::theme::quick::note(problems) {
+        // The Themes page lists them, should it be open.
+        #[cfg(native_hooks)]
+        crate::hooks::element_rules::refresh::want_frame();
+    }
+    crate::ui::theme_hint::note_theme(paints(&theme));
+    crate::ui::spotify_player::note_theme(&theme);
+    // Over the user's CSS too: the panels' veil while something moves behind the client.
+    let theme = &crate::backdrop::dress(&theme, state.look);
+    #[cfg(native_hooks)]
+    crate::hooks::element_rules::apply(theme, log);
+    match crate::hooks::mana_theme::set_theme(theme) {
+        Some(unknown) => log_unknown_tokens(log, &unknown),
+        // Before the structural hook, the palette accessor's detour (Windows only).
         #[cfg(windows)]
-        set_remap(&state.theme.remap);
-        #[cfg(any(windows, target_os = "macos"))]
-        apply_background(&state.theme, look.covers, log);
+        None => {
+            crate::hooks::theme::set_theme(theme);
+        }
+        #[cfg(not(windows))]
+        None => {}
+    }
+    #[cfg(windows)]
+    crate::hooks::colour_remap::set_remap(&theme.remap);
+    #[cfg(any(windows, target_os = "macos"))]
+    apply_background(theme, state.look.covers, log);
+}
+
+/// The client's field of several lines, for the Quick CSS editor; without it the page shows the
+/// text and the file is edited in an editor. `call` as [`crate::hooks::input::Area::of_build`]
+/// takes it.
+pub fn text_area(log: &Logger, call: &dyn Fn(u32) -> usize) -> Option<crate::hooks::input::Area> {
+    // SAFETY: the callers' own address of a located function, as they call the text field's.
+    match unsafe { crate::hooks::input::Area::of_build(call) } {
+        Ok(area) => Some(area),
+        Err(e) => {
+            log.log(&format!("settings page: no text area ({e})"));
+            None
+        }
     }
 }
 
@@ -2379,6 +2446,7 @@ pub fn prepare_linux_settings(
                 abs(input.target.dealloc_rva),
                 bar_len,
             )
+            .with_area(text_area(log, &abs))
         }),
         Err(e) => {
             log.log(&format!("settings page: no text fields ({e})"));
@@ -2621,6 +2689,7 @@ pub fn prepare_macos_settings(
                 abs(input.target.dealloc_rva),
                 bar_len,
             )
+            .with_area(text_area(log, &thunk))
         }),
         Err(e) => {
             log.log(&format!("settings page: no text fields ({e})"));

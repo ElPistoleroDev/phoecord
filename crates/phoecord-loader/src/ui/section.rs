@@ -42,6 +42,7 @@ use super::themes_page;
 use crate::safe_mode::Choice;
 use crate::theme::Hsla;
 use crate::theme::link::Preview;
+use crate::theme::looks;
 use phoecord_core::Layer;
 use phoecord_core::{Modal as Modal_, ModalItem, SettingKind, Val};
 use phoecord_transport::config::Config;
@@ -190,6 +191,17 @@ pub enum FieldId {
     TextReplace(text_replace::Field),
     /// The link a theme is installed from.
     ThemeLink,
+    /// The user's own CSS.
+    QuickCss,
+    /// The link an icon pack is installed from.
+    IconPackLink,
+}
+
+impl FieldId {
+    /// How many lines the field shows, for one that holds more than one.
+    pub fn lines(&self) -> Option<u8> {
+        matches!(self, FieldId::QuickCss).then_some(12)
+    }
 }
 
 /// The icon beside a plugin card's switch: both open the plugin's modal.
@@ -393,6 +405,16 @@ pub enum Press {
     ThemeUpdate(String),
     /// Whether that theme updates by itself.
     ThemeAuto(String),
+    /// Quick CSS on or off.
+    QuickCss,
+    /// Quick CSS's file in an editor.
+    QuickCssOpen,
+    /// An icon pack from the typed link, and from a file.
+    IconPackInstall,
+    IconPackFile,
+    /// An icon pack in use or not.
+    IconPack(String),
+    IconPackRemove(String),
     /// The theme by the time of day: a mode, a half's theme, or its start moved.
     Schedule(theme_schedule::Edit),
     /// The list of themes for a half: opens or closes it.
@@ -486,6 +508,12 @@ pub enum Effect {
         id: String,
         on: bool,
     },
+    /// The user's own CSS was typed.
+    QuickCss(String),
+    QuickCssOpen,
+    IconPackInstall(String),
+    IconPackFile,
+    IconPackRemove(String),
     Export,
     PickBackup,
     Restore(Box<Plan>),
@@ -550,6 +578,8 @@ pub struct State {
     window_typed: std::collections::BTreeMap<(String, String), String>,
     /// The link typed on the Themes page.
     theme_link: String,
+    /// What is typed as the link of an icon pack.
+    icon_link: String,
     /// Counts the plugin modals opened and the settings reset: a hidden field drawn for an
     /// earlier count starts empty ([`State::opening`]).
     opening: u64,
@@ -788,6 +818,21 @@ impl State {
             }
             Press::ThemeUpdate(id) => Effect::ThemeUpdate(id.clone()),
             Press::ThemeAuto(id) => Effect::ThemeAuto { id: id.clone(), on },
+            Press::QuickCss => Effect::Own(phoecord_page::Edit::Looks(looks::Edit::QuickCss(on))),
+            Press::QuickCssOpen => Effect::QuickCssOpen,
+            Press::IconPackInstall => {
+                let link = self.icon_link.trim().to_string();
+                if link.is_empty() {
+                    return None;
+                }
+                self.icon_link.clear();
+                Effect::IconPackInstall(link)
+            }
+            Press::IconPackFile => Effect::IconPackFile,
+            Press::IconPack(id) => Effect::Own(phoecord_page::Edit::Looks(looks::Edit::IconPack(
+                on.then(|| id.clone()),
+            ))),
+            Press::IconPackRemove(id) => Effect::IconPackRemove(id.clone()),
             Press::Schedule(edit) => Effect::Own(phoecord_page::Edit::ThemeSchedule(edit.clone())),
             Press::Backdrop(edit) => Effect::Own(phoecord_page::Edit::Backdrop(*edit)),
             Press::ScheduleMenu(slot) => {
@@ -857,6 +902,11 @@ impl State {
                 self.theme_link = text.to_string();
                 return None;
             }
+            FieldId::IconPackLink => {
+                self.icon_link = text.to_string();
+                return None;
+            }
+            FieldId::QuickCss => Effect::QuickCss(text.to_string()),
             FieldId::Upstream => Effect::Own(phoecord_page::Edit::Upstream(text.to_string())),
             FieldId::Setting { plugin, key } => Effect::Typed {
                 plugin: plugin.clone(),
@@ -1964,6 +2014,118 @@ fn theme_link_card(state: &State, ui: Ui<'_>) -> Node {
     ])
 }
 
+/// The user's own CSS: its switch, its text and what of it is left out.
+fn quick_css_card(quick: &themes_page::Quick, ui: Ui<'_>) -> Node {
+    /// How many mistakes are listed.
+    const LISTED: usize = 8;
+    let plain = |key: &str| ui(&format!("phoenix-quick-css-{key}"), &[]);
+    let mut out = vec![
+        Node::Heading(plain("title")),
+        Node::Muted(plain("hint")),
+        Node::Switch {
+            label: plain("on"),
+            on: quick.on,
+            press: Press::QuickCss,
+        },
+    ];
+    out.push(match &quick.css {
+        Some(css) => Node::Field {
+            id: FieldId::QuickCss,
+            value: css.clone(),
+            shown: match css.is_empty() {
+                true => plain("empty"),
+                false => css.clone(),
+            },
+        },
+        None => Node::Muted(plain("long")),
+    });
+    let more = quick.problems.len().saturating_sub(LISTED);
+    out.extend(quick.problems.iter().take(LISTED).map(|p| {
+        Node::Alert(match p.line {
+            0 => ui("phoenix-quick-css-whole", &[("why", &p.why)]),
+            line => {
+                let line = line.to_string();
+                let args = [("line", line.as_str()), ("why", p.why.as_str())];
+                ui("phoenix-quick-css-line", &args)
+            }
+        })
+    }));
+    if more > 0 {
+        let count = more.to_string();
+        out.push(Node::Muted(ui(
+            "phoenix-section-more",
+            &[("count", &count)],
+        )));
+    }
+    out.push(Node::Buttons(vec![
+        button(plain("open"), ButtonTone::Plain, Press::QuickCssOpen),
+        button(
+            plain("help"),
+            ButtonTone::Plain,
+            Press::Link(format!(
+                "{}/blob/main/docs/element-rules.md",
+                phoecord_page::SOURCE_URL.trim_end_matches('/')
+            )),
+        ),
+    ]));
+    out.push(Node::NoInput(ui("phoenix-section-read-only", &[])));
+    card(out)
+}
+
+/// The icon packs: where one is installed from, then each with its switch.
+fn icon_packs(state: &State, icons: &themes_page::IconPacks, ui: Ui<'_>) -> Vec<Node> {
+    let plain = |key: &str| ui(&format!("phoenix-icon-packs-{key}"), &[]);
+    let value = state.icon_link.clone();
+    let mut top = vec![Node::Heading(plain("title")), Node::Muted(plain("hint"))];
+    if let Some(why) = &icons.off {
+        top.push(Node::Alert(ui("phoenix-icon-packs-off", &[("why", why)])));
+    }
+    top.extend([
+        Node::Field {
+            id: FieldId::IconPackLink,
+            shown: match value.is_empty() {
+                true => plain("empty"),
+                false => value.clone(),
+            },
+            value,
+        },
+        Node::Buttons(vec![
+            button(
+                plain("install"),
+                ButtonTone::Primary,
+                Press::IconPackInstall,
+            ),
+            button(plain("file"), ButtonTone::Plain, Press::IconPackFile),
+        ]),
+        Node::NoInput(ui("phoenix-section-read-only", &[])),
+    ]);
+    let cards = icons.packs.iter().map(|pack| {
+        let count = pack.icons.to_string();
+        let mut children = vec![
+            Node::Heading(pack.name.clone()),
+            Node::Muted(ui("phoenix-icon-packs-about", &[("count", &count)])),
+        ];
+        if !pack.author.is_empty() {
+            let args = [("author", pack.author.as_str())];
+            children.push(Node::Muted(ui("phoenix-icon-packs-author", &args)));
+        }
+        children.push(Node::Switch {
+            label: plain("use"),
+            on: icons.active.as_ref() == Some(&pack.id),
+            press: Press::IconPack(pack.id.clone()),
+        });
+        children.push(Node::Buttons(vec![button(
+            plain("remove"),
+            ButtonTone::Danger,
+            Press::IconPackRemove(pack.id.clone()),
+        )]));
+        card(children)
+    });
+    let mut out = vec![card(top)];
+    out.extend(pairs(cards.collect()));
+    out
+}
+
 /// The themes that came from a link: each with its update button and the switch that lets it
 /// update by itself.
 fn linked_themes(linked: &[themes_page::Linked], ui: Ui<'_>) -> Vec<Node> {
@@ -2029,6 +2191,8 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
     });
     out.extend(pairs(cards.collect()));
     out.extend(linked_themes(&page.linked, ui));
+    out.push(quick_css_card(&page.quick, ui));
+    out.extend(icon_packs(state, &page.icons, ui));
     out.push(Node::Muted(page.note));
     if let Some(Pending::ThemeInstall(preview)) = &state.pending {
         out.push(confirm_modal(

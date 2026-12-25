@@ -689,6 +689,8 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         },
         backdrop: None,
         linked: Vec::new(),
+        quick: Default::default(),
+        icons: Default::default(),
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
@@ -755,6 +757,8 @@ fn the_theme_schedule_shows_its_halves_only_while_it_is_on() {
         },
         backdrop: None,
         linked: Vec::new(),
+        quick: Default::default(),
+        icons: Default::default(),
     };
     let mut state = State::default();
     state.enter(SectionPage::Themes);
@@ -859,6 +863,74 @@ fn a_theme_of_a_link_is_shown_before_it_is_installed() {
         state.press(&Press::ThemeAuto(id), true),
         Some(Effect::ThemeAuto { on: true, .. })
     ));
+}
+
+#[test]
+fn quick_css_is_typed_switched_and_its_mistakes_are_listed() {
+    let quick = themes_page::Quick {
+        on: true,
+        css: Some("#a {".into()),
+        problems: (0..10)
+            .map(|line| crate::theme::quick::Problem {
+                line,
+                why: format!("why{line}"),
+            })
+            .collect(),
+    };
+    let shown = vec![quick_css_card(&quick, &ui)];
+    assert_unique(&shown);
+    let said = words(&shown).join("|");
+    assert!(said.contains("why0") && said.contains("why7") && !said.contains("why8"));
+    let long = themes_page::Quick { css: None, ..quick };
+    assert!(!format!("{:?}", quick_css_card(&long, &ui)).contains("Field"));
+    let mut state = State::default();
+    assert!(matches!(
+        state.typed(&FieldId::QuickCss, "x"),
+        Some(Effect::QuickCss(css)) if css == "x"
+    ));
+    assert!(matches!(
+        state.press(&Press::QuickCss, false),
+        Some(Effect::Own(crate::ui::phoecord_page::Edit::Looks(
+            looks::Edit::QuickCss(false)
+        )))
+    ));
+    assert_eq!(FieldId::QuickCss.lines(), Some(12));
+    assert_eq!(FieldId::ThemeLink.lines(), None);
+}
+
+#[test]
+fn an_icon_pack_is_installed_from_a_link_and_one_is_in_use() {
+    let pack = |id: &str| crate::theme::icon_packs::Installed {
+        id: id.into(),
+        name: format!("{id} pack"),
+        author: "me".into(),
+        icons: 3,
+    };
+    let icons = themes_page::IconPacks {
+        packs: vec![pack("a"), pack("b")],
+        active: Some("b".into()),
+        off: Some("why-off".into()),
+    };
+    let mut state = State::default();
+    let shown = icon_packs(&state, &icons, &ui);
+    assert_unique(&shown);
+    let said = words(&shown).join("|");
+    assert!(said.contains("a pack") && said.contains("b pack") && said.contains("why-off"));
+    assert!(state.press(&Press::IconPackInstall, false).is_none());
+    let link = "https://a.example/p.zip";
+    assert!(state.typed(&FieldId::IconPackLink, link).is_none());
+    assert!(matches!(
+        state.press(&Press::IconPackInstall, false),
+        Some(Effect::IconPackInstall(l)) if l == link
+    ));
+    for (on, id) in [(true, Some("a".to_string())), (false, None)] {
+        assert!(matches!(
+            state.press(&Press::IconPack("a".into()), on),
+            Some(Effect::Own(crate::ui::phoecord_page::Edit::Looks(
+                looks::Edit::IconPack(to)
+            ))) if to == id
+        ));
+    }
 }
 
 #[test]

@@ -363,6 +363,8 @@ pub enum Edit {
     ThemeSchedule(super::theme_schedule::Edit),
     /// From the Themes page: the animated background.
     Backdrop(crate::backdrop::settings::Edit),
+    /// From the Themes page.
+    Looks(crate::theme::looks::Edit),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,6 +420,7 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
         Edit::Transport(t) => config.phoenix.transport = *t,
         Edit::ThemeSchedule(edit) => super::theme_schedule::Schedule::apply(config, edit),
         Edit::Backdrop(edit) => crate::backdrop::settings::Settings::apply(config, edit),
+        Edit::Looks(edit) => crate::theme::looks::apply(config, edit),
     }
     Ok(())
 }
