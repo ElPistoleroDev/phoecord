@@ -1031,10 +1031,11 @@ Phase 5, 5.1.3: the Android trial's loader. `aarch64-linux-android` only; everyt
 
 | File | What | Easy to break |
 |:---|:---|:---|
-| `src/lib.rs` | An `.init_array` constructor (no `ctor` crate needed) that marks `/data/data/com.discord/files/phoecord_loader.log` on load, and `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | Panics are caught at the constructor boundary; a missing log file is swallowed, never fatal to Discord's own start |
+| `src/lib.rs` | An `.init_array` constructor (no `ctor` crate needed) that writes the first line of the log | Panics are caught at the constructor boundary |
 | `src/guests.rs` | Which `GuestHost` has which handle, and the answers waiting for each | Two can live at once with the same request ids; a handle may be reused after `nativeDestroy` |
 | `src/image.rs` | An export's address from a loaded library's GNU hash table; a mapping's protection from `/proc/self/maps` | Bionic leaves the addresses in the dynamic section unrelocated |
 | `src/counts.rs` | Answered requests by route, a log line at 1, 2, 4, 8 and so on | Routes without their query |
+| `src/log.rs` | `/data/data/com.discord/files/phoecord_loader.log` and logcat (`PhoeCord`); `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | No headers, bodies, tokens or full URLs; a missing log file is swallowed, never fatal to Discord's own start |
 
 ### `phoecord-android-bridge`
 
