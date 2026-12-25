@@ -179,6 +179,7 @@ plugin-desc-better_gif_alt_text = GIF eklerinin alternatif metnini dosya adında
 plugin-desc-better_gif_picker = GIF seçici favorilerinle açılır (yeniden başlatma gerekir)
 plugin-desc-replace_google_search = Mesajın metnini seçtiğin arama motorunda arar
 plugin-desc-direct_file_download = Mesajın eklerini menüsünden İndirilenler klasörüne kaydeder
+plugin-desc-media_playback_speed = Videoları ve sesli mesajları 0.25x ile 3x arasında oynatır (Phoenix, yeniden başlatma gerekir)
 plugin-desc-always_animate = Avatarlar, bannerlar ve grup sohbeti simgeleri üzerlerine gelmeden de hareket eder (yeniden başlatma gerekir)
 plugin-desc-permissions_viewer = Kullanıcıların, kanalların ve rollerin nelere izni olduğunu gösterir
 plugin-desc-unsuppress_embeds = Mesajın gömülü içeriklerini yeniden gösterir veya gizler

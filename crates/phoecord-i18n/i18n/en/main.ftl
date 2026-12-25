@@ -179,6 +179,7 @@ plugin-desc-better_gif_alt_text = Alt text of GIF attachments from their file na
 plugin-desc-better_gif_picker = The GIF picker opens on your favourites (restart needed)
 plugin-desc-replace_google_search = Search a message's text with the engine you choose
 plugin-desc-direct_file_download = Save a message's attachments to the Downloads folder from its menu
+plugin-desc-media_playback_speed = Play videos and voice messages from 0.25x to 3x (Phoenix, restart needed)
 plugin-desc-always_animate = Animated avatars, banners and group chat icons without a hover (restart needed)
 plugin-desc-permissions_viewer = What users, channels and roles are allowed to do
 plugin-desc-unsuppress_embeds = Show the embeds of a message again, or hide them

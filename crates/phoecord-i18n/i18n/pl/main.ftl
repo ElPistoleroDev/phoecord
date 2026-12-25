@@ -182,6 +182,7 @@ plugin-desc-better_gif_alt_text = Tekst alternatywny załączników GIF z nazwy 
 plugin-desc-better_gif_picker = Selektor GIF-ów otwiera się na ulubionych (wymaga ponownego uruchomienia)
 plugin-desc-replace_google_search = Wyszukaj tekst wiadomości w wybranej wyszukiwarce
 plugin-desc-direct_file_download = Zapisz załączniki wiadomości do folderu Pobrane z jej menu
+plugin-desc-media_playback_speed = Odtwarzaj wideo i wiadomości głosowe z prędkością od 0.25x do 3x (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-always_animate = Animowane awatary, banery i ikony czatów grupowych bez najeżdżania kursorem (wymaga ponownego uruchomienia)
 plugin-desc-permissions_viewer = Co mogą robić użytkownicy, kanały i role
 plugin-desc-unsuppress_embeds = Pokaż ponownie osadzenia wiadomości albo je ukryj

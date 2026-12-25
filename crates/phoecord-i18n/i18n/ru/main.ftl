@@ -184,6 +184,7 @@ plugin-desc-better_gif_alt_text = Альт-текст GIF-вложений из 
 plugin-desc-better_gif_picker = Выбор GIF открывается на избранном (нужен перезапуск)
 plugin-desc-replace_google_search = Поиск текста сообщения в выбранном поисковике
 plugin-desc-direct_file_download = Сохранение вложений сообщения в папку «Загрузки» из его меню
+plugin-desc-media_playback_speed = Скорость видео и голосовых сообщений от 0.25x до 3x (Phoenix, нужен перезапуск)
 plugin-desc-always_animate = Анимированные аватары, баннеры и иконки групп без наведения (нужен перезапуск)
 plugin-desc-permissions_viewer = Что разрешено пользователям, каналам и ролям
 plugin-desc-unsuppress_embeds = Снова показывает встраивания сообщения или скрывает их

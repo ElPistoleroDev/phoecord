@@ -85,6 +85,7 @@ pub const KNOWN: &[&str] = &[
     "voice_time_machine",
     "volume_booster",
     "unlocked_avatar_zoom",
+    "media_playback_speed",
     "image_zoom",
     "account_panel_server_profile",
     "picture_in_picture",
@@ -2264,6 +2265,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-no-pending-friends",
         )],
+        "media_playback_speed" => vec![
+            SettingSpec::new(
+                "videos",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-videos",
+            ),
+            SettingSpec::new(
+                "voiceMessages",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-voiceMessages",
+            ),
+        ],
         "disable_call_idle" => vec![
             SettingSpec::new(
                 "dmCall",

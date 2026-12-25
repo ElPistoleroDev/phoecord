@@ -179,6 +179,7 @@ plugin-desc-better_gif_alt_text = Texto alternativo de los GIF adjuntos a partir
 plugin-desc-better_gif_picker = El selector de GIF se abre en tus favoritos (hace falta reiniciar)
 plugin-desc-replace_google_search = Busca el texto de un mensaje con el motor que elijas
 plugin-desc-direct_file_download = Guarda los archivos adjuntos de un mensaje en la carpeta Descargas desde su menú
+plugin-desc-media_playback_speed = Reproduce vídeos y mensajes de voz de 0.25x a 3x (Phoenix, hace falta reiniciar)
 plugin-desc-always_animate = Avatares, pancartas e iconos de chats grupales animados sin pasar el cursor (hace falta reiniciar)
 plugin-desc-permissions_viewer = Qué pueden hacer los usuarios, canales y roles
 plugin-desc-unsuppress_embeds = Vuelve a mostrar las inserciones de un mensaje, u ocultarlas

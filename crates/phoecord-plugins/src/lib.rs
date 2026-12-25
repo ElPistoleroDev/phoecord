@@ -93,6 +93,7 @@ pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod late;
 pub mod loading_quotes;
+pub mod media_playback_speed;
 pub mod member_count;
 pub mod mention_avatars;
 pub mod menu_gate;
@@ -1517,6 +1518,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "unlocked_avatar_zoom",
         "tr",
         include_str!("../i18n/tr/unlocked_avatar_zoom.ftl"),
+    ),
+    (
+        "media_playback_speed",
+        "en",
+        include_str!("../i18n/en/media_playback_speed.ftl"),
+    ),
+    (
+        "media_playback_speed",
+        "ru",
+        include_str!("../i18n/ru/media_playback_speed.ftl"),
+    ),
+    (
+        "media_playback_speed",
+        "pl",
+        include_str!("../i18n/pl/media_playback_speed.ftl"),
+    ),
+    (
+        "media_playback_speed",
+        "es",
+        include_str!("../i18n/es/media_playback_speed.ftl"),
+    ),
+    (
+        "media_playback_speed",
+        "tr",
+        include_str!("../i18n/tr/media_playback_speed.ftl"),
     ),
     (
         "volume_booster",
@@ -4079,6 +4105,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(direct_file_download::DirectFileDownload::new()),
         Box::new(always_animate::AlwaysAnimate::new()),
+        // Before `experiments` as well: a variant picked there wins.
+        Box::new(media_playback_speed::MediaPlaybackSpeed::new()),
         Box::new(permissions_viewer::PermissionsViewer::with_model(
             permissions_viewer::shared_permissions(),
         )),
