@@ -15,6 +15,7 @@
 
 use crate::state::{Bounded, Members, dispatch_data, is_one_of};
 use phoecord_core::Val;
+use phoecord_core::route::is_preload;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -908,8 +909,11 @@ impl Names {
 
     /// Whether [`Names::observe_rest`] reads this REST answer: a server (`GET /guilds/{id}`), the
     /// signed-in user's servers (`GET /users/@me/guilds`) or a channel's message history
-    /// (`GET /channels/{id}/messages`, for the authors).
+    /// (`GET /channels/{id}/messages`, for the authors), and the last messages of private channels.
     pub fn reads_rest(method: &str, route: &str) -> bool {
+        if is_preload(method, route) {
+            return true;
+        }
         method == "GET"
             && (guild_route(route).is_some()
                 || is_my_guilds(route)
@@ -919,6 +923,15 @@ impl Names {
     /// Reads a REST answer for [`Names::reads_rest`]: the last resort for a server whose owner the
     /// gateway never told.
     pub fn observe_rest(&self, method: &str, route: &str, body: &Val) {
+        if is_preload(method, route) {
+            let mut state = self.lock();
+            for m in body.as_list() {
+                if let (Some(id), Some(author)) = (m.id_at(&["id"]), m.id_at(&["author", "id"])) {
+                    state.authors.insert(id, (None, author));
+                }
+            }
+            return;
+        }
         if method != "GET" {
             return;
         }

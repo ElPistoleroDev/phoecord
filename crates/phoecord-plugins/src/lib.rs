@@ -4729,8 +4729,6 @@ mod tests {
         assert!(checked >= 5, "only {checked} plugins checked");
     }
 
-    const ROLES: &str = "it reads the members of a server, and private chats have none";
-
     /// Plugins that keep to the page of a channel, and why the last messages of private channels
     /// are none of their business.
     const PAGES_ONLY: &[(&str, &str)] = &[
@@ -4739,10 +4737,6 @@ mod tests {
             "who_reacted",
             "the preloaded ones come without their reactions",
         ),
-        ("force_owner_crown", ROLES),
-        ("role_color_everywhere", ROLES),
-        ("irc_colors", ROLES),
-        ("staff_tags", ROLES),
         ("read_receipts", "it reads who answered whom in one channel"),
     ];
 
