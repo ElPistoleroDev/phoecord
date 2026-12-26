@@ -34,8 +34,12 @@ const OURS: std::ops::Range<i32> = FIRST_ID..menu::FIRST_ID;
 enum Place {
     /// In what is behind something, or around it.
     Surface,
+    /// Behind the phone's own buttons, at the lower edge of the screen.
+    Bar,
     /// In texts and signs.
     Sign,
+    /// In the marks at the ends of a selection.
+    Handle,
 }
 
 /// The properties that were seen to hold a colour as a number (359024).
@@ -44,11 +48,11 @@ const PLACES: [(&str, Place); 9] = [
     ("activeBackground", Place::Surface),
     ("borderColor", Place::Surface),
     ("scrimColor", Place::Surface),
-    ("navScrimColor", Place::Surface),
+    ("navScrimColor", Place::Bar),
     ("color", Place::Sign),
     ("tint", Place::Sign),
     ("placeholderColor", Place::Sign),
-    ("handleColor", Place::Sign),
+    ("handleColor", Place::Handle),
 ];
 
 /// How many of [`GREYS`] are surfaces. They come first.
@@ -60,7 +64,7 @@ const SURFACES: usize = 4;
 ///
 /// The surfaces are in no other theme of Discord's, so they are changed in every property; the
 /// lightest text of "Dark" is the page of the light theme, so a text is changed only in a
-/// [`Place::Sign`].
+/// [`Place::Sign`] and a [`Place::Handle`].
 pub(crate) const GREYS: [u32; 6] = [
     0x12_1214, // background-base-lowest: Settings, the server list
     0x1a_1a1e, // background-base-lower: the chat
@@ -70,9 +74,24 @@ pub(crate) const GREYS: [u32; 6] = [
     0xab_acb2, // text-subtle
 ];
 /// The one ClientTheme's colour takes the place of; the others keep their distance from it.
-const BASE: u32 = GREYS[1];
+const BASE: u32 = GREYS[CHAT];
+const LOWEST: usize = 0;
+const CHAT: usize = 1;
+const SUBTLE: usize = 5;
+
+/// The bar at the lower edge, under the message box: seen as a blackish edge above a painted
+/// chat. In no table of the light theme (359204, 361204). It becomes what the chat becomes.
+const BAR: u32 = 0x0f_1014;
+/// The hint in the message box, times, muted names: seen. In no table of the light theme either
+/// (its neighbour `#97979f` is). It becomes what the quieter texts become.
+const MUTED: u32 = 0x96_979e;
+
+/// The least contrast between the quieter texts and the two surfaces they stand on: WCAG's for
+/// texts of a usual size.
+const READABLE: f32 = 4.5;
 
 /// The other greys of the app's dark tables: what the log may name when it is left as it is.
+/// [`BAR`] and [`MUTED`] are left everywhere but in their one kind of place.
 const LEFT: [u32; 24] = [
     0x00_0000, 0x0f_1014, 0x18_191f, 0x1e_1f22, 0x21_2125, 0x21_2229, 0x23_2428, 0x26_272f,
     0x28_282d, 0x2c_2d32, 0x2c_2d35, 0x2f_3035, 0x31_323b, 0x38_3a43, 0x43_434c, 0x46_474f,
@@ -107,12 +126,50 @@ impl Paint {
     fn tint(color: u32) -> Paint {
         let (hue, saturation, light) = to_hsl(color);
         let (_, _, base) = to_hsl(BASE);
-        Paint(GREYS.map(|grey| {
+        let mut colors = GREYS.map(|grey| {
             let (_, _, own) = to_hsl(grey);
             let light = (light + (own - base)).clamp(0.0, 1.0);
             from_hsl(hue, saturation, light)
-        }))
+        });
+        colors[SUBTLE] = readable(colors);
+        Paint(colors)
     }
+}
+
+/// The quieter text of `colors`, lightened as little as gives it [`READABLE`] on the chat and on
+/// the lowest page, with its hue and saturation; white where nothing lighter is left.
+pub(crate) fn readable(colors: [u32; GREYS.len()]) -> u32 {
+    let enough = |text: u32| {
+        let on = |surface: usize| contrast(text, colors[surface]) >= READABLE;
+        on(LOWEST) && on(CHAT)
+    };
+    let own = colors[SUBTLE];
+    if enough(own) {
+        return own;
+    }
+    let (hue, saturation, light) = to_hsl(own);
+    // Steps finer than one of a channel's.
+    (1..=512)
+        .map(|step| from_hsl(hue, saturation, (light + step as f32 / 512.0).min(1.0)))
+        .find(|text| enough(*text))
+        .unwrap_or(0xff_ffff)
+}
+
+/// WCAG's contrast of two colours, 1 to 21.
+fn contrast(a: u32, b: u32) -> f32 {
+    let light = |rgb: u32| {
+        let [_, r, g, b] = rgb.to_be_bytes().map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
 }
 
 /// `0xRRGGBB` as hue, saturation and lightness, each up to 1, as the desktop's `parse.rs` does.
@@ -228,11 +285,17 @@ impl Colors {
         let Some(Paint(colors)) = &self.paint else {
             return argb;
         };
+        let rgb = argb & 0xff_ffff;
         let known = match place {
-            Place::Surface => &GREYS[..SURFACES],
-            Place::Sign => &GREYS[..],
+            Place::Surface | Place::Bar => &GREYS[..SURFACES],
+            Place::Sign | Place::Handle => &GREYS[..],
         };
-        match known.iter().position(|grey| *grey == argb & 0xff_ffff) {
+        let at = match (place, rgb) {
+            (Place::Bar, BAR) => Some(CHAT),
+            (Place::Sign, MUTED) => Some(SUBTLE),
+            _ => known.iter().position(|grey| *grey == rgb),
+        };
+        match at {
             Some(at) => argb & 0xff00_0000 | colors[at],
             None => argb,
         }

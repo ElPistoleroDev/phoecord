@@ -1,5 +1,6 @@
 //! 5.4.3: what our themes make of the greys in [`crate::colors`], out of their `[colors]` in
-//! `themes/*.toml` (a test compares the two; the licences are named there).
+//! `themes/*.toml` (a test compares the two; the licences are named there). Only a quieter text that is hard to
+//! read there is lighter here, by [`crate::colors::readable`]: Midnight's, `#576175` in the file.
 //!
 //! Only dark themes with an opaque background: the others draw a picture behind Discord, which
 //! is not there on Android, or need Discord's light theme.
@@ -18,7 +19,7 @@ const fn theme(id: &'static str, name: &'static str, colors: [u32; 6]) -> Theme 
 
 #[rustfmt::skip]
 pub const THEMES: [Theme; 7] = [
-    theme("midnight", "Midnight", [0x16_181d, 0x16_181d, 0x16_181d, 0x1c_1f26, 0x9f_acc6, 0x57_6175]),
+    theme("midnight", "Midnight", [0x16_181d, 0x16_181d, 0x16_181d, 0x1c_1f26, 0x9f_acc6, 0x75_8199]),
     theme("catppuccin-mocha", "Catppuccin Mocha", [0x18_1825, 0x1e_1e2e, 0x1e_1e2e, 0x1e_1e2e, 0xcd_d6f4, 0xba_c2de]),
     theme("catppuccin-macchiato", "Catppuccin Macchiato", [0x1e_2030, 0x24_273a, 0x24_273a, 0x24_273a, 0xca_d3f5, 0xb8_c0e0]),
     theme("catppuccin-frappe", "Catppuccin Frappé", [0x29_2c3c, 0x30_3446, 0x30_3446, 0x30_3446, 0xc6_d0f5, 0xb5_bfe2]),
@@ -30,7 +31,7 @@ pub const THEMES: [Theme; 7] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::colors::from_hsl;
+    use crate::colors::{from_hsl, readable};
 
     /// The tokens [`crate::colors::GREYS`] stand for.
     const TOKENS: [&str; 6] = [
@@ -63,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_what_the_files_say() {
+    fn the_table_is_what_the_files_say_or_lightened_to_be_read() {
         for theme in THEMES {
             let path = format!(
                 "{}/../../themes/{}.toml",
@@ -72,7 +73,8 @@ mod tests {
             );
             let toml = std::fs::read_to_string(&path).expect(&path);
             assert_eq!(text(&toml, "name"), theme.name);
-            let colors = TOKENS.map(|token| color(text(&toml, token)));
+            let mut colors = TOKENS.map(|token| color(text(&toml, token)));
+            colors[5] = readable(colors);
             assert_eq!(
                 colors.map(|c| format!("{c:06x}")),
                 theme.colors.map(|c| format!("{c:06x}")),

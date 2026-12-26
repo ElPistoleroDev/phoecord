@@ -94,7 +94,7 @@ fn both_kinds_of_numbers_are_changed_and_keep_kind_and_opacity() {
                 (key("background"), int(0xff16_181d)),
                 (key("color"), long(0xff9f_acc6)),
                 (key("text"), Value::Str("hi".into())),
-                (key("tint"), int(0x8057_6175)),
+                (key("tint"), int(0x8075_8199)),
             ],
         },
         update(2, "borderColor", long(0x001c_1f26)),
@@ -118,6 +118,14 @@ fn what_is_no_grey_of_ours_stays() {
         update(1, "background", Value::I64(0x1_ff1a_1a1e)),
         update(1, "background", Value::F64(f64::from(0x1a_1a1e))),
         update(1, "background", Value::Null),
+        // The bar's and the muted grey anywhere else, and the light theme's muted one.
+        update(1, "background", int(0xff0f_1014)),
+        update(1, "color", int(0xff0f_1014)),
+        update(1, "navScrimColor", int(0x8096_979e)),
+        update(1, "background", int(0xff96_979e)),
+        update(1, "handleColor", int(0xff96_979e)),
+        update(1, "color", int(0xff97_979f)),
+        update(1, "placeholderColor", int(0xff97_979f)),
         // The right number in the wrong place, or inside something.
         update(1, "maxLines", int(0x001a_1a1e)),
         update(1, "on", Value::List(vec![int(0xff1a_1a1e)])),
@@ -131,6 +139,56 @@ fn what_is_no_grey_of_ours_stays() {
     c.set_paint(None);
     let batch = encode(&[update(1, "background", int(0xff1a_1a1e))]);
     assert_eq!(c.on_ops(Some(1), &batch, false), None);
+}
+
+#[test]
+fn the_bar_becomes_the_chat_and_muted_texts_the_quieter_ones() {
+    let mut c = colors("midnight");
+    let drawn = [
+        update(1, "navScrimColor", int(0x800f_1014)),
+        update(1, "navScrimColor", long(0xff24_2429)),
+        update(2, "color", int(0xff96_979e)),
+        update(2, "placeholderColor", long(0xff96_979e)),
+        update(2, "tint", int(0x4796_979e)),
+    ];
+    let want = [
+        update(1, "navScrimColor", int(0x8016_181d)),
+        update(1, "navScrimColor", long(0xff1c_1f26)),
+        update(2, "color", int(0xff75_8199)),
+        update(2, "placeholderColor", long(0xff75_8199)),
+        update(2, "tint", int(0x4775_8199)),
+    ];
+    assert_eq!(sent(&mut c, &drawn), want);
+}
+
+#[test]
+fn quieter_texts_can_be_read_on_the_chat_and_the_lowest_page() {
+    // Black on white has 21; Midnight's own quieter text 2.85.
+    assert!((contrast(0, 0xff_ffff) - 21.0).abs() < 0.01);
+    assert!((contrast(0x57_6175, 0x16_181d) - 2.85).abs() < 0.01);
+    let least = |Paint(colors): Paint| {
+        contrast(colors[SUBTLE], colors[CHAT]).min(contrast(colors[SUBTLE], colors[LOWEST]))
+    };
+    for (id, _) in Paint::themes() {
+        assert!(least(Paint::parse(id).unwrap()) >= READABLE, "{id}");
+    }
+    // Every colour: enough, or white, which is the lightest there is.
+    for n in 0..4_096_u32 {
+        let color = (n >> 8) * 0x11_0000 + (n >> 4 & 15) * 0x1100 + (n & 15) * 0x11;
+        let paint = Paint::tint(color);
+        assert!(
+            least(paint) >= READABLE || paint.0[SUBTLE] == 0xff_ffff,
+            "{color:06x}"
+        );
+    }
+    // No lighter than it has to be, and of the same hue.
+    let mut midnight = Paint::parse("midnight").unwrap().0;
+    let (hue, ..) = to_hsl(midnight[SUBTLE]);
+    assert!((hue - to_hsl(0x57_6175).0).abs() < 0.01);
+    assert!(contrast(midnight[SUBTLE], midnight[CHAT]) < READABLE + 0.1);
+    // What can be read stays as it is.
+    midnight[SUBTLE] = 0xba_c2de;
+    assert_eq!(readable(midnight), 0xba_c2de);
 }
 
 #[test]
@@ -336,7 +394,7 @@ fn our_page_gets_a_new_colour_at_once_and_only_what_is_there() {
     assert!(got.starts_with(&switch));
     let props = vec![
         (key("background"), long(0xff1c_1f26)),
-        (key("color"), long(0xff57_6175)),
+        (key("color"), long(0xff75_8199)),
     ];
     assert_eq!(owned(&got)[1..], [Op::Update { id: VIEW, props }]);
     assert_eq!(c.on_page(1, switch.clone()), switch, "once");
