@@ -186,12 +186,20 @@ fn reached_on(
         if tests(ins) != Some(trigger) {
             continue;
         }
-        let Some(branch) = code.get(n + 1) else {
+        // A `mov` leaves the flags alone, so the compiler may put one before the branch (Linux
+        // Canary 2.0.102222).
+        let Some((branch_at, branch)) = code
+            .iter()
+            .enumerate()
+            .skip(n + 1)
+            .take(3)
+            .find(|(_, ins)| ins.mnemonic() != Mnemonic::Mov)
+        else {
             continue;
         };
         let mut next = match branch.mnemonic() {
             Mnemonic::Je => at.get(&(branch.near_branch_target() as usize)).copied(),
-            Mnemonic::Jne => Some(n + 2),
+            Mnemonic::Jne => Some(branch_at + 1),
             _ => continue,
         };
         let mut seen = BTreeSet::new();
@@ -558,6 +566,22 @@ mod tests {
         assert_eq!(on(b':'), Ok(BASE + 0x30));
         assert_eq!(on(b'#'), Ok(BASE + 0x3a));
         assert!(on(b'@').is_err());
+    }
+
+    /// Linux Canary 2.0.102222: `cmp r14d, 3Ah; mov bl, [rsp+8]; je`.
+    #[test]
+    fn a_mov_may_stand_between_a_trigger_test_and_its_branch() {
+        let mut dispatch = DISPATCH[..10].to_vec();
+        dispatch.extend([0x8a, 0x5c, 0x24, 0x08]); // mov bl, [rsp+8]
+        dispatch.extend([0x74, 0x01, 0xc3]); // je +1; ret
+        let next = dispatch.len() + 5;
+        dispatch.push(0xe8); // call A
+        dispatch.extend(u32::try_from(0x30 - next).unwrap().to_le_bytes());
+        dispatch.push(0xc3);
+        assert_eq!(collect_on(&dispatch, b':'), Ok(BASE + 0x30));
+        // `add` sets the flags the branch would read.
+        dispatch[10..14].copy_from_slice(&[0x48, 0x83, 0xc3, 0x08]);
+        assert!(collect_on(&dispatch, b':').is_err());
     }
 
     #[test]
