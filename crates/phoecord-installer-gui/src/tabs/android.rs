@@ -48,16 +48,23 @@ impl App {
             ctx.request_repaint_after_secs(0.5);
         }
 
-        widgets::h1(ui, self.tr.t("gui-android-title"));
+        ui.horizontal(|ui| {
+            widgets::h1(ui, self.tr.t("gui-android-title"));
+            ui.add_space(theme::S2);
+            let beta = self.tr.t("gui-android-beta");
+            widgets::pill(ui, Id::new("android-beta"), &beta, Tone::Warn);
+        });
         ui.add_space(theme::S1);
         widgets::muted(ui, self.tr.t("gui-android-sub"));
         ui.add_space(theme::S4);
+        // One notice on every step: that it is a beta, and what to look for (Phoenix) before
+        // anybody signs out for a client their account does not have.
         widgets::banner(
             ui,
             Tone::Warn,
             icon::FLASK,
-            &self.tr.t("gui-android-trial"),
-            &self.tr.t("gui-android-trial-body"),
+            &self.tr.t("gui-android-beta-notice"),
+            &self.tr.t("gui-android-beta-notice-body"),
             None,
         );
         ui.add_space(theme::S5);
@@ -224,18 +231,6 @@ impl App {
                 fact(ui, icon::CHECK_CIRCLE, &discord);
                 ui.add_space(theme::S3);
                 widgets::muted(ui, self.tr.t(hint));
-                if !patched {
-                    ui.add_space(theme::S4);
-                    // Before anybody signs out for a client their account does not have.
-                    widgets::banner(
-                        ui,
-                        Tone::Warn,
-                        icon::INFO,
-                        &self.tr.t("gui-android-phoenix"),
-                        &self.tr.t("gui-android-phoenix-body"),
-                        None,
-                    );
-                }
                 ui.add_space(theme::S4);
                 let label = self.tr.t(action);
                 let button = Button::new(&label, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE);
@@ -690,7 +685,7 @@ impl App {
         if !back {
             widgets::text(
                 ui,
-                self.tr.t("gui-android-replace-phoenix"),
+                self.tr.t("gui-android-replace-beta"),
                 theme::semibold(theme::T_BODY),
                 color::WARN,
             );
