@@ -21,6 +21,8 @@ mod keys;
 mod look;
 mod navigators;
 mod ops;
+mod record;
+mod words;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::thread::ThreadId;
@@ -30,6 +32,7 @@ use look::{Built, Drawn, Header, Look, Mark, Palette, build};
 use memchr::memmem;
 use navigators::Navigators;
 use ops::{Op, Value};
+pub use record::Recorder;
 
 /// Our views are numbered from here. Rust counts its own up from the bottom.
 const FIRST_ID: i32 = 0x5000_0000;
