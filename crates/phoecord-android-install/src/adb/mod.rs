@@ -1,0 +1,97 @@
+//! Talking to real phones over ADB, without Google's tools.
+//!
+//! Only one program can hold a phone's USB. So when an ADB server runs on this computer (Android
+//! Studio, somebody's own `adb`), it is asked for its phones (`server.rs`); that also brings
+//! emulators and phones on the network. Otherwise the phone is opened over USB (`usb.rs`) and
+//! spoken to in ADB's own messages (`link.rs`). Nothing is started or installed for it.
+//!
+//! Of the services of a phone only `exec:` is used: a command, its input and its output, raw.
+
+mod key;
+mod link;
+mod server;
+mod usb;
+
+use std::io::{self, ErrorKind};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::Problem;
+use crate::phone::{Cancel, Found, Phone, PhoneId, Phones};
+
+/// How often a wait looks whether it was cancelled.
+const TICK: Duration = Duration::from_millis(250);
+
+/// The phones of this computer.
+#[derive(Debug, Clone)]
+pub struct Adb {
+    key: PathBuf,
+    server: SocketAddr,
+}
+
+impl Adb {
+    /// `folder` is where the key is kept that phones know this computer by. It is not the key the
+    /// APKs are signed with, and losing it only means to be asked on the phone again.
+    pub fn new(folder: &Path) -> Self {
+        Self {
+            key: folder.join("adb-key.der"),
+            server: (Ipv4Addr::LOCALHOST, 5037).into(),
+        }
+    }
+}
+
+impl Phones for Adb {
+    fn list(&self) -> Result<Vec<Found>, Problem> {
+        // No server is the usual case, and one that does not answer holds no phone we can use.
+        let mut found = server::list(self.server).unwrap_or_default();
+        if found.is_empty() {
+            found = usb::list()?;
+        }
+        Ok(found)
+    }
+
+    fn open(&self, id: &PhoneId, cancel: &Cancel) -> Result<Box<dyn Phone>, Problem> {
+        match id {
+            PhoneId::Server(serial) => Ok(Box::new(server::Remote::new(self.server, serial))),
+            PhoneId::Usb { port, serial } => {
+                let key = key::Key::open_or_make(&self.key).map_err(|e| Problem::file(&e))?;
+                let wire = usb::open(port, serial)?;
+                Ok(Box::new(link::Link::connect(wire, &key, cancel)?))
+            }
+        }
+    }
+}
+
+fn cancelled() -> io::Error {
+    io::Error::other("cancelled")
+}
+
+/// Repeats `attempt`, which gives up by itself after about a [`TICK`], until it moves some bytes,
+/// fails for good, or `patience` is over.
+fn wait(
+    patience: Duration,
+    cancel: Option<&Cancel>,
+    mut attempt: impl FnMut() -> io::Result<usize>,
+) -> io::Result<usize> {
+    let start = Instant::now();
+    loop {
+        if cancel.is_some_and(Cancel::is_cancelled) {
+            return Err(cancelled());
+        }
+        match attempt() {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) =>
+            {
+                if start.elapsed() >= patience {
+                    let text = "the phone does not answer";
+                    return Err(io::Error::new(ErrorKind::TimedOut, text));
+                }
+            }
+            result => return result,
+        }
+    }
+}
