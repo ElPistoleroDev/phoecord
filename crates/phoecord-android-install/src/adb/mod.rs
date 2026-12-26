@@ -95,3 +95,16 @@ fn wait(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only looks at what is connected to this computer; it opens nothing.
+    #[test]
+    #[ignore = "depends on the computer it runs on"]
+    fn lists_the_phones_of_this_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        println!("{:#?}", Adb::new(dir.path()).list().unwrap());
+    }
+}

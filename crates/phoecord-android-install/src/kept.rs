@@ -122,6 +122,19 @@ fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     Ok(())
 }
 
+/// On Windows a virus scanner that still reads the new files makes this fail for a moment.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..20 {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
+}
+
 impl Store {
     pub fn new(dir: &Path) -> Self {
         Self { dir: dir.into() }
@@ -191,7 +204,7 @@ impl Store {
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
-        fs::rename(from.path(), &dir)?;
+        rename(from.path(), &dir)?;
         // Moved away: there is nothing left to remove.
         let _ = from.keep();
         Ok(Kept {
