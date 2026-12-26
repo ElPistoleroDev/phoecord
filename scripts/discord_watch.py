@@ -278,7 +278,7 @@ def cmd_post(args):
         sys.exit("DISCORD_BUILDS_WEBHOOK is not a Discord webhook URL")
     embed = {
         "author": {"name": "github-actions[bot]", "icon_url": ACTIONS_ICON,
-                   "url": "https://github.com/Nanda070/phoecord/actions/workflows/discord-watch.yml"},
+                   "url": f"https://github.com/Nanda070/phoecord/actions/workflows/{args.workflow}"},
         "title": f"[Nanda070/phoecord] {args.title}"[:256],
         "description": args.desc[:4000],
         "color": COLORS.get(args.kind, COLORS["info"]),
@@ -341,6 +341,7 @@ def main():
     po.add_argument("--title", required=True)
     po.add_argument("--desc", default="")
     po.add_argument("--url", default="")
+    po.add_argument("--workflow", default="discord-watch.yml")
     po.add_argument("--kind", choices=sorted(COLORS), default="info")
     b = sub.add_parser("bump")
     b.add_argument("version")

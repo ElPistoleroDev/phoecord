@@ -1,0 +1,4 @@
+# Versions of Discord for Android that PhoeCord was seen working on, one a line, as the Play Store
+# names them. `scripts/android_watch.py` reports any other as not checked yet (5.4.6).
+# 359.24: in an emulator (Android 15), docs/phase-5/ai/android-359024-live.md
+359.24

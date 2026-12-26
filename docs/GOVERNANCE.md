@@ -30,6 +30,7 @@ Copyright holder: **Cheterin Group** (see [`NOTICE`](../NOTICE)). License: GPL-3
 | The user's Discord session header (`Authorization`) | In the proxy's memory only, never on disk | Each user, never the project | `Host::rest` (30 min TTL, dropped on 401) |
 | `DISCORD_ISSUES_WEBHOOK` (a Discord channel webhook URL; never printed) | Repository settings → Secrets | Nanda | `.github/workflows/issue-feed.yml`: the issue feed to #new-issue |
 | `DISCORD_BUILDS_WEBHOOK` (a Discord channel webhook URL; never printed) | Repository settings → Secrets | Nanda | `.github/workflows/discord-watch.yml`: the build watch's posts to #discord-builds; nothing is posted without it |
+| `DISCORD_APK_BUILDS_WEBHOOK` (a Discord channel webhook URL; never printed) | Repository settings → Secrets | Nanda | `.github/workflows/android-watch.yml`: posts about Discord for Android to #discord-apk-builds; nothing is posted without it |
 | `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD` (the Mac app's own certificate with its key, and the password of that file; never printed) | Repository settings → Secrets | Nanda | `.github/workflows/package.yml` and `release.yml`: `scripts/package/sign-macos.sh` |
 | Other GitHub Actions secrets | Repository settings → Secrets; none other than those above | Nanda | CI |
 
