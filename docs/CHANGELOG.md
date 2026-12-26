@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Discord Canary 2.0.102222 (Windows, Linux): PhoeCord's entries in the menus of messages, users, channels, servers and roles are there again, each with its own icon, and so are the plugins that change the menu of the settings cog or need to know who wrote a message. On Linux the emoji suggestions and the colours of names in voice channels (RoleColorEverywhere) are found again too.
+
 ## [1.6.1] - 2026-12-26
 
 ### Added
