@@ -1008,6 +1008,206 @@ enabled = true"
         }
     }
 
+    /// `size` bytes of this process's own that may be run, read-only to everybody but the writer.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn code_page(size: usize, fill: impl FnOnce(&mut [u8])) -> usize {
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualAlloc,
+            VirtualProtect,
+        };
+        // SAFETY: a fresh region of this process, checked for null and never freed; written
+        // before anything runs or reads it.
+        unsafe {
+            let at = VirtualAlloc(
+                std::ptr::null(),
+                size,
+                MEM_COMMIT | MEM_RESERVE,
+                PAGE_READWRITE,
+            );
+            assert!(!at.is_null());
+            fill(std::slice::from_raw_parts_mut(at.cast::<u8>(), size));
+            let mut old = 0;
+            assert_ne!(VirtualProtect(at, size, PAGE_EXECUTE_READ, &mut old), 0);
+            at as usize
+        }
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn bytes_at(at: usize, len: usize) -> Vec<u8> {
+        // SAFETY: the tests ask for bytes of their own regions only.
+        unsafe { std::slice::from_raw_parts(at as *const u8, len) }.to_vec()
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn at_site(site: usize, shipped: &[u8], patched: &[u8]) -> Patch {
+        Patch {
+            site,
+            ..patch(shipped, patched)
+        }
+    }
+
+    /// The patch that takes `p` out again.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn undone(p: &Patch) -> Patch {
+        at_site(p.site, p.patched(), p.shipped())
+    }
+
+    /// Threads run a function whose number lies across a cache line while it is patched and
+    /// patched back: every call answers one number or the other, never a mix of their bytes.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_patch_across_a_cache_line_goes_in_and_out_under_busy_threads() {
+        use std::sync::atomic::AtomicBool;
+        const PAGE: usize = 0x1000;
+        // `mov eax, 0x11111111; ret`, the number from two bytes before a line's end.
+        const ENTRY: usize = 64 + 61;
+        let base = code_page(PAGE, |code| {
+            code.fill(0xCC);
+            code[ENTRY..ENTRY + 6].copy_from_slice(&[0xB8, 0x11, 0x11, 0x11, 0x11, 0xC3]);
+        });
+        let on = at_site(ENTRY + 1, &[0x11; 4], &[0x22; 4]);
+        assert!(!one_line(base + on.site, on.len));
+        let off = undone(&on);
+        // SAFETY: a whole function that takes nothing and answers in `eax`.
+        let number: extern "C" fn() -> u32 = unsafe { std::mem::transmute(base + ENTRY) };
+        let stop = AtomicBool::new(false);
+        let failed = std::thread::scope(|s| {
+            let callers: Vec<_> = (0..3)
+                .map(|_| {
+                    s.spawn(|| {
+                        let mut seen = [0u64; 2];
+                        while !stop.load(Ordering::Relaxed) {
+                            match number() {
+                                0x1111_1111 => seen[0] += 1,
+                                0x2222_2222 => seen[1] += 1,
+                                mixed => return Err(mixed),
+                            }
+                            // Not always inside the bytes, as no thread of the client is.
+                            for i in 0..64 {
+                                std::hint::black_box(i);
+                            }
+                        }
+                        Ok(seen)
+                    })
+                })
+                .collect();
+            let mut failed = None;
+            for _ in 0..200 {
+                for (step, answer) in [(&on, 0x2222_2222), (&off, 0x1111_1111)] {
+                    // SAFETY: the page above is the image, and the patch is one whole number.
+                    let done =
+                        unsafe { apply_all(base..base + PAGE, base, std::slice::from_ref(step)) };
+                    if done.is_err() || number() != answer {
+                        failed = Some(format!("{done:?}, {:#x}", number()));
+                    }
+                }
+            }
+            stop.store(true, Ordering::Relaxed);
+            for caller in callers {
+                match caller.join().unwrap() {
+                    Ok(seen) => assert!(seen[0] + seen[1] > 0),
+                    Err(mixed) => failed = Some(format!("a call answered {mixed:#x}")),
+                }
+            }
+            failed
+        });
+        assert_eq!(failed, None);
+    }
+
+    /// A thread that never leaves the bytes: nothing of the switch is written, and the error says
+    /// why.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_patch_across_a_cache_line_is_refused_under_a_thread_that_stays_in_it() {
+        const PAGE: usize = 0x1000;
+        // `jmp` to itself across a line's end, then `ret`.
+        const LOOP: usize = 63;
+        const OTHER: usize = 0x200;
+        let base = code_page(PAGE, |code| {
+            code.fill(0xCC);
+            code[LOOP..LOOP + 3].copy_from_slice(&[0xEB, 0xFE, 0xC3]);
+        });
+        let image = base..base + PAGE;
+        let entered = AtomicUsize::new(0);
+        let (refused, bytes) = std::thread::scope(|s| {
+            s.spawn(|| {
+                // SAFETY: a function that takes and answers nothing, and returns once its jump
+                // goes on to the `ret`.
+                let stay: extern "C" fn() = unsafe { std::mem::transmute(base + LOOP) };
+                entered.store(1, Ordering::Release);
+                stay();
+            });
+            while entered.load(Ordering::Acquire) == 0 {
+                std::thread::yield_now();
+            }
+            // Until the thread is in the loop, not on its way there.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let switch = [
+                at_site(OTHER, &[0xCC], &[0x90]),
+                at_site(LOOP, &[0xEB, 0xFE], &[0x90, 0x90]),
+            ];
+            // SAFETY: the page above is the image.
+            let refused = unsafe { apply_all(image.clone(), base, &switch) };
+            let bytes = (bytes_at(base + OTHER, 1), bytes_at(base + LOOP, 2));
+            // One byte is one store: it lets the thread out.
+            let out = at_site(LOOP + 1, &[0xFE], &[0x00]);
+            // SAFETY: as above; the jump then goes to the `ret`.
+            unsafe { apply_all(image.clone(), base, &[out]) }.unwrap();
+            (refused, bytes)
+        });
+        let Err(TweakError::Held(why)) = &refused else {
+            panic!("{refused:?}");
+        };
+        assert!(why.contains("inside the patch site"), "{why}");
+        assert_eq!(
+            bytes,
+            (vec![0xCC], vec![0xEB, 0xFE]),
+            "something was written"
+        );
+    }
+
+    /// A switch goes in whole or not at all, across a line, across two pages, and with a patch no
+    /// single store writes.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_switch_with_a_crossing_patch_is_written_whole_or_not_at_all() {
+        const SIZE: usize = 0x2000;
+        let base = code_page(SIZE, |code| {
+            for (i, byte) in code.iter_mut().enumerate() {
+                *byte = i as u8;
+            }
+        });
+        let image = base..base + SIZE;
+        let shipped =
+            |site: usize, len: usize| (site..site + len).map(|i| i as u8).collect::<Vec<u8>>();
+        let good = [(0x10, 4), (0x7E, 4), (0xFFE, 4), (0x203, 5)]
+            .map(|(site, len)| at_site(site, &shipped(site, len), &vec![0xAA; len]));
+        let untouched = |why: &str| {
+            assert_eq!(bytes_at(base, SIZE), shipped(0, SIZE), "{why}");
+        };
+        let mut bad = good.to_vec();
+        bad.push(at_site(0x300, &[1, 2], &[3, 4]));
+        let put = |patches: &[Patch]| {
+            // SAFETY: the region above is the image, and nothing runs it.
+            unsafe { apply_all(image.clone(), base, patches) }
+        };
+        assert_eq!(put(&bad), Err(TweakError::Changed(vec![0x00, 0x01])));
+        untouched("one site holds other bytes");
+        bad[4] = at_site(SIZE - 1, &[0xFF, 0], &[1, 1]);
+        assert_eq!(put(&bad), Err(TweakError::OutOfImage));
+        untouched("one site is outside");
+        for _ in 0..3 {
+            put(&good).unwrap();
+            for p in &good {
+                assert_eq!(bytes_at(base + p.site, p.len), p.patched());
+            }
+            // Once more over its own bytes: nothing to write, no error.
+            put(&good).unwrap();
+            put(&good.map(|p| undone(&p))).unwrap();
+            untouched("taken out again");
+        }
+    }
+
     #[test]
     fn color_sighted_is_three_patches_all_or_none() {
         let mut t = Tweaks::missed("not found");
@@ -1295,7 +1495,45 @@ enabled = true
         &pe.section_data(s).expect("section bytes")[off..off + len]
     }
 
-    /// Every tweak resolves on real builds, and its site holds the bytes it ships. Runs only when
+    /// Writes `patches` over a copy of the build's own bytes, each at the place in a page it has
+    /// in the client, and takes them out again.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn on_and_off(pe: &crate::pe::Pe<'_>, switch: Switch, patches: &[Patch]) {
+        const PAGE: usize = 0x1000;
+        // Two pages for each patch, which may lie across both.
+        let here: Vec<Patch> = patches
+            .iter()
+            .enumerate()
+            .map(|(n, p)| Patch {
+                site: 2 * PAGE * n + p.site % PAGE,
+                ..*p
+            })
+            .collect();
+        let size = 2 * PAGE * patches.len();
+        let base = code_page(size, |code| {
+            for (p, h) in patches.iter().zip(&here) {
+                code[h.site..h.site + h.len].copy_from_slice(at(pe, p.site, p.len));
+            }
+        });
+        let back: Vec<Patch> = here.iter().map(undone).collect();
+        for _ in 0..2 {
+            // SAFETY: the region above is the image, and nothing runs it.
+            unsafe { apply_all(base..base + size, base, &here) }
+                .unwrap_or_else(|e| panic!("{switch:?}: {e}"));
+            for h in &here {
+                assert_eq!(bytes_at(base + h.site, h.len), h.patched(), "{switch:?}");
+            }
+            // SAFETY: as above.
+            unsafe { apply_all(base..base + size, base, &back) }
+                .unwrap_or_else(|e| panic!("{switch:?}: {e}"));
+            for h in &here {
+                assert_eq!(bytes_at(base + h.site, h.len), h.shipped(), "{switch:?}");
+            }
+        }
+    }
+
+    /// Every tweak resolves on real builds, and its site holds the bytes it ships; on
+    /// Windows each goes in and out of a copy of its bytes too. Runs only when
     /// `PHOECORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`): client
     /// binaries never go into the repository.
     #[test]
@@ -1328,13 +1566,15 @@ enabled = true
                 .into_iter()
                 .chain([Switch::QuickReactions(8)])
             {
-                for p in s.patches(tweaks).unwrap() {
-                    assert_eq!(check(&p, at(&pe, p.site, p.len)), Ok(true), "{name}: {s:?}");
-                    assert!(
-                        one_line(p.site, p.len),
-                        "{name}: {s:?}: crosses a cache line, apply refuses it ({p:?})"
-                    );
+                let patches = s.patches(tweaks).unwrap();
+                for p in &patches {
+                    assert_eq!(check(p, at(&pe, p.site, p.len)), Ok(true), "{name}: {s:?}");
+                    if !one_line(p.site, p.len) {
+                        eprintln!("{name}: {s:?}: {:#x} crosses a cache line", p.site);
+                    }
                 }
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                on_and_off(&pe, s, &patches);
             }
         }
     }
