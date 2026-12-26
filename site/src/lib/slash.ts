@@ -31,6 +31,9 @@ export function parseCommands(rs: string, module: string): Slash[] {
   return found;
 }
 
+/** Only on Android, where the settings page has no place to type: these pages are about the desktop. */
+const ANDROID_ONLY = ["blockword"];
+
 let cache: Slash[] | null = null;
 
 export function slashCommands(): Slash[] {
@@ -40,5 +43,6 @@ export function slashCommands(): Slash[] {
       const module = f.name === "mod.rs" ? f.parentPath.split(/[\\/]/).pop()! : f.name.replace(/\.rs$/, "");
       return parseCommands(readFileSync(join(f.parentPath, f.name), "utf8"), module);
     })
+    .filter((c) => !ANDROID_ONLY.includes(c.name))
     .sort((a, b) => a.name.localeCompare(b.name)));
 }
