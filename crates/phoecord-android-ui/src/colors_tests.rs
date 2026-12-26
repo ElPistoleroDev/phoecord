@@ -165,6 +165,43 @@ fn a_batch_stays_as_it_is_from_the_place_that_cannot_be_read() {
     }
 }
 
+/// Operation 12, as 359024 sends it while a chat is scrolled: behind a change of children, with
+/// more behind it.
+#[test]
+fn a_batch_with_a_12_in_the_middle_is_painted_to_its_end() {
+    let batch = |argb| {
+        encode(&[
+            update(1, "background", int(argb)),
+            Op::ChildEdits {
+                id: 5,
+                edits: vec![ops::Edit {
+                    keep: 0,
+                    del: 0,
+                    ins: vec![1, 2],
+                }],
+            },
+            Op::Update {
+                id: 0,
+                props: Vec::new(),
+            },
+            update(2, "background", int(argb)),
+        ])
+    };
+    // The empty change is where the 12 goes: `encode` does not write one.
+    let with_12 = |batch: Vec<u8>| {
+        let hole = [2, 0, 0, 0, 0, 0, 0];
+        let at = batch.windows(hole.len()).position(|w| w == hole).unwrap();
+        let named = [12, 5, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0];
+        [&batch[..at], &named, &batch[at + hole.len()..]].concat()
+    };
+    let (theirs, ours) = (batch(0xff1a_1a1e), batch(0xff16_181d));
+    let theirs = with_12(theirs);
+    let kinds = decode(&theirs).unwrap();
+    assert!(matches!(&kinds[2].1, Op::Named { id: 5, ids } if *ids == [1, 2]));
+    let got = colors("midnight").on_ops(Some(1), &theirs, false);
+    assert_eq!(got, Some(with_12(ours)));
+}
+
 /// Numbers like dice, the same at each run.
 struct Dice(u64);
 
