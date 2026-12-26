@@ -453,7 +453,6 @@ impl TimezoneDb {
         Some(author)
     }
 
-    /// The `/phoecord timezone` command. Register it with `Commands::with`.
     /// `/phoecord timezone`.
     fn run_command(&self, host: &mut dyn Host, args: &Args) -> String {
         let mine = read_mine(host);
@@ -516,6 +515,7 @@ impl TimezoneDb {
         }
     }
 
+    /// The `/phoecord timezone` command. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
         kept_answer(
             PLUGIN_ID,
