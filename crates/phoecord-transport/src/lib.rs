@@ -40,7 +40,9 @@ pub mod timers;
 
 use config::Config;
 use host::{ProxyHost, Shared};
-use phoecord_core::{EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, UiEvent, Val, message_facts};
+use phoecord_core::{
+    Event, EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, UiEvent, Val, message_facts,
+};
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::{Chain, Outcome};
 use std::sync::{Arc, Mutex, RwLock};
@@ -414,6 +416,58 @@ impl Engine {
             effects.frames.extend(local.frames);
         }
         (outcome, effects)
+    }
+
+    /// Whether a plugin will wait for the network inside [`Engine::on_request_as`] with this
+    /// request, for a transport that may not wait where it gets one.
+    pub fn request_waits(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        body: &mut Option<Val>,
+    ) -> bool {
+        let kind = EventKind::RestRequest { method, route };
+        let event = Event::RestRequest {
+            method,
+            route,
+            body: body.as_mut(),
+        };
+        self.waits(session, route, query, &kind, &event)
+    }
+
+    /// [`Engine::request_waits`] for [`Engine::on_response_as`] with this answer.
+    pub fn response_waits(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        status: u16,
+        body: &mut Val,
+    ) -> bool {
+        let kind = EventKind::RestResponse { method, route };
+        let event = Event::RestResponse {
+            method,
+            route,
+            status,
+            body,
+        };
+        self.waits(session, route, query, &kind, &event)
+    }
+
+    fn waits(
+        &self,
+        session: Option<u64>,
+        route: &str,
+        query: Option<&str>,
+        kind: &EventKind,
+        event: &Event<'_>,
+    ) -> bool {
+        let cfg = self.cfg();
+        let mut host = self.rest_host(&cfg, session, route, query);
+        self.chain.waits(&mut host, kind, event)
     }
 
     /// The user deleted a message (task 2.3.6): a [`LOCAL_DELETE_EVENT`] dispatch for every plugin

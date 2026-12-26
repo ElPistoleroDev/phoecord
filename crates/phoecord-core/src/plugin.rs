@@ -1329,6 +1329,13 @@ pub trait Plugin: Send + Sync {
     fn menu_label(&self, _entry: &str) -> Option<&'static str> {
         None
     }
+    /// Whether [`Plugin::on_event`] will wait for the network (`Host::rest`) with this request or
+    /// answer. Asked only where such an event has to move to a thread that may wait (Android: the
+    /// client's own thread brings the answer); then `on_event` gets it there. Changes nothing the
+    /// client or Discord sees. Default: no.
+    fn waits(&self, _host: &mut dyn Host, _event: &Event<'_>) -> bool {
+        false
+    }
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict;
 }
 

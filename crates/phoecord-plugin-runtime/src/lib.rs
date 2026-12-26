@@ -447,6 +447,16 @@ impl Chain {
         })
     }
 
+    /// Whether a running plugin says of this event that it will wait for the network
+    /// ([`Plugin::waits`]). One that panics here does not wait.
+    pub fn waits(&self, host: &mut dyn ChainHost, kind: &EventKind, event: &Event<'_>) -> bool {
+        self.active().iter().filter(|p| p.wants(kind)).any(|p| {
+            host.begin_plugin(&p.manifest().id);
+            host.set_fetch_hosts(&p.manifest().fetch);
+            catch_unwind(AssertUnwindSafe(|| p.waits(&mut *host, event))).unwrap_or(false)
+        })
+    }
+
     /// A client → server gateway payload through the chain.
     pub fn send(&self, host: &mut dyn ChainHost, op: i64, payload: &mut Val) -> Outcome {
         self.run(host, &EventKind::Send { op }, |p, h| {
