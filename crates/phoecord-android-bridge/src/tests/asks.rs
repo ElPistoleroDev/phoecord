@@ -532,3 +532,37 @@ fn dearrow_names_a_video_a_moment_after_its_message() {
     let new = test.records(GUEST, &[answer(8, 200, page.as_bytes())]);
     assert_eq!(body(&new[0])[0]["embeds"][0]["title"], "calm");
 }
+
+#[test]
+fn a_link_you_receive_gets_a_preview_from_the_mirror() {
+    let page = r#"<html><head><meta property="og:title" content="Somebody (@a)">
+        <meta property="og:description" content="the post"></head></html>"#;
+    let net = asks().with_fetch(Box::new(|call| {
+        assert_eq!(call.url, "https://fixupx.com/a/status/1");
+        Ok(crate::Fetched {
+            status: 200,
+            headers: vec![("content-type".into(), "text/html".into())],
+            body: page.into(),
+        })
+    }));
+    let test = Test::asking(vec![Box::new(p::fix_embeds::FixEmbeds::new())], net);
+    let mut config = (*test.bridge.engine.cfg()).clone();
+    let on = config.set_plugin_setting("fix_embeds", "fixReceived", true.into());
+    on.unwrap();
+    test.bridge.engine.apply(config);
+    test.client(GUEST, 7, TOKEN);
+    test.passes(ready(ME, 10));
+    let message = chat(10, 70088, "https://x.com/a/status/1");
+    test.passes(event("MESSAGE_CREATE", 2, message));
+    let mut updates = Vec::new();
+    let end = Instant::now() + PATIENCE;
+    while updates.is_empty() {
+        assert!(Instant::now() < end, "no preview");
+        test.while_asking(|_| ());
+        updates = test.bridge.take_events(GUEST);
+    }
+    let update = body(&updates[0]);
+    assert_eq!(update["d"]["id"], "70088");
+    let embed = update["d"]["embeds"][0].to_string();
+    assert!(embed.contains("the post"), "{embed}");
+}
