@@ -13,6 +13,7 @@
 //! Vencord's has none.
 
 use crate::bounded::Bounded;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -127,17 +128,6 @@ impl Default for ReplyTimestamp {
     }
 }
 
-/// `GET /channels/{id}/messages`: the history the client loads.
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    method == "GET"
-        && parts.next() == Some("channels")
-        && parts.next().is_some()
-        && parts.next() == Some("messages")
-        && parts.next().is_none()
-}
-
 impl Plugin for ReplyTimestamp {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -146,7 +136,7 @@ impl Plugin for ReplyTimestamp {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE"),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -162,7 +152,7 @@ impl Plugin for ReplyTimestamp {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 body.as_list().iter().for_each(|m| self.see(m, true));
             }
             Event::Dispatch { name, payload, .. } => {
@@ -271,8 +261,8 @@ mod tests {
             method: "GET",
             route
         }));
-        assert!(!is_history("POST", route));
-        assert!(!is_history("GET", "/channels/2/messages/5"));
+        assert!(!lists_messages("POST", route));
+        assert!(!lists_messages("GET", "/channels/2/messages/5"));
         let mut body = j(&format!(
             r#"[{{"id":"{REPLY}","referenced_message":{{"id":"{EARLIER}"}}}}]"#
         ));

@@ -29,6 +29,7 @@ use crate::state::{
     Guilds, Quiet, Shared, Users, VoiceStates, dispatch_data, is_one_of, private_channels,
     recipient_ids,
 };
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{BTreeMap, HashMap};
 
@@ -376,7 +377,7 @@ impl Plugin for UserVoiceShow {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => wanted(name) || is_message(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -402,7 +403,7 @@ impl Plugin for UserVoiceShow {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let mut state = self.state.lock();
                 body.as_list().iter().for_each(|m| state.see_message(m));
             }
@@ -414,15 +415,6 @@ impl Plugin for UserVoiceShow {
 
 fn is_message(name: &str) -> bool {
     matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
-}
-
-fn is_history(method: &str, route: &str) -> bool {
-    method == "GET"
-        && route.starts_with("/channels/")
-        && route
-            .split('?')
-            .next()
-            .is_some_and(|p| p.ends_with("/messages"))
 }
 
 #[cfg(test)]

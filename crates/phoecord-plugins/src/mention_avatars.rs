@@ -24,6 +24,7 @@
 
 use crate::bounded::Bounded;
 use crate::state::dispatch_data;
+use phoecord_core::route::{is_preload, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -239,6 +240,9 @@ fn each_user(v: &Val, f: &mut dyn FnMut(u64, &Val)) {
 
 /// The routes whose answers carry users.
 fn wanted_route(method: &str, route: &str) -> bool {
+    if is_preload(method, route) {
+        return true;
+    }
     if method != "GET" {
         return false;
     }
@@ -324,13 +328,12 @@ impl Plugin for MentionAvatars {
     fn on_event(&self, _: &mut dyn Host, event: Event<'_>) -> Verdict {
         if !self.avatars.hooked() {
             if let Event::RestResponse {
-                method: "GET",
+                method,
                 route,
                 status: 200..=299,
                 body,
             } = event
-                && route.trim_end_matches('/').ends_with("/messages")
-                && phoecord_core::route::message_route_channel(route).is_some()
+                && lists_messages(method, route)
             {
                 self.avatars.relay_mentions(body);
             }

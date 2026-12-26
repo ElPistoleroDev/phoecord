@@ -58,7 +58,7 @@ use crate::commands::{
 use crate::music_rich_presence::encode_component;
 use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::route::message_route_channel;
+use phoecord_core::route::{lists_messages, message_route_channel};
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
     ModalItem, Plugin, UiEvent, Val, Verdict,
@@ -1185,12 +1185,6 @@ fn answer(host: &dyn Host, result: Result<Translation, String>) -> String {
     }
 }
 
-/// A page of a channel's messages.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 fn is_send(method: &str, route: &str) -> bool {
     let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
     method == "POST" && matches!(seg.as_slice(), ["channels", _, "messages"])
@@ -1725,7 +1719,7 @@ impl Plugin for Translate {
                 is_interaction(method, route) || is_send(method, route)
             }
             EventKind::RestResponse { method, route } => {
-                is_send(method, route) || is_history(method, route)
+                is_send(method, route) || lists_messages(method, route)
             }
             EventKind::Dispatch { name } => {
                 matches!(
@@ -1871,7 +1865,7 @@ impl Plugin for Translate {
                 route,
                 status: 200..=299,
                 body,
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 for message in body.as_list() {
                     self.translations.seen(message);
                 }

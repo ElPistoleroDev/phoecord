@@ -15,7 +15,7 @@
 //! needs: a button on the player (a Phase 2 UI hook), and a host call that saves a file.
 
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::route::message_route_channel;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
@@ -198,11 +198,7 @@ impl Plugin for VoiceDownload {
                     "MESSAGE_CREATE" | "MESSAGE_UPDATE" | "MESSAGE_DELETE"
                 )
             }
-            EventKind::RestResponse { method, route } => {
-                *method == "GET"
-                    && route.trim_end_matches('/').ends_with("/messages")
-                    && message_route_channel(route).is_some()
-            }
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }

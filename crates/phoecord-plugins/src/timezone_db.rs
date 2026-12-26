@@ -545,7 +545,7 @@ impl Plugin for TimezoneDb {
             EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | TIMER_EVENT),
             EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::RestResponse { method, route } => {
-                crate::anti_rickroll::is_history(method, route)
+                phoecord_core::route::lists_messages(method, route)
             }
             EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,

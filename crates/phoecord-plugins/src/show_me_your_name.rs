@@ -336,6 +336,7 @@ pub(crate) fn rest_shape(method: &str, route: &str) -> Option<RestShape> {
         ("POST", ["guilds", g, "members-search"]) => (RestKind::MembersSearch, num(g)),
         ("GET", ["users", u, "profile"]) if num(u).is_some() => (RestKind::Profile, None),
         ("GET", ["channels", _, "messages"]) => (RestKind::Messages, None),
+        ("POST", ["channels", "preload-messages"]) => (RestKind::Messages, None),
         ("GET", ["channels", _, "pins"]) => (RestKind::Messages, None),
         ("GET", ["channels", _, "messages", "pins"]) => (RestKind::PinItems, None),
         ("GET", ["channels", _, "messages", "search"]) => (RestKind::Search, None),

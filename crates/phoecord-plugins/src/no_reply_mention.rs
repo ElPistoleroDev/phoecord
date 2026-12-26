@@ -27,6 +27,7 @@
 //! Not ported: `inverseShiftReply`. Holding Shift is a keyboard state of the client; the request
 //! does not say whether it was held.
 
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -108,12 +109,6 @@ fn is_send(method: &str, route: &str) -> bool {
     method == "POST" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
-/// `GET /channels/{id}/messages`.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 fn dispatch_matches(name: &str) -> bool {
     matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
 }
@@ -143,7 +138,7 @@ impl Plugin for NoReplyMention {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::RestRequest { method, route } => is_send(method, route),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             EventKind::Dispatch { name } => dispatch_matches(name),
             _ => false,
         }
@@ -166,7 +161,7 @@ impl Plugin for NoReplyMention {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let mut seen = self.seen.lock().unwrap();
                 for m in body.as_list() {
                     seen.remember(m);
@@ -327,7 +322,7 @@ mod tests {
         assert!(is_send("POST", "/channels/9/messages"));
         assert!(!is_send("POST", "/channels/9/messages/1"));
         assert!(!is_send("GET", "/channels/9/messages"));
-        assert!(is_history("GET", "/channels/9/messages"));
+        assert!(lists_messages("GET", "/channels/9/messages"));
         assert!(dispatch_matches("MESSAGE_UPDATE"));
         assert!(!dispatch_matches("MESSAGE_DELETE"));
         let p = NoReplyMention::new();

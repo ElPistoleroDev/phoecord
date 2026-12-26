@@ -43,6 +43,7 @@
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::Shared;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, ModalItem, Plugin, UiEvent,
     Val, Verdict,
@@ -1053,18 +1054,6 @@ impl State {
     }
 }
 
-/// `GET /channels/{id}/messages`.
-pub(crate) fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route
-        .split('?')
-        .next()
-        .unwrap_or("")
-        .trim_matches('/')
-        .split('/')
-        .collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 fn wanted(name: &str) -> bool {
     matches!(
         name,
@@ -1155,7 +1144,7 @@ impl Plugin for AntiRickroll {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => wanted(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             EventKind::Ui { name } => *name == "menu_action",
             _ => false,
         }
@@ -1182,7 +1171,7 @@ impl Plugin for AntiRickroll {
                 route,
                 status,
                 body,
-            } if is_history(method, route) && (200..300).contains(&status) => {
+            } if lists_messages(method, route) && (200..300).contains(&status) => {
                 let rules = Rules::of(host);
                 let mut st = self.state.lock();
                 for m in body.as_list() {

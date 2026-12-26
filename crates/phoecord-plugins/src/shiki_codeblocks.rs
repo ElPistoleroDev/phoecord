@@ -16,6 +16,7 @@
 //! `customTheme` (a theme file at a link) is read as a setting but not fetched.
 
 use crate::bounded::Bounded;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -985,17 +986,6 @@ impl Default for ShikiCodeblocks {
     }
 }
 
-/// `GET /channels/{id}/messages`: the history the client loads.
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    method == "GET"
-        && parts.next() == Some("channels")
-        && parts.next().is_some()
-        && parts.next() == Some("messages")
-        && parts.next().is_none()
-}
-
 impl Plugin for ShikiCodeblocks {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -1004,7 +994,7 @@ impl Plugin for ShikiCodeblocks {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE"),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -1021,7 +1011,7 @@ impl Plugin for ShikiCodeblocks {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => body.as_list().iter().for_each(|m| self.see(m)),
+            } if lists_messages(method, route) => body.as_list().iter().for_each(|m| self.see(m)),
             Event::Dispatch { name, payload, .. } => {
                 if let Some(d) = payload.get("d")
                     && matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")

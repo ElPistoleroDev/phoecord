@@ -38,6 +38,7 @@
 
 use crate::bounded::Bounded;
 use crate::permissions_viewer::{MANAGE_MESSAGES, Permissions, SEND_MESSAGES, shared_permissions};
+use phoecord_core::route::lists_messages;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MessageCommand, Plugin, UiEvent, Val, Verdict,
 };
@@ -319,17 +320,6 @@ pub fn channel_of(message: u64) -> Option<u64> {
         .filter(|c| *c != 0)
 }
 
-/// `GET /channels/{id}/messages`: the history the client loads.
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    method == "GET"
-        && parts.next() == Some("channels")
-        && parts.next().is_some()
-        && parts.next() == Some("messages")
-        && parts.next().is_none()
-}
-
 pub struct MessageClickActions {
     manifest: Manifest,
     notes: Arc<MessageNotes>,
@@ -454,7 +444,7 @@ impl Plugin for MessageClickActions {
                 matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
                     || crate::permissions_viewer::Permissions::learns_from(name)
             }
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             EventKind::Ui { name } => *name == "message_click",
             _ => false,
         }
@@ -487,7 +477,7 @@ impl Plugin for MessageClickActions {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 body.as_list().iter().for_each(|m| self.notes.see(m));
             }
             Event::Dispatch { name, payload, .. } => {

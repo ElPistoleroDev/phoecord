@@ -14,6 +14,7 @@
 //! hovered.
 
 use crate::bounded::Bounded;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -156,17 +157,6 @@ impl Default for ShowTimeoutDuration {
     }
 }
 
-/// `GET /channels/{id}/messages`: the history the client loads.
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    method == "GET"
-        && parts.next() == Some("channels")
-        && parts.next().is_some()
-        && parts.next() == Some("messages")
-        && parts.next().is_none()
-}
-
 impl Plugin for ShowTimeoutDuration {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -178,7 +168,7 @@ impl Plugin for ShowTimeoutDuration {
                 *name,
                 "MESSAGE_CREATE" | "GUILD_MEMBER_UPDATE" | "GUILD_MEMBERS_CHUNK"
             ),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -197,7 +187,7 @@ impl Plugin for ShowTimeoutDuration {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 body.as_list()
                     .iter()
                     .for_each(|m| self.see_message(host, m));
