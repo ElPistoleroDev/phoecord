@@ -54,7 +54,7 @@ Confirmed: the three methods named in `android-facts.md`, the modules `Networkin
 
 Read from the host library and the app's Java; the code is built and tested on a desktop, **not run on a phone**.
 
-- **Rust to Java.** The host library calls `GuestHost.invoke` through `CallObjectMethodA` of ART's JNI table, the one entry we replace. Batches of drawing operations go through `CallVoidMethodA` to `applyOps` and never reach us.
+- **Rust to Java.** The host library calls `GuestHost.invoke` through `CallObjectMethodA` of ART's JNI table, the first of two entries we replace. Drawing operations come the same way behind four zero bytes, or through `CallVoidMethodA` to `applyOps`, the second one; only the settings page looks at them (below).
 - **Java to Rust.** `nativeDispatch` and `nativeDestroy` are exports of the host library, bound by name. `RegisterNatives` binds them to ours, which call the exports.
 - **An answer of our own.** Rust takes events only on its own thread and not from inside its call. `GuestHost.turnFailed()` queues a task that calls `nativeDispatch` with an empty array on that thread; ours exchanges the empty array for the answer. A request is held back only once the answer is queued.
 - **A miss** (a class, a method, the table of names, the engine) leaves Discord as if we were not there, with one line in the log. Requests before the first event a guest gets pass too.
@@ -68,6 +68,46 @@ Read from the host library and the app's Java; the code is built and tested on a
 - **Two bad starts.** Each start asks Android how the last one ended (Android 11 and later). After two in a row that crashed or hung within 75 seconds, all plugins are switched off in `config.toml`, with a line in the log. An app swiped away or closed for memory does not count. On Android 9 and 10 this does not work.
 - Gateway messages of plugins to Discord have no way out here yet. Which other plugins run here, and what the rest lack: [`android-plugins.md`](android-plugins.md).
 - The log is also in logcat: `adb logcat -s PhoeCord`.
+
+## The settings page (5.4.1)
+
+A "PhoeCord" row in Discord's own Settings, and behind it a page with a switch for each plugin. Built and tested on a desktop against a small Java of our own; **not run on Android yet**. The code is `phoecord-android-ui`, the calls are in `phoecord-loader-android`.
+
+- **Drawing.** Phoenix's Rust sends batches: a version byte, then operations that create, change, order and delete numbered views (`navigator`, `view`, `text`, `image`, `scroll` and others). Java sends events back in `nativeDispatch`: `00 00 00 00 01 01`, the view, the event, its value.
+- **The row.** The list of settings is known by its row `settings.row.logout`. The batch that draws it gets our views (numbers from `0x50000000` on) and a list of children with ours in it, right behind the search box. As Rust never learns of our row, every later change it makes to that list is written anew with ours in it.
+- **The page** is one more page on the navigator Settings are on. Back, by the arrow or by a gesture, is ours while the page is open. When Rust moves that navigator by itself, our page closes.
+- **A switch** writes `config.toml` and takes effect at once, like `/phoecord toggle`. `commands` is not in the list. A plugin switched by the chat command while the page is open shows it after the next press or when the page is opened again.
+- **Threads.** Our drawing goes out at the end of a `nativeDispatch`, after Discord's own has returned: that is the thread `wasm-guest`, on which Rust draws too, so the two cannot cross and Rust is in no call. If that is not so (the main thread, Settings drawn on another thread, a dispatch inside a call), nothing is drawn or a later turn is asked for.
+- **Names.** Views have their own table of names, not the one of modules and methods: the numbers of properties and events are places in it. It is read from the dex at start, as the strings one method loads one by one, starting with `absolute` and `accessibilityActions`.
+- **Colours** are taken from the rows and the header Discord has just drawn, so the page fits the theme. When the theme is changed while Settings are open, ours follows only after Settings are opened again.
+- **Nothing is drawn**, with one line in the log, when: the table is not found or a name is missing, a property holds another kind of value than it should, the list is laid out another way, its navigator or the pages on it are not known, or a batch cannot be read. After two bad starts in a row the page is left out for that start. `/phoecord` works in all these cases.
+
+What stays bound to a build, and fails as above when it changes:
+
+- the format of the batches: the version byte 1, operations 1 to 10, value tags 0 to 12, and the form of view events;
+- the first two names of the table, and that one method loads all of it in order. I know this form from build 360208; that 361205 and 359024 have it is **not checked** (`tests/android_names.rs` with `PHOECORD_PHOENIX_ANDROID_APK` tells);
+- the id `settings.row.logout`, three levels below the list, and a list that is not a virtual one;
+- `GuestHost.applyOps([BI)V` and `invoke`;
+- the names of three pictures (`res://ic_mana_puzzle_piece`, `ic_mana_chevron_small_right`, `ic_mana_arrow_large_left`), sizes and the switch's colours. A wrong one looks bad but breaks nothing.
+
+### To try in an emulator
+
+`adb logcat -s PhoeCord` beside each step.
+
+| Step | Expected |
+|:--|:--|
+| Start Discord with Phoenix | `engine ready, on the bridge`, then `settings page: ready`. `no settings page: …` names what was not found |
+| Open Settings (or `adb shell am start -a android.intent.action.VIEW -d discord://app/settings com.discord`) | A "PhoeCord" row at the top, under the search box; `settings page: PhoeCord is in Settings`. Otherwise a line `settings page: …, no PhoeCord in Settings` says why |
+| Scroll Settings, search in them, go into one of Discord's pages and back | The row stays once and in its place, Discord's rows work |
+| Press the row | The page opens: arrow and title under the status bar, NoTrack and MessageLogger with switches, both as in `/phoecord plugins` |
+| Switch MessageLogger off, delete a message from another device | The switch moves at once; the message goes away |
+| Switch it on again, restart Discord, open the page | The switch is as it was left |
+| Go back by the arrow, then once more by the system's gesture and button | Settings are there each time, a second back leaves Settings |
+| With the page open: open a link to a channel, a push notification, turn the screen, go to another app and return | Discord goes where it should; no crash, no page left over |
+| Change the theme, open Settings again | Row and page have the new colours |
+| Close and open Settings ten times | One row each time, no `Discord draws from a second thread` in the log |
+
+Views have resource ids (`phoecord.entry`, `phoecord.no_track`, `phoecord.message_logger`, `phoecord.back`), so `adb shell uiautomator dump` finds them.
 
 ## The event table
 
@@ -107,4 +147,5 @@ A filter there does not stop these, so NoTrack on Android must not promise "no t
 - Does Phoenix take a changed event whose `rawLength` is no longer its length, and events of ours without `s`?
 - **First of all:** is the gateway JSON on Android? The library can do ETF too.
 - What do the host's checks for unexpected libraries do? Only their names were seen (`integrity_native_libs`, `unexpected_libs`).
+- Does Java take our views, and does Rust draw on `wasm-guest` only (see "The settings page")?
 - Does an OTA update of `libapp.so` (now that we know how one is applied and found, "Discord's own update of `libapp.so`" above) land on top of our patched split, and does it undo the `DT_NEEDED` rename?
