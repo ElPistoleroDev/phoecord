@@ -537,3 +537,32 @@ fn original_images_come_from_the_cdn_once_the_option_is_on() {
     );
     assert_eq!(url(&test), "cdn.discordapp.com");
 }
+
+#[test]
+fn better_search_changes_a_search_by_tabs_at_once() {
+    let better = vec![Box::new(p::better_search::BetterSearch::new()) as Box<dyn Plugin>];
+    let test = holding(better, Vec::new());
+    let search = |id, content: &str| {
+        let body = json!({"tabs": {"messages": {"content": content, "limit": 25}}});
+        let path = "/guilds/1/messages/search/tabs";
+        call(id, "POST", path, &JSON, body.to_string().as_bytes())
+    };
+    let sent = test
+        .bridge
+        .on_invoke(Some(GUEST), &search(2, "slop:3 hello"));
+    let Invoke::Replace(new) = sent else {
+        panic!("{sent:?}");
+    };
+    let new = Frame::parse(&new).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(new.body).unwrap(),
+        json!({"tabs": {"messages": {"content": "hello", "limit": 25, "slop": 3}}})
+    );
+    let plain = test.bridge.on_invoke(Some(GUEST), &search(3, "hello"));
+    assert_eq!(plain, Invoke::Pass);
+    let form =
+        "POST /guilds/?/messages/search/tabs, body {tabs {messages {content text, limit number}}}";
+    let told = ["changed by a plugin", "goes as it is"].map(|what| format!("{form}: {what}"));
+    assert_eq!(test.bridge.take_searches(), told);
+    test.is_done();
+}

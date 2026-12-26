@@ -7,7 +7,7 @@ use crate::form::Form;
 use crate::guests::Asked;
 use crate::later::Later;
 use crate::wire::{self, Frame, HEADER, Reader};
-use crate::{Bridge, Invoke, Names};
+use crate::{Bridge, Invoke, Names, search};
 use phoecord_core::{
     Val,
     route::{route_of, split_query},
@@ -162,17 +162,29 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     }
     let (path, query) = split_query(url);
     let route = route_of(path);
+    let tell = |what: &str| {
+        if search::is_search(&route) {
+            let form = search::form(request.method, &route, query, call.body);
+            bridge.searches.saw(format!("{form}: {what}"));
+        }
+    };
     let mut content = Content::read(engine, &request, &call, &route);
     if let Some(guest) = guest {
         let body = &mut content.body;
         if bridge.later.has_room(guest)
             && engine.request_waits(request.account, request.method, &route, query, body)
         {
+            tell("held for a plugin");
             bridge.later.hold_request(guest, request.id, frame);
             return Some(Invoke::Held);
         }
     }
     let went = run(bridge, frame, &call, &request, &route, query, content);
+    tell(match went.invoke {
+        Invoke::Replace(_) => "changed by a plugin",
+        Invoke::Answer { .. } => "answered by a plugin",
+        _ => "goes as it is",
+    });
     remember(went.account, went.asked);
     bridge.keep(guest, went.effects);
     if went.command && matches!(went.invoke, Invoke::Answer { .. }) {

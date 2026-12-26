@@ -13,6 +13,7 @@ mod guests;
 mod later;
 mod names;
 mod request;
+mod search;
 mod wire;
 
 use std::sync::Arc;
@@ -63,6 +64,7 @@ pub struct Bridge {
     guests: Guests,
     asks: Arc<Asks>,
     later: Later,
+    searches: search::Forms,
     lost_locals: AtomicU64,
     lost_frames: AtomicU64,
 }
@@ -82,6 +84,7 @@ impl Bridge {
             engine,
             guests: Guests::default(),
             later: Later::default(),
+            searches: search::Forms::default(),
             lost_locals: AtomicU64::new(0),
             lost_frames: AtomicU64::new(0),
         }
@@ -200,6 +203,11 @@ impl Bridge {
             locals: self.lost_locals.load(Ordering::Relaxed),
             frames: self.lost_frames.load(Ordering::Relaxed),
         }
+    }
+
+    /// The forms of the app's message searches not told yet, for the log: names, no values.
+    pub fn take_searches(&self) -> Vec<String> {
+        self.searches.take()
     }
 
     /// The account that surely has the channel or server `local` is about.
