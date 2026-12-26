@@ -152,7 +152,8 @@ fn user_serializer(ix: &Index<'_>, field_serializer: usize) -> Option<(usize, Ve
 }
 
 /// The `serialize_field` keys `steps` load: the key's address in the second argument, its length
-/// in the third, the field's address in the fourth.
+/// in the third, the field's address in the fourth. A first key written in place is
+/// [`first_key`]'s.
 fn keys(ix: &Index<'_>, steps: &[Step]) -> Vec<Key> {
     let (Some(key_reg), Some(len_reg), Some(value_reg)) =
         (ix.isa.arg(1), ix.isa.arg(2), ix.isa.arg(3))
@@ -167,7 +168,7 @@ fn keys(ix: &Index<'_>, steps: &[Step]) -> Vec<Key> {
                 return None;
             };
             if reg != key_reg {
-                return None;
+                return first_key(ix, steps, at);
             }
             // The length set for the same call: after the key up to the call, else before it
             // back to the last call.
@@ -200,6 +201,78 @@ fn keys(ix: &Index<'_>, steps: &[Step]) -> Vec<Key> {
             })
         })
         .collect()
+}
+
+/// The first key of a struct whose `serialize_field` is inlined (Canary 2.0.102222): there is no
+/// comma to write, so what is left of it is the key as an escaped string, a colon and the field:
+///
+/// ```text
+/// lea rdx, [writer + 8]; lea r8, ["id"]; mov r9d, 2; mov rcx, writer; call escaped_str
+/// lea rbx, [message + 0x1e8]; lea rdx, [":"]; ..; call write_all
+/// mov rcx, rbx; mov rdx, writer; call serialize
+/// ```
+fn first_key(ix: &Index<'_>, steps: &[Step], at: usize) -> Option<Key> {
+    let [arg0, arg1, key_reg, len_reg] = [0, 1, 2, 3].map(|n| ix.isa.arg(n));
+    let (arg0, arg1, key_reg, len_reg) = (arg0?, arg1?, key_reg?, len_reg?);
+    let Op::Addr { reg, target } = steps[at].op else {
+        return None;
+    };
+    if reg != key_reg {
+        return None;
+    }
+    let next_call = |from: usize| {
+        steps[from..]
+            .iter()
+            .take(NEAR)
+            .position(|step| matches!(step.op, Op::Call(_)))
+            .map(|n| from + n)
+    };
+    let escaped = next_call(at + 1)?;
+    let colon = next_call(escaped + 1)?;
+    let written = next_call(colon + 1)?;
+    let len = steps[at + 1..escaped]
+        .iter()
+        .find_map(|step| match step.op {
+            Op::Imm { reg, value } if reg == len_reg && (1..=32).contains(&value) => {
+                usize::try_from(value).ok()
+            }
+            _ => None,
+        })?;
+    let between = &steps[escaped + 1..colon];
+    between
+        .iter()
+        .any(|step| {
+            matches!(step.op, Op::Addr { reg, target }
+                if reg == arg1 && ix.image.read(target, 1) == Some(b":"))
+        })
+        .then_some(())?;
+    // The field's address waits in a register the colon's call keeps.
+    let held = steps[colon + 1..written]
+        .iter()
+        .find_map(|step| match step.op {
+            Op::Move { dst, src } if dst == arg0 => Some(src),
+            _ => None,
+        })?;
+    let formed = between
+        .iter()
+        .rev()
+        .find(|step| step.writes & (1 << held) != 0)?;
+    let field = match formed.op {
+        Op::Offset { base, offset, .. } if base != ix.isa.sp() && (0..FIELD).contains(&offset) => {
+            Field {
+                base,
+                offset,
+                indirect: false,
+            }
+        }
+        _ => return None,
+    };
+    let text = ix.image.read(target, len)?.to_vec();
+    text.iter().all(u8::is_ascii_graphic).then_some(Key {
+        at,
+        text,
+        field: Some(field),
+    })
 }
 
 /// The field address in `value` for the key loaded at `steps[at]`: formed within [`NEAR`] steps
@@ -257,5 +330,87 @@ fn field(steps: &[Step], at: usize, value: Reg, sp: Reg) -> Option<Field> {
             indirect: false,
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::{DataHits, Format, Image, Segment},
+        index::Isa,
+    };
+    use std::borrow::Cow;
+
+    const TEXT: usize = 0x10_0000;
+    /// How the message serializer writes `id` on Canary 2.0.102222, from `lea r8,["id"]` on; what
+    /// it calls is the `ret` at [`RET`], and the texts follow that.
+    const FIRST: [u8; 0x3C] = [
+        0x4C, 0x8D, 0x05, 0x36, 0, 0, 0, // lea r8,["id"]
+        0x41, 0xB9, 0x02, 0, 0, 0, // mov r9d,2
+        0x48, 0x89, 0xF9, // mov rcx,rdi
+        0xE8, 0x24, 0, 0, 0, // call escaped_str
+        0x48, 0x8D, 0x9E, 0xE8, 0x01, 0, 0, // lea rbx,[rsi+1E8h]
+        0x48, 0x8D, 0x15, 0x1C, 0, 0, 0, // lea rdx,[":"]
+        0x41, 0xB8, 0x01, 0, 0, 0, // mov r8d,1
+        0xE8, 0x0B, 0, 0, 0, // call write_all
+        0x48, 0x89, 0xD9, // mov rcx,rbx
+        0x48, 0x89, 0xFA, // mov rdx,rdi
+        0xE8, 0, 0, 0, 0, // call serialize
+        0xC3, 0xCC, 0xCC, // ret
+    ];
+    const RET: usize = 0x39;
+
+    fn first(code: &[u8]) -> Option<Key> {
+        let mut bytes = code.to_vec();
+        bytes.resize(0x3D, 0xCC);
+        bytes.extend(b"id:");
+        let image = Image {
+            path: "mock.exe".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![Segment {
+                addr: TEXT,
+                bytes: Cow::Owned(bytes),
+                executable: true,
+                writable: false,
+            }],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        let isa = Isa::X86_64 { win64: true };
+        let ix = Index::new(&image, isa);
+        let steps = crate::index::op::decode_head(&image, isa, TEXT, TEXT + RET + 1, 100);
+        first_key(&ix, &steps, 0)
+    }
+
+    #[test]
+    fn a_first_key_written_in_place_names_the_field_after_the_colon() {
+        let key = first(&FIRST).expect("the id");
+        assert_eq!(key.text, b"id");
+        let field = key.field.expect("its field");
+        assert_eq!(
+            (field.base, field.offset, field.indirect),
+            (6, 0x1e8, false)
+        );
+    }
+
+    #[test]
+    fn a_string_with_no_colon_after_it_is_no_key() {
+        let mut code = FIRST;
+        code[31] += 1; // the byte after the colon
+        assert!(first(&code).is_none());
+    }
+
+    #[test]
+    fn a_field_whose_address_is_not_known_is_no_key() {
+        let mut code = FIRST;
+        // `mov rbx,[rsi+1E8h]`: a pointer, not the field's address.
+        code[22] = 0x8B;
+        assert!(first(&code).is_none());
     }
 }
