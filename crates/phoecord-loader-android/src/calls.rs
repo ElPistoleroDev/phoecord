@@ -61,6 +61,7 @@ use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
 use crate::log;
 use crate::options;
+use crate::watch::Watch;
 
 /// The frame header, enough to tell whether the bridge wants the rest.
 const HEADER: usize = 16;
@@ -235,6 +236,8 @@ pub struct Calls {
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
+    /// The recorder of 5.4.3, off unless `config.toml` asks for it.
+    pub watch: Watch,
 }
 
 thread_local! {
@@ -294,6 +297,7 @@ impl Calls {
             asking: Alarm::new(),
             counts: Mutex::new(Counts::new()),
             screens: Mutex::default(),
+            watch: Watch::default(),
         }
     }
 
@@ -473,6 +477,8 @@ impl Calls {
         // SAFETY: by the contract above; ART checks `len` against the array.
         let bytes = unsafe { env::read_bytes(env, frame, len) }.ok()?;
         let batch = bytes.get(head.len()..)?;
+        self.watch
+            .see(|recorder| recorder.on_ops(guest, batch, Instant::now()));
         let changed = self.screens(|screens| screens.on_ops(guest, batch))?;
         // SAFETY: by the contract above.
         let array = unsafe { env::new_bytes(env, &[head, &changed].concat()) };
@@ -867,6 +873,8 @@ impl Calls {
             let Ok(mut bytes) = env::read_bytes(env, frame, len) else {
                 return;
             };
+            self.watch
+                .see(|recorder| recorder.on_dispatch(handle, &bytes, Instant::now()));
             let mut ours_out = false;
             match self.screens(|screens| screens.on_dispatch(handle, &bytes)) {
                 Rest::Same => {}
@@ -999,6 +1007,7 @@ impl Calls {
                 plugins.closed(handle);
             });
             lock(&self.screens).closed(handle);
+            self.watch.see(|recorder| recorder.closed(handle));
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host
         // library's own function gets its own arguments.

@@ -52,3 +52,5 @@ mod jvm;
 mod start;
 #[cfg(any(target_os = "android", test))]
 mod starts;
+#[cfg(any(target_os = "android", test))]
+mod watch;

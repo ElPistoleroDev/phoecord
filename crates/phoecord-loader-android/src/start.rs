@@ -3,7 +3,7 @@
 //! Afterwards the same thread fires the plugins' timers.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, anyhow, bail};
@@ -14,7 +14,7 @@ use crate::calls::Calls;
 use crate::env::{self, checked, clear_exception, jni};
 use crate::jvm::{self, Attached};
 use crate::starts::{self, Exit};
-use crate::{engine, hooks, log, notices};
+use crate::{engine, hooks, log, notices, watch};
 
 /// How long the app may take to make its `Application` object.
 const APPLICATION_WAIT: Duration = Duration::from_secs(30);
@@ -92,7 +92,7 @@ fn start() -> anyhow::Result<()> {
     let calls = unsafe { hooks::install(env, app.loader, bridge) }.context("bridge")?;
     log::line("engine ready, on the bridge");
     // SAFETY: as above.
-    let page = unsafe { page(env, app.loader, &app.base_apk, calls, all_off) };
+    let page = unsafe { page(env, &app, calls, all_off) };
     // The plugins work without it, and `/phoecord` switches them.
     log::line(&match page {
         Ok(()) => "settings page: ready".to_string(),
@@ -151,23 +151,22 @@ fn start_notices() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Lets PhoeCord into Discord's settings (5.4.1).
+/// Lets PhoeCord into Discord's settings (5.4.1), and starts the recorder of 5.4.3 if it is
+/// wanted, which sees the same drawing.
 ///
 /// # Safety
-/// `env` is this thread's, with no exception pending, and `loader` a live class loader.
-unsafe fn page(
-    env: *mut JNIEnv,
-    loader: jobject,
-    base_apk: &Path,
-    calls: &Calls,
-    all_off: bool,
-) -> anyhow::Result<()> {
+/// `env` is this thread's, with no exception pending, and `app` was got on it.
+unsafe fn page(env: *mut JNIEnv, app: &App, calls: &Calls, all_off: bool) -> anyhow::Result<()> {
     if all_off {
         bail!("two bad starts in a row, and it may be the reason");
     }
     // SAFETY: by the contract above; `calls` is there, so `install` has worked.
-    unsafe { hooks::watch_drawing(env, loader) }.context("applyOps")?;
-    let names = view_names(base_apk)?;
+    unsafe { hooks::watch_drawing(env, app.loader) }.context("applyOps")?;
+    let names = view_names(&app.base_apk)?;
+    // First: it is of use just when the page does not find its names.
+    if watch::wanted(&app.files) {
+        calls.watch.start(&names);
+    }
     calls.show_page(&names).map_err(|e| anyhow!(e))
 }
 

@@ -709,3 +709,36 @@ fn a_drawing_java_refuses_is_the_last() {
     assert!(s.vm.dispatched().is_empty(), "still not Rust's to see");
     assert_eq!(s.vm.references(), (1, 1));
 }
+
+/// The recorder of 5.4.3 sees drawing and events both ways, and nothing is different for it.
+#[test]
+fn the_recorder_changes_nothing_that_passes() {
+    let passes = |record: bool| {
+        let s = setup();
+        let host = s.known_host(1);
+        if record {
+            let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+            s.calls.watch.start(&names);
+        }
+        let entry = s.settings(host);
+        s.dispatch(1, &batch(&[b"theirs", &drawing::press(entry)]));
+        s.dispatch(1, &batch(&[&drawing::press(8)]));
+        let more = [&[1][..], &drawing::create(30, "view", None)].concat();
+        assert!(s.invoke(host, &[&DRAWING, &more[..]].concat()));
+        assert!(s.invoke(host, &[&DRAWING, &[1, 99][..]].concat()));
+        s.destroy(1);
+        (s.vm.received(), s.vm.dispatched())
+    };
+    assert_eq!(passes(true), passes(false));
+}
+
+#[test]
+fn a_recorder_that_panics_leaves_the_drawing_alone() {
+    let s = setup();
+    let host = s.known_host(1);
+    s.calls.watch.start(&["press".into()]);
+    s.calls.watch.see(|_| panic!("as the test wants"));
+    let entry = s.settings(host);
+    s.dispatch(1, &batch(&[&drawing::press(entry)]));
+    assert_eq!(s.vm.received().len(), 1, "the page still opens");
+}
