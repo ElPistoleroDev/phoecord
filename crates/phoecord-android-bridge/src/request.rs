@@ -5,6 +5,7 @@ use crate::asks::Seen;
 use crate::dispatch::Edit;
 use crate::form::Form;
 use crate::guests::Asked;
+use crate::later::Later;
 use crate::wire::{self, Frame, HEADER, Reader};
 use crate::{Bridge, Invoke, Names};
 use phoecord_core::{
@@ -12,7 +13,7 @@ use phoecord_core::{
     route::{route_of, split_query},
 };
 use phoecord_transport::{
-    RequestOutcome,
+    Effects, Engine, RequestOutcome,
     account::token_user_id,
     net_rules::{is_api_host, multipart_payload_json},
 };
@@ -129,11 +130,13 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
             bridge.guests.request(guest, request.id, account, asked);
         }
     };
+    if let Some(guest) = guest {
+        bridge.later.given_up(guest, request.id);
+    }
     if let Some(guest) = guest
         && bridge.asks.is_taken(guest, request.id)
     {
-        // As a request that failed: Rust may try again, with another number.
-        let event = answer(names, request.id, 0, &[])?;
+        let event = failed(names, request.id)?;
         return Some(Invoke::Answer { event });
     }
     let Some((host, url)) = api_url(request.url) else {
@@ -159,61 +162,145 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     }
     let (path, query) = split_query(url);
     let route = route_of(path);
-
-    // A body that is neither JSON nor a form around it is left alone: plugins see none and cannot
-    // change it.
-    let mut body = None;
-    if !call.body.is_empty() && engine.wants_request(request.method, &route) {
-        body = serde_json::from_slice(call.body).ok().map(Val::from_json);
-    }
-    let readable = body.is_some() || call.body.is_empty();
-    // A slash command may come as a form: plugins read it, and it is never edited.
-    let command = request.method == "POST" && route == "/interactions";
-    // Of a message with files plugins read and change `payload_json`.
-    let mut form = None;
-    if !readable && let Some(content_type) = request.content_type {
-        if command {
-            body = multipart_payload_json(content_type, call.body);
-        } else if engine.wants_request(request.method, &route) {
-            form = Form::read(content_type, call.body);
-            body = form.as_ref().map(|form| form.payload.clone());
+    let mut content = Content::read(engine, &request, &call, &route);
+    if let Some(guest) = guest {
+        let body = &mut content.body;
+        if bridge.later.has_room(guest)
+            && engine.request_waits(request.account, request.method, &route, query, body)
+        {
+            bridge.later.hold_request(guest, request.id, frame);
+            return Some(Invoke::Held);
         }
     }
-    let (outcome, effects) =
-        engine.on_request_as(request.account, request.method, &route, query, &mut body);
-    let wanted = matches!(outcome, RequestOutcome::Forward { .. })
-        && route.len() + query.map_or(0, str::len) <= MAX_REMEMBERED
-        && engine.wants_response(request.method, &route);
-    let asked = wanted.then(|| Asked {
-        account: request.account,
-        method: request.method.to_string(),
-        route: route.clone(),
-        query: query.map(str::to_string),
-    });
-    remember(request.account, asked);
-    bridge.keep(guest, effects);
-    if command && matches!(outcome, RequestOutcome::Reply { .. }) {
+    let went = run(bridge, frame, &call, &request, &route, query, content);
+    remember(went.account, went.asked);
+    bridge.keep(guest, went.effects);
+    if went.command && matches!(went.invoke, Invoke::Answer { .. }) {
         // It may have been `/phoecord toggle`.
         bridge.follow_config();
     }
-    match outcome {
-        RequestOutcome::Forward { changed: true } if readable || form.is_some() => {
-            let mut new = encode(&body?)?;
-            if let Some(form) = form {
-                new = form.with(call.body, &new);
+    Some(went.invoke)
+}
+
+/// The body of a request as plugins see it.
+struct Content {
+    /// Neither JSON nor a form around it: plugins see none, and it is left alone.
+    body: Option<Val>,
+    /// Of a message with files plugins read and change `payload_json`.
+    form: Option<Form>,
+    /// A slash command may come as a form: plugins read it, and it is never edited.
+    command: bool,
+    /// Whether a changed `body` can take the place of the old one.
+    readable: bool,
+}
+
+impl Content {
+    fn read(engine: &Engine, request: &Request<'_>, call: &Frame<'_>, route: &str) -> Content {
+        let mut body = None;
+        let wanted = engine.wants_request(request.method, route);
+        if !call.body.is_empty() && wanted {
+            body = serde_json::from_slice(call.body).ok().map(Val::from_json);
+        }
+        let readable = body.is_some() || call.body.is_empty();
+        let command = request.method == "POST" && route == "/interactions";
+        let mut form = None;
+        if !readable && let Some(content_type) = request.content_type {
+            if command {
+                body = multipart_payload_json(content_type, call.body);
+            } else if wanted {
+                form = Form::read(content_type, call.body);
+                body = form.as_ref().map(|form| form.payload.clone());
             }
-            with_body(frame, &call, &request, &new).map(Invoke::Replace)
+        }
+        Content {
+            body,
+            form,
+            command,
+            readable,
+        }
+    }
+}
+
+/// What plugins made of a request.
+pub struct Went {
+    pub account: Option<u64>,
+    /// Its answer is wanted.
+    pub asked: Option<Asked>,
+    pub effects: Effects,
+    pub invoke: Invoke,
+    /// It is a slash command.
+    pub command: bool,
+}
+
+/// Runs the plugins on a request.
+fn run(
+    bridge: &Bridge,
+    frame: &[u8],
+    call: &Frame<'_>,
+    request: &Request<'_>,
+    route: &str,
+    query: Option<&str>,
+    content: Content,
+) -> Went {
+    let engine = &bridge.engine;
+    let Content {
+        mut body,
+        form,
+        command,
+        readable,
+    } = content;
+    let (outcome, effects) =
+        engine.on_request_as(request.account, request.method, route, query, &mut body);
+    let wanted = matches!(outcome, RequestOutcome::Forward { .. })
+        && route.len() + query.map_or(0, str::len) <= MAX_REMEMBERED
+        && engine.wants_response(request.method, route);
+    let asked = wanted.then(|| Asked {
+        account: request.account,
+        method: request.method.to_string(),
+        route: route.to_string(),
+        query: query.map(str::to_string),
+    });
+    let invoke = match outcome {
+        RequestOutcome::Forward { changed: true } if readable || form.is_some() => {
+            let changed = || {
+                let mut new = encode(&body?)?;
+                if let Some(form) = form {
+                    new = form.with(call.body, &new);
+                }
+                with_body(frame, call, request, &new)
+            };
+            changed().map(Invoke::Replace)
         }
         RequestOutcome::Forward { .. } => None,
         RequestOutcome::Reply { status, body } => {
-            let body = match &body {
-                Some(v) => encode(v)?,
-                None => Vec::new(),
-            };
-            let event = answer(names, request.id, status, &body)?;
-            Some(Invoke::Answer { event })
+            let body = body.as_ref().map_or(Some(Vec::new()), encode);
+            let event = body.and_then(|body| answer(&bridge.names, request.id, status, &body));
+            event.map(|event| Invoke::Answer { event })
         }
+    };
+    Went {
+        account: request.account,
+        asked,
+        effects,
+        invoke: invoke.unwrap_or(Invoke::Pass),
+        command,
     }
+}
+
+/// Runs the plugins on a request that was held, on the thread that may wait.
+pub fn run_held(bridge: &Bridge, frame: &[u8]) -> Option<Went> {
+    let call = Frame::parse(frame)?;
+    let request = Request::read(&bridge.names, call.args)?;
+    let (_, url) = api_url(request.url)?;
+    let (path, query) = split_query(url);
+    let route = route_of(path);
+    let content = Content::read(&bridge.engine, &request, &call, &route);
+    Some(run(bridge, frame, &call, &request, &route, query, content))
+}
+
+/// Request `id` as one that failed: Rust may try again, with another number.
+pub fn failed(names: &Names, id: u32) -> Option<Vec<u8>> {
+    answer(names, id, 0, &[])
 }
 
 /// The event Java makes of an answer without the headers the request asked for: no `headers`,
@@ -231,11 +318,15 @@ fn answer(names: &Names, id: u32, status: u16, body: &[u8]) -> Option<Vec<u8>> {
     .encode()
 }
 
-/// An `@http` event. `None`: pass it.
-pub fn on_answer(bridge: &Bridge, guest: i64, frame: &Frame<'_>) -> Option<Edit> {
+/// An `@http` event, and `record` with all of its bytes. `None`: pass it.
+pub fn on_answer(bridge: &Bridge, guest: i64, record: &[u8], frame: &Frame<'_>) -> Option<Edit> {
     let names = &bridge.names;
+    let held = || Edit {
+        held: true,
+        ..Edit::default()
+    };
     let (mut id, mut status) = (None, None);
-    Reader(frame.args).record(|field, value| {
+    let read = Reader(frame.args).record(|field, value| {
         if field == names.id {
             id = Some(value.number_u32()?);
         } else if field == names.status {
@@ -244,7 +335,11 @@ pub fn on_answer(bridge: &Bridge, guest: i64, frame: &Frame<'_>) -> Option<Edit>
             value.skip()?;
         }
         Some(())
-    })?;
+    });
+    if bridge.later.follows(guest, id?, record) {
+        return Some(held());
+    }
+    read?;
     let asked = bridge.guests.answered(guest, id?)?;
     // A request that failed has status 0.
     let status = u16::try_from(status?).ok()?;
@@ -252,23 +347,42 @@ pub fn on_answer(bridge: &Bridge, guest: i64, frame: &Frame<'_>) -> Option<Edit>
         return None;
     }
     let mut body: Val = serde_json::from_slice(frame.body).ok()?;
-    let (changed, effects) = bridge.engine.on_response_as(
+    if bridge.later.has_room(guest)
+        && Later::is_page(record)
+        && bridge.engine.response_waits(
+            asked.account,
+            &asked.method,
+            &asked.route,
+            asked.query.as_deref(),
+            status,
+            &mut body,
+        )
+    {
+        bridge.later.hold_page(guest, id?, record, asked, status);
+        return Some(held());
+    }
+    let (changed, effects) = run_answer(bridge, &asked, status, &mut body);
+    bridge.lose_frames(effects.frames.len());
+    let locals = effects.locals.into_iter();
+    Some(Edit {
+        body: changed.then(|| encode(&body)).flatten(),
+        after: locals
+            .filter_map(|local| bridge.event_for(guest, effects.account, local))
+            .collect(),
+        ..Edit::default()
+    })
+}
+
+/// Runs the plugins on an answer; whether they changed it.
+pub fn run_answer(bridge: &Bridge, asked: &Asked, status: u16, body: &mut Val) -> (bool, Effects) {
+    bridge.engine.on_response_as(
         asked.account,
         &asked.method,
         &asked.route,
         asked.query.as_deref(),
         status,
-        &mut body,
-    );
-    bridge.lose_frames(effects.frames.len());
-    let locals = effects.locals.into_iter();
-    Some(Edit {
-        before: Vec::new(),
-        body: changed.then(|| encode(&body)).flatten(),
-        after: locals
-            .filter_map(|local| bridge.event_for(guest, effects.account, local))
-            .collect(),
-    })
+        body,
+    )
 }
 
 #[cfg(test)]

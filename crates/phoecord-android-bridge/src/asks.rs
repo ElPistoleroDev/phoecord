@@ -9,7 +9,7 @@
 //! The lock of [`State`] is a leaf: no plugin, no Java and no other lock is called with it.
 
 use crate::wire::{self, Frame, HEADER, Reader, Rewrite};
-use crate::{Bridge, Names};
+use crate::{Bridge, Names, request};
 use phoecord_core::{FilePart, HostResponse, Val};
 use phoecord_transport::account::token_user_id;
 use phoecord_transport::host::Network;
@@ -34,6 +34,10 @@ const WAITED_ENOUGH: &str = "this event has waited long enough for Discord";
 
 /// How long all requests of one timer event may take together: the next plugin waits for it.
 const EVENT_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long before the end of a held request or page its plugins stop waiting for Discord: time
+/// for them to say that it did not work.
+pub(crate) const MARGIN: Duration = Duration::from_secs(1);
 
 /// Where our numbers start. They fit into 31 bits, which every number tag holds.
 const FIRST_ID: u32 = 0x4000_0000;
@@ -94,6 +98,17 @@ struct Guest {
     newest: u32,
     shapes: Vec<Shape>,
     asks: VecDeque<Ask>,
+    /// The client's own requests that were held for a plugin and go on now (`later.rs`).
+    released: VecDeque<(u32, Vec<u8>)>,
+}
+
+/// A request for Java.
+#[derive(Debug, PartialEq)]
+pub struct ToJava {
+    pub id: u32,
+    pub frame: Vec<u8>,
+    /// It is Rust's own, which waits for an answer; else a plugin's.
+    pub rusts: bool,
 }
 
 /// What the client's requests of one account look like beside the parts we know.
@@ -250,7 +265,11 @@ impl Asks {
 
     /// An event starts on the thread that may wait.
     pub(crate) fn event_starts(&self) {
-        let until = Instant::now() + self.limits.1;
+        self.event_ends(Instant::now() + self.limits.1);
+    }
+
+    /// The event that runs on the thread that may wait does so until then at most.
+    pub(crate) fn event_ends(&self, until: Instant) {
         WAITER.with(|w| {
             if let Some(waiter) = &*w.borrow() {
                 waiter.until.set(Some(until));
@@ -405,25 +424,39 @@ impl Asks {
     }
 
     /// The next request for `guest` that Java has not got, which counts as sent from now on.
-    pub(crate) fn take(&self, guest: i64) -> Option<(u32, Vec<u8>)> {
+    pub(crate) fn take(&self, guest: i64) -> Option<ToJava> {
         let mut state = self.lock();
-        let asks = &mut state.guests.get_mut(&guest)?.asks;
-        asks.iter_mut().find_map(|ask| {
+        let guest = state.guests.get_mut(&guest)?;
+        if let Some((id, frame)) = guest.released.pop_front() {
+            let rusts = true;
+            return Some(ToJava { id, frame, rusts });
+        }
+        guest.asks.iter_mut().find_map(|ask| {
             let Step::Queued(frame) = &mut ask.step else {
                 return None;
             };
             let frame = std::mem::take(frame);
             ask.step = Step::Sent;
-            Some((ask.id, frame))
+            Some(ToJava {
+                id: ask.id,
+                frame,
+                rusts: false,
+            })
         })
+    }
+
+    /// Request `id` of the client's goes on to Java, unless its guest is gone.
+    pub(crate) fn release(&self, guest: i64, id: u32, frame: Vec<u8>) {
+        if let Some(guest) = self.lock().guests.get_mut(&guest) {
+            guest.released.push_back((id, frame));
+        }
     }
 
     pub(crate) fn has_queued(&self, guest: i64) -> bool {
         let state = self.lock();
-        state
-            .guests
-            .get(&guest)
-            .is_some_and(|g| g.asks.iter().any(|a| matches!(a.step, Step::Queued(_))))
+        let queued = |a: &Ask| matches!(a.step, Step::Queued(_));
+        let guest = state.guests.get(&guest);
+        guest.is_some_and(|g| !g.released.is_empty() || g.asks.iter().any(queued))
     }
 
     /// Java did not take request `id`: no answer will come.
@@ -628,21 +661,28 @@ impl Bridge {
         self.asks.has_queued(guest)
     }
 
-    /// A plugin's request, its number and its frame, for `GuestHost.invoke` of `guest`: on the
-    /// thread Rust calls it on, and outside any call of Rust's.
-    pub fn take_ask(&self, guest: i64) -> Option<(u32, Vec<u8>)> {
+    /// A request of a plugin's, or one of the client's that was held, for `GuestHost.invoke` of
+    /// `guest`: on the thread Rust calls it on, and outside any call of Rust's.
+    pub fn take_ask(&self, guest: i64) -> Option<ToJava> {
         self.asks.take(guest)
     }
 
-    /// Java did not take the request with this number.
-    pub fn ask_failed(&self, guest: i64, id: u32) {
-        self.asks.not_taken(guest, id);
+    /// Java did not take this request of [`Bridge::take_ask`]. If it is Rust's own, Rust hears of a
+    /// failed connection: [`Bridge::take_ready`] has the event.
+    pub fn ask_failed(&self, guest: i64, id: u32, rusts: bool) {
+        if !rusts {
+            self.asks.not_taken(guest, id);
+        } else if let Some(event) = request::failed(&self.names, id) {
+            self.later.failed(guest, event);
+        }
     }
 
-    /// When a timer is due whose plugin may ask Discord.
+    /// When a timer is due whose plugin may ask Discord, or since when something is held for
+    /// [`Bridge::run_held`].
     pub fn next_asking(&self) -> Option<Instant> {
         let timers = &self.engine.shared.timers;
-        timers.next_due_of(|plugin, tag| self.asks.asks(plugin, tag))
+        let timer = timers.next_due_of(|plugin, tag| self.asks.asks(plugin, tag));
+        timer.into_iter().chain(self.later.waits_since()).min()
     }
 
     /// The timers due at `now` for [`Bridge::fire_asking`], one after the other.

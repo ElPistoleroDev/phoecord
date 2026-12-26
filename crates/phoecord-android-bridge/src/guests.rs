@@ -46,6 +46,7 @@ struct Socket {
 }
 
 /// A request whose answer the engine wants to see. No `Debug`: the query is private.
+#[derive(Clone)]
 pub struct Asked {
     pub account: Option<u64>,
     pub method: String,

@@ -10,6 +10,7 @@ mod dispatch;
 mod form;
 mod gateway;
 mod guests;
+mod later;
 mod names;
 mod request;
 mod wire;
@@ -19,13 +20,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use guests::Guests;
+use later::Later;
 use phoecord_core::Val;
 use phoecord_transport::{
     Effects, Engine, account,
     config::{self, Config},
 };
 
-pub use asks::{Asks, Due, ONLY_A_TIMER, Turn, waits_here};
+pub use asks::{Asks, Due, ONLY_A_TIMER, ToJava, Turn, waits_here};
+pub use later::Ready;
 pub use names::{Names, view_names};
 
 /// What to do with one `GuestHost.invoke([B)[B` call.
@@ -39,6 +42,9 @@ pub enum Invoke {
     /// in front) that has to reach Rust later through `nativeDispatch`, never from inside
     /// this call.
     Answer { event: Vec<u8> },
+    /// Do not call Java: a plugin has to wait for Discord first ([`Bridge::run_held`]). The
+    /// request goes on through [`Bridge::take_ready`].
+    Held,
 }
 
 /// How much of what plugins queued did not reach anybody.
@@ -56,6 +62,7 @@ pub struct Bridge {
     engine: Engine,
     guests: Guests,
     asks: Arc<Asks>,
+    later: Later,
     lost_locals: AtomicU64,
     lost_frames: AtomicU64,
 }
@@ -74,6 +81,7 @@ impl Bridge {
             names,
             engine,
             guests: Guests::default(),
+            later: Later::default(),
             lost_locals: AtomicU64::new(0),
             lost_frames: AtomicU64::new(0),
         }
@@ -101,12 +109,18 @@ impl Bridge {
     }
 
     /// Java to Rust: a `nativeDispatch` batch, to be sent as the bytes returned instead, or as it
-    /// came for `None`. Events that plugins add because of it are in those bytes already.
+    /// came for `None`. Events that plugins add because of it are in those bytes already. No bytes
+    /// at all: everything in it is held ([`Bridge::take_ready`]).
     ///
     /// The events of [`Bridge::take_events`] and the answers of [`Invoke::Answer`] must not come
     /// here: plugins would take their own work for Discord's.
     pub fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
-        dispatch::on_dispatch(self, guest, batch)
+        let from = self.holds();
+        let new = dispatch::on_dispatch(self, guest, batch);
+        if new.is_none() && self.holds() != from {
+            self.unhold(guest, from);
+        }
+        new
     }
 
     /// The host event frames waiting for `guest` outside any batch, each once, in order; for
@@ -121,17 +135,23 @@ impl Bridge {
     /// When [`Bridge::fire_timers`] has something to do; it may change with every call above.
     pub fn next_timer(&self) -> Option<Instant> {
         let timers = &self.engine.shared.timers;
-        timers.next_due_of(|plugin, tag| !self.asks.asks(plugin, tag))
+        let timer = timers.next_due_of(|plugin, tag| !self.asks.asks(plugin, tag));
+        timer.into_iter().chain(self.later.next_limit()).min()
     }
 
-    /// Runs the plugins' timers due at `now`, but for those of [`Bridge::next_asking`]; the guests
-    /// that have events to take afterwards.
+    /// Runs the plugins' timers due at `now`, but for those of [`Bridge::next_asking`], and lets go
+    /// of what was held too long; the guests that have something to take afterwards.
     pub fn fire_timers(&self, now: Instant) -> Vec<i64> {
         let timers = &self.engine.shared.timers;
         for timer in timers.take_due_of(now, |plugin, tag| !self.asks.asks(plugin, tag)) {
             self.fire(timer);
         }
-        self.guests.waiting()
+        self.later.expire(now);
+        let mut guests = self.guests.waiting();
+        guests.extend(self.later.ready());
+        guests.sort_unstable();
+        guests.dedup();
+        guests
     }
 
     /// Runs one timer and queues what it says.
@@ -171,6 +191,7 @@ impl Bridge {
     pub fn closed(&self, guest: i64) {
         self.guests.closed(guest);
         self.asks.closed(guest);
+        self.later.closed(guest);
     }
 
     /// What was dropped so far, for the log.
@@ -202,6 +223,7 @@ impl Bridge {
             self.lose_locals(1);
             return None;
         };
+        self.later.note(guest, &local);
         gateway::event_of(self, &args, local)
     }
 

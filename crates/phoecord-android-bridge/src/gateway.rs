@@ -105,12 +105,19 @@ pub fn on_event(bridge: &Bridge, guest: i64, frame: &Frame<'_>) -> Option<Edit> 
     };
     let queued = bridge.engine.chain_queued_as(account, result.sends);
     bridge.lose_frames(queued.frames.len());
+    if !result.drop {
+        bridge.later.note(guest, &result.payload);
+    }
     let after = result.extra.into_iter().chain(queued.locals);
-    let after = after.filter_map(|local| event_of(bridge, frame.args, local));
+    let after = after.filter_map(|local| {
+        bridge.later.note(guest, &local);
+        event_of(bridge, frame.args, local)
+    });
     Some(Edit {
         before,
         body,
         after: after.collect(),
+        held: false,
     })
 }
 

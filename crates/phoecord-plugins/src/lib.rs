@@ -80,7 +80,7 @@ pub mod header_marks;
 pub mod hide_composer_buttons;
 pub mod hide_media;
 pub mod hide_nitro_clutter;
-mod history;
+pub mod history;
 pub mod horizontal_server_list;
 pub mod i_love_spam;
 pub mod ignore_calls;

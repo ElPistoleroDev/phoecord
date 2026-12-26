@@ -142,9 +142,10 @@ impl Test {
     pub fn asked(&self, turns: &Receiver<i64>) -> Asked {
         let guest = turns.recv_timeout(PATIENCE).expect("no request");
         assert!(self.bridge.has_asks(guest));
-        let (id, frame) = self.bridge.take_ask(guest).unwrap();
+        let ask = self.bridge.take_ask(guest).unwrap();
         assert!(self.bridge.take_ask(guest).is_none());
-        Asked::read(guest, id, &frame)
+        assert!(!ask.rusts);
+        Asked::read(guest, ask.id, &ask.frame)
     }
 
     /// Java's answer, alone in its batch.
@@ -310,7 +311,7 @@ fn what_java_does_not_take_or_cannot_send_is_an_error() {
     let (test, said) = ready_to_ask(asks());
     test.while_asking(|turns| {
         let asked = test.asked(turns);
-        test.bridge.ask_failed(GUEST, asked.id);
+        test.bridge.ask_failed(GUEST, asked.id, false);
     });
     let not_taken = Err("Discord did not take the request".to_string());
     assert_eq!(only(&said), not_taken);
