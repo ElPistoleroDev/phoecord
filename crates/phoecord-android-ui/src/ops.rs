@@ -19,6 +19,7 @@ const UPDATE: u8 = 2;
 const CHILDREN: u8 = 3;
 const DELETE: u8 = 4;
 const CHILD_EDITS: u8 = 10;
+const NAMED: u8 = 12;
 
 /// A tagged value.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +112,13 @@ pub enum Op<'a> {
         edits: Vec<Edit>,
     },
     Delete {
+        ids: Vec<i32>,
+    },
+    /// A view and a list of views, seen on 359024 while a chat was scrolled, right behind the
+    /// change that puts these views in front of the chat's list. What Java does with it is not
+    /// known, so nobody may take the children of `id` for known after it.
+    Named {
+        id: i32,
         ids: Vec<i32>,
     },
     /// One we never change. It cannot be written.
@@ -298,6 +306,10 @@ impl<'a> Reader<'a> {
                     .collect::<Option<_>>()?;
                 Op::ChildEdits { id, edits }
             }
+            NAMED => Op::Named {
+                id: self.i32()?,
+                ids: self.ids()?,
+            },
             _ => return None,
         })
     }
@@ -400,7 +412,7 @@ pub fn value(bytes: &[u8]) -> Option<Value<'_>> {
 pub fn may_change_children(batch: &[u8], id: i32) -> bool {
     let id = id.to_le_bytes();
     memchr::memmem::find_iter(batch, &id)
-        .any(|at| at > 0 && matches!(batch[at - 1], CHILDREN | CHILD_EDITS))
+        .any(|at| at > 0 && matches!(batch[at - 1], CHILDREN | CHILD_EDITS | NAMED))
 }
 
 /// `old` after `edits`; `None` when they do not fit it.
@@ -520,6 +532,11 @@ pub fn put(out: &mut Vec<u8>, op: &Op<'_>) {
                 put_ids(out, &edit.ins);
             }
         }
+        Op::Named { id, ids } => {
+            out.push(NAMED);
+            out.extend_from_slice(&id.to_le_bytes());
+            put_ids(out, ids);
+        }
         Op::Other => debug_assert!(false, "only read, never written"),
     }
 }
@@ -570,6 +587,10 @@ mod tests {
                     del: 1,
                     ins: vec![10],
                 }],
+            },
+            Op::Named {
+                id: 7,
+                ids: vec![10],
             },
             Op::Delete { ids: vec![9] },
         ]
@@ -644,7 +665,37 @@ mod tests {
         assert_eq!(decode(&deep), None);
     }
 
-    /// As it was seen live: a 12 behind a change of children.
+    /// The four batches 359024 sent, from the 12 to their ends as the log showed them, with 24 for
+    /// each byte that was hidden: each fits to its last byte.
+    #[test]
+    fn the_batches_seen_live_are_read() {
+        for (map, len, ids) in [
+            (
+                "cx2004000x200x300x300x3009x0008000x10000008000x10000008000x10000008000x1\
+                 0000008000x10000008000x1",
+                126,
+                4,
+            ),
+            ("cx2002000x200x200", 17, 2),
+            ("cx2003000x300x300x300", 21, 3),
+            ("cx2003000x300x300x200", 21, 3),
+        ] {
+            let shown = map.chars().map(|c| c.to_digit(16).map_or(24, |d| d as u8));
+            let mut batch = vec![VERSION];
+            batch.extend(shown);
+            // The log had only the first 96 bytes of the longest.
+            batch.resize(1 + len, 24);
+            let ops = decode(&batch).expect(map);
+            let Op::Named { ids: named, .. } = &ops[0].1 else {
+                panic!("{ops:?}");
+            };
+            assert_eq!(named.len(), ids);
+            // Behind the longest an animation, whose 24 numbers end with the batch.
+            assert_eq!(ops.len(), if ids == 4 { 2 } else { 1 });
+        }
+    }
+
+    /// As it was seen live, when 12 was not known: one behind a change of children.
     #[test]
     fn a_batch_with_an_unknown_operation_is_described_without_its_texts() {
         let edits = vec![Edit {
@@ -653,7 +704,7 @@ mod tests {
             ins: vec![0x1234],
         }];
         let mut batch = encode(&[Op::ChildEdits { id: 0x2345, edits }]);
-        batch.push(12);
+        batch.push(13);
         batch.extend(0x2345_i32.to_le_bytes());
         batch.extend([6, 9, 0, 0, 0]);
         batch.extend(b"Ann 1234\xc3");
@@ -661,8 +712,8 @@ mod tests {
         let mut unread = Unread::default();
         assert_eq!(
             unread.line(&batch).unwrap(),
-            "operation 12 after Some(10), last value kind None, at byte 1 of 19; bytes \
-             cxx0069000xxxxxxxxx; before it 25, the last axx001000300000001000xx00"
+            "operation 13 after Some(10), last value kind None, at byte 1 of 19; bytes \
+             dxx0069000xxxxxxxxx; before it 25, the last axx001000300000001000xx00"
         );
         // Whatever stands in a text, only its length is seen.
         let visible: Vec<u8> = (16..=255).collect();
@@ -672,7 +723,7 @@ mod tests {
         let more = (0..100).filter_map(|_| unread.line(&batch)).count();
         assert_eq!(more, Unread::EACH - 1);
         assert!(unread.line(&[1, 11, 0]).is_some());
-        let lines = (13..=255).filter_map(|op| unread.line(&[1, op])).count();
+        let lines = (14..=255).filter_map(|op| unread.line(&[1, op])).count();
         assert_eq!(lines, Unread::ALL - Unread::EACH - 1);
         // A long one is cut.
         batch.extend(vec![b'a'; 100_000]);

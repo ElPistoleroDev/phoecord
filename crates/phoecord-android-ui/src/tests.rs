@@ -64,6 +64,10 @@ impl Java {
                         assert!(self.views.remove(&id).is_some(), "{id} is not there");
                     }
                 }
+                Op::Named { id, ids } => {
+                    let known = |id| self.views.contains_key(id);
+                    assert!(known(&id) && ids.iter().all(known));
+                }
                 Op::Other => {}
             }
         }
@@ -808,6 +812,39 @@ fn what_is_not_understood_stays_as_it_is() {
         drawing.join().unwrap()
     });
     assert_eq!(changed, None);
+}
+
+/// Operation 12, of which only the form is known.
+#[test]
+fn a_twelve_elsewhere_changes_nothing_and_on_our_lists_nothing_new_is_drawn() {
+    let named = |id, ids: &[i32]| Op::Named {
+        id,
+        ids: ids.to_vec(),
+    };
+    let mut s = opened();
+    assert!(!s.rust(&[named(1, &[NAV])]), "as Rust sent it");
+    s.press("phoecord.back");
+    s.press("phoecord.entry");
+    assert_eq!(s.java.kids(NAV).len(), 3);
+
+    for (list, child) in [(NAV, SETTINGS), (LIST, SEARCH)] {
+        let mut s = opened();
+        assert!(!s.rust(&[named(list, &[child])]), "as Rust sent it");
+        assert!(s.screens.take_log().concat().contains("operation 12"));
+        s.press("phoecord.back");
+        assert_eq!((s.java.kids(NAV), s.index()), (&[HOME, SETTINGS][..], 1));
+        s.press("phoecord.entry");
+        assert_eq!(s.java.kids(NAV), [HOME, SETTINGS], "not again");
+    }
+
+    // On the navigator before Settings came: its pages are not known any more.
+    let mut s = app();
+    s.rust(&[named(NAV, &[HOME])]);
+    let k = keys();
+    let mut ops = settings(&k, LIST);
+    ops.extend(page(&k));
+    ops.extend(push(&k, true));
+    refused(s, &ops, "a change of them was not understood");
 }
 
 #[test]

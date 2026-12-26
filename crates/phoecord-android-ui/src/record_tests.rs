@@ -260,6 +260,66 @@ fn events_that_come_all_the_time_count_once_and_ours_never() {
 }
 
 #[test]
+fn operation_12_is_compared_with_the_children_before_it() {
+    let mut r = recorder();
+    let now = Instant::now();
+    r.on_ops(Some(7), &encode(&chat()), now);
+    let put = |ins: &[i32]| Op::ChildEdits {
+        id: 2,
+        edits: vec![Edit {
+            keep: 0,
+            del: 0,
+            ins: ins.to_vec(),
+        }],
+    };
+    let named = |ids: &[i32]| Op::Named {
+        id: 2,
+        ids: ids.to_vec(),
+    };
+    for ids in [&[30, 31][..], &[30], &[31], &[3], &[30]] {
+        let ops = [
+            create(30, "view", vec![]),
+            create(31, "view", vec![]),
+            put(&[30, 31]),
+            named(ids),
+        ];
+        r.on_ops(Some(7), &encode(&ops), now);
+    }
+    let what = [
+        "all the children just put in",
+        "the first of the children just put in",
+        "some of the children just put in",
+        "other views",
+    ];
+    let lines = what.map(|what| format!("screens: operation 12 on scroll: {what}"));
+    assert_eq!(r.take_log(), lines);
+}
+
+#[test]
+fn a_sheet_is_written_further_and_long_lines_go_on() {
+    for (kind, most) in [("sheet", MAX_SHEET), ("view", MAX_TREE)] {
+        let mut r = recorder();
+        let now = Instant::now();
+        let long = vec![("accessibilityLabel", Value::Null); 40];
+        let mut ops = vec![create(1, kind, long)];
+        for at in 0..300 {
+            let props = vec![("text", Value::Null); (at % 7) as usize];
+            ops.push(create(10 + at, "view", props));
+        }
+        ops.push(children(1, &(10..310).collect::<Vec<_>>()));
+        r.on_dispatch(7, &event(1, "press", &[]), now);
+        r.on_ops(Some(7), &encode(&ops), now);
+        let log = r.take_log();
+        let tree = log.iter().filter(|line| line.contains("view:"));
+        assert_eq!(tree.count(), most - usize::from(kind == "sheet"));
+        // Nothing of the forty properties is lost.
+        let names = log.concat().matches("accessibilityLabel:nothing").count();
+        assert_eq!(names, 40);
+        assert!(log.iter().all(|line| line.len() <= MAX_LINE + 20));
+    }
+}
+
+#[test]
 fn there_is_an_end_to_lines_and_their_length() {
     let mut r = recorder();
     let now = Instant::now();

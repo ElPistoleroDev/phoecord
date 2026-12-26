@@ -64,6 +64,7 @@ impl Navigators {
                 let new = self.pages(*id).and_then(|old| edited(old, edits));
                 self.set(*id, new);
             }
+            Op::Named { id, .. } if self.contains(*id) => self.set(*id, None),
             Op::Delete { ids } => self.0.retain(|(id, _)| !ids.contains(id)),
             _ => {}
         }

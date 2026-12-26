@@ -603,6 +603,16 @@ impl Guest {
                     splice.put(range.start, range.end, &[Op::Children { id: *id, ids }]);
                     continue;
                 }
+                // What it does to the children is not known. Ours stay as they are, and the way
+                // back from our page with them, but nothing new is drawn on what may be wrong.
+                Op::Named { id, .. }
+                    if ours_on == Some(*id)
+                        || self.entry.as_ref().is_some_and(|e| e.list == *id) =>
+                {
+                    log.say("settings page: operation 12 on a list with ours in it".into());
+                    self.off = true;
+                    continue;
+                }
                 Op::Update { id, props } if ours_on == Some(*id) => {
                     let index = keys.and_then(|k| ops::find(props, k.index)?.int());
                     let count = self.pages(*id).map_or(0, Vec::len);

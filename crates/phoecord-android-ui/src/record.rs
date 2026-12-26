@@ -27,6 +27,10 @@ const SCENE: Duration = Duration::from_secs(3);
 const MAX_LINES: usize = 500;
 const MAX_LINE: usize = 300;
 const MAX_TREE: usize = 60;
+/// Of a sheet: a menu or a profile, which is what we want to know.
+const MAX_SHEET: usize = 200;
+/// A view with many properties goes on in so many lines more.
+const MAX_MORE: usize = 4;
 /// Lines about changes of views there are already, for one event.
 const MAX_UPDATES: usize = 12;
 const MAX_VIEWS: usize = 20_000;
@@ -104,6 +108,27 @@ struct Out {
 }
 
 impl Out {
+    /// As [`Out::say`], but a long line goes on in the next ones.
+    fn say_all(&mut self, line: &str) {
+        let mut rest = line;
+        for part in 0..=MAX_MORE {
+            let head = if part == 0 { "" } else { "  + " };
+            let most = MAX_LINE - head.len();
+            let cut = rest
+                .get(..most)
+                .filter(|_| part < MAX_MORE && rest.len() > most);
+            // Not in the spaces in front.
+            let cut = cut.and_then(|cut| cut.trim_end().rfind(' '));
+            let cut = cut.filter(|at| !rest[..*at].trim().is_empty());
+            let Some(at) = cut else {
+                self.say(format!("{head}{rest}"));
+                return;
+            };
+            self.say(format!("{head}{}", &rest[..at]));
+            rest = &rest[at + 1..];
+        }
+    }
+
     fn say(&mut self, mut line: String) {
         if self.said >= MAX_LINES {
             return;
@@ -230,6 +255,7 @@ impl Recorder {
                     scene.count(batch, &ops, &self.names);
                 }
                 let roots = self.follow(&mut screen, &ops);
+                self.named(&screen, &ops);
                 if screen.scene.is_some() {
                     self.updates(&mut screen, &ops);
                     self.trees(&screen, &ops, &roots);
@@ -349,7 +375,8 @@ impl Recorder {
                         screen.views.remove(id);
                     }
                 }
-                Op::Update { .. } | Op::Other => {}
+                // In `named`.
+                Op::Named { .. } | Op::Update { .. } | Op::Other => {}
             }
         }
         let created: HashSet<i32> = new.iter().copied().collect();
@@ -359,6 +386,36 @@ impl Recorder {
             .collect();
         new.retain(|id| !inside.contains(id) && screen.views.contains_key(id));
         new
+    }
+
+    /// What there is to know about operation 12: on which kind of view it comes, and whether the
+    /// views it names are the children that were put into it just before.
+    fn named(&mut self, screen: &Screen, ops: &[Ranged<'_>]) {
+        let mut put: HashMap<i32, Vec<i32>> = HashMap::new();
+        for (_, op) in ops {
+            match op {
+                Op::ChildEdits { id, edits } => {
+                    let new = edits.iter().flat_map(|edit| edit.ins.iter().copied());
+                    put.insert(*id, new.collect());
+                }
+                Op::Named { id, ids } => {
+                    let label =
+                        (screen.views.get(id)).map_or("a view not seen", |seen| &seen.label);
+                    let new = put.get(id).map_or(&[][..], Vec::as_slice);
+                    let what = if new == ids.as_slice() {
+                        "all the children just put in"
+                    } else if new.starts_with(ids) {
+                        "the first of the children just put in"
+                    } else if ids.iter().all(|id| new.contains(id)) {
+                        "some of the children just put in"
+                    } else {
+                        "other views"
+                    };
+                    self.say_once(format!("operation 12 on {label}: {what}"));
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Which properties change on views that are there already.
@@ -414,10 +471,14 @@ impl Recorder {
             self.trees.insert(lines.clone(), number);
             self.out
                 .say(format!("tree {number}: {views} views, in {under}"));
-            let more = lines.len().saturating_sub(MAX_TREE);
-            lines.truncate(MAX_TREE);
+            let sheet = lines
+                .iter()
+                .any(|line| line.trim_start().starts_with("sheet"));
+            let most = if sheet { MAX_SHEET } else { MAX_TREE };
+            let more = lines.len().saturating_sub(most);
+            lines.truncate(most);
             for line in lines {
-                self.out.say(line);
+                self.out.say_all(&line);
             }
             if more > 0 {
                 self.out.say(format!("  and {more} lines more"));
@@ -619,7 +680,7 @@ impl Scene {
                     Some(9) => self.animated += 1,
                     _ => {}
                 },
-                Op::Children { .. } | Op::ChildEdits { .. } => {}
+                Op::Children { .. } | Op::ChildEdits { .. } | Op::Named { .. } => {}
             }
         }
     }
