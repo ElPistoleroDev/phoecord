@@ -3,6 +3,7 @@
 //! `PHOECORD_GUI_SHOT=<file.png>` saves the window at `PHOECORD_GUI_SHOT_AT` seconds (default 2.5)
 //! and closes it. `PHOECORD_GUI_SIZE=<w>x<h>` sets the window size, `PHOECORD_GUI_TAB=<n>` opens
 //! tab `n` (0-based), `PHOECORD_GUI_NOONBOARD=1` skips the onboarding and the terms, and `PHOECORD_GUI_STEP=<n>` the onboarding step `n`.
+//! `PHOECORD_GUI_ANDROID=<state>` shows the Android page in a state of `crate::android::State::pretend`.
 //! `PHOECORD_GUI_FLOW=dialog|downloading|blocked` shows the Flow card's question or that state. Use with `--dry-run`
 //! (and `--demo`) so nothing real is touched. Release builds compile none of it.
 
@@ -34,6 +35,11 @@ pub fn main_window() -> bool {
 /// `PHOECORD_GUI_FLOW`: the Bypass tab's Flow card in a state that needs a real download.
 pub fn flow() -> Option<String> {
     var("PHOECORD_GUI_FLOW")
+}
+
+/// `PHOECORD_GUI_ANDROID`: the Android page in a state that needs a real phone.
+pub fn android() -> Option<String> {
+    var("PHOECORD_GUI_ANDROID")
 }
 
 pub fn step() -> Option<u8> {

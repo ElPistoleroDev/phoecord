@@ -4185,6 +4185,7 @@ dependencies = [
  "egui-phosphor",
  "fastrand",
  "image",
+ "phoecord-android-install",
  "phoecord-bypass",
  "phoecord-catalog",
  "phoecord-core",

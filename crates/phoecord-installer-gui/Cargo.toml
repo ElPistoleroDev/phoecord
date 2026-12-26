@@ -17,6 +17,7 @@ path = "src/main.rs"
 winresource.workspace = true
 
 [dependencies]
+phoecord-android-install = { path = "../phoecord-android-install" }
 phoecord-bypass.workspace = true
 phoecord-catalog = { path = "../phoecord-catalog" }
 phoecord-core.workspace = true

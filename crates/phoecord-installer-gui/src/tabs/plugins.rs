@@ -516,6 +516,7 @@ impl App {
                     _ => true,
                 }
             }
+            Dialog::AndroidReplace => self.android_replace_dialog(ui),
             Dialog::FlowInstall => self.flow_install_dialog(ui),
             Dialog::ResetTheme => self.reset_theme_dialog(ui),
             Dialog::ThemeLink(state) => self.theme_link_dialog(ui, state),

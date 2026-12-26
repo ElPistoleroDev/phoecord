@@ -8,6 +8,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod android;
 mod app;
 mod backdrop;
 mod backend;

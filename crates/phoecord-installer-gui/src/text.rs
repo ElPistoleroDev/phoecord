@@ -89,6 +89,7 @@ mod tests {
         let mut keys = Vec::new();
         for src in [
             include_str!("app.rs"),
+            include_str!("tabs/android.rs"),
             include_str!("bypass.rs"),
             include_str!("tabs/bypass.rs"),
             include_str!("tabs/catalog.rs"),
@@ -143,6 +144,9 @@ mod tests {
                 "gui-client-ptb",
                 "gui-client-canary",
                 "gui-client-phoenix",
+                "gui-tab-android",
+                "gui-android-phone",
+                "gui-android-discord",
             ]
             .contains(&k.as_str())
             {

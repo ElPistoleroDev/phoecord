@@ -18,6 +18,7 @@ const OURS: &str = "lib/arm64-v8a/libpcl.so";
 const LIBAPP: &str = "lib/arm64-v8a/libapp.so";
 const ARM: &str = "split_config.arm64_v8a.apk";
 const SERIAL: &str = "3A021FDH";
+const OTHER_SERIAL: &str = "R58N12ABCDE";
 
 /// The smallest library the patcher takes: a header, one segment with everything, and a dynamic
 /// section that needs `liblog.so`.
@@ -109,6 +110,7 @@ struct Fake {
     sdk: u32,
     abis: &'static str,
     free_kb: u64,
+    serial: &'static str,
     system: bool,
     trouble: Option<Trouble>,
     /// What it was asked, without the arguments.
@@ -135,6 +137,7 @@ impl Fake {
             sdk: 35,
             abis: "arm64-v8a,armeabi-v7a",
             free_kb: 10 << 20,
+            serial: SERIAL,
             system: false,
             trouble: None,
             log: Vec::new(),
@@ -153,10 +156,11 @@ impl Fake {
     fn answer(&mut self, command: &Command, input: &mut dyn Read) -> Vec<u8> {
         let text = match command {
             Command::About => format!(
-                "Google\nPixel 8\n{}\n{}\n{}\n{SERIAL}\n",
+                "Google\nPixel 8\n{}\n{}\n{}\n{}\n",
                 self.sdk - 20,
                 self.sdk,
-                self.abis
+                self.abis,
+                self.serial
             ),
             Command::Paths => self
                 .app
@@ -663,6 +667,17 @@ fn a_discord_that_changed_meanwhile_is_not_removed() {
     let failure = computer.replace(&mut phone, &ready).unwrap_err();
     assert_eq!(failure, Failure::from(Problem::Changed));
     assert_eq!(phone.app.unwrap().code, 359_999);
+}
+
+#[test]
+fn another_phone_with_the_same_discord_is_left_alone() {
+    let (mut computer, mut phone, mut other) = (Computer::new(), Fake::new(), Fake::new());
+    other.serial = OTHER_SERIAL;
+    let ready = computer.ready(&mut phone);
+    let failure = computer.replace(&mut other, &ready).unwrap_err();
+    assert_eq!(failure, Failure::from(Problem::Changed));
+    assert_eq!(other.state(), Some(Signer::Discord));
+    assert_eq!(other.asked("install-create"), 0);
 }
 
 #[test]

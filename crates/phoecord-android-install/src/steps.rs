@@ -103,6 +103,8 @@ pub enum Outcome {
 /// last copy of this.
 #[derive(Debug, Clone)]
 pub struct Ready {
+    /// The phone's, so that it is not done to another one.
+    serial: String,
     original: Kept,
     /// The Discord on the phone is a patched one, signed with a key this computer does not have.
     pub other_key: bool,
@@ -220,6 +222,7 @@ impl Installer {
             }
             Err(Problem::Refused(refusal)) if refusal.code == OTHER_KEY => {
                 Ok(Outcome::MustReplace(Ready {
+                    serial: seen.serial,
                     original,
                     other_key: installed.patched,
                     apks,
@@ -288,8 +291,11 @@ impl Installer {
         cancel: &Cancel,
     ) -> Result<String, Problem> {
         let seen = self.see(phone, cancel)?;
+        let same_phone = seen.serial == ready.serial;
         let same = seen.installed.is_some_and(|now| {
-            now.version.code == ready.original.version.code && now.patched == ready.other_key
+            same_phone
+                && now.version.code == ready.original.version.code
+                && now.patched == ready.other_key
         });
         if same {
             Ok(seen.serial)

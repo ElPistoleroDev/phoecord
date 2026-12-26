@@ -16,6 +16,9 @@ mod steps;
 mod tests;
 
 pub use adb::Adb;
+/// Where the signing key is kept, unless somebody asks for another place.
+pub use phoecord_android_patcher::default_keystore;
+
 pub use answers::{Refusal, Version};
 pub use command::{ApkPath, Command, Session};
 pub use phone::{Cancel, Found, Phone, PhoneId, Phones};

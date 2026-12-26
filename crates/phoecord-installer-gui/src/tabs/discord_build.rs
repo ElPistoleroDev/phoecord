@@ -498,7 +498,7 @@ pub(super) fn bar(ui: &mut egui::Ui, frac: f32, label: &str) {
 }
 
 /// The running bar of a step whose length is unknown (the install tab's phase rows use the same).
-fn indeterminate(ui: &mut egui::Ui, ctx: &egui::Context) {
+pub(super) fn indeterminate(ui: &mut egui::Ui, ctx: &egui::Context) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 4.0), Sense::hover());
     ui.painter().rect_filled(r, theme::radius(2), color::RAISED);
     let t = if motion::reduced(ctx) {

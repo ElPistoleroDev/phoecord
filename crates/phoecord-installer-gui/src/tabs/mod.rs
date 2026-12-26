@@ -1,5 +1,6 @@
-//! The six tabs, as `impl App` blocks over the window's state.
+//! The tabs, as `impl App` blocks over the window's state.
 
+mod android;
 pub mod bypass;
 pub mod catalog;
 mod discord_build;

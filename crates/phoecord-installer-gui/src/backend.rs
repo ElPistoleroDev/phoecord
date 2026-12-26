@@ -471,6 +471,8 @@ pub enum Msg {
     LogsCollected(Result<std::path::PathBuf, String>),
     /// The Flow driver is being installed or removed (`tabs/bypass.rs`).
     FlowDriver(FlowEvent),
+    /// The Android page (`crate::android`).
+    Android(crate::android::Event),
 }
 
 /// How the job on the Flow driver goes.
