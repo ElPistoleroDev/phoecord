@@ -12,11 +12,9 @@ use phoecord_transport::config::Config;
 const LANG: &str = "en";
 
 /// What does nothing on Android, or harm.
-const LEFT_OUT: [(&str, &str); 2] = [
+const LEFT_OUT: [(&str, &str); 1] = [
     // There are no rows of ours to fold up.
     ("message_logger", "collapseDeleted"),
-    // Previews come from another site, and there is no `fetch` here.
-    ("fix_embeds", "fixReceived"),
 ];
 
 /// Choices that mean less here than on the desktop: the setting, its name, and the values left
