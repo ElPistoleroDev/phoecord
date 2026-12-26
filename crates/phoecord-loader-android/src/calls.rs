@@ -236,7 +236,7 @@ pub struct Calls {
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
-    /// The recorder of 5.4.3, off unless `config.toml` asks for it.
+    /// The recorder of 5.4.3, off unless a system property asks for it.
     pub watch: Watch,
 }
 

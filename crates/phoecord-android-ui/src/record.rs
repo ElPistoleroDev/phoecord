@@ -1,6 +1,6 @@
 //! 5.4.3: writes down how Discord builds a screen, for what we want to put into it later: which
 //! views a long press, a profile or the message box brings, with which properties, and where in
-//! the tree. Off unless `config.toml` asks for it. How it is used and what each line answers:
+//! the tree. Off unless a system property asks for it. How it is used and what each line answers:
 //! `docs/phase-5/ai/android-screens.md`.
 //!
 //! **It only looks.** Nothing here can change a batch.

@@ -1,33 +1,36 @@
 //! 5.4.3: the recorder that writes down how Discord builds its screens
 //! (`phoecord_android_ui::Recorder`), between the bridge and the log. It is for us, not for
-//! users: on only with
+//! users: on only when this was typed at a computer before Discord started,
 //!
-//! ```toml
-//! [android]
-//! record_screens = true
+//! ```text
+//! adb shell setprop debug.phoecord.record_screens 1
 //! ```
 //!
-//! in `<files>/phoecord/config.toml` when Discord starts. It gets what passes and gives nothing
-//! back, so that no mistake in it can change what Discord draws.
+//! which needs no root and is gone when the phone starts anew. It gets what passes and gives
+//! nothing back, so that no mistake in it can change what Discord draws.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use phoecord_android_ui::Recorder;
-use phoecord_transport::config::Config;
 
 use crate::log;
 
-/// Whether the settings in the app's folder `files` ask for the recorder.
-pub fn wanted(files: &Path) -> bool {
-    let config = Config::load(&files.join("phoecord").join("config.toml"));
-    config.is_ok_and(|config| {
-        let ours = config.extra.get("android");
-        let switch = ours.and_then(|ours| ours.get("record_screens")?.as_bool());
-        switch == Some(true)
-    })
+/// What the property says: `None` when it is not set, cannot be read or is empty.
+#[cfg(target_os = "android")]
+pub fn asked() -> Option<bool> {
+    const PROPERTY: &std::ffi::CStr = c"debug.phoecord.record_screens";
+    let mut value = [0u8; libc::PROP_VALUE_MAX as usize];
+    // SAFETY: the name ends with a NUL, and the system writes at most PROP_VALUE_MAX bytes, the
+    // NUL among them.
+    let len = unsafe { libc::__system_property_get(PROPERTY.as_ptr(), value.as_mut_ptr().cast()) };
+    said(value.get(..usize::try_from(len).ok()?)?)
+}
+
+/// On for "1" and nothing else.
+fn said(value: &[u8]) -> Option<bool> {
+    (!value.is_empty()).then_some(value == b"1")
 }
 
 #[derive(Default)]
@@ -44,6 +47,11 @@ impl Watch {
         *self.recorder.lock().unwrap_or_else(PoisonError::into_inner) = Some(recorder);
         self.on.store(true, Ordering::Release);
         write(&lines);
+    }
+
+    /// Whether it was started and is still there.
+    pub fn started(&self) -> bool {
+        self.on.load(Ordering::Acquire)
     }
 
     /// Shows the recorder something, if there is one. After a panic there is none any more.
@@ -86,30 +94,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_is_off_until_the_file_says_so_and_saving_keeps_that() {
-        let files = std::env::temp_dir().join(format!("phoecord-watch-{}", std::process::id()));
-        let folder = files.join("phoecord");
-        std::fs::create_dir_all(&folder).unwrap();
-        let path = folder.join("config.toml");
-        assert!(!wanted(&files), "no file");
-        Config::default().save(&path).unwrap();
-        assert!(!wanted(&files));
-
-        // As the test plan adds it, behind what is there.
-        let text = std::fs::read_to_string(&path).unwrap();
-        let with = |value: &str| format!("{text}\n[android]\nrecord_screens = {value}\n");
-        for (value, on) in [("false", false), ("\"true\"", false), ("true", true)] {
-            std::fs::write(&path, with(value)).unwrap();
-            assert_eq!(wanted(&files), on, "{value}");
+    fn only_a_one_switches_it_on_and_nothing_is_no_answer() {
+        assert_eq!(said(b"1"), Some(true));
+        assert_eq!(said(b""), None);
+        for other in ["0", "true", "11", " 1", "1 ", "on"] {
+            assert_eq!(said(other.as_bytes()), Some(false), "{other}");
         }
-        // A switch of a plugin writes the file anew.
-        let mut config = Config::load(&path).unwrap();
-        config.set_enabled("clear_urls", true).unwrap();
-        config.save(&path).unwrap();
-        assert!(wanted(&files));
-        std::fs::write(&path, "[android").unwrap();
-        assert!(!wanted(&files));
-        std::fs::remove_dir_all(&files).unwrap();
     }
 
     #[test]
@@ -117,11 +107,11 @@ mod tests {
         let watch = Watch::default();
         let mut seen = 0;
         watch.see(|_| seen += 1);
-        assert_eq!(seen, 0, "off at first");
+        assert!(seen == 0 && !watch.started(), "off at first");
         watch.start(&["press".into()]);
         watch.see(|_| seen += 1);
         watch.see(|_| panic!("as the test wants"));
         watch.see(|_| seen += 1);
-        assert_eq!(seen, 1);
+        assert!(seen == 1 && !watch.started());
     }
 }

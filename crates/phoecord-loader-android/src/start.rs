@@ -91,13 +91,21 @@ fn start() -> anyhow::Result<()> {
     // that `app` got on it.
     let calls = unsafe { hooks::install(env, app.loader, bridge) }.context("bridge")?;
     log::line("engine ready, on the bridge");
+    // For the one who has set it: a property that cannot be read says nothing at all.
+    let record = watch::asked();
+    if record == Some(false) {
+        log::line("screens: off");
+    }
     // SAFETY: as above.
-    let page = unsafe { page(env, &app, calls, all_off) };
+    let page = unsafe { page(env, &app, calls, all_off, record == Some(true)) };
     // The plugins work without it, and `/phoecord` switches them.
     log::line(&match page {
         Ok(()) => "settings page: ready".to_string(),
         Err(e) => format!("no settings page: {e:#}"),
     });
+    if record == Some(true) && !calls.watch.started() {
+        log::line("screens: off, the drawing cannot be watched (see the line before)");
+    }
     if let Err(e) = start_asking(calls) {
         log::line(&format!("plugins cannot ask Discord: {e:#}"));
     }
@@ -151,12 +159,18 @@ fn start_notices() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Lets PhoeCord into Discord's settings (5.4.1), and starts the recorder of 5.4.3 if it is
-/// wanted, which sees the same drawing.
+/// Lets PhoeCord into Discord's settings (5.4.1), and with `record` starts the recorder of
+/// 5.4.3, which sees the same drawing.
 ///
 /// # Safety
 /// `env` is this thread's, with no exception pending, and `app` was got on it.
-unsafe fn page(env: *mut JNIEnv, app: &App, calls: &Calls, all_off: bool) -> anyhow::Result<()> {
+unsafe fn page(
+    env: *mut JNIEnv,
+    app: &App,
+    calls: &Calls,
+    all_off: bool,
+    record: bool,
+) -> anyhow::Result<()> {
     if all_off {
         bail!("two bad starts in a row, and it may be the reason");
     }
@@ -164,7 +178,7 @@ unsafe fn page(env: *mut JNIEnv, app: &App, calls: &Calls, all_off: bool) -> any
     unsafe { hooks::watch_drawing(env, app.loader) }.context("applyOps")?;
     let names = view_names(&app.base_apk)?;
     // First: it is of use just when the page does not find its names.
-    if watch::wanted(&app.files) {
+    if record {
         calls.watch.start(&names);
     }
     calls.show_page(&names).map_err(|e| anyhow!(e))
