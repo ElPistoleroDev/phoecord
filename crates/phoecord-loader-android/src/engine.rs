@@ -8,6 +8,12 @@ use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::commands::{Commands, PluginInfo};
 use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER};
 use phoecord_plugins::no_track::NoTrack;
+use phoecord_plugins::{
+    anonymise_file_names, ansi_colors, better_gif_alt_text, clear_urls, fake_profile_themes,
+    fix_codeblock_gap, fix_embeds, i_love_spam, image_link, no_blocked_messages, no_profile_themes,
+    no_reply_mention, normalize_message_links, one_ping_per_dm, send_timestamps, sticker_paste,
+    unindent, write_uppercase,
+};
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::{NoNetwork, Shared};
@@ -17,10 +23,97 @@ use crate::{counts, log};
 /// The plugin behind `/phoecord`, the only switch there is here.
 const COMMANDS: &str = "commands";
 
-/// NoTrack and MessageLogger, with their files in `<files>/phoecord/plugins`, and `/phoecord
+/// Knows whom you block only from the gateway's `READY`, which comes when Discord connects.
+const NEEDS_READY: &str = "no_blocked_messages";
+
+/// The network plugins that need nothing the bridge lacks and do something with their default
+/// settings (5.4.2, `docs/phase-5/ai/android-plugins.md`), in the desktop's order (`builtin()`):
+/// what reads a text runs behind what changes it.
+fn plugins() -> Vec<Box<dyn Plugin>> {
+    vec![
+        Box::new(NoTrack::new()),
+        Box::new(sticker_paste::StickerPaste::new()),
+        Box::new(clear_urls::ClearUrls::new()),
+        Box::new(unindent::Unindent::new()),
+        Box::new(MessageLogger::new()),
+        Box::new(i_love_spam::ILoveSpam::new()),
+        Box::new(no_blocked_messages::NoBlockedMessages::new()),
+        Box::new(fix_embeds::FixEmbeds::new()),
+        Box::new(fake_profile_themes::FakeProfileThemes::new()),
+        Box::new(no_profile_themes::NoProfileThemes::new()),
+        Box::new(no_reply_mention::NoReplyMention::new()),
+        Box::new(normalize_message_links::NormalizeMessageLinks::new()),
+        Box::new(ansi_colors::AnsiColors::new()),
+        Box::new(send_timestamps::SendTimestamps::new()),
+        Box::new(write_uppercase::WriteUppercase::new()),
+        Box::new(anonymise_file_names::AnonymiseFileNames::new()),
+        Box::new(one_ping_per_dm::OnePingPerDm::new()),
+        Box::new(better_gif_alt_text::BetterGifAltText::new()),
+        Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
+        Box::new(image_link::ImageLink::new()),
+    ]
+}
+
+/// A plugin as `/phoecord plugins` lists it here, where some do less than their text says.
+fn listed(plugin: &dyn Plugin) -> PluginInfo {
+    let mut info = PluginInfo::of(plugin);
+    // The bridge reads the gateway from the start, so no other switch waits for a new connection.
+    info.gateway = info.id == NEEDS_READY;
+    let here = match info.id.as_str() {
+        "no_track" => {
+            "Block Discord's own analytics. Crash reports and the statistics of the Google and \
+             AppsFlyer libraries still go out on Android"
+        }
+        "one_ping_per_dm" => {
+            "Only the first unread message of a DM pings while Discord is open. Push \
+             notifications come as before"
+        }
+        _ => return info,
+    };
+    info.description = here.into();
+    info
+}
+
+/// What `/phoecord toggle` says of [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
+const RESTART: [(&str, &str); 5] = [
+    (
+        "en",
+        "Once on, it starts to work after Discord is closed and opened again.",
+    ),
+    (
+        "ru",
+        "После включения заработает, когда закроешь и снова откроешь Discord.",
+    ),
+    (
+        "pl",
+        "Po włączeniu zacznie działać, gdy zamkniesz i ponownie otworzysz Discorda.",
+    ),
+    (
+        "es",
+        "Una vez activado, empieza a funcionar al cerrar y volver a abrir Discord.",
+    ),
+    (
+        "tr",
+        "Açıldıktan sonra, Discord kapatılıp yeniden açılınca çalışmaya başlar.",
+    ),
+];
+
+fn register_strings(shared: &Shared) {
+    phoecord_plugins::register_strings(&shared.strings);
+    let commands = phoecord_plugins::I18N.iter().filter(|s| s.0 == COMMANDS);
+    for (id, lang, ftl) in commands {
+        if let Some((_, restart)) = RESTART.iter().find(|r| r.0 == *lang) {
+            // Of two messages with one name the last counts.
+            let ftl = format!("{ftl}\ntoggle-reconnect = {restart}\n");
+            shared.strings.set(id, lang, &ftl);
+        }
+    }
+}
+
+/// The plugins of [`plugins`], with their files in `<files>/phoecord/plugins`, and `/phoecord
 /// plugins` and `/phoecord toggle` to switch them (5.2.3). What is on is kept in
-/// `<files>/phoecord/config.toml`; both are on at first. `all_off` switches both off there, as the
-/// user would, so that they can be switched on again one by one.
+/// `<files>/phoecord/config.toml`; NoTrack and MessageLogger are on at first. `all_off` switches
+/// them all off there, as the user would, so that they can be switched on again one by one.
 ///
 /// MessageLogger has marks of its own that no interface shows, so it writes "Deleted" and the
 /// earlier versions into the message's text. Phoenix's own message cache stays closed to it
@@ -34,19 +127,11 @@ pub fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
         Box::new(|title, _| log::line(&format!("notice: {title}"))),
     );
     shared.config_path = files.join("phoecord").join("config.toml");
-    phoecord_plugins::register_strings(&shared.strings);
+    register_strings(&shared);
     // Left unset, the engine asks the way a desktop is asked.
     shared.set_os_language(Some("en".into()));
-    let mut plugins: Vec<Box<dyn Plugin>> =
-        vec![Box::new(NoTrack::new()), Box::new(MessageLogger::new())];
-    let switches: Vec<PluginInfo> = plugins
-        .iter()
-        .map(|p| PluginInfo {
-            // The bridge reads the gateway from the start: no switch waits for a reconnect.
-            gateway: false,
-            ..PluginInfo::of(&**p)
-        })
-        .collect();
+    let mut plugins = plugins();
+    let switches: Vec<PluginInfo> = plugins.iter().map(|p| listed(&**p)).collect();
     let ids: Vec<String> = switches.iter().map(|p| p.id.clone()).collect();
     plugins.push(Box::new(Commands::new(switches)));
     let chain = Chain::new(plugins);
@@ -162,9 +247,84 @@ mod tests {
         assert_eq!(on(&new(&files, true).unwrap()), [false, false, true]);
         assert_eq!(on(&new(&files, false).unwrap()), [false, false, true]);
 
+        // Of a version that knew only the first two: the others are off.
+        std::fs::write(
+            files.join("phoecord/config.toml"),
+            "[plugins.message_logger]\nenabled = false\n",
+        )
+        .unwrap();
+        let engine = new(&files, false).unwrap();
+        let enabled = |engine: &Engine| -> Vec<String> {
+            let ids = plugins().into_iter().map(|p| p.manifest().id.clone());
+            ids.filter(|id| engine.cfg().is_enabled(id)).collect()
+        };
+        assert_eq!(enabled(&engine), ["no_track"]);
+        // One that was switched on goes off with the rest after two bad starts, and only then.
+        engine.shared.persist_enabled("clear_urls", true).unwrap();
+        assert_eq!(
+            enabled(&new(&files, false).unwrap()),
+            ["no_track", "clear_urls"]
+        );
+        assert!(enabled(&new(&files, true).unwrap()).is_empty());
+
         std::fs::write(files.join("phoecord/config.toml"), "plugins = 1").unwrap();
         assert_eq!(on(&new(&files, false).unwrap()), [true, true, true]);
         assert!(files.join("phoecord/config.toml.bad").exists());
+        assert_eq!(
+            enabled(&new(&files, false).unwrap()),
+            ["no_track", MESSAGE_LOGGER]
+        );
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    /// What `/phoecord <sub> [id]` shows.
+    fn run(engine: &Engine, sub: &str, id: &str) -> String {
+        let options = serde_json::json!([{"type": 3, "name": "id", "value": id}]);
+        let mut body = Some(Val::from_json(serde_json::json!({
+            "type": 2, "channel_id": "10", "nonce": "77",
+            "data": {"name": "phoecord", "options": [{"type": 1, "name": sub, "options": options}]},
+        })));
+        let (_, effects) = engine.on_request("POST", "/interactions", &mut body);
+        let config = Config::load(&engine.shared.config_path).unwrap();
+        engine.apply(config);
+        let shown = effects.locals.last().unwrap();
+        shown.str_at(&["d", "content"]).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_command_lists_and_switches_every_plugin() {
+        let files = std::env::temp_dir().join(format!("phoecord-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let engine = new(&files, false).unwrap();
+        let list = run(&engine, "plugins", "");
+        assert!(list.contains("still go out on Android"), "{list}");
+        for plugin in plugins() {
+            let id = &plugin.manifest().id;
+            assert!(list.contains(&format!("`{id}`")), "{id} in {list}");
+            let was = engine.cfg().is_enabled(id);
+            assert_eq!(
+                was,
+                ["no_track", MESSAGE_LOGGER].contains(&id.as_str()),
+                "{id}"
+            );
+            let said = run(&engine, "toggle", id);
+            assert_eq!(engine.cfg().is_enabled(id), !was, "{said}");
+            assert_eq!(said.contains("opened again"), id == NEEDS_READY, "{said}");
+            assert!(!said.contains("Ctrl"), "{said}");
+        }
+        for (lang, text) in RESTART {
+            let said = engine
+                .shared
+                .strings
+                .t(COMMANDS, lang, "toggle-reconnect", &[]);
+            assert_eq!(said, text);
+            // The rest of the file is still there.
+            let on = engine
+                .shared
+                .strings
+                .t(COMMANDS, lang, "toggle-on", &[("id", "x")]);
+            assert!(on.contains("`x`"), "{on}");
+        }
         std::fs::remove_dir_all(&files).unwrap();
     }
 }
