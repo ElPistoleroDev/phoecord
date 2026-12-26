@@ -70,6 +70,8 @@ Seen on 359024 only while a chat's history was scrolled, never when a menu, a pr
 
 ## What can be built now: nothing
 
+(Since then the recorder has run on 359.24, and the colours are built: [`android-colors.md`](android-colors.md).)
+
 I looked at the two candidates.
 
 - **Colours.** Replacing a known number is safe for the app. But we know one grey of one screen. A dark theme made from that would paint Settings and leave the chat, or paint single boxes on it, and nobody could say which before looking. After the recorder's lines it is the first thing to build, and a small one.

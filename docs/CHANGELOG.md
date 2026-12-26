@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - **PhoeCord on Android, a very early beta.** It is raw and may not work on your phone at all. It needs Discord Phoenix, and so Nitro for now. 33 plugins that work without drawing on the screen can be switched on, in Discord's settings or with `/phoecord`; MessageLogger, KeywordNotify, Dearrow and GifNames are among them.
+- Android: ClientTheme, the first plugin there that changes what Discord draws: a colour of your choice, or the colours of a PhoeCord theme (Midnight, Catppuccin, system24 and others). Off by default, for Discord's own theme Dark; close Discord and open it again after a change. `/phoecord clienttheme` takes any colour. Not seen on a phone yet.
 
 ### Fixed
 
