@@ -18,8 +18,8 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{ADDED_ENTRY, TARGET_ENTRY};
 
-const MANIFEST: &str = "AndroidManifest.xml";
-const PACKAGE: &str = "com.discord";
+pub(crate) const MANIFEST: &str = "AndroidManifest.xml";
+pub(crate) const PACKAGE: &str = "com.discord";
 /// Discord's own is well under 1 MB.
 const MAX_MANIFEST: u64 = 16 << 20;
 /// `libapp.so` is about 100 MB.
@@ -35,7 +35,9 @@ pub struct Patch<'a> {
     pub added_bytes: &'a [u8],
 }
 
-fn open(apk: &Path) -> anyhow::Result<ZipArchive<BufReader<File>>> {
+pub(crate) type Archive = ZipArchive<BufReader<File>>;
+
+pub(crate) fn open(apk: &Path) -> anyhow::Result<Archive> {
     let file = File::open(apk).with_context(|| format!("opening {}", apk.display()))?;
     ZipArchive::new(BufReader::new(file)).context("not an APK (not a zip file, or a damaged one)")
 }
@@ -56,6 +58,20 @@ pub fn check_loader(loader: &[u8]) -> anyhow::Result<()> {
 /// patch.
 pub fn check(apk: &Path) -> anyhow::Result<bool> {
     let mut archive = open(apk)?;
+    check_entries(&mut archive)?;
+    ensure!(
+        names_package(&manifest(&mut archive)?, PACKAGE),
+        "not an APK of Discord ({PACKAGE})"
+    );
+    ensure!(
+        archive.index_for_name(ADDED_ENTRY).is_none(),
+        "already patched with PhoeCord; take the APKs of the original Discord"
+    );
+    Ok(archive.index_for_name(TARGET_ENTRY).is_some())
+}
+
+/// Refuses an APK that two readers could see differently, or with names that lead out of it.
+pub(crate) fn check_entries(archive: &mut Archive) -> anyhow::Result<()> {
     ensure!(
         !archive.has_duplicate_names() && !archive.has_overlapping_entries()?,
         "a damaged APK: its entries repeat or overlap"
@@ -69,7 +85,11 @@ pub fn check(apk: &Path) -> anyhow::Result<bool> {
         );
         ensure!(!entry.encrypted(), "{name:?} is encrypted");
     }
+    Ok(())
+}
 
+/// The bytes of the binary manifest.
+pub(crate) fn manifest(archive: &mut Archive) -> anyhow::Result<Vec<u8>> {
     let Some(manifest) = archive.index_for_name(MANIFEST) else {
         bail!("not an APK: it has no {MANIFEST}");
     };
@@ -79,15 +99,7 @@ pub fn check(apk: &Path) -> anyhow::Result<bool> {
         .take(MAX_MANIFEST)
         .read_to_end(&mut bytes)
         .with_context(|| format!("reading {MANIFEST}"))?;
-    ensure!(
-        names_package(&bytes, PACKAGE),
-        "not an APK of Discord ({PACKAGE})"
-    );
-    ensure!(
-        archive.index_for_name(ADDED_ENTRY).is_none(),
-        "already patched with PhoeCord; take the APKs of the original Discord"
-    );
-    Ok(archive.index_for_name(TARGET_ENTRY).is_some())
+    Ok(bytes)
 }
 
 /// Whether a binary manifest has this string among its own: they are all in one pool, each with

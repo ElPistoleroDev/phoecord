@@ -13,17 +13,17 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use anyhow::{Context, ensure};
-use ring::digest::{Context as Hasher, SHA256};
+use ring::digest::{Algorithm, Context as Hasher, Digest, SHA256};
 
 use crate::key::Pair;
 
-const BLOCK_MAGIC: &[u8] = b"APK Sig Block 42";
-const V2_ID: u32 = 0x7109_871A;
+pub(crate) const BLOCK_MAGIC: &[u8] = b"APK Sig Block 42";
+pub(crate) const V2_ID: u32 = 0x7109_871A;
 const CHUNK: usize = 1 << 20;
 
 /// The end record without a comment, which is how `apk::rebuild` writes it.
-const END_LEN: u64 = 22;
-const END_MAGIC: &[u8] = b"PK\x05\x06";
+pub(crate) const END_LEN: u64 = 22;
+pub(crate) const END_MAGIC: &[u8] = b"PK\x05\x06";
 
 /// Signs an APK that `apk::rebuild` wrote, in place.
 pub fn sign(apk: &Path, pair: &Pair) -> anyhow::Result<()> {
@@ -52,11 +52,11 @@ pub fn sign(apk: &Path, pair: &Pair) -> anyhow::Result<()> {
 
     // The end record is digested as it was before the block moved the central directory.
     file.rewind()?;
-    let mut chunks = Vec::new();
-    digest_chunks(&mut (&mut file).take(central_at.into()), &mut chunks)?;
-    digest_chunks(&mut &central[..], &mut chunks)?;
-    digest_chunks(&mut &end[..], &mut chunks)?;
-    let block = signing_block(&contents_digest(&chunks)?, pair)?;
+    let mut contents = Contents::new(&SHA256);
+    contents.add(&mut (&mut file).take(central_at.into()))?;
+    contents.add(&mut &central[..])?;
+    contents.add(&mut &end[..])?;
+    let block = signing_block(contents.finish()?.as_ref(), pair)?;
 
     let moved = u64::from(central_at) + block.len() as u64;
     let moved = u32::try_from(moved).context("the APK is larger than 4 GB")?;
@@ -73,33 +73,54 @@ fn write_tail(file: &mut File, at: u32, parts: &[&[u8]]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Adds the digest of every 1 MB of one section. A chunk never spans two sections.
-fn digest_chunks(section: &mut impl Read, digests: &mut Vec<[u8; 32]>) -> anyhow::Result<()> {
-    let mut chunk = Vec::with_capacity(CHUNK);
-    loop {
-        chunk.clear();
-        section.take(CHUNK as u64).read_to_end(&mut chunk)?;
-        if chunk.is_empty() {
-            return Ok(());
+/// The digest of an APK's three sections that a signature covers: the entries, the central
+/// directory and the end record.
+pub(crate) struct Contents {
+    hash: &'static Algorithm,
+    /// The digests of all chunks, one after another.
+    chunks: Vec<u8>,
+    count: usize,
+}
+
+impl Contents {
+    pub fn new(hash: &'static Algorithm) -> Self {
+        Self {
+            hash,
+            chunks: Vec::new(),
+            count: 0,
         }
-        digests.push(sha256(&[&[0xA5], &length(chunk.len())?, &chunk])?);
+    }
+
+    /// Adds the digest of every 1 MB of one section. A chunk never spans two sections.
+    pub fn add(&mut self, section: &mut impl Read) -> anyhow::Result<()> {
+        let mut chunk = Vec::with_capacity(CHUNK);
+        loop {
+            chunk.clear();
+            section.take(CHUNK as u64).read_to_end(&mut chunk)?;
+            if chunk.is_empty() {
+                return Ok(());
+            }
+            let digest = self.digest(&[&[0xA5], &length(chunk.len())?, &chunk]);
+            self.chunks.extend(digest.as_ref());
+            self.count += 1;
+        }
+    }
+
+    /// The one digest over those of all chunks.
+    pub fn finish(&self) -> anyhow::Result<Digest> {
+        Ok(self.digest(&[&[0x5A], &length(self.count)?, &self.chunks]))
+    }
+
+    fn digest(&self, parts: &[&[u8]]) -> Digest {
+        let mut hasher = Hasher::new(self.hash);
+        for part in parts {
+            hasher.update(part);
+        }
+        hasher.finish()
     }
 }
 
-/// The one digest over those of all chunks.
-fn contents_digest(chunks: &[[u8; 32]]) -> anyhow::Result<[u8; 32]> {
-    sha256(&[&[0x5A], &length(chunks.len())?, chunks.as_flattened()])
-}
-
-fn sha256(parts: &[&[u8]]) -> anyhow::Result<[u8; 32]> {
-    let mut hasher = Hasher::new(&SHA256);
-    for part in parts {
-        hasher.update(part);
-    }
-    Ok(hasher.finish().as_ref().try_into()?)
-}
-
-fn signing_block(digest: &[u8; 32], pair: &Pair) -> anyhow::Result<Vec<u8>> {
+fn signing_block(digest: &[u8], pair: &Pair) -> anyhow::Result<Vec<u8>> {
     let algorithm = pair.algorithm_id().to_le_bytes();
     // Lists of one item each: a list has its length before it, and so has every item.
     let one_of_algorithm =
@@ -132,7 +153,7 @@ fn signing_block(digest: &[u8; 32], pair: &Pair) -> anyhow::Result<Vec<u8>> {
 }
 
 /// The parts one after another, with their length together in front.
-fn prefixed(parts: &[&[u8]]) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn prefixed(parts: &[&[u8]]) -> anyhow::Result<Vec<u8>> {
     let all = parts.concat();
     Ok([&length(all.len())?[..], &all].concat())
 }

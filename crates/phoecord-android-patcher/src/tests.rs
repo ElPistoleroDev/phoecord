@@ -12,6 +12,8 @@ use x509_parser::prelude::{AlgorithmIdentifier, FromDer, X509Certificate};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::fixtures;
+use crate::manifest::Manifest;
 use crate::needed::tests::tiny_elf;
 use crate::{ADDED_ENTRY, Job, Patched, Progress, TARGET_ENTRY, patch, sdk};
 
@@ -29,46 +31,14 @@ const KEYTOOL_JAVA8: (&[u8], &str) = (
     "18079ceb6aa8a57fd8792307c840ff24142b1d0732476fca06774d581873a051",
 );
 
-/// A binary `AndroidManifest.xml` with nothing but `<manifest package="...">`, as `aapt2` lays it
-/// out; real enough for `apksigner`.
+/// Real enough for `apksigner`.
 fn manifest(package: &str) -> Vec<u8> {
-    let chunk = |kind: u16, header: &[u8], body: &[u8]| {
-        let header_len = 8 + header.len();
-        let mut out = Vec::new();
-        out.extend(kind.to_le_bytes());
-        out.extend((header_len as u16).to_le_bytes());
-        out.extend(((header_len + body.len()) as u32).to_le_bytes());
-        out.extend(header);
-        out.extend(body);
-        out
-    };
-    let words = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
-    let none = u32::MAX;
-
-    let texts = ["manifest", "package", package];
-    let mut offsets = Vec::new();
-    let mut pool = Vec::new();
-    for text in texts {
-        offsets.push(pool.len() as u32);
-        pool.extend((text.len() as u16).to_le_bytes());
-        pool.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
-        pool.extend([0, 0]);
-    }
-    pool.resize(pool.len().next_multiple_of(4), 0);
-    let count = texts.len() as u32;
-    let strings = chunk(
-        1,
-        &words(&[count, 0, 0, 28 + 4 * count, 0]),
-        &[words(&offsets), pool].concat(),
-    );
-    let mut element = words(&[none, 0]);
-    // Attributes: where they start, how long one is, how many; no id, class or style.
-    element.extend([20u16, 20, 1, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()));
-    // One attribute, `package`, whose value is string 2.
-    element.extend(words(&[none, 1, 2, 0x0300_0008, 2]));
-    let start = chunk(0x0102, &words(&[1, none]), &element);
-    let end = chunk(0x0103, &words(&[1, none]), &words(&[none, 0]));
-    chunk(3, &[], &[strings, start, end].concat())
+    fixtures::manifest(&Manifest {
+        package: package.into(),
+        split: None,
+        version_code: 359_024,
+        version_name: None,
+    })
 }
 
 /// A name, the bytes, whether they are compressed.

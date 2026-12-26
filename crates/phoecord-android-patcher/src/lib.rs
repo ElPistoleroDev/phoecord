@@ -15,17 +15,25 @@
 //! The results are built in a folder of their own inside the output folder and moved out of it
 //! only when every one of them is signed and checked.
 //!
+//! [`inspect`] tells what an APK from elsewhere is: whose, which version, which split, and signed by
+//! whom.
+//!
 //! What this does **not** do: merge the splits into one APK, touch the access gate, or install
 //! anything.
 
 mod apk;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
 mod inputs;
 mod key;
+mod manifest;
 mod needed;
+mod original;
 mod sdk;
 mod sign;
 #[cfg(test)]
 mod tests;
+mod verify;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -34,6 +42,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 
 pub use key::default_path as default_keystore;
+pub use original::{Original, Unfit, inspect};
 
 /// What `libapp.so`'s `DT_NEEDED` is renamed to; same length as `REPLACED` on purpose (see
 /// `needed::rename`), and the file name the loader is added under.

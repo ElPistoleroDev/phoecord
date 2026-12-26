@@ -12,6 +12,10 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# Small signed APKs for the tests of `phoecord-android-install`; never in a build of ours.
+fixtures = []
+
 [dependencies]
 anyhow = "1"
 dirs.workspace = true
