@@ -1995,16 +1995,11 @@ fn install_tweaks(log: &Logger) -> bool {
                 if unsafe { tweaks::trace(s, image.clone(), base, &patches) } {
                     return Ok(patches);
                 }
-                // SAFETY: as below; nothing is written, only read.
-                unsafe { tweaks::verify(image.clone(), base, &patches) }
+                // SAFETY: `image` is the host exe's mapped range from `base`, and `patches` are
+                // what the structural locators found on this build; every site is checked before
+                // any write.
+                unsafe { tweaks::apply_all(image.clone(), base, &patches) }
                     .map_err(|e| e.to_string())?;
-                for patch in &patches {
-                    // SAFETY: `image` is the host exe's mapped range from `base`, and `patch` is
-                    // what the structural locators found on this build; `apply` checks the
-                    // bytes first.
-                    unsafe { tweaks::apply(image.clone(), base, patch) }
-                        .map_err(|e| e.to_string())?;
-                }
                 Ok(patches)
             });
             match applied {

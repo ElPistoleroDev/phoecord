@@ -411,11 +411,9 @@ pub enum TweakError {
     Changed(Vec<u8>),
     /// A patch of a length the writer does not handle.
     Length(usize),
-    /// A patch that crosses a cache line: only a store inside one cache line is indivisible
-    /// (a thread sees the old or the new instruction whole, never a mix, see [`write::apply`]),
-    /// so a locator bug that lands here is refused instead of silently writing a torn
-    /// instruction.
-    Unaligned,
+    /// The patch cannot be one indivisible store (it crosses a cache line), and the other threads
+    /// could not be held outside its bytes to write it another way: why. Nothing was written.
+    Held(String),
     /// Windows refused to change the page protection.
     Protect,
 }
@@ -429,7 +427,11 @@ impl fmt::Display for TweakError {
                 "the site holds {found:02x?}, not the bytes this build ships; left alone"
             ),
             TweakError::Length(n) => write!(f, "a {n}-byte patch is not written"),
-            TweakError::Unaligned => f.write_str("the patch crosses a cache line"),
+            TweakError::Held(why) => write!(
+                f,
+                "a patch crosses a cache line and is only written with the other threads held: \
+                 {why}; nothing was written"
+            ),
             TweakError::Protect => f.write_str("the page protection could not be changed"),
         }
     }
@@ -448,7 +450,6 @@ pub fn one_line(addr: usize, len: usize) -> bool {
 /// `Ok(false)` when they already are the patched ones (a second loader start in the same process),
 /// an error for anything else.
 pub fn check(patch: &Patch, live: &[u8]) -> Result<bool, TweakError> {
-    // Windows writes 1, 2 or 4 bytes in one store; Linux up to 8 with the threads held.
     if !matches!(patch.len, 1..=8) {
         return Err(TweakError::Length(patch.len));
     }
@@ -555,7 +556,7 @@ mod idle {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use linux_write::apply_all;
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use write::{apply, verify};
+pub use write::apply_all;
 
 /// Linux (3.4.4): a switch's patches checked whole against the running code, then written with
 /// the other threads held, one patch at a time ([`crate::linux::detour::patch_code`]): no store
@@ -600,84 +601,144 @@ mod linux_write {
     }
 }
 
+/// Windows: a switch's patches checked whole against the running code, then written, all or none.
+///
+/// The client's threads run while the loader writes (a tweak goes in at start, from the loader's
+/// worker), and none may ever run a half-written instruction. Two ways keep to that:
+///
+/// - Every patch is 1, 2 or 4 bytes inside one cache line: one plain store each. x86 does such a
+///   store indivisibly, so a thread fetches the old or the new bytes whole.
+/// - One of them is not (where a build puts the code decides that, so it is a matter of luck):
+///   the whole switch is written as every detour of the loader is
+///   ([`crate::hook::while_suspended`]). The other threads are suspended, those started meanwhile
+///   included, and none may stand within 16 bytes from a site's start; if one does they run on
+///   and it is tried again. A suspended thread is between two instructions, and it fetches anew
+///   when the system lets it go on, so it runs the old code before the window or the new after.
+///
+/// Another site or a shorter form of the same patch would have to be found for each patch and
+/// each build; this holds for any. The plain stores stay for the rest, which need no stop.
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod write {
-    use super::{TweakError, check};
+    use super::{TweakError, check, one_line};
     use phoecord_sigs::targets::Patch;
     use std::ops::Range;
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    /// Whether every one of `patches` could be written now ([`apply`]'s checks, nothing written):
-    /// a switch of several patches is checked whole first, so a site that no longer holds the
-    /// bytes the locator read leaves all of them alone instead of the first ones written.
+    /// A checked patch and where it goes.
+    struct Write<'a> {
+        at: usize,
+        patch: &'a Patch,
+    }
+
+    /// Why [`write_all`] wrote nothing; plain, since it is made while the threads may be held.
+    #[derive(Clone, Copy)]
+    enum Miss {
+        Protect,
+        /// The bytes at this address changed after they were checked.
+        Changed(usize, usize),
+    }
+
+    /// Writes every one of `patches` at `base + site` after checking all of them; on an error none
+    /// is written.
     ///
     /// # Safety
-    /// As [`apply`].
-    pub unsafe fn verify(
+    /// `image` must be the host exe's mapped range and `base` its start; `patches` must be what
+    /// the structural locators found on this very build.
+    pub unsafe fn apply_all(
         image: Range<usize>,
         base: usize,
         patches: &[Patch],
     ) -> Result<(), TweakError> {
+        let mut writes = Vec::with_capacity(patches.len());
         for patch in patches {
-            let len = patch.len;
             let at = base
                 .checked_add(patch.site)
-                .filter(|&at| at >= image.start && at.saturating_add(len) <= image.end)
+                .filter(|&at| at >= image.start && at.saturating_add(patch.len) <= image.end)
                 .ok_or(TweakError::OutOfImage)?;
-            if !matches!(len, 1 | 2 | 4) {
-                return Err(TweakError::Length(len));
+            // SAFETY: inside the mapped image (checked above).
+            if check(patch, unsafe { live(at, patch.len) })? {
+                writes.push(Write { at, patch });
             }
-            if !super::one_line(at, len) {
-                return Err(TweakError::Unaligned);
+        }
+        let written = if writes.iter().all(|w| one_store(w.at, w.patch.len)) {
+            // SAFETY: the sites are checked, and each patch is one indivisible store.
+            unsafe { write_all(&writes) }
+        } else {
+            let sites: Vec<usize> = writes.iter().map(|w| w.at).collect();
+            // SAFETY: the sites are checked, every other thread is held and none is inside them.
+            crate::hook::while_suspended(&sites, || unsafe { write_all(&writes) })
+                .map_err(|e| TweakError::Held(e.to_string()))?
+        };
+        written.map_err(|miss| match miss {
+            Miss::Protect => TweakError::Protect,
+            // SAFETY: one of the sites checked above.
+            Miss::Changed(at, len) => TweakError::Changed(unsafe { live(at, len) }.to_vec()),
+        })
+    }
+
+    /// Whether [`store`] writes `len` bytes at `at` in one indivisible store.
+    fn one_store(at: usize, len: usize) -> bool {
+        matches!(len, 1 | 2 | 4) && one_line(at, len)
+    }
+
+    /// The bytes at `at` now.
+    ///
+    /// # Safety
+    /// `at..at + len` must be mapped, and not written while the slice is used.
+    unsafe fn live<'a>(at: usize, len: usize) -> &'a [u8] {
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { std::slice::from_raw_parts(at as *const u8, len) }
+    }
+
+    /// Writes every patch, or takes back those written when one fails. It allocates nothing and
+    /// takes no lock, so it may run while the other threads are held.
+    ///
+    /// # Safety
+    /// Every site must lie in the image. Each patch must be [`one_store`], or every other thread
+    /// must be held with none inside a site.
+    unsafe fn write_all(writes: &[Write<'_>]) -> Result<(), Miss> {
+        for (n, w) in writes.iter().enumerate() {
+            // SAFETY: forwarded from the caller's contract.
+            let done = unsafe {
+                if live(w.at, w.patch.len) == w.patch.shipped() {
+                    store(w.at, w.patch.patched())
+                } else {
+                    Err(Miss::Changed(w.at, w.patch.len))
+                }
+            };
+            if let Err(miss) = done {
+                for back in writes[..n].iter().rev() {
+                    // SAFETY: as above; the page took the patch a moment ago.
+                    let _ = unsafe { store(back.at, back.patch.shipped()) };
+                }
+                return Err(miss);
             }
-            // SAFETY: `at..at + len` lies inside the mapped image (checked above).
-            let live = unsafe { std::slice::from_raw_parts(at as *const u8, len) };
-            check(patch, live)?;
         }
         Ok(())
     }
 
-    /// Writes `patch` into the running image at `base + patch.site`, after [`check`]ing the bytes
-    /// there. One store of the patch's width, so a thread running the code sees the old or the
-    /// new instruction whole: refused when the patch crosses a cache line ([`one_line`]), since
-    /// only a store inside one line is guaranteed indivisible (a 2-byte patch on an odd address,
-    /// as AlwaysExpandRoles' branch is on Phoenix 0.1.0.2498, is fine inside a line), and the
-    /// locators are trusted but not proven to keep every patch inside one line.
+    /// Puts `bytes` at `at`: in one store where [`one_store`] says so.
     ///
     /// # Safety
-    /// `image` must be the host exe's mapped range and `base` its start; `patch` must be what the
-    /// structural locators found on this very build.
-    pub unsafe fn apply(image: Range<usize>, base: usize, patch: &Patch) -> Result<(), TweakError> {
-        let len = patch.len;
-        let at = base
-            .checked_add(patch.site)
-            .filter(|&at| at >= image.start && at.saturating_add(len) <= image.end)
-            .ok_or(TweakError::OutOfImage)?;
-        if !matches!(len, 1 | 2 | 4) {
-            return Err(TweakError::Length(len));
-        }
-        if !super::one_line(at, len) {
-            return Err(TweakError::Unaligned);
-        }
-        // SAFETY: `at..at + len` lies inside the mapped image (checked above).
-        let live = unsafe { std::slice::from_raw_parts(at as *const u8, len) }.to_vec();
-        if !check(patch, &live)? {
-            return Ok(());
-        }
+    /// As [`write_all`], for this one site.
+    unsafe fn store(at: usize, bytes: &[u8]) -> Result<(), Miss> {
+        let len = bytes.len();
         let mut old = 0;
-        // SAFETY: changes the protection of the page(s) holding the patch's bytes, in the image.
+        // SAFETY: changes the protection of the page(s) holding the bytes, in the image.
         if unsafe { VirtualProtect(at as *const _, len, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
-            return Err(TweakError::Protect);
+            return Err(Miss::Protect);
         }
-        let p = patch.patched;
-        // SAFETY: the bytes are writable now; one store of the patch's width.
+        // SAFETY: the bytes are writable now; a store of 1, 2 or 4 bytes is one instruction.
         unsafe {
-            match len {
-                1 => (at as *mut u8).write_volatile(p[0]),
-                2 => (at as *mut u16).write_unaligned(u16::from_le_bytes([p[0], p[1]])),
-                _ => (at as *mut u32).write_unaligned(u32::from_le_bytes([p[0], p[1], p[2], p[3]])),
+            match *bytes {
+                [a] => (at as *mut u8).write_volatile(a),
+                [a, b] => (at as *mut u16).write_unaligned(u16::from_le_bytes([a, b])),
+                [a, b, c, d] => {
+                    (at as *mut u32).write_unaligned(u32::from_le_bytes([a, b, c, d]));
+                }
+                _ => std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, len),
             }
         }
         let mut ignored = 0;
@@ -843,7 +904,7 @@ enabled = true"
     }
 
     /// The voice message button's two functions as this process runs them once patched: laid out
-    /// as the locator reads them, located, written with [`apply`], and called.
+    /// as the locator reads them, located, written with [`apply_all`], and called.
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn the_patched_voice_button_goes_round_its_eight_speeds() {
@@ -935,13 +996,8 @@ enabled = true"
                 patched: p.patched,
             })
             .collect();
-        // SAFETY: the page above is the image; nothing runs its code meanwhile.
-        unsafe {
-            verify(base..base + PAGE, base, &patches).unwrap();
-            for patch in &patches {
-                apply(base..base + PAGE, base, patch).unwrap();
-            }
-        }
+        // SAFETY: the page above is the image.
+        unsafe { apply_all(base..base + PAGE, base, &patches) }.unwrap();
         for (i, &speed) in VOICE.iter().enumerate() {
             assert!(allowed(speed), "{speed}");
             assert_eq!(after(speed), VOICE[(i + 1) % VOICE.len()]);
@@ -1217,7 +1273,7 @@ enabled = true
             Err(TweakError::Changed(vec![0xe9, 0x00])),
             "another mod's bytes"
         );
-        // Any length up to 8 is checked here; Windows' writer takes 1, 2 or 4 only.
+        // Any length up to 8 may be written.
         let odd = patch(&[1, 2, 3], &[4, 5, 6]);
         assert_eq!(check(&odd, &[1, 2, 3]), Ok(true));
         let mut long = patch(&[1; 8], &[2; 8]);
