@@ -64,7 +64,9 @@ Read from the host library and the app's Java; the code is built and tested on a
 - **What it does not see.** With `zlib-stream` or ETF instead of JSON every event passes as it came.
 - **Its file.** `<files>/phoecord/plugins/message_logger/messages.jsonl` in the app's private folder, one line per kept delete or edit, trimmed above 16 MB, written on Discord's `wasm-guest` thread.
 - **Cost.** While a gateway plugin is on, every dispatch is parsed, as on the desktop. A made-up `READY` of 2.9 MB takes 80 ms on a Mac, on the thread that calls `nativeDispatch`; a phone is slower.
-- Both plugins are always on until there are switches (5.2.3). Gateway messages of plugins to Discord have no way out here yet; neither of the two sends any.
+- **Switches (5.2.3).** `/phoecord plugins` lists the plugins, `/phoecord toggle` switches one: at once, and kept in `<files>/phoecord/config.toml`. The command is added to the answers with Discord's lists of commands and its call is answered at the bridge, so nothing of it reaches Discord. Tested with made-up frames only: whether Phoenix on Android asks for those lists the way the desktop does has to be seen live.
+- **Two bad starts.** Each start asks Android how the last one ended (Android 11 and later). After two in a row that crashed or hung within 75 seconds, both plugins are switched off in `config.toml`, with a line in the log. An app swiped away or closed for memory does not count. On Android 9 and 10 this does not work.
+- Gateway messages of plugins to Discord have no way out here yet; neither of the two sends any.
 - The log is also in logcat: `adb logcat -s PhoeCord`.
 
 ## The event table

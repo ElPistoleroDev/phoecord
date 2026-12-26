@@ -331,7 +331,7 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 9.
 
 ## Phase 5. PhoeCord on Android
 
-Source: `docs/phase-5/ai/ledger.md`, decisions: 9.
+Source: `docs/phase-5/ai/ledger.md`, decisions: 11.
 
 - Ruling: Phase 5 is a trial of PhoeCord on Android with our own code, in the same repository (owner Nanda, 2026-12-25, "сделаем фазу 5 где будет тестировать android с нашим кодом phoecord / phoenix. Репозиторий думаю будем использовать тот же" (translated: "we make phase 5, where we test Android with our phoecord / phoenix code. I think we use the same repository")) — why: users ask for it and the network plugins are shared — risk: a second platform to repair after each Discord update
 - Ruling: Phase 5 runs beside Phase 4, not after 1.6.0; ken starts it after 3.5.2 (owner Nanda, 2026-12-25, "Ок делай новые доки и в фазе" (translated: "OK, make the new docs and the phase")) — why: the two touch different files — risk: shared code changed from two sides, so it is agreed with Nanda first
@@ -342,3 +342,5 @@ Source: `docs/phase-5/ai/ledger.md`, decisions: 9.
 - Ruling: Phoenix without Nitro on Android is a task of its own, 5.1.5, and Nanda's, not ken's; it starts after the loader was checked in 5.1.4 (owner Nanda, 2026-12-26, "отдай ее нам, после проверки" (translated: "give it to us, after the check")) — why: Phoenix, and with it our loader, does not start on an account without Nitro; started together with the first check, a failure would not tell which of the two it is — risk: there may be a second check inside Phoenix or on the server
 - Ruling: 5.2.3, switching plugins on and off on the phone, is Nanda's; ways are proposed first, code after the choice (owner Nanda, 2026-12-26, "да, бери 5.2.3 на нас" (translated: "yes, take 5.2.3 for us")) — why: nobody had it, and without it a plugin that breaks on a phone cannot be switched off — risk: none until a way is chosen
 - Ruling: 5.1.5, Phoenix without Nitro on Android, goes to ken instead of Nanda (owner Nanda, 2026-12-26, "дай этот таск на Ken пусть он сам это сделает" (translated: "give this task to Ken, let him do it himself")) — why: the owner wants ken to do it — risk: as before, there may be a second check inside Phoenix or on the server
+- Ruling: plugins on the phone are switched with the `/phoecord` command the desktop has, and go off by themselves after two starts in a row that crashed (owner Nanda, 2026-12-26, "делаем А" (translated: "we do A")) — why: the command exists, takes effect at once and needs no interface of ours — risk: whether Phoenix on Android shows the command has to be seen live
+- Ruling: PhoeCord supports Android; Phase 5 goes on to a full version (owner Nanda, 2026-12-26, "Да, мы делаем поддержку android" (translated: "Yes, we do Android support")) — why: the loader and both plugins work in an emulator — risk: a second platform to repair after each Discord update

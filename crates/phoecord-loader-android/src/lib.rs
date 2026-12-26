@@ -43,3 +43,5 @@ mod hooks;
 mod jvm;
 #[cfg(target_os = "android")]
 mod start;
+#[cfg(any(target_os = "android", test))]
+mod starts;

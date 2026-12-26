@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use guests::Guests;
 use phoecord_core::Val;
-use phoecord_transport::{Effects, Engine, account};
+use phoecord_transport::{Effects, Engine, account, config::Config};
 
 pub use names::Names;
 
@@ -158,6 +158,16 @@ impl Bridge {
             return None;
         };
         gateway::event_of(self, &args, local)
+    }
+
+    /// Runs the plugins that `config.toml` says are on, after a command may have changed it.
+    fn follow_config(&self) {
+        let path = &self.engine.shared.config_path;
+        if path.is_file()
+            && let Ok(config) = Config::load(path)
+        {
+            self.engine.apply(config);
+        }
     }
 
     fn lose_locals(&self, n: usize) {

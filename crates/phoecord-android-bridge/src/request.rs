@@ -9,7 +9,11 @@ use phoecord_core::{
     Val,
     route::{route_of, split_query},
 };
-use phoecord_transport::{RequestOutcome, account::token_user_id, net_rules::is_api_host};
+use phoecord_transport::{
+    RequestOutcome,
+    account::token_user_id,
+    net_rules::{is_api_host, multipart_payload_json},
+};
 
 /// What the arguments of a request say, as far as we need it. No `Debug`: the URL and the account
 /// are private.
@@ -19,6 +23,7 @@ struct Request<'a> {
     url: &'a str,
     /// Of the token in the `authorization` header.
     account: Option<u64>,
+    content_type: Option<&'a str>,
 }
 
 impl<'a> Request<'a> {
@@ -39,11 +44,14 @@ impl<'a> Request<'a> {
             }
             Some(())
         })?;
-        let mut token = None;
+        let (mut token, mut content_type) = (None, None);
         headers?.list(|header| {
             let (name, value) = header.pair()?;
             if token.is_none() && name.eq_ignore_ascii_case("authorization") {
                 token = Some(value);
+            }
+            if content_type.is_none() && name.eq_ignore_ascii_case("content-type") {
+                content_type = Some(value);
             }
             Some(())
         })?;
@@ -52,6 +60,7 @@ impl<'a> Request<'a> {
             method: method?,
             url: url?,
             account: token.and_then(token_user_id),
+            content_type,
         })
     }
 }
@@ -100,6 +109,13 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
         body = serde_json::from_slice(call.body).ok().map(Val::from_json);
     }
     let readable = body.is_some() || call.body.is_empty();
+    // A slash command may come as a form: plugins read it, and it is never edited.
+    let command = request.method == "POST" && route == "/interactions";
+    if command && !readable {
+        body = request
+            .content_type
+            .and_then(|content_type| multipart_payload_json(content_type, call.body));
+    }
     let (outcome, effects) =
         engine.on_request_as(request.account, request.method, &route, query, &mut body);
     let wanted = matches!(outcome, RequestOutcome::Forward { .. })
@@ -113,6 +129,10 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     });
     remember(request.account, asked);
     bridge.keep(guest, effects);
+    if command && matches!(outcome, RequestOutcome::Reply { .. }) {
+        // It may have been `/phoecord toggle`.
+        bridge.follow_config();
+    }
     match outcome {
         RequestOutcome::Forward { changed } if changed && readable => {
             let mut changed = frame[..HEADER + call.args.len()].to_vec();

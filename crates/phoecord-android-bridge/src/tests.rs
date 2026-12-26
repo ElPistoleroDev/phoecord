@@ -4,6 +4,7 @@ use crate::wire::{self, Frame};
 use crate::{Bridge, Invoke, Names, with_events};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use phoecord_plugin_runtime::Chain;
+use phoecord_plugins::commands::{Commands, PluginInfo};
 use phoecord_plugins::message_logger::{Marks, MessageLogger};
 use phoecord_transport::{Engine, config::Config, host::Shared, phoenix_store};
 use serde_json::{Value, json};
@@ -690,4 +691,94 @@ fn what_batches_cost() {
     off.set_enabled("message_logger", false).unwrap();
     test.bridge.engine().apply(off);
     measure("READY that no plugin wants", 100_000, &ready);
+}
+
+/// `/phoecord` is in the client's list of commands, and `/phoecord toggle`, sent as the form the
+/// client makes of it, is answered here, takes effect at once and is kept.
+#[test]
+fn the_toggle_command_switches_a_plugin_and_never_leaves() {
+    let test = Test::new();
+    let logger = MessageLogger::new();
+    let switches = vec![PluginInfo {
+        gateway: false,
+        ..PluginInfo::of(&logger)
+    }];
+    let mut shared = Shared::new(test.dir.clone());
+    shared.config_path = test.dir.join("config.toml");
+    let config = shared
+        .persist(|c| {
+            c.set_enabled("message_logger", true).unwrap();
+            c.set_enabled("commands", true).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    phoecord_plugins::register_strings(&shared.strings);
+    let chain = Chain::new(vec![Box::new(logger), Box::new(Commands::new(switches))]);
+    let bridge = Bridge::new(NAMES, Engine::new(chain, shared, config));
+    let batch = |record: Vec<u8>| with_events(&[], &[record]).unwrap();
+    bridge.on_dispatch(GUEST, &batch(ws(SOCKET, &ready(ME, 10))));
+
+    let call = |id: u32, method: &str, path: &str, content_type: &str, body: &[u8]| {
+        let args = record(&[
+            (NAMES.id, number(id)),
+            (NAMES.method, string(method)),
+            (
+                NAMES.url,
+                string(&format!("https://discord.com/api/v9{path}")),
+            ),
+            (
+                NAMES.headers,
+                list(&[
+                    list(&[string("Authorization"), string(TOKEN)]),
+                    list(&[string("Content-Type"), string(content_type)]),
+                ]),
+            ),
+        ]);
+        let call = Frame {
+            kind: wire::CALL,
+            module: NAMES.networking,
+            method: NAMES.request,
+            call_id: 1,
+            args: &args,
+            body,
+        };
+        bridge.on_invoke(Some(GUEST), &call.encode().unwrap())
+    };
+
+    let index = "/users/@me/application-command-index";
+    assert_eq!(call(1, "GET", index, "", b""), Invoke::Pass);
+    let empty = br#"{"applications":[],"application_commands":[]}"#;
+    let new = bridge
+        .on_dispatch(GUEST, &batch(answer(1, 200, empty)))
+        .unwrap();
+    let list = body(wire::records(&new).unwrap().next().unwrap());
+    assert_eq!(list["application_commands"][0]["name"], "phoecord");
+
+    let form = |name: &str| {
+        let payload = json!({
+            "type": 2, "channel_id": "10", "nonce": "77",
+            "data": {"name": name, "options": [{"type": 1, "name": "toggle", "options": [
+                {"type": 3, "name": "id", "value": "message_logger"},
+            ]}]},
+        });
+        format!(
+            "--B\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n{payload}\r\n--B--\r\n"
+        )
+    };
+    let send = |id, name| {
+        let kind = "multipart/form-data; boundary=B";
+        call(id, "POST", "/interactions", kind, form(name).as_bytes())
+    };
+    assert_eq!(send(2, "giphy"), Invoke::Pass, "somebody else's command");
+    for (id, on) in [(3, false), (4, true)] {
+        assert!(matches!(send(id, "phoecord"), Invoke::Answer { .. }));
+        assert_eq!(bridge.engine().cfg().is_enabled("message_logger"), on);
+        let saved = Config::load(&test.dir.join("config.toml")).unwrap();
+        assert_eq!(saved.is_enabled("message_logger"), on);
+        let shown: Vec<Value> = bridge.take_events(GUEST).iter().map(|e| body(e)).collect();
+        assert_eq!(shown.first().unwrap()["t"], "INTERACTION_SUCCESS");
+        let text = content(shown.last().unwrap());
+        assert!(text.contains("message_logger"), "{text}");
+        assert!(!text.contains("Ctrl"), "{text}");
+    }
 }

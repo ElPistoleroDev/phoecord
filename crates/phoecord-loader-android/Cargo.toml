@@ -24,6 +24,7 @@ phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 phoecord-transport.workspace = true
 phoecord-core.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true

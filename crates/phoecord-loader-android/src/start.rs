@@ -4,14 +4,15 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, bail};
-use jni_sys::{JNIEnv, jobject};
+use jni_sys::{JNIEnv, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Names};
 
-use crate::env::{clear_exception, jni};
+use crate::env::{checked, clear_exception, jni};
 use crate::jvm::{self, Attached};
+use crate::starts::{self, Exit};
 use crate::{engine, hooks, log};
 
 /// How long the app may take to make its `Application` object.
@@ -62,7 +63,27 @@ fn start() -> anyhow::Result<()> {
     let names = Names::from_apk(&app.base_apk).context("table of names")?;
     log::line("start: table of names");
 
-    let engine = engine::new(&app.files).context("engine")?;
+    // SAFETY: `env` is this thread's, with no exception pending, and `app.object` live on it.
+    let exits = unsafe { exits(env, app.object) }.unwrap_or_else(|e| {
+        log::line(&format!("how the last start ended is unknown: {e:#}"));
+        Vec::new()
+    });
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let file = app.files.join("phoecord").join("starts.json");
+    let all_off =
+        starts::begin(&file, std::process::id() as i32, now, &exits).unwrap_or_else(|e| {
+            log::line(&format!("this start is not counted: {e:#}"));
+            false
+        });
+    if all_off {
+        log::line(
+            "two bad starts in a row: all plugins are off, /phoecord toggle brings them back",
+        );
+    }
+
+    let engine = engine::new(&app.files, all_off).context("engine")?;
     let bridge = Bridge::new(names, engine);
     log::line("start: engine");
 
@@ -75,6 +96,8 @@ fn start() -> anyhow::Result<()> {
 }
 
 struct App {
+    /// The `Application`; a local reference of this thread, as is `loader`.
+    object: jobject,
     /// The class loader that knows Discord's classes; a local reference of this thread.
     loader: jobject,
     files: PathBuf,
@@ -135,9 +158,77 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
         let path = jvm::method(env, file, c"getPath", c"()Ljava/lang/String;")?;
         let files = jvm::call(env, files, path, &[], "files folder path")?;
         Ok(App {
+            object: application,
             loader,
             files: jvm::read_string(env, files)?.into(),
             base_apk: jvm::read_string(env, base_apk)?.into(),
         })
+    }
+}
+
+/// How the app's last processes ended, the newest first. An error on Android 9 and 10, which do
+/// not keep it.
+///
+/// # Safety
+/// `env` is the current thread's, with no exception pending, and `application` live on it.
+unsafe fn exits(env: *mut JNIEnv, application: jobject) -> anyhow::Result<Vec<Exit>> {
+    /// Discord has a few processes of its own; the last start is among the newest.
+    const ASKED: i32 = 16;
+    // SAFETY: every id is looked up on the class it is used with and has the signature it is
+    // called by, and no exception stays behind. The local references are few and go when the
+    // thread detaches.
+    unsafe {
+        let context = jvm::system_class(env, c"android/content/Context")?;
+        let manager = jvm::system_class(env, c"android/app/ActivityManager")?;
+        let ask = jvm::method(
+            env,
+            manager,
+            c"getHistoricalProcessExitReasons",
+            c"(Ljava/lang/String;II)Ljava/util/List;",
+        )?;
+        let info = jvm::system_class(env, c"android/app/ApplicationExitInfo")?;
+        let pid = jvm::method(env, info, c"getPid", c"()I")?;
+        let reason = jvm::method(env, info, c"getReason", c"()I")?;
+        let at = jvm::method(env, info, c"getTimestamp", c"()J")?;
+        let list = jvm::system_class(env, c"java/util/List")?;
+        let size = jvm::method(env, list, c"size", c"()I")?;
+        let get = jvm::method(env, list, c"get", c"(I)Ljava/lang/Object;")?;
+
+        let service = jvm::method(
+            env,
+            context,
+            c"getSystemService",
+            c"(Ljava/lang/String;)Ljava/lang/Object;",
+        )?;
+        let name = jni!(env, NewStringUTF, c"activity".as_ptr());
+        let name = checked(env, name, "string")?;
+        let service = jvm::call(env, application, service, &[jvalue { l: name }], "manager")?;
+        // A null package name means our own.
+        let args = [
+            jvalue {
+                l: std::ptr::null_mut(),
+            },
+            jvalue { i: 0 },
+            jvalue { i: ASKED },
+        ];
+        let found = jvm::call(env, service, ask, &args, "list of exits")?;
+        let count = jni!(env, CallIntMethodA, found, size, std::ptr::null());
+        if clear_exception(env) {
+            bail!("the list of exits has no size");
+        }
+        let mut exits = Vec::new();
+        for i in 0..count {
+            let one = jvm::call(env, found, get, &[jvalue { i }], "exit")?;
+            let exit = Exit {
+                pid: jni!(env, CallIntMethodA, one, pid, std::ptr::null()),
+                reason: jni!(env, CallIntMethodA, one, reason, std::ptr::null()),
+                at: jni!(env, CallLongMethodA, one, at, std::ptr::null()) as u64,
+            };
+            if clear_exception(env) {
+                bail!("an exit cannot be read");
+            }
+            exits.push(exit);
+        }
+        Ok(exits)
     }
 }
