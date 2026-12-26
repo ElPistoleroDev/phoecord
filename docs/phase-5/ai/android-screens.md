@@ -167,7 +167,7 @@ In the order I would take them. The names are those of [`../../PLUGINS.md`](../.
 | | Plugin | Needs | Why |
 |--:|:--|:--|:--|
 | 1 | ClientTheme, then our themes' palettes | colours | Changes every screen, needs no view of ours and no name of a place; a wrong number only looks wrong |
-| 2 | HideNitroClutter, HideComposerButtons | the ids of these views | Leaving a child out of a list is less than adding one: no look, no press, no message to find. Space is scarcer on a phone |
+| 2 | HideNitroClutter, HideComposerButtons: built, [`android-hide.md`](android-hide.md) | the ids of these views | Leaving a child out of a list is less than adding one: no look, no press, no message to find. Space is scarcer on a phone |
 | 3 | SilentTyping, SilentMessageToggle | nothing for the first step, later a button by the box | Their work is done in requests, so they can come to the settings page as network plugins first; the button follows when the box is known |
 | 4 | MessageLogger's menu entries | the message menu | The plugin is there already and the entries (remove a kept message, clear the history) only change its own data |
 | 5 | Translate | the message menu, requests to other sites (5.4.2) | The most useful entry on a phone, where text is harder to copy into another app. The result can be shown in the message, as MessageLogger does |

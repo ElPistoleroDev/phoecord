@@ -311,4 +311,4 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - The same in a channel with slow mode: the countdown after a message is there as before.
     - SilentMessageToggle on, `/phoecord silent`, a message to the second account in a DM: no sound or push there, a crossed-out bell beside the message. The next message pings. Once more with a picture attached.
     - "Always send silently" on its page: every message has the bell. An edited message stays what it was.
-16. **All 35 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+16. **All 37 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
