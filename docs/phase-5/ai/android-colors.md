@@ -44,7 +44,7 @@ Repainting Discord's views too would take remembering each of them and its colou
 ## Safety and cost
 
 - A batch never gets another length. The test `damaged_batches_never_get_another_length_or_other_bytes` damages a batch 20,000 times and compares every byte.
-- Operations are read one by one. From the first that cannot be read (operation 12) the batch goes on as it came, and what stands before it is changed.
+- Operations are read one by one. Operation 12, which comes while a chat is scrolled, is stepped over. From the first that cannot be read the batch goes on as it came, and what stands before it is changed.
 - After a panic it is off until the next start, and Discord draws as before. After two bad starts in a row it goes off with the other plugins.
 - A batch of 2,000 new views with ten properties each (384 KB) takes about 1.1 ms on my PC, half a microsecond a view. The largest screen the recorder saw has 220 views. Switched off it takes some 20 ns a batch, and one look at the config after each `nativeDispatch`. A phone is slower; not measured there.
 
