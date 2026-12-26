@@ -2168,6 +2168,7 @@ gui-android-restored-body = Open Discord on the phone and sign in again.
 gui-android-failed = That did not work. Discord on the phone is unchanged
 gui-android-failed-removed = The install did not finish
 gui-android-failed-removed-body = Discord may be gone from the phone. Nothing is lost on this computer: connect the phone and finish the install, or put the original Discord back.
+gui-android-failed-look = As soon as the phone answers, PhoeCord looks at what is on it now. Keep it connected and unlocked.
 gui-android-key = Signing key
 gui-android-key-hint = Android takes an update only if it is signed with the same key. Without this file, the next update means uninstalling Discord and signing in again.
 gui-android-key-none = It is made with the first install.

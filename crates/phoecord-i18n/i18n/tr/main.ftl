@@ -2167,6 +2167,7 @@ gui-android-restored-body = Telefonda Discord'u aç ve yeniden giriş yap.
 gui-android-failed = Olmadı. Telefondaki Discord değişmedi
 gui-android-failed-removed = Kurulum bitmedi
 gui-android-failed-removed-body = Discord telefondan kaldırılmış olabilir. Bu bilgisayarda hiçbir şey kaybolmadı: telefonu bağla ve kurulumu bitir ya da orijinal Discord'u geri koy.
+gui-android-failed-look = Telefon yanıt verir vermez PhoeCord üzerinde şu an ne olduğuna bakar. Telefonu bağlı ve kilidi açık tut.
 gui-android-key = İmza anahtarı
 gui-android-key-hint = Android bir güncellemeyi yalnızca aynı anahtarla imzalanmışsa kabul eder. Bu dosya olmadan sonraki güncelleme, Discord'u kaldırıp yeniden giriş yapmak demektir.
 gui-android-key-none = İlk kurulumla birlikte oluşturulur.

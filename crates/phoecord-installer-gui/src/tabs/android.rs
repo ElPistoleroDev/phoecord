@@ -489,7 +489,18 @@ impl App {
         if failure.removed {
             ui.add_space(theme::S3);
             widgets::body(ui, self.tr.t("gui-android-failed-removed-body"));
-            return self.android_recovery(ui, self.android.putting);
+            if self.android.seen_gone {
+                return self.android_recovery(ui, self.android.putting);
+            }
+            // Discord may be there all the same, or the new one. The page looks by itself.
+            ui.add_space(theme::S2);
+            widgets::muted(ui, self.tr.t("gui-android-failed-look"));
+            ui.add_space(theme::S4);
+            let again = self.tr.t("gui-check-again");
+            let button = Button::new(&again, Kind::Secondary)
+                .icon(icon::ARROWS_CLOCKWISE)
+                .enabled(!self.android.looking);
+            return button_row(ui, vec![button]).map(|_| Act::Restart);
         }
         // What files can mend, or other files.
         if matches!(

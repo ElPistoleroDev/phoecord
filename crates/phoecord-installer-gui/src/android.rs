@@ -67,6 +67,12 @@ pub struct State {
     pub ask: bool,
     /// Discord went, or may have, and no phone has been looked at since.
     removed: bool,
+    /// A look after such a failure saw that Discord is gone: only now is there something to finish.
+    pub seen_gone: bool,
+    /// That look is under way. The page keeps showing the failure.
+    pub looking: bool,
+    /// The work finishes an earlier one.
+    recovering: bool,
     pub cancel: Arc<Cancel>,
     installer: Installer,
     phones: Option<Arc<dyn Phones>>,
@@ -98,6 +104,9 @@ impl State {
             updating: false,
             ask: false,
             removed: false,
+            seen_gone: false,
+            looking: false,
+            recovering: false,
             cancel: Arc::default(),
             phones: (!mode.is_dry()).then(|| Arc::new(Adb::new(&data)) as Arc<dyn Phones>),
             installer: Installer {
@@ -121,7 +130,7 @@ impl State {
 
     /// Looks what is connected when it is time. Returns whether the page has to look again later.
     pub fn poll(&mut self, backend: &Backend, now: f64) -> bool {
-        if matches!(self.page, Page::Opening | Page::Working(_)) {
+        if self.looking || matches!(self.page, Page::Opening | Page::Working(_)) {
             return false;
         }
         if !self.listing && self.listed_at.is_none_or(|at| now - at >= EVERY) {
@@ -154,12 +163,26 @@ impl State {
                 let there = |id: &PhoneId| self.found.iter().any(|f| f.id == *id);
                 if self.chosen.as_ref().is_some_and(|id| !there(id)) {
                     self.chosen = None;
+                    // It may come back with another state.
+                    self.seen_gone = false;
                     // Work and its results stay on the page; a phone that is gone does not.
                     if matches!(self.page, Page::Phone(_)) {
                         self.page = Page::Connect;
                     }
                 }
-                if !matches!(self.page, Page::Connect) {
+                if self.may_be_gone() {
+                    if self.seen_gone {
+                        return None;
+                    }
+                    // The error does not say what is on the phone. The same phone, if it is there.
+                    let chosen = self
+                        .found
+                        .iter()
+                        .find(|f| Some(&f.id) == self.chosen.as_ref());
+                    if let Some(found) = chosen {
+                        return (!found.unauthorized).then(|| found.id.clone());
+                    }
+                } else if !matches!(self.page, Page::Connect) {
                     return None;
                 }
                 match &self.found[..] {
@@ -168,6 +191,20 @@ impl State {
                 }
             }
             Event::Looked(result) => {
+                if std::mem::take(&mut self.looking) {
+                    match &result {
+                        // The page says why, and now it can offer to finish.
+                        Ok(look) if matches!(look.state, Discord::Waiting(..)) => {
+                            self.seen_gone = true;
+                            return None;
+                        }
+                        // Discord is there: this is a look like any other.
+                        Ok(_) => {}
+                        Err(Problem::SystemDiscord) => self.removed = false,
+                        // Still not known. The next list tries again.
+                        Err(_) => return None,
+                    }
+                }
                 self.page = match result {
                     Ok(look) => {
                         self.removed = false;
@@ -216,6 +253,12 @@ impl State {
 
     fn fail(&mut self, failure: Failure) -> Option<PhoneId> {
         self.removed = failure.removed;
+        self.seen_gone = false;
+        // There was nothing to finish: the page shows what the phone has instead.
+        if self.recovering && failure.problem == Problem::Changed {
+            self.page = Page::Connect;
+            return self.chosen.clone();
+        }
         self.page = Page::Failed(failure);
         // Stopped by the user: back to what the phone has now.
         match &self.page {
@@ -230,6 +273,11 @@ impl State {
         }
     }
 
+    /// The page shows a failure after which Discord may be gone.
+    fn may_be_gone(&self) -> bool {
+        matches!(&self.page, Page::Failed(failure) if failure.removed)
+    }
+
     /// Back to the start: the phone is looked at anew.
     pub fn restart(&mut self) {
         self.page = Page::Connect;
@@ -237,9 +285,18 @@ impl State {
         self.listed_at = None;
     }
 
+    /// What the page shows while the phone is looked at.
+    fn opening(&mut self, id: PhoneId) {
+        if self.may_be_gone() {
+            self.looking = true;
+        } else {
+            self.page = Page::Opening;
+        }
+        self.chosen = Some(id);
+    }
+
     pub fn open(&mut self, backend: &Backend, id: PhoneId) {
-        self.page = Page::Opening;
-        self.chosen = Some(id.clone());
+        self.opening(id.clone());
         self.cancel = Arc::default();
         let (phones, installer) = (self.phones.clone(), self.installer.clone());
         let cancel = self.cancel.clone();
@@ -337,6 +394,7 @@ impl State {
             // Discord is gone already, so not reaching the phone changes nothing about that.
             |result: Result<(), Recovery>| Event::Replaced(result.map_err(|r| r.0)),
         );
+        self.recovering = true;
     }
 
     /// The phone may have been unplugged since, and be in another port now. Whether it is the same
@@ -364,6 +422,7 @@ impl State {
         done: impl FnOnce(Result<T, E>) -> Event + Send + 'static,
     ) {
         self.page = Page::Working(first);
+        self.recovering = false;
         self.cancel = Arc::default();
         let (phones, installer) = (self.phones.clone(), self.installer.clone());
         let (id, cancel) = (self.chosen.clone(), self.cancel.clone());
@@ -408,6 +467,7 @@ impl State {
             done: 131_000_000,
             total: 262_000_000,
         };
+        self.seen_gone = what == "removed";
         if matches!(what, "back" | "replace-back") {
             self.putting = Put::Original;
         }
@@ -443,7 +503,7 @@ impl State {
             "removing" => Page::Working(Step::Removing),
             "done" => Page::Done(Done::Installed),
             "refused" => Page::Failed(refused("INSTALL_FAILED_USER_RESTRICTED").into()),
-            "removed" => Page::Failed(Failure {
+            "removed" | "cut" => Page::Failed(Failure {
                 problem: Problem::Gone("the phone does not answer".into()),
                 removed: true,
             }),
@@ -673,6 +733,63 @@ mod tests {
         assert!(matches!(&state.page, Page::Failed(f) if f.removed));
         state.handle(Event::Looked(Ok(demo_look(false))));
         state.handle(Event::Looked(Err(gone())));
+        assert!(matches!(&state.page, Page::Failed(f) if !f.removed));
+    }
+
+    #[test]
+    fn a_broken_replacement_is_looked_at_again_by_itself() {
+        let (_dir, mut state) = state();
+        state.chosen = Some(phone("a").id);
+        state.page = Page::Working(Step::Installing);
+        let failure = Recovery::from(Problem::Gone(String::new())).0;
+        state.handle(Event::Replaced(Err(failure)));
+        assert!(state.handle(Event::List(Ok(vec![]))).is_none());
+        assert!(!state.seen_gone, "nothing to finish is offered yet");
+        let next = state.handle(Event::List(Ok(vec![phone("b")])));
+        assert_eq!(next, Some(phone("b").id));
+
+        // Not reached: the failure stays, and the next list tries again.
+        state.opening(phone("b").id);
+        state.handle(Event::Looked(Err(Problem::Gone(String::new()))));
+        assert!(state.may_be_gone() && !state.seen_gone && !state.looking);
+        let both = || Event::List(Ok(vec![phone("a"), phone("b")]));
+        assert_eq!(state.handle(both()), Some(phone("b").id));
+
+        // Gone it is. The page keeps the reason and offers to finish.
+        let mut look = demo_look(false);
+        if let Discord::Installed { version, .. } = look.state {
+            look.state = Discord::Waiting(version, Put::PhoeCord);
+        }
+        state.opening(phone("b").id);
+        state.handle(Event::Looked(Ok(look)));
+        assert!(state.may_be_gone() && state.seen_gone);
+        assert!(state.handle(both()).is_none());
+
+        // Unplugged and back: another look, and it went through after all.
+        state.handle(Event::List(Ok(vec![])));
+        assert!(!state.seen_gone);
+        assert!(state.handle(Event::List(Ok(vec![phone("b")]))).is_some());
+        state.opening(phone("b").id);
+        state.handle(Event::Looked(Ok(demo_look(true))));
+        assert!(has_phoecord(&state.page));
+        assert!(!state.removed);
+    }
+
+    #[test]
+    fn nothing_to_finish_shows_what_the_phone_has() {
+        let (_dir, mut state) = state();
+        state.chosen = Some(phone("a").id);
+        state.page = Page::Working(Step::Installing);
+        state.recovering = true;
+        let next = state.handle(Event::Replaced(Err(Problem::Changed.into())));
+        assert_eq!(next, Some(phone("a").id));
+        assert!(matches!(state.page, Page::Connect));
+
+        // Before the uninstall it is a reason to stop, and is said.
+        state.page = Page::Working(Step::Sending { done: 0, total: 0 });
+        state.recovering = false;
+        let next = state.handle(Event::Replaced(Err(Problem::Changed.into())));
+        assert!(next.is_none());
         assert!(matches!(&state.page, Page::Failed(f) if !f.removed));
     }
 
