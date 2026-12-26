@@ -59,19 +59,27 @@ pub fn rename(bytes: &mut [u8], from: &str, to: &str) -> anyhow::Result<usize> {
                 return None;
             }
             let start = ph.p_vaddr(endian);
-            let end = start + ph.p_filesz(endian);
-            (strtab_vaddr >= start && strtab_vaddr < end)
-                .then(|| ph.p_offset(endian) + (strtab_vaddr - start))
+            let into = strtab_vaddr.checked_sub(start)?;
+            (into < ph.p_filesz(endian))
+                .then(|| ph.p_offset(endian).checked_add(into))
+                .flatten()
         })
         .context("DT_STRTAB's address isn't inside any PT_LOAD segment")?;
 
     let mut hits = Vec::new();
     for val in needed_vals {
-        let at = (strtab_offset + val) as usize;
-        let Some(candidate) = bytes.get(at..at + from.len()) else {
+        let Some(at) = strtab_offset
+            .checked_add(val)
+            .and_then(|at| usize::try_from(at).ok())
+        else {
             continue;
         };
-        if candidate == from.as_bytes() {
+        // With the zero that ends it: `liblog.so.1` is another library.
+        if bytes
+            .get(at..)
+            .and_then(|rest| rest.strip_prefix(from.as_bytes()))
+            .is_some_and(|rest| rest.first() == Some(&0))
+        {
             hits.push(at);
         }
     }
@@ -86,14 +94,14 @@ pub fn rename(bytes: &mut [u8], from: &str, to: &str) -> anyhow::Result<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The smallest ELF64 a loader will actually look at: a file header, one `PT_LOAD` mapping
     /// everything from offset 0, one `PT_DYNAMIC` with `DT_STRTAB`, two `DT_NEEDED` and
     /// `DT_NULL`, and the string table itself. Built by hand, field by field, so this test does
     /// not depend on an external linker or a real Android library.
-    fn tiny_elf(needed: &[&str]) -> Vec<u8> {
+    pub(crate) fn tiny_elf(needed: &[&str]) -> Vec<u8> {
         const EHDR: usize = 64;
         const PHDR: usize = 56;
         let phnum = 2u16;
@@ -128,6 +136,7 @@ mod tests {
         out[6] = elf::EV_CURRENT.0;
         out[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes()); // e_phoff
         out[54..56].copy_from_slice(&(PHDR as u16).to_le_bytes()); // e_phentsize
+        out[18..20].copy_from_slice(&elf::EM_AARCH64.0.to_le_bytes()); // e_machine
         out[56..58].copy_from_slice(&phnum.to_le_bytes()); // e_phnum
         out[16..18].copy_from_slice(&2u16.to_le_bytes()); // e_type = ET_EXEC, not load-bearing here
 
@@ -170,6 +179,26 @@ mod tests {
     fn refuses_zero_matches() {
         let mut elf = tiny_elf(&["libc.so"]);
         assert!(rename(&mut elf, "liblog.so", "libpcl.so").is_err());
+    }
+
+    #[test]
+    fn a_longer_name_is_another_library() {
+        let mut elf = tiny_elf(&["liblog.so.1"]);
+        assert!(rename(&mut elf, "liblog.so", "libpcl.so").is_err());
+    }
+
+    /// Every byte of the headers and the dynamic section set to a few bad values in turn.
+    #[test]
+    fn a_damaged_file_does_not_panic() {
+        let whole = tiny_elf(&["liblog.so", "libc.so"]);
+        for at in 0..whole.len() {
+            let _ = rename(&mut whole[..at].to_vec(), "liblog.so", "libpcl.so");
+            for bad in [0, 1, 0x7F, 0xFF] {
+                let mut elf = whole.clone();
+                elf[at] = bad;
+                let _ = rename(&mut elf, "liblog.so", "libpcl.so");
+            }
+        }
     }
 
     #[test]
