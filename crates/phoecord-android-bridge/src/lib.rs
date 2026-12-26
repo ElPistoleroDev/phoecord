@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use guests::Guests;
-use phoecord_core::{Manifest, Val};
+use phoecord_core::Val;
 use phoecord_transport::{Effects, Engine, account, config::Config};
 
 pub use names::{Names, view_names};
@@ -122,17 +122,6 @@ impl Bridge {
             }
         }
         self.guests.waiting()
-    }
-
-    /// Each plugin with its state, in the engine's order.
-    pub fn plugins(&self) -> Vec<(Manifest, bool)> {
-        let config = self.engine.cfg();
-        let all = self.engine.chain.manifests().into_iter();
-        all.map(|m| {
-            let on = config.is_enabled(&m.id);
-            (m, on)
-        })
-        .collect()
     }
 
     /// Switches a plugin, at once and for later starts. After an error it is as it was.

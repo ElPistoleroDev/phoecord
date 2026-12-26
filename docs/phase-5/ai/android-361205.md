@@ -76,7 +76,7 @@ A "PhoeCord" row in Discord's own Settings, and behind it a page with a switch f
 - **Drawing.** Phoenix's Rust sends batches: a version byte, then operations that create, change, order and delete numbered views (`navigator`, `view`, `text`, `image`, `scroll` and others). Java sends events back in `nativeDispatch`: `00 00 00 00 01 01`, the view, the event, its value.
 - **The row.** The list of settings is known by its row `settings.row.logout`. The batch that draws it gets our views (numbers from `0x50000000` on) and a list of children with ours in it, right behind the search box. As Rust never learns of our row, every later change it makes to that list is written anew with ours in it.
 - **The page** is one more page on the navigator Settings are on. Back, by the arrow or by a gesture, is ours while the page is open. When Rust moves that navigator by itself, our page closes.
-- **A switch** writes `config.toml` and takes effect at once, like `/phoecord toggle`. `commands` is not in the list. A plugin switched by the chat command while the page is open shows it after the next press or when the page is opened again.
+- **A switch** writes `config.toml` and takes effect at once, like `/phoecord toggle`. `commands` is not in the list; the texts are those of `/phoecord plugins`. A plugin switched by the chat command while the page is open shows it after the next press or when the page is opened again.
 - **Threads.** Our drawing goes out at the end of a `nativeDispatch`, after Discord's own has returned: that is the thread `wasm-guest`, on which Rust draws too, so the two cannot cross and Rust is in no call. If that is not so (the main thread, Settings drawn on another thread, a dispatch inside a call), nothing is drawn or a later turn is asked for.
 - **Names.** Views have their own table of names, not the one of modules and methods: the numbers of properties and events are places in it. It is read from the dex at start, as the strings one method loads one by one, starting with `absolute` and `accessibilityActions`.
 - **Colours** are taken from the rows and the header Discord has just drawn, so the page fits the theme. When the theme is changed while Settings are open, ours follows only after Settings are opened again.
@@ -99,7 +99,7 @@ What stays bound to a build, and fails as above when it changes:
 | Start Discord with Phoenix | `engine ready, on the bridge`, then `settings page: ready`. `no settings page: …` names what was not found |
 | Open Settings (or `adb shell am start -a android.intent.action.VIEW -d discord://app/settings com.discord`) | A "PhoeCord" row at the top, under the search box; `settings page: PhoeCord is in Settings`. Otherwise a line `settings page: …, no PhoeCord in Settings` says why |
 | Scroll Settings, search in them, go into one of Discord's pages and back | The row stays once and in its place, Discord's rows work |
-| Press the row | The page opens: arrow and title under the status bar, NoTrack and MessageLogger with switches, both as in `/phoecord plugins` |
+| Press the row | The page opens: arrow and title under the status bar, every plugin of `/phoecord plugins` with a switch, on or off as there; the list scrolls to its end |
 | Switch MessageLogger off, delete a message from another device | The switch moves at once; the message goes away |
 | Switch it on again, restart Discord, open the page | The switch is as it was left |
 | Go back by the arrow, then once more by the system's gesture and button | Settings are there each time, a second back leaves Settings |

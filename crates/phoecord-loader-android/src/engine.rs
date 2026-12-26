@@ -1,7 +1,7 @@
 //! The plugin engine as it runs on Android: which plugins, which settings, which folder.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use phoecord_core::{EventKind, Plugin};
 use phoecord_plugin_runtime::Chain;
@@ -21,7 +21,7 @@ use phoecord_transport::host::{NoNetwork, Shared};
 use crate::{counts, log};
 
 /// The plugin behind `/phoecord`, the only switch there is here.
-pub const COMMANDS: &str = "commands";
+const COMMANDS: &str = "commands";
 
 /// Knows whom you block only from the gateway's `READY`, which comes when Discord connects.
 const NEEDS_READY: &str = "no_blocked_messages";
@@ -72,6 +72,18 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
     };
     info.description = here.into();
     info
+}
+
+/// The plugins of [`plugins`] as the settings page shows them (5.4.1).
+pub fn shown() -> &'static [PluginInfo] {
+    static SHOWN: OnceLock<Vec<PluginInfo>> = OnceLock::new();
+    SHOWN.get_or_init(|| {
+        let mut all: Vec<PluginInfo> = plugins().iter().map(|p| listed(&**p)).collect();
+        for info in all.iter_mut().filter(|info| info.gateway) {
+            info.description = format!("{}. {}", info.description, RESTART[0].1);
+        }
+        all
+    })
 }
 
 /// What `/phoecord toggle` says of [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
@@ -289,6 +301,17 @@ mod tests {
         engine.apply(config);
         let shown = effects.locals.last().unwrap();
         shown.str_at(&["d", "content"]).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_settings_page_shows_what_the_command_lists() {
+        let ids: Vec<&str> = shown().iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids.len(), plugins().len());
+        assert!(!ids.contains(&COMMANDS));
+        let text = |id| &shown().iter().find(|p| p.id == id).unwrap().description;
+        assert!(text("no_track").contains("still go out on Android"));
+        let restart = text(NEEDS_READY);
+        assert!(restart.contains("opened again") && !restart.contains(".."));
     }
 
     #[test]

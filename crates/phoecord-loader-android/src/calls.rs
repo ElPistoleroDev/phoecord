@@ -45,7 +45,7 @@ use phoecord_android_ui::{Job, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
 use crate::counts::{self, Counts};
-use crate::engine::COMMANDS;
+use crate::engine;
 use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
 use crate::log;
@@ -99,13 +99,14 @@ impl Plugins for Bridge {
         Bridge::closed(self, guest);
     }
     fn list(&self) -> Vec<Plugin> {
-        let all = self.plugins().into_iter();
-        all.filter(|(m, _)| m.id != COMMANDS)
-            .map(|(m, on)| Plugin {
-                id: m.id,
-                name: m.name,
-                description: m.description,
-                on,
+        let config = self.engine().cfg();
+        let shown = engine::shown().iter();
+        shown
+            .map(|p| Plugin {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                description: p.description.clone(),
+                on: config.is_enabled(&p.id),
             })
             .collect()
     }

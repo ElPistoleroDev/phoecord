@@ -849,16 +849,10 @@ fn the_toggle_command_switches_a_plugin_and_never_leaves() {
     }
 
     // The same from the settings page.
-    let on = || {
-        let all = bridge.plugins();
-        all.iter()
-            .find(|(m, _)| m.id == "message_logger")
-            .unwrap()
-            .1
-    };
     for wanted in [false, true] {
         bridge.switch("message_logger", wanted).unwrap();
-        assert_eq!(on(), wanted);
+        let engine = bridge.engine();
+        assert_eq!(engine.cfg().is_enabled("message_logger"), wanted);
         let saved = Config::load(&test.dir.join("config.toml")).unwrap();
         assert_eq!(saved.is_enabled("message_logger"), wanted);
     }
