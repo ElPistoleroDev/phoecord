@@ -337,13 +337,20 @@ fn filled(body: &[Step]) -> Option<usize> {
 /// Whether a constructor writes a first word that is no separator's or heading's, and moves its
 /// label in (the last word of a `SharedString` read through a pointer and stored).
 fn is_row(body: &[Step], separator: u64, heading: u64) -> bool {
-    let tag = body.iter().find_map(|s| match s.op {
+    let tag = body.iter().enumerate().find_map(|(at, s)| match s.op {
         Op::Store {
-            value: Value::Imm(tag),
+            value,
             base,
             offset: 0,
             size: 8,
-        } if !FRAME.contains(&base) => Some(tag),
+        } if !FRAME.contains(&base) => match value {
+            Value::Imm(tag) => Some(tag),
+            // Canary 2.0.102222 keeps the word in a register, for the other fields of ones too.
+            Value::Reg(reg) => match last_write(&body[..at], reg)?.op {
+                Op::Imm { value, .. } => Some(value),
+                _ => None,
+            },
+        },
         _ => None,
     });
     let label = body.windows(2).any(|w| {
@@ -353,6 +360,11 @@ fn is_row(body: &[Step], separator: u64, heading: u64) -> bool {
         ) if stored == reg && !FRAME.contains(&base) && !FRAME.contains(&out))
     });
     label && tag.is_some_and(|tag| tag != separator && tag != heading)
+}
+
+/// The last step of `body` that sets `reg`.
+fn last_write(body: &[Step], reg: Reg) -> Option<&Step> {
+    body.iter().rev().find(|s| s.writes & (1 << reg) != 0)
 }
 
 fn calls(body: &[Step], target: usize) -> bool {
@@ -384,4 +396,60 @@ fn loaders(ix: &Index<'_>, text: &[u8]) -> Vec<usize> {
 
 fn one_of<'a, T: Copy + 'a>(found: impl Iterator<Item = &'a T>, what: &str) -> Found<T> {
     crate::one(what, &found.copied().collect::<Vec<_>>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::{DataHits, Format, Image, Segment},
+        index::Isa,
+    };
+    use std::borrow::Cow;
+
+    const TEXT: usize = 0x10_0000;
+
+    fn body(code: &[u8]) -> Vec<Step> {
+        let image = Image {
+            path: "mock.exe".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![Segment {
+                addr: TEXT,
+                bytes: Cow::Borrowed(code),
+                executable: true,
+                writable: false,
+            }],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        let isa = Isa::X86_64 { win64: true };
+        crate::index::op::decode_head(&image, isa, TEXT, TEXT + code.len(), 100)
+    }
+
+    /// `mov rax,[rcx+10h]`, `mov [rsi+210h],rax`: the label moved in.
+    const LABEL: [u8; 11] = [0x48, 0x8B, 0x41, 0x10, 0x48, 0x89, 0x86, 0x10, 0x02, 0, 0];
+
+    #[test]
+    fn a_row_s_first_word_is_written_from_a_constant_or_from_a_register_holding_one() {
+        // `mov qword ptr [rsi],-1`
+        let direct = [&[0x48, 0xC7, 0x06, 0xFF, 0xFF, 0xFF, 0xFF], &LABEL[..]].concat();
+        assert!(is_row(&body(&direct), 4, 5));
+        assert!(!is_row(&body(&direct), u64::MAX, 5), "a separator's word");
+        // Canary 2.0.102222: `mov r8,-1`, `mov [rsi],r8`
+        let held = [
+            &[0x49, 0xC7, 0xC0, 0xFF, 0xFF, 0xFF, 0xFF, 0x4C, 0x89, 0x06],
+            &LABEL[..],
+        ]
+        .concat();
+        assert!(is_row(&body(&held), 4, 5));
+        assert!(!is_row(&body(&held), 4, u64::MAX), "a heading's word");
+        // `mov r8,rdx` instead: any word.
+        let unknown = [&[0x49, 0x89, 0xD0, 0x4C, 0x89, 0x06], &LABEL[..]].concat();
+        assert!(!is_row(&body(&unknown), 4, 5));
+    }
 }
