@@ -15,7 +15,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MessageLogger: the earlier versions of an edited message stay when the channel is loaded again.
 - `/phoecord` commands for keywords, sessions, follow, experiments, reactions, newguildsettings and pauseinvites work with the settings and data of their own plugin.
 - `/phoecord gifname` and `/phoecord timezone` save into the plugin they belong to. Until now GifNames and Timezones never saw what was saved, so names and time zones have to be set again.
-- BetterSearch: its filters also work where Discord searches by tabs. There they went out as plain text. Not seen live yet.
+- BetterSearch: its filters also work where Discord searches by tabs. There they went out as plain text.
+- The last message of a private chat, which Discord loads before you open the chat, goes through the plugins like any other: BlockKeywords and NoBlockedMessages (`filter_history`) hide it, MessageLogger keeps it and its earlier versions, FixEmbeds, HideMedia and the others change it. Not seen live yet.
 - "Restart Discord" starts the same Discord again when you started it with `phoecord launch --client` from a `phoenix-<version>` folder, such as a copy of Canary's. It used to start the first Phoenix on the PC instead. After Discord's own update the restart takes the new build.
 - Discord Canary 2.0.102223 (Windows, Linux): MemberCount's counts in a server's tooltip and MutedServersActivityBadge work again.
 - Discord Canary 2.0.102222 (Windows, Linux): PhoeCord's entries in the menus of messages, users, channels, servers and roles are there again, each with its own icon, and so are the plugins that change the menu of the settings cog or need to know who wrote a message. On Linux the emoji suggestions and the colours of names in voice channels (RoleColorEverywhere) are found again too.

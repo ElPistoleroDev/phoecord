@@ -247,19 +247,29 @@ Everything else runs as before, on Discord's thread.
 
 ### Routes the app may not use
 
-The first run in the emulator (359024): Dearrow works, so HTTPS from inside the app does too. BetterSearch did nothing with `slop:3 hello`, and no request was held. It knew `GET …/messages/search` only, and the one search route found in Android's `libapp.so` is `/messages/search/tabs`.
+The first run in the emulator (359024): Dearrow works, so HTTPS from inside the app does too. BetterSearch did nothing with `slop:3 hello`, and no request was held. It knew `GET …/messages/search` only, and the app searches by tabs. **The second run, with the route added: BetterSearch works**, in a server and in a private chat. FriendInvites, CustomCommands and BlockKeywords work as well.
 
 | What a plugin rests on | What is known | Seen on Android |
 |:--|:--|:--|
-| BetterSearch: `POST /guilds/{id}`, `/channels/{id}` or `/users/@me` + `/messages/search/tabs`, a body `{"tabs": {"messages": {"content": …}}, "include_nsfw": …}` | The community's API documentation (docs.discord.food, "Search Guild Messages by Tab") has the method, the route and every field. Phoenix 2.0.102223 for Windows, read and not run, has the same route, `POST`, `struct TabsBody` and `struct TabsMap`, and writes `content`, `mention_everyone`, `replied_to_user_id`, `mentions_role_id` and `include_nsfw` | **no.** The documentation also knows `contents`, a list of texts with their slop in front. Phoenix for Windows has no such name; if the app sends it, the search goes as typed |
-| BlockKeywords, NoBlockedMessages, FixImagesQuality, Dearrow: `GET /channels/{id}/messages` | Phoenix for Windows has this route with `limit`, `before`, `after`, `around` and `preload` | not told apart from the gateway yet: `pages held for a plugin` in the log is the proof |
+| BetterSearch: `POST /guilds/{id}`, `/channels/{id}` or `/users/@me` + `/messages/search/tabs` | The community's API documentation (docs.discord.food, "Search Guild Messages by Tab") has the method, the route and every field; Phoenix 2.0.102223 for Windows, read and not run, agrees | **yes**, the log says `changed by a plugin`, and results come. The app sends `{tabs {files, links, media {content, cursor null, has [text], limit, sort_by, sort_order}, messages {content, cursor, limit, sort_by, sort_order}, pins {…, pinned bool}}, track_exact_total_hits bool}` |
+| BlockKeywords, NoBlockedMessages, FixImagesQuality, Dearrow: `GET /channels/{id}/messages` | Phoenix for Windows has this route with `limit`, `before`, `after`, `around` and `preload` | BlockKeywords and Dearrow work; NoBlockedMessages with `filter_history` and FixImagesQuality were not tried |
 | The same and more: `MESSAGE_CREATE`, `MESSAGE_UPDATE` | | yes, MessageLogger and Dearrow |
-| Not covered: `POST /channels/preload-messages`, the last message of each private channel | In Phoenix for Windows, in no plugin of ours, on the desktop neither | no. If the app uses it, a hidden message may show as the preview of a private chat |
+| Every plugin that reads or changes a page of messages: `POST /channels/preload-messages`, the last message of each private channel | The documentation: a body `{"channel_ids": […]}`, up to 100, and a list of messages as the answer. Phoenix for Windows has the route ("Preloaded messages" below) | no |
 | FixImagesQuality: `proxy_url` of a picture may name `cdn.discordapp.com` | Phoenix for Windows knows both hosts; which field the app loads a picture from is not known | no |
-| FriendInvites, CustomCommands, SpotifyShareCommands, `/phoecord blockword`: `POST /interactions` and the list of commands | | yes, by `/phoecord plugins` and `toggle`; that such a request can be held, not yet |
-| FriendInvites: `GET`, `POST`, `DELETE /users/@me/invites`, sent by us and not by the app | The documentation has all three. The one field of the `POST`, `code`, may be left out, so `{}` should do | no |
+| FriendInvites, CustomCommands, SpotifyShareCommands, `/phoecord blockword`: `POST /interactions` and the list of commands, a request held until the plugin has its answer | | yes; SpotifyShareCommands itself was not tried |
+| FriendInvites: `GET`, `POST`, `DELETE /users/@me/invites`, sent by us and not by the app | The documentation has all three. The one field of the `POST`, `code`, may be left out | yes |
 
 **The log tells the form of a search.** For each form of a request with `/messages/search…` the log has one line, with or without BetterSearch: the method, the route with `?` for ids, the names of the fields and the kind of each, never what is in them, and what became of it. For example `a message search: POST /guilds/?/messages/search/tabs, body {tabs {messages {content text, limit number}}}: changed by a plugin`.
+
+**Preloaded messages.** `POST /channels/preload-messages` gives the client the last message of each private channel it names, without opening one. Until 26.12.2026 no plugin of ours knew it, on the desktop neither, so a message that BlockKeywords hides could still be the last one of a private chat. Now each plugin that reads or changes a page of messages does the same with these (`route::lists_messages`, and a test that no plugin is forgotten), with three differences, because they are no page of one channel and nobody has opened those channels:
+
+- a hidden message leaves the list and nothing takes its place;
+- MessageLogger writes the earlier versions of a message under it, but puts no deleted message among them;
+- Dearrow, FixEmbeds, MessageLinkEmbeds, ValidReply and ValidUser put in what they know already and ask nobody.
+
+An answer of any other form than a list of whole messages goes to the client as it is, and no plugin sees it. The log tells the form of the request and, once for each outcome, of the answer: `preloaded messages: POST /channels/preload-messages, body {channel_ids [text]}: goes as it is`, then `preloaded messages, the answer: [{author, channel_id, content, id, …}], known: changed by a plugin`. With `not known` there, or with no line at all after a start, I need to hear of it.
+
+What the client shows for a private chat whose last message was hidden is not known. `READY` and other gateway events may carry last messages as well (Phoenix for Windows knows a field `last_messages`); no plugin reads those.
 
 ### Assumed about Discord
 
@@ -293,6 +303,7 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
 12. **Held requests and pages.** The log says `requests held for a plugin` or `pages held for a plugin`; `held too long, gone on unchanged` must stay away.
     - BetterSearch: search `slop:3 hello` in a channel of a server, then in a private chat. The log has a line `a message search: …` that ends in `changed by a plugin` (by tabs) or `held for a plugin` (plain). `goes as it is` means that the app writes a search in another way: **send me that line**, it has all I need. Two messages, `one two three` and `one three`: `slop:0 one three` should find the second only, `one three` both.
     - `hello` alone: `goes as it is`.
+    - Preloaded messages: BlockKeywords on with the word `banana`. The second account writes `a banana` in a private chat while Discord is closed in the emulator. Open Discord, do not open the chat: the log has the lines `preloaded messages…`, and neither the list of private chats nor the chat itself shows the text.
     - FriendInvites: `/phoecord view-friend-invites`, then `create-friend-invite`, then `revoke-friend-invites`: each answers after a moment, only for you, and no "thinking" row stays.
     - CustomCommands: `/phoecord tags action:create name:hi message:hello {{who}}`, then `/phoecord tag name:hi args:who=you`: the second device gets `hello you`, once.
     - SpotifyShareCommands: play a track on another device that shares its status, skip to the next one, `/phoecord track`: the link is sent.
