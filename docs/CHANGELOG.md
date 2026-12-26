@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- `/phoecord` commands for keywords, sessions, follow, experiments, reactions, newguildsettings and pauseinvites work with the settings and data of their own plugin.
 - `/phoecord gifname` and `/phoecord timezone` save into the plugin they belong to. Until now GifNames and Timezones never saw what was saved, so names and time zones have to be set again.
 - Discord Canary 2.0.102223 (Windows, Linux): MemberCount's counts in a server's tooltip and MutedServersActivityBadge work again.
 - Discord Canary 2.0.102222 (Windows, Linux): PhoeCord's entries in the menus of messages, users, channels, servers and roles are there again, each with its own icon, and so are the plugins that change the menu of the settings cog or need to know who wrote a message. On Linux the emoji suggestions and the colours of names in voice channels (RoleColorEverywhere) are found again too.
