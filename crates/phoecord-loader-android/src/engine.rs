@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use phoecord_android_bridge::{Asks, Bridge, Names};
+use phoecord_android_ui::Paint;
 use phoecord_core::{EventKind, Plugin};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::commands::{Commands, PluginInfo, Subcommand};
@@ -12,7 +13,7 @@ use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGE
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
-    custom_commands, dearrow, fake_profile_themes, fix_codeblock_gap, fix_embeds,
+    client_theme, custom_commands, dearrow, fake_profile_themes, fix_codeblock_gap, fix_embeds,
     fix_images_quality, friend_invites, gif_names, history, i_love_spam, image_link,
     keyword_notify, new_guild_settings, no_profile_themes, no_reply_mention,
     normalize_message_links, one_ping_per_dm, relationship_notifier, send_timestamps,
@@ -35,6 +36,12 @@ const NEEDS_READY: [&str; 3] = [
     "new_guild_settings",
     "relationship_notifier",
 ];
+
+/// Whether the user is told to close Discord and open it again after switching this one on. For
+/// ClientTheme because what is on the screen by then keeps its colours.
+fn opens_again(plugin: &str) -> bool {
+    NEEDS_READY.contains(&plugin) || plugin == client_theme::PLUGIN_ID
+}
 
 /// The plugins whose timers ask Discord something (`Host::rest`). These run apart from the others
 /// (`calls.rs`), and nothing else of any plugin can ask.
@@ -63,6 +70,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
     let keyword_notify = keyword_notify::KeywordNotify::new();
     let silent = silent_message_toggle::SilentMessageToggle::new();
+    let client_theme = client_theme::ClientTheme::new();
     // The settings page cannot take a text yet.
     let mut commands = vec![
         gif_names.command(),
@@ -70,6 +78,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         keyword_notify.command(),
         keyword_notify.list_command(),
         silent.command(),
+        client_theme.command(Paint::themes().map(|(id, _)| id).collect()),
     ];
     commands.extend(friend_invites.commands());
     commands.extend(custom_commands.commands());
@@ -110,6 +119,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
         Box::new(fix_images_quality::FixImagesQuality::new()),
+        // Not from the traffic: `colors.rs` does it.
+        Box::new(client_theme),
     ];
     (plugins, commands)
 }
@@ -118,7 +129,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
 fn listed(plugin: &dyn Plugin) -> PluginInfo {
     let mut info = PluginInfo::of(plugin);
     // The bridge reads the gateway from the start, so no other switch waits for a new connection.
-    info.gateway = NEEDS_READY.contains(&info.id.as_str());
+    info.gateway = opens_again(&info.id);
     let here = match info.id.as_str() {
         "no_track" => {
             "Block Discord's own analytics. Crash reports and the statistics of the Google and \
@@ -148,6 +159,10 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
              load slower and use more data"
+        }
+        client_theme::PLUGIN_ID => {
+            "Discord in a colour you choose, or in the colours of a PhoeCord theme. For Discord's \
+             own theme Dark: the others stay as they are. /phoecord clienttheme takes any colour"
         }
         _ => return info,
     };
@@ -459,6 +474,31 @@ mod tests {
     }
 
     #[test]
+    fn clienttheme_sets_the_colour_that_is_painted() {
+        let files = std::env::temp_dir().join(format!("phoecord-colour-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let engine = new(&files, false).unwrap();
+        let painted = |engine: &Engine| crate::colors::paint(&engine.cfg());
+        let theme = [("color", "midnight")];
+        let off = run_with(&engine, "clienttheme", &theme);
+        assert!(off.contains("client_theme"), "says what is off: {off}");
+        assert_eq!(painted(&engine), None);
+        run(&engine, "toggle", "client_theme");
+        assert!(painted(&engine).is_some());
+        let said = run_with(&engine, "clienttheme", &theme);
+        assert!(
+            said.contains("`midnight`") && said.contains("open it again"),
+            "{said}"
+        );
+        assert_eq!(painted(&engine), Paint::parse("midnight"));
+        run_with(&engine, "clienttheme", &[("color", "#1A2B4C")]);
+        assert_eq!(painted(&engine), Paint::parse("1a2b4c"));
+        // Two bad starts in a row switch it off with the rest.
+        assert_eq!(painted(&new(&files, true).unwrap()), None);
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    #[test]
     fn keywords_and_lost_friends_become_notices() {
         let files = std::env::temp_dir().join(format!("phoecord-notices-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&files);
@@ -563,7 +603,7 @@ mod tests {
             );
             let said = run(&engine, "toggle", id);
             assert_eq!(engine.cfg().is_enabled(id), !was, "{said}");
-            let waits = NEEDS_READY.contains(&id.as_str());
+            let waits = opens_again(id);
             assert_eq!(said.contains("opened again"), waits, "{said}");
             assert!(!said.contains("Ctrl"), "{said}");
         }

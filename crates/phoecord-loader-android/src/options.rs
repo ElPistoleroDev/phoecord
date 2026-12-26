@@ -4,12 +4,20 @@
 
 use phoecord_android_ui::{Change, Control, Setting};
 use phoecord_core::{SettingKind, SettingSpec, Val};
+use phoecord_plugins::client_theme::PLUGIN_ID as CLIENT_THEME;
 use phoecord_plugins::settings::specs;
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 
+use crate::colors;
+
 /// The page speaks English only, as its other texts do.
 const LANG: &str = "en";
+
+/// Whether this is the setting whose values are in [`colors::choices`].
+fn is_color(plugin: &str, key: &str) -> bool {
+    (plugin, key) == (CLIENT_THEME, colors::SETTING)
+}
 
 /// What does nothing on Android, or harm.
 const LEFT_OUT: [(&str, &str); 2] = [
@@ -113,6 +121,12 @@ fn shown(plugin: &str) -> Vec<SettingSpec> {
         if let Some(fewer) = fewer(plugin, &spec.key) {
             spec.options = fewer.3.map(|(value, _)| Val::Str(value.into())).to_vec();
         }
+        if is_color(plugin, &spec.key) {
+            // A text on the desktop.
+            spec.kind = SettingKind::Choice;
+            let values = colors::choices().map(|(value, _)| Val::Str(value.into()));
+            spec.options = values.collect();
+        }
         if plugin == "fix_embeds" {
             // It stands for the text of another setting, which wins without it as well.
             spec.options.retain(|o| o.as_str() != Some("custom"));
@@ -132,8 +146,8 @@ fn value(config: &Config, plugin: &str, spec: &SettingSpec) -> Val {
     let set = config.plugins.get(plugin).and_then(|t| t.get(&spec.key));
     let set = set.and_then(|v| Some(Val::from_json(serde_json::to_value(v).ok()?)));
     let desktop = specs(plugin).into_iter().find(|s| s.key == spec.key);
-    let options = desktop.map(|s| s.options).unwrap_or_default();
-    let set = set.filter(|v| spec.kind.accepts(v, &options));
+    let (kind, options) = desktop.map_or((spec.kind, Vec::new()), |s| (s.kind, s.options));
+    let set = set.filter(|v| kind.accepts(v, &options));
     spec.clamped(&set.unwrap_or_else(|| spec.default.clone()))
 }
 
@@ -191,6 +205,9 @@ pub fn of(engine: &Engine, plugin: &str) -> Vec<Setting> {
                 Control::Choice {
                     options: match fewer {
                         Some(fewer) => fewer.3.map(|(_, name)| name.into()).to_vec(),
+                        None if is_color(plugin, &spec.key) => {
+                            colors::choices().map(|(_, name)| name).collect()
+                        }
                         None => (spec.options.iter())
                             .map(|o| option_text(&t, &spec.label, &as_text(o)))
                             .collect(),
@@ -221,7 +238,11 @@ pub fn of(engine: &Engine, plugin: &str) -> Vec<Setting> {
             }
         };
         Setting {
-            label: fewer.map_or_else(|| t(&spec.label), |f| f.2.into()),
+            label: match fewer {
+                Some(fewer) => fewer.2.into(),
+                None if is_color(plugin, &spec.key) => colors::LABEL.into(),
+                None => t(&spec.label),
+            },
             key: spec.key,
             control,
         }

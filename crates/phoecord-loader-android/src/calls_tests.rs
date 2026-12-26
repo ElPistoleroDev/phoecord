@@ -12,6 +12,8 @@ use crate::fake_vm::{FakeVm, Task};
 
 #[path = "asks_tests.rs"]
 mod asks;
+#[path = "colors_tests.rs"]
+mod colors;
 
 const REQUEST: &[u8; HEADER] = b"request.........";
 const METHOD: jmethodID = crate::fake_vm::INVOKE as jmethodID;
@@ -32,6 +34,7 @@ struct Script {
     closed: Mutex<Vec<i64>>,
     switched: Mutex<Vec<(String, bool)>>,
     set: Mutex<Vec<(String, String, Change)>>,
+    paint: Mutex<Option<Paint>>,
 }
 
 impl Script {
@@ -123,6 +126,9 @@ impl Plugins for Arc<Script> {
     fn switch(&self, id: &str, on: bool) -> Result<(), String> {
         lock(&self.switched).push((id.into(), on));
         Ok(())
+    }
+    fn paint(&self) -> Option<Paint> {
+        *lock(&self.paint)
     }
 }
 

@@ -52,9 +52,10 @@ use std::time::Instant;
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Due, Invoke, Ready, ToJava, waits_here, with_events};
-use phoecord_android_ui::{Change, Job, Plugin, Rest, Screens};
+use phoecord_android_ui::{Change, Job, Paint, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
+use crate::colors::{self, Painter};
 use crate::counts::{self, Counts};
 use crate::engine;
 use crate::env::{self, clear_exception, jni};
@@ -128,6 +129,10 @@ pub trait Plugins: Send + Sync {
     fn switch(&self, id: &str, on: bool) -> Result<(), String>;
     /// Changes a setting of the plugin `id`.
     fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String>;
+    /// The colours of ClientTheme, if it is on.
+    fn paint(&self) -> Option<Paint> {
+        None
+    }
 }
 
 impl Plugins for Bridge {
@@ -214,6 +219,9 @@ impl Plugins for Bridge {
         let value = options::changed(&self.engine().cfg(), id, key, change);
         Bridge::set(self, id, key, &value.ok_or("no such setting")?)
     }
+    fn paint(&self) -> Option<Paint> {
+        colors::paint(&self.engine().cfg())
+    }
 }
 
 /// The functions of Discord and ART that ours stand in front of, and two methods of `GuestHost`.
@@ -243,6 +251,8 @@ pub struct Calls {
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
+    /// ClientTheme (5.4.3), behind the settings page: it gets what that has made of a batch.
+    painter: Painter,
     /// The recorder of 5.4.3, off unless a system property asks for it.
     pub watch: Watch,
 }
@@ -304,12 +314,16 @@ impl Calls {
             asking: Alarm::new(),
             counts: Mutex::new(Counts::new()),
             screens: Mutex::default(),
+            painter: Painter::default(),
             watch: Watch::default(),
         }
     }
 
     /// From now on PhoeCord can be in Discord's settings; `names` as `view_names` gives them.
     pub fn show_page(&self, names: &[String]) -> Result<(), String> {
+        // They need no name the page needs.
+        self.painter.start(names, self.watch.started());
+        self.painter.set(self.plugins.paint());
         lock(&self.screens).set_names(names)
     }
 
@@ -472,7 +486,7 @@ impl Calls {
     }
 
     /// The batch of drawing operations behind `head` in the first `len` bytes of `frame` as a new
-    /// array with `head`, if the settings page changes it.
+    /// array with `head`, if the settings page or ClientTheme changes it.
     ///
     /// # Safety
     /// As [`Calls::on_invoke`], with no exception pending.
@@ -489,10 +503,14 @@ impl Calls {
         let batch = bytes.get(head.len()..)?;
         self.watch
             .see(|recorder| recorder.on_ops(guest, batch, Instant::now()));
-        let changed = self.screens(|screens| screens.on_ops(guest, batch))?;
+        let paged = self.screens(|screens| screens.on_ops(guest, batch));
+        let batch = paged.as_deref().unwrap_or(batch);
+        let painted = self.painter.drawn(guest, batch, paged.is_some());
+        let changed = painted.as_deref().or(paged.as_deref())?;
         // SAFETY: by the contract above.
-        let array = unsafe { env::new_bytes(env, &[head, &changed].concat()) };
+        let array = unsafe { env::new_bytes(env, &[head, changed].concat()) };
         if array.is_err()
+            && paged.is_some()
             && let Some(guest) = guest
         {
             self.screens(|screens| screens.failed(guest));
@@ -577,7 +595,12 @@ impl Calls {
                     log::line(&format!("settings page: {e}"));
                 }
                 let list = self.plugins(|plugins| plugins.list());
+                let changes = matches!(job, Job::Switch { .. } | Job::Set { .. });
+                if changes {
+                    self.painter.set(self.plugins.paint());
+                }
                 let batch = self.screens(|screens| screens.run(handle, &job, &list));
+                let batch = batch.map(|batch| self.painter.page(handle, batch, changes));
                 if let Some(batch) = batch
                     && !self.send(env, host, &[&DRAWING, &batch[..]].concat())
                 {
@@ -858,6 +881,10 @@ impl Calls {
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
             self.draw(env, handle, outer != 0);
             self.ask(env, handle, outer != 0);
+            // `/phoecord` may have changed it.
+            if self.painter.started() {
+                self.painter.set(self.plugins.paint());
+            }
         }));
         handled
     }
@@ -1017,6 +1044,7 @@ impl Calls {
                 plugins.closed(handle);
             });
             lock(&self.screens).closed(handle);
+            self.painter.closed(handle);
             self.watch.see(|recorder| recorder.closed(handle));
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host

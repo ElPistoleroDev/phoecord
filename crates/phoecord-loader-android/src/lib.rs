@@ -18,6 +18,8 @@ mod alarm;
 #[cfg(any(target_os = "android", test))]
 mod calls;
 #[cfg(any(target_os = "android", test))]
+mod colors;
+#[cfg(any(target_os = "android", test))]
 mod counts;
 #[cfg(any(target_os = "android", test))]
 mod engine;
