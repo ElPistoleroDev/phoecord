@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- **PhoeCord on Android, a very early beta.** It is raw and may not work on your phone at all. It needs Discord Phoenix, and so Nitro for now. 33 plugins that work without drawing on the screen can be switched on, in Discord's settings or with `/phoecord`; MessageLogger, KeywordNotify, Dearrow and GifNames are among them.
+
 ### Fixed
 
 - MessageLogger: the earlier versions of an edited message stay when the channel is loaded again.
