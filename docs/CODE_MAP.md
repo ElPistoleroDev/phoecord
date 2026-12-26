@@ -1079,6 +1079,7 @@ Phase 5, 5.4.1: the "PhoeCord" row in Discord's settings on Android and the page
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | `Screens`: `on_ops` (a batch from Rust, with our views put in), `on_dispatch` (events of our views taken out), `next_job` and `run` (the batches that open, change and close the page), `failed`, `closed` | Rust does not know our views: each change it makes to a list that has one of ours is written anew. Anything not understood means nothing is drawn, with one log line |
+| `src/navigators.rs` | Which pages Rust has on each navigator, followed through its batches; at most 32, the one that has not changed for longest goes | A forgotten navigator cannot be learned again from a change of its pages: then there is no row. A number used again for another view is no navigator |
 | `src/ops.rs` | The operations and their values, read in place with their ranges | Changed batches are spliced, the rest is copied as it stands. We never write a list of numbers: later patches in a batch name such lists by their place |
 | `src/keys.rs` | `Keys`: the numbers of the names we use, and what kind of value each holds | A name missing or there twice is an error; `misfit` compares the kinds with what Discord has just drawn |
 | `src/look.rs` | The row, the page and the switch as views; the header's size and the colours from Discord's own settings | |

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ops::{Edit, Props, encode};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const GUEST: i64 = 77;
 const NAV: i32 = 10;
@@ -474,11 +474,77 @@ fn a_navigator_from_before_us_is_known_when_all_its_pages_come() {
         ops.extend(page(&s.k));
         ops.extend(push(&s.k, edits));
         assert_eq!(s.rust(&ops), drawn);
+        let log = s.screens.take_log().concat();
+        assert_eq!(log.contains("their navigator was not seen"), !drawn);
         if drawn {
             s.press("phoecord.entry");
             assert_eq!(s.java.kids(NAV).len(), 3);
         }
     }
+}
+
+/// A link opens screens that have navigators of their own. What was forgotten of the one Settings
+/// are on cannot be learned again from a change of its pages.
+#[test]
+fn settings_come_back_after_many_other_navigators() {
+    let mut s = opened();
+    let k = keys();
+    // The link: Rust takes Settings away.
+    s.rust(&[
+        children(NAV, &[HOME]),
+        index_op(&k, NAV, 0),
+        Op::Delete {
+            ids: vec![SETTINGS, LIST],
+        },
+    ]);
+    assert_eq!(s.java.ours(), 0);
+    // The app's own navigator, below the one Settings are on.
+    s.rust(&[create(2, "navigator", vec![])]);
+    for number in 0..50 {
+        let id = 1000 + number;
+        s.rust(&[create(id, "navigator", vec![])]);
+        s.rust(&[create(id + 1000, "view", vec![])]);
+        s.rust(&[children(NAV, &[HOME, id + 1000]), children(NAV, &[HOME])]);
+    }
+    s.screens.take_log();
+    let mut ops = settings(&k, 5000);
+    ops.extend([
+        create(5100, "view", vec![(k.uikit_push, Value::Bool(true))]),
+        children(5100, &[5000]),
+        Op::ChildEdits {
+            id: NAV,
+            edits: vec![Edit {
+                keep: 1,
+                del: 0,
+                ins: vec![5100],
+            }],
+        },
+    ]);
+    s.rust(&ops);
+    assert_eq!(s.screens.take_log(), Vec::<String>::new());
+    s.press("phoecord.entry");
+    assert_eq!(s.java.kids(NAV).len(), 3);
+}
+
+/// Rust may give the number of a navigator that is gone to a view between Settings and theirs.
+#[test]
+fn a_number_used_again_is_no_navigator() {
+    let mut s = app();
+    let k = keys();
+    s.rust(&[create(300, "navigator", vec![])]);
+    // It went in a batch that has nothing for us.
+    s.java.views.remove(&300);
+    let mut ops = settings(&k, LIST);
+    ops.extend([
+        create(300, "view", vec![]),
+        children(300, &[LIST]),
+        create(SETTINGS, "view", vec![(k.uikit_push, Value::Bool(true))]),
+        children(SETTINGS, &[300]),
+    ]);
+    ops.extend(push(&k, true));
+    assert!(s.rust(&ops));
+    s.press("phoecord.entry");
+    assert_eq!(s.java.kids(NAV).len(), 3, "on the navigator, not in a view");
 }
 
 /// Nothing of ours is drawn, and the log says why.

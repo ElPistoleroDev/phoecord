@@ -45,6 +45,8 @@ The same emulator and Discord, 26.12.2026:
 
 Once, on the way back to the list of settings, the log said "the pages under Settings are not known, no PhoeCord in Settings". Then the row is missing until Settings are drawn anew; `/phoecord` works all the same.
 
+**What I found for that line** (read and tested, not seen again live): only 16 navigators were remembered, and the second lowest number was forgotten first, even when Settings stood on it. Every screen a link opens may bring navigators of its own. After that a change of its pages told nothing any more, and the line was this one, word for word. Now 32 are remembered and the one that has not changed for longest goes; a number used again for another view is no navigator any more. The line also says now which of two cases it is: `their navigator was not seen` or `a change of them was not understood`. When the pages really are not known, the row stays out: without them our page could only be put in place of Discord's.
+
 ## Not checked
 
 - The history of edited messages.

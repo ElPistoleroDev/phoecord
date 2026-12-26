@@ -19,23 +19,22 @@
 
 mod keys;
 mod look;
+mod navigators;
 mod ops;
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::thread::ThreadId;
 
 use keys::Keys;
 use look::{Built, Drawn, Header, Look, Mark, Palette, build};
 use memchr::memmem;
+use navigators::Navigators;
 use ops::{Op, Value};
 
 /// Our views are numbered from here. Rust counts its own up from the bottom.
 const FIRST_ID: i32 = 0x5000_0000;
 /// The row every list of settings has: how we know the list.
 const LOGOUT: &str = "settings.row.logout";
-const NAVIGATOR: &str = "navigator";
-/// Navigators remembered of one guest.
-const MAX_NAVIGATORS: usize = 16;
 /// The head of a `nativeDispatch` batch: a 4 and nothing else.
 const BATCH: [u8; 16] = [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -96,8 +95,8 @@ impl Log {
 struct Guest {
     /// The one its events come on.
     thread: Option<ThreadId>,
-    /// Rust's own pages on each navigator; `None` when we have not seen them all come.
-    navigators: BTreeMap<i32, Option<Vec<i32>>>,
+    /// Rust's own pages on each navigator.
+    navigators: Navigators,
     entry: Option<Entry>,
     /// Only while there is an entry.
     page: Option<Page>,
@@ -196,8 +195,8 @@ impl Screens {
         let (keys, log) = (self.keys.as_ref(), &mut self.log);
         let ours = g.entry.is_some() || g.page.is_some();
         let settings = keys.filter(|_| memmem::find(batch, LOGOUT.as_bytes()).is_some());
-        let navigator = memmem::find(batch, NAVIGATOR.as_bytes()).is_some()
-            || (g.navigators.keys()).any(|&id| ops::may_change_children(batch, id));
+        let navigator = navigators::may_make_one(batch)
+            || (g.navigators.ids()).any(|id| ops::may_change_children(batch, id));
         // Most batches end here, unread.
         if !ours && settings.is_none() && !navigator {
             return None;
@@ -210,12 +209,8 @@ impl Screens {
         let Some(ops) = ops::decode(batch) else {
             log.say("settings page: a batch of drawing operations cannot be read".into());
             // What it did to the lists we follow is not known. The way back from our page is kept.
-            let under = g.page.as_ref().map(|page| page.navigator);
-            for (id, pages) in &mut g.navigators {
-                if Some(*id) != under {
-                    *pages = None;
-                }
-            }
+            g.navigators
+                .forget(g.page.as_ref().map(|page| page.navigator));
             g.off |= ours || settings.is_some();
             return None;
         };
@@ -302,7 +297,7 @@ impl Screens {
             Job::Close => {
                 if let Some(page) = g
                     .page
-                    .take_if(|p| g.navigators.get(&p.navigator).is_some_and(Option::is_some))
+                    .take_if(|p| g.navigators.pages(p.navigator).is_some())
                 {
                     ops.extend(g.back_to_rust(keys, &page));
                     ops.push(Op::Delete {
@@ -348,33 +343,6 @@ fn view_event(frame: &[u8]) -> Option<(i32, u16, Value<'_>)> {
     ))
 }
 
-/// Follows Rust's own changes of its navigators.
-fn follow(navigators: &mut BTreeMap<i32, Option<Vec<i32>>>, op: &Op<'_>) {
-    match op {
-        Op::Create { id, kind, .. } if *kind == NAVIGATOR => {
-            navigators.insert(*id, Some(Vec::new()));
-            // Those that went away in batches nobody read. The first is the app's own.
-            if navigators.len() > MAX_NAVIGATORS
-                && let Some(old) = navigators.keys().nth(1).copied()
-            {
-                navigators.remove(&old);
-            }
-        }
-        Op::Children { id, ids } => {
-            if let Some(pages) = navigators.get_mut(id) {
-                *pages = Some(ids.clone());
-            }
-        }
-        Op::ChildEdits { id, edits } => {
-            if let Some(pages) = navigators.get_mut(id) {
-                *pages = pages.as_ref().and_then(|old| ops::edited(old, edits));
-            }
-        }
-        Op::Delete { ids } => navigators.retain(|id, _| !ids.contains(id)),
-        _ => {}
-    }
-}
-
 fn index_op(keys: &Keys, navigator: i32, index: usize) -> Op<'static> {
     Op::Update {
         id: navigator,
@@ -389,7 +357,7 @@ type Ranged<'a> = (std::ops::Range<usize>, Op<'a>);
 
 impl Guest {
     fn pages(&self, navigator: i32) -> Option<&Vec<i32>> {
-        self.navigators.get(&navigator)?.as_ref()
+        self.navigators.pages(navigator)
     }
 
     fn build(&mut self, node: look::Node, ops: &mut Vec<Op<'static>>) -> Built {
@@ -442,14 +410,14 @@ impl Guest {
 
         let mut navigators = self.navigators.clone();
         for (_, op) in ops {
-            follow(&mut navigators, op);
+            navigators.follow(op);
         }
         let mut navigator = None;
         let mut at = Some(list);
         // No tree is this high; the limit is for a batch that says otherwise.
         for _ in 0..64 {
             let Some(id) = at else { break };
-            if navigators.contains_key(&id) {
+            if navigators.contains(id) {
                 navigator = Some(id);
                 break;
             }
@@ -467,14 +435,20 @@ impl Guest {
         let Some(navigator) = navigator.or(old.map(|e| e.navigator)) else {
             return no("Settings are on no navigator we know".into());
         };
-        if let std::collections::btree_map::Entry::Vacant(unseen) = navigators.entry(navigator) {
+        let seen = navigators.contains(navigator);
+        if !seen {
             // Made before we were here: all its pages are in this batch, or they are not known.
             let pages = drawn.kids.get(&navigator).cloned();
-            unseen.insert(pages.clone());
-            self.navigators.insert(navigator, pages);
+            navigators.set(navigator, pages.clone());
+            self.navigators.set(navigator, pages);
         }
-        if navigators.get(&navigator).is_none_or(Option::is_none) {
-            return no("the pages under Settings are not known".into());
+        if navigators.pages(navigator).is_none() {
+            let why = if seen {
+                "a change of them was not understood"
+            } else {
+                "their navigator was not seen"
+            };
+            return no(format!("the pages under Settings are not known: {why}"));
         }
         let header = drawn
             .header(keys, list)
@@ -526,7 +500,7 @@ impl Guest {
                 }
                 Op::Children { id, .. } | Op::ChildEdits { id, .. } if page_on == Some(*id) => {
                     let before = self.pages(*id).cloned();
-                    follow(&mut self.navigators, op);
+                    self.navigators.follow(op);
                     let now = self.pages(*id).cloned();
                     let same = now == before;
                     let Some(mut ids) = now else {
@@ -567,7 +541,7 @@ impl Guest {
                 }
                 _ => {}
             }
-            follow(&mut self.navigators, op);
+            self.navigators.follow(op);
         }
         let end = batch.len();
         // Without Settings there is nothing our page belongs to.
