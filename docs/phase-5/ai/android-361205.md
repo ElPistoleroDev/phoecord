@@ -95,7 +95,7 @@ What stays bound to a build, and fails as above when it changes:
 
 ### The settings of the plugins
 
-21 of the 35 plugins have settings, and all four forms are needed for them:
+23 of the 37 plugins have settings, and all four forms are needed for them:
 
 | Kind | On the page |
 |:--|:--|
