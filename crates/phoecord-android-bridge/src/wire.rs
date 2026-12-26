@@ -169,6 +169,36 @@ impl<'a> Reader<'a> {
         Some((self.str()?, self.str()?))
     }
 
+    /// The headers of an answer: names and texts, or pairs as in a request. A header with
+    /// another kind of value is left out.
+    pub fn headers(&mut self) -> Option<Vec<(&'a str, &'a str)>> {
+        let mut out = Vec::new();
+        if self.0.first() != Some(&MAP) {
+            self.list(|header| {
+                out.push(header.pair()?);
+                Some(())
+            })?;
+            return Some(out);
+        }
+        self.tag(MAP)?;
+        for _ in 0..self.count()? {
+            let name = std::str::from_utf8(self.block()?).ok()?;
+            let mut value = self.clone();
+            self.skip()?;
+            if let Some(value) = value.str() {
+                out.push((name, value));
+            }
+        }
+        Some(out)
+    }
+
+    /// The bytes of one value of any kind.
+    pub fn raw(&mut self) -> Option<&'a [u8]> {
+        let from = self.0;
+        self.skip()?;
+        Some(&from[..from.len() - self.0.len()])
+    }
+
     /// An unsigned 32-bit number, in any of the three number tags, as Java takes it.
     pub fn number_u32(&mut self) -> Option<u32> {
         match self.u8()? {
@@ -226,24 +256,52 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A text, as Java reads it. `None`: too long for the format.
+pub fn string(text: &str) -> Option<Vec<u8>> {
+    let len = i32::try_from(text.len()).ok()?;
+    Some([&[STRING][..], &len.to_le_bytes(), text.as_bytes()].concat())
+}
+
+/// A request's headers: a list of `[name, value]`.
+pub fn header_list(headers: &[(&str, &str)]) -> Option<Vec<u8>> {
+    let mut out = vec![ARRAY];
+    out.extend_from_slice(&(headers.len() as u32).to_le_bytes());
+    for (name, value) in headers {
+        out.extend_from_slice(&[ARRAY, 2, 0, 0, 0]);
+        out.extend_from_slice(&string(name)?);
+        out.extend_from_slice(&string(value)?);
+    }
+    Some(out)
+}
+
+/// A record of values that are written already.
+pub fn record_of(fields: &[(u16, &[u8])]) -> Vec<u8> {
+    let mut out = vec![RECORD];
+    out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+    for (field, value) in fields {
+        out.extend_from_slice(&field.to_le_bytes());
+        out.extend_from_slice(value);
+    }
+    out
+}
+
 /// A record of whole numbers, written as Java writes them: 32 bits when the number fits.
 pub fn number_record(fields: &[(u16, i64)]) -> Vec<u8> {
     let mut out = vec![RECORD];
     out.extend_from_slice(&(fields.len() as u32).to_le_bytes());
     for &(field, value) in fields {
         out.extend_from_slice(&field.to_le_bytes());
-        match i32::try_from(value) {
-            Ok(v) => {
-                out.push(I32);
-                out.extend_from_slice(&v.to_le_bytes());
-            }
-            Err(_) => {
-                out.push(I64);
-                out.extend_from_slice(&value.to_le_bytes());
-            }
-        }
+        out.extend_from_slice(&number_value(value));
     }
     out
+}
+
+/// A whole number, in 32 bits when it fits.
+pub fn number_value(value: i64) -> Vec<u8> {
+    match i32::try_from(value) {
+        Ok(v) => [&[I32][..], &v.to_le_bytes()].concat(),
+        Err(_) => [&[I64][..], &value.to_le_bytes()].concat(),
+    }
 }
 
 /// A batch without records.
@@ -304,7 +362,14 @@ impl<'a> Rewrite<'a> {
         Some(())
     }
 
-    /// `None`: nothing was put.
+    /// Leaves the bytes `from..to` out; in the batch's order, as [`Rewrite::put`].
+    pub fn cut(&mut self, from: usize, to: usize) -> Option<()> {
+        self.out.extend_from_slice(self.batch.get(self.done..from)?);
+        self.done = to;
+        Some(())
+    }
+
+    /// `None`: nothing was put or cut.
     pub fn finish(mut self) -> Option<Vec<u8>> {
         if self.out.is_empty() {
             return None;

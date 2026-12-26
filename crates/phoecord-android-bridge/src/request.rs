@@ -1,6 +1,7 @@
 //! `Networking.request`: the engine sees it as it sees the desktop's requests
 //! (`phoecord-loader/src/hooks/http.rs`), and its answer, the event `@http`.
 
+use crate::asks::Seen;
 use crate::dispatch::Edit;
 use crate::form::Form;
 use crate::guests::Asked;
@@ -26,11 +27,15 @@ struct Request<'a> {
     account: Option<u64>,
     content_type: Option<&'a str>,
     content_length: Option<&'a str>,
+    headers: Vec<(&'a str, &'a str)>,
+    /// The other fields, as they stand.
+    others: Vec<(u16, &'a [u8])>,
 }
 
 impl<'a> Request<'a> {
     fn read(names: &Names, args: &'a [u8]) -> Option<Request<'a>> {
         let (mut id, mut method, mut url, mut headers) = (None, None, None, None);
+        let mut others = Vec::new();
         Reader(args).record(|field, value| {
             if field == names.id {
                 id = Some(value.number_u32()?);
@@ -42,31 +47,28 @@ impl<'a> Request<'a> {
                 headers = Some(value.clone());
                 value.skip()?;
             } else {
-                value.skip()?;
+                others.push((field, value.raw()?));
             }
             Some(())
         })?;
-        let (mut token, mut content_type, mut content_length) = (None, None, None);
+        let mut list = Vec::new();
         headers?.list(|header| {
-            let (name, value) = header.pair()?;
-            if token.is_none() && name.eq_ignore_ascii_case("authorization") {
-                token = Some(value);
-            }
-            if content_type.is_none() && name.eq_ignore_ascii_case("content-type") {
-                content_type = Some(value);
-            }
-            if content_length.is_none() && name.eq_ignore_ascii_case("content-length") {
-                content_length = Some(value);
-            }
+            list.push(header.pair()?);
             Some(())
         })?;
+        let header = |name: &str| {
+            let found = list.iter().find(|(n, _)| n.eq_ignore_ascii_case(name));
+            found.map(|(_, value)| *value)
+        };
         Some(Request {
             id: id?,
             method: method?,
             url: url?,
-            account: token.and_then(token_user_id),
-            content_type,
-            content_length,
+            account: header("authorization").and_then(token_user_id),
+            content_type: header("content-type"),
+            content_length: header("content-length"),
+            headers: list,
+            others,
         })
     }
 }
@@ -95,13 +97,15 @@ fn with_body(
     Some(head)
 }
 
-/// `https://discord.com/api/v9/x?y#z` → `/api/v9/x?y`; `None` for any other host.
-fn api_path(url: &str) -> Option<&str> {
+/// `https://discord.com/api/v9/x?y#z` → `discord.com` and `/api/v9/x?y`; `None` for any other
+/// host.
+fn api_url(url: &str) -> Option<(String, &str)> {
     let rest = url.strip_prefix("https://")?;
     let rest = rest.split('#').next()?;
     let (authority, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
     let host = authority.strip_suffix(":443").unwrap_or(authority);
-    is_api_host(&host.to_ascii_lowercase()).then_some(path)
+    let host = host.to_ascii_lowercase();
+    is_api_host(&host).then_some((host, path))
 }
 
 /// Longer routes and queries are not remembered: Discord has none.
@@ -125,11 +129,34 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
             bridge.guests.request(guest, request.id, account, asked);
         }
     };
-    let Some(url) = api_path(request.url) else {
+    if let Some(guest) = guest
+        && bridge.asks.is_taken(guest, request.id)
+    {
+        // As a request that failed: Rust may try again, with another number.
+        let event = answer(names, request.id, 0, &[])?;
+        return Some(Invoke::Answer { event });
+    }
+    let Some((host, url)) = api_url(request.url) else {
         // The token of another host is no account of ours.
         remember(None, None);
         return None;
     };
+    if let Some(guest) = guest {
+        let is_json = |kind: &str| kind.to_ascii_lowercase().starts_with("application/json");
+        bridge.asks.observe(&Seen {
+            guest,
+            host: &host,
+            path: url,
+            headers: &request.headers,
+            others: &request.others,
+            frame,
+            json: if call.body.is_empty() {
+                Some(false)
+            } else {
+                request.content_type.is_some_and(is_json).then_some(true)
+            },
+        });
+    }
     let (path, query) = split_query(url);
     let route = route_of(path);
 
@@ -183,24 +210,25 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
                 Some(v) => encode(v)?,
                 None => Vec::new(),
             };
-            // What Java makes of an answer without the headers the request asked for: no
-            // `headers`, `error` or other field, only these two.
-            let args = wire::number_record(&[
-                (names.id, request.id.into()),
-                (names.status, status.into()),
-            ]);
-            let event = Frame {
-                kind: wire::EVENT,
-                module: 0,
-                method: names.http,
-                call_id: 0,
-                args: &args,
-                body: &body,
-            }
-            .encode()?;
+            let event = answer(names, request.id, status, &body)?;
             Some(Invoke::Answer { event })
         }
     }
+}
+
+/// The event Java makes of an answer without the headers the request asked for: no `headers`,
+/// `error` or other field, only these two.
+fn answer(names: &Names, id: u32, status: u16, body: &[u8]) -> Option<Vec<u8>> {
+    let args = wire::number_record(&[(names.id, id.into()), (names.status, status.into())]);
+    Frame {
+        kind: wire::EVENT,
+        module: 0,
+        method: names.http,
+        call_id: 0,
+        args: &args,
+        body,
+    }
+    .encode()
 }
 
 /// An `@http` event. `None`: pass it.

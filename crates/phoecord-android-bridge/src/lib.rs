@@ -4,6 +4,7 @@
 //! Nothing here knows about JNI, threads or Android, so all of it is tested on a desktop.
 //! `phoecord-loader-android` catches the calls, hands their bytes over and acts on the answer.
 
+mod asks;
 mod dex;
 mod dispatch;
 mod form;
@@ -13,6 +14,7 @@ mod names;
 mod request;
 mod wire;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -20,6 +22,7 @@ use guests::Guests;
 use phoecord_core::Val;
 use phoecord_transport::{Effects, Engine, account, config::Config};
 
+pub use asks::{Asks, Due, ONLY_A_TIMER, Turn, waits_here};
 pub use names::{Names, view_names};
 
 /// What to do with one `GuestHost.invoke([B)[B` call.
@@ -49,13 +52,22 @@ pub struct Bridge {
     names: Names,
     engine: Engine,
     guests: Guests,
+    asks: Arc<Asks>,
     lost_locals: AtomicU64,
     lost_frames: AtomicU64,
 }
 
 impl Bridge {
+    /// Without a way for plugins to ask Discord.
     pub fn new(names: Names, engine: Engine) -> Self {
+        Self::with_asks(names, engine, Arc::new(Asks::new(|_, _| false)))
+    }
+
+    /// `asks` is the network of `engine`'s host as well (`Shared::net`).
+    pub fn with_asks(names: Names, engine: Engine, asks: Arc<Asks>) -> Self {
+        asks.set_names(&names);
         Self {
+            asks,
             names,
             engine,
             guests: Guests::default(),
@@ -105,23 +117,31 @@ impl Bridge {
 
     /// When [`Bridge::fire_timers`] has something to do; it may change with every call above.
     pub fn next_timer(&self) -> Option<Instant> {
-        self.engine.shared.timers.next_due()
+        let timers = &self.engine.shared.timers;
+        timers.next_due_of(|plugin, tag| !self.asks.asks(plugin, tag))
     }
 
-    /// Runs the plugins' timers due at `now`; the guests that have events to take afterwards.
+    /// Runs the plugins' timers due at `now`, but for those of [`Bridge::next_asking`]; the guests
+    /// that have events to take afterwards.
     pub fn fire_timers(&self, now: Instant) -> Vec<i64> {
-        for (account, plugin, tag) in self.engine.shared.timers.take_due(now) {
-            let effects = self.engine.fire_timer_as(account, &plugin, &tag);
-            self.lose_frames(effects.frames.len());
-            for local in effects.locals {
-                // A timer set by a gateway event has no account: the channel tells it.
-                let account = effects.account.or_else(|| self.account_of(&local));
-                let guest = self.guests.of(account);
-                let lost = guest.map_or(1, |g| self.guests.queue(g, account, local));
-                self.lose_locals(lost);
-            }
+        let timers = &self.engine.shared.timers;
+        for timer in timers.take_due_of(now, |plugin, tag| !self.asks.asks(plugin, tag)) {
+            self.fire(timer);
         }
         self.guests.waiting()
+    }
+
+    /// Runs one timer and queues what it says.
+    fn fire(&self, (account, plugin, tag): Due) {
+        let effects = self.engine.fire_timer_as(account, &plugin, &tag);
+        self.lose_frames(effects.frames.len());
+        for local in effects.locals {
+            // A timer set by a gateway event has no account: the channel tells it.
+            let account = effects.account.or_else(|| self.account_of(&local));
+            let guest = self.guests.of(account);
+            let lost = guest.map_or(1, |g| self.guests.queue(g, account, local));
+            self.lose_locals(lost);
+        }
     }
 
     /// Switches a plugin, at once and for later starts. After an error it is as it was.
@@ -134,6 +154,7 @@ impl Bridge {
     /// The guest is destroyed, and its number may be given to another.
     pub fn closed(&self, guest: i64) {
         self.guests.closed(guest);
+        self.asks.closed(guest);
     }
 
     /// What was dropped so far, for the log.
