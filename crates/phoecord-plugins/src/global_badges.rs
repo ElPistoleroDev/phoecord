@@ -25,6 +25,10 @@
 //! section draws them (`phoecord-loader`, `ui::profile`). Not into Discord's `badges`: the client
 //! looks for those pictures on Discord's CDN, where most of these are not.
 //!
+//! **On Android** ([`GlobalBadges::on_android`]) only PhoeCord's own come: nothing there draws
+//! [`KEY`] or the card. Android ends apps often, so the list is kept in the plugin's store and
+//! asked for again when it is [`LIST_MS`] old, not at each start.
+//!
 //! Settings (`[plugins.global_badges]`): `otherMods` (`false`); `badgeVault` (`false`): with it also
 //! BadgeVault badges, which any user can make for themselves.
 
@@ -36,6 +40,7 @@ use phoecord_core::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PLUGIN_ID: &str = "global_badges";
 /// Where other mods' badges are in the profile answer.
@@ -73,6 +78,8 @@ fn own_badge(place: usize) -> Val {
 const ASK: &str = "ask";
 /// Set in the plugin's store once it was shown.
 const ASKED: &str = "asked";
+/// The last list in the plugin's store: when it came and what it said.
+const KEPT: &str = "list";
 /// After the start, so that it does not come up while Discord is still loading.
 const ASK_MS: u64 = 30 * 1000;
 /// How often a client that cannot show it yet is tried.
@@ -165,6 +172,18 @@ fn shown(name: &str, image: &str, link: &str) -> Val {
 fn list_key(user: u64) -> String {
     let hash = Sha256::digest(format!("phoecord-badge:{user}"));
     hash[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn now_ms() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The list kept in the store and how long it is still new enough, if it is.
+fn kept_list(kept: &Val, now: u64) -> Option<(HashMap<String, Vec<usize>>, u64)> {
+    let at = u64::try_from(kept.get("at")?.as_i64()?).ok()?;
+    let left = LIST_MS.checked_sub(now.checked_sub(at)?)?;
+    Some((parse_list(kept.get("list")?)?, left))
 }
 
 /// The users of PhoeCord's list with the places of their badges in [`KINDS`]; a badge this version
@@ -264,6 +283,7 @@ fn profile_user(method: &str, route: &str, me: Option<u64>) -> Option<u64> {
 pub struct GlobalBadges {
     manifest: Manifest,
     state: Shared<State>,
+    android: bool,
 }
 
 impl GlobalBadges {
@@ -282,7 +302,21 @@ impl GlobalBadges {
                 m
             },
             state: Shared::default(),
+            android: false,
         }
+    }
+
+    /// PhoeCord's own badges only, no card, and the list kept over restarts.
+    pub fn on_android() -> GlobalBadges {
+        let mut plugin = GlobalBadges::new();
+        plugin.manifest.fetch = vec![LIST_HOST.into()];
+        plugin.android = true;
+        plugin
+    }
+
+    /// Whether other mods' badges are asked for.
+    fn others(&self, host: &dyn Host) -> bool {
+        !self.android && setting(host, "otherMods")
     }
 
     fn schedule(&self, host: &mut dyn Host, after_ms: u64) {
@@ -302,12 +336,32 @@ impl GlobalBadges {
     /// Downloads PhoeCord's list.
     fn refresh_list(&self, host: &mut dyn Host) {
         self.state.lock().ours_pending.clear();
+        if self.android {
+            // Two timers may have come at once after the phone slept.
+            host.cancel_schedule(LIST_TAG);
+            let kept = host.kv_get(KEPT);
+            if let Some((list, left)) = kept.and_then(|kept| kept_list(&kept, now_ms())) {
+                self.state.lock().ours = Some(list);
+                return self.schedule_list(host, left);
+            }
+        }
         let list = match host.fetch_with("GET", LIST, &[("Accept", "application/json")], None) {
             Ok(HostResponse {
                 status: 200..=299,
                 body: Some(b),
                 ..
-            }) => parse_list(&b).ok_or_else(|| "not a badge list".to_owned()),
+            }) => match parse_list(&b) {
+                Some(list) => {
+                    if self.android {
+                        let mut kept = Val::map();
+                        kept.set("at", Val::Int(now_ms() as i64));
+                        kept.set("list", b);
+                        host.kv_set(KEPT, kept);
+                    }
+                    Ok(list)
+                }
+                None => Err("not a badge list".to_owned()),
+            },
             Ok(HostResponse { status, .. }) => Err(format!("HTTP {status}")),
             Err(e) => Err(e),
         };
@@ -370,7 +424,7 @@ impl GlobalBadges {
 
     fn refresh(&self, host: &mut dyn Host) {
         self.state.lock().pending.clear();
-        if !setting(host, "otherMods") {
+        if !self.others(host) {
             return;
         }
         let list = match host.fetch_with("GET", API, &[("Accept", "application/json")], None) {
@@ -443,11 +497,11 @@ impl Plugin for GlobalBadges {
             Event::Dispatch { name: "READY", .. } => {
                 // Also when a refresh of a list already here fell due with the plugin off.
                 self.schedule_list(host, 0);
-                if setting(host, "otherMods") {
+                if self.others(host) {
                     self.schedule(host, 0);
                 }
                 let first = self.state.lock().ask_tries.replace(0).is_none();
-                if first && host.kv_get(ASKED).is_none() {
+                if first && !self.android && host.kv_get(ASKED).is_none() {
                     let _ = host.schedule(ASK_MS, ASK);
                 }
                 Verdict::Pass
@@ -485,7 +539,7 @@ impl Plugin for GlobalBadges {
                 let Some(user) = profile_user(method, route, host.self_id()) else {
                     return Verdict::Pass;
                 };
-                let (others, vault) = (setting(host, "otherMods"), setting(host, "badgeVault"));
+                let (others, vault) = (self.others(host), setting(host, "badgeVault"));
                 let (ours, theirs, no_list, no_others) = {
                     let st = self.state.lock();
                     let ours = st.ours.as_ref().and_then(|l| l.get(&list_key(user)));
@@ -725,6 +779,42 @@ mod tests {
         (0..ASK_TRIES + 3).for_each(|_| timer(&p, &mut h, ASK));
         assert_eq!(h.scheduled.len(), ASK_TRIES as usize - 1);
         assert!(h.kv.is_empty());
+    }
+
+    #[test]
+    fn on_android_the_list_is_kept_and_nothing_else_is_asked() {
+        let list = ours(&[(5, r#"["user"]"#)]);
+        let mut h = Rec::default()
+            .answer_fetch("GET", LIST, 200, &list)
+            .answer_fetch("GET", API, 200, THEIRS)
+            .with("otherMods", Val::Bool(true));
+        h.self_id = Some(6);
+        let p = GlobalBadges::on_android();
+        assert_eq!(p.manifest().fetch, [LIST_HOST]);
+        ev(&p, &mut h, "READY", READY);
+        assert_eq!(tags(&h), [LIST_TAG], "no card, no other list");
+        timer(&p, &mut h, LIST_TAG);
+        timer(&p, &mut h, TAG);
+        assert_eq!(names(&p, &mut h, "/users/5/profile"), ["PhoeCord User"]);
+        // A second timer, and the next start within the hour: the kept one serves.
+        timer(&p, &mut h, LIST_TAG);
+        let p = GlobalBadges::on_android();
+        h.scheduled.clear();
+        ev(&p, &mut h, "READY", READY);
+        timer(&p, &mut h, LIST_TAG);
+        assert_eq!(names(&p, &mut h, "/users/5/profile"), ["PhoeCord User"]);
+        let (after, tag) = h.scheduled.last().unwrap();
+        assert!(tag == LIST_TAG && *after <= LIST_MS && *after > LIST_MS - 60_000);
+        assert_eq!(h.fetch_calls.len(), 1);
+        // An hour old, or from a clock that was set back: asked for again.
+        for at in [now_ms() - LIST_MS - 1, now_ms() + LIST_MS] {
+            let mut kept = h.kv[KEPT].clone();
+            kept.set("at", Val::Int(at as i64));
+            h.kv.insert(KEPT.into(), kept);
+            let asked = h.fetch_calls.len();
+            timer(&p, &mut h, LIST_TAG);
+            assert_eq!(h.fetch_calls.len(), asked + 1);
+        }
     }
 
     #[test]
