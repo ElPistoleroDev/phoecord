@@ -6,6 +6,7 @@
 
 mod dex;
 mod dispatch;
+mod form;
 mod gateway;
 mod guests;
 mod names;

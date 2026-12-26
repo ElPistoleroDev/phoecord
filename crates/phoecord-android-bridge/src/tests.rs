@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+mod plugins;
+
 const NAMES: Names = Names {
     networking: 43,
     request: 168,
@@ -87,6 +89,16 @@ impl Drop for Test {
 
 impl Test {
     fn new() -> Test {
+        let marks = Arc::new(Marks::default());
+        let other = Box::new(Other(Manifest::new("other", "other", "0", "")));
+        let logger = Box::new(MessageLogger::with_marks(marks.clone()));
+        let mut test = Test::with(vec![logger, other]);
+        test.marks = marks;
+        test
+    }
+
+    /// With these plugins, all switched on.
+    fn with(plugins: Vec<Box<dyn Plugin>>) -> Test {
         static NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let name = format!("phoecord-test-gateway-{}-{number}", std::process::id());
@@ -94,19 +106,15 @@ impl Test {
         // MessageLogger asks Phoenix's own store about messages it does not know: not the one of
         // whoever runs the tests.
         phoenix_store::set_data_dir(std::env::temp_dir().join("phoecord-test-no-phoenix"));
-        let marks = Arc::new(Marks::default());
-        let chain = Chain::new(vec![
-            Box::new(MessageLogger::with_marks(marks.clone())),
-            Box::new(Other(Manifest::new("other", "other", "0", ""))),
-        ]);
         let mut cfg = Config::default();
-        cfg.set_enabled("message_logger", true).unwrap();
-        cfg.set_enabled("other", true).unwrap();
-        let engine = Engine::new(chain, Shared::new(dir.clone()), cfg);
+        for plugin in &plugins {
+            cfg.set_enabled(&plugin.manifest().id, true).unwrap();
+        }
+        let engine = Engine::new(Chain::new(plugins), Shared::new(dir.clone()), cfg);
         phoecord_plugins::register_strings(&engine.shared.strings);
         Test {
             bridge: Bridge::new(NAMES, engine),
-            marks,
+            marks: Arc::default(),
             dir,
         }
     }

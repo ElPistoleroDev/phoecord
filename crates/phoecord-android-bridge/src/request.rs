@@ -2,6 +2,7 @@
 //! (`phoecord-loader/src/hooks/http.rs`), and its answer, the event `@http`.
 
 use crate::dispatch::Edit;
+use crate::form::Form;
 use crate::guests::Asked;
 use crate::wire::{self, Frame, HEADER, Reader};
 use crate::{Bridge, Invoke, Names};
@@ -24,6 +25,7 @@ struct Request<'a> {
     /// Of the token in the `authorization` header.
     account: Option<u64>,
     content_type: Option<&'a str>,
+    content_length: Option<&'a str>,
 }
 
 impl<'a> Request<'a> {
@@ -44,7 +46,7 @@ impl<'a> Request<'a> {
             }
             Some(())
         })?;
-        let (mut token, mut content_type) = (None, None);
+        let (mut token, mut content_type, mut content_length) = (None, None, None);
         headers?.list(|header| {
             let (name, value) = header.pair()?;
             if token.is_none() && name.eq_ignore_ascii_case("authorization") {
@@ -52,6 +54,9 @@ impl<'a> Request<'a> {
             }
             if content_type.is_none() && name.eq_ignore_ascii_case("content-type") {
                 content_type = Some(value);
+            }
+            if content_length.is_none() && name.eq_ignore_ascii_case("content-length") {
+                content_length = Some(value);
             }
             Some(())
         })?;
@@ -61,8 +66,33 @@ impl<'a> Request<'a> {
             url: url?,
             account: token.and_then(token_user_id),
             content_type,
+            content_length,
         })
     }
+}
+
+/// `frame` with another body. A `content-length` among the request's headers says the new length.
+fn with_body(
+    frame: &[u8],
+    call: &Frame<'_>,
+    request: &Request<'_>,
+    body: &[u8],
+) -> Option<Vec<u8>> {
+    let mut head = frame[..HEADER + call.args.len()].to_vec();
+    if let Some(old) = request.content_length {
+        let new = body.len().to_string();
+        // The text lies in the frame, behind its own length.
+        let at = (old.as_ptr() as usize).checked_sub(frame.as_ptr() as usize)?;
+        let args = i32::try_from(call.args.len() + new.len() - old.len()).ok()?;
+        head.splice(at.checked_sub(4)?..at + old.len(), {
+            let mut text = (new.len() as u32).to_le_bytes().to_vec();
+            text.extend_from_slice(new.as_bytes());
+            text
+        });
+        head[HEADER - 4..HEADER].copy_from_slice(&args.to_le_bytes());
+    }
+    head.extend_from_slice(body);
+    Some(head)
 }
 
 /// `https://discord.com/api/v9/x?y#z` → `/api/v9/x?y`; `None` for any other host.
@@ -103,7 +133,8 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     let (path, query) = split_query(url);
     let route = route_of(path);
 
-    // A body that is not JSON (an upload) is left alone: plugins see none and cannot change it.
+    // A body that is neither JSON nor a form around it is left alone: plugins see none and cannot
+    // change it.
     let mut body = None;
     if !call.body.is_empty() && engine.wants_request(request.method, &route) {
         body = serde_json::from_slice(call.body).ok().map(Val::from_json);
@@ -111,10 +142,15 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     let readable = body.is_some() || call.body.is_empty();
     // A slash command may come as a form: plugins read it, and it is never edited.
     let command = request.method == "POST" && route == "/interactions";
-    if command && !readable {
-        body = request
-            .content_type
-            .and_then(|content_type| multipart_payload_json(content_type, call.body));
+    // Of a message with files plugins read and change `payload_json`.
+    let mut form = None;
+    if !readable && let Some(content_type) = request.content_type {
+        if command {
+            body = multipart_payload_json(content_type, call.body);
+        } else if engine.wants_request(request.method, &route) {
+            form = Form::read(content_type, call.body);
+            body = form.as_ref().map(|form| form.payload.clone());
+        }
     }
     let (outcome, effects) =
         engine.on_request_as(request.account, request.method, &route, query, &mut body);
@@ -134,10 +170,12 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
         bridge.follow_config();
     }
     match outcome {
-        RequestOutcome::Forward { changed } if changed && readable => {
-            let mut changed = frame[..HEADER + call.args.len()].to_vec();
-            changed.extend_from_slice(&encode(&body?)?);
-            Some(Invoke::Replace(changed))
+        RequestOutcome::Forward { changed: true } if readable || form.is_some() => {
+            let mut new = encode(&body?)?;
+            if let Some(form) = form {
+                new = form.with(call.body, &new);
+            }
+            with_body(frame, &call, &request, &new).map(Invoke::Replace)
         }
         RequestOutcome::Forward { .. } => None,
         RequestOutcome::Reply { status, body } => {
