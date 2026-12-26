@@ -20,6 +20,7 @@
 mod colors;
 mod keys;
 mod look;
+mod menu;
 mod navigators;
 mod ops;
 mod record;
@@ -33,6 +34,7 @@ pub use colors::{Colors, Paint};
 use keys::Keys;
 use look::{Built, Drawn, Header, Look, Mark, Palette, build};
 use memchr::memmem;
+pub use menu::{Chosen, Menus, Offer, Opened};
 use navigators::Navigators;
 use ops::{Op, Value};
 pub use record::Recorder;

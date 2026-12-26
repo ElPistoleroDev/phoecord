@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::keys::Keys;
-use crate::ops::{Op, Props, Value, find};
+use crate::ops::{Op, Props, Value, edited, find};
 use crate::{Control, Plugin, Setting};
 
 const TITLE: &str = "PhoeCord";
@@ -82,6 +82,13 @@ impl<'o, 'a> Drawn<'o, 'a> {
                 Op::ChildEdits { id, edits } => {
                     let new = edits.iter().flat_map(|e| &e.ins);
                     drawn.parents.extend(new.map(|kid| (*kid, *id)));
+                    // Of a view from an earlier batch they do not give the whole list.
+                    if drawn.creates.contains_key(id) {
+                        let old = drawn.kids.get(id).map_or(&[][..], Vec::as_slice);
+                        if let Some(new) = edited(old, edits) {
+                            drawn.kids.insert(*id, new);
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -94,7 +101,7 @@ impl<'o, 'a> Drawn<'o, 'a> {
     }
 
     /// `id` and all below it, a parent before its children.
-    fn below(&self, id: i32) -> Vec<i32> {
+    pub fn below(&self, id: i32) -> Vec<i32> {
         let mut found = vec![id];
         let mut at = 0;
         // A child is created once, so this ends; the limit is for a batch that says otherwise.
