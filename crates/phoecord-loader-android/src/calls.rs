@@ -807,7 +807,11 @@ impl Calls {
                     return;
                 }
             }
-            match self.plugins.take_answers(handle, &bytes) {
+            let left = self.plugins.take_answers(handle, &bytes);
+            if left.is_some() {
+                self.count("batches with answers for plugins", 1);
+            }
+            match left {
                 None => {}
                 Some(rest) if rest.is_empty() => {
                     plan.original = false;

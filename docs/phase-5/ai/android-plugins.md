@@ -8,8 +8,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 
 | | Count |
 |:--|--:|
-| Works over the bridge as it is | 19 |
-| Needs something first | 19 |
+| Works over the bridge | 22 |
+| Needs something first | 16 |
 | Makes no sense on a phone | 1 |
 
 ## What a plugin has here
@@ -22,7 +22,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | `setting` | the defaults, until 5.4.1 has a page for them |
 | `log` | nowhere: it goes to `tracing`, which nobody reads here |
 | `notify` | one line in the loader's log, with the title only. The user sees nothing |
-| `rest`, `rest_files`, `fetch`, `fetch_with` | an error: there is no network behind them (`NoNetwork`) |
+| `rest` | from a timer of a plugin that asks; from any other event an error at once ("Requests of our own to Discord") |
+| `rest_files`, `fetch`, `fetch_with` | an error |
 | `emit_send` (frames for Discord) | dropped and counted |
 | `Event::Send`: what the client itself sends to the gateway | not seen. So the desktop's change of `IDENTIFY` is missing too, and `READY` leaves out the channels and roles of the servers in the client's cache (`phoecord_transport::full_ready`) |
 
@@ -42,7 +43,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | FixEmbeds | req, ans, gw | settings; `fetch_with`, `emit_dispatch`, timers for `fixReceived` | works, **on** | Links you send. The option `fixReceived` (off by default) needs `fetch` |
 | iLoveSpam | ans, gw | nothing | works, **on** | |
 | ImageLink | ans, gw | nothing | works, **on** | |
-| NoBlockedMessages | ans, gw | settings; `rest` for `filter_history` | works, **on** | Learns whom you block from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. The option `filter_history` (off by default) needs `rest`, or a page gets short and the client may stop loading. Push notifications are Discord's and still come |
+| NoBlockedMessages | ans, gw | settings; `rest` for `filter_history` | works, **on** | Learns whom you block from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. The option `filter_history` (off by default) needs `rest` before the page is shown, or a page gets short and the client may stop loading. Push notifications are Discord's and still come |
 | NoProfileThemes | ans | nothing | works, **on** | |
 | NoReplyMention | req, ans, gw | settings, `log` | works, **on** | As on the desktop, the @ switch of the reply bar shows ON all the same |
 | NormalizeMessageLinks | req | nothing | works, **on** | |
@@ -59,14 +60,14 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | GifNames | req | `kv`, `t`, settings | needs switching on | Its command is mended: `/phoecord gifname` saves where GifNames looks. What is left is adding it to `engine.rs` |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
-| BetterSearch | req | `request_query`, `rest` | needs `rest` | |
-| CustomCommands | req | `kv`, `t`, `rest` | needs `rest` | `/phoecord tags` and a tag shown only to you work without it; sending a tag does not |
-| FriendInvites | req | `rest`, `t` | needs `rest` | |
-| NewGuildSettings | gw | `rest`, `kv`, timers, settings | needs `rest` | |
-| SpotifyShareCommands | req, gw, out | `rest`, `t` | needs `rest` | What you hear on another device comes in `SESSIONS_REPLACE`; what this client says itself is not seen |
-| ValidReply | ans, gw | `rest`, `emit_dispatch`, timers, settings | needs `rest` | Without it only replies to a message on the same page are filled |
-| ValidUser | ans, gw | `rest`, `emit_dispatch`, timers, settings | needs `rest` | Without it only users seen before get their names |
-| petpet | req | `rest`, `rest_files`, `fetch`, `t` | needs `rest` with files and `fetch` | |
+| BetterSearch | req | `request_query`, `rest` | needs a request that is answered later | It answers the client's search with Discord's answer to another one |
+| CustomCommands | req | `kv`, `t`, `rest` | needs a request that is answered later | `/phoecord tags` and a tag shown only to you work without it; sending a tag does not |
+| FriendInvites | req | `rest`, `t` | needs a request that is answered later | The command's answer is what Discord said |
+| NewGuildSettings | gw | `rest`, `kv`, timers, settings | works, **on** | Knows the servers you are in from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. A request that fails is not repeated, as on the desktop. `/phoecord newguildsettings` is not there |
+| SpotifyShareCommands | req, gw, out | `rest`, `t` | needs a request that is answered later | What you hear on another device comes in `SESSIONS_REPLACE`; what this client says itself is not seen |
+| ValidReply | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the replies are filled a moment after it is shown, three at most, as on the desktop |
+| ValidUser | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the names come a moment after it is shown |
+| petpet | req | `rest`, `rest_files`, `fetch`, `t` | needs `rest` with files, `fetch` and a request that is answered later | |
 | Dearrow | ans, gw | `fetch`, `emit_dispatch`, timers, settings | needs `fetch` | |
 | MusicRichPresence | gw, out | `fetch_with`, `emit_send`, timers, settings | needs `fetch`, `emit_send`, `out` and its options | |
 | VoiceRejoin | gw, out | `emit_send`, timers, `kv`, settings | needs `emit_send` and `out` | |
@@ -152,7 +153,7 @@ Nothing here could be checked against the app's Java. The code does not need the
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
 
-1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 20 plugins, readable to the end.
+1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 23 plugins, readable to the end.
 2. **MessageLogger.** On the second device edit a message twice, then delete another. In the emulator leave the channel, open it again: the earlier versions and "Deleted" are still there. Close the app and open it: the kept messages are gone (`keepAcrossRestarts` is off), and nothing is shown twice. Edit a message of your own that has lines under it: the lines must not go out with it.
 3. **Text you send.** Switch on ClearURLs, NormalizeMessageLinks, Unindent, AnsiColors, WriteUppercase, FixEmbeds, one at a time. Send and then edit: `https://example.com/?utm_source=a&b=1`; a `canary.discord.com` message link; an indented code block; an `ansi` block with `[0;31mred`; `hello. you`; a link to a post on X. Look at the result on the **second device**. Send each once more with a picture attached: text changed, picture whole.
 4. **SendTimestamps.** Set the emulator to a time zone far from UTC, start Discord, send `` `12:30` ``: it must say 12:30 there. Change the time zone while Discord runs and send again.
@@ -162,4 +163,11 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
 8. **NoBlockedMessages.** Block the second account, switch the plugin on: `/phoecord toggle` asks for a restart. After it a message of that account in a shared server does not appear. Unblock: the next one does.
 9. **OnePingPerDM.** With Discord open on another channel, three DMs from the second account: one sound. Read them: the bells of the quiet ones go.
 10. **What you see.** ImageLink: a bare link to a picture stays visible. FixCodeblockGap: text right under a code block. BetterGifAltText: TalkBack on an uploaded GIF. FakeProfileThemes and NoProfileThemes: a profile with colours in the bio, first with one, then with the other. iLoveSpam needs an account Discord marks as a spammer: only look that chats load as before.
-11. **All 20 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+11. **Requests of plugins.** Watch the log: `plugin requests sent` and, soon after each, `batches with answers for plugins`. The first without the second means that Java answers in another way than I think, `plugin requests Java did not take` that it refuses the frame.
+    - ValidUser: the second account sends `<@ID>` with the id of somebody who is in no server of yours: `@unknown-user` becomes a name after a moment. Leave the channel, close the app, open both again: the page shows at once, the name follows.
+    - ValidReply: open a channel where somebody answers a message much older than the page: "Message could not be loaded" becomes the message.
+    - NewGuildSettings: switch it on, open Discord again, join a test server with a second client of the same account, then one in the emulator: both are muted after a moment. Leave and join again: not a second time.
+    - Before a request is answered: switch the network off (`adb shell cmd connectivity airplane-mode enable`), open a channel with such a mention, press Home, wait a minute, come back, switch it on. Discord never stands still, and the name comes within a few seconds.
+    - Open the share window (share a picture from the gallery to Discord) and close it while ValidUser works: no crash, no message that hangs.
+    - Two accounts in the account switcher: a mention in a server only one of them is in gets its name.
+12. **All 23 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
