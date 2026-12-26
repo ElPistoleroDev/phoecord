@@ -32,7 +32,7 @@ export function parseCommands(rs: string, module: string): Slash[] {
 }
 
 /** Only on Android, where the settings page has no place to type: these pages are about the desktop. */
-const ANDROID_ONLY = ["blockword", "keyword"];
+const ANDROID_ONLY = ["blockword", "clienttheme", "keyword"];
 
 let cache: Slash[] | null = null;
 
