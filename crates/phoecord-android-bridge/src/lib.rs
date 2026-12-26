@@ -11,6 +11,7 @@ mod form;
 mod gateway;
 mod guests;
 mod later;
+mod menu;
 mod names;
 mod request;
 mod search;
