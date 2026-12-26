@@ -55,5 +55,7 @@ Once, on the way back to the list of settings, the log said "the pages under Set
 
 ## Practical notes
 
-- The patcher finds `zipalign` and `apksigner` through `ANDROID_HOME`.
+- This run was signed with the SDK's `zipalign` and `apksigner`. Since 5.4.4 the patcher aligns and signs by itself and needs neither the SDK nor Java.
+- A key made before 5.4.4 goes on working, so the next patch installs as an update: the patcher reads the file `keytool` made. Only one made with Java 8 still needs `apksigner`, found on `PATH` or through `ANDROID_HOME`.
+- Keep `android-signing.jks`. With another key Android refuses the update, and Discord has to be uninstalled and signed in to again.
 - `apksigner verify` on a split needs `--min-sdk-version 24`: a split does not name one, and without it the check asks for a V1 signature.

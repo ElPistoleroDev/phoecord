@@ -24,7 +24,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | Process, security policy, conduct |
 | `LICENSE`, `NOTICE`, `LICENSES/` | GPL-3.0 text; copyright and exceptions; MIT notices for the v0 code (`MIT-v0.txt`) and the plugin SDK (`MIT-sdk.txt`); the EUPL-1.2 text of the structural locators in `crates/phoecord-sigs`; the SIL OFL 1.1 texts of Onest (the installer, the site) and JetBrains Mono (the site) |
 | `assets/logo.svg` | Logo used in the README |
-| `.github/workflows/ci.yml` | CI: rustfmt, generated docs freshness, check/clippy/test on Linux, Windows, macOS, MSRV 1.88, the Android loader (clippy and a linked `libpcl.so` for `aarch64-linux-android` with the NDK of the runner image); a newer run of a PR or of a branch started by hand cancels the older one, every commit on `main` gets its own run; a PR of texts only reports its required checks without the Rust steps (`scripts/ci/needs-build.sh`); the test guests' dependencies are cached too |
+| `.github/workflows/ci.yml` | CI: rustfmt, generated docs freshness, check/clippy/test on Linux, Windows, macOS, MSRV 1.88, the Android loader (clippy and a linked `libpcl.so` for `aarch64-linux-android` with the NDK of the runner image; small APKs signed by our patcher and checked with the image's `apksigner`); a newer run of a PR or of a branch started by hand cancels the older one, every commit on `main` gets its own run; a PR of texts only reports its required checks without the Rust steps (`scripts/ci/needs-build.sh`); the test guests' dependencies are cached too |
 | `.github/actions/pack/` | Composite action of package.yml: packs the installers, the Windows zip and the archives from `target/release` and uploads them; builds nothing |
 | `.github/actions/rust-on-fast-disk/` | Composite action: on Windows runners puts `CARGO_HOME` and `RUSTUP_HOME` on the workspace's disk (D:) instead of the slow C: |
 | `.github/actions/needs-build/` | Composite action over `scripts/ci/needs-build.sh`: output `code` |
@@ -77,7 +77,7 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | `phoecord-loader-android` | `crates/phoecord-loader-android/` | cdylib (`libpcl.so`, `aarch64-linux-android` only) | on Android `android-bridge`, `android-ui`, `core`, `plugin-runtime`, `plugins`, `transport`; elsewhere none |
 | `phoecord-android-bridge` | `crates/phoecord-android-bridge/` | lib | `core`, `transport` |
 | `phoecord-android-ui` | `crates/phoecord-android-ui/` | lib (no `unsafe`) | none |
-| `phoecord-android-patcher` | `crates/phoecord-android-patcher/` | bin `phoecord-android-patcher` | none |
+| `phoecord-android-patcher` | `crates/phoecord-android-patcher/` | lib, bin `phoecord-android-patcher` | none |
 
 ## 3. Files by crate
 
@@ -1088,16 +1088,19 @@ Phase 5, 5.4.1: the "PhoeCord" row in Discord's settings on Android, the page wi
 
 ### `phoecord-android-patcher`
 
-Phase 5, 5.1.3: takes the user's own `base.apk` and all its splits, adds the loader above to the one with `libapp.so`, and signs them all with one key. The `DT_NEEDED` rename (`src/needed.rs`) follows the same idea as EUPL-1.2 code we have the owner's permission to learn from (`crates/patcher` of the mod named in `LICENSES/`), written fresh here.
+Phase 5, 5.1.3 and 5.4.4: takes the user's own `base.apk` and all its splits, adds the loader above to the one with `libapp.so`, aligns them and signs them all with one key, in Rust alone: no Android SDK and no Java. A library with a thin command line, so that the desktop installer can call it. The `DT_NEEDED` rename (`src/needed.rs`) follows the same idea as EUPL-1.2 code we have the owner's permission to learn from (`crates/patcher` of the mod named in `LICENSES/`), written fresh here.
 
 | File | What | Easy to break |
 |:---|:---|:---|
-| `src/needed.rs` | Renames one `DT_NEEDED` entry of an ELF64 library in place, from the program headers alone (never section headers, which a stripped release build such as `libapp.so` may lack): finds `DT_STRTAB`'s virtual address, turns it into a file offset through the `PT_LOAD` segment that maps it, and requires exactly one `DT_NEEDED` match | The two names must be the same length (an offset into a shared string table, not its own slot); `cargo test -p phoecord-android-patcher` builds a minimal ELF64 by hand to check it without a real Android library |
-| `src/main.rs` | `phoecord-android-patcher --loader <libpcl.so> --out <folder> [--keystore <path>] <base.apk> <split.apk>...`: checks all inputs, patches the one with `lib/arm64-v8a/libapp.so`, aligns and signs every one with the same key, prints the `adb install-multiple` command | Results are built in `<out>/.unfinished-<pid>` and moved out only when all are signed; whether they install and start is for 5.1.4, on a real phone |
-| `src/cli.rs` | Argument parsing and the input checks: two inputs of one name, not exactly one with the library, an output that is an input | Names that differ only in case count as the same (Windows, macOS) |
-| `src/apk.rs` | Rebuilds an APK entry by entry (raw copies), with the patched library and the added loader; drops the old signature | Only `MANIFEST.MF`, `*.SF`, `*.RSA`, `*.DSA` and `*.EC` directly in `META-INF/` go: `base.apk` keeps `META-INF/services/`, read at run time |
-| `src/sdk.rs` | Finds `zipalign` and `apksigner`: `PATH`, then the newest `build-tools` under `ANDROID_HOME`/`ANDROID_SDK_ROOT` | Versions compare by number, a release above its `-rc`; on Windows the names are `zipalign.exe` and `apksigner.bat` |
-| `src/sign.rs` | `zipalign` (16 KB pages for libraries, 4 bytes for the rest), then `apksigner` with v2 only, then a check of both; the key is made on first use with `keytool` (`android-signing.jks` in the local data folder or `--keystore`, never committed) and reused | Aligning after signing breaks v2; a `zipalign` before build-tools 35 only does 4 KB pages, with a warning. `apksigner` also drops Google's `stamp-cert-sha256`, which belongs to the old signature |
+| `src/lib.rs` | `patch(&Job, progress) -> Patched`: checks all inputs, patches the one with `lib/arm64-v8a/libapp.so`, aligns and signs every one | Prints nothing and never exits. Results are built in `<out>/.unfinished-*` and moved out only when all are signed. The key is opened, or made, only after the inputs are checked |
+| `src/main.rs`, `src/cli.rs` | `phoecord-android-patcher --loader <libpcl.so> --out <folder> [--keystore <path>] <base.apk> <split.apk>...`; prints the `adb install-multiple` command | |
+| `src/inputs.rs` | The checks on file names: two inputs of one name, not exactly one with the library, an output that is an input | Names that differ only in case count as the same (Windows, macOS) |
+| `src/apk.rs` | Refuses what is not an original APK of `com.discord` (another package, already patched, names that repeat or lead out, overlapping entries); rebuilds an APK: compressed entries as they are, stored ones aligned (`.so` 16 KB, the rest 4 bytes), without the old signature | Only `MANIFEST.MF`, `*.SF`, `*.RSA`, `*.DSA` and `*.EC` directly in `META-INF/` go, and `stamp-cert-sha256`: `base.apk` keeps `META-INF/services/`, read at run time |
+| `src/needed.rs` | Renames one `DT_NEEDED` entry of an ELF64 library in place, from the program headers alone (never section headers, which a stripped release build such as `libapp.so` may lack): finds `DT_STRTAB`'s virtual address, turns it into a file offset through the `PT_LOAD` segment that maps it, and requires exactly one `DT_NEEDED` match | The two names must be the same length (an offset into a shared string table, not its own slot); the tests build a minimal ELF64 by hand |
+| `src/sign.rs` | APK Signature Scheme v2, in place, with `ring` | Nothing may change in the file afterwards. The end record is digested as it was before the signing block moved the central directory |
+| `src/key.rs` | The key: `android-signing.jks` in the local data folder or `--keystore`, PKCS#12 as `keytool` writes it; made on first use (P-256; until 5.4.4 RSA) | Another key means that Android refuses the update and the user signs in again: a keystore that can't be read is an error, never a reason for a new key. Never committed, never logged |
+| `src/sdk.rs` | `apksigner` of the Android SDK, only for keystores in Java 8's own format (JKS) or with a kind of key we do not sign with | Build-tools versions compare by number, a release above its `-rc` |
+| `src/tests.rs`, `testdata/` | The whole way on small APKs made in the test, with a check of the signature that shares no code with `sign.rs`; keystores made by `keytool` for the tests only | `apksigner_accepts_the_results` (ignored) needs the SDK: CI's Android job runs it |
 
 ## 4. Scripts
 
