@@ -149,6 +149,60 @@ Nothing here could be checked against the app's Java. The code does not need the
 4. **The number:** does Java accept every number up to `0x7fff_ffff`, and does it keep the open requests per `GuestHost`? How does Rust count its own?
 5. **What `invoke` returns** when Java does not take a request: an exception, or a direct reply (kind 2)? A reply is ignored now, and the request runs into its time limit.
 
+## Answered later
+
+Some plugins have to ask Discord *inside* an event: BetterSearch gives the client Discord's answer to another search, three plugins show the result of a request as the answer to a slash command, and a page of history that lost messages has to be filled up before the client sees it. On Android those events come on `wasm-guest`, which also brings the answer the plugin would wait for. So the request, or the page, is **held back**, the plugin runs on `phoecord-asks`, and then it goes on.
+
+### What is held
+
+`Plugin::waits` says of one request or answer whether the plugin will ask Discord because of it; the default is no. It is asked on Discord's thread and must not wait itself. So only these are held, and only with their plugin on:
+
+| Plugin | Held |
+|:--|:--|
+| BetterSearch | a message search with one of its filters in the text |
+| FriendInvites, CustomCommands, SpotifyShareCommands | a call of one of its own `/phoecord` commands |
+| NoBlockedMessages with `filter_history`, BlockKeywords | a full page of history that loses a message to them (not one loaded around a message, which is never filled up) |
+
+Everything else runs as before, on Discord's thread.
+
+### The way of a request
+
+1. `on_invoke` learns from it what it always does (session, form of a request), sees that a plugin will wait, and puts the frame away with its number, its guest and a deadline. `invoke` returns null, as for every request, and Java hears nothing yet.
+2. `phoecord-asks` runs the plugins on it, all of them in their order, as `on_invoke` would. `rest` works there. Held items go before timers, one after the other in the order they came.
+3. What came out is put away under `Calls::order`, like everything plugins say. A request that goes on (changed or not) is given to Java at the end of the next `nativeDispatch` of its guest, the way requests of our own go. A plugin's answer becomes an `@http` for Rust, behind the events the plugin queued.
+
+### The way of a page
+
+1. `on_dispatch` finds the `@http`, sees that a plugin will wait, and cuts the event out of its batch. The rest of the batch goes on in its order.
+2. As above. The page then reaches Rust in a batch of its own.
+3. **Events that pass it.** While a page is held, gateway events of its channel go on. A message deleted meanwhile would be brought back by the older page, a new one would be missing on it. So the bridge remembers these events as the client got them. New messages are put on the page if it is the newest one (without `before`, `after` or `around`), the oldest of a full page making room. Deletions and edits are repeated right behind the page, where they change nothing the second time.
+4. A second `@http` with the same number while the first is held waits behind it.
+
+### The rules
+
+| Case | What happens |
+|:--|:--|
+| Time limit | 10 s from the moment it is held, queueing included. Then the thread of the other timers (`phoecord`) lets the client's own request, or Discord's own page, go on unchanged. What the plugin still says about it is thrown away |
+| The plugin's requests | They end 1 s before that, so that a command can still say it did not work |
+| Too many | 16 at once for a guest, pages up to 8 MB. One more is not held: its plugin runs at once and is refused by `rest`, as before |
+| `phoecord-asks` could not be started | Nothing is held |
+| The guest is destroyed | What is held for it is dropped. Nothing of it reaches a later guest with the same number |
+| Rust uses the number again | It has given the old request up: that one is dropped |
+| Java refuses the request (throws) | Rust gets status 0, a failed connection |
+| No turn comes (`turnFailed` throws), no memory for the array | It stays and goes with the next `nativeDispatch` |
+| The batch without the page cannot be made | The batch goes as it came, and the page is not held |
+| A plugin is switched off meanwhile | It does not run, the request or page goes on |
+| A plugin panics | It is off for the session, the others run on |
+
+**Two at once.** Plugins on `phoecord-asks` run beside those on Discord's thread, as asking timers do. All commands of one plugin are held, `/phoecord tags` too, since they share one place for their answer.
+
+### Assumed about Discord
+
+1. A request may stay without an answer for up to 10 s. Whether Rust has a shorter limit of its own is not known.
+2. A search takes Discord's answer without its headers: a plugin's `@http` has a number, a status and a body only. For `/science` and slash commands (204, no body) this works live.
+3. Rust gives a request up, if it can, by another call that we do not know. For a held one Java would not know the number, and the request would still go out later.
+4. A message from the gateway may stand on a page. MessageLogger already puts such messages back.
+
 ## The emulator test plan
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
