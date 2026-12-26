@@ -18,12 +18,10 @@
 use crate::{
     Found,
     index::{Func, Index, Isa},
-    locate::{CodePatch, rail},
+    locate::{CodePatch, server_tooltip},
     one,
 };
 
-/// The server tooltip's line for a join request, which only its builder names.
-const TOOLTIP: &[u8] = b"GUILD_JOIN_REQUEST_STATUS_TOOLTIP_STARTED";
 /// The most bytes the mute check itself takes (77 on Stable 2.0.101989).
 const CHECK_MOST: usize = 0x80;
 /// `mov edx, 1` on Windows, `mov esi, 1` on Linux: the settings are a server's.
@@ -46,7 +44,7 @@ pub fn muted_patch(ix: &Index<'_>) -> Found<CodePatch> {
     let Isa::X86_64 { win64 } = ix.isa else {
         return Err("the muted activity badge is only located on x86-64".into());
     };
-    let tooltip = ix.func(rail::loader(ix, TOOLTIP)?)?;
+    let tooltip = server_tooltip::render(ix)?;
     let code = |func: &Func<'_>| ix.image.read(func.start, func.size());
 
     let mut checks: Vec<usize> = tooltip

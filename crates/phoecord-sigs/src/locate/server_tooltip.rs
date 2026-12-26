@@ -2,11 +2,15 @@
 
 use crate::{
     Found,
-    index::{Index, Op, flow},
+    index::{Func, Index, Op, flow},
     one,
 };
 
-/// A line the render itself loads, for a pending request to join the server.
+/// The id of what the render shows for a server you have questions to answer in, which it alone
+/// loads.
+const ANSWERS: &[u8] = b"guild-tooltip-affinity-answers";
+/// A line for a pending request to join the server: the render loads it itself, or from Canary
+/// 2.0.102223 on through a function of its own that the server list's other card calls too.
 const JOIN_PENDING: &[u8] = b"GUILD_JOIN_REQUEST_STATUS_TOOLTIP_PENDING";
 
 /// What draws a server's tooltip.
@@ -20,10 +24,26 @@ pub struct Tooltip {
     pub guild: isize,
 }
 
-/// The tooltip's render, the one function loading `JOIN_PENDING`, and the
-/// server id, the one field of `self` it passes to a call.
+/// The tooltip's render: the function loading [`JOIN_PENDING`] or, where that one is only called for
+/// the line, the one loading [`ANSWERS`], which must call it.
+pub(crate) fn render<'a>(ix: &'a Index<'a>) -> Found<Func<'a>> {
+    let line = loader(ix, JOIN_PENDING)?;
+    if ix.text(ANSWERS).is_empty() {
+        return ix.func(line);
+    }
+    let render = ix.func(loader(ix, ANSWERS)?)?;
+    if render.start != line && !render.calls().contains(&line) {
+        return Err(format!(
+            "the tooltip render {:#x} does not show the join request line of {line:#x}",
+            render.start
+        ));
+    }
+    Ok(render)
+}
+
+/// The tooltip's [`render`] and the server id, the one field of `self` it passes to a call.
 pub fn tooltip(ix: &Index<'_>) -> Found<Tooltip> {
-    let render = ix.func(loader(ix, JOIN_PENDING)?)?;
+    let render = render(ix)?;
     render.callers().one("the tooltip render's caller")?;
     let this = ix.isa.slot_arg(0).ok_or("no register for self")?;
     let steps = render.flat_steps();
@@ -83,4 +103,79 @@ fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
     ix.function(load)
         .map(|func| func.start)
         .ok_or_else(|| format!("the {name} load at {load:#x} is in no function"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::{DataHits, Format, Image, Segment, test_eh_frame},
+        index::Isa,
+    };
+    use std::borrow::Cow;
+
+    const LINE: usize = 0x10_0000;
+    const RENDER: usize = LINE + 0x10;
+    const OTHER: usize = LINE + 0x20;
+    const TEXT: usize = LINE + 0x1000;
+    const EH: usize = LINE + 0x2000;
+
+    /// `lea rax, [target]` at `at`.
+    fn lea(at: usize, target: usize) -> Vec<u8> {
+        let rel = u32::try_from(target - at - 7).unwrap().to_le_bytes();
+        [&[0x48, 0x8D, 0x05], &rel[..]].concat()
+    }
+
+    /// `call target; ret` at `at`.
+    fn call(at: usize, target: usize) -> Vec<u8> {
+        let rel = i32::try_from(target as isize - at as isize - 5).unwrap();
+        [&[0xE8], &rel.to_le_bytes()[..], &[0xC3]].concat()
+    }
+
+    /// Canary 2.0.102223's three functions: the line, `render` and another that calls the line.
+    fn found(render_code: &[u8]) -> Found<usize> {
+        let mut code = [lea(LINE, TEXT), vec![0xC3]].concat();
+        code.resize(0x10, 0xCC);
+        code.extend(render_code);
+        code.resize(0x20, 0xCC);
+        code.extend(call(OTHER, LINE));
+        let funcs = [
+            (LINE, LINE + 8, None),
+            (RENDER, RENDER + render_code.len(), None),
+            (OTHER, OTHER + 6, None),
+        ];
+        let segment = |addr, bytes, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        let image = Image {
+            path: "mock".into(),
+            format: Format::Elf,
+            build_id: None,
+            segments: vec![
+                segment(LINE, code, true),
+                segment(TEXT, [JOIN_PENDING, ANSWERS].concat(), false),
+                segment(EH, test_eh_frame(EH, &funcs), false),
+            ],
+            eh_frame_hdr: Some(EH),
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        };
+        let ix = Index::new(&image, Isa::X86_64 { win64: false });
+        render(&ix).map(|f| f.start)
+    }
+
+    #[test]
+    fn the_render_is_told_from_another_caller_of_the_line() {
+        let answers = lea(RENDER, TEXT + JOIN_PENDING.len());
+        let render = [answers.clone(), call(RENDER + 7, LINE)].concat();
+        assert_eq!(found(&render), Ok(RENDER));
+        // It loads the answers' id, but shows no join request.
+        assert!(found(&[answers, vec![0xC3]].concat()).is_err());
+    }
 }
