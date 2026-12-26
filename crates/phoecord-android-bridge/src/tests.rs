@@ -866,4 +866,16 @@ fn the_toggle_command_switches_a_plugin_and_never_leaves() {
         let saved = Config::load(&test.dir.join("config.toml")).unwrap();
         assert_eq!(saved.is_enabled("message_logger"), wanted);
     }
+    let set = |key, value| bridge.set("message_logger", key, &value);
+    set("ignoreSelf", Val::Bool(true)).unwrap();
+    let saved = Config::load(&test.dir.join("config.toml")).unwrap();
+    for config in [&saved, &*bridge.engine().cfg()] {
+        assert_eq!(
+            config.plugins["message_logger"]["ignoreSelf"].as_bool(),
+            Some(true)
+        );
+        assert!(config.is_enabled("message_logger"));
+    }
+    assert!(set("enabled", Val::Bool(false)).is_err(), "not a setting");
+    assert!(set("ignoreSelf", Val::Null).is_err());
 }

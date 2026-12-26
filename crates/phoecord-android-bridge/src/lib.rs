@@ -20,7 +20,10 @@ use std::time::Instant;
 
 use guests::Guests;
 use phoecord_core::Val;
-use phoecord_transport::{Effects, Engine, account, config::Config};
+use phoecord_transport::{
+    Effects, Engine, account,
+    config::{self, Config},
+};
 
 pub use asks::{Asks, Due, ONLY_A_TIMER, Turn, waits_here};
 pub use names::{Names, view_names};
@@ -147,6 +150,19 @@ impl Bridge {
     /// Switches a plugin, at once and for later starts. After an error it is as it was.
     pub fn switch(&self, id: &str, on: bool) -> Result<(), String> {
         self.engine.shared.persist_enabled(id, on)?;
+        self.follow_config();
+        Ok(())
+    }
+
+    /// Gives a plugin's setting a value, at once and for later starts, as the desktop's settings
+    /// tab does. Whether the plugin has such a setting is the caller's to know. After an error it
+    /// is as it was.
+    pub fn set(&self, id: &str, key: &str, value: &Val) -> Result<(), String> {
+        let value = config::toml_of(value).ok_or("not a value a setting can have")?;
+        self.engine.shared.persist(|config| {
+            let set = config.set_plugin_setting(id, key, value);
+            set.map_err(|e| format!("{e:#}"))
+        })?;
         self.follow_config();
         Ok(())
     }
