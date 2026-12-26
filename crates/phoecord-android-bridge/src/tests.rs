@@ -477,6 +477,62 @@ fn a_message_known_only_from_a_loaded_history_is_kept_and_put_back() {
     test.passes_batch(&with_events(&[], &[old]).unwrap());
 }
 
+/// The client loads a channel again: Discord's page has only the newest text of an edited message.
+#[test]
+fn an_edited_message_keeps_its_earlier_texts_when_its_channel_is_loaded_again() {
+    let test = Test::new();
+    test.passes(ready(ME, 10));
+    test.passes(event("MESSAGE_CREATE", 2, chat(10, 100, "one")));
+    test.gateway(event("MESSAGE_UPDATE", 3, chat(10, 100, "two")));
+    let shown = test.gateway(event("MESSAGE_UPDATE", 4, chat(10, 100, "three")));
+    let shown = content(&shown[0]).to_string();
+    assert!(shown.starts_with("three\n-# one"), "{shown}");
+
+    let mut other = chat(10, 101, "never edited");
+    other["mentions"] = json!([{"id": ME.to_string()}]);
+    let mut edited = chat(10, 100, "three");
+    edited["mentions"] = other["mentions"].clone();
+    let page = json!([other, edited]);
+    let load = |id| {
+        test.request(Some(GUEST), id, TOKEN, "GET", HISTORY);
+        let batch = [answer(id, 200, page.to_string().as_bytes())];
+        body(&test.records(GUEST, &batch)[0])
+    };
+    // Twice: what the first answer was given must not be taken for Discord's text.
+    for id in [1, 2] {
+        let new = load(id);
+        assert_eq!(new[0], page[0]);
+        assert_eq!(new[1]["content"], shown.as_str());
+        assert_eq!(new[1]["mentions"], page[1]["mentions"]);
+    }
+    // Nor by the next edit, the deletion, and the page after it.
+    let new = test.gateway(event("MESSAGE_UPDATE", 5, chat(10, 100, "four")));
+    let text = content(&new[0]);
+    assert!(text.starts_with("four\n-# one"), "{text}");
+    for word in ["one", "two", "three", "four"] {
+        assert_eq!(text.matches(word).count(), 1, "{word}: {text}");
+    }
+    let new = test.gateway(event("MESSAGE_DELETE", 6, deletion(10, 100)));
+    let deleted = content(&new[0]).to_string();
+    assert!(
+        deleted.starts_with(&format!("{text}\n-# Deleted")),
+        "{deleted}"
+    );
+    test.request(Some(GUEST), 3, TOKEN, "GET", HISTORY);
+    let page = answer(3, 200, json!([page[0]]).to_string().as_bytes());
+    let new = body(&test.records(GUEST, &[page])[0]);
+    assert_eq!(new[1]["content"], deleted.as_str());
+
+    // Where a row draws the marks the page stays as it is.
+    let test = Test::new();
+    test.marks.show_in_rows();
+    test.passes(event("MESSAGE_CREATE", 2, chat(10, 100, "one")));
+    test.passes(event("MESSAGE_UPDATE", 3, chat(10, 100, "two")));
+    test.request(Some(GUEST), 1, TOKEN, "GET", HISTORY);
+    let page = json!([chat(10, 100, "two")]).to_string();
+    test.passes_batch(&with_events(&[], &[answer(1, 200, page.as_bytes())]).unwrap());
+}
+
 #[test]
 fn an_answer_that_is_not_ours_to_read_passes() {
     let test = Test::new();

@@ -2008,6 +2008,31 @@ impl MessageLogger {
         }
     }
 
+    /// The messages of a history page that were edited here: Discord's page has only their newest
+    /// text, so where no row draws the marks their earlier versions are written under it again.
+    /// Returns whether it changed.
+    fn restore_versions(&self, host: &dyn Host, s: &Settings, st: &State, body: &mut Val) -> bool {
+        if self.marks.in_rows() {
+            return false;
+        }
+        let mut changed = false;
+        for message in body.as_list_mut().into_iter().flatten() {
+            // `remember` has just taken the page's text into the kept copy.
+            let kept = message.id_at(&["id"]).and_then(|id| st.logged.get(&id));
+            let Some(kept) = kept.filter(|e| e.deleted_at.is_none() && !e.changes.is_empty())
+            else {
+                continue;
+            };
+            if let Some(content) = self.shown_with_lines(host, s, kept).get("content")
+                && message.get("content") != Some(content)
+            {
+                message.set("content", content.clone());
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// A page of `channel`'s history the client is about to load: the deleted messages that
     /// belong in it are put back. Returns whether it changed.
     fn restore_ghosts(
@@ -2396,10 +2421,13 @@ impl Plugin for MessageLogger {
                     return Verdict::Pass;
                 };
                 let query = host.request_query();
+                let edited = self.restore_versions(host, &s, st, body);
                 if self.restore_ghosts(host, &s, st, channel, query.as_deref(), body) {
                     host.log(&format!(
                         "message_logger: put the deleted messages of channel {channel} back into the history the client loaded"
                     ));
+                    Verdict::Changed
+                } else if edited {
                     Verdict::Changed
                 } else {
                     Verdict::Pass
