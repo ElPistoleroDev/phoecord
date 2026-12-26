@@ -7,7 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Canary 2.0.102222 (Windows, Linux): PhoeCord's entries in the menus of messages, users, channels, servers and roles are there again, each with its own icon, and so are the plugins that change the menu of the settings cog or need to know who wrote a message. On Linux the emoji suggestions and the colours of names in voice channels (RoleColorEverywhere) are found again too.
-- Windows: DontRoundMyTimestamps works on Discord Canary 2.0.102222 again, and AlwaysAnimate's GIFs on Canary 2.0.102220. Discord's code lay there where PhoeCord did not change it while Discord runs (the log said "the patch crosses a cache line"). It now stops Discord's other threads for that moment, as it does for its other changes, so no plugin depends on where a build puts its code.
+- Windows: DontRoundMyTimestamps and FakeNitro's stream quality (`enableStreamQualityBypass`) work on Discord Canary 2.0.102222 again, and AlwaysAnimate's GIFs on Canary 2.0.102220. Discord's code lay there where PhoeCord did not change it while Discord runs (the log said "the patch crosses a cache line"). It now stops Discord's other threads for that moment, as it does for its other changes, so no plugin depends on where a build puts its code.
 
 ## [1.6.1] - 2026-12-26
 
