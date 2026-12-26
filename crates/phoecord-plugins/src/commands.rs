@@ -380,19 +380,7 @@ impl Commands {
         let Some(cmd) = self.subs.iter().find(|c| c.name() == name.as_str()) else {
             return Some(host.t("unknown-command", &[("name", &name)]));
         };
-        let options = sub
-            .get("options")
-            .map(Val::as_list)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|o| {
-                let v = match o.get("value")? {
-                    Val::Int(n) => n.to_string(),
-                    v => text(v)?,
-                };
-                Some((text(o.get("name")?)?, v))
-            })
-            .collect();
+        let options = typed_options(sub);
         Some(cmd.run(host, &Args { options }))
     }
 
@@ -688,6 +676,38 @@ pub fn message_ref(s: &str) -> Option<(Option<u64>, u64)> {
     }
 }
 
+/// The `(option name, value)` pairs of a subcommand in an interaction body. Every reader of
+/// `/phoecord`'s options goes through here.
+///
+/// Who types `color:` by hand where Discord has already put the option's name gets
+/// `color:color:...`, so a value loses its own option's name and the colon once.
+pub(crate) fn typed_options(sub: &Val) -> Vec<(String, String)> {
+    let pair = |option: &Val| {
+        let name = text(option.get("name")?)?;
+        let value = match option.get("value")? {
+            Val::Int(n) => n.to_string(),
+            Val::Bool(b) => b.to_string(),
+            v => text(v)?,
+        };
+        let value = match without_name(&name, &value) {
+            Some(rest) => rest.to_string(),
+            None => value,
+        };
+        Some((name, value))
+    };
+    let options = sub.get("options").map(Val::as_list).unwrap_or_default();
+    options.iter().filter_map(pair).collect()
+}
+
+/// What follows `name:` at the start of `value`; a phone's keyboard may write `Name: `.
+fn without_name<'v>(name: &str, value: &'v str) -> Option<&'v str> {
+    let (typed, rest) = value.split_once(':')?;
+    typed
+        .trim()
+        .eq_ignore_ascii_case(name)
+        .then(|| rest.trim_start())
+}
+
 /// The `/phoecord` subcommand an interaction body calls, or `None` if it is not `/phoecord`.
 pub fn invocation(interaction: &Val) -> Option<Invocation> {
     let data = interaction.get("data")?;
@@ -699,20 +719,7 @@ pub fn invocation(interaction: &Val) -> Option<Invocation> {
         .as_list()
         .iter()
         .find(|o| o.get("type").and_then(Val::as_i64) == Some(SUB_COMMAND))?;
-    let options = sub
-        .get("options")
-        .map(Val::as_list)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|o| {
-            let v = match o.get("value")? {
-                Val::Int(n) => n.to_string(),
-                Val::Bool(b) => b.to_string(),
-                v => text(v)?,
-            };
-            Some((text(o.get("name")?)?, v))
-        })
-        .collect();
+    let options = typed_options(sub);
     let id = |key: &str| {
         interaction.get(key).and_then(|v| match v {
             Val::Int(_) | Val::Big(_) => v.as_i64().and_then(|n| u64::try_from(n).ok()),
@@ -1217,6 +1224,30 @@ mod invocation_tests {
             invocation(&j(r#"{"type":2,"data":{"name":"giphy"}}"#)),
             None
         );
+    }
+
+    #[test]
+    fn a_name_typed_by_hand_in_front_of_its_value_goes_once() {
+        let value = |name: &str, value: &str| {
+            let sub = format!(r#"{{"options":[{{"name":"{name}","value":"{value}"}}]}}"#);
+            let sub = j(&sub);
+            typed_options(&sub).remove(0).1
+        };
+        assert_eq!(value("color", "color:1b2a4a"), "1b2a4a");
+        assert_eq!(value("color", " Color: midnight"), "midnight");
+        assert_eq!(value("text", "text:text:x"), "text:x", "once");
+        assert_eq!(value("name", "name:"), "");
+        // Another option's name, a link, the name without a colon or inside a text.
+        for same in [
+            "text:hi",
+            "https://a.b/c",
+            "name",
+            "my name: x",
+            "names:x",
+            " x ",
+        ] {
+            assert_eq!(value("name", same), same);
+        }
     }
 
     #[test]

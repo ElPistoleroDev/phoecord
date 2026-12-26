@@ -1721,19 +1721,7 @@ pub(crate) fn parse_interaction(body: &Val) -> Option<(String, Vec<(String, Stri
         .iter()
         .find(|o| o.get("type").and_then(Val::as_i64) == Some(1))?;
     let name = sub.get("name").and_then(text_of)?;
-    let options = sub
-        .get("options")
-        .map(Val::as_list)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|o| {
-            let v = match o.get("value")? {
-                Val::Int(n) => n.to_string(),
-                v => text_of(v)?,
-            };
-            Some((text_of(o.get("name")?)?, v))
-        })
-        .collect();
+    let options = crate::commands::typed_options(sub);
     Some((name, options))
 }
 
