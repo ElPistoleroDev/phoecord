@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use phoecord_android_patcher::fixtures::{self, Manifest};
 use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -58,17 +60,37 @@ fn library() -> Vec<u8> {
     out
 }
 
-fn apk(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    let manifest = b"\x0b\x0bcom.discord\0";
-    writer.start_file("AndroidManifest.xml", stored).unwrap();
-    writer.write_all(manifest).unwrap();
-    for (name, bytes) in entries {
-        writer.start_file(*name, stored).unwrap();
-        writer.write_all(bytes).unwrap();
-    }
-    writer.finish().unwrap().into_inner()
+static DISCORD: LazyLock<fixtures::Signer> = LazyLock::new(fixtures::Signer::new);
+static STRANGER: LazyLock<fixtures::Signer> = LazyLock::new(fixtures::Signer::new);
+
+/// One of Discord's APKs, as its signer left it; the base without a split's name.
+fn apk(split: Option<&str>, code: u64, by: &fixtures::Signer) -> Vec<u8> {
+    let library = library();
+    let entries: &[(&str, &[u8])] = match split {
+        None => &[("classes.dex", &[7; 300_000])],
+        Some("config.arm64_v8a") => &[(LIBAPP, &library)],
+        Some(_) => &[("res/x", b"picture")],
+    };
+    let about = Manifest {
+        package: "com.discord".into(),
+        split: split.map(Into::into),
+        version_code: code,
+        version_name: split.is_none().then(|| version_name(code)),
+    };
+    signed(&fixtures::apk(&about, entries), by)
+}
+
+fn signed(apk: &[u8], by: &fixtures::Signer) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.apk");
+    fs::write(&path, apk).unwrap();
+    by.sign(&path);
+    fs::read(&path).unwrap()
+}
+
+/// `359.24 - Stable` of 359024.
+fn version_name(code: u64) -> String {
+    format!("{}.{} - Stable", code / 1000, code % 1000)
 }
 
 fn is_patched(apk: &[u8]) -> bool {
@@ -118,12 +140,11 @@ struct Fake {
 }
 
 fn discord(code: u64) -> App {
-    let library = library();
     App {
         code,
         files: BTreeMap::from([
-            ("base.apk".into(), apk(&[("classes.dex", &[7; 300_000])])),
-            (ARM.into(), apk(&[(LIBAPP, &library)])),
+            ("base.apk".into(), apk(None, code, &DISCORD)),
+            (ARM.into(), apk(Some("config.arm64_v8a"), code, &DISCORD)),
         ]),
         signer: Signer::Discord,
     }
@@ -171,8 +192,9 @@ impl Fake {
                 }),
             Command::Package => format!(
                 "Packages:\n  Package [com.discord] (1):\n    versionCode={} minSdk=28\n    \
-                 versionName=359.24 - Stable\n    flags=[ {}HAS_CODE ]\n",
+                 versionName={}\n    flags=[ {}HAS_CODE ]\n",
                 self.app.as_ref().unwrap().code,
+                version_name(self.app.as_ref().unwrap().code),
                 if self.system { "SYSTEM " } else { "" }
             ),
             Command::Space => format!("Filesystem\n/dev/x 1 2 {} 9% /data\n", self.free_kb),
@@ -212,15 +234,17 @@ impl Fake {
         if self.app.as_ref().is_some_and(|app| app.signer != signer) {
             return "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]".into();
         }
+        let code = fixtures::about(&apks[0]).version_code;
         let files = apks.into_iter().map(|apk| {
-            let arm = ZipArchive::new(Cursor::new(&apk))
-                .unwrap()
-                .index_for_name(LIBAPP)
-                .is_some();
-            (if arm { ARM } else { "base.apk" }.to_owned(), apk)
+            let about = fixtures::about(&apk);
+            assert_eq!(about.version_code, code);
+            let name = about
+                .split
+                .map_or("base.apk".into(), |split| format!("split_{split}.apk"));
+            (name, apk)
         });
         self.app = Some(App {
-            code: 359_024,
+            code,
             files: files.collect(),
             signer,
         });
@@ -318,8 +342,46 @@ impl Computer {
     fn ready(&mut self, phone: &mut Fake) -> Ready {
         match self.install(phone).unwrap() {
             Outcome::MustReplace(ready) => ready,
-            Outcome::Installed => panic!("installed over Discord's own"),
+            other => panic!("{other:?}"),
         }
+    }
+
+    fn update_from(&mut self, phone: &mut Fake, files: &[PathBuf]) -> Result<Outcome, Problem> {
+        self.run(|installer, run| installer.update_from(phone, files, run))
+    }
+
+    /// Why the files are not taken. Nothing of them may have reached the phone or been kept.
+    fn bad(&mut self, phone: &mut Fake, files: &[PathBuf]) -> BadFiles {
+        let kept = self::files(&self.originals());
+        let sent = phone.asked("install");
+        let problem = self.update_from(phone, files).unwrap_err();
+        assert_eq!(phone.asked("install"), sent);
+        assert_eq!(self::files(&self.originals()), kept);
+        assert_eq!(self.left(), 0);
+        match problem {
+            Problem::Files(bad) => bad,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn restore(&mut self, phone: &mut Fake) -> Result<Outcome, Problem> {
+        self.run(|installer, run| installer.restore(phone, run))
+    }
+
+    /// Writes a file of the user's.
+    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.dir.path().join("downloads").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    /// The two files of one Discord, under names that say nothing.
+    fn pair(&self, code: u64, by: &fixtures::Signer) -> Vec<PathBuf> {
+        vec![
+            self.file("one.apk", &apk(None, code, by)),
+            self.file("two.apk", &apk(Some("config.arm64_v8a"), code, by)),
+        ]
     }
 
     fn replace(&mut self, phone: &mut Fake, ready: &Ready) -> Result<(), Failure> {
@@ -736,7 +798,7 @@ fn an_interruption_after_the_uninstall_is_mended_either_way() {
         // Another start of the program: only the disk knows.
         phone.trouble = None;
         let look = computer.look(&mut phone).unwrap();
-        let Discord::Waiting(version) = look.state else {
+        let Discord::Waiting(version, Put::PhoeCord) = look.state else {
             panic!("{look:?}");
         };
         assert_eq!(version.code, 359_024);
@@ -780,4 +842,441 @@ fn nothing_is_put_on_a_phone_that_waits_for_nothing() {
     phone.app = None;
     let failure = computer.recover(&mut phone, Put::Original).unwrap_err();
     assert_eq!(failure, Failure::from(Problem::NoDiscord));
+}
+
+const NEW: u64 = 361_205;
+
+/// A plain zip with these files in it.
+fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, bytes) in entries {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_newer_discord_from_files_keeps_the_user_signed_in() {
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &DISCORD);
+    let outcome = computer.update_from(&mut phone, &files).unwrap();
+    assert!(matches!(outcome, Outcome::Installed), "{outcome:?}");
+    assert_eq!(phone.asked("uninstall"), 0);
+    let look = computer.look(&mut phone).unwrap();
+    let Discord::Installed { version, patched } = look.state else {
+        panic!("{look:?}");
+    };
+    assert_eq!((version.code, patched), (NEW, true));
+    assert_eq!(version.name, "361.205 - Stable");
+    assert_eq!(computer.steps[0], Step::Reading);
+    assert!(
+        computer
+            .steps
+            .contains(&Step::Checking { done: 2, total: 2 })
+    );
+    assert_eq!(computer.left(), 0);
+
+    // They are kept like the ones from a phone: the next update of PhoeCord needs no files.
+    let outcome = computer.install(&mut phone).unwrap();
+    assert!(matches!(outcome, Outcome::Installed));
+    assert_eq!(phone.asked("cat "), 0);
+    // The user's files are where they were.
+    assert!(files.iter().all(|file| file.is_file()));
+}
+
+#[test]
+fn an_archive_is_taken_and_what_is_for_other_phones_left_out() {
+    let (mut computer, mut phone) = patched();
+    let part = |split| apk(split, NEW, &DISCORD);
+    let library = part(Some("config.arm64_v8a"));
+    let bytes = archive(&[
+        ("info.json", b"{}"),
+        ("../../outside.apk", &part(None)),
+        ("C:\\x\\split_config.arm64_v8a.apk", &library),
+        ("a/b/split_config.de.apk", &part(Some("config.de"))),
+        ("split_config.x86.apk", &part(Some("config.x86"))),
+    ]);
+    for name in ["discord.apks", "discord.xapk", "discord.apkm"] {
+        let file = computer.file(name, &bytes);
+        let outcome = computer.update_from(&mut phone, &[file]).unwrap();
+        assert!(matches!(outcome, Outcome::Installed));
+        let names: Vec<&String> = phone.app.as_ref().unwrap().files.keys().collect();
+        assert_eq!(names, ["base.apk", ARM]);
+    }
+    // Nothing was written where the names lead.
+    let beside: Vec<_> = fs::read_dir(computer.dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(beside.len(), 4, "{beside:?}");
+    assert!(
+        !computer
+            .dir
+            .path()
+            .parent()
+            .unwrap()
+            .join("outside.apk")
+            .exists()
+    );
+}
+
+#[test]
+fn files_that_are_not_discords_are_refused() {
+    let (mut computer, mut phone) = patched();
+    let base = apk(None, NEW, &DISCORD);
+    let arm = apk(Some("config.arm64_v8a"), NEW, &DISCORD);
+    let good = computer.file("arm.apk", &arm);
+    let mut with = |bytes: &[u8]| {
+        let file = computer.file("base.apk", bytes);
+        computer.bad(&mut phone, &[good.clone(), file])
+    };
+
+    // No APK, a locked archive, nothing in it, an APK in an APK's archive that is none.
+    assert!(matches!(with(b"encrypted"), BadFiles::NotApk { file, .. } if file == "base.apk"));
+    let empty = archive(&[("readme.txt", b"x")]);
+    assert!(matches!(with(&empty), BadFiles::NotApk { .. }));
+    let odd = archive(&[("x/a.apk", b"x")]);
+    assert!(matches!(with(&odd), BadFiles::NotApk { file, .. } if file == "base.apk: a.apk"));
+
+    let other = |package: &str| Manifest {
+        package: package.into(),
+        split: None,
+        version_code: NEW,
+        version_name: None,
+    };
+    let bytes = signed(&fixtures::apk(&other("com.discord.other"), &[]), &DISCORD);
+    assert_eq!(with(&bytes), BadFiles::NotDiscord("base.apk".into()));
+    let ours = signed(
+        &fixtures::apk(&other("com.discord"), &[(OURS, b"x")]),
+        &DISCORD,
+    );
+    assert_eq!(with(&ours), BadFiles::Patched("base.apk".into()));
+    let mut odd = other("com.discord");
+    odd.split = Some("../x".into());
+    let odd = signed(&fixtures::apk(&odd, &[]), &DISCORD);
+    assert!(matches!(with(&odd), BadFiles::NotApk { .. }));
+
+    // Not signed, and changed after it was.
+    let bare = fixtures::apk(&other("com.discord"), &[]);
+    assert!(matches!(with(&bare), BadFiles::Signature { .. }));
+    let mut changed = base.clone();
+    let at = changed.windows(9).position(|w| w == [7; 9]).unwrap();
+    changed[at] = 8;
+    assert!(matches!(with(&changed), BadFiles::Signature { .. }));
+
+    // By somebody else: one of the files, or all of them.
+    let strangers = apk(None, NEW, &STRANGER);
+    assert!(matches!(with(&strangers), BadFiles::MixedCertificates(_)));
+    let files = computer.pair(NEW, &STRANGER);
+    let bad = computer.bad(&mut phone, &files);
+    assert_eq!(bad, BadFiles::OtherCertificate);
+}
+
+#[test]
+fn files_that_do_not_belong_together_or_to_the_phone_are_refused() {
+    let (mut computer, mut phone) = patched();
+    let base = computer.file("base.apk", &apk(None, NEW, &DISCORD));
+    let arm = apk(Some("config.arm64_v8a"), NEW, &DISCORD);
+    let arm = computer.file("arm.apk", &arm);
+    let older = apk(Some("config.arm64_v8a"), NEW - 1, &DISCORD);
+    let older = computer.file("older.apk", &older);
+    let mut bad = |files: &[&PathBuf]| {
+        let files: Vec<PathBuf> = files.iter().map(|file| (*file).clone()).collect();
+        computer.bad(&mut phone, &files)
+    };
+    assert_eq!(bad(&[]), BadFiles::NoBase);
+    assert_eq!(bad(&[&arm]), BadFiles::NoBase);
+    assert_eq!(bad(&[&base]), BadFiles::NoArm64);
+    assert_eq!(bad(&[&base, &older]), BadFiles::MixedVersions);
+    assert_eq!(
+        bad(&[&base, &arm, &base]),
+        BadFiles::Twice("base.apk".into())
+    );
+
+    let english = "split_config.en.apk";
+    let app = phone.app.as_mut().unwrap();
+    app.files
+        .insert(english.into(), apk(Some("config.en"), 359_024, &DISCORD));
+    let bad = computer.bad(&mut phone, &[base, arm]);
+    assert_eq!(bad, BadFiles::Missing(english.into()));
+    phone.app.as_mut().unwrap().files.remove(english);
+
+    let files = computer.pair(359_023, &DISCORD);
+    let bad = computer.bad(&mut phone, &files);
+    let (files, phone) = ("359.23 - Stable".into(), "359.24 - Stable".into());
+    assert_eq!(bad, BadFiles::Older { files, phone });
+}
+
+#[test]
+fn without_a_certificate_to_compare_with_the_user_is_asked() {
+    let (mut computer, mut phone) = patched();
+    // Another computer: it has the key, but never saw an original on a phone.
+    fs::remove_dir_all(&computer.installer.data).unwrap();
+    let files = computer.pair(NEW, &STRANGER);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    assert_eq!(picked.version().code, NEW);
+    assert_eq!(picked.certificate().len(), 64);
+    assert_eq!(phone.asked("install"), 0);
+    // No is no.
+    drop(picked);
+    assert_eq!(computer.left(), 0);
+    assert_eq!(files_kept(&computer), 0);
+
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    let outcome = computer.run(|installer, run| installer.update_anyway(&mut phone, picked, run));
+    assert!(matches!(outcome.unwrap(), Outcome::Installed));
+    assert_eq!(phone.app.as_ref().unwrap().code, NEW);
+    // The user's word is not Discord's certificate: the next time it is asked again.
+    let again = computer.update_from(&mut phone, &files).unwrap();
+    assert!(matches!(again, Outcome::Unknown(_)));
+}
+
+fn files_kept(computer: &Computer) -> usize {
+    files(&computer.originals())
+}
+
+#[test]
+fn files_the_user_agreed_to_stay_with_their_phone() {
+    let (mut computer, mut phone) = patched();
+    fs::remove_dir_all(&computer.installer.data).unwrap();
+    let files = computer.pair(NEW, &DISCORD);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    phone.serial = OTHER_SERIAL;
+    let outcome = computer.run(|installer, run| installer.update_anyway(&mut phone, picked, run));
+    assert_eq!(outcome.unwrap_err(), Problem::Changed);
+    assert_eq!(phone.asked("install"), 0);
+}
+
+#[test]
+fn the_certificate_outlives_the_originals() {
+    let (mut computer, mut phone) = patched();
+    fs::remove_dir_all(computer.originals()).unwrap();
+    let files = computer.pair(NEW, &STRANGER);
+    let bad = computer.bad(&mut phone, &files);
+    assert_eq!(bad, BadFiles::OtherCertificate);
+    // The files of the version on the phone mend a lost original.
+    let problem = computer.problem(&mut phone);
+    assert!(matches!(problem, Problem::NoOriginal { .. }));
+    let files = computer.pair(359_024, &DISCORD);
+    let outcome = computer.update_from(&mut phone, &files).unwrap();
+    assert!(matches!(outcome, Outcome::Installed));
+    computer.install(&mut phone).unwrap();
+}
+
+/// The list of certificates is gone, but an original from a phone is still there.
+#[test]
+fn the_certificate_is_read_from_a_kept_original() {
+    let (mut computer, mut phone) = patched();
+    let list = computer.installer.data.join("discord-certificates.json");
+    fs::remove_file(&list).unwrap();
+    let files = computer.pair(NEW, &STRANGER);
+    let bad = computer.bad(&mut phone, &files);
+    assert_eq!(bad, BadFiles::OtherCertificate);
+    assert!(list.is_file());
+}
+
+#[test]
+fn files_are_only_for_a_discord_with_phoecord() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let files = computer.pair(NEW, &DISCORD);
+    let problem = computer.update_from(&mut phone, &files).unwrap_err();
+    assert_eq!(problem, Problem::Changed);
+    assert_eq!(computer.restore(&mut phone).unwrap_err(), Problem::Changed);
+    phone.app = None;
+    let problem = computer.update_from(&mut phone, &files).unwrap_err();
+    assert_eq!(problem, Problem::NoDiscord);
+    assert_eq!(phone.asked("install"), 0);
+}
+
+#[test]
+fn files_over_another_computers_copy_ask_before_it_is_removed() {
+    let (mut computer, mut phone) = patched();
+    phone.app.as_mut().unwrap().signer = Signer::OtherComputer;
+    let files = computer.pair(NEW, &DISCORD);
+    let Outcome::MustReplace(ready) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    assert!(ready.other_key && ready.put == Put::PhoeCord);
+    assert_eq!(ready.version().code, NEW);
+    assert_eq!(phone.asked("uninstall"), 0);
+    computer.replace(&mut phone, &ready).unwrap();
+    assert_eq!(phone.app.as_ref().unwrap().code, NEW);
+    assert_eq!(phone.state(), Some(Signer::Us));
+}
+
+#[test]
+fn a_cable_pulled_during_an_update_from_files_changes_nothing() {
+    for what in [
+        "getprop",
+        "install-create",
+        "install-write",
+        "install-commit",
+    ] {
+        let (mut computer, mut phone) = patched();
+        let files = computer.pair(NEW, &DISCORD);
+        phone.trouble = Some(Trouble::Before(what));
+        let problem = computer.update_from(&mut phone, &files).unwrap_err();
+        assert!(matches!(problem, Problem::Gone(_)), "{what}: {problem:?}");
+        assert_eq!(phone.app.as_ref().unwrap().code, 359_024);
+        assert_eq!(phone.state(), Some(Signer::Us));
+        assert_eq!(computer.left(), 0);
+        phone.trouble = None;
+        let outcome = computer.update_from(&mut phone, &files).unwrap();
+        assert!(matches!(outcome, Outcome::Installed));
+    }
+}
+
+#[test]
+fn checking_files_can_be_stopped() {
+    let (computer, mut phone) = patched();
+    let files = computer.pair(NEW, &DISCORD);
+    for at in [Step::Reading, Step::Checking { done: 1, total: 2 }] {
+        let cancel = Cancel::default();
+        let mut report = |step| {
+            if step == at {
+                cancel.cancel();
+            }
+        };
+        let mut run = Run {
+            cancel: &cancel,
+            report: &mut report,
+        };
+        let stopped = computer.installer.update_from(&mut phone, &files, &mut run);
+        assert_eq!(stopped.unwrap_err(), Problem::Cancelled);
+    }
+    assert_eq!(phone.asked("install"), 0);
+    assert_eq!(computer.left(), 0);
+}
+
+#[test]
+fn the_original_goes_back_after_the_same_question() {
+    let (mut computer, mut phone) = patched();
+    let Outcome::MustReplace(ready) = computer.restore(&mut phone).unwrap() else {
+        panic!("not asked");
+    };
+    assert_eq!(ready.put, Put::Original);
+    assert_eq!(phone.state(), Some(Signer::Us));
+    assert_eq!(phone.asked("uninstall"), 0);
+    assert!(phone.sessions.is_empty());
+
+    phone.log.clear();
+    computer.replace(&mut phone, &ready).unwrap();
+    let first = |what| phone.log.iter().position(|line| line.contains(what));
+    let last = |what| phone.log.iter().rposition(|line| line.contains(what));
+    assert!(last("install-write") < first("package uninstall"));
+    assert_eq!(last("install-commit"), Some(phone.log.len() - 1));
+    let app = phone.app.as_ref().unwrap();
+    assert_eq!(app.signer, Signer::Discord);
+    // To the byte what was copied from the phone.
+    let kept = Store::new(&computer.installer.data)
+        .find(359_024, &["base.apk", ARM])
+        .unwrap();
+    for path in kept.apks() {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(fs::read(&path).unwrap() == app.files[name], "{name}");
+    }
+    let look = computer.look(&mut phone).unwrap();
+    assert!(matches!(
+        look.state,
+        Discord::Installed { patched: false, .. }
+    ));
+    // And PhoeCord can come again.
+    computer.ready(&mut phone);
+}
+
+#[test]
+fn no_original_goes_back_that_is_missing_or_damaged() {
+    let (mut computer, mut phone) = patched();
+    let set = fs::read_dir(computer.originals()).unwrap().next().unwrap();
+    let base = set.unwrap().path().join("base.apk");
+    let bytes = fs::read(&base).unwrap();
+    fs::write(&base, vec![0; bytes.len()]).unwrap();
+    let problem = computer.restore(&mut phone).unwrap_err();
+    assert!(matches!(problem, Problem::NoOriginal { .. }), "{problem:?}");
+    assert_eq!(phone.asked("install"), 0);
+
+    // Damaged between the question and the answer.
+    fs::write(&base, bytes).unwrap();
+    let Outcome::MustReplace(ready) = computer.restore(&mut phone).unwrap() else {
+        panic!("not asked");
+    };
+    fs::remove_dir_all(computer.originals()).unwrap();
+    let failure = computer.replace(&mut phone, &ready).unwrap_err();
+    assert!(!failure.removed);
+    assert_eq!(phone.state(), Some(Signer::Us));
+    assert_eq!(phone.asked("package uninstall"), 0);
+}
+
+#[test]
+fn a_refusal_or_a_change_leaves_phoecord_in_place() {
+    let (mut computer, mut phone) = patched();
+    phone.free_kb = 1000;
+    let problem = computer.restore(&mut phone).unwrap_err();
+    assert!(matches!(problem, Problem::PhoneSpace { .. }));
+    phone.free_kb = 10 << 20;
+    let words = "Failure [INSTALL_FAILED_USER_RESTRICTED]";
+    phone.trouble = Some(Trouble::Says("install-commit", words));
+    let problem = computer.restore(&mut phone).unwrap_err();
+    assert!(matches!(problem, Problem::Refused(_)));
+    phone.trouble = None;
+
+    let Outcome::MustReplace(ready) = computer.restore(&mut phone).unwrap() else {
+        panic!("not asked");
+    };
+    // Its user put the store's Discord on it meanwhile.
+    let ours = phone.app.replace(discord(359_024));
+    let failure = computer.replace(&mut phone, &ready).unwrap_err();
+    assert_eq!(failure, Failure::from(Problem::Changed));
+    phone.app = ours;
+    phone.serial = OTHER_SERIAL;
+    let failure = computer.replace(&mut phone, &ready).unwrap_err();
+    assert_eq!(failure, Failure::from(Problem::Changed));
+    assert_eq!(phone.asked("package uninstall"), 0);
+}
+
+#[test]
+fn an_interrupted_way_back_is_finished_either_way() {
+    for (trouble, put, want) in [
+        (
+            Trouble::After("package uninstall"),
+            Put::Original,
+            Signer::Discord,
+        ),
+        (
+            Trouble::Before("install-commit"),
+            Put::Original,
+            Signer::Discord,
+        ),
+        (Trouble::Before("install-commit"), Put::PhoeCord, Signer::Us),
+    ] {
+        let (mut computer, mut phone) = patched();
+        let Outcome::MustReplace(ready) = computer.restore(&mut phone).unwrap() else {
+            panic!("not asked");
+        };
+        phone.trouble = Some(trouble);
+        assert!(computer.replace(&mut phone, &ready).unwrap_err().removed);
+        assert_eq!(phone.state(), None);
+        drop(ready);
+
+        // Another start of the program: only the disk knows.
+        phone.trouble = None;
+        let look = computer.look(&mut phone).unwrap();
+        let Discord::Waiting(version, Put::Original) = look.state else {
+            panic!("{look:?}");
+        };
+        assert_eq!(version.code, 359_024);
+        computer.recover(&mut phone, put).unwrap();
+        assert_eq!(phone.state(), Some(want));
+        let store = Store::new(&computer.installer.data);
+        assert!(store.waiting(SERIAL).is_none());
+        assert_eq!(computer.left(), 0);
+    }
 }

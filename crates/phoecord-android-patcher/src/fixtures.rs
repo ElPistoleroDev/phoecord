@@ -2,13 +2,13 @@
 //! repository. Built only for tests; everything panics on an error.
 
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::ops::Range;
 use std::path::Path;
 
 use ring::digest::{SHA256, digest};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::key::{Key, Pair};
 pub use crate::manifest::Manifest;
@@ -116,6 +116,15 @@ pub fn apk(about: &Manifest, entries: &[(&str, &[u8])]) -> Vec<u8> {
         writer.write_all(bytes).unwrap();
     }
     writer.finish().unwrap().into_inner()
+}
+
+/// What an APK says about itself, patched or not.
+pub fn about(apk: &[u8]) -> Manifest {
+    let mut archive = ZipArchive::new(Cursor::new(apk)).unwrap();
+    let mut bytes = Vec::new();
+    let mut entry = archive.by_name("AndroidManifest.xml").unwrap();
+    entry.read_to_end(&mut bytes).unwrap();
+    crate::manifest::read(&bytes).unwrap()
 }
 
 /// Somebody who signs APKs.
