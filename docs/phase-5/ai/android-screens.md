@@ -1,0 +1,161 @@
+# What on-screen plugins need on Android (5.4.3)
+
+Written on 26.12.2026 from our own code and notes. **Nothing in it was seen in the app**: I had no APK and no emulator. Each statement is marked:
+
+- **read**: it stands in our code or notes, and the settings page (5.4.1) worked with it in the emulator, unless I say otherwise;
+- **guess**: likely, not checked. No code may be built on it.
+
+The short answer: the way in is there, since every view Phoenix's Rust draws passes us and can be changed before Java gets it. What is missing is how Discord builds the four places: the names of its views and which of them belongs to which message or person. That can only be read off a running app, so this task ends with a recorder that writes it down, and **no on-screen feature is built yet**.
+
+## What the drawing batches give us everywhere
+
+| | |
+|:--|:--|
+| **read** | A batch creates, changes, orders and deletes numbered views. A view has a kind (`view`, `text`, `image`, `scroll`, `stack`, `navigator` are the ones our notes name), properties and children. The whole format is in `phoecord-android-ui/src/ops.rs` |
+| **read** | We can add views of our own, with numbers from `0x50000000` on, into any list of children we know, and keep them there when Rust changes the list. Rust never learns of them |
+| **read** | A press on a view comes back as the event `press`, and one on a view of ours never reaches Rust |
+| **read** | Properties and events are numbers, their names come from a table in the app. We know 45 of these names, all for the settings page |
+| **read** | A place is found by a name Discord gives its views, such as `settings.row.logout`. We know that one and no other |
+| **read** | Pictures of the app go by name (`res://ic_mana_puzzle_piece`). We know three |
+| **not known** | Which event a long press is, and whether Java or Rust decides that it is one |
+| **not known** | Whether anything on the screen does not come through these batches. A menu or a text field may be Android's own, drawn by Java |
+| **not known** | Whether chats and lists draw all their rows or only those on the screen (a "virtual" list, which the settings page refuses) |
+
+## The four places
+
+### The menu of a long press on a message
+
+| | |
+|:--|:--|
+| Known (**read**) | How to put a row into a list and hear a press on it. What an entry could do: change the message on this device, as MessageLogger does, or ask Discord (5.4.2) |
+| Guess | The menu is a sheet of rows like those in Settings, each with an id |
+| Not known | Whether it comes in batches at all; its kind and rows; what it hangs on; how it is closed after a press on an entry of ours; **which message it is for**. Without the last one an entry has nothing to work on. The id of the pressed view may hold the number of the message |
+| The smallest question | Long-press one message: is there a `tree` line, what do its first rows say, and does the line `event …` show an id with `#` in it (`message.#`) or not |
+
+### The profile
+
+| | |
+|:--|:--|
+| Known (**read**) | The profile's data passes the bridge as an answer of Discord's: FakeProfileThemes and NoProfileThemes are there for it. So whose profile was asked for is known without looking at the screen |
+| Guess | A sheet, with the sections one below the other |
+| Not known | The kind and ids of the sections; whether a second drawing comes when the answer arrives; how one screen is matched with one answer when two profiles are opened quickly |
+| The smallest question | Open a profile: how many `tree` lines come, and which ids do the sections have |
+
+### The message box
+
+| | |
+|:--|:--|
+| Known (**read**) | What is sent passes the bridge as a request and can be changed there; 24 plugins work like this. For that the box is not needed |
+| Guess | Its kind is a text field of Android's; Java sends its text to Rust as an event at each change |
+| Not known | The kind, the properties, the events with text; whether Rust writes the text back (then two sides write into one field); what keyboard and focus need. The same is missing for typing into fields of our own (`android-361205.md`, "Typing is not built") |
+| The smallest question | Tap into the box and type one letter: which events come, on which kind of view, with which fields, and is there a `change of` line for that view |
+
+### Colours
+
+| | |
+|:--|:--|
+| Known (**read**) | `background`, `activeBackground`, `borderColor`, `color` and `tint` hold colours as numbers (ARGB). A number can be replaced by another in its place, the batch keeps its length. In our tests and in the page's own fallback the dark page is `#242429`, which is also a grey of the desktop's dark theme |
+| Guess | The other screens use the same few dark greys as the desktop (`#121214`, `#1a1a1e`, `#2c2d32`) |
+| Not known | Whether they do; whether colours are also set by Java, by pictures or by gradients; whether a change of the theme repaints views or draws them anew; whether an animation brings a colour of its own (its program is stepped over, never read) |
+| The smallest question | Open a chat and Settings: what do the lines `colours:` say; then change the theme: is it "changed (… in colour)" or "views made" |
+
+## What can be built now: nothing
+
+I looked at the two candidates.
+
+- **Colours.** Replacing a known number is safe for the app. But we know one grey of one screen. A dark theme made from that would paint Settings and leave the chat, or paint single boxes on it, and nobody could say which before looking. After the recorder's lines it is the first thing to build, and a small one.
+- **An extra entry.** The only list we know is Settings, and our row is there already. An entry anywhere else needs the name of that place, and one in a message's menu also the message.
+
+## The recorder
+
+`phoecord-android-ui/src/record.rs` and `words.rs`, called by `phoecord-loader-android/src/watch.rs`. It is off unless `<files>/phoecord/config.toml` has this when Discord starts:
+
+```toml
+[android]
+record_screens = true
+```
+
+**What it writes** (all lines begin with `screens: `):
+
+| Line | Meaning |
+|:--|:--|
+| `names: …` | At the start: the names of this build that have to do with pressing, typing, focus, sheets, colours |
+| `event press on view message.#, with …` | What came from Java, on which view, and the form of what it carries. The next line says what the view is in |
+| `tree 3: 41 views, in …` | What was drawn within 3 seconds after it: the new views, one a line, children further in, neighbours of one shape only once. The same tree again is one line, `tree 3 again` |
+| `change of …` | Which properties changed on a view that was there before |
+| `after it: …` | Counts: batches, views made, changed, changed in colour, deleted, changes of the focus |
+| `colours: …` | How many colours, how many different ones, and how often each of eight known ones of the desktop's dark theme |
+
+A property is written `name:kind of value`. Only nine properties whose values are words of the program (`role`, `width`, `accessibilityId` and the like), the names of the app's own pictures and the list of events a view listens to show a value.
+
+**What it cannot write.** Texts, names, ids, tokens and addresses, because the form of a line has no place for them:
+
+- a text is the word `text`, a number `int`, `long` or `float`, whatever it says;
+- an id such as `message.8812.row` is cut into words, and only words of a fixed list in `words.rs` stay: `message.#.row`, `message.?`. An id that does not start with such a word, is long or has a space in it is only `text`. So somebody named "reply" could leave the word `reply` in the log, which tells nothing about them;
+- a colour is compared with our own list and never written;
+- kinds, properties and events come from the program. They are written only if they consist of letters, `-` and `_`. **The one thing taken on trust**: that the kind of a view is a name of the program. It is what Java chooses the class of the view by, so there is no reason for another text there.
+
+`record_tests.rs` puts names, tokens, ids, addresses and messages into every property, into lists and records, into updates and events, and looks for each of them in the log.
+
+**Its limits.** 500 lines of about 300 letters until Discord is started again, 60 lines a tree, 12 `change of` lines an event. Only what follows an event is written. It gets the batches to read and gives nothing back, and after a panic it is off, so Discord's drawing stays what it was. While it is on every batch is read, so scrolling may be slower; it is not for users.
+
+If too much is `?`, the missing words are added to `words.rs`, not the texts let through.
+
+## The desktop's on-screen plugins worth bringing
+
+In the order I would take them. The names are those of [`../../PLUGINS.md`](../../PLUGINS.md); what each needs is a guess until the recorder has answered.
+
+| | Plugin | Needs | Why |
+|--:|:--|:--|:--|
+| 1 | ClientTheme, then our themes' palettes | colours | Changes every screen, needs no view of ours and no name of a place; a wrong number only looks wrong |
+| 2 | HideNitroClutter, HideComposerButtons | the ids of these views | Leaving a child out of a list is less than adding one: no look, no press, no message to find. Space is scarcer on a phone |
+| 3 | SilentTyping, SilentMessageToggle | nothing for the first step, later a button by the box | Their work is done in requests, so they can come to the settings page as network plugins first; the button follows when the box is known |
+| 4 | MessageLogger's menu entries | the message menu | The plugin is there already and the entries (remove a kept message, clear the history) only change its own data |
+| 5 | Translate | the message menu, requests to other sites (5.4.2) | The most useful entry on a phone, where text is harder to copy into another app. The result can be shown in the message, as MessageLogger does |
+| 6 | CopyUserURLs, ViewRaw, CopyFileContents | the message menu or profile; Android's clipboard, which we do not reach yet | Small entries on the same way as 4 and 5 |
+| 7 | GlobalBadges (PhoeCord's badges), then ReviewDB, ShowConnections | the profile | Our own badges should be seen on phones too; the sections of a profile come after that |
+| 8 | CharacterCounter, SplitLargeMessages, PreviewMessage | the message box | A long message is refused on a phone as well. The counter needs the text at each change |
+| 9 | ShowMeYourName, PlatformIndicators, TypingIndicator | the rows of chats, members and channels, and whose row it is | Useful, but they touch lists that are drawn all the time, so mistakes and slowness show most there |
+| 10 | RoleColorEverywhere, IrcColors, PinDMs, WhoReacted | the same rows, more of each | After 9 has shown that lists can be followed |
+
+**Not worth it:** what is about a mouse, a keyboard or windows (ImageFilename, oneko, NoF1, CtrlEnterSend, QuickReply, MessageClickActions, NoMiddleClickPaste, ChannelTabs, HorizontalServerList, CollapsibleUI, PictureInPicture, WebScreenShare, NoSystemBadge, InstantScreenshare), what the phone's Discord does itself, as far as I know (ImageZoom, VoiceMessages), and what changes sound or video inside the client (VolumeBooster, VoiceTimeMachine, StreamCodecSelector, FakeNitro's streams), which has nothing to do with the screen here.
+
+## The test plan for the Mac
+
+**Before.** `config.toml` lies in the app's private folder, and a Google **Play** image has no `adb root`. So this needs an emulator with a "Google APIs" image (arm64, API 35), Discord patched as before and signed in there, with Phoenix on. That Discord runs there as it does on the Play image is a guess. The chat to test in is a private channel or a DM of two test accounts.
+
+```bash
+adb root
+C=/data/data/com.discord/files/phoecord/config.toml
+adb shell am force-stop com.discord
+# Once, after PhoeCord has run at least once. Appending keeps the owner of the file.
+adb shell "printf '\n[android]\nrecord_screens = true\n' >> $C"
+# Before each step:
+adb shell am force-stop com.discord; adb logcat -c
+adb shell monkey -p com.discord 1
+# After each step:
+adb logcat -d -s PhoeCord | grep 'screens:'
+```
+
+After each step wait 4 seconds and tap an empty place, so that the last `after it:` line comes. Restart Discord before each step: every start has 500 lines.
+
+| | Step | Send back |
+|--:|:--|:--|
+| 0 | Start with the lines above in `config.toml` | `screens: recording, … names` and all `screens: names:` lines. If the first is missing: the lines that begin with `settings page` or `no settings page` |
+| 1 | Open the channel, long-press a message of the other account, wait | The last `event` line before the menu with the line `it is in`, the first `tree` line after it and its first 25 lines, `after it:`. If no `tree` line came: say so |
+| 2 | Close the menu, long-press one of your own messages, press "Copy text" | Pass or fail: is it `tree … again`? If not, only the lines that differ. Then the `event` line of the press and `after it:` |
+| 3 | Tap the picture of the other account beside a message | The `event` line, how many `tree` lines, for each its first line, and all lines in them with an id after the kind (`view user.…`) |
+| 4 | Tap into the message box, type `a`, delete it. Do not send | All `event` and `change of` lines, with `it is in`; the focus number from `after it:` |
+| 5 | Open Settings from the channel | The `colours:` and `colours by property:` lines of each press |
+| 6 | In Settings, Appearance: from dark to light and back | `after it:` and both `colours` lines after each of the two |
+| 7 | Scroll a busy channel for ten seconds | Pass or fail: no crash, no hang. How many `event` lines came, and the names of the events |
+| 8 | Look through the whole log once: `grep 'screens:'`, and search it for the names of both accounts, a word of a message and the numbers of the channel | Pass or fail only. If something is found: which kind of line it was in, **not the text**, and stop there |
+| 9 | Switch it off (below), start Discord, press something | Pass: no `screens:` line at all, and the PhoeCord page opens as before |
+
+Switching off:
+
+```bash
+adb shell "sed 's/record_screens = true/record_screens = false/' $C > /data/local/tmp/c && cat /data/local/tmp/c > $C && rm /data/local/tmp/c"
+```
+
+If a line is mostly `?`, send only how many ids were like that; I add words to the list and ask again.
