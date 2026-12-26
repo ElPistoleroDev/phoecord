@@ -242,13 +242,13 @@ fn modal_line(found: &locate::modal::Modal) -> String {
 }
 
 /// The menu entry record sizes the loader has a layout for (`ui::context_menu::layout_of_size`):
-/// 2.0.101321/2.0.101329, 2.0.101652, 2.0.101989. A build with another size has no user, channel
-/// or message menu entries, so `phoecord sigs` fails on it.
-pub const MENU_ITEM_SIZES: &[usize] = &[0x210, 0x218, 0x220];
+/// 2.0.101321/2.0.101329, 2.0.101652, 2.0.101989, 2.0.102222. A build with another size has no
+/// user, channel or message menu entries, so `phoecord sigs` fails on it.
+pub const MENU_ITEM_SIZES: &[usize] = &[0x210, 0x218, 0x220, 0x270];
 
 /// The 2.0.x server menu record sizes the loader has a shape for
-/// (`ui::context_menu::RecordShape::server`): 2.0.101321, 2.0.101441, 2.0.101989.
-pub const SERVER_RECORD_SIZES: &[usize] = &[0x488, 0x498, 0x4b0];
+/// (`ui::context_menu::RecordShape::server`): 2.0.101321, 2.0.101441, 2.0.101989, 2.0.102222.
+pub const SERVER_RECORD_SIZES: &[usize] = &[0x488, 0x498, 0x4b0, 0x500];
 
 /// Signature-table names that a build has or does without: alternatives to another name or
 /// layout (a menu push helper or the grow of an inlined push, a member row builder or the member
@@ -496,27 +496,15 @@ fn server_menu(
     }
 }
 
-/// The record size the server menu's record pass at `entry` multiplies by: `imul r64,
-/// [records + 0x10], imm32` in its first 0x60 bytes, as the loader reads it
-/// (`hooks::context_menu::record_pass_size`).
+/// The record size the server menu's record pass at `entry` multiplies its records' count by, from
+/// its first 0x60 bytes, as the loader reads it (`hooks::context_menu::record_pass_size`).
 fn record_pass_size(image: &Image<'_>, abi: x86::Abi, entry: usize) -> Option<usize> {
     const PROLOGUE: usize = 0x60;
-    let records_disp8 = match abi {
-        x86::Abi::Win64 => 0x42,
-        x86::Abi::SysV => 0x46,
+    let records = match abi {
+        x86::Abi::Win64 => x86::Register::RDX,
+        x86::Abi::SysV => x86::Register::RSI,
     };
-    imul_size(image.read(entry, PROLOGUE)?, records_disp8)
-}
-
-/// The `imm32` of the first `imul r64, [records + 0x10], imm32` in `code`, `records_disp8` the
-/// ModRM bits of `[records + disp8]`.
-fn imul_size(code: &[u8], records_disp8: u8) -> Option<usize> {
-    code.windows(8).find_map(|w| {
-        let rex_w = w[0] & 0xf8 == 0x48;
-        let records = w[2] & 0xc7 == records_disp8;
-        (rex_w && w[1] == 0x69 && records && w[3] == 0x10)
-            .then(|| u32::from_le_bytes([w[4], w[5], w[6], w[7]]) as usize)
-    })
+    x86::vec_stride(image.read(entry, PROLOGUE)?, records)
 }
 
 /// The text field is built whole or not at all (`hooks::found::Scan::element_input`): its
@@ -666,15 +654,5 @@ mod runtime_tests {
             "dm_menu_inline",
         ]);
         assert!(menus(&inline, true).is_ok());
-    }
-
-    #[test]
-    fn the_record_pass_size_is_read_from_its_imul() {
-        // imul rax, [rdx + 0x10], 0x4b0 (Win64) and imul rax, [rsi + 0x10], 0x4b0 (System V).
-        let win = [0x90, 0x48, 0x69, 0x42, 0x10, 0xb0, 0x04, 0x00, 0x00];
-        let sysv = [0x90, 0x48, 0x69, 0x46, 0x10, 0xb0, 0x04, 0x00, 0x00];
-        assert_eq!(imul_size(&win, 0x42), Some(0x4b0));
-        assert_eq!(imul_size(&sysv, 0x46), Some(0x4b0));
-        assert_eq!(imul_size(&win, 0x46), None);
     }
 }

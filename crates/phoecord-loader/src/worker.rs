@@ -3252,8 +3252,7 @@ pub fn prepare_unix_menus(
                 icon.names.len()
             ));
             context_menu::MenuIcons {
-                field: icon.field,
-                none: icon.none,
+                fields: crate::ui::context_menu::IconFields::of(&icon),
                 id: Box::new(move |name| icon.id(name)),
             }
         });
@@ -6472,7 +6471,7 @@ fn prepare_linux_chat_and_menus(
                 }),
                 allocator: allocator()?,
                 size,
-                icon_field: icon.field,
+                icons: crate::ui::context_menu::IconFields::of(&icon),
                 icon: Box::new(move |name| icon.id(name).unwrap_or(icon.none)),
             };
             // SAFETY: every function is the unique match of its locator in this image, and the

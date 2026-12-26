@@ -15,12 +15,13 @@
 
 /// The largest entry record of any build and menu ([`RecordShape::size`]), for the buffers that
 /// hold one: Discord 2.0.x's server menu records are 0x488 bytes (2.0.101321), 0x498 bytes
-/// (2.0.101441) or 0x4b0 bytes (Stable 2.0.101989).
-pub const ITEM_MAX: usize = 0x4b0;
+/// (2.0.101441), 0x4b0 bytes (Stable 2.0.101989) or 0x500 bytes (Canary 2.0.102222).
+pub const ITEM_MAX: usize = 0x500;
 /// The handler: `Rc<dyn Fn>` data pointer (to the `RcBox`) and vtable.
 pub const HANDLER_RC: usize = 0x10;
 pub const HANDLER_VTABLE: usize = 0x18;
-/// The label `SharedString`: a tag word (static string), then pointer and length.
+/// The label `SharedString`: a tag word (static string), then pointer and length. Here and at
+/// [`ELEMENT_ID`] in records of up to 0x220 bytes; [`RecordShape::item`] knows the later ones.
 pub const LABEL_PTR: usize = 0xb8;
 pub const LABEL_LEN: usize = 0xc0;
 /// The element id, inline: a length byte and up to [`ID_MAX`] bytes, 16 bytes in all.
@@ -74,8 +75,8 @@ pub struct ClosureIds {
 /// The struct sizes and closure offsets of one Phoenix build's context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuLayout {
-    /// Size of one entry record in the menu's `Vec` (the offsets inside it, [`HANDLER_RC`],
-    /// [`LABEL_PTR`] and [`ELEMENT_ID`], are the same in the builds below).
+    /// Size of one entry record in the menu's `Vec`; [`RecordShape::item`] has the offsets inside
+    /// it.
     pub item_size: usize,
     /// The user menu's "Block" entry: server, channel and the user. ("Profile" holds the same ids
     /// but sits alone in its section, where an appended entry is not drawn.) `None` where the entry
@@ -171,12 +172,22 @@ pub const LAYOUT_101989: MenuLayout = MenuLayout {
     ..LAYOUT_2498
 };
 
+/// Canary 2.0.102222: records of 0x270 bytes. The props of a `MenuItem` got a 0x48-byte `Option` at
+/// `+0x70`, before the label and the element id, which moved by as much
+/// ([`RecordShape::ITEM_270`]). The handler, the message menu's build context and the channel
+/// menu's Copy Link closure are where [`LAYOUT_101989`] has them. The Windows and Linux builds have
+/// the same records.
+pub const LAYOUT_102222: MenuLayout = MenuLayout {
+    item_size: 0x270,
+    ..LAYOUT_101989
+};
+
 /// The layout of a build whose structural record size is `size`: 0.1.0.2498's for 0x210
 /// (2.0.101321, 2.0.101329: the same props at +0x20), [`LAYOUT_101652`] for 0x218,
-/// [`LAYOUT_101989`] for 0x220. The closures' ids are read the same way; a menu whose own targets
+/// [`LAYOUT_101989`] for 0x220, [`LAYOUT_102222`] for 0x270. The closures' ids are read the same way; a menu whose own targets
 /// miss stays off.
 pub fn layout_of_size(size: usize) -> Option<MenuLayout> {
-    [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989]
+    [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989, LAYOUT_102222]
         .into_iter()
         .find(|l| l.item_size == size)
 }
@@ -295,9 +306,10 @@ pub const PLAIN_USER_ENTRIES: &[&str] = &["close-dm", "message-user", "user-prof
 /// on 0.1.0.2498 and 2.0.x).
 pub const MESSAGE_ANCHOR_ID: &str = "copy-link";
 
-/// The element id of a record, when it is an inline one of valid UTF-8.
+/// The element id of a whole record of the message, user or channel menu, when it is an inline one
+/// of valid UTF-8.
 pub fn record_id(record: &[u8]) -> Option<&str> {
-    RecordShape::ITEM.id_of(record)
+    RecordShape::item(record.len())?.id_of(record)
 }
 
 /// Where one menu's entry records keep what PhoeCord writes.
@@ -328,7 +340,14 @@ pub struct RecordShape {
     /// a copy would be drawn grey and run nothing. [`RecordShape::build`] clears it; `None` for
     /// records that hold no such byte.
     pub disabled: Option<usize>,
+    /// The tag byte of a field that owns memory where it is set, and is [`UNSET`] in the entries
+    /// PhoeCord copies: a record that has it is never copied ([`RecordShape::copyable`]), or both
+    /// would free it. `None` for records without such a field.
+    pub owned: Option<usize>,
 }
+
+/// The tag byte of an `Option` that holds nothing, in a menu record.
+pub const UNSET: u8 = 0xff;
 
 /// The first byte of a compact `SharedString` holding a `&'static str` (pointer at `+8`, length at
 /// `+16`): its drop frees nothing. Lower values are an inline string's length, `0x19` a heap one.
@@ -338,7 +357,7 @@ pub const HEAP_FORM: u8 = 0x19;
 
 impl RecordShape {
     /// Every menu on 0.1.0.2208 and 0.1.0.2498, and the message, user and channel menus on 2.0.x
-    /// (with [`MenuLayout::item_size`] as the size).
+    /// up to records of 0x220 bytes (with [`MenuLayout::item_size`] as the size).
     pub const ITEM: RecordShape = RecordShape {
         size: 0x210,
         handler: Some((HANDLER_RC, HANDLER_VTABLE)),
@@ -348,7 +367,33 @@ impl RecordShape {
         static_label: false,
         submenu: None,
         disabled: None,
+        owned: None,
     };
+
+    /// Canary 2.0.102222's record of the message, user, channel and role menus. Read in its code,
+    /// the same on Windows and Linux: `MenuItemProps::new` writes the label at props `+0xd8`
+    /// (record `+0xf8`), `with_id` the element id at props `+0xf0` (record `+0x110`), and the new
+    /// `Option` at props `+0x70` (record `+0x90`) starts as [`UNSET`]; two entries of the client
+    /// set it, none of which PhoeCord copies.
+    pub const ITEM_270: RecordShape = RecordShape {
+        size: 0x270,
+        label_ptr: 0x100,
+        label_len: 0x108,
+        element_id: 0x110,
+        owned: Some(0x90),
+        ..RecordShape::ITEM
+    };
+
+    /// The shape of the message, user, channel and role menus' records of `size` bytes; `None` for
+    /// a size no build was read with.
+    #[must_use]
+    pub const fn item(size: usize) -> Option<RecordShape> {
+        match size {
+            0x1f8 | 0x210 | 0x218 | 0x220 => Some(RecordShape::ITEM.sized(size)),
+            0x270 => Some(RecordShape::ITEM_270),
+            _ => None,
+        }
+    }
 
     /// Discord 2.0.x's server menu (2.0.101321, 2.0.101329): the record its item constructor
     /// writes (label `SharedString` copied whole to `+0x1b8`, the element id built from a `&str`
@@ -365,6 +410,7 @@ impl RecordShape {
         // 2.0.101321: `xor al, 1; mov [record + 0x476], al` right after "Mark As Read" is built,
         // `al` its server's unread test; the record pass reads it into the item.
         disabled: Some(0x476),
+        owned: None,
     };
 
     /// Discord 2.0.101441's server menu record (Canary): [`RecordShape::SERVER_2_0`]'s id and label
@@ -389,6 +435,22 @@ impl RecordShape {
         ..RecordShape::SERVER_2_0
     };
 
+    /// Canary 2.0.102222's server menu record, 0x500 bytes, the same on Windows and Linux: a new
+    /// `Option` at `+0x1a0` ([`UNSET`] in a new record) moved the id to `+0x1e8` and the label to
+    /// `+0x200` (the record constructor writes both). The submenu record constructor sets
+    /// `+0x4ed`, the server builder stores `+0x4f2` right after it ("Notification Settings"), and
+    /// `xor al, 1; mov [record + 0x4ec], al` follows "Mark As Read".
+    pub const SERVER_2_0_500: RecordShape = RecordShape {
+        size: 0x500,
+        label_ptr: 0x208,
+        label_len: 0x210,
+        element_id: 0x1e8,
+        submenu: Some((0x4ed, 0x4f2)),
+        disabled: Some(0x4ec),
+        owned: Some(0x1a0),
+        ..RecordShape::SERVER_2_0
+    };
+
     /// The 2.0.x server menu's shape for records of `size` bytes, the size the menu's
     /// record-to-item pass multiplies by; `None` for a size no build was read with.
     #[must_use]
@@ -397,6 +459,7 @@ impl RecordShape {
             0x488 => Some(RecordShape::SERVER_2_0),
             0x498 => Some(RecordShape::SERVER_2_0_498),
             0x4b0 => Some(RecordShape::SERVER_2_0_4B0),
+            0x500 => Some(RecordShape::SERVER_2_0_500),
             _ => None,
         }
     }
@@ -422,6 +485,13 @@ impl RecordShape {
         self.disabled
             .and_then(|at| record.get(at))
             .is_some_and(|b| *b != 0)
+    }
+
+    /// Whether a copy of the native `record` shares nothing with it that both would free: its
+    /// [`RecordShape::owned`] field holds nothing.
+    #[must_use]
+    pub fn copyable(&self, record: &[u8]) -> bool {
+        self.owned.is_none_or(|at| record.get(at) == Some(&UNSET))
     }
 
     /// This shape with `size` (the build's own item size).
@@ -488,6 +558,69 @@ pub fn write_icon(record: &mut [u8], field: usize, id: u16) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// Where the message, user, channel and role menus' records keep their icons (`u16` ids).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IconFields {
+    pub first: usize,
+    /// The second icon of Canary 2.0.102222's records: some entries have both, the same one, and
+    /// some ("Copy ID") this one alone.
+    pub second: Option<usize>,
+    /// The client's no-icon value.
+    pub none: u16,
+}
+
+impl IconFields {
+    pub fn of(icon: &phoecord_sigs::locate::menu::MenuIcon) -> IconFields {
+        IconFields {
+            first: icon.field,
+            second: icon.second,
+            none: icon.none,
+        }
+    }
+
+    /// Whether every field lies inside `range` of a record.
+    #[must_use]
+    pub fn inside(&self, range: &std::ops::Range<usize>) -> bool {
+        std::iter::once(self.first)
+            .chain(self.second)
+            .all(|at| range.start <= at && at.checked_add(2).is_some_and(|end| end <= range.end))
+    }
+
+    /// Writes the icon `id` (`None`: no icon) into PhoeCord's `record`, a copy of a native one,
+    /// where that one has its icon: in the second field where it uses that one, and in the first
+    /// unless it uses the second alone. `false` when a field is not inside the record.
+    pub fn write(&self, record: &mut [u8], id: Option<u16>) -> bool {
+        let id = id.unwrap_or(self.none);
+        let used = |record: &[u8], at: usize| {
+            record
+                .get(at..at.checked_add(2)?)
+                .map(|b| b != self.none.to_le_bytes())
+        };
+        let Some(first) = used(record, self.first) else {
+            return false;
+        };
+        let second = match self.second {
+            None => false,
+            Some(at) => match used(record, at) {
+                Some(used) => used,
+                None => return false,
+            },
+        };
+        (!second || self.second.is_some_and(|at| write_icon(record, at, id)))
+            && ((second && !first) || write_icon(record, self.first, id))
+    }
+
+    /// The same fields `by` bytes further on (a Submenu's props sit after an Action's).
+    #[must_use]
+    fn moved(self, by: usize) -> IconFields {
+        IconFields {
+            first: self.first + by,
+            second: self.second.map(|at| at + by),
+            ..self
+        }
     }
 }
 
@@ -639,20 +772,27 @@ pub struct SubmenuShape {
     pub kind_value: u64,
     pub props: usize,
     pub props_size: usize,
-    /// The icon `u16` in an Action record, when entries get their own (issue #497).
-    pub icon: Option<usize>,
+    /// The icons in an Action record, when entries get their own (issue #497).
+    pub icon: Option<IconFields>,
+    /// The label's pointer and length and the element id in an Action record.
+    pub label_ptr: usize,
+    pub label_len: usize,
+    pub element_id: usize,
 }
 
 impl SubmenuShape {
-    /// The shape for records of `item_size` bytes (the hook's [`RecordShape::ITEM`] sized so), when
+    /// The shape for records of `item_size` bytes ([`RecordShape::item`]), when
     /// the decoded layout is of that size and the Action's label, element id and icon lie inside
     /// its props; why not, else.
     pub fn new(
         item: &phoecord_sigs::locate::menu::SubmenuItem,
         item_size: usize,
-        icon: Option<usize>,
+        icon: Option<IconFields>,
     ) -> Result<SubmenuShape, String> {
         let s = item.submenu;
+        let shape = RecordShape::item(item_size).ok_or_else(|| {
+            format!("records of {item_size:#x} bytes, a size no build was read with")
+        })?;
         if item.size != item_size {
             return Err(format!(
                 "the decoded record is {:#x} bytes, the hook's {item_size:#x}",
@@ -663,12 +803,13 @@ impl SubmenuShape {
         let inside = |at: usize, len: usize| {
             props.start <= at && at.checked_add(len).is_some_and(|end| end <= props.end)
         };
-        if !inside(LABEL_PTR - 8, 0x18) || !inside(ELEMENT_ID, 16) {
+        if !inside(shape.label_ptr - 8, 0x18) || !inside(shape.element_id, 16) {
             return Err(format!(
-                "the label ({LABEL_PTR:#x}) or element id ({ELEMENT_ID:#x}) is outside the Action's props {props:#x?}"
+                "the label ({:#x}) or element id ({:#x}) is outside the Action's props {props:#x?}",
+                shape.label_ptr, shape.element_id
             ));
         }
-        if icon.is_some_and(|f| !inside(f, 2)) {
+        if icon.is_some_and(|f| !f.inside(&props)) {
             return Err(format!(
                 "the icon field {icon:#x?} is outside the Action's props {props:#x?}"
             ));
@@ -697,6 +838,9 @@ impl SubmenuShape {
             props: s.props,
             props_size: s.props_size,
             icon,
+            label_ptr: shape.label_ptr,
+            label_len: shape.label_len,
+            element_id: shape.element_id,
         })
     }
 
@@ -718,7 +862,7 @@ impl SubmenuShape {
         if tag != self.tag {
             return None;
         }
-        let at = ELEMENT_ID - self.action_props + self.props;
+        let at = self.element_id - self.action_props + self.props;
         let len = *record.get(at)? as usize;
         if len == 0 || len > ID_MAX {
             return None;
@@ -748,11 +892,13 @@ impl SubmenuShape {
         // An offset of the Action's props, in the Submenu's.
         let moved = |at: usize| at - self.action_props + self.props;
         let put = |r: &mut [u8], at: usize, v: u64| r[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        put(&mut r, moved(LABEL_PTR), label.0 as u64);
-        put(&mut r, moved(LABEL_LEN), label.1 as u64);
-        r[moved(ELEMENT_ID)..moved(ELEMENT_ID) + 16].copy_from_slice(id);
-        if let (Some(field), Some(icon)) = (self.icon, icon) {
-            write_icon(&mut r, moved(field), icon);
+        put(&mut r, moved(self.label_ptr), label.0 as u64);
+        put(&mut r, moved(self.label_len), label.1 as u64);
+        r[moved(self.element_id)..moved(self.element_id) + 16].copy_from_slice(id);
+        if let Some(fields) = self.icon {
+            fields
+                .moved(self.props - self.action_props)
+                .write(&mut r, icon);
         }
         put(&mut r, 0, self.tag);
         put(&mut r, self.builder, builder.0 as u64);
@@ -781,6 +927,13 @@ pub fn build_record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.0.101321's.
+    const ICONS: IconFields = IconFields {
+        first: 0x1e8,
+        second: None,
+        none: u16::MAX,
+    };
 
     fn word_at(r: &[u8], at: usize) -> usize {
         u64::from_le_bytes(r[at..at + 8].try_into().unwrap()) as usize
@@ -982,6 +1135,24 @@ mod tests {
             (shape.element_id, shape.label_ptr)
         );
         const { assert!(RecordShape::SERVER_2_0_4B0.size <= ITEM_MAX) };
+        // Canary 2.0.102222's 0x500-byte records: the id and label moved with the flags.
+        let canary = RecordShape::server(0x500).unwrap();
+        let mut record = vec![0u8; canary.size];
+        record[0x4f2] = 1;
+        record[0x1e8..0x1f8].copy_from_slice(&inline_id(SERVER_ANCHOR_ID).unwrap());
+        assert_eq!(canary.id_of(&record), Some(SERVER_ANCHOR_ID));
+        assert!(canary.set_submenu(&mut record, true));
+        assert_eq!((record[0x4ed], record[0x4f2]), (1, 0));
+        let built = canary.build(&record, (0, 0), 0x3000, 8, &id);
+        assert_eq!(built[0x200], STATIC_FORM);
+        assert_eq!(
+            (word_at(&built, 0x208), word_at(&built, 0x210)),
+            (0x3000, 8)
+        );
+        assert!(!canary.copyable(&record), "the field at +0x1a0 is set");
+        record[0x1a0] = UNSET;
+        assert!(canary.copyable(&record));
+        const { assert!(RecordShape::SERVER_2_0_500.size <= ITEM_MAX) };
         // Not a dispatcher entry: a click on the submenu itself sends nothing.
         assert_eq!(
             phoecord_entry(SUBMENU_ID.as_bytes(), &[inline_id("phoecord-0").unwrap()]),
@@ -1049,7 +1220,7 @@ mod tests {
 
     #[test]
     fn a_submenu_row_carries_the_entrys_props_moved_and_its_builder() {
-        let shape = SubmenuShape::new(&stable_submenu(), 0x210, Some(0x1e8)).unwrap();
+        let shape = SubmenuShape::new(&stable_submenu(), 0x210, Some(ICONS)).unwrap();
         // A plain Action: tag 2, its handler, the props from +0x20 with a recognisable pattern.
         let mut action: Vec<u8> = (0..0x210).map(|i| (i * 3) as u8).collect();
         action[..8].copy_from_slice(&2u64.to_le_bytes());
@@ -1105,7 +1276,15 @@ mod tests {
             "another record size"
         );
         assert!(
-            SubmenuShape::new(&item, 0x210, Some(0x200)).is_err(),
+            SubmenuShape::new(
+                &item,
+                0x210,
+                Some(IconFields {
+                    first: 0x200,
+                    ..ICONS
+                })
+            )
+            .is_err(),
             "icon past the props"
         );
         let mut late = item;
@@ -1135,6 +1314,7 @@ mod tests {
             RecordShape::SERVER_2_0,
             RecordShape::SERVER_2_0_498,
             RecordShape::SERVER_2_0_4B0,
+            RecordShape::SERVER_2_0_500,
         ] {
             let mut template = vec![0u8; shape.size];
             let at = shape.disabled.unwrap();
@@ -1216,8 +1396,8 @@ mod tests {
         assert!(inline_id(&element_id(99_999)).is_some());
     }
 
-    fn record_with_id(id: &str) -> [u8; ITEM_MAX] {
-        let mut r = [0u8; ITEM_MAX];
+    fn record_with_id(id: &str) -> [u8; 0x210] {
+        let mut r = [0u8; 0x210];
         if let Some(inline) = inline_id(id) {
             r[ELEMENT_ID..ELEMENT_ID + 16].copy_from_slice(&inline);
         }
@@ -1239,10 +1419,15 @@ mod tests {
             assert!(!hidden_when_deleted(&record_with_id(id)), "{id}");
         }
         assert_eq!(record_id(&record_with_id("reply")), Some("reply"));
-        assert_eq!(record_id(&[0u8; ITEM_MAX]), None, "no id");
-        let mut long = [0u8; ITEM_MAX];
+        assert_eq!(record_id(&[0u8; 0x210]), None, "no id");
+        let mut long = [0u8; 0x210];
         long[ELEMENT_ID] = 16;
         assert_eq!(record_id(&long), None, "not an inline id");
+        // Canary 2.0.102222's records keep it 0x48 bytes further on.
+        let mut late = [0u8; 0x270];
+        late[0x110..0x120].copy_from_slice(&inline_id("reply").unwrap());
+        assert!(hidden_when_deleted(&late));
+        assert_eq!(record_id(&late[..0x228]), None, "a size nobody read");
     }
 
     #[test]
@@ -1381,13 +1566,14 @@ mod tests {
     #[test]
     fn the_build_check_knows_every_record_size_the_menus_have_a_layout_for() {
         use phoecord_sigs::check::{MENU_ITEM_SIZES, SERVER_RECORD_SIZES};
-        let items: Vec<usize> = [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989]
+        let items: Vec<usize> = [LAYOUT_2498, LAYOUT_101652, LAYOUT_101989, LAYOUT_102222]
             .iter()
             .map(|l| l.item_size)
             .collect();
         assert_eq!(items, MENU_ITEM_SIZES);
         for &size in MENU_ITEM_SIZES {
             assert!(layout_of_size(size).is_some(), "{size:#x}");
+            assert_eq!(RecordShape::item(size).map(|s| s.size), Some(size));
         }
         for &size in SERVER_RECORD_SIZES {
             assert!(RecordShape::server(size).is_some(), "{size:#x}");
@@ -1425,5 +1611,77 @@ mod tests {
             [0x5a; 8],
             "the bytes past 2.0.101652's record are the template's"
         );
+    }
+
+    #[test]
+    fn a_record_of_2_0_102222_keeps_its_label_and_id_further_on() {
+        let layout = layout_of_size(0x270).unwrap();
+        assert_eq!(layout, LAYOUT_102222);
+        assert_eq!(layout.context, BuildContext::FROM_101989);
+        assert_eq!(layout.channel.channel, Some(0x38));
+        let shape = RecordShape::item(0x270).unwrap();
+        assert_eq!(RecordShape::item(0x228), None, "a size nobody read");
+        let mut template = vec![0x5a; 0x270];
+        assert!(!shape.copyable(&template));
+        template[0x90] = UNSET;
+        assert!(shape.copyable(&template));
+        assert!(RecordShape::ITEM.copyable(&template), "no such field");
+        let id = inline_id("pc-1").unwrap();
+        let r = shape.build(&template, (0x1111, 0x2222), 0x3333, 4, &id);
+        assert_eq!((word_at(&r, 0x10), word_at(&r, 0x18)), (0x1111, 0x2222));
+        assert_eq!((word_at(&r, 0x100), word_at(&r, 0x108)), (0x3333, 4));
+        assert_eq!(shape.id_of(&r), Some("pc-1"));
+        assert_eq!(r[0x20..0x100], template[0x20..0x100], "the older places");
+        assert_eq!(r[0x120..], template[0x120..]);
+    }
+
+    #[test]
+    fn a_submenu_row_of_2_0_102222_has_its_label_id_and_icons_moved() {
+        let item = phoecord_sigs::locate::menu::SubmenuItem {
+            size: 0x270,
+            submenu: phoecord_sigs::locate::menu::SubmenuLayout {
+                props_size: 0x240,
+                ..stable_submenu().submenu
+            },
+            ..stable_submenu()
+        };
+        let shape = SubmenuShape::new(&item, 0x270, Some(ICONS_102222)).unwrap();
+        let mut action = vec![0u8; 0x270];
+        action[0] = 2;
+        action[0x240..0x242].copy_from_slice(&[1, 0]);
+        action[0x246..0x248].copy_from_slice(&[1, 0]);
+        let id = inline_id(&group_id(0)).unwrap();
+        let r = shape
+            .build(&action, (0x5000, 0x6000), (0x7000, 7), &id, Some(0x42))
+            .unwrap();
+        assert_eq!((word_at(&r, 0x110), word_at(&r, 0x118)), (0x7000, 7));
+        assert_eq!(shape.id_of(&r), Some("phoecord-g0"));
+        assert_eq!((r[0x250], r[0x256]), (0x42, 0x42));
+    }
+
+    /// Canary 2.0.102222's.
+    const ICONS_102222: IconFields = IconFields {
+        first: 0x240,
+        second: Some(0x246),
+        none: u16::MAX,
+    };
+
+    #[test]
+    fn an_entry_s_icon_goes_where_the_copied_entry_has_its_own() {
+        const NONE: u16 = u16::MAX;
+        let written = |first: u16, second: u16, id: Option<u16>| {
+            let mut r = vec![0u8; 0x270];
+            r[0x240..0x242].copy_from_slice(&first.to_le_bytes());
+            r[0x246..0x248].copy_from_slice(&second.to_le_bytes());
+            assert!(ICONS_102222.write(&mut r, id));
+            let at = |at: usize| u16::from_le_bytes([r[at], r[at + 1]]);
+            (at(0x240), at(0x246))
+        };
+        assert_eq!(written(9, NONE, Some(7)), (7, NONE), "Copy Link");
+        assert_eq!(written(9, 9, Some(7)), (7, 7), "Report Image");
+        assert_eq!(written(NONE, 9, Some(7)), (NONE, 7), "Copy ID");
+        assert_eq!(written(NONE, NONE, Some(7)), (7, NONE), "no icon");
+        assert_eq!(written(9, 9, None), (NONE, NONE), "ours has none");
+        assert!(!ICONS_102222.write(&mut [0; 0x246], Some(7)), "too short");
     }
 }

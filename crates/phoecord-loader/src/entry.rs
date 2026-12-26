@@ -1005,7 +1005,7 @@ fn install_role_menus(
                 base + allocator.target.dealloc_rva as usize,
             ),
             size,
-            icon_field: icon.field,
+            icons: crate::ui::context_menu::IconFields::of(&icon),
             icon: Box::new(move |name| icon.id(name).unwrap_or(icon.none)),
         };
         let hook_log: crate::hooks::guard::LogFn =
@@ -1275,8 +1275,7 @@ fn install_context_menus(
                     icon.names.len()
                 ));
                 Some(context_menu::MenuIcons {
-                    field: icon.field,
-                    none: icon.none,
+                    fields: crate::ui::context_menu::IconFields::of(&icon),
                     id: Box::new(move |name| icon.id(name)),
                 })
             }

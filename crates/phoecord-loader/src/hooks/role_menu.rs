@@ -26,7 +26,7 @@
 
 #![cfg_attr(not(all(native_hooks, target_arch = "x86_64")), allow(dead_code))]
 
-use crate::ui::context_menu::{RecordShape, inline_id, known_label_form, write_icon};
+use crate::ui::context_menu::{IconFields, RecordShape, inline_id, known_label_form, write_icon};
 use phoecord_plugins::better_role_context::{self as plugin, Entry};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -47,12 +47,13 @@ const CLICKS: usize = 4096;
 /// A reference count the client never brings down to nothing.
 const PINNED: u64 = 1 << 40;
 
-/// The records of the role menus. Their labels are compact strings, written whole.
-fn shape(size: usize) -> RecordShape {
-    RecordShape {
+/// The records of the role menus, `None` for a size no build was read with. Their labels are
+/// compact strings, written whole.
+fn shape(size: usize) -> Option<RecordShape> {
+    Some(RecordShape {
         static_label: true,
-        ..RecordShape::ITEM.sized(size)
-    }
+        ..RecordShape::item(size)?
+    })
 }
 
 fn word(record: &[u8], at: usize) -> Option<usize> {
@@ -71,22 +72,23 @@ struct Added {
 }
 
 /// The record of `added`, made from `template`, an entry of the same menu; `None` when that one
-/// is not a plain entry in the form this was written for. `field` is where a record without a
+/// is not a plain entry in the form this was written for. `icons` is where a record without a
 /// leading icon keeps its icon.
-fn record(template: &[u8], field: usize, added: &Added) -> Option<Vec<u8>> {
-    let shape = shape(template.len());
+fn record(template: &[u8], icons: IconFields, added: &Added) -> Option<Vec<u8>> {
+    let shape = shape(template.len())?;
     let (rc, vtable) = shape.handler?;
     let plain = word(template, 0)? == ACTION
         && word(template, rc)? != 0
         && word(template, vtable)? != 0
-        && known_label_form(&shape, template);
+        && known_label_form(&shape, template)
+        && shape.copyable(template);
     if !plain {
         return None;
     }
     // Anything else before the label could own memory a copy must not free again.
-    let icon = match word(template, LEADING)? {
-        LEADING_ICON => LEADING + 8,
-        LEADING_NONE => field,
+    let leading = match word(template, LEADING)? {
+        LEADING_ICON => true,
+        LEADING_NONE => false,
         _ => return None,
     };
     let mut record = shape.build(
@@ -96,7 +98,12 @@ fn record(template: &[u8], field: usize, added: &Added) -> Option<Vec<u8>> {
         added.label.len(),
         &inline_id(added.id)?,
     );
-    write_icon(&mut record, icon, added.icon).then_some(record)
+    let written = if leading {
+        write_icon(&mut record, LEADING + 8, added.icon)
+    } else {
+        icons.write(&mut record, Some(added.icon))
+    };
+    written.then_some(record)
 }
 
 /// Moves the menu's `Vec` of records at `items` (capacity, pointer, length) to a new buffer with
@@ -257,7 +264,7 @@ mod install {
         pub allocator: (usize, usize),
         /// A record's size and where it keeps its icon.
         pub size: usize,
-        pub icon_field: usize,
+        pub icons: super::IconFields,
         /// The id of the client's icon of a name, or its "no icon".
         pub icon: Box<dyn Fn(&str) -> u16 + Send + Sync>,
     }
@@ -387,6 +394,12 @@ mod install {
     /// `parts` must be the functions and the vtable `phoecord_sigs::locate::role_menu` found, the
     /// client's allocator, and the size and icon field of this build's menu records.
     pub unsafe fn prepare(set: &mut HookSet, parts: Parts, log: LogFn) -> Result<(), HookError> {
+        if super::shape(parts.size).is_none() {
+            return Err(HookError::Detour(format!(
+                "the menus' records are {:#x} bytes, a size no build was read with",
+                parts.size
+            )));
+        }
         let vtable: &'static [usize; 6] = Box::leak(Box::new([
             keep as *const () as usize,
             size_of::<[u64; 3]>(),
@@ -463,7 +476,7 @@ mod install {
                         click: (click_of(entry, facts.guild, role)?, state.vtable),
                         id: element_id(entry),
                     };
-                    record(template, parts.icon_field, &added)
+                    record(template, parts.icons, &added)
                 })
                 .collect()
         };
@@ -636,6 +649,11 @@ mod tests {
 
     const SIZE: usize = 0x220;
     const FIELD: usize = 0x1f8;
+    const ICONS: IconFields = IconFields {
+        first: FIELD,
+        second: None,
+        none: u16::MAX,
+    };
 
     extern "C" fn alloc(size: usize, align: usize) -> *mut u8 {
         // SAFETY: the tests ask for a non-zero size and a power of two.
@@ -674,26 +692,58 @@ mod tests {
     #[test]
     fn an_entry_has_its_own_label_click_id_and_icon() {
         for (leading, icon) in [(LEADING_ICON, LEADING + 8), (LEADING_NONE, FIELD)] {
-            let r = record(&native(leading), FIELD, &added()).unwrap();
+            let r = record(&native(leading), ICONS, &added()).unwrap();
             assert_eq!(word(&r, 0x10), Some(0x4000));
             assert_eq!(word(&r, 0x18), Some(0x5000));
             assert_eq!(word(&r, 0xc0), Some("Copy Role Color".len()));
-            assert_eq!(shape(SIZE).id_of(&r), Some("phoecord-color"));
+            assert_eq!(shape(SIZE).unwrap().id_of(&r), Some("phoecord-color"));
             assert_eq!(r[icon..icon + 2], 0x123u16.to_le_bytes());
             assert_eq!(word(&r, LEADING), Some(leading));
         }
     }
 
+    /// Canary 2.0.102222: "Copy Role ID" in a 0x270-byte record, its icon in the second field
+    /// alone.
+    #[test]
+    fn an_entry_of_2_0_102222_has_its_icon_where_the_native_one_has() {
+        let icons = IconFields {
+            first: 0x240,
+            second: Some(0x246),
+            none: u16::MAX,
+        };
+        let mut native = vec![0u8; 0x270];
+        let mut put = |at: usize, v: usize| native[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        put(0, ACTION);
+        put(0x10, 0x1000);
+        put(0x18, 0x2000);
+        put(LEADING, LEADING_NONE);
+        put(0x100, 0x3000);
+        put(0x108, 12);
+        native[0xf8] = STATIC_FORM;
+        native[0x90] = 0xff;
+        native[0x240..0x242].copy_from_slice(&[0xff; 2]);
+        native[0x246..0x248].copy_from_slice(&0x162u16.to_le_bytes());
+        let r = record(&native, icons, &added()).unwrap();
+        assert_eq!(word(&r, 0x108), Some("Copy Role Color".len()));
+        assert_eq!(shape(0x270).unwrap().id_of(&r), Some("phoecord-color"));
+        assert_eq!(r[0x240..0x242], [0xff; 2]);
+        assert_eq!(r[0x246..0x248], 0x123u16.to_le_bytes());
+        // Where the older records keep their label and id, the native bytes stay.
+        assert_eq!(r[0xb0..0xf8], native[0xb0..0xf8]);
+        native[0x90] = 0;
+        assert!(record(&native, icons, &added()).is_none(), "it owns memory");
+    }
+
     #[test]
     fn a_record_in_another_form_is_not_copied() {
-        assert!(record(&native(0), FIELD, &added()).is_none(), "leading");
+        assert!(record(&native(0), ICONS, &added()).is_none(), "leading");
         let mut other = native(LEADING_ICON);
         other[0] = 4;
-        assert!(record(&other, FIELD, &added()).is_none(), "a separator");
+        assert!(record(&other, ICONS, &added()).is_none(), "a separator");
         let mut other = native(LEADING_ICON);
         other[0xb0] = 0x40;
-        assert!(record(&other, FIELD, &added()).is_none(), "the label");
-        assert!(record(&[0; 16], FIELD, &added()).is_none(), "too short");
+        assert!(record(&other, ICONS, &added()).is_none(), "the label");
+        assert!(record(&[0; 16], ICONS, &added()).is_none(), "too short");
     }
 
     #[test]

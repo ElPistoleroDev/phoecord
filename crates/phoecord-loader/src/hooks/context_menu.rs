@@ -130,28 +130,22 @@ pub struct Records {
 }
 
 /// The record size the 2.0.x server menu's record-to-item pass at `entry` multiplies its Vec's
-/// length by: the immediate of its `imul reg, [records + 0x10], size` among its first bytes (what
-/// `phoecord-sigs` checked against the builder). The records are the second argument: `rdx` on
-/// Windows, `rsi` on Linux.
+/// length by, from its first bytes (what `phoecord-sigs` checked against the builder): in one
+/// `imul`, or as 0x500 on Canary 2.0.102222 in a `lea` and a `shl`. The records are the second
+/// argument: `rdx` on Windows, `rsi` on Linux.
 pub fn record_pass_size(mem: &dyn Memory, entry: usize) -> Option<usize> {
+    use phoecord_sigs::x86::{Register, vec_stride};
     const PROLOGUE: usize = 0x60;
-    /// The ModRM bits of `[records + disp8]`.
-    const RECORDS_DISP8: u8 = if cfg!(target_os = "linux") {
-        0x46
+    let records = if cfg!(target_os = "linux") {
+        Register::RSI
     } else {
-        0x42
+        Register::RDX
     };
     let mut code = [0u8; PROLOGUE];
     if !mem.read(entry, &mut code) {
         return None;
     }
-    // REX.W (any of R/X/B), 69 /r, ModRM mod=01 rm=records (disp8), disp8 0x10, imm32.
-    code.windows(8).find_map(|w| {
-        let rex_w = w[0] & 0xf8 == 0x48;
-        let records = w[2] & 0xc7 == RECORDS_DISP8;
-        (rex_w && w[1] == 0x69 && records && w[3] == 0x10)
-            .then(|| u32::from_le_bytes([w[4], w[5], w[6], w[7]]) as usize)
-    })
+    vec_stride(&code, records)
 }
 
 /// One menu to hook, as absolute addresses in the running client.
@@ -216,10 +210,7 @@ struct Slot {
 /// of a native one, so without writing it they show that entry's icon (the speaker of "Speak
 /// Message" on 2.0.101321).
 pub struct MenuIcons {
-    /// The icon `u16` in a record.
-    pub field: usize,
-    /// The client's no-icon value.
-    pub none: u16,
+    pub fields: layout::IconFields,
     /// The id of an icon name, `None` for a name the client has no icon of.
     pub id: IconId,
 }
@@ -517,6 +508,7 @@ const LOG_TRANSLATE_OFFER: u32 = 1 << 25;
 const LOG_TRANSLATE_APPEND: u32 = 1 << 26;
 const LOG_DISMISS_APPEND: u32 = 1 << 27;
 const LOG_HANDLERS_FULL: u32 = 1 << 28;
+const LOG_OWNED: u32 = 1 << 29;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -682,6 +674,11 @@ pub unsafe fn prepare(
             "the entry record of {item_size:#x} bytes does not fit the hook's buffers"
         )));
     }
+    let Some(item_shape) = layout::RecordShape::item(item_size) else {
+        return Err(HookError::Detour(format!(
+            "the entry records are {item_size:#x} bytes, a size no build was read with"
+        )));
+    };
     let vtable: &'static [usize; 6] = Box::leak(Box::new([
         noop_drop as *const () as usize,
         16, // size of the value: the slot index and a spare word
@@ -743,7 +740,7 @@ pub unsafe fn prepare(
                 continue;
             }
         };
-        let mut shape = layout::RecordShape::ITEM.sized(item_size);
+        let mut shape = item_shape;
         let mut dispatched = false;
         let closure = match t.ids {
             IdSource::BuildCall(site, context) => {
@@ -829,8 +826,8 @@ pub unsafe fn prepare(
     if grows {
         grow::GROW_SIZE.store(item_size, Ordering::Release);
     }
-    let icons = icons.filter(|i| i.field.checked_add(2).is_some_and(|end| end <= item_size));
-    let group_shape = submenu_shape(item_size, icons.as_ref().map(|i| i.field), &log);
+    let icons = icons.filter(|i| i.fields.inside(&(0..item_size)));
+    let group_shape = submenu_shape(item_size, icons.as_ref().map(|i| i.fields), &log);
     let state = State {
         sink,
         log,
@@ -981,7 +978,7 @@ pub unsafe fn prepare(
 /// line saying why) leaves PhoeCord's entries flat, as before.
 fn submenu_shape(
     item_size: usize,
-    icon: Option<usize>,
+    icon: Option<layout::IconFields>,
     log: &LogFn,
 ) -> Option<layout::SubmenuShape> {
     let found = crate::structural::layouts().map(|l| &l.menu_submenu);
@@ -2641,7 +2638,7 @@ fn append(state: &State, menu: &Menu, vec: usize) {
 // Never clone the uninitialised payload or use an empty element id as proof.
 fn section_boundary(tags: &[usize], anchor: usize, size: usize) -> Option<(Vec<u8>, bool)> {
     let tag = phoecord_sigs::layout::MENU_ITEM_SEPARATOR_TAG;
-    if size != 0x220
+    if !matches!(size, 0x220 | 0x270)
         || tags.get(anchor) != Some(&2)
         || tags.iter().filter(|&&t| t == tag as usize).count() < 2
     {
@@ -2734,6 +2731,15 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
     } else {
         template
     };
+    // A copy of a record that owns memory would free it a second time.
+    if !shape.copyable(look) {
+        return once(state, LOG_OWNED, || {
+            format!(
+                "context menu: the {} menu's copied entry holds a field PhoeCord cannot copy; its PhoeCord entries are left out",
+                menu.kind.name()
+            )
+        });
+    }
     if shown.iter().any(|s| s.plugin == pin_dms::PLUGIN_ID) {
         log_pin_menu(state, &click);
     }
@@ -2960,7 +2966,7 @@ fn entry_record(
     if !menu.dispatched
         && let Some(icons) = &state.icons
     {
-        layout::write_icon(&mut record, icons.field, slot.icon.unwrap_or(icons.none));
+        icons.fields.write(&mut record, slot.icon);
     }
     Some(record)
 }
@@ -3006,7 +3012,6 @@ fn group_row(
             }
         }
     };
-    let icon = state.icons.as_ref().map(|i| icon.unwrap_or(i.none));
     let record = shape.build(
         look,
         (group.rc, state.group_vtable),
@@ -3430,6 +3435,21 @@ mod tests {
         code[12] = 0x51;
         assert_eq!(record_pass_size(&Code(code), 0x1000), None);
         assert_eq!(record_pass_size(&Code(vec![0; 8]), 0x1000), None);
+        // Canary 2.0.102222: `mov r9, [rdx + 8]; mov rdx, [rdx + 0x10]; lea r10, [rdx + rdx*4];
+        // shl r10, 8; add r10, r9`, Linux: the same from `rsi`.
+        let mut code = if cfg!(target_os = "linux") {
+            vec![
+                0x48, 0x8b, 0x7e, 0x08, 0x48, 0x8b, 0x76, 0x10, 0x4c, 0x8d, 0x04, 0xb6, 0x49, 0xc1,
+                0xe0, 0x08, 0x49, 0x01, 0xf8,
+            ]
+        } else {
+            vec![
+                0x4c, 0x8b, 0x4a, 0x08, 0x48, 0x8b, 0x52, 0x10, 0x4c, 0x8d, 0x14, 0x92, 0x49, 0xc1,
+                0xe2, 0x08, 0x4d, 0x01, 0xca,
+            ]
+        };
+        code.resize(0x60, 0xcc);
+        assert_eq!(record_pass_size(&Code(code), 0x1000), Some(0x500));
     }
 
     fn user_menu() -> Menu {
@@ -3521,6 +3541,11 @@ mod tests {
         assert!(section_boundary(&[2, 4], 0, 0x220).is_none());
         assert!(section_boundary(&[4, 2, 4], 1, 0x218).is_none());
         assert!(section_boundary(&[4, 1, 4], 1, 0x220).is_none());
+        // Canary 2.0.102222's records.
+        assert_eq!(
+            section_boundary(&[4, 2, 4], 1, 0x270).unwrap().0.len(),
+            0x270
+        );
     }
 
     #[test]
