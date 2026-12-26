@@ -32,7 +32,7 @@ use crate::fake_nitro_theme;
 use crate::fake_nitro_view::{self, Rules, View};
 use crate::reveal_all_spoilers::code_ranges;
 use crate::state::{dispatch_data, dispatch_data_mut};
-use phoecord_core::route::message_route_channel;
+use phoecord_core::route::{lists_messages, message_route_channel};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -134,13 +134,6 @@ fn matches_self(method: &str, route: &str) -> bool {
 /// The account settings that carry the client theme.
 fn matches_settings(method: &str, route: &str) -> bool {
     matches!(method, "GET" | "PATCH") && route == fake_nitro_theme::ROUTE
-}
-
-/// `GET /channels/{id}/messages`: history the client loaded, which a UI shows too.
-fn matches_history(method: &str, route: &str) -> bool {
-    method == "GET"
-        && route.trim_end_matches('/').ends_with("/messages")
-        && message_route_channel(route).is_some()
 }
 
 /// Rewrite `<:name:id>` / `<a:name:id>` emoji that `usable(animated, id)` rejects.
@@ -251,7 +244,7 @@ impl Plugin for FakeNitro {
                     || *method == "PATCH" && *route == fake_nitro_theme::ROUTE
             }
             EventKind::RestResponse { method, route } => {
-                matches_history(method, route)
+                lists_messages(method, route)
                     || matches_self(method, route)
                     || matches_settings(method, route)
             }
@@ -291,7 +284,7 @@ impl Plugin for FakeNitro {
                 route,
                 status: 200..=299,
                 body,
-            } if matches_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let rules = Rules::read(host);
                 for message in body.as_list() {
                     self.view.observe_message(message, rules);
