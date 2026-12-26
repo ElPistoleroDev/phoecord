@@ -900,6 +900,47 @@ fn a_deleted_message_goes_back_into_the_history_the_client_loads() {
     assert_eq!(v, Verdict::Pass);
 }
 
+/// The last messages of private channels keep their earlier versions, but a deleted message does
+/// not go among them: they are no page of one channel.
+#[test]
+fn preloaded_messages_have_their_earlier_versions_and_no_deleted_ones() {
+    let (p, _) = text_mode();
+    let mut h = host();
+    create(&p, &mut h, 160, 9, 2, "one");
+    edit(&p, &mut h, 160, 9, "two");
+    create(&p, &mut h, 170, 9, 2, "gone");
+    delete(&p, &mut h, 170, 9);
+    let mut body = j(
+        r#"[{"id":"160","channel_id":"9","content":"two","author":{"id":"2"}},
+        {"id":"161","channel_id":"8","content":"new","author":{"id":"2"}}]"#,
+    );
+    let mut preload = |body: &mut Val| {
+        let event = Event::RestResponse {
+            method: "POST",
+            route: "/channels/preload-messages",
+            status: 200,
+            body,
+        };
+        p.on_event(&mut h, event)
+    };
+    assert_eq!(preload(&mut body), Verdict::Changed);
+    let texts: Vec<_> = body
+        .as_list()
+        .iter()
+        .map(|m| m.str_at(&["content"]).unwrap())
+        .collect();
+    assert_eq!(texts.len(), 2);
+    assert!(
+        texts[0].contains("one") && texts[0].contains("two"),
+        "{texts:?}"
+    );
+    assert_eq!(texts[1], "new");
+    // What was preloaded is known from now on.
+    let (v, d) = delete(&p, &mut h, 161, 8);
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+}
+
 /// Discord's refusal of a history request (a rate limit, no access) reaches the client as it is:
 /// the wait it asks for is in the body.
 #[test]

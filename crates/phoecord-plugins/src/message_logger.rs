@@ -54,7 +54,7 @@
 //! messages remembered before an edit or deletion) and `write_log` (true). Ephemeral messages are
 //! never kept.
 
-use phoecord_core::route::message_route_channel;
+use phoecord_core::route::{is_preload, message_route_channel};
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, LOCAL_DELETE_EVENT, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
@@ -1110,10 +1110,13 @@ fn send_route(method: &str, route: &str) -> bool {
         )
 }
 
+/// A page of history, or the last messages of private channels.
 fn wants_history(method: &str, route: &str) -> bool {
-    method == "GET"
-        && route.trim_end_matches('/').ends_with("/messages")
-        && message_route_channel(route).is_some()
+    is_preload(method, route) || (method == "GET" && channel_of_page(route).is_some())
+}
+
+fn channel_of_page(route: &str) -> Option<u64> {
+    message_route_channel(route).filter(|_| route.trim_end_matches('/').ends_with("/messages"))
 }
 
 #[derive(Default)]
@@ -2447,11 +2450,16 @@ impl Plugin for MessageLogger {
                 for m in body.as_list() {
                     self.remember(&s, st, m);
                 }
-                let Some(channel) = message_route_channel(route) else {
-                    return Verdict::Pass;
+                let edited = self.restore_versions(host, &s, st, body);
+                // Deleted messages belong into the page of a channel only.
+                let Some(channel) = channel_of_page(route) else {
+                    return if edited {
+                        Verdict::Changed
+                    } else {
+                        Verdict::Pass
+                    };
                 };
                 let query = host.request_query();
-                let edited = self.restore_versions(host, &s, st, body);
                 if self.restore_ghosts(host, &s, st, channel, query.as_deref(), body) {
                     host.log(&format!(
                         "message_logger: put the deleted messages of channel {channel} back into the history the client loaded"
