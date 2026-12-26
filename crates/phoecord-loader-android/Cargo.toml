@@ -20,6 +20,7 @@ anyhow.workspace = true
 jni-sys = "0.4"
 libc = "0.2"
 phoecord-android-bridge = { path = "../phoecord-android-bridge" }
+phoecord-android-ui = { path = "../phoecord-android-ui" }
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 phoecord-transport.workspace = true
@@ -30,6 +31,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 jni-sys = "0.4"
 phoecord-android-bridge = { path = "../phoecord-android-bridge" }
+phoecord-android-ui = { path = "../phoecord-android-ui" }
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 phoecord-transport.workspace = true

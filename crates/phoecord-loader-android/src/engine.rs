@@ -21,7 +21,7 @@ use phoecord_transport::host::{NoNetwork, Shared};
 use crate::{counts, log};
 
 /// The plugin behind `/phoecord`, the only switch there is here.
-const COMMANDS: &str = "commands";
+pub const COMMANDS: &str = "commands";
 
 /// Knows whom you block only from the gateway's `READY`, which comes when Discord connects.
 const NEEDS_READY: &str = "no_blocked_messages";

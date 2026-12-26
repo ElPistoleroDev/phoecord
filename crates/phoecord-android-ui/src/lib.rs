@@ -35,7 +35,7 @@ const FIRST_ID: i32 = 0x5000_0000;
 const LOGOUT: &str = "settings.row.logout";
 const NAVIGATOR: &str = "navigator";
 /// Navigators remembered of one guest.
-const MAX_NAVIGATORS: usize = 64;
+const MAX_NAVIGATORS: usize = 16;
 /// The head of a `nativeDispatch` batch: a 4 and nothing else.
 const BATCH: [u8; 16] = [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -163,6 +163,11 @@ impl Screens {
         Ok(())
     }
 
+    /// Every name [`Screens::set_names`] looks for.
+    pub fn wanted_names() -> impl Iterator<Item = &'static str> {
+        Keys::names()
+    }
+
     /// Lines for the log since the last call.
     pub fn take_log(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log.lines)
@@ -236,10 +241,13 @@ impl Screens {
     /// the events taken out wait for [`Screens::next_job`].
     pub fn on_dispatch(&mut self, guest: i64, frame: &[u8]) -> Rest {
         self.guest(Some(guest));
-        let (Some(keys), Some(g)) = (&self.keys, self.guests.get_mut(&guest)) else {
+        let Some(g) = self.guests.get_mut(&guest) else {
             return Rest::Same;
         };
         g.thread = Some(std::thread::current().id());
+        let Some(keys) = &self.keys else {
+            return Rest::Same;
+        };
         if g.entry.is_none() && g.page.is_none() {
             return Rest::Same;
         }

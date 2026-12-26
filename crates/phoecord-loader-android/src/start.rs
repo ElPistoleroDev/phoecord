@@ -3,13 +3,14 @@
 //! Afterwards the same thread fires the plugins' timers.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, bail};
+use anyhow::{Context as _, anyhow, bail};
 use jni_sys::{JNIEnv, jobject, jvalue};
-use phoecord_android_bridge::{Bridge, Names};
+use phoecord_android_bridge::{Bridge, Names, view_names};
 
+use crate::calls::Calls;
 use crate::env::{checked, clear_exception, jni};
 use crate::jvm::{self, Attached};
 use crate::starts::{self, Exit};
@@ -91,8 +92,35 @@ fn start() -> anyhow::Result<()> {
     // that `app` got on it.
     let calls = unsafe { hooks::install(env, app.loader, bridge) }.context("bridge")?;
     log::line("engine ready, on the bridge");
+    // SAFETY: as above.
+    let page = unsafe { page(env, app.loader, &app.base_apk, calls, all_off) };
+    // The plugins work without it, and `/phoecord` switches them.
+    log::line(&match page {
+        Ok(()) => "settings page: ready".to_string(),
+        Err(e) => format!("no settings page: {e:#}"),
+    });
     // SAFETY: as above. The thread stays attached: `attached` lives as long as the loop does.
     unsafe { calls.run_timers(env) }
+}
+
+/// Lets PhoeCord into Discord's settings (5.4.1).
+///
+/// # Safety
+/// `env` is this thread's, with no exception pending, and `loader` a live class loader.
+unsafe fn page(
+    env: *mut JNIEnv,
+    loader: jobject,
+    base_apk: &Path,
+    calls: &Calls,
+    all_off: bool,
+) -> anyhow::Result<()> {
+    if all_off {
+        bail!("two bad starts in a row, and it may be the reason");
+    }
+    // SAFETY: by the contract above; `calls` is there, so `install` has worked.
+    unsafe { hooks::watch_drawing(env, loader) }.context("applyOps")?;
+    let names = view_names(base_apk)?;
+    calls.show_page(&names).map_err(|e| anyhow!(e))
 }
 
 struct App {

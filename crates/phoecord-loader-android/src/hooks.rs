@@ -5,8 +5,9 @@
 //!
 //! - **Rust to Java.** Discord's host library calls `GuestHost.invoke([B)[B` through
 //!   `CallObjectMethodA` of ART's JNI function table, which all threads share. That one entry is
-//!   replaced; every other method that goes through it costs one comparison. Batches of drawing
-//!   operations go through `CallVoidMethodA` (`applyOps`) and never come here.
+//!   replaced; every other method that goes through it costs one comparison. Drawing operations
+//!   come the same way, or through `CallVoidMethodA` (`GuestHost.applyOps([BI)V`), which
+//!   [`watch_drawing`] replaces for the settings page (5.4.1).
 //! - **Java to Rust.** `WasmRuntime.nativeDispatch(J[B)Z` and `nativeDestroy(J)V` are bound by the
 //!   names of the host library's exports. `RegisterNatives` binds them to ours, which call those
 //!   exports.
@@ -34,6 +35,10 @@ const HOST_LIBRARY: &str = "liblibdiscord_wasm_host.so";
 static CALLS: OnceLock<Calls> = OnceLock::new();
 /// `GuestHost.invoke`'s method id. Zero until everything is in place, which no method has.
 static INVOKE: AtomicUsize = AtomicUsize::new(0);
+/// `GuestHost.applyOps`'s, the same way.
+static APPLY_OPS: AtomicUsize = AtomicUsize::new(0);
+
+const GUEST_HOST: &CStr = c"com.discord.nativeapp.leyline.bridge.GuestHost";
 
 /// Looks everything up, then changes the natives, then the table. A failure leaves both as they
 /// were.
@@ -48,11 +53,7 @@ pub unsafe fn install(
     // SAFETY: by the contract above; every id is used with the class it was looked up on, and the
     // exports have the types their Java declarations give them.
     unsafe {
-        let guest_host = app_class(
-            env,
-            loader,
-            c"com.discord.nativeapp.leyline.bridge.GuestHost",
-        )?;
+        let guest_host = app_class(env, loader, GUEST_HOST)?;
         let runtime = app_class(
             env,
             loader,
@@ -68,17 +69,17 @@ pub unsafe fn install(
             HOST_LIBRARY,
             c"Java_com_discord_nativeapp_leyline_bridge_WasmRuntime_nativeDestroy",
         )?;
-        let slot = (*env)
-            .cast::<u8>()
-            .add(offset_of!(JNINativeInterface__1_6, CallObjectMethodA))
-            .cast::<usize>()
-            .cast_mut();
+        let slot = slot(env, offset_of!(JNINativeInterface__1_6, CallObjectMethodA));
 
         let originals = Originals {
             call_object: (**env).v1_6.CallObjectMethodA,
+            call_void: (**env).v1_6.CallVoidMethodA,
             dispatch: std::mem::transmute::<*mut c_void, Dispatch>(dispatch),
             destroy: std::mem::transmute::<*mut c_void, Destroy>(destroy),
             turn_failed: turn_failed as usize,
+            invoke: invoke as usize,
+            // The first thread of a process has the process's own number.
+            on_main: || libc::gettid() == libc::getpid(),
         };
         let original = originals.call_object as usize;
         let calls = Calls::new(Box::new(bridge), originals);
@@ -100,6 +101,35 @@ pub unsafe fn install(
         INVOKE.store(invoke as usize, Ordering::Release);
     }
     CALLS.get().context("nothing installed")
+}
+
+/// Lets the settings page see the drawing operations that go through `applyOps`. Without them it
+/// must not be shown: it would not know what is on the screen.
+///
+/// # Safety
+/// As [`install`], which has to have worked.
+pub unsafe fn watch_drawing(env: *mut JNIEnv, loader: jobject) -> anyhow::Result<()> {
+    let calls = CALLS.get().context("nothing installed")?;
+    let original = calls.originals.call_void as usize;
+    // SAFETY: by the contract above; the slot's new function has the type of the old one, and
+    // passes everything on until APPLY_OPS is set.
+    unsafe {
+        let guest_host = app_class(env, loader, GUEST_HOST)?;
+        let apply_ops = jvm::method(env, guest_host, c"applyOps", c"([BI)V")?;
+        let slot = slot(env, offset_of!(JNINativeInterface__1_6, CallVoidMethodA));
+        swap_slot(slot, original, call_void_method_a as *const () as usize)?;
+        APPLY_OPS.store(apply_ops as usize, Ordering::Release);
+    }
+    Ok(())
+}
+
+/// The word of ART's function table at `offset`.
+///
+/// # Safety
+/// `env` is the current thread's, and `offset` that of a function in the table.
+unsafe fn slot(env: *mut JNIEnv, offset: usize) -> *mut usize {
+    // SAFETY: by the contract above it is inside the table `env` points to.
+    unsafe { (*env).cast::<u8>().add(offset).cast::<usize>().cast_mut() }
 }
 
 /// One of Discord's classes. `loadClass` does not run its static initialiser.
@@ -208,6 +238,26 @@ unsafe extern "system" fn call_object_method_a(
     // SAFETY: `method` is `GuestHost.invoke([B)[B`, so `object` is a GuestHost and `args` holds one
     // `byte[]`; `env` is the caller's, this thread's.
     unsafe { calls.invoke(env, object, method, args) }
+}
+
+/// In the place of the JNI table's `CallVoidMethodA`.
+unsafe extern "system" fn call_void_method_a(
+    env: *mut JNIEnv,
+    object: jobject,
+    method: jmethodID,
+    args: *const jvalue,
+) {
+    let Some(calls) = CALLS.get() else {
+        // The table is changed only after CALLS is set.
+        return;
+    };
+    if method as usize != APPLY_OPS.load(Ordering::Acquire) {
+        // SAFETY: the caller's own arguments, for the function it meant to call.
+        return unsafe { (calls.originals.call_void)(env, object, method, args) };
+    }
+    // SAFETY: `method` is `GuestHost.applyOps([BI)V`, so `object` is a GuestHost and `args` holds
+    // a `byte[]` and an `int`; `env` is the caller's, this thread's.
+    unsafe { calls.apply_ops(env, object, method, args) }
 }
 
 /// In the place of `WasmRuntime.nativeDispatch(J[B)Z`.

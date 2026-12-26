@@ -32,10 +32,13 @@ fn children(id: i32, ids: &[i32]) -> Op<'static> {
     }
 }
 
-/// `UIManager`: views by number, each with its kind, properties and children.
+/// Its kind, properties and children.
+type View = (String, HashMap<u16, Value<'static>>, Vec<i32>);
+
+/// `UIManager`: views by number.
 #[derive(Default)]
 struct Java {
-    views: BTreeMap<i32, (String, HashMap<u16, Value<'static>>, Vec<i32>)>,
+    views: BTreeMap<i32, View>,
 }
 
 impl Java {

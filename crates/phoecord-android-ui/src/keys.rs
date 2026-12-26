@@ -104,6 +104,10 @@ keys! {
 }
 
 impl Keys {
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        Self::WANTED.iter().map(|(name, _)| *name)
+    }
+
     /// The number of a name is its place in the table. The error names what is missing or there
     /// twice.
     pub fn from_table(table: &[String]) -> Result<Keys, String> {
@@ -151,7 +155,7 @@ impl Keys {
     /// Made up, for tests: the names in their order here, after a few others.
     #[cfg(test)]
     pub fn sample_table() -> Vec<String> {
-        let names = Self::WANTED.iter().map(|(name, _)| name.to_string());
+        let names = Self::names().map(String::from);
         ["other", "another"]
             .map(String::from)
             .into_iter()

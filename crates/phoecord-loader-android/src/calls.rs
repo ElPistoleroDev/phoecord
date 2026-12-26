@@ -19,6 +19,12 @@
 //! arrives while something waits was seen by the plugins after that, so Rust gets what waits
 //! first: a message drawn again must not undo the deletion that came behind it.
 //!
+//! **The settings page** (5.4.1, `phoecord-android-ui`). Drawing operations come through `invoke`
+//! behind four zero bytes, and through `applyOps`. Ours are sent at the end of a `nativeDispatch`,
+//! when Discord's has returned: that is the thread Rust itself draws on, so ours cannot cross
+//! with its own, and Rust is not in the middle of a call. Never on the main thread, where Rust
+//! may be waited for.
+//!
 //! **A guest that goes away.** We never call a native with a handle of our own: the only handles
 //! Discord's functions get are the ones Java has just passed. A `GuestHost` is kept as a weak
 //! reference, which is made strong while the list is locked, and freed only after it was taken
@@ -35,18 +41,23 @@ use std::time::Instant;
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Invoke, with_events};
+use phoecord_android_ui::{Job, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
 use crate::counts::{self, Counts};
+use crate::engine::COMMANDS;
 use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
 use crate::log;
 
 /// The frame header, enough to tell whether the bridge wants the rest.
 const HEADER: usize = 16;
+/// What stands in front of drawing operations in the frame of `invoke`.
+const DRAWING: [u8; 4] = [0; 4];
 
 pub type CallObject =
     unsafe extern "system" fn(*mut JNIEnv, jobject, jmethodID, *const jvalue) -> jobject;
+pub type CallVoid = unsafe extern "system" fn(*mut JNIEnv, jobject, jmethodID, *const jvalue);
 /// `jboolean` as the byte it is: the value is only passed on.
 pub type Dispatch = unsafe extern "system" fn(*mut JNIEnv, jclass, jlong, jbyteArray) -> u8;
 pub type Destroy = unsafe extern "system" fn(*mut JNIEnv, jclass, jlong);
@@ -60,6 +71,9 @@ pub trait Plugins: Send + Sync {
     fn next_timer(&self) -> Option<Instant>;
     fn fire_timers(&self, now: Instant) -> Vec<i64>;
     fn closed(&self, guest: i64);
+    /// The plugins a user can switch.
+    fn list(&self) -> Vec<Plugin>;
+    fn switch(&self, id: &str, on: bool) -> Result<(), String>;
 }
 
 impl Plugins for Bridge {
@@ -84,14 +98,32 @@ impl Plugins for Bridge {
     fn closed(&self, guest: i64) {
         Bridge::closed(self, guest);
     }
+    fn list(&self) -> Vec<Plugin> {
+        let all = self.plugins().into_iter();
+        all.filter(|(m, _)| m.id != COMMANDS)
+            .map(|(m, on)| Plugin {
+                id: m.id,
+                name: m.name,
+                description: m.description,
+                on,
+            })
+            .collect()
+    }
+    fn switch(&self, id: &str, on: bool) -> Result<(), String> {
+        Bridge::switch(self, id, on)
+    }
 }
 
-/// The functions of Discord and ART that ours stand in front of, and `GuestHost.turnFailed`.
+/// The functions of Discord and ART that ours stand in front of, and two methods of `GuestHost`.
 pub struct Originals {
     pub call_object: CallObject,
+    pub call_void: CallVoid,
     pub dispatch: Dispatch,
     pub destroy: Destroy,
     pub turn_failed: usize,
+    pub invoke: usize,
+    /// Whether this is the app's main thread.
+    pub on_main: fn() -> bool,
 }
 
 pub struct Calls {
@@ -104,15 +136,27 @@ pub struct Calls {
     guests: Mutex<Guests<usize, usize>>,
     alarm: Alarm,
     counts: Mutex<Counts>,
+    /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
+    screens: Mutex<Screens>,
 }
 
 thread_local! {
     /// The handle whose `nativeDispatch` is running on this thread, else 0.
     static TURN: Cell<jlong> = const { Cell::new(0) };
+    /// Calls to Java under way on this thread, of Rust's and ours.
+    static CALLING: Cell<u32> = const { Cell::new(0) };
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs `call`, which calls Java, with [`CALLING`] counting it.
+fn calling<R>(call: impl FnOnce() -> R) -> R {
+    let _ = CALLING.try_with(|c| c.set(c.get() + 1));
+    let result = call();
+    let _ = CALLING.try_with(|c| c.set(c.get() - 1));
+    result
 }
 
 enum Decision {
@@ -127,7 +171,8 @@ enum Decision {
 struct Plan {
     /// Batches of ours that go first.
     first: Vec<Batch>,
-    /// Discord's own array, unless our batches take the place of an empty one.
+    /// Discord's own array, unless our batches take the place of an empty one or all in it was
+    /// about views of ours.
     original: bool,
     /// Goes in the place of Discord's own array.
     changed: Option<jbyteArray>,
@@ -150,7 +195,26 @@ impl Calls {
             guests: Mutex::new(Guests::new()),
             alarm: Alarm::new(),
             counts: Mutex::new(Counts::new()),
+            screens: Mutex::default(),
         }
+    }
+
+    /// From now on PhoeCord can be in Discord's settings; `names` as `view_names` gives them.
+    pub fn show_page(&self, names: &[String]) -> Result<(), String> {
+        lock(&self.screens).set_names(names)
+    }
+
+    /// Asks the settings page something and logs what it has to say.
+    fn screens<R>(&self, ask: impl FnOnce(&mut Screens) -> R) -> R {
+        let (result, lines) = {
+            let mut screens = lock(&self.screens);
+            let result = ask(&mut screens);
+            (result, screens.take_log())
+        };
+        for line in lines {
+            log::line(&line);
+        }
+        result
     }
 
     /// Everything the plugins are asked goes through here, one call at a time, and the alarm is
@@ -190,7 +254,8 @@ impl Calls {
         args: *const jvalue,
     ) -> jobject {
         // SAFETY: the caller's own arguments, or one `byte[]` in their place.
-        let original = |args| unsafe { (self.originals.call_object)(env, host, method, args) };
+        let original =
+            |args| calling(|| unsafe { (self.originals.call_object)(env, host, method, args) });
         // SAFETY: by the contract above.
         let decided = catch_unwind(AssertUnwindSafe(|| unsafe {
             self.on_invoke(env, host, (*args).l)
@@ -220,14 +285,18 @@ impl Calls {
             }
             let len = jni!(env, GetArrayLength, frame) as usize;
             let mut header = [0u8; HEADER];
-            if len < HEADER {
-                return Decision::Pass;
-            }
+            let known = len.min(HEADER);
             let head = header.as_mut_ptr().cast();
-            jni!(env, GetByteArrayRegion, frame, 0, HEADER as i32, head);
+            jni!(env, GetByteArrayRegion, frame, 0, known as i32, head);
             // Learned from every call: the first request may come outside a turn.
             let guest = self.guest_of(env, host);
-            if !self.plugins.wants(&header) {
+            if len > DRAWING.len() && header.starts_with(&DRAWING) {
+                return match self.drawn(env, guest, frame, len, &DRAWING) {
+                    Some(array) => Decision::Replace(array),
+                    None => Decision::Pass,
+                };
+            }
+            if len < HEADER || !self.plugins.wants(&header) {
                 return Decision::Pass;
             }
             let Ok(bytes) = env::read_bytes(env, frame, len) else {
@@ -276,6 +345,136 @@ impl Calls {
                     }
                 }
             }
+        }
+    }
+
+    /// The batch of drawing operations behind `head` in the first `len` bytes of `frame` as a new
+    /// array with `head`, if the settings page changes it.
+    ///
+    /// # Safety
+    /// As [`Calls::on_invoke`], with no exception pending.
+    unsafe fn drawn(
+        &self,
+        env: *mut JNIEnv,
+        guest: Option<jlong>,
+        frame: jbyteArray,
+        len: usize,
+        head: &[u8],
+    ) -> Option<jbyteArray> {
+        // SAFETY: by the contract above; ART checks `len` against the array.
+        let bytes = unsafe { env::read_bytes(env, frame, len) }.ok()?;
+        let batch = bytes.get(head.len()..)?;
+        let changed = self.screens(|screens| screens.on_ops(guest, batch))?;
+        // SAFETY: by the contract above.
+        let array = unsafe { env::new_bytes(env, &[head, &changed].concat()) };
+        if array.is_err()
+            && let Some(guest) = guest
+        {
+            self.screens(|screens| screens.failed(guest));
+        }
+        array.ok()
+    }
+
+    /// `GuestHost.applyOps([BI)V`, called by Discord's Rust: drawing operations in the first
+    /// bytes of an array.
+    ///
+    /// # Safety
+    /// The arguments are those of a `CallVoidMethodA` that calls this method: `env` is the
+    /// current thread's, `host` a live `GuestHost`, and `args` holds a `byte[]` and an `int`.
+    pub unsafe fn apply_ops(
+        &self,
+        env: *mut JNIEnv,
+        host: jobject,
+        method: jmethodID,
+        args: *const jvalue,
+    ) {
+        // SAFETY: by the contract above; nothing is called while an exception is pending.
+        let changed = catch_unwind(AssertUnwindSafe(|| unsafe {
+            let (frame, len) = ((*args).l, usize::try_from((*args.add(1)).i).ok()?);
+            if jni!(env, ExceptionCheck) || frame.is_null() {
+                return None;
+            }
+            let guest = self.guest_of(env, host);
+            let array = self.drawn(env, guest, frame, len, &[])?;
+            Some((array, jni!(env, GetArrayLength, array)))
+        }));
+        // SAFETY: the caller's own arguments, or an array of ours with its length in their place,
+        // which is our own local reference.
+        calling(|| unsafe {
+            match changed {
+                Ok(Some((array, len))) => {
+                    let args = [jvalue { l: array }, jvalue { i: len }];
+                    (self.originals.call_void)(env, host, method, args.as_ptr());
+                    jni!(env, DeleteLocalRef, array);
+                }
+                _ => (self.originals.call_void)(env, host, method, args),
+            }
+        });
+    }
+
+    /// Does what was pressed on the settings page during the `nativeDispatch` that ends now.
+    /// `nested`: it ran inside another one.
+    ///
+    /// # Safety
+    /// `env` is the current thread's.
+    unsafe fn draw(&self, env: *mut JNIEnv, handle: jlong, nested: bool) {
+        // SAFETY: ExceptionCheck may be called at any time.
+        if !lock(&self.screens).has_job(handle) || unsafe { jni!(env, ExceptionCheck) } {
+            return;
+        }
+        if nested || CALLING.try_with(Cell::get).unwrap_or(1) > 0 {
+            // Rust is in the middle of a call. The turn asked for here comes after it.
+            // SAFETY: by the contract above, and no exception is pending.
+            unsafe { self.ask_turn_of(env, handle) };
+            return;
+        }
+        if (self.originals.on_main)() {
+            log::line("settings page: events come on the main thread, no page");
+            self.screens(|screens| screens.failed(handle));
+            return;
+        }
+        // SAFETY: as above; the strong reference is deleted once, here.
+        unsafe {
+            let Some(host) = self.host(env, handle) else {
+                return;
+            };
+            while let Some(job) = self.screens(|screens| screens.next_job(handle)) {
+                if let Job::Switch { id, on } = &job
+                    && let Err(e) = self.plugins(|plugins| plugins.switch(id, *on))
+                {
+                    log::line(&format!("settings page: {id} is not switched: {e}"));
+                }
+                let list = self.plugins(|plugins| plugins.list());
+                let batch = self.screens(|screens| screens.run(handle, &job, &list));
+                if let Some(batch) = batch
+                    && !self.send(env, host, &batch)
+                {
+                    self.screens(|screens| screens.failed(handle));
+                }
+            }
+            jni!(env, DeleteLocalRef, host);
+        }
+    }
+
+    /// Gives Java drawing operations of ours, as Rust gives it its own.
+    ///
+    /// # Safety
+    /// As [`Calls::on_invoke`], with no exception pending.
+    unsafe fn send(&self, env: *mut JNIEnv, host: jobject, batch: &[u8]) -> bool {
+        // SAFETY: by the contract above; `invoke` takes one `byte[]` and returns an object, and
+        // both references are our own.
+        unsafe {
+            let Ok(array) = env::new_bytes(env, &[&DRAWING, batch].concat()) else {
+                return false;
+            };
+            let (method, args) = (self.originals.invoke as jmethodID, jvalue { l: array });
+            let result = calling(|| (self.originals.call_object)(env, host, method, &args));
+            let refused = clear_exception(env);
+            jni!(env, DeleteLocalRef, array);
+            if !refused && !result.is_null() {
+                jni!(env, DeleteLocalRef, result);
+            }
+            !refused
         }
     }
 
@@ -433,7 +632,8 @@ impl Calls {
         // and Discord's array or one of ours, which stays referenced until it returns.
         let original = |frame| unsafe { (self.originals.dispatch)(env, class, handle, frame) };
         let outer = TURN.try_with(|t| t.replace(handle)).unwrap_or(0);
-        let (mut handled, mut stop) = (0, false);
+        // An event of a view of ours is handled, too.
+        let (mut handled, mut stop) = (u8::from(!plan.original), false);
         for batch in plan.first {
             let (Batch::Answer(array) | Batch::Events(array)) = batch;
             if !stop {
@@ -460,6 +660,10 @@ impl Calls {
             // SAFETY: as above.
             unsafe { jni!(env, DeleteLocalRef, array) };
         }
+        // SAFETY: by the contract above; it calls nothing while an exception is pending.
+        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+            self.draw(env, handle, outer != 0);
+        }));
         handled
     }
 
@@ -481,9 +685,19 @@ impl Calls {
                 plan.original = plan.first.is_empty();
                 return;
             }
-            let Ok(bytes) = env::read_bytes(env, frame, len) else {
+            let Ok(mut bytes) = env::read_bytes(env, frame, len) else {
                 return;
             };
+            let mut ours_out = false;
+            match self.screens(|screens| screens.on_dispatch(handle, &bytes)) {
+                Rest::Same => {}
+                Rest::Changed(rest) => (bytes, ours_out) = (rest, true),
+                Rest::Nothing => {
+                    // What waits has a turn of its own on its way.
+                    plan.original = false;
+                    return;
+                }
+            }
             // Taken in the same step in which the plugins see the batch: whatever they queue on
             // another thread is either ahead of it here, or behind it in a later turn.
             let mut waiting = Vec::new();
@@ -494,12 +708,18 @@ impl Calls {
                     (changed, self.collect(plugins, handle))
                 })
             }));
-            drop(bytes);
             self.prepare(env, waiting, plan);
+            let ours_out = ours_out.then_some(bytes);
             let Ok((changed, ask)) = asked else {
                 self.count("batches passed after a panic", 1);
+                plan.changed = ours_out.and_then(|rest| env::new_bytes(env, &rest).ok());
                 return;
             };
+            if changed.is_none()
+                && let Some(rest) = ours_out
+            {
+                plan.changed = env::new_bytes(env, &rest).ok();
+            }
             if let Some(changed) = changed
                 && let Ok(array) = env::new_bytes(env, &changed)
             {
@@ -553,6 +773,7 @@ impl Calls {
                 left = lock(&self.guests).forget(handle);
                 plugins.closed(handle);
             });
+            lock(&self.screens).closed(handle);
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host
         // library's own function gets its own arguments.

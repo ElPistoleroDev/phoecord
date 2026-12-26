@@ -9,7 +9,7 @@ use super::*;
 use crate::fake_vm::{FakeVm, Task};
 
 const REQUEST: &[u8; HEADER] = b"request.........";
-const METHOD: jmethodID = 0x10 as jmethodID;
+const METHOD: jmethodID = crate::fake_vm::INVOKE as jmethodID;
 
 /// Plugins that do what a test tells them.
 #[derive(Default)]
@@ -22,6 +22,7 @@ struct Script {
     timers: Mutex<Vec<(Instant, i64, Vec<u8>)>>,
     panics: AtomicBool,
     closed: Mutex<Vec<i64>>,
+    switched: Mutex<Vec<(String, bool)>>,
 }
 
 impl Script {
@@ -67,6 +68,19 @@ impl Plugins for Arc<Script> {
     fn closed(&self, guest: i64) {
         lock(&self.events).remove(&guest);
         lock(&self.closed).push(guest);
+    }
+    fn list(&self) -> Vec<Plugin> {
+        let on = lock(&self.switched).last().is_none_or(|(_, on)| *on);
+        vec![Plugin {
+            id: "one".into(),
+            name: "One".into(),
+            description: "the first".into(),
+            on,
+        }]
+    }
+    fn switch(&self, id: &str, on: bool) -> Result<(), String> {
+        lock(&self.switched).push((id.into(), on));
+        Ok(())
     }
 }
 
@@ -340,8 +354,11 @@ fn no_lock_of_ours_is_held_while_java_or_rust_runs() {
         assert!(calls.order.try_lock().is_ok());
         assert!(calls.guests.try_lock().is_ok());
         assert!(calls.counts.try_lock().is_ok());
+        assert!(calls.screens.try_lock().is_ok());
     });
     let host = s.known_host(1);
+    let entry = s.settings(host);
+    s.dispatch(1, &batch(&[&drawing::press(entry)]));
     *lock(&s.script.queue) = vec![b"event".to_vec()];
     *lock(&s.script.answer) = Some(b"answer".to_vec());
     assert!(!s.invoke(host, REQUEST));
@@ -390,4 +407,179 @@ fn timers_and_guests_that_go_away_do_not_meet() {
         assert!(Instant::now() < end, "left: {:?}", s.vm.references());
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Drawing operations as Rust writes them, with just what the settings page has to see.
+mod drawing {
+    use super::*;
+
+    pub const LOGOUT: &str = "settings.row.logout";
+
+    pub fn key(name: &str) -> u16 {
+        Screens::wanted_names().position(|n| n == name).unwrap() as u16
+    }
+
+    pub fn create(id: i32, kind: &str, text: Option<(&str, &str)>) -> Vec<u8> {
+        let mut out = [
+            &[1][..],
+            &id.to_le_bytes(),
+            &(kind.len() as u16).to_le_bytes(),
+        ]
+        .concat();
+        out.extend(kind.as_bytes());
+        out.extend(u16::from(text.is_some()).to_le_bytes());
+        if let Some((name, text)) = text {
+            out.extend(key(name).to_le_bytes());
+            out.push(6);
+            out.extend((text.len() as u32).to_le_bytes());
+            out.extend(text.as_bytes());
+        }
+        out
+    }
+
+    pub fn children(id: i32, ids: &[i32]) -> Vec<u8> {
+        let mut out = [
+            &[3][..],
+            &id.to_le_bytes(),
+            &(ids.len() as u32).to_le_bytes(),
+        ]
+        .concat();
+        out.extend(ids.iter().flat_map(|id| id.to_le_bytes()));
+        out
+    }
+
+    /// Settings, alone on a navigator.
+    pub fn settings() -> Vec<u8> {
+        let mut out = vec![1];
+        out.extend(create(9, "navigator", None));
+        for id in [5, 6, 7] {
+            out.extend(create(id, "view", None));
+        }
+        out.extend(create(8, "view", Some(("accessibilityId", LOGOUT))));
+        for (parent, child) in [(7, 8), (6, 7), (5, 6), (9, 5)] {
+            out.extend(children(parent, &[child]));
+        }
+        out
+    }
+
+    /// The number of the view with the accessibility id `name` in `batch`.
+    pub fn named(batch: &[u8], name: &str) -> i32 {
+        // Its operation starts with a 1, the number and the length and name of its kind.
+        let at = batch.windows(name.len()).position(|w| w == name.as_bytes());
+        let before = &batch[..at.unwrap()];
+        let kind = [&[4, 0][..], b"view"].concat();
+        let start = before.windows(6).rposition(|w| w == kind).unwrap();
+        i32::from_le_bytes(before[start - 4..start].try_into().unwrap())
+    }
+
+    pub fn press(view: i32) -> Vec<u8> {
+        let head = [0, 0, 0, 0, 1, 1];
+        [&head[..], &view.to_le_bytes(), &key("press").to_le_bytes()].concat()
+    }
+}
+
+impl Setup {
+    /// Discord's Settings are drawn, with our row in them; the row's number.
+    fn settings(&self, host: jobject) -> i32 {
+        let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+        self.calls.show_page(&names).unwrap();
+        self.vm.received();
+        assert!(self.invoke(host, &[&DRAWING, &drawing::settings()[..]].concat()));
+        let got = self.vm.received().remove(0);
+        assert!(got.starts_with(&DRAWING));
+        drawing::named(&got, "phoecord.entry")
+    }
+}
+
+#[test]
+fn the_settings_page_is_drawn_after_the_dispatch_that_asked_for_it() {
+    let s = setup();
+    let host = s.known_host(1);
+    let entry = s.settings(host);
+
+    // Discord's own event goes on without ours.
+    s.dispatch(1, &batch(&[b"theirs", &drawing::press(entry)]));
+    assert_eq!(s.vm.dispatched(), [(1, batch(&[b"theirs"]))]);
+    let page = s.vm.received();
+    assert_eq!(page.len(), 1);
+    let row = drawing::named(&page[0], "phoecord.one");
+
+    s.dispatch(1, &batch(&[&drawing::press(row)]));
+    assert_eq!(*lock(&s.script.switched), [("one".to_string(), false)]);
+    assert!(s.vm.dispatched().is_empty(), "nothing in it for Rust");
+    assert_eq!(s.vm.received().len(), 1, "the switch moves");
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn drawing_through_apply_ops_is_seen_too() {
+    let s = setup();
+    let host = s.known_host(1);
+    let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+    s.calls.show_page(&names).unwrap();
+    let apply = |batch: &[u8]| {
+        // Only the first bytes of the array are the batch.
+        let array = s.vm.array(&[batch, b"rest"].concat());
+        let args = [
+            jvalue { l: array },
+            jvalue {
+                i: batch.len() as i32,
+            },
+        ];
+        // SAFETY: the fake's env, a live host, one live array and its length.
+        unsafe {
+            let method = 0x20 as jmethodID;
+            s.calls.apply_ops(s.vm.env(), host, method, args.as_ptr());
+        }
+        s.vm.delete_local(array);
+        s.vm.received().remove(0)
+    };
+    s.vm.received();
+    let any = [&[1][..], &drawing::create(1, "view", None)].concat();
+    assert_eq!(apply(&any), any);
+    let changed = apply(&drawing::settings());
+    drawing::named(&changed, "phoecord.entry");
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn nothing_is_drawn_inside_a_call_or_on_the_main_thread() {
+    let s = setup();
+    let host = s.known_host(1);
+    let entry = s.settings(host);
+    let press = batch(&[&drawing::press(entry)]);
+
+    // Java dispatches while Rust is calling it.
+    calling(|| s.dispatch(1, &press));
+    assert!(s.vm.received().is_empty());
+    assert_eq!(s.vm.tasks(host), 1, "a turn is asked for");
+    s.run(host, 1);
+    assert_eq!(s.vm.received().len(), 1);
+
+    let s = setup();
+    let host = s.known_host(1);
+    let entry = s.settings(host);
+    crate::fake_vm::ON_MAIN.set(true);
+    s.dispatch(1, &batch(&[&drawing::press(entry)]));
+    crate::fake_vm::ON_MAIN.set(false);
+    assert!(s.vm.received().is_empty());
+    s.dispatch(1, &batch(&[&drawing::press(entry)]));
+    assert!(s.vm.received().is_empty(), "given up");
+}
+
+#[test]
+fn a_drawing_java_refuses_is_the_last() {
+    let s = setup();
+    let host = s.known_host(1);
+    let entry = s.settings(host);
+    let press = batch(&[&drawing::press(entry)]);
+    s.vm.refuse_calls.store(true, Ordering::Relaxed);
+    s.dispatch(1, &press);
+    s.vm.refuse_calls.store(false, Ordering::Relaxed);
+    assert!(!s.vm.caught());
+    assert_eq!(s.vm.received().len(), 1);
+    s.dispatch(1, &press);
+    assert!(s.vm.received().is_empty());
+    assert!(s.vm.dispatched().is_empty(), "still not Rust's to see");
+    assert_eq!(s.vm.references(), (1, 1));
 }

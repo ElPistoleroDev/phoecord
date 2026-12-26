@@ -27,6 +27,8 @@ pub struct FakeVm {
     pub no_memory: AtomicBool,
     /// `turnFailed` throws.
     pub refuse_turns: AtomicBool,
+    /// `invoke` throws.
+    pub refuse_calls: AtomicBool,
     /// Runs inside Discord's `nativeDispatch` with the handle and the batch.
     pub in_dispatch: Mutex<Option<InDispatch>>,
     /// Runs whenever Java or Discord's Rust does, with none of the fake's locks held.
@@ -51,6 +53,8 @@ struct State {
     /// What Discord's `nativeDispatch` got, in order.
     dispatched: Vec<(jlong, Vec<u8>)>,
     destroyed: Vec<jlong>,
+    /// What Java got through `invoke` and `applyOps`, in order.
+    received: Vec<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -150,6 +154,7 @@ impl FakeVm {
             state: Mutex::default(),
             no_memory: AtomicBool::new(false),
             refuse_turns: AtomicBool::new(false),
+            refuse_calls: AtomicBool::new(false),
             in_dispatch: Mutex::new(None),
             outside: Mutex::new(None),
         }))
@@ -162,9 +167,12 @@ impl FakeVm {
     pub fn originals() -> Originals {
         Originals {
             call_object,
+            call_void: apply_ops,
             dispatch,
             destroy,
             turn_failed: TURN_FAILED,
+            invoke: INVOKE,
+            on_main: || ON_MAIN.with(std::cell::Cell::get),
         }
     }
 
@@ -251,6 +259,11 @@ impl FakeVm {
         std::mem::take(&mut self.state().dispatched)
     }
 
+    /// What Java got since the last call.
+    pub fn received(&self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.state().received)
+    }
+
     pub fn destroyed(&self) -> Vec<jlong> {
         self.state().destroyed.clone()
     }
@@ -264,6 +277,12 @@ impl FakeVm {
 }
 
 const TURN_FAILED: usize = 0x70;
+pub const INVOKE: usize = 0x10;
+
+thread_local! {
+    /// Whether this thread passes for the app's main one.
+    pub static ON_MAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// # Safety
 /// `env` came from [`FakeVm::env`].
@@ -426,16 +445,38 @@ unsafe extern "system" fn call_void_method_a(
 unsafe extern "system" fn call_object(
     env: *mut JNIEnv,
     host: jobject,
-    _method: jmethodID,
+    method: jmethodID,
     args: *const jvalue,
 ) -> jobject {
+    assert_eq!(method as usize, INVOKE);
     // SAFETY: see above; `args` holds one `byte[]`.
     let (mut state, vm, frame) = unsafe { (clean(env), vm(env), (*args).l) };
     state.object(host);
     let bytes = state.bytes(frame).clone();
+    state.received.push(bytes.clone());
     drop(state);
     vm.ran_outside();
+    if vm.refuse_calls.load(Ordering::Relaxed) {
+        vm.throw();
+        return ptr::null_mut();
+    }
     vm.array(&bytes)
+}
+
+/// `GuestHost.applyOps`.
+unsafe extern "system" fn apply_ops(
+    env: *mut JNIEnv,
+    host: jobject,
+    _method: jmethodID,
+    args: *const jvalue,
+) {
+    // SAFETY: see above; `args` holds a `byte[]` and an `int`.
+    let (mut state, vm, frame, len) = unsafe { (clean(env), vm(env), (*args).l, (*args.add(1)).i) };
+    state.object(host);
+    let bytes = state.bytes(frame)[..len as usize].to_vec();
+    state.received.push(bytes);
+    drop(state);
+    vm.ran_outside();
 }
 
 unsafe extern "system" fn dispatch(
