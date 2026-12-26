@@ -8,8 +8,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 
 | | Count |
 |:--|--:|
-| Works over the bridge | 23 |
-| Needs something first | 15 |
+| Works over the bridge | 30 |
+| Needs something first | 8 |
 | Makes no sense on a phone | 1 |
 
 ## What a plugin has here
@@ -22,8 +22,9 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | `setting` | what is set on PhoeCord's page in Discord's settings (5.4.1), else the default. Texts and lists can only be read there: they come from `config.toml` |
 | `log` | nowhere: it goes to `tracing`, which nobody reads here |
 | `notify` | one line in the loader's log, with the title only. The user sees nothing |
-| `rest` | from a timer of a plugin that asks; from any other event an error at once ("Requests of our own to Discord") |
-| `rest_files`, `fetch`, `fetch_with` | an error |
+| `rest` | from a timer of a plugin that asks, and in a request or page that is held for the plugin ("Answered later"); from any other event an error at once ("Requests of our own to Discord") |
+| `fetch`, `fetch_with` | from the same places, by the desktop's rules ("Other sites") |
+| `rest_files` | an error |
 | `emit_send` (frames for Discord) | dropped and counted |
 | `Event::Send`: what the client itself sends to the gateway | not seen. So the desktop's change of `IDENTIFY` is missing too, and `READY` leaves out the channels and roles of the servers in the client's cache (`phoecord_transport::full_ready`) |
 
@@ -40,10 +41,10 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | ClearURLs | req | settings | works, **on** | |
 | FakeProfileThemes | ans | settings | works, **on** | |
 | FixCodeblockGap | ans, gw | nothing | works, **on** | |
-| FixEmbeds | req, ans, gw | settings; `fetch_with`, `emit_dispatch`, timers for `fixReceived` | works, **on** | Links you send. The option `fixReceived` (off by default) needs `fetch` |
+| FixEmbeds | req, ans, gw | settings; `fetch_with`, `emit_dispatch`, timers for `fixReceived` | works, **on** | Links you send. The option `fixReceived` (off by default) puts previews on messages you receive, a moment later; the site then learns the links and the phone's address |
 | iLoveSpam | ans, gw | nothing | works, **on** | |
 | ImageLink | ans, gw | nothing | works, **on** | |
-| NoBlockedMessages | ans, gw | settings; `rest` for `filter_history` | works, **on** | Learns whom you block from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. The option `filter_history` (off by default) needs `rest` before the page is shown, or a page gets short and the client may stop loading. Push notifications are Discord's and still come |
+| NoBlockedMessages | ans, gw | settings; `rest` for `filter_history` | works, **on** | Learns whom you block from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. With the option `filter_history` (off by default) a full page that loses a message is held and filled up. Push notifications are Discord's and still come |
 | NoProfileThemes | ans | nothing | works, **on** | |
 | NoReplyMention | req, ans, gw | settings, `log` | works, **on** | As on the desktop, the @ switch of the reply bar shows ON all the same |
 | NormalizeMessageLinks | req | nothing | works, **on** | |
@@ -52,24 +53,24 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | StickerPaste | req | `emit_dispatch`, `t` | works, **on** | A held sticker lives in memory: Android closing the app drops it |
 | Unindent | req | nothing | works, **on** | |
 | WriteUppercase | req | settings, `t` | works, **on** | |
-| BlockKeywords | ans, gw | settings, `notify`; `rest` to fill up a page | needs its options, then `rest` | Without words it does nothing. New messages need no `rest`, loaded pages do |
+| BlockKeywords | ans, gw | settings, `notify`; `rest` to fill up a page | works, **on** | Without words it does nothing. They cannot be typed on the settings page yet, so `/phoecord blockword action:add word:…` keeps the list; the desktop does not have this command. Push notifications still come |
 | TextReplace | req | settings, `log` | needs its options | Without rules it does nothing |
-| FixImagesQuality | ans, gw | settings | needs its options | Its network part is the option `originalImagesInChat`, off by default. The default mode is a hook of the desktop's |
+| FixImagesQuality | ans, gw | settings | works, **on** | Does something only with its option `originalImagesInChat`, which its text says. The default mode of the desktop is a hook of the desktop's. Whether Android shows a picture from `cdn.discordapp.com` as it does one from the proxy has to be seen live |
 | KeywordNotify | gw | settings, `notify`, `kv`, `t` | needs its options and notifications | Also the full `READY`, for the names of servers and channels |
 | RelationshipNotifier | req, gw | `notify`, `t`, settings | needs notifications | Only while the app runs: what happened while it was closed is not reported, on the desktop neither |
 | GifNames | req | `kv`, `t`, settings | works, **on** | `/phoecord gifname` keeps the list of names. With the plugin off the command only says so |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
-| BetterSearch | req | `request_query`, `rest` | needs a request that is answered later | It answers the client's search with Discord's answer to another one |
-| CustomCommands | req | `kv`, `t`, `rest` | needs a request that is answered later | `/phoecord tags` and a tag shown only to you work without it; sending a tag does not |
-| FriendInvites | req | `rest`, `t` | needs a request that is answered later | The command's answer is what Discord said |
+| BetterSearch | req | `request_query`, `rest` | works, **on** | The search is held until Discord has answered the better one. The filters are typed; the search box does not offer them |
+| CustomCommands | req | `kv`, `t`, `rest` | works, **on** | `/phoecord tags` and `/phoecord tag` are held |
+| FriendInvites | req | `rest`, `t` | works, **on** | Its three commands are held. What the client itself sends to make an invite is not known, `{}` is assumed, as on the desktop |
 | NewGuildSettings | gw | `rest`, `kv`, timers, settings | works, **on** | Knows the servers you are in from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. A request that fails is not repeated, as on the desktop. `/phoecord newguildsettings` is not there |
-| SpotifyShareCommands | req, gw, out | `rest`, `t` | needs a request that is answered later | What you hear on another device comes in `SESSIONS_REPLACE`; what this client says itself is not seen |
+| SpotifyShareCommands | req, gw, out | `rest`, `t` | works, **on** | Knows what you hear from `SESSIONS_REPLACE` only, not from what this client says itself: after a start it waits for the next one, at a change of the track |
 | ValidReply | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the replies are filled a moment after it is shown, three at most, as on the desktop |
 | ValidUser | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the names come a moment after it is shown |
-| petpet | req | `rest`, `rest_files`, `fetch`, `t` | needs `rest` with files, `fetch` and a request that is answered later | |
-| Dearrow | ans, gw | `fetch`, `emit_dispatch`, timers, settings | needs `fetch` | |
-| MusicRichPresence | gw, out | `fetch_with`, `emit_send`, timers, settings | needs `fetch`, `emit_send`, `out` and its options | |
+| petpet | req | `rest`, `rest_files`, `fetch`, `t` | needs `rest` with files | The rest is there now |
+| Dearrow | ans, gw | `fetch`, `emit_dispatch`, timers, settings | works, **on** | A page does not wait for it: the titles come a moment later. The site learns the ids of the videos and the phone's address |
+| MusicRichPresence | gw, out | `fetch_with`, `emit_send`, timers, settings | needs `emit_send`, `out` and a way to type its options | |
 | VoiceRejoin | gw, out | `emit_send`, timers, `kv`, settings | needs `emit_send` and `out` | |
 | GameActivityToggle | out | nothing | makes no sense | It takes "Playing" out of the presence this client sends. The desktop client finds running games, the phone has nothing to hide; what a PC sends is hidden on the PC. That a phone sends no game is my understanding, not read in the code |
 
@@ -87,7 +88,7 @@ Seeing what the client sends needs less: `Bridge::wants` and `on_invoke` get eve
 
 ## Requests of our own to Discord
 
-I chose Phoenix's own `Networking.request` for `Host::rest` (the other ways were a Java client through JNI and an HTTP client in our library). The connection, its certificates and its proxy are the app's, and nothing is added to the library. `fetch` to other sites stays an error.
+I chose Phoenix's own `Networking.request` for `Host::rest` (the other ways were a Java client through JNI and an HTTP client in our library). The connection, its certificates and its proxy are the app's, and nothing is added to the library. `fetch` to other sites goes another way ("Other sites").
 
 `Host::rest` waits for its answer. The answer arrives through `nativeDispatch` on `wasm-guest`, and most plugin events run on that same thread, so the rule everything else follows is: **no wait on a thread of Discord's, and no wait with a lock of ours.**
 
@@ -96,6 +97,7 @@ I chose Phoenix's own `Networking.request` for `Host::rest` (the other ways were
 | Event | Thread | Lock (`Calls::order`) | `rest` |
 |:--|:--|:--|:--|
 | Requests, answers, gateway events | the caller's, mostly `wasm-guest` | held | refused at once |
+| Requests and pages held for a plugin ("Answered later") | `phoecord-asks` | **not held** | waits |
 | Timers of plugins that never ask | `phoecord` | held | refused at once |
 | Timers of the plugins that ask (`engine.rs`, `asks`), and every timer of `late.rs` | `phoecord-asks` | **not held** | waits |
 
@@ -137,7 +139,7 @@ Our request repeats one of the client's. The fields we do not know are copied fr
 
 - **NewGuildSettings** asks from a timer only: works as it is. It knows which servers are new from `READY`, so it starts to work after Discord is opened again.
 - **ValidUser** and **ValidReply** ask from a timer for new messages. For a loaded page the desktop asks while the page waits, which is refused here, so there the page goes on as it is and the message is mended a moment later, like a new one. That is a small change in both plugins, taken only when `rest` answers with the refusal above.
-- **Left out:** BetterSearch gives the client Discord's answer to another request, so the client's own request would have to be held and answered later. FriendInvites, CustomCommands and SpotifyShareCommands ask inside a slash command and show the result as its answer. The options of NoBlockedMessages and BlockKeywords that fill up a page have to do it before the client sees the page. All of these need a request that is answered later, which is not built.
+- What has to ask before its event goes on: "Answered later" below.
 
 ### To be looked up in the app
 
@@ -148,6 +150,19 @@ Nothing here could be checked against the app's Java. The code does not need the
 3. **`@http`:** one event per request, or several? Which fields has a failed one? We wait for the first with a `status` and throw the others away.
 4. **The number:** does Java accept every number up to `0x7fff_ffff`, and does it keep the open requests per `GuestHost`? How does Rust count its own?
 5. **What `invoke` returns** when Java does not take a request: an exception, or a direct reply (kind 2)? A reply is ignored now, and the request runs into its time limit.
+
+## Other sites
+
+`Host::fetch` and `fetch_with` go out from `phoecord-asks` with a client of our own, `ureq` with `rustls` as in the desktop's loader. Not over `Networking.request`: that is Discord's connection, and what Java adds to its requests is not known.
+
+- **Rules** (`net_rules`, the desktop's): HTTPS on port 443 to the hosts the plugin's manifest names or the user has allowed in `config.toml` (`fetch_hosts`), no credentials in the address or the headers, 1 MB out and 16 MB in, 15 s in all and never past the time limit of the event. No redirects, no cookies, nothing of Discord's session, `PhoeCord/<version>` as the user agent.
+- **Where:** only where `rest` may wait. Elsewhere it is refused with the same words, and a plugin that knows them (`late::asks_later`) comes back with a timer.
+- **Certificates** are Mozilla's list, built in (`webpki-roots`). Android's store is not asked, so no Java is needed, and a certificate the user has installed does not count. The list is as old as our build.
+- **Cryptography** is `ring`, not the `aws-lc` that `ureq` takes by itself: it is smaller, and `phoecord-proxy` uses it already. `rustls` calls it deprecated since it has no post-quantum key exchange; the connections are ordinary TLS 1.3 and 1.2.
+- **Size:** `libpcl.so` (release, stripped) grows from 8.56 to 10.37 MB, 3.49 to 4.41 MB when packed, measured on CI with the NDK on 26.12.2026. What is held adds 0.16 MB to the 8.40 MB before.
+- **Not done:** a proxy set in Android is not used. A VPN is, since it takes all of the app's connections.
+
+One thread does it all: while a site is slow, held searches and pages wait behind it, up to their own limit. Dearrow leaves its site alone for five minutes after one failure, FixEmbeds a mirror for as long as it says.
 
 ## Answered later
 
@@ -207,7 +222,7 @@ Everything else runs as before, on Discord's thread.
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
 
-1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 24 plugins, readable to the end.
+1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 31 plugins, readable to the end.
 2. **MessageLogger.** On the second device edit a message twice, then delete another. In the emulator leave the channel, open it again: the earlier versions and "Deleted" are still there. Close the app and open it: the kept messages are gone (`keepAcrossRestarts` is off), and nothing is shown twice. Edit a message of your own that has lines under it: the lines must not go out with it.
 3. **Text you send.** Switch on ClearURLs, NormalizeMessageLinks, Unindent, AnsiColors, WriteUppercase, FixEmbeds, one at a time. Send and then edit: `https://example.com/?utm_source=a&b=1`; a `canary.discord.com` message link; an indented code block; an `ansi` block with `[0;31mred`; `hello. you`; a link to a post on X. Look at the result on the **second device**. Send each once more with a picture attached: text changed, picture whole.
 4. **SendTimestamps.** Set the emulator to a time zone far from UTC, start Discord, send `` `12:30` ``: it must say 12:30 there. Change the time zone while Discord runs and send again.
@@ -225,4 +240,14 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Before a request is answered: switch the network off (`adb shell cmd connectivity airplane-mode enable`), open a channel with such a mention, press Home, wait a minute, come back, switch it on. Discord never stands still, and the name comes within a few seconds.
     - Open the share window (share a picture from the gallery to Discord) and close it while ValidUser works: no crash, no message that hangs.
     - Two accounts in the account switcher: a mention in a server only one of them is in gets its name.
-12. **All 24 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+12. **Held requests and pages.** The log says `requests held for a plugin` or `pages held for a plugin`; `held too long, gone on unchanged` must stay away.
+    - BetterSearch: search `slop:3 hello` in a channel: results come, and the log has one held request. `hello` alone is not held.
+    - FriendInvites: `/phoecord view-friend-invites`, then `create-friend-invite`, then `revoke-friend-invites`: each answers after a moment, only for you, and no "thinking" row stays.
+    - CustomCommands: `/phoecord tags action:create name:hi message:hello {{who}}`, then `/phoecord tag name:hi args:who=you`: the second device gets `hello you`, once.
+    - SpotifyShareCommands: play a track on another device that shares its status, skip to the next one, `/phoecord track`: the link is sent.
+    - BlockKeywords: `/phoecord blockword action:add word:banana`. The second device sends it: nothing shows. In a channel with more than 100 messages and a few of those, scroll up to the beginning: no gap at which loading stops. The same with NoBlockedMessages, "filter history" on, and a blocked account.
+    - While such a page loads (leave the channel and come back) the second device sends a message and deletes another: the new one is there, the deleted one is not.
+    - Airplane mode, then a search with a filter: after 10 s at most the client shows its own error or empty result. Off again: the next search works.
+    - Close the share window while a search with a filter runs in it: no crash.
+13. **Pictures and other sites.** FixImagesQuality with its option: an attached photo opens and shows in chat, a GIF moves. Dearrow: a YouTube link from the second device gets another title after a moment, and so do the ones on a loaded page. FixEmbeds with the option for received messages: a link to a post on X without a preview gets one.
+14. **All 31 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
