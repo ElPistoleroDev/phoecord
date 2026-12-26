@@ -132,10 +132,14 @@ pub struct Screens {
     log: Log,
 }
 
+const MAX_UNREAD: usize = 8;
+
 /// Lines for the log, each once.
 #[derive(Default)]
 struct Log {
     said: HashSet<String>,
+    /// Batches that could not be read; only the first [`MAX_UNREAD`] are described.
+    unread: usize,
     lines: Vec<String>,
 }
 
@@ -296,7 +300,13 @@ impl Screens {
             g.off = true;
         }
         let Some(ops) = ops::decode(batch) else {
-            log.say("settings page: a batch of drawing operations cannot be read".into());
+            log.unread += 1;
+            if log.unread <= MAX_UNREAD {
+                let stops = ops::stops_at(batch);
+                log.say(format!(
+                    "settings page: a batch of drawing operations cannot be read: {stops}"
+                ));
+            }
             // What it did to the lists we follow is not known. The way back from our page is kept.
             g.navigators
                 .forget(g.shown.as_ref().map(|shown| shown.navigator));

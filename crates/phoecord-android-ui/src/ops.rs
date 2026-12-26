@@ -120,9 +120,19 @@ pub enum Op<'a> {
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// The kind of the value begun last.
+    kind: Option<u8>,
 }
 
 impl<'a> Reader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Reader {
+            bytes,
+            at: 0,
+            kind: None,
+        }
+    }
+
     fn left(&self) -> usize {
         self.bytes.len() - self.at
     }
@@ -174,7 +184,9 @@ impl<'a> Reader<'a> {
         if depth > MAX_DEPTH {
             return None;
         }
-        Some(match self.u8()? {
+        let kind = self.u8()?;
+        self.kind = Some(kind);
+        Some(match kind {
             0 => Value::Null,
             1 => Value::Bool(false),
             2 => Value::Bool(true),
@@ -294,10 +306,7 @@ impl<'a> Reader<'a> {
 /// The operations of a batch, each with the bytes it takes there. `None`: not one we understand
 /// from its first to its last byte.
 pub fn decode(batch: &[u8]) -> Option<Vec<(Range<usize>, Op<'_>)>> {
-    let mut reader = Reader {
-        bytes: batch,
-        at: 0,
-    };
+    let mut reader = Reader::new(batch);
     if reader.u8()? != VERSION {
         return None;
     }
@@ -310,9 +319,32 @@ pub fn decode(batch: &[u8]) -> Option<Vec<(Range<usize>, Op<'_>)>> {
     Some(ops)
 }
 
+/// Where [`decode`] stops in `batch`, for the log: numbers only, nothing of what is on the screen.
+pub fn stops_at(batch: &[u8]) -> String {
+    let mut reader = Reader::new(batch);
+    let version = reader.u8();
+    if version != Some(VERSION) {
+        return format!("version {version:?}");
+    }
+    let mut before = None;
+    while reader.left() > 0 {
+        let from = reader.at;
+        reader.kind = None;
+        if reader.op().is_none() {
+            let (op, value) = (batch[from], reader.kind);
+            let (at, len) = (reader.at - from, batch.len() - from);
+            return format!(
+                "operation {op} after {before:?}, last value kind {value:?}, at byte {at} of {len}"
+            );
+        }
+        before = Some(batch[from]);
+    }
+    "nowhere".into()
+}
+
 /// One value that takes all of `bytes`.
 pub fn value(bytes: &[u8]) -> Option<Value<'_>> {
-    let mut reader = Reader { bytes, at: 0 };
+    let mut reader = Reader::new(bytes);
     let value = reader.value(0)?;
     (reader.left() == 0).then_some(value)
 }
@@ -545,6 +577,16 @@ mod tests {
         assert_eq!(decode(&[]), None);
         assert_eq!(decode(&[2, 8]), None, "another version");
         assert_eq!(decode(&[1, 11]), None, "another operation");
+        assert_eq!(stops_at(&[2, 8]), "version Some(2)");
+        assert_eq!(
+            stops_at(&[1, 8, 11, 0]),
+            "operation 11 after Some(8), last value kind None, at byte 1 of 2"
+        );
+        // An update of view 1 whose only value has a kind nobody knows.
+        assert_eq!(
+            stops_at(&[1, 2, 1, 0, 0, 0, 1, 0, 5, 0, 99]),
+            "operation 2 after None, last value kind Some(99), at byte 10 of 10"
+        );
         // Four thousand million children, and a value nested without end.
         assert_eq!(decode(&[1, 3, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]), None);
         let mut deep = vec![1, 7, 1, 0, 0, 0];
