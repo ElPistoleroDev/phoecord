@@ -84,22 +84,69 @@ MessageLogger and the command plugin are not network plugins by that table; both
 
 Seeing what the client sends needs less: `Bridge::wants` and `on_invoke` get every call already, so with the first point known `IDENTIFY` and the presence can be read and changed there. That gives the full `READY` as well, so I would do it first: it opens OverrideForumDefaults and the names in KeywordNotify, and `emit_send` after it VoiceRejoin.
 
-## Requests of our own to Discord: the ways
+## Requests of our own to Discord
 
-`Host::rest` waits for its answer, and that is the hard part here. Plugins run under one lock (`Calls::plugins`), mostly on Discord's `wasm-guest` thread, and answers come back through `nativeDispatch` on that same thread. A plugin that waits there for `@http` would wait for itself.
+I chose Phoenix's own `Networking.request` for `Host::rest` (the other ways were a Java client through JNI and an HTTP client in our library). The connection, its certificates and its proxy are the app's, and nothing is added to the library. `fetch` to other sites stays an error.
 
-| | A. Phoenix's own `Networking.request` | B. A Java client through JNI (`HttpURLConnection`) | C. An HTTP client in our library |
+`Host::rest` waits for its answer. The answer arrives through `nativeDispatch` on `wasm-guest`, and most plugin events run on that same thread, so the rule everything else follows is: **no wait on a thread of Discord's, and no wait with a lock of ours.**
+
+### Which events may ask
+
+| Event | Thread | Lock (`Calls::order`) | `rest` |
 |:--|:--|:--|:--|
-| How | A frame of ours with a request number of ours; its `@http` answer is taken out of the batch before Rust sees it | Our thread calls Java and waits | Rust with its own TLS, as the desktop's proxy does |
-| Headers and session | Taken from the client's last request of that account, kept in memory | The same | The same |
-| Connection | The app's own `OkHttp` | Android's own, with the system's certificates and proxy | Ours; the library grows |
-| Waiting | Needs work: the plugin must run on a thread of ours without the lock, and the client's request it is about is held and answered later | Simple, but the app stands still while a plugin waits on `wasm-guest` | As B |
-| `fetch` to other sites | Possible, but the app's client is not meant for it | Fits well | Fits well |
-| Not known yet | Whether Java takes the call from our thread, and which numbers Rust never uses | Little | Building and maintaining TLS for Android |
+| Requests, answers, gateway events | the caller's, mostly `wasm-guest` | held | refused at once |
+| Timers of plugins that never ask | `phoecord` | held | refused at once |
+| Timers of the plugins that ask (`engine.rs`, `asks`), and every timer of `late.rs` | `phoecord-asks` | **not held** | waits |
 
-What I would take: **A for Discord and B for `fetch`**. In A only the plugins that ask from a timer come first (NewGuildSettings, and the late lookups of ValidReply and ValidUser): there nothing of the client's is held up. The commands and BetterSearch need a request that is answered later, which is the second step. B alone is the fastest to build, at the price of a frozen screen on a slow network.
+- Only the thread `phoecord-asks` can wait. It says so itself, in a thread-local; everywhere else `rest` gives `only a timer can wait for Discord's answer on Android`. That is said before the plugin's budget of calls is touched, so a refusal costs the plugin nothing.
+- That thread runs one timer after the other. Plugins already bear a timer beside a gateway event: on the desktop the two run on different threads as well.
+- What a timer queues is put away under the lock after it has ended, as for the other thread.
 
-**Not decided. I choose before anything of it is built.**
+### The way of one request
+
+1. `net_rules::NetState::begin_rest` checks route, method, limits and session, as on the desktop. The session comes from the client's own requests on the bridge, in memory only.
+2. The request is put into a list with a number of ours, and `turnFailed()` asks the guest for a turn.
+3. At the end of the next `nativeDispatch` of that guest, on Discord's thread and outside any call of Rust's, we call `GuestHost.invoke` with the frame, as the settings page does with its drawing. So it is not necessary to know whether Java takes the call from another thread. Our own hook does not see it: plugins do not get each other's requests, as on the desktop.
+4. `phoecord-asks` sleeps on a condition variable meanwhile.
+5. The `@http` with our number is taken out of its batch before plugins or Rust see it, and before `Calls::order` is taken. A batch with nothing else in it does not reach Rust at all.
+6. `end_rest` learns the limits; a 401 clears the session.
+
+### The frame
+
+Our request repeats one of the client's. The fields we do not know are copied from its newest API request of the same account (one with a body for one with a body, if there was one); the number, the method, the URL and the headers are ours. The headers are those the desktop sends: `authorization`, `net_rules::KEPT` and `content-type` with a body. Before the client's first request with a token there is no session and `rest` says so.
+
+### What can go wrong
+
+| Case | What happens |
+|:--|:--|
+| No answer | 15 s (`net_rules::TIMEOUT`) from the call of `rest` to the last byte, the wait for the turn included. All requests of one timer event together get 30 s, after that each fails at once, so one plugin cannot hold up the others for minutes |
+| Discord in the background, no turn comes | The same limit. A request that was not sent by then is taken off the list and never sent |
+| An answer after the limit | Its number is remembered, so it is still taken out and thrown away |
+| The guest is destroyed | Its requests end at once with an error; `nativeDestroy` waits for nobody |
+| The turn is refused, or Java throws at `invoke` | An error at once |
+| No network | Java's status 0 is an error, without Java's text |
+| Two guests | Each request belongs to one guest (the newest that sent something as this account). Numbers, turns and answers are looked up by guest |
+| Our number and Rust's | Ours go up from `0x4000_0000` and jump half the range away when Rust's newest comes near. If Rust all the same uses the number of a request of ours that is still open, Rust's request does not go out: it gets status 0, a failed connection, and can try again |
+| A plugin that is switched off while it waits | Its answer comes, its later timers do not |
+| A plugin that panics | As anywhere: it is off for the session, the thread goes on |
+
+**Locks.** The list of requests has a lock of its own, a leaf: nobody takes another one, calls a plugin, Java or Rust with it. The waiting thread holds no lock of ours. What is left is a lock *inside a plugin*: one that calls `rest` with its own state locked would stop Discord's thread at its next event. The three plugins below ask without it, and a test sends them an event while their request is open.
+
+### What it opens
+
+- **NewGuildSettings** asks from a timer only: works as it is. It knows which servers are new from `READY`, so it starts to work after Discord is opened again.
+- **ValidUser** and **ValidReply** ask from a timer for new messages. For a loaded page the desktop asks while the page waits, which is refused here, so there the page goes on as it is and the message is mended a moment later, like a new one. That is a small change in both plugins, taken only when `rest` answers with the refusal above.
+- **Left out:** BetterSearch gives the client Discord's answer to another request, so the client's own request would have to be held and answered later. FriendInvites, CustomCommands and SpotifyShareCommands ask inside a slash command and show the result as its answer. The options of NoBlockedMessages and BlockKeywords that fill up a page have to do it before the client sees the page. All of these need a request that is answered later, which is not built.
+
+### To be looked up in the app
+
+Nothing here could be checked against the app's Java. The code does not need the answers to run, but it is a guess where they differ:
+
+1. **All fields of the arguments of `Networking.request`.** We read `id`, `method`, `url`, `headers` and copy the rest. Is one of the rest about this one request (a length, a file to upload, "send the answer in pieces")? Is one needed only when there is a body?
+2. **The list of response headers** a request asks for: which field, and does the client ask for `retry-after` and `x-ratelimit-*`? Without them we know a limit only from a 429's body.
+3. **`@http`:** one event per request, or several? Which fields has a failed one? We wait for the first with a `status` and throw the others away.
+4. **The number:** does Java accept every number up to `0x7fff_ffff`, and does it keep the open requests per `GuestHost`? How does Rust count its own?
+5. **What `invoke` returns** when Java does not take a request: an exception, or a direct reply (kind 2)? A reply is ignored now, and the request runs into its time limit.
 
 ## The emulator test plan
 
