@@ -68,7 +68,7 @@ Seen on 359024 only while a chat's history was scrolled, never when a menu, a pr
 | Not known | Whether they do; whether colours are also set by Java, by pictures or by gradients; whether a change of the theme repaints views or draws them anew; whether an animation brings a colour of its own (its program is stepped over, never read) |
 | The smallest question | Open a chat and Settings: what do the lines `colours:` say; then change the theme: is it "changed (… in colour)" or "views made" |
 
-## What can be built now: nothing
+## What could be built before the recorder had answered: nothing
 
 (Since then the recorder has run on 359.24, and the colours are built: [`android-colors.md`](android-colors.md).)
 
@@ -76,6 +76,44 @@ I looked at the two candidates.
 
 - **Colours.** Replacing a known number is safe for the app. But we know one grey of one screen. A dark theme made from that would paint Settings and leave the chat, or paint single boxes on it, and nobody could say which before looking. After the recorder's lines it is the first thing to build, and a small one.
 - **An extra entry.** The only list we know is Settings, and our row is there already. An entry anywhere else needs the name of that place, and one in a message's menu also the message.
+
+## The menu of a message: built
+
+`phoecord-android-ui/src/menu.rs`, after the recorder's answers for 359.24. **None of it has run in the app**: the tests use batches made by hand in the form the recorder described. What 359.24 showed:
+
+| | |
+|:--|:--|
+| The press | `rowLongPress` with `index` and `epoch`, on the `list` of the chat. That list has `first`, `count` and `epoch` |
+| The rows | In each the ids `message.content:<number>`, `message.author:`, `message.avatar:` and `message.timestamp:`, all with one number; a follow-up has the first only. A message just sent changes from a temporary number to its real one on the same view |
+| The menu | A `sheet` with groups; the rows in them are `message.actions.…` |
+
+**Which message.** The row is taken to be child `index - first` of the list. **This is the one guess**; it is how it works in build 356207. There is an entry only if all of this holds: every batch since the list was drawn could be read, `epoch` in the press is that of the list, the place is within its rows, all ids in the row have one number, and the menu comes within 3 seconds. The number is read at the press. Then the plugin has its say: MessageLogger's entries come only for a message it kept something of, and Translate and ViewRaw only for one whose channel was seen on the bridge. A page Discord shows from its own store without asking its servers is not seen, so there these two are missing. If the menu has "Edit" and the message is known to be somebody else's, there are none.
+
+**The look.** The group is made of copies of the views of one of Discord's groups in the same menu: its box, a plain row, the line between rows, the corners of the first and last row. If a part is missing or has another shape, the menu stays Discord's and one line says why: `message menu: …, no entries of plugins`.
+
+**A press** becomes `dismiss` on the sheet, the event Java sends when the user closes it, so Discord takes its menu away itself. Then the plugin hears of it. What asks Discord or a site runs on `phoecord-asks`.
+
+| Entry | For |
+|:--|:--|
+| MessageLogger: Remove Deleted Message | a message that was deleted and kept |
+| MessageLogger: Clear This Message's History | an edited one. The desktop's "Clear Message Logs" is not here: without a window that asks, one tap would clear everything |
+| Translate: Translate message | any whose channel is known; the answer is a message only you see |
+| ViewRaw: View Raw | the same |
+
+### Steps for the Mac
+
+Two test accounts A (on the emulator) and B, in a private channel, the recorder on (below). `adb logcat -s PhoeCord | grep 'message menu'` runs all the time.
+
+| | Step | Pass |
+|--:|:--|:--|
+| 1 | B sends `one` to `nine`, deletes `four`, edits `six`. A holds each of the nine | `four` alone has "Remove Deleted Message", `six` alone "Clear This Message's History", the others no group of ours. **An entry on a neighbour is a fail: stop and send the lines** |
+| 2 | Send the `message menu:` lines of step 1 | They hold `index`, `epoch`, the rows and `first`, never a number of a message |
+| 3 | The same two after scrolling 100 messages up and back, after B has sent one more, after another channel and back, and after turning the phone | As in 1. No group at all right after scrolling is allowed; note where |
+| 4 | A picture of the menu on `four`, in the dark and the light theme | The group is last and looks like the ones above it; the text is not cut |
+| 5 | Press "Remove Deleted Message" on `four`, "Clear This Message's History" on `six` | The menu closes as by Discord's own rows, `four` goes, `six` shows only its last text. Then hold another message: its menu opens as always |
+| 6 | Switch Translate and ViewRaw on. B sends `hola`. A holds it, presses "Translate message", then the same with "View Raw" | A message only A sees, with `hello`, then one with the JSON of `hola` and of no other message. The chat can be scrolled meanwhile |
+| 7 | Hold one of A's own messages right after it was sent, press "View Raw" | That message or no entry, never another |
+| 8 | All three plugins off, hold `six` | Discord's menu, no `message menu:` line but the recorder's |
 
 ## The recorder
 

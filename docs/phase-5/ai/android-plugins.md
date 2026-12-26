@@ -68,6 +68,9 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | SpotifyShareCommands | req, gw, out | `rest`, `t` | works, **on** | Knows what you hear from `SESSIONS_REPLACE` only, not from what this client says itself: after a start it waits for the next one, at a change of the track |
 | ValidReply | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the replies are filled a moment after it is shown, three at most, as on the desktop |
 | ValidUser | ans, gw | `rest`, `emit_dispatch`, timers, settings | works, **on** | On a loaded page the names come a moment after it is shown |
+| Translate | the menu of a message | `fetch_with`, `rest`, `t`, settings | works, **on** (5.4.3) | Only its entry "Translate message"; the answer is a message only you see. Google gets the text. Translating what you send stays off: a request cannot wait for another site. The languages are changed in `config.toml` |
+| ViewRaw | the menu of a message | `rest`, `t`, settings | works, **on** (5.4.3) | Only its entry; the answer is a message only you see, so the clipboard is not needed |
+| CopyFileContents | the menu of a message | `rest`, `fetch_with`, the clipboard | needs a `set_copier` | `ClipboardManager.setPrimaryClip` is a public method of a service, as the notifications of `notices.rs` are; not built. Of several files it would take the first, there is no window to choose in |
 | petpet | req | `rest`, `rest_files`, `fetch`, `t` | needs `rest` with files | The rest is there now |
 | Dearrow | ans, gw | `fetch`, `emit_dispatch`, timers, settings | works, **on** | A page does not wait for it: the titles come a moment later. The site learns the ids of the videos and the phone's address |
 | MusicRichPresence | gw, out | `fetch_with`, `emit_send`, timers, settings | needs `emit_send`, `out` and a way to type its options | |
