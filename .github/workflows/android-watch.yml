@@ -4,12 +4,18 @@ name: Discord build watch (Android)
 # one issue, "Discord build <version> (Android): ...", and one post in #discord-apk-builds through the
 # DISCORD_APK_BUILDS_WEBHOOK secret. The issue is also the memory: a version that has one is not
 # reported again. When somebody closes it as completed, the channel is told that PhoeCord works.
+# By hand with an answer in the channel: `gh workflow run android-watch.yml -f recheck=true`.
 # Why no locators are counted as in discord-watch.yml: see scripts/android_watch.py.
 
 on:
   schedule:
     - cron: "22,52 * * * *"
   workflow_dispatch:
+    inputs:
+      recheck:
+        description: "Read the Play Store and post the version again, also one reported before"
+        type: boolean
+        default: false
   issues:
     types: [closed]
 
@@ -35,6 +41,7 @@ jobs:
       - name: Report a new version
         env:
           GH_TOKEN: ${{ github.token }}
+          RECHECK: ${{ inputs.recheck }}
         run: |
           set -euo pipefail
           version=$(python -I scripts/android_watch.py version)
@@ -43,17 +50,23 @@ jobs:
           # Only the bot's own issues count: anybody can open one with such a title.
           # A failed request stops the run, so nothing is reported twice.
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
-            --jq '.[].title' > titles.txt
-          if grep -qF "$prefix:" titles.txt; then echo "$version was reported before"; exit 0; fi
-          link=$(jq -r .body report.json | gh issue create --title "$title" --body-file -)
-          if [ "$known" = true ]; then
-            gh issue close "$link" --reason completed
-            python -I scripts/discord_watch.py post --title "New Discord build: Stable $version (Android)" \
-              --desc "PhoeCord was tried on it and works." --kind ok --workflow android-watch.yml
+            --jq '.[] | "\(.html_url) \(.title)"' > issues.txt
+          link=$(grep -F " $prefix:" issues.txt | head -n 1 | cut -d' ' -f1 || true)
+          head="New Discord build"
+          if [ -n "$link" ]; then
+            if [ "$RECHECK" != true ]; then echo "$version was reported before"; exit 0; fi
+            head="Recheck"
           else
-            python -I scripts/discord_watch.py post --title "New Discord build: Stable $version (Android)" \
-              --desc "PhoeCord is **not checked** on it yet: [#${link##*/}]($link)." --url "$link" --kind missed --workflow android-watch.yml
+            link=$(jq -r .body report.json | gh issue create --title "$title" --body-file -)
+            if [ "$known" = true ]; then gh issue close "$link" --reason completed; fi
           fi
+          if [ "$known" = true ]; then
+            desc="PhoeCord was tried on it and works." kind=ok
+          else
+            desc="PhoeCord is **not checked** on it yet: [#${link##*/}]($link)." kind=missed
+          fi
+          python -I scripts/discord_watch.py post --title "$head: Stable $version (Android)" \
+            --desc "$desc" --url "$link" --kind "$kind" --workflow android-watch.yml
 
   checked:
     if: >-
