@@ -17,7 +17,7 @@ use phoecord_core::{Val, route::query_pairs};
 use phoecord_transport::{Effects, account};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 /// How long the client's request or page is held at most, the wait in the queue included.
@@ -60,6 +60,8 @@ struct Item {
     until: Instant,
     what: What,
     step: Step,
+    /// Ends with the item, for the plugins that still run on it.
+    alive: Arc<()>,
 }
 
 enum What {
@@ -134,6 +136,7 @@ impl Later {
             until: since + state.limit.unwrap_or(LIMIT),
             what,
             step: Step::Waiting,
+            alive: Arc::default(),
         };
         state.key += 1;
         state.items.push_back(item);
@@ -246,8 +249,8 @@ impl Later {
         state.late += late;
     }
 
-    /// The next item for the thread that may wait: its key, guest and time limit.
-    fn start(&self) -> Option<(u64, i64, Instant, Work)> {
+    /// The next item for the thread that may wait: its key, guest, time limit and life.
+    fn start(&self) -> Option<(u64, i64, Instant, Weak<()>, Work)> {
         let mut state = self.lock();
         let mut items = state.items.iter_mut();
         let item = items.find(|i| matches!(i.step, Step::Waiting))?;
@@ -256,7 +259,8 @@ impl Later {
             What::Request(frame) => Work::Request(frame.clone()),
             What::Page(page) => Work::Page(page.record.clone(), page.asked.clone(), page.status),
         };
-        Some((item.key, item.guest, item.until, work))
+        let alive = Arc::downgrade(&item.alive);
+        Some((item.key, item.guest, item.until, alive, work))
     }
 
     /// The plugins are done with item `key`. Too late, it is gone or let go already.
@@ -374,8 +378,8 @@ impl Bridge {
     /// [`waits_here`](crate::waits_here); it takes as long as Discord's answers do. The guest that
     /// has something to take afterwards; `None`: nothing is held.
     pub fn run_held(&self) -> Option<i64> {
-        let (key, guest, until, work) = self.later.start()?;
-        self.asks.event_ends(until - MARGIN);
+        let (key, guest, until, alive, work) = self.later.start()?;
+        self.asks.event_ends(until - MARGIN, Some(alive));
         let outcome = catch_unwind(AssertUnwindSafe(|| match work {
             Work::Request(frame) => request::run_held(self, &frame).map(Outcome::Request),
             Work::Page(record, asked, status) => {

@@ -5,8 +5,9 @@ use super::asks::Asked;
 use super::plugins::call;
 use super::*;
 use crate::{ToJava, waits_here};
+use phoecord_core::{Event, EventKind, Host, Verdict};
 use phoecord_plugins as p;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 const JSON: [(&str, &str); 1] = [("Content-Type", "application/json")];
 const PAGE: &str = "/channels/10/messages?limit=2";
@@ -596,5 +597,64 @@ fn a_hidden_message_is_not_the_last_one_of_a_private_channel() {
     assert!(told[1].ends_with("known: changed by a plugin"), "{told:?}");
     assert!(told[2].ends_with("not known: goes as it is"), "{told:?}");
     assert!(!told.concat().contains("bad"));
+    test.is_done();
+}
+
+/// Asks Discord inside a search, but not before it is told to.
+struct Slow {
+    manifest: phoecord_core::Manifest,
+    steps: std::sync::Mutex<Steps>,
+}
+
+/// It says that it runs, waits, and says what `rest` said.
+struct Steps {
+    runs: Sender<()>,
+    go: Receiver<()>,
+    says: Sender<Result<u16, String>>,
+}
+
+impl Plugin for Slow {
+    fn manifest(&self) -> &phoecord_core::Manifest {
+        &self.manifest
+    }
+    fn wants(&self, event: &EventKind) -> bool {
+        matches!(event, EventKind::RestRequest { route, .. } if route.ends_with("/search"))
+    }
+    fn waits(&self, _: &mut dyn Host, _: &Event<'_>) -> bool {
+        true
+    }
+    fn on_event(&self, host: &mut dyn Host, _: Event<'_>) -> Verdict {
+        let steps = self.steps.lock().unwrap();
+        steps.runs.send(()).unwrap();
+        steps.go.recv().unwrap();
+        let answer = host.rest("GET", "/users/@me", None).map(|a| a.status);
+        steps.says.send(answer).unwrap();
+        Verdict::Pass
+    }
+}
+
+#[test]
+fn what_is_held_for_a_gone_guest_does_not_ask_by_another() {
+    let (runs, running) = channel();
+    let (tell, go) = channel();
+    let (says, said) = channel();
+    let slow = Slow {
+        manifest: phoecord_core::Manifest::new("slow", "slow", "0", ""),
+        steps: std::sync::Mutex::new(Steps { runs, go, says }),
+    };
+    let test = holding(vec![Box::new(slow)], Vec::new());
+    let search = call(2, "GET", "/channels/10/messages/search", &[], b"");
+    assert_eq!(test.bridge.on_invoke(Some(GUEST), &search), Invoke::Held);
+    let next = GUEST + 1;
+    test.while_held(|turns| {
+        running.recv().unwrap();
+        test.bridge.closed(GUEST);
+        // Another window, signed in to the same account.
+        test.request(Some(next), 1, TOKEN, "GET", "/users/@me");
+        tell.send(()).unwrap();
+        let answer = said.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(answer.unwrap_err().contains("closed the window"));
+        assert!(turns.try_recv().is_err() && !test.bridge.has_asks(next));
+    });
     test.is_done();
 }

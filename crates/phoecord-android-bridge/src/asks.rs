@@ -16,7 +16,7 @@ use phoecord_transport::host::Network;
 use phoecord_transport::net_rules::{self, MAX_BODY, NetState, RestCall, TIMEOUT};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 /// What `rest` says where it cannot wait. Plugins know it by its start
@@ -57,6 +57,8 @@ struct Waiter {
     turn: Turn,
     /// When the event that runs has waited [`EVENT_LIMIT`].
     until: Cell<Option<Instant>>,
+    /// The held item the event is about ([`crate::later`]); without it, nobody wants the answer.
+    held: RefCell<Option<Weak<()>>>,
 }
 
 thread_local! {
@@ -68,7 +70,8 @@ thread_local! {
 /// Discord's threads take while a plugin runs on it.
 pub fn waits_here(turn: Turn) {
     let until = Cell::new(None);
-    WAITER.with(|w| *w.borrow_mut() = Some(Waiter { turn, until }));
+    let held = RefCell::new(None);
+    WAITER.with(|w| *w.borrow_mut() = Some(Waiter { turn, until, held }));
 }
 
 /// A request of a plugin's to another site, checked and ready to send as it is. No `Debug`: what it
@@ -309,14 +312,15 @@ impl Asks {
 
     /// An event starts on the thread that may wait.
     pub(crate) fn event_starts(&self) {
-        self.event_ends(Instant::now() + self.limits.1);
+        self.event_ends(Instant::now() + self.limits.1, None);
     }
 
     /// The event that runs on the thread that may wait does so until then at most.
-    pub(crate) fn event_ends(&self, until: Instant) {
+    pub(crate) fn event_ends(&self, until: Instant, held: Option<Weak<()>>) {
         WAITER.with(|w| {
             if let Some(waiter) = &*w.borrow() {
                 waiter.until.set(Some(until));
+                *waiter.held.borrow_mut() = held;
             }
         });
     }
@@ -392,6 +396,8 @@ impl Asks {
         let method = wire::string(call.method).ok_or(NO_ROOM)?;
 
         let mut state = self.lock();
+        // Under the lock: until the item is gone, so is no guest ([`Bridge::closed`]).
+        still_wanted()?;
         let (guest, shape) = state
             .shape(token_user_id(&call.authorization))
             .ok_or(net_rules::NOT_SIGNED_IN)?;
@@ -601,6 +607,19 @@ impl Asks {
     }
 }
 
+/// Whether the event that runs here still has somebody who waits for it. A request for a guest that
+/// is gone would go out by another one of the same account.
+fn still_wanted() -> Result<(), String> {
+    let gone = |w: &Waiter| {
+        let held = w.held.borrow();
+        held.as_ref().is_some_and(|item| item.strong_count() == 0)
+    };
+    match WAITER.with(|w| w.borrow().as_ref().is_some_and(gone)) {
+        true => Err(GONE.into()),
+        false => Ok(()),
+    }
+}
+
 fn no_upstream(upstream: Option<&str>) -> Result<(), String> {
     match upstream {
         Some(u) if !u.trim().is_empty() => Err(NO_UPSTREAM.into()),
@@ -691,6 +710,7 @@ impl Network for Asks {
             return Err(why.into());
         }
         no_upstream(upstream)?;
+        still_wanted()?;
         let method = net_rules::check_method(method)?;
         let target = net_rules::fetch_target(allowed, url)?;
         let mut headers = net_rules::fetch_headers(headers)?;

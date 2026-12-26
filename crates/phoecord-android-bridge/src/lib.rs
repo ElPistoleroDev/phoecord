@@ -193,9 +193,10 @@ impl Bridge {
 
     /// The guest is destroyed, and its number may be given to another.
     pub fn closed(&self, guest: i64) {
+        // First what is held, or a plugin that runs on it asks by another guest.
+        self.later.closed(guest);
         self.guests.closed(guest);
         self.asks.closed(guest);
-        self.later.closed(guest);
     }
 
     /// What was dropped so far, for the log.
