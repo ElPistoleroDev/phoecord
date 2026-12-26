@@ -72,12 +72,14 @@ Read from the host library and the app's Java; the code is built and tested on a
 
 ## The settings page (5.4.1)
 
-A "PhoeCord" row in Discord's own Settings, and behind it a page with a switch for each plugin. Built and tested on a desktop against a small Java of our own; **not run on Android yet**. The code is `phoecord-android-ui`, the calls are in `phoecord-loader-android`.
+A "PhoeCord" row in Discord's own Settings, behind it a page with a switch for each plugin, and behind a plugin's row a page with its settings. The row, the first page and the switches work in an emulator ([`android-359024-live.md`](android-359024-live.md)); the pages of the plugins are tested on a desktop against a small Java of our own and **not run on Android yet**. The code is `phoecord-android-ui`, the calls are in `phoecord-loader-android`.
 
 - **Drawing.** Phoenix's Rust sends batches: a version byte, then operations that create, change, order and delete numbered views (`navigator`, `view`, `text`, `image`, `scroll` and others). Java sends events back in `nativeDispatch`: `00 00 00 00 01 01`, the view, the event, its value.
 - **The row.** The list of settings is known by its row `settings.row.logout`. The batch that draws it gets our views (numbers from `0x50000000` on) and a list of children with ours in it, right behind the search box. As Rust never learns of our row, every later change it makes to that list is written anew with ours in it.
 - **The page** is one more page on the navigator Settings are on. Back, by the arrow or by a gesture, is ours while the page is open. When Rust moves that navigator by itself, our page closes.
 - **A switch** writes `config.toml` and takes effect at once, like `/phoecord toggle`. `commands` is not in the list; the texts are those of `/phoecord plugins`. A plugin switched by the chat command while the page is open shows it after the next press or when the page is opened again.
+- **A plugin's settings.** A plugin that has some has two places to press in its row: the text with the arrow opens its page, the switch switches it. They stand side by side, so that it does not matter which of two nested views Java gives a press to. The settings, their names and defaults are the desktop's (`phoecord_plugins::settings`); a change goes into `config.toml` and to the running plugin as the desktop's tab does it (`Shared::persist`, `Engine::apply`). What is shown and what is not: "The settings of the plugins" below.
+- **Back** goes from a plugin's page to the list and from there to Discord's settings, by the arrow and by the system's button. Our pages are one or two on top of Rust's. When Rust moves the navigator by itself, both close.
 - **Threads.** Our drawing goes out at the end of a `nativeDispatch`, after Discord's own has returned: that is the thread `wasm-guest`, on which Rust draws too, so the two cannot cross and Rust is in no call. If that is not so (the main thread, Settings drawn on another thread, a dispatch inside a call), nothing is drawn or a later turn is asked for.
 - **Names.** Views have their own table of names, not the one of modules and methods: the numbers of properties and events are places in it. It is read from the dex at start, as the strings one method loads one by one, starting with `absolute` and `accessibilityActions`.
 - **Colours** are taken from the rows and the header Discord has just drawn, so the page fits the theme. When the theme is changed while Settings are open, ours follows only after Settings are opened again.
@@ -90,6 +92,25 @@ What stays bound to a build, and fails as above when it changes:
 - the id `settings.row.logout`, three levels below the list, and a list that is not a virtual one;
 - `GuestHost.applyOps([BI)V` and `invoke`;
 - the names of three pictures (`res://ic_mana_puzzle_piece`, `ic_mana_chevron_small_right`, `ic_mana_arrow_large_left`), sizes and the switch's colours. A wrong one looks bad but breaks nothing.
+
+### The settings of the plugins
+
+14 of the 24 plugins have settings, and all four forms are needed for them:
+
+| Kind | On the page |
+|:--|:--|
+| Yes or no | A switch |
+| One of a list | A group with a line for each option, the chosen one with a full circle |
+| Number | The number between a button for less and one for more: by 1 below 10, by 5 below 50, by 10 below 200, then by 50. None of these numbers declares limits; mine are those the plugins keep to in their code: 1 to 200 for the length of a random name, not below 0 for the rest |
+| Text, list of texts | Only shown, with the line "Cannot be changed here yet, only in PhoeCord's config.toml" |
+
+- **Typing is not built.** It needs the kind of view Discord types into, its properties, the events with the text, and what the keyboard and the focus want from it. None of that is in our notes, and names alone would not tell how they behave: it has to be read in the app first. `/phoecord` cannot set these either, it has only `plugins`, `toggle` and `gifname`. The file is `<files>/phoecord/config.toml` in the app's private folder, which a user reaches only on a rooted phone. It is read at the start and whenever something is switched. So for most people the 13 texts stay at their defaults: AnonymiseFileNames (`consistent`, `prefix`), ClearURLs (`extra_rules`), FixEmbeds (three hosts of one's own, `customRules`), MessageLogger (`ignoreUsers`, `ignoreChannels`, `ignoreGuilds`), NoReplyMention (`user_list`, `role_list`), WriteUppercase (`skipWords`).
+- **Left out**, because they do nothing here or do harm: `collapseDeleted` of MessageLogger (there are no rows of ours to fold up), `fixReceived` of FixEmbeds (needs `fetch`), `filter_history` of NoBlockedMessages (needs `rest` before the page is shown), and the option "Custom" of the mirrors of FixEmbeds, which is nothing without its text.
+- **In other words than on the desktop:** `deleteStyle` and `editHistory` of MessageLogger have two options each, since both looks of the desktop are one text here.
+- **Keys and passwords** are never shown, nor that there are any, by the desktop's list of words. No plugin here has one.
+- **Language:** English, like the rest of the page.
+
+Assumed about Discord, on top of what the first page has proved: that a navigator takes a second page of ours like the first, and says the number of the page it goes back to; that two views beside each other in one row are pressed separately; and that `text` and `color` of a text change with an update, as `background` and `translateX` of a view do. Where one is wrong a page looks wrong or a press does nothing; the first page and `/phoecord` stay as they are.
 
 ### To try in an emulator
 
@@ -108,7 +129,22 @@ What stays bound to a build, and fails as above when it changes:
 | Change the theme, open Settings again | Row and page have the new colours |
 | Close and open Settings ten times | One row each time, no `Discord draws from a second thread` in the log |
 
-Views have resource ids (`phoecord.entry`, `phoecord.no_track`, `phoecord.message_logger`, `phoecord.back`), so `adb shell uiautomator dump` finds them.
+The plugins' settings (5.4.1, second part), not tried yet:
+
+| Step | Expected |
+|:--|:--|
+| Open the page, press the switch of MessageLogger | It switches, no page opens. A plugin without an arrow (NoTrack) still switches wherever its row is pressed |
+| Press the text of MessageLogger | Its page opens: name in the header, description, then the settings; it scrolls to its end, nothing is cut off |
+| "Ignore my messages" on, then delete a message of one's own from another device | The switch moves at once; the message goes away. Off again: the next one stays |
+| "Edited messages": press the other option | The full circle moves to it, there is one in each group |
+| "Days to keep history": less down to 0, more up to 60 | 30, 25, 20, 15, 10, 9 … 0; at 0 the minus is pale and does nothing. The number between the buttons changes with each press |
+| "Ignored users (ids)" | "Empty" and the line about `config.toml`; a press does nothing |
+| Back by the arrow twice, then the same with the system's button (`adb shell input keyevent 4`) | Plugin, list, Discord's settings; the list is still scrolled to where it was |
+| Turn the screen, go home and return, open a link into Discord, all on a plugin's page | No crash, no page left over |
+| Restart Discord, open the page again | The values are as they were left; `adb logcat -s PhoeCord` has no new `settings page:` line but `ready` and `PhoeCord is in Settings` |
+| Open about 40 links to channels one after the other, then Settings | The row is there. If not, the log says which case it is: `their navigator was not seen` or `a change of them was not understood` |
+
+Views have resource ids (`phoecord.options.message_logger` opens a plugin, `phoecord.options.back` leaves it, `phoecord.message_logger.daysToKeep.less`; `phoecord.entry`, `phoecord.no_track`, `phoecord.message_logger`, `phoecord.back`), so `adb shell uiautomator dump` finds them.
 
 ## The event table
 

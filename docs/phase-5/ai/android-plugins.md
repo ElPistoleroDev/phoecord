@@ -19,7 +19,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | Requests and answers of the client, gateway events | yes, read and changed |
 | Messages with files (`multipart/form-data`) | yes: `payload_json` is replaced in place, no other byte changes |
 | `emit_dispatch` (events only this client sees), timers, `kv`, files, `config.toml`, `t` | yes |
-| `setting` | the defaults, until 5.4.1 has a page for them |
+| `setting` | what is set on PhoeCord's page in Discord's settings (5.4.1), else the default. Texts and lists can only be read there: they come from `config.toml` |
 | `log` | nowhere: it goes to `tracing`, which nobody reads here |
 | `notify` | one line in the loader's log, with the title only. The user sees nothing |
 | `rest` | from a timer of a plugin that asks; from any other event an error at once ("Requests of our own to Discord") |
