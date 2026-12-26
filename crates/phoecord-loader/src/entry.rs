@@ -4884,7 +4884,13 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
         force_owner_crown: config.is_enabled("force_owner_crown"),
         show_hidden_things: config.is_enabled("show_hidden_things"),
     };
-    let platforms = config.is_enabled("platform_indicators");
+    let platforms_on = config.is_enabled("platform_indicators");
+    let platform_flag =
+        |key| platforms_on && crate::worker::plugin_flag(&config, "platform_indicators", key, true);
+    if platform_flag("colorMobileIndicator") {
+        phones_surface(&nodes.phones, base, log);
+    }
+    let platforms = platform_flag("list");
     let voice_on = config.is_enabled("user_voice_show")
         && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
     let staff = config.is_enabled(staff_tags::PLUGIN_ID);
@@ -4995,6 +5001,67 @@ fn member_nodes_surface(base: usize, log: &Logger) -> bool {
         }
     }
 }
+
+/// PlatformIndicators' phone in every status (`colorMobileIndicator`): in the DM list, on the
+/// Friends page and the rest ([`crate::hooks::on_mobile`]), and in the member list's `rows`
+/// ([`crate::hooks::row_phone`]). Each part is on or off by itself.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn phones_surface(rows: &[phoecord_sigs::locate::rows::RowPhone], base: usize, log: &Logger) {
+    use crate::hook::{HookError, HookSet};
+    use crate::hooks::{on_mobile, row_phone};
+    if crate::hooks::skip::skipped("phones") {
+        return;
+    }
+    let Some(tweaks) = structural().map(|s| &s.targets.tweaks) else {
+        return log.log("phones in every status: off (no structural locators)");
+    };
+    let Ok(mut set) = crate::hook::global().lock() else {
+        return log.log("phones in every status: off (hook set poisoned)");
+    };
+    let know = || -> row_phone::Know {
+        let presences = phoecord_plugins::platform_indicators::shared_presences();
+        Box::new(move |user| row_phone::on_phone(&presences.indicators(user)))
+    };
+    let said = |what: &str, done: Result<(), String>| match done {
+        Ok(()) => log.log(&format!("phones in every status: {what} on")),
+        Err(e) => log.log(&format!("phones in every status: {what} off ({e})")),
+    };
+    let done = if rows.is_empty() {
+        Err("no row item decoded on this build".to_owned())
+    } else {
+        // SAFETY: the rows are their structural locator's answer for this image, as RVAs.
+        set.install_new(|set| unsafe { row_phone::prepare(set, base, rows, know()) })
+            .map_err(|e| e.to_string())
+    };
+    said("member list", done);
+    type Prepare<'a> = &'a dyn Fn(&mut HookSet, usize) -> Result<(), HookError>;
+    let parts: [(&str, &Result<usize, String>, Prepare<'_>); 3] = [
+        // SAFETY: each target is its structural locator's answer for this image.
+        (
+            "DM list and Friends",
+            &tweaks.on_mobile,
+            &|set, at| unsafe { on_mobile::prepare(set, at, know()) },
+        ),
+        // SAFETY: as above.
+        ("mark at rest", &tweaks.mark_at_rest, &|set, at| unsafe {
+            on_mobile::prepare_at_rest(set, at)
+        }),
+        // SAFETY: as above.
+        ("mark on the move", &tweaks.mark_shape, &|set, at| unsafe {
+            on_mobile::prepare_shape(set, at)
+        }),
+    ];
+    for (what, found, prepare) in parts {
+        let done = found.clone().and_then(|rva| {
+            set.install_new(|set| prepare(set, base + rva))
+                .map_err(|e| e.to_string())
+        });
+        said(what, done);
+    }
+}
+
+#[cfg(all(not(windows), target_arch = "x86_64"))]
+fn phones_surface(_rows: &[phoecord_sigs::locate::rows::RowPhone], _base: usize, _log: &Logger) {}
 
 /// PinDMs' saved pins, read when the list hooks go in (2.4.25): in an in-process launch `READY`
 /// goes past before the plugin sees any event, so without this the pinned DMs would move up only

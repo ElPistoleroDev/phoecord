@@ -295,6 +295,41 @@ fn the_voice_join_is_found_on_the_given_builds() {
     }
 }
 
+/// PlatformIndicators' phone in every status: the avatar picks the kind of its mark once on each
+/// given build, and the patch rewrites the test of the status there with one store.
+#[test]
+fn the_phone_mark_patch_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let patch = phoecord_sigs::locate::phone_mark::any_status(&ix)
+            .unwrap_or_else(|e| panic!("{name}: phone_mark: {e}"));
+        eprintln!("{name}: phone_mark at {:#x}: {patch:02x?}", patch.site);
+        assert!(patch.site % 64 + 4 <= 64, "{name}");
+        // The second avatar was read on 2.0.102170 only: older builds may not have it.
+        match phoecord_sigs::locate::phone_mark::any_status_view(&ix) {
+            Ok(view) => {
+                eprintln!("{name}: phone_mark_view at {:#x}: {view:02x?}", view.site);
+                assert!(view.site % 64 + 4 <= 64, "{name}");
+            }
+            Err(e) => eprintln!("{name}: phone_mark_view: {e}"),
+        }
+        match phoecord_sigs::locate::phone_mark::mark_shape(&ix) {
+            Ok(shape) => eprintln!("{name}: mark_shape at {shape:#x}"),
+            Err(e) => eprintln!("{name}: mark_shape: {e}"),
+        }
+        let rest = phoecord_sigs::locate::phone_mark::mark_at_rest(&ix)
+            .unwrap_or_else(|e| panic!("{name}: mark_at_rest: {e}"));
+        eprintln!("{name}: mark_at_rest at {rest:#x}");
+    }
+}
+
 /// ColorSighted (P.59): the function that cuts a status mark at rest and the geometry function of
 /// its animation are found exactly once on each given build; the patches rewrite the first one's
 /// `movzx eax, dl` and the second one's `mov ebx, r8d` and `test r8b, r8b`.
@@ -450,6 +485,7 @@ fn the_member_nodes_have_their_icon_leaf_on_the_given_builds() {
             .unwrap_or_else(|| panic!("{name}: no node SVG leaf"));
         eprintln!("{name}: {svg:x?}");
         assert!(svg.color + 8 <= svg.size && svg.size <= 0x100, "{name}");
+        eprintln!("{name}: {:x?}", nodes.phones);
     }
 }
 

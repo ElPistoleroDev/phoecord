@@ -23,6 +23,7 @@
 //! | MediaPlaybackSpeed | `voiceMessages` | the voice message button's list becomes one of eight speeds, 0.25 to 3, put in the bytes that a shorter check of the speed leaves free |
 //! | ShowAllMessageButtons | (enabled) | the flag that gives a message's hover bar its extra buttons no longer needs Shift: an `and` with the row's "Shift is held" mark becomes a `nop`; no card on the Plugins page |
 //! | ColorSighted | (enabled) | the function that cuts a status mark at rest and the one that shapes its animation see every status as online (three patches on Windows, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
+//! | PlatformIndicators | `colorMobileIndicator` | the avatar's phone mark is no longer for an online user only (one patch, Windows): the plugin passes an idle or busy phone on as online, and the mark keeps the status' colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
 //! | AlwaysAnimate | (enabled) | the profile banner's hover gate asks the media policy for the DM's user profile panel too (its `or` of the panel's "hover only" flag becomes a `test`, two bytes), so the panel's animated banner plays without the pointer on it, as in popouts and the full profile (#1010); logged as `enabled (DM profile panel banner)` |
 //!
@@ -76,6 +77,8 @@ pub const COLOR_SIGHTED_ID: &str = "color_sighted";
 pub const MESSAGE_BUTTONS_ID: &str = "show_all_message_buttons";
 /// MediaPlaybackSpeed's table in `config.toml`.
 pub const PLAYBACK_SPEED_ID: &str = "media_playback_speed";
+/// PlatformIndicators' table in `config.toml`.
+pub const PLATFORMS_ID: &str = "platform_indicators";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -139,13 +142,15 @@ pub enum Switch {
     VideoSpeed,
     /// MediaPlaybackSpeed `voiceMessages`: the voice message button goes through eight speeds.
     VoiceSpeed,
+    /// PlatformIndicators `colorMobileIndicator`: the phone on an avatar in every status.
+    PhoneMark,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 23] = [
+    pub const SWITCHES: [Switch; 24] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -169,6 +174,7 @@ impl Switch {
         Switch::MessageButtons,
         Switch::VideoSpeed,
         Switch::VoiceSpeed,
+        Switch::PhoneMark,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -186,6 +192,7 @@ impl Switch {
             Switch::StatusShape => COLOR_SIGHTED_ID,
             Switch::MutedBadge => MUTED_BADGE_ID,
             Switch::MessageButtons => MESSAGE_BUTTONS_ID,
+            Switch::PhoneMark => PLATFORMS_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji
@@ -204,6 +211,7 @@ impl Switch {
             Switch::SpotifyIdleActivity => "keepActivityWhenIdle",
             Switch::QuickReactions(_) => "reactionCount",
             Switch::ComposerGift => "gift",
+            Switch::PhoneMark => "colorMobileIndicator",
             Switch::StayAfterForward
             | Switch::ExpandRoles
             | Switch::NoOnboardingDelay
@@ -281,6 +289,13 @@ impl Switch {
                 .clone()
                 .map_err(|e| format!("locator missed: {e}"));
         }
+        if self == Switch::PhoneMark {
+            // The client has two avatars; a build may have only the first.
+            let first = self.patch(tweaks)?;
+            return Ok(std::iter::once(first)
+                .chain(tweaks.phone_mark_view.as_ref().ok().copied())
+                .collect());
+        }
         let pair = match self {
             Switch::ExpandRoles => Some(&tweaks.expand_roles),
             Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
@@ -322,6 +337,7 @@ impl Switch {
             Switch::StreamHd => &tweaks.stream_hd,
             Switch::MutedBadge => &tweaks.muted_badge,
             Switch::MessageButtons => &tweaks.message_buttons,
+            Switch::PhoneMark => &tweaks.phone_mark,
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
@@ -1229,6 +1245,22 @@ enabled = true"
             vec![Switch::StatusShape]
         );
         assert!(wanted(&config("[plugins.color_sighted]\nenabled = false")).is_empty());
+    }
+
+    #[test]
+    fn the_phone_mark_goes_with_platform_indicators_and_its_setting() {
+        let on = config("[plugins.platform_indicators]\nenabled = true");
+        assert_eq!(wanted(&on), vec![Switch::PhoneMark]);
+        let off = "[plugins.platform_indicators]\nenabled = true\ncolorMobileIndicator = false";
+        assert!(wanted(&config(off)).is_empty());
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::PhoneMark.patches(&t).is_err());
+        let first = patch(&[0x45, 0x84, 0xED, 0x44], &[0x38, 0xC0, 0x90, 0x44]);
+        t.phone_mark = Ok(first);
+        assert_eq!(Switch::PhoneMark.patches(&t), Ok(vec![first]));
+        let view = patch(&[0x0F, 0x45, 0xC1, 0x88], &[0x0F, 0x1F, 0x00, 0x88]);
+        t.phone_mark_view = Ok(view);
+        assert_eq!(Switch::PhoneMark.patches(&t), Ok(vec![first, view]));
     }
 
     #[test]

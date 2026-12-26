@@ -3902,7 +3902,9 @@ pub fn member_row_surface(
     use crate::hooks::member_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("platform_indicators") {
+    if !config.is_enabled("platform_indicators")
+        || !plugin_flag(&config, "platform_indicators", "list", true)
+    {
         return;
     }
     let found = match scan.element_builders() {

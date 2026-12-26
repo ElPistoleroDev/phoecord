@@ -14,6 +14,7 @@ use phoecord_core::{SettingKind, SettingSpec, Val};
 pub const KNOWN: &[&str] = &[
     "view_raw",
     "user_voice_show",
+    "platform_indicators",
     "view_icons",
     "show_connections",
     "expression_manager",
@@ -673,6 +674,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-sort-by-affinity",
         )],
+        "platform_indicators" => vec![
+            SettingSpec::new(
+                "list",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-platforms-list",
+            ),
+            SettingSpec::new(
+                "badges",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-platforms-badges",
+            ),
+            SettingSpec::new(
+                "colorMobileIndicator",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-platforms-color-mobile",
+            ),
+        ],
         "user_voice_show" => vec![
             SettingSpec::new(
                 "showInUserProfileModal",

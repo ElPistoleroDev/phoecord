@@ -9,7 +9,8 @@
 //! under SpotifyControls' card), `hover_bar` (Translate's button in the client's message toolbar),
 //! `member_header` and `voice_colours` (RoleColorEverywhere's role headers and voice users),
 //! `dm_name` (UserVoiceShow's badge in the DM list), `send_limit` (SplitLargeMessages' way past the
-//! length check) and `format_bar` (FormattingBar's buttons).
+//! length check), `format_bar` (FormattingBar's buttons) and `phones` (PlatformIndicators' phone in
+//! every status).
 
 /// The environment variable.
 pub const VAR: &str = "PHOECORD_SKIP";

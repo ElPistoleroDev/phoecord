@@ -2453,6 +2453,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/implicit_relationships.ftl"),
     ),
     (
+        "platform_indicators",
+        "en",
+        include_str!("../i18n/en/platform_indicators.ftl"),
+    ),
+    (
+        "platform_indicators",
+        "ru",
+        include_str!("../i18n/ru/platform_indicators.ftl"),
+    ),
+    (
+        "platform_indicators",
+        "pl",
+        include_str!("../i18n/pl/platform_indicators.ftl"),
+    ),
+    (
+        "platform_indicators",
+        "es",
+        include_str!("../i18n/es/platform_indicators.ftl"),
+    ),
+    (
+        "platform_indicators",
+        "tr",
+        include_str!("../i18n/tr/platform_indicators.ftl"),
+    ),
+    (
         "user_voice_show",
         "en",
         include_str!("../i18n/en/user_voice_show.ftl"),

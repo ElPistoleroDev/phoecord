@@ -249,6 +249,123 @@ fn name_builder(ix: &Index<'_>, anchors: &[usize]) -> Found<MemberRow> {
     })
 }
 
+/// What a member row's renderer reads off the row item it is handed as its second argument, as
+/// offsets into that item (Windows x86-64).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RowPhone {
+    /// The renderer.
+    pub func: usize,
+    /// The member's user id.
+    pub user: usize,
+    /// Whether the member is on a phone: the status mark on the avatar is then a phone.
+    pub mobile: usize,
+}
+
+/// [`RowPhone`] of each function calling the member name builder at `builder` that has it; empty
+/// where none does (the large servers' and small servers' lists are different functions).
+///
+/// A renderer copies the item's fields into its frame as it opens. The member's id is the slot
+/// handed to the name builder; the phone flag is the one packed with the status for the avatar.
+pub fn row_phones(ix: &Index<'_>, builder: usize) -> Vec<RowPhone> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Vec::new();
+    }
+    let Ok(func) = ix.func(builder) else {
+        return Vec::new();
+    };
+    let found = func
+        .flat_callers()
+        .iter()
+        .filter(|row| super::entry_hookable(ix, row.start).is_ok())
+        .filter_map(|row| phone_in(ix, row, builder))
+        .collect::<Vec<_>>();
+    // The renderers take one kind of item, so they agree where its fields are.
+    let at = |row: &RowPhone| (row.user, row.mobile);
+    if found.iter().any(|row| at(row) != at(&found[0])) {
+        return Vec::new();
+    }
+    found
+}
+
+/// One renderer's [`RowPhone`].
+fn phone_in(ix: &Index<'_>, row: &Func<'_>, builder: usize) -> Option<RowPhone> {
+    let isa = ix.isa;
+    let code = Code::new(ix, row.flat_steps());
+    let steps = &code.steps;
+    // Each field of the item copied into the frame: (slot, size) -> offset.
+    let mut fields: Vec<((isize, u8), usize)> = Vec::new();
+    let mut held: Vec<(Reg, u8, usize)> = Vec::new();
+    let mut at = 0;
+    flow::follow(isa, steps, isa.arg(1)?, |step, holds| {
+        let index = at;
+        at += 1;
+        if let Op::Store {
+            value: Value::Reg(value),
+            base,
+            offset,
+            size,
+        } = step.op
+            && let Some(&(_, _, field)) = held.iter().find(|h| h.0 == value && h.1 == size)
+            && let Some(slot) = code.stack(index, base, offset)
+        {
+            fields.push(((slot, size), field));
+        }
+        held.retain(|h| step.writes & 1 << h.0 == 0);
+        if flow::calls(step) {
+            held.clear();
+        }
+        if let Op::Load {
+            reg,
+            base,
+            offset,
+            size,
+        } = step.op
+            && holds(base)
+            && let Ok(field) = usize::try_from(offset)
+        {
+            held.push((reg, size, field));
+        }
+    });
+    let field = |slot: isize, size: u8| {
+        let mut found = fields.iter().filter(|f| f.0 == (slot, size)).map(|f| f.1);
+        found.next().filter(|_| found.next().is_none())
+    };
+    let argument = |at: usize, n: usize| match code.regs[at][usize::from(isa.arg(n)?)] {
+        Val::Spilled { slot, bias: 0 } => field(slot, 8),
+        _ => None,
+    };
+    let named = steps
+        .iter()
+        .position(|step| callee(step) == Some(builder))?;
+    // The avatar takes the status and the phone flag in one word, the flag in its second byte.
+    let mut phones = (1..steps.len()).filter_map(|at| {
+        let insn = matches!(steps[at].native, Native::X86(Mnemonic::Shl))
+            .then(|| decode(ix, &steps[at]))
+            .flatten()?;
+        if insn.op1_kind() != OpKind::Immediate8 || insn.immediate8() != 8 {
+            return None;
+        }
+        let shifted = Reg::try_from(insn.op0_register().full_register().number()).ok()?;
+        (at.saturating_sub(NEAR)..at)
+            .rev()
+            .find_map(|from| match steps[from].op {
+                Op::Load {
+                    reg,
+                    base,
+                    offset,
+                    size: 1,
+                } if reg == shifted => field(code.stack(from, base, offset)?, 1),
+                _ => None,
+            })
+    });
+    let mobile = phones.next().filter(|_| phones.next().is_none())?;
+    Some(RowPhone {
+        func: row.start,
+        user: argument(named, 0)?,
+        mobile,
+    })
+}
+
 /// The functions `row` calls with the id it formats `member-{}-{}` from, by
 /// value as their first argument, apart from the formatting itself.
 fn handed_id(

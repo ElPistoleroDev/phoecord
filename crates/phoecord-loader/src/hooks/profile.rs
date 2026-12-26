@@ -1328,6 +1328,7 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         // The setting a plugin's profile section also needs, on by default.
         let gate = match plugin {
             "user_voice_show" => Some("showInUserProfileModal"),
+            "platform_indicators" => Some("badges"),
             _ => None,
         };
         self.config.is_enabled(plugin)

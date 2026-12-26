@@ -452,6 +452,14 @@ fn message_buttons_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
 
+fn phone_mark_not_run() -> Found<Patch> {
+    Err("not run on this cached result".into())
+}
+
+fn on_mobile_not_run() -> Found<usize> {
+    Err("not run on this cached result".into())
+}
+
 fn stream_gates_not_run() -> Found<Vec<Patch>> {
     Err("not run on this cached result".into())
 }
@@ -651,6 +659,24 @@ pub struct Tweaks {
     /// (`locate::message_buttons`).
     #[serde(default = "message_buttons_not_run")]
     pub message_buttons: Found<Patch>,
+    /// PlatformIndicators: an avatar's phone mark in every status (`locate::phone_mark`).
+    #[serde(default = "phone_mark_not_run")]
+    pub phone_mark: Found<Patch>,
+    /// The same on the client's second avatar (`locate::phone_mark::any_status_view`).
+    #[serde(default = "phone_mark_not_run")]
+    pub phone_mark_view: Found<Patch>,
+    /// The function drawing the second avatar's mark while it changes
+    /// (`locate::phone_mark::mark_shape`), as an RVA. Not a patch.
+    #[serde(default = "on_mobile_not_run")]
+    pub mark_shape: Found<usize>,
+    /// The one drawing it the rest of the time (`locate::phone_mark::mark_at_rest`), as an RVA.
+    /// Not a patch.
+    #[serde(default = "on_mobile_not_run")]
+    pub mark_at_rest: Found<usize>,
+    /// PlatformIndicators: the client's own `is_on_mobile(state, user)` (`locate::phone_mark`), as
+    /// an RVA. Not a patch.
+    #[serde(default = "on_mobile_not_run")]
+    pub on_mobile: Found<usize>,
     /// StreamerModeOnStream: the client's own `set_streamer_mode(enabled, automatic, cx)`
     /// (`locate::streamer_mode`), which `Host::set_streamer_mode` calls. Not a patch.
     pub streamer_mode: Found<usize>,
@@ -770,6 +796,11 @@ pub const TWEAK_NAMES: &[&str] = &[
     "round_down",
     "muted_badge",
     "message_buttons",
+    "phone_mark",
+    "phone_mark_view",
+    "mark_shape",
+    "mark_at_rest",
+    "on_mobile",
     "streamer_mode",
     "go_live",
     "go_live_cameras",
@@ -810,6 +841,11 @@ impl Tweaks {
             round_down: Err(why.to_owned()),
             muted_badge: Err(why.to_owned()),
             message_buttons: Err(why.to_owned()),
+            phone_mark: Err(why.to_owned()),
+            phone_mark_view: Err(why.to_owned()),
+            mark_shape: Err(why.to_owned()),
+            mark_at_rest: Err(why.to_owned()),
+            on_mobile: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             go_live: Err(why.to_owned()),
             go_live_cameras: Err(why.to_owned()),
@@ -836,8 +872,8 @@ impl Tweaks {
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
             animate, call_idle, color_sighted, composer, counts, forward, message_buttons,
-            message_fade, muted_media, onboarding, playback_speed, profile_roles, reactions,
-            relative_time, settings_fade, spotify, streamer_mode,
+            message_fade, muted_media, onboarding, phone_mark, playback_speed, profile_roles,
+            reactions, relative_time, settings_fade, spotify, streamer_mode,
         };
         let go_live = crate::locate::go_live::go_live(ix);
         Tweaks {
@@ -866,6 +902,11 @@ impl Tweaks {
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             muted_badge: muted_media::muted_patch(ix).map(|p| Patch::of(p, rva)),
             message_buttons: message_buttons::expanded_patch(ix).map(|p| Patch::of(p, rva)),
+            phone_mark: phone_mark::any_status(ix).map(|p| Patch::of(p, rva)),
+            phone_mark_view: phone_mark::any_status_view(ix).map(|p| Patch::of(p, rva)),
+            mark_shape: phone_mark::mark_shape(ix).map(rva),
+            mark_at_rest: phone_mark::mark_at_rest(ix).map(rva),
+            on_mobile: phone_mark::on_mobile(ix).map(rva),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             go_live_cameras: go_live
                 .clone()
@@ -1018,6 +1059,29 @@ impl Tweaks {
             ),
             ("muted_badge", patch(&self.muted_badge)),
             ("message_buttons", patch(&self.message_buttons)),
+            ("phone_mark", patch(&self.phone_mark)),
+            ("phone_mark_view", patch(&self.phone_mark_view)),
+            (
+                "mark_shape",
+                self.mark_shape
+                    .as_ref()
+                    .map(|v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "mark_at_rest",
+                self.mark_at_rest
+                    .as_ref()
+                    .map(|v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "on_mobile",
+                self.on_mobile
+                    .as_ref()
+                    .map(|v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
             (
                 "streamer_mode",
                 self.streamer_mode

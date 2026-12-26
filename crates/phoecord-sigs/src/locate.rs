@@ -114,6 +114,8 @@ pub mod panel_height;
 #[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
+pub mod phone_mark;
+#[cfg(desktop_locators)]
 pub mod playback_speed;
 #[cfg(desktop_locators)]
 pub mod profile_popout;

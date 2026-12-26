@@ -310,6 +310,9 @@ pub mod no_mosaic;
 pub mod no_server_emojis;
 /// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.
 pub mod no_system_badge;
+/// PlatformIndicators' phone in every status, where the client asks whether a user is on one.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod on_mobile;
 /// The server that is open, read off the server list for the member list's marks.
 pub mod open_server;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
@@ -348,6 +351,9 @@ pub mod role_button;
 pub mod role_dots;
 /// BetterRoleContext's entries in the client's own role menus.
 pub mod role_menu;
+/// PlatformIndicators' phone in every status, on the member list's rows (2.0.x).
+#[cfg(feature = "dll")]
+pub mod row_phone;
 /// MessageLogger's and Translate's message row, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod row_ui;

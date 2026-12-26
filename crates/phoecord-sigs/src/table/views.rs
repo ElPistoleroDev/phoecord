@@ -766,6 +766,9 @@ pub struct MemberNodes {
     /// The message header's node SVG leaf (`new` and `push` as RVAs): the client's bundled
     /// icons as nodes. `None` leaves the platform marks as text glyphs.
     pub svg: Option<locate::header::NodeSvg>,
+    /// The renderers whose row item says whether the member is on a phone, with its offsets
+    /// ([`locate::rows::row_phones`]; functions as RVAs). Empty where none was decoded.
+    pub phones: Vec<locate::rows::RowPhone>,
 }
 
 /// [`MemberNodes`] where the member row builds its name with a node builder; `rva` turns an
@@ -797,6 +800,13 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
             push: rva(svg.push),
             ..svg
         }),
+        phones: locate::rows::row_phones(ix, row.func)
+            .into_iter()
+            .map(|row| locate::rows::RowPhone {
+                func: rva(row.func),
+                ..row
+            })
+            .collect(),
     })
 }
 

@@ -293,9 +293,9 @@ pub const OPTIONAL_VIEWS: &[&str] = &["member_row_render"];
 /// Targets of one platform only, a miss of which is listed apart elsewhere: the access screen's
 /// patches (macOS), and what only the Windows loader has a use for (task 2.4.34): the taskbar and
 /// the tray, Go Live's sources with the self mute it alone calls, the chat box's "+", whose hook
-/// presses Windows keys, the reading of `GetKeyState`, WebScreenShare's stream and CallTimer's
-/// card in the new channel list. By the names of the locators, the
-/// layouts, the plugin targets and the signature table.
+/// presses Windows keys, the reading of `GetKeyState`, WebScreenShare's stream, CallTimer's
+/// card in the new channel list and PlatformIndicators' phone in every status. By the names of the
+/// locators, the layouts, the plugin targets and the signature table.
 const WINDOWS_ONLY: &[&str] = &[
     "taskbar_overlay",
     "tray_icon",
@@ -310,6 +310,11 @@ const WINDOWS_ONLY: &[&str] = &[
     "modifier_update",
     "stream policy",
     "voice row over",
+    "phone_mark",
+    "phone_mark_view",
+    "mark_shape",
+    "mark_at_rest",
+    "on_mobile",
 ];
 const MACOS_ONLY: &[&str] = &["access_gate", "access_enforced"];
 /// Plugin targets of Linux only (NoMiddleClickPaste's primary selection): elsewhere, and on a

@@ -8,6 +8,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Android: ClientTheme, the first plugin there that changes what Discord draws: a colour of your choice, or the colours of a PhoeCord theme (Midnight, Catppuccin, system24 and others). Off by default, for Discord's own theme Dark; close Discord and open it again after a change. `/phoecord clienttheme` takes any colour. Quieter texts are made lighter where a theme's own would be hard to read. Seen in the emulator, not on a phone yet.
 - **PhoeCord on Android, a very early beta.** It is raw and may not work on your phone at all. It needs Discord Phoenix, and so Nitro for now. 41 plugins can be switched on, in Discord's settings or with `/phoecord`; MessageLogger, KeywordNotify, Dearrow and GifNames are among them. MessageLogger, Translate and ViewRaw put entries into the menu that opens when you hold a message. PhoeCord's badges on profiles (GlobalBadges) are on by default, as on the desktop: their list comes from GitHub, once an hour at most.
+- PlatformIndicators on Windows, Discord 2.0.x: someone on a phone has Discord's phone on their avatar in every status, in its colour (yellow when idle, red on Do Not Disturb), not only when online, as in Vencord: in the member list, the DM list and on the Friends page. Not where a desktop is online too, and not yet in the full profile, where Discord Phoenix draws no phone at all. Vencord's setting `colorMobileIndicator` turns it off. Seen live on Stable 2.0.102170.
+- PlatformIndicators' other settings of Vencord's: `list` (the icons in the member list) and `badges` (on profiles). All three are on by default and need a client restart.
 
 ### Fixed
 

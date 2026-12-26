@@ -172,6 +172,11 @@ pub fn shape_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     ])
 }
 
+/// Somewhere in the function that cuts the hole of a mark at rest (Windows x86-64).
+pub(super) fn mark_at_rest_win64(ix: &Index<'_>) -> Found<usize> {
+    hole_index(ix, &HOLE_WIN64)
+}
+
 /// The status moved into the table's index, in the function that cuts the hole of a mark at rest.
 fn hole_index(ix: &Index<'_>, hole: &Hole) -> Found<usize> {
     let callees = |starts: Vec<usize>| {
