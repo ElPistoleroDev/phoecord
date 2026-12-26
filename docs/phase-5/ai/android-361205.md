@@ -85,7 +85,7 @@ A "PhoeCord" row in Discord's own Settings, and behind it a page with a switch f
 What stays bound to a build, and fails as above when it changes:
 
 - the format of the batches: the version byte 1, operations 1 to 10, value tags 0 to 12, and the form of view events;
-- the first two names of the table, and that one method loads all of it in order. I know this form from build 360208; that 361205 and 359024 have it is **not checked** (`tests/android_names.rs` with `PHOECORD_PHOENIX_ANDROID_APK` tells);
+- the first two names of the table, and that one method loads all of it in order. This form is reported for 360208; I have **not checked** it on any build, 361205 and 359024 among them (`tests/android_names.rs` with `PHOECORD_PHOENIX_ANDROID_APK` tells);
 - the id `settings.row.logout`, three levels below the list, and a list that is not a virtual one;
 - `GuestHost.applyOps([BI)V` and `invoke`;
 - the names of three pictures (`res://ic_mana_puzzle_piece`, `ic_mana_chevron_small_right`, `ic_mana_arrow_large_left`), sizes and the switch's colours. A wrong one looks bad but breaks nothing.
