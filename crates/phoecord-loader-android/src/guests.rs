@@ -23,6 +23,8 @@ struct Guest<H, A> {
 enum Entry<A> {
     Answer(u64, A),
     Events(Vec<Vec<u8>>),
+    /// What was held and goes on: it must not be lost.
+    Kept(Vec<u8>),
 }
 
 /// What one `nativeDispatch` call takes to Rust.
@@ -33,6 +35,9 @@ pub enum Waiting<A> {
     Answer(A),
     /// Plugin events that came with no answer between them.
     Events(Vec<Vec<u8>>),
+    /// An event of a request or page that was held. Without room for its array it goes back
+    /// ([`Guests::keep_first`]).
+    Kept(Vec<u8>),
 }
 
 /// What a guest that is gone leaves behind, for the caller to free.
@@ -89,7 +94,7 @@ impl<H, A> Guests<H, A> {
                 .into_iter()
                 .filter_map(|entry| match entry {
                     Entry::Answer(_, answer) => Some(answer),
-                    Entry::Events(_) => None,
+                    Entry::Events(_) | Entry::Kept(_) => None,
                 })
                 .collect(),
         })
@@ -115,7 +120,7 @@ impl<H, A> Guests<H, A> {
             let at = g.waiting.iter().position(mine)?;
             match g.waiting.remove(at) {
                 Entry::Answer(_, answer) => Some(answer),
-                Entry::Events(_) => None,
+                Entry::Events(_) | Entry::Kept(_) => None,
             }
         })
     }
@@ -134,10 +139,35 @@ impl<H, A> Guests<H, A> {
         !std::mem::replace(&mut guest.asked, true)
     }
 
+    /// Keeps the events of something held for `handle`, behind what waits already. `true`: as for
+    /// [`Guests::events`].
+    pub fn keep(&mut self, handle: i64, events: Vec<Vec<u8>>) -> bool {
+        let Some(guest) = self.get(handle).filter(|_| !events.is_empty()) else {
+            return false;
+        };
+        guest.waiting.extend(events.into_iter().map(Entry::Kept));
+        !std::mem::replace(&mut guest.asked, true)
+    }
+
+    /// Puts what [`Guests::take`] gave back in front of all that waits. It goes with the next turn
+    /// there is.
+    pub fn keep_first(&mut self, handle: i64, events: Vec<Vec<u8>>) {
+        if let Some(guest) = self.get(handle) {
+            let events = events.into_iter().map(Entry::Kept);
+            guest.waiting.splice(0..0, events);
+        }
+    }
+
+    /// `handle` needs a turn that carries nothing; `true`: the caller asks for it.
+    pub fn turn(&mut self, handle: i64) -> bool {
+        self.get(handle)
+            .is_some_and(|guest| !std::mem::replace(&mut guest.asked, true))
+    }
+
     /// The turn asked for `handle`'s events does not come: they are dropped, answers stay.
     pub fn refused(&mut self, handle: i64) {
         if let Some(guest) = self.get(handle) {
-            guest.waiting.retain(|e| matches!(e, Entry::Answer(..)));
+            guest.waiting.retain(|e| !matches!(e, Entry::Events(_)));
             guest.asked = false;
         }
     }
@@ -153,6 +183,7 @@ impl<H, A> Guests<H, A> {
             .map(|entry| match entry {
                 Entry::Answer(_, answer) => Waiting::Answer(answer),
                 Entry::Events(events) => Waiting::Events(events),
+                Entry::Kept(event) => Waiting::Kept(event),
             })
             .collect()
     }
@@ -160,7 +191,7 @@ impl<H, A> Guests<H, A> {
 
 #[cfg(test)]
 mod tests {
-    use super::Waiting::{Answer, Events};
+    use super::Waiting::{Answer, Events, Kept};
     use super::*;
 
     fn event(n: u8) -> Vec<Vec<u8>> {
@@ -212,6 +243,22 @@ mod tests {
         g.refused(1);
         assert!(g.events(1, event(2)), "the next one asks again");
         assert_eq!(g.take(1), [Answer('a'), Events(event(2))]);
+    }
+
+    #[test]
+    fn what_was_held_survives_a_refused_turn_and_goes_back_in_front() {
+        let mut g: Guests<&str, char> = Guests::new();
+        g.pair(1, "main");
+        assert!(g.events(1, event(1)));
+        assert!(!g.keep(1, vec![vec![2], vec![3]]), "a turn is on its way");
+        g.refused(1);
+        assert_eq!(g.take(1), [Kept(vec![2]), Kept(vec![3])]);
+        g.answer(1, 'a').unwrap();
+        g.keep_first(1, vec![vec![2], vec![3]]);
+        assert_eq!(g.take(1), [Kept(vec![2]), Kept(vec![3]), Answer('a')]);
+        assert!(g.turn(1) && !g.turn(1) && !g.keep(1, event(4)));
+        assert_eq!(g.forget(1).unwrap().answers, []);
+        assert!(!g.keep(1, event(4)) && !g.turn(1));
     }
 
     #[test]

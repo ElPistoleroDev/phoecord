@@ -11,11 +11,11 @@ use phoecord_plugins::late;
 use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER};
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
-    anonymise_file_names, ansi_colors, better_gif_alt_text, clear_urls, fake_profile_themes,
-    fix_codeblock_gap, fix_embeds, gif_names, i_love_spam, image_link, new_guild_settings,
-    no_blocked_messages, no_profile_themes, no_reply_mention, normalize_message_links,
-    one_ping_per_dm, send_timestamps, sticker_paste, unindent, valid_reply, valid_user,
-    write_uppercase,
+    anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
+    custom_commands, fake_profile_themes, fix_codeblock_gap, fix_embeds, friend_invites, gif_names,
+    history, i_love_spam, image_link, new_guild_settings, no_profile_themes, no_reply_mention,
+    normalize_message_links, one_ping_per_dm, send_timestamps, spotify_share_commands,
+    sticker_paste, unindent, valid_reply, valid_user, write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
@@ -40,9 +40,7 @@ fn asks(plugin: &str, tag: &str) -> bool {
     ASKING.contains(&plugin) || tag.starts_with(late::TAG)
 }
 
-/// The network plugins that need nothing the bridge lacks (requests of their own only from a
-/// timer) and do something with their default
-/// settings (5.4.2, `docs/phase-5/ai/android-plugins.md`), in the desktop's order (`builtin()`):
+/// The network plugins that need nothing the bridge lacks and can be set up here (5.4.2, `docs/phase-5/ai/android-plugins.md`), in the desktop's order (`builtin()`):
 /// what reads a text runs behind what changes it.
 fn plugins() -> Vec<Box<dyn Plugin>> {
     with_commands().0
@@ -53,7 +51,15 @@ type OwnCommands = Vec<Box<dyn Subcommand>>;
 /// [`plugins`] with the `/phoecord` commands some of them have.
 fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let gif_names = gif_names::GifNames::new();
-    let commands = vec![gif_names.command()];
+    let (no_blocked_messages, block_keywords) = history::filters();
+    let friend_invites = friend_invites::FriendInvites::new();
+    let custom_commands = custom_commands::CustomCommands::new();
+    let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
+    // The settings page cannot take a text yet.
+    let mut commands = vec![gif_names.command(), block_keywords.command()];
+    commands.extend(friend_invites.commands());
+    commands.extend(custom_commands.commands());
+    commands.extend(spotify_share_commands.commands());
     let plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(NoTrack::new()),
         Box::new(sticker_paste::StickerPaste::new()),
@@ -61,7 +67,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(unindent::Unindent::new()),
         Box::new(MessageLogger::new()),
         Box::new(i_love_spam::ILoveSpam::new()),
-        Box::new(no_blocked_messages::NoBlockedMessages::new()),
+        Box::new(no_blocked_messages),
+        Box::new(block_keywords),
         Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(fake_profile_themes::FakeProfileThemes::new()),
         Box::new(no_profile_themes::NoProfileThemes::new()),
@@ -71,6 +78,10 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(write_uppercase::WriteUppercase::new()),
         Box::new(gif_names),
+        Box::new(friend_invites),
+        Box::new(custom_commands),
+        Box::new(spotify_share_commands),
+        Box::new(better_search::BetterSearch::new()),
         Box::new(valid_user::ValidUser::new()),
         Box::new(valid_reply::ValidReply::new()),
         Box::new(new_guild_settings::NewGuildSettings::new()),
@@ -96,6 +107,9 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         "one_ping_per_dm" => {
             "Only the first unread message of a DM pings while Discord is open. Push \
              notifications come as before"
+        }
+        "block_keywords" => {
+            "Hide messages that contain words you choose. Add them with /phoecord blockword"
         }
         _ => return info,
     };
@@ -380,6 +394,22 @@ mod tests {
         // Still there after the next start.
         drop(engine);
         assert_eq!(sent(&new(&files, false).unwrap()), "https://a.com/cat");
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    #[test]
+    fn blockword_fills_the_list_of_block_keywords() {
+        let files = std::env::temp_dir().join(format!("phoecord-words-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let engine = new(&files, false).unwrap();
+        let add = [("action", "add"), ("word", "spoiler")];
+        let off = run_with(&engine, "blockword", &add);
+        assert!(off.contains("block_keywords"), "says what is off: {off}");
+        run(&engine, "toggle", "block_keywords");
+        assert_eq!(run_with(&engine, "blockword", &add), "Hidden: `spoiler`");
+        let config = Config::load(&files.join("phoecord/config.toml")).unwrap();
+        let words = config.plugins["block_keywords"].get("blockedWords");
+        assert_eq!(words.and_then(|w| w.as_str()), Some("spoiler"));
         std::fs::remove_dir_all(&files).unwrap();
     }
 

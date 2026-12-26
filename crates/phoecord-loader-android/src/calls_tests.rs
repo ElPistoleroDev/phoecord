@@ -25,6 +25,9 @@ struct Script {
     queue: Mutex<Vec<Vec<u8>>>,
     events: Mutex<HashMap<i64, Vec<Vec<u8>>>>,
     timers: Mutex<Vec<(Instant, i64, Vec<u8>)>>,
+    /// What goes on after it was held, by the next call that puts something away.
+    ready: Mutex<Ready>,
+    asks: Mutex<Vec<ToJava>>,
     panics: AtomicBool,
     closed: Mutex<Vec<i64>>,
     switched: Mutex<Vec<(String, bool)>>,
@@ -58,6 +61,20 @@ impl Plugins for Arc<Script> {
     }
     fn take_events(&self, guest: i64) -> Vec<Vec<u8>> {
         lock(&self.events).remove(&guest).unwrap_or_default()
+    }
+    fn take_ready(&self, _guest: i64) -> Ready {
+        std::mem::take(&mut *lock(&self.ready))
+    }
+    fn has_asks(&self, _guest: i64) -> bool {
+        !lock(&self.asks).is_empty()
+    }
+    fn take_ask(&self, _guest: i64) -> Option<ToJava> {
+        lock(&self.asks).pop()
+    }
+    fn ask_failed(&self, _guest: i64, id: u32, rusts: bool) {
+        assert!(rusts);
+        let event = format!("{id} failed").into_bytes();
+        lock(&self.ready).events.push(event);
     }
     fn next_timer(&self) -> Option<Instant> {
         lock(&self.timers).iter().map(|t| t.0).min()
@@ -214,6 +231,74 @@ impl Setup {
         // SAFETY: the fake's env.
         unsafe { self.calls.next_timer(self.vm.env()) };
     }
+}
+
+#[test]
+fn what_was_held_is_not_lost_without_memory_or_a_turn() {
+    let s = setup();
+    let host = s.known_host(1);
+    let ready = |events: &[&[u8]]| {
+        lock(&s.script.ready).events = events.iter().map(|e| e.to_vec()).collect();
+    };
+    let came = batch(&[b"message"]);
+    ready(&[b"page", b"behind"]);
+    s.dispatch(1, &came);
+    assert_eq!(s.vm.dispatched(), [(1, came.clone())]);
+    assert_eq!(s.vm.tasks(host), 1, "one turn for both");
+    s.vm.no_memory.store(true, Ordering::Relaxed);
+    s.run(host, 1);
+    s.vm.no_memory.store(false, Ordering::Relaxed);
+    assert_eq!(s.vm.dispatched(), [(1, Vec::new())]);
+    // Discord's next batch takes them along, in their order and in front.
+    s.dispatch(1, &came);
+    let page = [batch(&[b"page"]), batch(&[b"behind"])];
+    let [page, behind] = page.map(|b| (1, b));
+    assert_eq!(s.vm.dispatched(), [page.clone(), behind, (1, came.clone())]);
+
+    // No turn is to be had.
+    s.vm.refuse_turns.store(true, Ordering::Relaxed);
+    ready(&[b"page"]);
+    s.dispatch(1, &came);
+    s.vm.refuse_turns.store(false, Ordering::Relaxed);
+    s.vm.dispatched();
+    s.dispatch(1, &came);
+    assert_eq!(s.vm.dispatched(), [page, (1, came)]);
+    assert!(!s.vm.caught());
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn a_held_request_goes_to_java_or_rust_hears_that_it_failed() {
+    let s = setup();
+    let host = s.known_host(1);
+    s.vm.received();
+    let release = || {
+        *lock(&s.script.ready) = Ready {
+            events: Vec::new(),
+            requests: true,
+        };
+        lock(&s.script.asks).push(ToJava {
+            id: 7,
+            frame: REQUEST.to_vec(),
+            rusts: true,
+        });
+        s.timer(1, b"event");
+        s.fire();
+        assert_eq!(s.vm.tasks(host), 1);
+    };
+    release();
+    s.run(host, 1);
+    assert_eq!(s.vm.received(), [REQUEST.to_vec()]);
+    assert_eq!(s.vm.dispatched(), [(1, batch(&[b"event"]))]);
+
+    s.vm.refuse_calls.store(true, Ordering::Relaxed);
+    release();
+    s.run(host, 1);
+    s.vm.refuse_calls.store(false, Ordering::Relaxed);
+    let got = s.vm.dispatched();
+    assert_eq!(got, [(1, batch(&[b"event"])), (1, batch(&[b"7 failed"]))]);
+    assert!(!s.vm.caught());
+    assert_eq!(s.vm.references(), (1, 1));
 }
 
 #[test]

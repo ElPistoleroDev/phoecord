@@ -23,7 +23,9 @@ const STATUS: u16 = 9;
 const EVENT: u16 = 10;
 /// The accounts of the tests, 920 and on, as the first part of a token: the store of messages that
 /// wait is one for the process, and sets one timer for an account.
-const TOKENS: [&str; 4] = ["OTIw.x.y", "OTIx.x.y", "OTIy.x.y", "OTIz.x.y"];
+const TOKENS: [&str; 7] = [
+    "OTIw.x.y", "OTIx.x.y", "OTIy.x.y", "OTIz.x.y", "OTI0.x.y", "OTI1.x.y", "OTI2.x.y",
+];
 
 fn names() -> Names {
     let table =
@@ -60,11 +62,15 @@ fn frame(kind: u8, module: u16, method: u16, fields: &[(u16, Vec<u8>)], body: &s
 
 /// A request of the client's, as account `n` of [`TOKENS`].
 fn request(n: usize, id: u32) -> Vec<u8> {
+    get(n, id, "/users/@me")
+}
+
+fn get(n: usize, id: u32, path: &str) -> Vec<u8> {
     let token = list(&[text("Authorization"), text(TOKENS[n])]);
     let fields = [
         (ID, number(id)),
         (METHOD_NAME, text("GET")),
-        (URL, text("https://discord.com/api/v9/users/@me")),
+        (URL, text(&format!("https://discord.com/api/v9{path}"))),
         (HEADERS, list(&[token])),
     ];
     frame(1, NETWORKING, REQUEST_CALL, &fields, "")
@@ -256,6 +262,148 @@ fn java_that_throws_ends_the_request() {
     assert_eq!(s.vm.references(), (1, 1));
 }
 
+const PAGE: &str = "/channels/10/messages?limit=2";
+const FULL: &str = r#"[{"id":"42","author":{"id":"7"},"content":"bad"},
+    {"id":"41","author":{"id":"7"},"content":"a"}]"#;
+
+/// Discord's answer `body` to request `id` of Rust's.
+fn answered(id: u32, body: &str) -> Vec<u8> {
+    frame(3, 0, HTTP, &[(ID, number(id)), (STATUS, number(200))], body)
+}
+
+fn hiding(n: usize) -> Real {
+    let real = real(n);
+    let plugins = &real.setup.calls.plugins;
+    plugins.switch("block_keywords", true).unwrap();
+    // As `/phoecord blockword` does it.
+    let file = real.files.join("phoecord/config.toml");
+    let mut config = std::fs::read_to_string(&file).unwrap();
+    config = config.replace(
+        "[plugins.block_keywords]",
+        "[plugins.block_keywords]\nblockedWords = \"bad\"",
+    );
+    std::fs::write(&file, config).unwrap();
+    plugins.switch("better_search", true).unwrap();
+    // `run_asking` says that it runs.
+    let end = Instant::now() + PATIENCE;
+    let search = "/channels/10/messages/search?content=slop%3A3";
+    let host = real.setup.signed_in(n, 99);
+    while real.setup.invoke(host, &get(n, 8, search)) {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    real.setup.destroy(99);
+    real.setup.vm.received();
+    real.setup.vm.dispatched();
+    real
+}
+
+#[test]
+fn a_page_waits_for_its_plugin_and_the_rest_of_its_batch_does_not() {
+    let real = hiding(4);
+    let s = &real.setup;
+    *s.vm.java.lock().unwrap() = Some(java);
+    let host = s.signed_in(4, 1);
+    assert!(s.invoke(host, &get(4, 9, PAGE)));
+    s.vm.received();
+    let theirs = frame(3, 0, HTTP, &[(ID, number(500)), (STATUS, number(200))], "x");
+    s.dispatch(1, &batch(&[&answered(9, FULL), &theirs]));
+    assert_eq!(s.vm.dispatched(), [(1, batch(&[&theirs]))]);
+    let mut got = Vec::new();
+    s.run_until(host, 1, || {
+        got.extend(s.vm.dispatched());
+        got.iter().any(|(_, b)| holds(b, r#""id":"41""#))
+    });
+    // Discord's answer to ours fills the page up, and is not seen itself.
+    let page = got.iter().find(|(_, b)| holds(b, r#""id":"41""#)).unwrap();
+    assert!(holds(&page.1, "first") && !holds(&page.1, "bad"));
+    assert_eq!(got.iter().filter(|(_, b)| holds(b, "first")).count(), 1);
+
+    // Alone in its batch, nothing goes to Rust for now.
+    assert!(s.invoke(host, &get(4, 10, PAGE)));
+    s.dispatch(1, &batch(&[&answered(10, FULL)]));
+    assert!(s.vm.dispatched().is_empty());
+}
+
+#[test]
+fn a_search_waits_and_gets_its_answer() {
+    let real = hiding(5);
+    let s = &real.setup;
+    *s.vm.java.lock().unwrap() = Some(java);
+    let host = s.signed_in(5, 1);
+    let search = "/channels/10/messages/search?content=slop%3A3";
+    assert!(!s.invoke(host, &get(5, 9, search)), "Java gets it not");
+    let mut got = Vec::new();
+    s.run_until(host, 1, || {
+        got.extend(s.vm.dispatched());
+        got.iter().any(|(_, b)| holds(b, "first"))
+    });
+    let sent = s.vm.received();
+    assert_eq!(sent.len(), 1);
+    assert!(holds(&sent[0], "/channels/10/messages/search?slop=3"));
+    let answer = got.iter().find(|(_, b)| holds(b, "first")).unwrap();
+    assert!(holds(&answer.1, std::str::from_utf8(&number(9)).unwrap()));
+}
+
+/// Guests with a held page come and go on two threads. The fake ends the run at the first bad
+/// reference or handle; no page may come twice or at another guest, and none may be lost.
+#[test]
+fn held_pages_and_guests_that_go_away_do_not_meet() {
+    const ROUNDS: i64 = 60;
+    let real = hiding(6);
+    let s = &real.setup;
+    *s.vm.java.lock().unwrap() = Some(java);
+    let kept: Vec<i64> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..2)
+            .map(|thread| {
+                scope.spawn(move || {
+                    let mut kept = Vec::new();
+                    for round in 0..ROUNDS {
+                        let handle = 1000 + thread + 2 * round;
+                        let host = s.vm.host();
+                        // SAFETY: the fake's env and a live host.
+                        let weak = unsafe { jni!(s.vm.env(), NewWeakGlobalRef, host) };
+                        lock(&s.calls.guests).pair(handle, weak as usize);
+                        let id = 2000 + handle as u32;
+                        assert!(s.invoke(host, &get(6, id, PAGE)));
+                        s.dispatch(handle, &batch(&[&answered(id, FULL)]));
+                        let patient = round % 3 == 0;
+                        let end = Instant::now() + PATIENCE;
+                        while patient && s.calls.plugins.next_timer().is_some() {
+                            assert!(Instant::now() < end, "it is lost");
+                            s.run(host, handle);
+                        }
+                        // What was put away meanwhile.
+                        for _ in 0..if patient { 200 } else { round % 5 } {
+                            s.run(host, handle);
+                            std::thread::sleep(Duration::from_micros(200));
+                        }
+                        s.destroy(handle);
+                        if patient {
+                            kept.push(handle);
+                        }
+                    }
+                    kept
+                })
+            })
+            .collect();
+        let kept = threads.into_iter().flat_map(|t| t.join().unwrap());
+        kept.collect()
+    });
+    let mut pages = HashMap::new();
+    for (handle, bytes) in s.vm.dispatched() {
+        if holds(&bytes, r#""id":"41""#) {
+            *pages.entry(handle).or_insert(0) += 1;
+            let id = (2000 + handle as u32).to_le_bytes();
+            assert!(bytes.windows(4).any(|w| w == id), "another guest's");
+        }
+    }
+    assert!(pages.values().all(|n| *n == 1), "{pages:?}");
+    for handle in kept {
+        assert!(pages.contains_key(&handle), "{handle} is lost");
+    }
+}
+
 /// The bridge with a timer that is always due and asks past the limits of a plugin.
 struct Always {
     bridge: Bridge,
@@ -302,11 +450,11 @@ impl Plugins for Arc<Always> {
     fn has_asks(&self, guest: i64) -> bool {
         self.bridge.has_asks(guest)
     }
-    fn take_ask(&self, guest: i64) -> Option<(u32, Vec<u8>)> {
+    fn take_ask(&self, guest: i64) -> Option<ToJava> {
         self.bridge.take_ask(guest)
     }
-    fn ask_failed(&self, guest: i64, id: u32) {
-        self.bridge.ask_failed(guest, id);
+    fn ask_failed(&self, guest: i64, id: u32, rusts: bool) {
+        self.bridge.ask_failed(guest, id, rusts);
     }
     fn next_asking(&self) -> Option<Instant> {
         None

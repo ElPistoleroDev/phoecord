@@ -12,13 +12,11 @@ use phoecord_transport::config::Config;
 const LANG: &str = "en";
 
 /// What does nothing on Android, or harm.
-const LEFT_OUT: [(&str, &str); 3] = [
+const LEFT_OUT: [(&str, &str); 2] = [
     // There are no rows of ours to fold up.
     ("message_logger", "collapseDeleted"),
     // Previews come from another site, and there is no `fetch` here.
     ("fix_embeds", "fixReceived"),
-    // Without `rest` a page of history would get short, and the client may stop loading.
-    ("no_blocked_messages", "filter_history"),
 ];
 
 /// Choices that mean less here than on the desktop: the setting, its name, and the values left
@@ -55,6 +53,12 @@ const FEWER: [Fewer; 2] = [
 const LIMITS: [(&str, &str, i64, i64); 1] = [("anonymise_file_names", "randomised_length", 1, 200)];
 
 const FIXED: &str = "Cannot be changed here yet, only in PhoeCord's config.toml";
+/// Texts another way changes.
+const ELSEWHERE: [(&str, &str, &str); 1] = [(
+    "block_keywords",
+    "blockedWords",
+    "Changed with /phoecord blockword in any chat",
+)];
 const EMPTY: &str = "Empty";
 /// A long list is cut on the page.
 const LONGEST: usize = 300;
@@ -192,13 +196,15 @@ pub fn of(engine: &Engine, plugin: &str) -> Vec<Setting> {
             }
             // `SettingKind` may grow: what is not known is only shown.
             _ => {
-                let mut value: String = as_text(&now).chars().take(LONGEST).collect();
+                let text = as_text(&now).replace('\n', ", ");
+                let mut value: String = text.chars().take(LONGEST).collect();
                 if value.is_empty() {
                     value = EMPTY.into();
                 }
+                let other = (ELSEWHERE.iter()).find(|e| (e.0, e.1) == (plugin, &*spec.key));
                 Control::Fixed {
                     value,
-                    note: FIXED.into(),
+                    note: other.map_or(FIXED, |e| e.2).into(),
                 }
             }
         };
@@ -333,6 +339,7 @@ mod tests {
             "message_logger ignoreUsers",
             "message_logger ignoreChannels",
             "message_logger ignoreGuilds",
+            "block_keywords blockedWords",
             "fix_embeds customTwitterDomain",
             "fix_embeds customInstagramDomain",
             "fix_embeds customTiktokDomain",

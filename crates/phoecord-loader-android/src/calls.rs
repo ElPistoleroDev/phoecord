@@ -31,6 +31,11 @@
 //! A request goes to Java where drawing does, at the end of a `nativeDispatch`. Its answer is
 //! taken out of its batch first of all, before a lock is needed that a plugin may be under.
 //!
+//! **Held requests and pages** (5.4.2, `phoecord_android_bridge::Bridge::run_held`). Where a
+//! plugin has to ask Discord inside a request or an answer, that is held and the plugins run on it
+//! on `phoecord-asks`. A held request goes to Java where plugins' own do, a held page or an answer
+//! to Rust like events, but it is never dropped: without a turn or memory it waits for the next.
+//!
 //! **A guest that goes away.** We never call a native with a handle of our own: the only handles
 //! Discord's functions get are the ones Java has just passed. A `GuestHost` is kept as a weak
 //! reference, which is made strong while the list is locked, and freed only after it was taken
@@ -46,7 +51,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
-use phoecord_android_bridge::{Bridge, Due, Invoke, waits_here, with_events};
+use phoecord_android_bridge::{Bridge, Due, Invoke, Ready, ToJava, waits_here, with_events};
 use phoecord_android_ui::{Change, Job, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
@@ -85,10 +90,10 @@ pub trait Plugins: Send + Sync {
     fn has_asks(&self, _guest: i64) -> bool {
         false
     }
-    fn take_ask(&self, _guest: i64) -> Option<(u32, Vec<u8>)> {
+    fn take_ask(&self, _guest: i64) -> Option<ToJava> {
         None
     }
-    fn ask_failed(&self, _guest: i64, _id: u32) {}
+    fn ask_failed(&self, _guest: i64, _id: u32, _rusts: bool) {}
     fn next_asking(&self) -> Option<Instant> {
         None
     }
@@ -97,6 +102,21 @@ pub trait Plugins: Send + Sync {
     }
     fn fire_asking(&self, _timer: Due) -> Vec<i64> {
         Vec::new()
+    }
+    /// See [`Bridge::may_hold`] and the methods of its module. By default nothing is held.
+    fn may_hold(&self) {}
+    fn run_held(&self) -> Option<i64> {
+        None
+    }
+    fn take_ready(&self, _guest: i64) -> Ready {
+        Ready::default()
+    }
+    fn holds(&self) -> u64 {
+        0
+    }
+    fn unhold(&self, _guest: i64, _from: u64) {}
+    fn take_late(&self) -> usize {
+        0
     }
     /// The plugins a user can switch.
     fn list(&self) -> Vec<Plugin>;
@@ -133,11 +153,29 @@ impl Plugins for Bridge {
     fn has_asks(&self, guest: i64) -> bool {
         Bridge::has_asks(self, guest)
     }
-    fn take_ask(&self, guest: i64) -> Option<(u32, Vec<u8>)> {
+    fn take_ask(&self, guest: i64) -> Option<ToJava> {
         Bridge::take_ask(self, guest)
     }
-    fn ask_failed(&self, guest: i64, id: u32) {
-        Bridge::ask_failed(self, guest, id);
+    fn ask_failed(&self, guest: i64, id: u32, rusts: bool) {
+        Bridge::ask_failed(self, guest, id, rusts);
+    }
+    fn may_hold(&self) {
+        Bridge::may_hold(self);
+    }
+    fn run_held(&self) -> Option<i64> {
+        Bridge::run_held(self)
+    }
+    fn take_ready(&self, guest: i64) -> Ready {
+        Bridge::take_ready(self, guest)
+    }
+    fn holds(&self) -> u64 {
+        Bridge::holds(self)
+    }
+    fn unhold(&self, guest: i64, from: u64) {
+        Bridge::unhold(self, guest, from);
+    }
+    fn take_late(&self) -> usize {
+        Bridge::take_late(self)
     }
     fn next_asking(&self) -> Option<Instant> {
         Bridge::next_asking(self)
@@ -222,7 +260,7 @@ enum Decision {
     Pass,
     /// A local reference to the frame to send instead.
     Replace(jbyteArray),
-    /// `invoke` returns null for a request too: its answer is an event.
+    /// `invoke` returns null for a request too: its answer is an event. Also for one that is held.
     Answered,
 }
 
@@ -287,11 +325,17 @@ impl Calls {
         result
     }
 
-    /// Puts the events the plugins queued for `handle` away; `true` when a turn has to be asked
-    /// for. Inside [`Calls::plugins`] only.
+    /// Puts the events the plugins queued for `handle` away, and what was held for them and goes
+    /// on now; `true` when a turn has to be asked for. Inside [`Calls::plugins`] only.
     fn collect(&self, plugins: &dyn Plugins, handle: jlong) -> bool {
         let events = plugins.take_events(handle);
-        lock(&self.guests).events(handle, events)
+        let ready = plugins.take_ready(handle);
+        let mut guests = lock(&self.guests);
+        // One turn carries them all.
+        let events = guests.events(handle, events);
+        let kept = guests.keep(handle, ready.events);
+        let requests = ready.requests && guests.turn(handle);
+        events || kept || requests
     }
 
     fn count(&self, what: &str, n: usize) {
@@ -376,6 +420,10 @@ impl Calls {
             }
             match action {
                 Invoke::Pass => Decision::Pass,
+                Invoke::Held => {
+                    self.count("requests held for a plugin", 1);
+                    Decision::Answered
+                }
                 Invoke::Replace(bytes) => match env::new_bytes(env, &bytes) {
                     Ok(array) => Decision::Replace(array),
                     Err(_) => Decision::Pass,
@@ -543,20 +591,27 @@ impl Calls {
         // SAFETY: as above; the strong reference is deleted once, here.
         unsafe {
             let host = if later { None } else { self.host(env, handle) };
-            let (mut sent, mut lost) = (0, 0);
-            while let Some((id, frame)) = self.plugins.take_ask(handle) {
+            // Of plugins, and of Rust's that were held.
+            let (mut sent, mut lost) = ([0, 0], [0, 0]);
+            while let Some(ToJava { id, frame, rusts }) = self.plugins.take_ask(handle) {
                 if host.is_some_and(|host| self.send(env, host, &frame)) {
-                    sent += 1;
+                    sent[usize::from(rusts)] += 1;
                 } else {
-                    lost += 1;
-                    self.plugins.ask_failed(handle, id);
+                    lost[usize::from(rusts)] += 1;
+                    self.plugins.ask_failed(handle, id, rusts);
                 }
             }
             if let Some(host) = host {
                 jni!(env, DeleteLocalRef, host);
             }
-            self.count("plugin requests sent", sent);
-            self.count("plugin requests Java did not take", lost);
+            self.count("plugin requests sent", sent[0]);
+            self.count("plugin requests Java did not take", lost[0]);
+            self.count("held requests sent", sent[1]);
+            self.count("held requests Java did not take", lost[1]);
+            // Rust has to hear that they failed.
+            if lost[1] > 0 && self.plugins(|plugins| self.collect(plugins, handle)) {
+                self.ask_turn_of(env, handle);
+            }
         }
     }
 
@@ -805,7 +860,7 @@ impl Calls {
             let len = jni!(env, GetArrayLength, frame) as usize;
             if len == 0 {
                 let waiting = lock(&self.guests).take(handle);
-                self.prepare(env, waiting, plan);
+                self.prepare(env, handle, waiting, plan);
                 plan.original = plan.first.is_empty();
                 return;
             }
@@ -837,17 +892,21 @@ impl Calls {
             // Taken in the same step in which the plugins see the batch: whatever they queue on
             // another thread is either ahead of it here, or behind it in a later turn.
             let mut waiting = Vec::new();
+            let mut holds = (0, 0);
             let asked = catch_unwind(AssertUnwindSafe(|| {
                 self.plugins(|plugins| {
                     waiting = lock(&self.guests).take(handle);
+                    holds.0 = plugins.holds();
                     let changed = plugins.on_dispatch(handle, &bytes);
+                    holds.1 = plugins.holds();
                     (changed, self.collect(plugins, handle))
                 })
             }));
-            self.prepare(env, waiting, plan);
+            self.prepare(env, handle, waiting, plan);
             let ours_out = ours_out.then_some(bytes);
             let Ok((changed, ask)) = asked else {
                 self.count("batches passed after a panic", 1);
+                self.plugins.unhold(handle, holds.0);
                 plan.changed = ours_out.and_then(|rest| env::new_bytes(env, &rest).ok());
                 return;
             };
@@ -856,29 +915,55 @@ impl Calls {
             {
                 plan.changed = env::new_bytes(env, &rest).ok();
             }
-            if let Some(changed) = changed
-                && let Ok(array) = env::new_bytes(env, &changed)
-            {
-                plan.changed = Some(array);
-                self.count("batches changed", 1);
+            if let Some(changed) = changed {
+                if changed.is_empty() {
+                    // All of it is held.
+                    plan.original = false;
+                } else if let Ok(array) = env::new_bytes(env, &changed) {
+                    plan.changed = Some(array);
+                    self.count("batches changed", 1);
+                } else if holds.0 != holds.1 {
+                    // It goes on whole, and must not come a second time.
+                    self.plugins.unhold(handle, holds.0);
+                    holds.1 = holds.0;
+                }
             }
+            self.count("pages held for a plugin", (holds.1 - holds.0) as usize);
             if ask {
                 self.ask_turn_of(env, handle);
             }
         }
     }
 
-    /// Makes the batches of what waited. An answer has its own already; events that get none are
-    /// dropped.
+    /// Makes the batches of what waited for `handle`. An answer has its own already; events that
+    /// get none are dropped, but what was held waits for the next turn.
     ///
     /// # Safety
     /// `env` is the current thread's, with no exception pending, and `waiting` came out of
     /// [`Calls::guests`].
-    unsafe fn prepare(&self, env: *mut JNIEnv, waiting: Vec<Waiting<usize>>, plan: &mut Plan) {
+    unsafe fn prepare(
+        &self,
+        env: *mut JNIEnv,
+        handle: jlong,
+        waiting: Vec<Waiting<usize>>,
+        plan: &mut Plan,
+    ) {
         let (mut sent, mut dropped) = (0, 0);
+        let mut back = Vec::new();
         for waiting in waiting {
             match waiting {
                 Waiting::Answer(global) => plan.first.push(Batch::Answer(global as jbyteArray)),
+                Waiting::Kept(event) => {
+                    // Behind one that has no batch, none gets one: their order stays.
+                    let batch = with_events(&[], std::slice::from_ref(&event))
+                        .filter(|_| back.is_empty())
+                        // SAFETY: by the contract above.
+                        .and_then(|batch| unsafe { env::new_bytes(env, &batch) }.ok());
+                    match batch {
+                        Some(array) => plan.first.push(Batch::Events(array)),
+                        None => back.push(event),
+                    }
+                }
                 Waiting::Events(events) => {
                     let batch = with_events(&[], &events)
                         // SAFETY: by the contract above.
@@ -892,6 +977,10 @@ impl Calls {
                     }
                 }
             }
+        }
+        if !back.is_empty() {
+            self.count("held answers that wait once more", back.len());
+            lock(&self.guests).keep_first(handle, back);
         }
         self.count("plugin events sent", sent);
         self.count("plugin events dropped", dropped);
@@ -944,6 +1033,7 @@ impl Calls {
                 guests.retain(|&handle| self.collect(plugins, handle));
                 guests
             });
+            self.count("held too long, gone on unchanged", self.plugins.take_late());
             for handle in ask {
                 // SAFETY: by the contract above; the call leaves no exception behind.
                 unsafe { self.ask_turn_of(env, handle) };
@@ -976,15 +1066,34 @@ impl Calls {
         // SAFETY: the bridge calls this on the thread it was given on, inside a timer of a plugin,
         // where no exception is pending; `env` is that thread's by the contract above.
         waits_here(Box::new(move |guest| unsafe { self.turn(env, guest) }));
+        self.plugins.may_hold();
     }
 
-    /// Waits for one round of the asking plugins' timers and fires it.
+    /// Runs the plugins on all that is held, one after the other.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`].
+    unsafe fn run_held(&self, env: *mut JNIEnv) {
+        // Without `order`, as the timers.
+        while let Some(handle) = self.plugins.run_held() {
+            if self.plugins(|plugins| self.collect(plugins, handle)) {
+                // SAFETY: by the contract above; the call leaves no exception behind.
+                unsafe { self.ask_turn_of(env, handle) };
+            }
+        }
+    }
+
+    /// Waits for one round of the asking plugins' timers and fires it. What is held goes first:
+    /// the user waits for it.
     ///
     /// # Safety
     /// As [`Calls::run_timers`].
     unsafe fn next_asking(&self, env: *mut JNIEnv) {
         let now = self.asking.wait();
+        // SAFETY: by the contract above.
+        let held = || unsafe { self.run_held(env) };
         for timer in self.plugins.take_asking(now) {
+            held();
             let fired = catch_unwind(AssertUnwindSafe(|| {
                 // Without `order`: Discord's thread has to go on while this one waits.
                 let mut guests = self.plugins.fire_asking(timer);
@@ -1001,6 +1110,7 @@ impl Calls {
                 self.count("timer rounds that panicked", 1);
             }
         }
+        held();
         // What was set while this round ran.
         self.plugins(|_| ());
     }
