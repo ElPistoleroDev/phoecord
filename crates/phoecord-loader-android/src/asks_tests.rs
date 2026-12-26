@@ -293,6 +293,9 @@ impl Plugins for Arc<Always> {
     fn switch(&self, _: &str, _: bool) -> Result<(), String> {
         Ok(())
     }
+    fn change(&self, _: &str, _: &str, _: Change) -> Result<(), String> {
+        Ok(())
+    }
     fn take_answers(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
         self.bridge.take_answers(guest, batch)
     }

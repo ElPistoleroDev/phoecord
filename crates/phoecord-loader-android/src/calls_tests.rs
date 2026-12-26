@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use phoecord_android_ui::{Control, Setting};
+
 use super::*;
 use crate::fake_vm::{FakeVm, Task};
 
@@ -26,6 +28,7 @@ struct Script {
     panics: AtomicBool,
     closed: Mutex<Vec<i64>>,
     switched: Mutex<Vec<(String, bool)>>,
+    set: Mutex<Vec<(String, String, Change)>>,
 }
 
 impl Script {
@@ -74,12 +77,31 @@ impl Plugins for Arc<Script> {
     }
     fn list(&self) -> Vec<Plugin> {
         let on = lock(&self.switched).last().is_none_or(|(_, on)| *on);
-        vec![Plugin {
-            id: "one".into(),
-            name: "One".into(),
-            description: "the first".into(),
-            on,
-        }]
+        let flag = Setting {
+            key: "flag".into(),
+            label: "Flag".into(),
+            control: Control::Switch(!lock(&self.set).is_empty()),
+        };
+        vec![
+            Plugin {
+                id: "one".into(),
+                name: "One".into(),
+                description: "the first".into(),
+                on,
+                settings: Vec::new(),
+            },
+            Plugin {
+                id: "two".into(),
+                name: "Two".into(),
+                description: "the second".into(),
+                on: false,
+                settings: vec![flag],
+            },
+        ]
+    }
+    fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String> {
+        lock(&self.set).push((id.into(), key.into(), change));
+        Ok(())
     }
     fn switch(&self, id: &str, on: bool) -> Result<(), String> {
         lock(&self.switched).push((id.into(), on));
@@ -516,6 +538,17 @@ fn the_settings_page_is_drawn_after_the_dispatch_that_asked_for_it() {
     assert_eq!(*lock(&s.script.switched), [("one".to_string(), false)]);
     assert!(s.vm.dispatched().is_empty(), "nothing in it for Rust");
     assert_eq!(s.vm.received().len(), 1, "the switch moves");
+
+    // The page of a plugin, and a setting on it.
+    let open = drawing::named(&page[0], "phoecord.options.two");
+    s.dispatch(1, &batch(&[&drawing::press(open)]));
+    let page = s.vm.received();
+    let flag = drawing::named(&page[0], "phoecord.two.flag");
+    s.dispatch(1, &batch(&[&drawing::press(flag)]));
+    let set = ("two".to_string(), "flag".to_string(), Change::Switch(true));
+    assert_eq!(*lock(&s.script.set), [set]);
+    assert_eq!(s.vm.received().len(), 1, "its switch moves");
+    assert!(s.vm.dispatched().is_empty());
     assert_eq!(s.vm.references(), (1, 1));
 }
 

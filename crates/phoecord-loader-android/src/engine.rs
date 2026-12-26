@@ -48,8 +48,10 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
     with_commands().0
 }
 
+type OwnCommands = Vec<Box<dyn Subcommand>>;
+
 /// [`plugins`] with the `/phoecord` commands some of them have.
-fn with_commands() -> (Vec<Box<dyn Plugin>>, Vec<Box<dyn Subcommand>>) {
+fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let gif_names = gif_names::GifNames::new();
     let commands = vec![gif_names.command()];
     let plugins: Vec<Box<dyn Plugin>> = vec![

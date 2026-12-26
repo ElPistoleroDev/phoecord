@@ -47,7 +47,7 @@ use std::time::Instant;
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Due, Invoke, waits_here, with_events};
-use phoecord_android_ui::{Job, Plugin, Rest, Screens};
+use phoecord_android_ui::{Change, Job, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
 use crate::counts::{self, Counts};
@@ -55,6 +55,7 @@ use crate::engine;
 use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
 use crate::log;
+use crate::options;
 
 /// The frame header, enough to tell whether the bridge wants the rest.
 const HEADER: usize = 16;
@@ -100,6 +101,8 @@ pub trait Plugins: Send + Sync {
     /// The plugins a user can switch.
     fn list(&self) -> Vec<Plugin>;
     fn switch(&self, id: &str, on: bool) -> Result<(), String>;
+    /// Changes a setting of the plugin `id`.
+    fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String>;
 }
 
 impl Plugins for Bridge {
@@ -154,11 +157,16 @@ impl Plugins for Bridge {
                 name: p.name.clone(),
                 description: p.description.clone(),
                 on: config.is_enabled(&p.id),
+                settings: options::of(self.engine(), &p.id),
             })
             .collect()
     }
     fn switch(&self, id: &str, on: bool) -> Result<(), String> {
         Bridge::switch(self, id, on)
+    }
+    fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String> {
+        let value = options::changed(&self.engine().cfg(), id, key, change);
+        Bridge::set(self, id, key, &value.ok_or("no such setting")?)
     }
 }
 
@@ -492,10 +500,17 @@ impl Calls {
                 return;
             };
             while let Some(job) = self.screens(|screens| screens.next_job(handle)) {
-                if let Job::Switch { id, on } = &job
-                    && let Err(e) = self.plugins(|plugins| plugins.switch(id, *on))
-                {
-                    log::line(&format!("settings page: {id} is not switched: {e}"));
+                let done = match &job {
+                    Job::Switch { id, on } => self
+                        .plugins(|plugins| plugins.switch(id, *on))
+                        .map_err(|e| format!("{id} is not switched: {e}")),
+                    Job::Set { id, key, change } => self
+                        .plugins(|plugins| plugins.change(id, key, *change))
+                        .map_err(|e| format!("{key} of {id} is not changed: {e}")),
+                    _ => Ok(()),
+                };
+                if let Err(e) = done {
+                    log::line(&format!("settings page: {e}"));
                 }
                 let list = self.plugins(|plugins| plugins.list());
                 let batch = self.screens(|screens| screens.run(handle, &job, &list));

@@ -37,6 +37,9 @@ mod log {
     pub fn line(_text: &str) {}
 }
 
+#[cfg(any(target_os = "android", test))]
+mod options;
+
 #[cfg(target_os = "android")]
 mod hooks;
 #[cfg(target_os = "android")]
