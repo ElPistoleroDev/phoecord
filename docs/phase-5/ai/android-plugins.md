@@ -235,7 +235,7 @@ Everything else runs as before, on Discord's thread.
 | The plugin's requests | They end 1 s before that, so that a command can still say it did not work |
 | Too many | 16 at once for a guest, pages up to 8 MB. One more is not held: its plugin runs at once and is refused by `rest`, as before |
 | `phoecord-asks` could not be started | Nothing is held |
-| The guest is destroyed | What is held for it is dropped. Nothing of it reaches a later guest with the same number |
+| The guest is destroyed | What is held for it is dropped. Nothing of it reaches a later guest with the same number, and a plugin that still runs on it cannot ask any more: its request would go out by another guest of the same account |
 | Rust uses the number again | It has given the old request up: that one is dropped |
 | Java refuses the request (throws) | Rust gets status 0, a failed connection |
 | No turn comes (`turnFailed` throws), no memory for the array | It stays and goes with the next `nativeDispatch` |
