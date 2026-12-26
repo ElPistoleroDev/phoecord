@@ -161,8 +161,8 @@ fn texts_names_numbers_tokens_and_addresses_do_not_get_out() {
         "Ann",
         "ann.smith",
         "123456789012345678",
-        "mfa.made-up_TOKEN",
-        "MTk4.Cl2F.made-up",
+        "mfa.invented_TOKEN",
+        "MTk4.Cl2F.invented",
         "https://cdn.discordapp.com/avatars/123/abc.png",
         "res://secretpicture",
         "ann@example.com",
@@ -232,7 +232,7 @@ fn texts_names_numbers_tokens_and_addresses_do_not_get_out() {
     assert!(log.is_ascii());
     for part in [
         "Ann", "ann", "smith", "123", "mfa", "TOKEN", "MTk4", "Cl2F", "http", "cdn", "avatars",
-        "secret", "@", "192", "168", "eight", "zoe", "see you", "made",
+        "secret", "@", "192", "168", "eight", "zoe", "see you", "invented",
     ] {
         assert!(!log.contains(part), "{part} in {log}");
     }
