@@ -434,3 +434,101 @@ fn a_cut_or_damaged_answer_never_panics() {
     let said = said.lock().unwrap();
     assert!(!format!("{said:?}").contains(TOKEN));
 }
+
+/// Runs `ask` where a plugin may wait.
+fn on_the_asking_thread<R: Send>(ask: impl FnOnce() -> R + Send) -> R {
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| {
+            waits_here(Box::new(|_| false));
+            ask()
+        });
+        asking.join().unwrap()
+    })
+}
+
+#[test]
+fn a_fetch_goes_to_the_plugins_hosts_without_anything_of_discords() {
+    use phoecord_transport::host::Network;
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let net = asks().with_fetch(Box::new(move |call| {
+        seen.lock().unwrap().push(call);
+        Ok(crate::Fetched {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "application/json".into()),
+                ("set-cookie".into(), "a=b".into()),
+            ],
+            body: br#"{"a":1}"#.to_vec(),
+        })
+    }));
+    let allowed = ["example.org".to_string()];
+    let get = |url| net.fetch(&allowed, "GET", url, None, None);
+    let error = get("https://example.org/x").unwrap_err();
+    assert_eq!(error, ONLY_A_TIMER, "nobody waits on Discord's thread");
+    on_the_asking_thread(|| {
+        for bad in [
+            "https://other.org/x",
+            "http://example.org/x",
+            "https://example.org:8443/x",
+            "https://a:b@example.org/x",
+        ] {
+            assert!(get(bad).is_err(), "{bad}");
+        }
+        let token = [("Authorization", TOKEN)];
+        let url = "https://example.org/x";
+        assert!(
+            net.fetch_with(&allowed, "GET", url, &token, None, None)
+                .is_err()
+        );
+        let got = get("https://EXAMPLE.org/x?y=1").unwrap();
+        assert_eq!(got.body.unwrap().to_json(), json!({"a": 1}));
+        assert_eq!(
+            got.headers,
+            [("content-type".into(), "application/json".into())]
+        );
+    });
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        (calls[0].method, &*calls[0].url),
+        ("GET", "https://example.org/x?y=1")
+    );
+    assert_eq!(calls[0].headers.len(), 1, "the user agent");
+    assert!(calls[0].timeout <= Duration::from_secs(15));
+}
+
+#[test]
+fn dearrow_names_a_video_a_moment_after_its_message() {
+    let net = asks().with_fetch(Box::new(|call| {
+        assert!(
+            call.url
+                .starts_with("https://sponsor.ajay.app/api/branding?videoID=")
+        );
+        Ok(crate::Fetched {
+            status: 200,
+            headers: Vec::new(),
+            body: br#"{"titles":[{"title":"calm","votes":1}],"thumbnails":[]}"#.to_vec(),
+        })
+    }));
+    let test = Test::asking(vec![Box::new(p::dearrow::Dearrow::new())], net);
+    test.client(GUEST, 7, TOKEN);
+    test.passes(ready(ME, 10));
+    let mut message = chat(10, 70077, "look");
+    message["embeds"] = json!([{
+        "provider": {"name": "YouTube"}, "title": "WOW",
+        "video": {"url": "https://www.youtube.com/embed/abcdefghijk"},
+    }]);
+    test.passes(event("MESSAGE_CREATE", 2, message.clone()));
+    test.while_asking(|_| ());
+    let updates = test.bridge.take_events(GUEST);
+    assert_eq!(updates.len(), 1);
+    let update = body(&updates[0]);
+    assert_eq!(update["t"], "MESSAGE_UPDATE");
+    assert_eq!(update["d"]["embeds"][0]["title"], "calm");
+    // Known now, so the page has it at once.
+    test.request(Some(GUEST), 8, TOKEN, "GET", HISTORY);
+    let page = json!([message]).to_string();
+    let new = test.records(GUEST, &[answer(8, 200, page.as_bytes())]);
+    assert_eq!(body(&new[0])[0]["embeds"][0]["title"], "calm");
+}

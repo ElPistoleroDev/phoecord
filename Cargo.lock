@@ -4145,7 +4145,9 @@ dependencies = [
  "phoecord-plugin-runtime",
  "phoecord-plugins",
  "phoecord-transport",
+ "rustls",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

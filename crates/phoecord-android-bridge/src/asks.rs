@@ -71,6 +71,31 @@ pub fn waits_here(turn: Turn) {
     WAITER.with(|w| *w.borrow_mut() = Some(Waiter { turn, until }));
 }
 
+/// A request of a plugin's to another site, checked and ready to send as it is. No `Debug`: what it
+/// asks for is private.
+pub struct Call {
+    pub method: &'static str,
+    pub url: String,
+    /// All there are but the length, names in lowercase.
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    /// From the connection to the last byte.
+    pub timeout: Duration,
+}
+
+/// What a site answered.
+pub struct Fetched {
+    pub status: u16,
+    /// Names in lowercase.
+    pub headers: Vec<(String, String)>,
+    /// At most [`MAX_BODY`] bytes.
+    pub body: Vec<u8>,
+}
+
+/// Sends a [`Call`] and waits for the answer. Follows no redirects, adds no headers and keeps no
+/// cookies.
+pub type Fetch = Box<dyn Fn(Call) -> Result<Fetched, String> + Send + Sync>;
+
 /// The requests of plugins, from the call of `rest` to the answer.
 pub struct Asks {
     net: NetState,
@@ -81,6 +106,8 @@ pub struct Asks {
     changed: Condvar,
     /// For one request, and for all of one event.
     limits: (Duration, Duration),
+    /// The way to other sites, if there is one.
+    fetch: Option<Fetch>,
 }
 
 #[derive(Default)]
@@ -241,7 +268,24 @@ impl Asks {
             }),
             changed: Condvar::new(),
             limits: (TIMEOUT, EVENT_LIMIT),
+            fetch: None,
         }
+    }
+
+    /// Lets plugins reach the sites they name (`Host::fetch`), where they may wait.
+    pub fn with_fetch(mut self, fetch: Fetch) -> Asks {
+        self.fetch = Some(fetch);
+        self
+    }
+
+    /// Until when a call made now may wait on this thread.
+    fn wait_until(&self, now: Instant) -> Result<Instant, String> {
+        let event = WAITER.with(|w| w.borrow().as_ref().and_then(|w| w.until.get()));
+        let until = event.map_or(now + self.limits.0, |event| event.min(now + self.limits.0));
+        if until <= now {
+            return Err(WAITED_ENOUGH.into());
+        }
+        Ok(until)
     }
 
     /// With other time limits, for one request and for one event.
@@ -557,6 +601,13 @@ impl Asks {
     }
 }
 
+fn no_upstream(upstream: Option<&str>) -> Result<(), String> {
+    match upstream {
+        Some(u) if !u.trim().is_empty() => Err(NO_UPSTREAM.into()),
+        _ => Ok(()),
+    }
+}
+
 impl Network for Asks {
     fn discord_locale(&self, user: Option<u64>) -> Option<String> {
         self.net.sessions.discord_locale(user)
@@ -583,15 +634,8 @@ impl Network for Asks {
         if let Some(why) = self.refusal() {
             return Err(why.into());
         }
-        if upstream.is_some_and(|u| !u.trim().is_empty()) {
-            return Err(NO_UPSTREAM.into());
-        }
-        let now = Instant::now();
-        let event = WAITER.with(|w| w.borrow().as_ref().and_then(|w| w.until.get()));
-        let until = event.map_or(now + self.limits.0, |event| event.min(now + self.limits.0));
-        if until <= now {
-            return Err(WAITED_ENOUGH.into());
-        }
+        no_upstream(upstream)?;
+        let until = self.wait_until(Instant::now())?;
         let body = net_rules::encode_body(body)?;
         let call = self.net.begin_rest(account, method, route)?;
         let (guest, id) = self.queue(&call, body.as_deref())?;
@@ -624,25 +668,49 @@ impl Network for Asks {
 
     fn fetch(
         &self,
-        _: &[String],
-        _: &str,
-        _: &str,
-        _: Option<&Val>,
-        _: Option<&str>,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        body: Option<&Val>,
+        upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
-        Err(NO_FETCH.into())
+        self.fetch_with(allowed, method, url, &[], body, upstream)
     }
 
     fn fetch_with(
         &self,
-        _: &[String],
-        _: &str,
-        _: &str,
-        _: &[(&str, &str)],
-        _: Option<&Val>,
-        _: Option<&str>,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&Val>,
+        upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
-        Err(NO_FETCH.into())
+        let fetch = self.fetch.as_ref().ok_or(NO_FETCH)?;
+        if let Some(why) = self.refusal() {
+            return Err(why.into());
+        }
+        no_upstream(upstream)?;
+        let method = net_rules::check_method(method)?;
+        let target = net_rules::fetch_target(allowed, url)?;
+        let mut headers = net_rules::fetch_headers(headers)?;
+        let body = net_rules::encode_body(body)?;
+        if body.is_some() {
+            headers.push(("content-type".into(), "application/json".into()));
+        }
+        let now = Instant::now();
+        let got = fetch(Call {
+            method,
+            url: format!("https://{}{}", target.host, target.path),
+            headers,
+            body,
+            timeout: self.wait_until(now)? - now,
+        })?;
+        let header = |name: &str| {
+            let found = got.headers.iter().find(|(n, _)| n == name);
+            found.map(|(_, v)| v.clone())
+        };
+        Ok(net_rules::response(got.status, &header, &got.body))
     }
 }
 

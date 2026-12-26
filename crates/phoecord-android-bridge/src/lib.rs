@@ -27,7 +27,7 @@ use phoecord_transport::{
     config::{self, Config},
 };
 
-pub use asks::{Asks, Due, ONLY_A_TIMER, ToJava, Turn, waits_here};
+pub use asks::{Asks, Call, Due, Fetch, Fetched, ONLY_A_TIMER, ToJava, Turn, waits_here};
 pub use later::Ready;
 pub use names::{Names, view_names};
 

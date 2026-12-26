@@ -21,7 +21,7 @@ use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::Shared;
 
-use crate::{counts, log};
+use crate::{counts, fetch, log};
 
 /// The plugin behind `/phoecord`, the way in when the settings page breaks.
 const COMMANDS: &str = "commands";
@@ -214,7 +214,7 @@ pub fn new(files: &Path, all_off: bool, net: Arc<Asks>) -> anyhow::Result<Engine
 
 /// The engine behind the bridge, with Discord as its network.
 pub fn bridge(names: Names, files: &Path, all_off: bool) -> anyhow::Result<Bridge> {
-    let net = Arc::new(Asks::new(asks));
+    let net = Arc::new(Asks::new(asks).with_fetch(fetch::fetch()));
     let engine = new(files, all_off, net.clone())?;
     Ok(Bridge::with_asks(names, engine, net))
 }

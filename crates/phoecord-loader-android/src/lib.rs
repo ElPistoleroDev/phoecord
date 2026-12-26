@@ -26,6 +26,8 @@ mod env;
 #[cfg(test)]
 mod fake_vm;
 #[cfg(any(target_os = "android", test))]
+mod fetch;
+#[cfg(any(target_os = "android", test))]
 mod guests;
 #[cfg(any(target_os = "android", test))]
 mod image;
