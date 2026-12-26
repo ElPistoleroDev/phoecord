@@ -12,11 +12,13 @@
 //! Two things begin elsewhere and then go the same way:
 //!
 //! - A newer Discord for a phone with PhoeCord ([`Installer::update_from`]): step 1 takes the
-//!   originals from the user's files, which are checked first (`crate::files`). When there is
-//!   nothing to compare their certificate with, it stops with [`Outcome::Unknown`], and only the
-//!   user's word goes on ([`Installer::update_anyway`]).
+//!   originals from the user's files, which are checked first (`crate::files`).
 //! - The original Discord back ([`Installer::restore`]): the kept original in place of the patched
 //!   APKs. The phone refuses it because of the key, as in step 3, and step 4 is the same.
+//!
+//! Originals that are not signed with [`DISCORD_CERTIFICATE`], from a phone or from files, stop with
+//! [`Outcome::Unknown`], and only the user's word goes on ([`Installer::use_anyway`]). That word
+//! is for one phone: no other one gets those originals.
 //!
 //! Between removing and installing nothing is sent but two short commands, and a note on this
 //! computer says which phone waits. Whatever happens then, [`Installer::recover`] finishes the
@@ -34,9 +36,9 @@ use tempfile::TempDir;
 use crate::answers::{self, Refusal, Version};
 use crate::command::{ApkPath, Command, Session};
 use crate::files::{self, Checked};
-use crate::kept::{Kept, Source, Store, hex};
+use crate::kept::{Kept, Source, Store};
 use crate::phone::{Cancel, Phone};
-use crate::problem::{BadFiles, Failure, Problem};
+use crate::problem::{Failure, Problem};
 
 /// Android 9.
 const MIN_SDK: u32 = 28;
@@ -50,7 +52,17 @@ const SPARE: u64 = 256 << 20;
 const OTHER_KEY: &str = "INSTALL_FAILED_UPDATE_INCOMPATIBLE";
 const NO_SPACE: &str = "INSTALL_FAILED_INSUFFICIENT_STORAGE";
 
-/// Where things are on this computer.
+/// The SHA-256 of the certificate Discord signs its Android app with. Both the APKs of 359.24 from
+/// a phone and <https://discord.com/.well-known/assetlinks.json> name it.
+///
+/// That file names a second one for `com.discord`:
+/// `9903caadd39cb40b6a3ecb33c42cb885651dc4a8eaae27cc66569de86bddfc62`. I have never seen an APK
+/// signed with it, so it is not taken for Discord's here. An APK with it ends in the same question
+/// as any other: Discord may change its certificate one day, and nobody is locked out by that.
+pub const DISCORD_CERTIFICATE: &str =
+    "3c39d23cf9367849a5c699395647fe0e5bfea5a1f1f40d8c717ddc70f8bfa113";
+
+/// Where things are on this computer, and whose Discord is taken without a question.
 #[derive(Debug, Clone)]
 pub struct Installer {
     /// The folder for the originals and the notes (`crate::kept`).
@@ -59,6 +71,8 @@ pub struct Installer {
     pub keystore: PathBuf,
     /// `libpcl.so`.
     pub loader: PathBuf,
+    /// [`DISCORD_CERTIFICATE`], except in tests.
+    pub certificate: String,
 }
 
 /// The phone and its Discord.
@@ -113,25 +127,29 @@ pub enum Outcome {
     Installed,
     /// Everything is ready, but the Discord on the phone has to be removed first.
     MustReplace(Ready),
-    /// The user's files are in order, but this computer never saw an original Discord on a phone,
-    /// so it can't tell whether they are signed by Discord.
+    /// The Discord on the phone, or in the user's files, is not signed with the certificate known
+    /// as Discord's: somebody changed it, or Discord has a new one.
     Unknown(Picked),
 }
 
 /// The Discord a phone had when it was looked at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Now {
-    /// The phone's, so that nothing is done to another one.
-    serial: String,
+    /// `answers::About::identity`, so that nothing is done to another phone.
+    phone: String,
+    /// Where its APKs are. Android makes up a new folder for every install, so this also tells
+    /// phones apart that have the same identity.
+    paths: Vec<ApkPath>,
     code: u64,
     patched: bool,
 }
 
-/// Files which only the user can say yes to. The copies of them are deleted with this.
+/// A Discord which only the user can say yes to. The copies of its APKs are deleted with this.
 #[derive(Debug)]
 pub struct Picked {
     now: Now,
     files: Checked,
+    source: Source,
 }
 
 impl Picked {
@@ -139,9 +157,14 @@ impl Picked {
         &self.files.version
     }
 
-    /// The SHA-256 of the certificate the files are signed with, in hex.
-    pub fn certificate(&self) -> &str {
-        &self.files.certificate
+    /// The SHA-256 of the certificate it is signed with, in hex, or why that can't be told.
+    pub fn certificate(&self) -> Result<&str, &str> {
+        self.files.certificate.as_deref().map_err(String::as_str)
+    }
+
+    /// It is the one the phone has, not one from files.
+    pub fn is_from_phone(&self) -> bool {
+        self.source == Source::Phone
     }
 }
 
@@ -161,6 +184,29 @@ pub struct Ready {
 }
 
 impl Ready {
+    #[cfg(test)]
+    pub(crate) fn original(&self) -> &Kept {
+        &self.original
+    }
+
+    /// One for the window's tests, which can do nothing with it.
+    #[cfg(feature = "fixtures")]
+    pub fn sample(put: Put) -> Self {
+        Self {
+            now: Now {
+                phone: String::new(),
+                paths: Vec::new(),
+                code: 0,
+                patched: false,
+            },
+            original: Kept::sample(),
+            put,
+            other_key: false,
+            apks: Vec::new(),
+            _dir: None,
+        }
+    }
+
     pub fn version(&self) -> &Version {
         &self.original.version
     }
@@ -184,7 +230,8 @@ struct Installed {
 
 struct Seen {
     look: Look,
-    serial: String,
+    /// `answers::About::identity`.
+    phone: String,
     installed: Option<Installed>,
 }
 
@@ -192,7 +239,8 @@ impl Seen {
     fn installed(self) -> Result<(Now, Installed), Problem> {
         let installed = self.installed.ok_or(Problem::NoDiscord)?;
         let now = Now {
-            serial: self.serial,
+            phone: self.phone,
+            paths: installed.apks.clone(),
             code: installed.version.code,
             patched: installed.patched,
         };
@@ -213,6 +261,10 @@ impl Seen {
 impl Installed {
     fn names(&self) -> Vec<&str> {
         self.apks.iter().map(ApkPath::name).collect()
+    }
+
+    fn is_from(&self, original: &Kept) -> bool {
+        original.is_of(self.version.code, &self.names())
     }
 }
 
@@ -240,15 +292,18 @@ impl Installer {
         let answer = ask(phone, &Command::Paths, cancel)?;
         let apks =
             answers::paths(&answer).ok_or_else(|| Problem::Answer(answers::clean(&answer, 200)))?;
+        let id = about.identity();
+        let store = self.store();
         let mut installed = None;
         let state = if apks.is_empty() {
-            match self.store().waiting(&about.serial) {
+            match store.waiting(&id) {
                 Some((original, put)) => Discord::Waiting(original.version, put),
                 None => Discord::Missing,
             }
         } else {
             // An install that went through after its connection broke.
-            self.store().clear_waiting(&about.serial);
+            let waited = store.waiting(&id);
+            store.clear_waiting_unless(&id, &apks);
             let answer = ask(phone, &Command::Package, cancel)?;
             let (version, system) = answers::package(&answer)
                 .ok_or_else(|| Problem::Answer("no version of Discord".into()))?;
@@ -260,11 +315,18 @@ impl Installer {
                 let answer = ask(phone, &Command::Patched(apk.clone()), cancel)?;
                 patched |= answers::number(&answer).is_some_and(|lines| lines > 0);
             }
-            installed = Some(Installed {
+            let now = Installed {
                 version: version.clone(),
                 apks,
                 patched,
-            });
+            };
+            if !patched {
+                store.clear_original(&id);
+            } else if let Some((original, _)) = waited.filter(|(original, _)| now.is_from(original))
+            {
+                let _ = store.set_original(&id, &original);
+            }
+            installed = Some(now);
             Discord::Installed { version, patched }
         };
         Ok(Seen {
@@ -273,7 +335,7 @@ impl Installer {
                 android: about.android,
                 state,
             },
-            serial: about.serial,
+            phone: id,
             installed,
         })
     }
@@ -282,7 +344,14 @@ impl Installer {
     pub fn install(&self, phone: &mut dyn Phone, run: &mut Run<'_>) -> Result<Outcome, Problem> {
         let loader = self.read_loader()?;
         let (now, installed) = self.see(phone, run.cancel)?.installed()?;
-        let original = self.original(phone, &installed, run)?;
+        let original = if installed.patched {
+            self.original_of(&now, &installed)?
+        } else {
+            match self.copy(phone, &now, &installed, run)? {
+                Copied::Discords(original) => original,
+                Copied::Unknown(picked) => return Ok(Outcome::Unknown(picked)),
+            }
+        };
         self.put_in(phone, now, original, &loader, run)
     }
 
@@ -298,81 +367,70 @@ impl Installer {
         let (now, installed) = self.see(phone, run.cancel)?.patched()?;
         let has = (&installed.version, &installed.names()[..]);
         let files = files::check(&self.store(), files, has, run)?;
-        let known = self.certificates();
-        if !known.is_empty() && !known.contains(&files.certificate) {
-            return Err(BadFiles::OtherCertificate.into());
+        let discords = files.certificate.as_ref() == Ok(&self.certificate);
+        let picked = Picked {
+            now,
+            files,
+            source: Source::Files,
+        };
+        if discords {
+            self.use_picked(phone, picked, run)
+        } else {
+            Ok(Outcome::Unknown(picked))
         }
-        let picked = Picked { now, files };
-        if known.is_empty() {
-            return Ok(Outcome::Unknown(picked));
-        }
-        self.update_with(phone, picked, run)
     }
 
-    /// Goes on after [`Outcome::Unknown`]: only when the user said that the files are Discord's.
-    pub fn update_anyway(
+    /// Goes on after [`Outcome::Unknown`]: only when the user said so.
+    pub fn use_anyway(
         &self,
         phone: &mut dyn Phone,
         picked: Picked,
         run: &mut Run<'_>,
     ) -> Result<Outcome, Problem> {
         self.still_that(phone, &picked.now, run.cancel)?;
-        self.update_with(phone, picked, run)
+        self.use_picked(phone, picked, run)
     }
 
-    fn update_with(
+    fn use_picked(
         &self,
         phone: &mut dyn Phone,
         picked: Picked,
         run: &mut Run<'_>,
     ) -> Result<Outcome, Problem> {
         let loader = self.read_loader()?;
-        let store = self.store();
-        let Checked {
-            dir,
-            names,
-            version,
-            ..
-        } = picked.files;
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        // One that came from a phone is better than any file.
-        let kept = store
-            .find(version.code, &names)
-            .filter(|kept| kept.source == Source::Phone && kept.is_intact());
-        let original = match kept {
-            Some(kept) => kept,
-            None => store
-                .keep(dir, &version, &names, Source::Files)
-                .map_err(|e| Problem::file(&e))?,
-        };
+        let original = self.keep(picked.files, picked.source)?;
         self.put_in(phone, picked.now, original, &loader, run)
     }
 
-    /// The certificates files are compared with: those of the originals that phones had.
-    fn certificates(&self) -> Vec<String> {
-        let store = self.store();
-        let known = store.certificates();
-        if known.is_empty() {
-            for kept in store.phone_originals() {
-                if kept.is_intact() {
-                    self.learn(&kept);
-                }
-            }
-            return store.certificates();
-        }
-        known
+    fn keep(&self, files: Checked, source: Source) -> Result<Kept, Problem> {
+        let names: Vec<&str> = files.names.iter().map(String::as_str).collect();
+        let certificate = files.certificate.ok();
+        self.store()
+            .keep(files.dir, &files.version, &names, source, certificate)
+            .map_err(|e| Problem::file(&e))
     }
 
-    /// Remembers who signed an original that came from a phone. When that does not work, there is
-    /// one thing less to compare files with, and nothing else is lost.
-    fn learn(&self, original: &Kept) {
-        let base = original
-            .apks()
+    /// Whether a kept original is Discord's own, so that any phone may get it.
+    fn is_discords(&self, kept: &Kept) -> bool {
+        kept.certificate.as_ref() == Some(&self.certificate)
+    }
+
+    /// The kept original of a Discord with PhoeCord: the one this phone was given, or else any
+    /// that is Discord's own. Never one the user agreed to for another phone.
+    fn original_of(&self, now: &Now, installed: &Installed) -> Result<Kept, Problem> {
+        let store = self.store();
+        let given = store
+            .original_of(&now.phone)
+            .filter(|kept| installed.is_from(kept));
+        let others = store.find(installed.version.code, &installed.names());
+        given
             .into_iter()
-            .find(|apk| apk.ends_with("base.apk"));
-        if let Some(about) = base.and_then(|base| patcher::inspect(&base).ok()) {
-            let _ = self.store().add_certificate(hex(&about.certificate));
-        }
+            .chain(others.into_iter().filter(|kept| self.is_discords(kept)))
+            .find(Kept::is_intact)
+            .ok_or_else(|| Problem::NoOriginal {
+                version: installed.version.name.clone(),
+                folder: store.originals(),
+            })
     }
 
     /// Steps 2 and 3.
@@ -401,11 +459,7 @@ impl Installer {
     /// has to agree.
     pub fn restore(&self, phone: &mut dyn Phone, run: &mut Run<'_>) -> Result<Outcome, Problem> {
         let (now, installed) = self.see(phone, run.cancel)?.patched()?;
-        let store = self.store();
-        let original = store
-            .find(installed.version.code, &installed.names())
-            .filter(Kept::is_intact)
-            .ok_or_else(|| self.no_original(&installed))?;
+        let original = self.original_of(&now, &installed)?;
         enough_space(phone, original.size(), run.cancel)?;
         let ready = Ready {
             now,
@@ -432,14 +486,62 @@ impl Installer {
         run.cancel.release();
         match answer {
             Ok(()) => {
-                self.store().prune(&ready.original);
+                self.settled(&ready);
                 Ok(Outcome::Installed)
             }
             Err(Problem::Refused(refusal)) if refusal.code == OTHER_KEY => {
+                // Without a name there can be no note that the phone waits, and a yes for this
+                // phone could be used on another one.
+                if ready.now.phone.is_empty() {
+                    return Err(Problem::Nameless);
+                }
                 Ok(Outcome::MustReplace(ready))
+            }
+            Err(Problem::Gone(why)) => {
+                // The phone had everything it needs: it may have done it, or may do it yet.
+                let went = self
+                    .see(phone, run.cancel)
+                    .and_then(Seen::installed)
+                    .is_ok_and(|(now, installed)| {
+                        now.phone == ready.now.phone
+                            && now.paths != ready.now.paths
+                            && now.patched == (ready.put == Put::PhoeCord)
+                            && installed.is_from(&ready.original)
+                    });
+                if went {
+                    self.settled(&ready);
+                    Ok(Outcome::Installed)
+                } else {
+                    // If it does it later, `see` finds here which original it has.
+                    if ready.put == Put::PhoeCord {
+                        let (id, was) = (&ready.now.phone, &ready.now.paths);
+                        let _ = self
+                            .store()
+                            .set_waiting(id, &ready.original, ready.put, was);
+                    }
+                    Err(Problem::Unclear(why))
+                }
             }
             Err(problem) => Err(problem),
         }
+    }
+
+    /// The phone has it: remembers which original is in it, and lets go of what no phone needs.
+    fn settled(&self, ready: &Ready) {
+        let store = self.store();
+        match ready.put {
+            Put::PhoeCord
+                if store
+                    .set_original(&ready.now.phone, &ready.original)
+                    .is_err() =>
+            {
+                return;
+            }
+            Put::PhoeCord => {}
+            Put::Original => store.clear_original(&ready.now.phone),
+        }
+        store.clear_waiting(&ready.now.phone);
+        store.prune(&ready.original);
     }
 
     /// Step 4. Signs the user out: only after they agreed to exactly that.
@@ -459,35 +561,53 @@ impl Installer {
         // Again, because sending takes a while and Discord may have updated itself.
         self.still_that(phone, &ready.now, run.cancel)
             .inspect_err(|_| abandon(phone, session))?;
-        let serial = &ready.now.serial;
+        let id = &ready.now.phone;
         store
-            .set_waiting(serial, &ready.original, ready.put)
+            .set_waiting(id, &ready.original, ready.put, &ready.now.paths)
             .map_err(|e| Problem::file(&e))
             .and_then(|()| run.cancel.hold())
             .inspect_err(|_| {
-                store.clear_waiting(serial);
+                store.clear_waiting(id);
                 abandon(phone, session);
             })?;
 
         (run.report)(Step::Removing);
-        // An error of the connection says nothing about whether the phone did it.
-        let answer = ask(phone, &Command::Uninstall, run.cancel).map_err(|problem| Failure {
-            problem,
-            removed: true,
-        })?;
-        if let Err(refusal) = answers::success(&answer) {
-            store.clear_waiting(serial);
+        let answer = tell(phone, &Command::Uninstall, run.cancel);
+        let problem = match answer.map(|answer| answers::success(&answer)) {
+            Ok(Ok(())) => None,
+            Ok(Err(refusal)) => Some(Problem::NotRemoved(refusal)),
+            Err(problem) => Some(problem),
+        };
+        if let Some(problem) = problem {
+            // It may be gone all the same: the answer was lost, or only another profile keeps
+            // it. Unchanged is only what is seen to be there.
+            let there = ask(phone, &Command::Paths, run.cancel)
+                .ok()
+                .and_then(|answer| answers::paths(&answer))
+                .map(|paths| !paths.is_empty());
+            let refused = matches!(problem, Problem::NotRemoved(_));
+            if there == Some(true) && refused {
+                store.clear_waiting(id);
+            }
             abandon(phone, session);
             run.cancel.release();
-            return Err(Problem::NotRemoved(refusal).into());
+            return Err(match problem {
+                Problem::NotRemoved(_) if there == Some(false) => gone(Problem::OtherProfile),
+                Problem::NotRemoved(refusal) if there.is_none() => {
+                    gone(Problem::Gone(refusal.text))
+                }
+                // After a lost answer the note stays: it may go yet, and `see` sorts it out.
+                problem => Failure {
+                    problem,
+                    removed: there != Some(true),
+                },
+            });
         }
         (run.report)(Step::Installing);
-        commit(phone, session, run.cancel).map_err(|problem| Failure {
-            problem,
-            removed: true,
-        })?;
-        store.clear_waiting(serial);
-        store.prune(&ready.original);
+        commit(phone, session, run.cancel)
+            .map_err(not_in)
+            .map_err(gone)?;
+        self.settled(ready);
         Ok(())
     }
 
@@ -511,18 +631,18 @@ impl Installer {
         put: Put,
         run: &mut Run<'_>,
     ) -> Result<(), Failure> {
-        let seen = self.see(phone, run.cancel)?;
+        let seen = self.see(phone, run.cancel).map_err(|problem| Failure {
+            // Discord is there when it came with the phone.
+            removed: problem != Problem::SystemDiscord,
+            problem,
+        })?;
         let store = self.store();
         if seen.installed.is_some() {
             return Err(Problem::Changed.into());
         }
-        let gone = |problem| Failure {
-            problem,
-            removed: true,
-        };
         let (original, _) = store
-            .waiting(&seen.serial)
-            .ok_or(Failure::from(Problem::NoDiscord))?;
+            .waiting(&seen.phone)
+            .ok_or_else(|| gone(Problem::NoDiscord))?;
         if !original.is_intact() {
             return Err(gone(Problem::File("the kept original is damaged".into())));
         }
@@ -544,8 +664,15 @@ impl Installer {
         (run.report)(Step::Installing);
         let answer = commit(phone, session, run.cancel);
         run.cancel.release();
-        answer.map_err(gone)?;
-        store.clear_waiting(&seen.serial);
+        answer.map_err(not_in).map_err(gone)?;
+        match put {
+            // Without this note it is only found by its version later.
+            Put::PhoeCord => {
+                let _ = store.set_original(&seen.phone, &original);
+            }
+            Put::Original => store.clear_original(&seen.phone),
+        }
+        store.clear_waiting(&seen.phone);
         Ok(())
     }
 
@@ -553,22 +680,24 @@ impl Installer {
         fs::read(&self.loader).map_err(|_| Problem::NoLoader(self.loader.clone()))
     }
 
-    /// Step 1.
-    fn original(
+    /// Step 1 for a Discord without PhoeCord.
+    fn copy(
         &self,
         phone: &mut dyn Phone,
+        now: &Now,
         installed: &Installed,
         run: &mut Run<'_>,
-    ) -> Result<Kept, Problem> {
+    ) -> Result<Copied, Problem> {
         let store = self.store();
         let names = installed.names();
-        if let Some(kept) = store.find(installed.version.code, &names)
-            && kept.is_intact()
-        {
-            return Ok(kept);
-        }
-        if installed.patched {
-            return Err(self.no_original(installed));
+        // Only what came from a phone and is Discord's own: this one's may be another.
+        let kept = store
+            .find(installed.version.code, &names)
+            .into_iter()
+            .filter(|kept| kept.source == Source::Phone && self.is_discords(kept))
+            .find(Kept::is_intact);
+        if let Some(kept) = kept {
+            return Ok(Copied::Discords(kept));
         }
 
         let mut sizes = Vec::new();
@@ -603,18 +732,21 @@ impl Installer {
             }
             before += size;
         }
-        let kept = store
-            .keep(dir, &installed.version, &names, Source::Phone)
-            .map_err(|e| Problem::file(&e))?;
-        self.learn(&kept);
-        Ok(kept)
-    }
-
-    fn no_original(&self, installed: &Installed) -> Problem {
-        Problem::NoOriginal {
-            version: installed.version.name.clone(),
-            folder: self.store().originals(),
+        let apks: Vec<PathBuf> = names.iter().map(|name| dir.path().join(name)).collect();
+        let files = Checked {
+            certificate: files::signer_of(&apks, installed.version.code),
+            dir,
+            names: names.iter().map(ToString::to_string).collect(),
+            version: installed.version.clone(),
+        };
+        if files.certificate.as_ref() == Ok(&self.certificate) {
+            return self.keep(files, Source::Phone).map(Copied::Discords);
         }
+        Ok(Copied::Unknown(Picked {
+            now: now.clone(),
+            files,
+            source: Source::Phone,
+        }))
     }
 
     /// Step 2.
@@ -656,6 +788,41 @@ impl Installer {
         }
         Ok((dir, patched.apks))
     }
+}
+
+/// An original from a phone.
+enum Copied {
+    Discords(Kept),
+    Unknown(Picked),
+}
+
+/// Discord is, or may be, gone.
+fn gone(problem: Problem) -> Failure {
+    Failure {
+        problem,
+        removed: true,
+    }
+}
+
+/// This profile has no Discord, so one with another key is another profile's.
+fn not_in(problem: Problem) -> Problem {
+    match problem {
+        Problem::Refused(refusal) if refusal.code == OTHER_KEY => Problem::OtherProfile,
+        problem => problem,
+    }
+}
+
+/// Has the phone do something. It always says something then, so no words at all are a lost
+/// answer: an ADB server ends them like that when the cable is pulled.
+fn tell(phone: &mut dyn Phone, command: &Command, cancel: &Cancel) -> Result<String, Problem> {
+    ask(phone, command, cancel).and_then(said)
+}
+
+fn said(answer: String) -> Result<String, Problem> {
+    if answer.trim().is_empty() {
+        return Err(Problem::Gone("the phone gave no answer".into()));
+    }
+    Ok(answer)
 }
 
 /// Asks the phone something that has a short answer.
@@ -780,7 +947,7 @@ fn send(phone: &mut dyn Phone, apks: &[PathBuf], run: &mut Run<'_>) -> Result<Se
         .collect::<io::Result<Vec<u64>>>()
         .map_err(|e| Problem::file(&e))?;
     let total = sizes.iter().sum();
-    let answer = ask(phone, &Command::Create(total), run.cancel)?;
+    let answer = tell(phone, &Command::Create(total), run.cancel)?;
     let session = answers::session(&answer).map_err(|no| refused(no, total + SPARE))?;
     let mut before = 0;
     for (index, (apk, size)) in apks.iter().zip(sizes).enumerate() {
@@ -837,12 +1004,12 @@ fn send_one(
     };
     let sent = phone.run(&command, &mut file, &mut answer, run.cancel);
     finished(sent, file.failed.take(), run.cancel)?;
-    answers::success(&String::from_utf8_lossy(&answer.0))
-        .map_err(|no| refused(no, part.total + SPARE))
+    let answer = said(String::from_utf8_lossy(&answer.0).into_owned())?;
+    answers::success(&answer).map_err(|no| refused(no, part.total + SPARE))
 }
 
 fn commit(phone: &mut dyn Phone, session: Session, cancel: &Cancel) -> Result<(), Problem> {
-    let answer = ask(phone, &Command::Commit(session), cancel)?;
+    let answer = tell(phone, &Command::Commit(session), cancel)?;
     answers::success(&answer).map_err(|no| refused(no, SPARE))
 }
 

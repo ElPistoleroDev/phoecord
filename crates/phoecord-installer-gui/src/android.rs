@@ -3,8 +3,8 @@
 
 use crate::backend::{Backend, Mode, Msg};
 use phoecord_android_install::{
-    Adb, Cancel, Discord, Failure, Found, Installer, Look, Outcome, PhoneId, Phones, Picked,
-    Problem, Put, Ready, Run, Step, default_keystore,
+    Adb, Cancel, DISCORD_CERTIFICATE, Discord, Failure, Found, Installer, Look, Outcome, PhoneId,
+    Phones, Picked, Problem, Put, Ready, Run, Step, default_keystore,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub enum Page {
     Opening,
     Phone(Look),
     Working(Step),
-    /// The user's files are in order, but nobody here can tell whether they are Discord's.
+    /// A Discord, on the phone or from files, that is not signed as Discord's is known to be.
     Unknown(Picked),
     /// Patched and accepted by the phone, but Discord has to be removed first.
     Replace(Ready),
@@ -61,6 +61,10 @@ pub struct State {
     pub chosen: Option<PhoneId>,
     /// What the work puts on the phone, also after it failed.
     pub putting: Put,
+    /// The page has just come to `Page::Replace`: the question is opened once.
+    pub ask: bool,
+    /// Discord went, or may have, and no phone has been looked at since.
+    removed: bool,
     pub cancel: Arc<Cancel>,
     installer: Installer,
     phones: Option<Arc<dyn Phones>>,
@@ -89,12 +93,15 @@ impl State {
             list_problem: None,
             chosen: None,
             putting: Put::PhoeCord,
+            ask: false,
+            removed: false,
             cancel: Arc::default(),
             phones: (!mode.is_dry()).then(|| Arc::new(Adb::new(&data)) as Arc<dyn Phones>),
             installer: Installer {
                 keystore: keystore.unwrap_or_else(|| paths.data.join("android-signing.jks")),
                 data,
                 loader: loader.unwrap_or_else(|| LOADER.into()),
+                certificate: DISCORD_CERTIFICATE.into(),
             },
             listing: false,
             listed_at: None,
@@ -159,8 +166,14 @@ impl State {
             }
             Event::Looked(result) => {
                 self.page = match result {
-                    Ok(look) => Page::Phone(look),
-                    Err(problem) => Page::Failed(problem.into()),
+                    Ok(look) => {
+                        self.removed = false;
+                        Page::Phone(look)
+                    }
+                    Err(problem) => Page::Failed(Failure {
+                        problem,
+                        removed: self.removed,
+                    }),
                 };
                 None
             }
@@ -176,6 +189,7 @@ impl State {
             }),
             Event::Installed(Ok(Outcome::MustReplace(ready))) => {
                 self.page = Page::Replace(ready);
+                self.ask = true;
                 None
             }
             Event::Installed(Ok(Outcome::Unknown(picked))) => {
@@ -193,10 +207,12 @@ impl State {
 
     fn done(&mut self, done: Done) -> Option<PhoneId> {
         self.page = Page::Done(done);
+        self.removed = false;
         None
     }
 
     fn fail(&mut self, failure: Failure) -> Option<PhoneId> {
+        self.removed = failure.removed;
         self.page = Page::Failed(failure);
         // Stopped by the user: back to what the phone has now.
         match &self.page {
@@ -259,8 +275,8 @@ impl State {
         );
     }
 
-    /// The user says that the files are Discord's own.
-    pub fn update_anyway(&mut self, backend: &Backend) {
+    /// The user takes this Discord as it is.
+    pub fn use_anyway(&mut self, backend: &Backend) {
         self.find_again();
         let Page::Unknown(picked) = std::mem::take(&mut self.page) else {
             return;
@@ -268,7 +284,7 @@ impl State {
         self.work(
             backend,
             Step::Patching { done: 0, total: 0 },
-            move |installer, phone, run| installer.update_anyway(phone, picked, run),
+            move |installer, phone, run| installer.use_anyway(phone, picked, run),
             Event::Installed,
         );
     }
@@ -310,8 +326,9 @@ impl State {
         self.work(
             backend,
             first,
-            move |installer, phone, run| installer.recover(phone, put, run),
-            Event::Replaced,
+            move |installer, phone, run| installer.recover(phone, put, run).map_err(Recovery),
+            // Discord is gone already, so not reaching the phone changes nothing about that.
+            |result: Result<(), Recovery>| Event::Replaced(result.map_err(|r| r.0)),
         );
     }
 
@@ -414,7 +431,8 @@ impl State {
             }
             "working" => Page::Working(half),
             "checking" => Page::Working(Step::Checking { done: 2, total: 4 }),
-            "files" => Page::Failed(Problem::Files(BadFiles::OtherCertificate).into()),
+            "files" => Page::Failed(Problem::Files(BadFiles::NoArm64).into()),
+            "unclear" => Page::Failed(Problem::Unclear("not connected".into()).into()),
             "removing" => Page::Working(Step::Removing),
             "done" => Page::Done(Done::Installed),
             "refused" => Page::Failed(refused("INSTALL_FAILED_USER_RESTRICTED").into()),
@@ -424,6 +442,19 @@ impl State {
             }),
             _ => Page::Connect,
         };
+    }
+}
+
+/// A failure of `Installer::recover`. A problem before it, such as a phone that can't be opened, is
+/// one too.
+struct Recovery(Failure);
+
+impl From<Problem> for Recovery {
+    fn from(problem: Problem) -> Self {
+        Self(Failure {
+            problem,
+            removed: true,
+        })
     }
 }
 
@@ -601,6 +632,34 @@ mod tests {
             state.handle(Event::Replaced(Ok(())));
             assert!(matches!(state.page, Page::Done(done) if done == replaced));
         }
+    }
+
+    #[test]
+    fn the_question_opens_once_and_not_with_every_list() {
+        let (_dir, mut state) = state();
+        let ready = Ready::sample(Put::PhoeCord);
+        state.handle(Event::Installed(Ok(Outcome::MustReplace(ready))));
+        assert!(std::mem::take(&mut state.ask));
+        for _ in 0..3 {
+            state.handle(Event::List(Ok(vec![phone("a")])));
+            assert!(!state.ask);
+        }
+        assert!(matches!(state.page, Page::Replace(_)));
+    }
+
+    #[test]
+    fn a_recovery_that_cannot_reach_the_phone_keeps_its_buttons() {
+        let gone = || Problem::Gone(String::new());
+        assert!(Recovery::from(gone()).0.removed);
+
+        let (_dir, mut state) = state();
+        state.handle(Event::Replaced(Err(Recovery::from(gone()).0)));
+        // Trying to look at it again fails too.
+        state.handle(Event::Looked(Err(gone())));
+        assert!(matches!(&state.page, Page::Failed(f) if f.removed));
+        state.handle(Event::Looked(Ok(demo_look(false))));
+        state.handle(Event::Looked(Err(gone())));
+        assert!(matches!(&state.page, Page::Failed(f) if !f.removed));
     }
 
     #[test]

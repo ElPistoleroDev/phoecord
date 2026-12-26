@@ -51,6 +51,7 @@ rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "t
 winit = { version = "0.30", default-features = false }
 
 [dev-dependencies]
+phoecord-android-install = { path = "../phoecord-android-install", features = ["fixtures"] }
 tempfile = "3"
 
 [lints]

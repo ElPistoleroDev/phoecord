@@ -23,7 +23,7 @@ enum Act {
     Install,
     /// Discord's APKs from this computer.
     PickFiles,
-    FilesAnyway,
+    UseAnyway,
     Restore,
     Recover(Put),
     Ask,
@@ -35,7 +35,7 @@ impl App {
         if let Some(id) = self.android.handle(event) {
             self.android.open(&self.backend, id);
         }
-        if matches!(self.android.page, Page::Replace(_)) && self.dialog.is_none() {
+        if std::mem::take(&mut self.android.ask) && self.dialog.is_none() {
             self.open_dialog(Dialog::AndroidReplace);
         }
         ctx.request_repaint();
@@ -110,7 +110,7 @@ impl App {
                     self.android.update_from(&self.backend, files);
                 }
             }
-            Some(Act::FilesAnyway) => self.android.update_anyway(&self.backend),
+            Some(Act::UseAnyway) => self.android.use_anyway(&self.backend),
             Some(Act::Restore) => self.android.restore(&self.backend),
             Some(Act::Recover(put)) => self.android.recover(&self.backend, put),
             Some(Act::Ask) => self.open_dialog(Dialog::AndroidReplace),
@@ -224,6 +224,18 @@ impl App {
                 fact(ui, icon::CHECK_CIRCLE, &discord);
                 ui.add_space(theme::S3);
                 widgets::muted(ui, self.tr.t(hint));
+                if !patched {
+                    ui.add_space(theme::S4);
+                    // Before anybody signs out for a client their account does not have.
+                    widgets::banner(
+                        ui,
+                        Tone::Warn,
+                        icon::INFO,
+                        &self.tr.t("gui-android-phoenix"),
+                        &self.tr.t("gui-android-phoenix-body"),
+                        None,
+                    );
+                }
                 ui.add_space(theme::S4);
                 let label = self.tr.t(action);
                 let button = Button::new(&label, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE);
@@ -290,31 +302,40 @@ impl App {
         button_row(ui, vec![button]).map(|_| act)
     }
 
-    /// Files signed by nobody knows whom.
+    /// A Discord signed by nobody knows whom.
     fn android_unknown(&self, ui: &mut egui::Ui, picked: &Picked) -> Option<Act> {
+        let (title, body) = if picked.is_from_phone() {
+            ("gui-android-strange", "gui-android-strange-body")
+        } else {
+            ("gui-android-unknown", "gui-android-unknown-body")
+        };
         widgets::banner(
             ui,
             Tone::Warn,
             icon::WARNING_CIRCLE,
-            &self.tr.t("gui-android-unknown"),
-            &self.tr.t("gui-android-unknown-body"),
+            &self.tr.t(title),
+            &self.tr.t(body),
             None,
         );
         ui.add_space(theme::S3);
         let version = [("version", &*picked.version().name)];
         fact(
             ui,
-            icon::FILE,
-            &self.tr.f("gui-android-unknown-files", &version),
+            icon::PACKAGE,
+            &self.tr.f("gui-android-discord", &version),
         );
         ui.add_space(theme::S1);
-        widgets::caption(ui, self.tr.t("gui-android-unknown-certificate"));
-        widgets::text(
-            ui,
-            picked.certificate(),
-            egui::FontId::monospace(theme::T_CAPTION),
-            color::MUTED,
-        );
+        match picked.certificate() {
+            Ok(certificate) => {
+                widgets::caption(ui, self.tr.t("gui-android-unknown-certificate"));
+                let font = egui::FontId::monospace(theme::T_CAPTION);
+                widgets::text(ui, certificate, font, color::MUTED);
+            }
+            Err(why) => {
+                let why = [("why", why)];
+                widgets::caption(ui, self.tr.f("gui-android-unknown-unreadable", &why));
+            }
+        }
         ui.add_space(theme::S4);
         let cancel = self.tr.t("gui-cancel");
         let go = self.tr.t("gui-android-unknown-go");
@@ -324,7 +345,7 @@ impl App {
         ];
         match button_row(ui, buttons)? {
             0 => Some(Act::Restart),
-            _ => Some(Act::FilesAnyway),
+            _ => Some(Act::UseAnyway),
         }
     }
 
@@ -445,6 +466,8 @@ impl App {
     fn android_failed(&self, ui: &mut egui::Ui, failure: &Failure) -> Option<Act> {
         let title = if failure.removed {
             "gui-android-failed-removed"
+        } else if matches!(failure.problem, Problem::Unclear(_)) {
+            "gui-android-unclear"
         } else {
             "gui-android-failed"
         };
@@ -508,6 +531,9 @@ impl App {
                 return self.tr.f("gui-android-err-no-original", &vars);
             }
             Problem::Files(bad) => return self.android_bad_files(bad),
+            Problem::Unclear(e) => return why("gui-android-err-unclear", e),
+            Problem::OtherProfile => "gui-android-err-other-profile",
+            Problem::Nameless => "gui-android-err-nameless",
             Problem::Changed => "gui-android-err-changed",
             Problem::PhoneSpace { need, free } => {
                 let need = need.div_ceil(MB).to_string();
@@ -553,7 +579,6 @@ impl App {
             BadFiles::Twice(name) => return file("gui-android-bad-twice", name),
             BadFiles::Missing(name) => return file("gui-android-bad-missing", name),
             BadFiles::TooLarge => return self.tr.t("gui-android-bad-large"),
-            BadFiles::OtherCertificate => return self.tr.t("gui-android-bad-certificate"),
             BadFiles::MixedVersions => return self.tr.t("gui-android-bad-mixed-versions"),
             BadFiles::NoBase => return self.tr.t("gui-android-bad-no-base"),
             BadFiles::NoArm64 => return self.tr.t("gui-android-bad-no-arm64"),
@@ -640,6 +665,15 @@ impl App {
         };
         widgets::title(ui, self.tr.t("gui-android-replace-title"));
         ui.add_space(theme::S2);
+        if !back {
+            widgets::text(
+                ui,
+                self.tr.t("gui-android-replace-phoenix"),
+                theme::semibold(theme::T_BODY),
+                color::WARN,
+            );
+            ui.add_space(theme::S2);
+        }
         widgets::body(ui, self.tr.t(body));
         ui.add_space(theme::S2);
         let mut lost = vec![
@@ -664,11 +698,11 @@ impl App {
         match button_row(
             ui,
             vec![
-                Button::new(&go, Kind::Primary).icon(icon::TRASH),
-                Button::new(&cancel, Kind::Ghost),
+                Button::new(&cancel, Kind::Primary),
+                Button::new(&go, Kind::Danger).icon(icon::TRASH),
             ],
         ) {
-            Some(0) => {
+            Some(1) => {
                 self.android.replace(&self.backend);
                 false
             }

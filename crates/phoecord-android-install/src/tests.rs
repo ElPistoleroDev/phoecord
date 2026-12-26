@@ -7,19 +7,23 @@ use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use phoecord_android_patcher::fixtures::{self, Manifest};
 use tempfile::TempDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::kept::Store;
+use crate::kept::{Store, hex};
 use crate::*;
 
 const OURS: &str = "lib/arm64-v8a/libpcl.so";
 const LIBAPP: &str = "lib/arm64-v8a/libapp.so";
 const ARM: &str = "split_config.arm64_v8a.apk";
 const SERIAL: &str = "3A021FDH";
+const ANDROID_ID: &str = "0123456789abcdef";
+/// Both together, as the notes name the phone.
+const IDENTITY: &str = "3A021FDH\n0123456789abcdef";
 const OTHER_SERIAL: &str = "R58N12ABCDE";
 
 /// The smallest library the patcher takes: a header, one segment with everything, and a dynamic
@@ -113,6 +117,14 @@ struct App {
     code: u64,
     files: BTreeMap<String, Vec<u8>>,
     signer: Signer,
+    /// Its folder: Android makes up another one with every install.
+    place: u32,
+}
+
+/// A folder no Discord had before.
+fn new_place() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// When something goes wrong, by the beginning of the command.
@@ -120,6 +132,9 @@ enum Trouble {
     /// The connection breaks: before the phone does it, or right after.
     Before(&'static str),
     After(&'static str),
+    /// The phone does it, and the ADB server of the computer ends every answer from then on as if
+    /// it were complete.
+    Cut(&'static str),
     /// The phone says this instead of doing it.
     Says(&'static str, &'static str),
     /// Discord updates itself.
@@ -135,6 +150,11 @@ struct Fake {
     serial: &'static str,
     system: bool,
     trouble: Option<Trouble>,
+    /// Behind an ADB server that lost it: every answer is empty.
+    cut: bool,
+    android_id: &'static str,
+    /// Who signed the Discord another profile of the phone has.
+    profile: Option<Signer>,
     /// What it was asked, without the arguments.
     log: Vec<String>,
 }
@@ -147,6 +167,7 @@ fn discord(code: u64) -> App {
             (ARM.into(), apk(Some("config.arm64_v8a"), code, &DISCORD)),
         ]),
         signer: Signer::Discord,
+        place: new_place(),
     }
 }
 
@@ -161,6 +182,9 @@ impl Fake {
             serial: SERIAL,
             system: false,
             trouble: None,
+            cut: false,
+            android_id: ANDROID_ID,
+            profile: None,
             log: Vec::new(),
         }
     }
@@ -177,19 +201,23 @@ impl Fake {
     fn answer(&mut self, command: &Command, input: &mut dyn Read) -> Vec<u8> {
         let text = match command {
             Command::About => format!(
-                "Google\nPixel 8\n{}\n{}\n{}\n{}\n",
+                "Google\nPixel 8\n{}\n{}\n{}\n{}\n{}\n",
                 self.sdk - 20,
                 self.sdk,
                 self.abis,
-                self.serial
+                self.serial,
+                self.android_id
             ),
-            Command::Paths => self
-                .app
-                .iter()
-                .flat_map(|app| app.files.keys())
-                .fold(String::new(), |all, name| {
-                    format!("{all}package:/data/app/~~a==/com.discord-b==/{name}\n")
-                }),
+            Command::Paths => {
+                let mut all = String::new();
+                if let Some(app) = &self.app {
+                    for name in app.files.keys() {
+                        let folder = format!("/data/app/~~a==/com.discord-{}==", app.place);
+                        all += &format!("package:{folder}/{name}\n");
+                    }
+                }
+                all + "end\n"
+            }
             Command::Package => format!(
                 "Packages:\n  Package [com.discord] (1):\n    versionCode={} minSdk=28\n    \
                  versionName={}\n    flags=[ {}HAS_CODE ]\n",
@@ -220,7 +248,11 @@ impl Fake {
             }
             Command::Uninstall => {
                 self.app = None;
-                "Success\n".into()
+                if self.profile.is_some() {
+                    "Failure [DELETE_FAILED_OWNER_BLOCKED]\n".into()
+                } else {
+                    "Success\n".into()
+                }
             }
         };
         text.into_bytes()
@@ -231,7 +263,8 @@ impl Fake {
         let apks = self.sessions.remove(&session).unwrap();
         let patched = apks.iter().any(|apk| is_patched(apk));
         let signer = if patched { Signer::Us } else { Signer::Discord };
-        if self.app.as_ref().is_some_and(|app| app.signer != signer) {
+        let there = self.app.as_ref().map(|app| app.signer).or(self.profile);
+        if there.is_some_and(|there| there != signer) {
             return "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]".into();
         }
         let code = fixtures::about(&apks[0]).version_code;
@@ -247,6 +280,7 @@ impl Fake {
             code,
             files: files.collect(),
             signer,
+            place: new_place(),
         });
         "Success\n".into()
     }
@@ -275,11 +309,19 @@ impl Phone for Fake {
         let gone = || io::Error::from(io::ErrorKind::NotConnected);
         let now = |what: &&str| line.contains(*what);
         self.log.push(line.clone());
+        if self.cut {
+            return Ok(());
+        }
         match &self.trouble {
             Some(Trouble::Before(what)) if now(what) => return Err(gone()),
             Some(Trouble::After(what)) if now(what) => {
                 self.answer(command, input);
                 return Err(gone());
+            }
+            Some(Trouble::Cut(what)) if now(what) => {
+                self.answer(command, input);
+                self.cut = true;
+                return Ok(());
             }
             Some(Trouble::Says(what, words)) if now(what) => {
                 return output.write_all(words.as_bytes());
@@ -309,6 +351,7 @@ impl Computer {
             data: dir.path().join("data"),
             keystore: dir.path().join("key.jks"),
             loader: dir.path().join("libpcl.so"),
+            certificate: hex(&DISCORD.certificate()),
         };
         Self {
             dir,
@@ -440,7 +483,7 @@ fn the_first_install_asks_before_it_removes_anything() {
     assert!(phone.sessions.is_empty());
     let kept = Store::new(&computer.installer.data)
         .find(359_024, &["base.apk", ARM])
-        .unwrap();
+        .remove(0);
     for path in kept.apks() {
         let name = path.file_name().unwrap().to_str().unwrap();
         assert_eq!(fs::read(&path).unwrap(), before.files[name]);
@@ -649,7 +692,12 @@ fn a_cable_pulled_before_the_end_changes_nothing() {
         let mut computer = Computer::new();
         let mut phone = Fake::new().with(Trouble::Before(what));
         let problem = computer.problem(&mut phone);
-        assert!(matches!(problem, Problem::Gone(_)), "{what}: {problem:?}");
+        let lost = if what == "install-commit" {
+            matches!(problem, Problem::Unclear(_))
+        } else {
+            matches!(problem, Problem::Gone(_))
+        };
+        assert!(lost, "{what}: {problem:?}");
         assert_eq!(phone.state(), Some(Signer::Discord));
         assert_eq!(computer.left(), 0);
         phone.trouble = None;
@@ -691,7 +739,7 @@ fn cancelling_works_until_discord_is_removed() {
     assert_eq!(phone.asked("uninstall"), 0);
     assert!(
         Store::new(&computer.installer.data)
-            .waiting(SERIAL)
+            .waiting(IDENTITY)
             .is_none()
     );
 
@@ -719,12 +767,12 @@ fn cancelling_works_until_discord_is_removed() {
 fn a_discord_that_changed_meanwhile_is_not_removed() {
     let (mut computer, mut phone) = (Computer::new(), Fake::new());
     let ready = computer.ready(&mut phone);
-    phone.app = Some(discord(359_999));
+    let before = phone.app.replace(discord(359_999));
     let failure = computer.replace(&mut phone, &ready).unwrap_err();
     assert_eq!(failure, Failure::from(Problem::Changed));
     assert_eq!(phone.state(), Some(Signer::Discord));
     // The same when it changes while the APKs are on their way.
-    phone.app = Some(discord(359_024));
+    phone.app = before;
     let mut phone = phone.with(Trouble::Update("install-write"));
     let failure = computer.replace(&mut phone, &ready).unwrap_err();
     assert_eq!(failure, Failure::from(Problem::Changed));
@@ -767,7 +815,7 @@ fn a_phone_that_keeps_discord_is_no_disaster() {
     assert!(phone.sessions.is_empty());
     assert!(
         Store::new(&computer.installer.data)
-            .waiting(SERIAL)
+            .waiting(IDENTITY)
             .is_none()
     );
 }
@@ -812,7 +860,7 @@ fn an_interruption_after_the_uninstall_is_mended_either_way() {
         assert!(matches!(look.state, Discord::Installed { .. }));
         assert!(
             Store::new(&computer.installer.data)
-                .waiting(SERIAL)
+                .waiting(IDENTITY)
                 .is_none()
         );
         assert_eq!(computer.left(), 0);
@@ -841,7 +889,7 @@ fn nothing_is_put_on_a_phone_that_waits_for_nothing() {
     let (mut computer, mut phone) = (Computer::new(), Fake::new());
     phone.app = None;
     let failure = computer.recover(&mut phone, Put::Original).unwrap_err();
-    assert_eq!(failure, Failure::from(Problem::NoDiscord));
+    assert_eq!(failure.problem, Problem::NoDiscord);
 }
 
 const NEW: u64 = 361_205;
@@ -969,9 +1017,6 @@ fn files_that_are_not_discords_are_refused() {
     // By somebody else: one of the files, or all of them.
     let strangers = apk(None, NEW, &STRANGER);
     assert!(matches!(with(&strangers), BadFiles::MixedCertificates(_)));
-    let files = computer.pair(NEW, &STRANGER);
-    let bad = computer.bad(&mut phone, &files);
-    assert_eq!(bad, BadFiles::OtherCertificate);
 }
 
 #[test]
@@ -1010,31 +1055,89 @@ fn files_that_do_not_belong_together_or_to_the_phone_are_refused() {
 }
 
 #[test]
-fn without_a_certificate_to_compare_with_the_user_is_asked() {
+fn files_signed_by_somebody_else_are_taken_only_after_a_question() {
     let (mut computer, mut phone) = patched();
-    // Another computer: it has the key, but never saw an original on a phone.
-    fs::remove_dir_all(&computer.installer.data).unwrap();
+    let kept = files_kept(&computer);
     let files = computer.pair(NEW, &STRANGER);
     let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
         panic!("not asked");
     };
     assert_eq!(picked.version().code, NEW);
-    assert_eq!(picked.certificate().len(), 64);
+    assert!(!picked.is_from_phone());
+    assert_eq!(picked.certificate(), Ok(&*hex(&STRANGER.certificate())));
     assert_eq!(phone.asked("install"), 0);
     // No is no.
     drop(picked);
     assert_eq!(computer.left(), 0);
-    assert_eq!(files_kept(&computer), 0);
+    assert_eq!(files_kept(&computer), kept);
 
     let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
         panic!("not asked");
     };
-    let outcome = computer.run(|installer, run| installer.update_anyway(&mut phone, picked, run));
+    let outcome = computer.run(|installer, run| installer.use_anyway(&mut phone, picked, run));
     assert!(matches!(outcome.unwrap(), Outcome::Installed));
     assert_eq!(phone.app.as_ref().unwrap().code, NEW);
-    // The user's word is not Discord's certificate: the next time it is asked again.
+    // The next update of PhoeCord on this phone takes them without another question.
+    assert!(matches!(
+        computer.install(&mut phone),
+        Ok(Outcome::Installed)
+    ));
+    // But a yes is no certificate: files are asked about again.
     let again = computer.update_from(&mut phone, &files).unwrap();
     assert!(matches!(again, Outcome::Unknown(_)));
+}
+
+/// Somebody else's Discord on a phone: nothing goes on, and nothing is kept, before a yes.
+#[test]
+fn a_changed_discord_on_the_phone_is_told_first() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let own = phone.app.as_mut().unwrap();
+    for (name, split) in [("base.apk", None), (ARM, Some("config.arm64_v8a"))] {
+        own.files
+            .insert(name.into(), apk(split, 359_024, &STRANGER));
+    }
+    let Outcome::Unknown(picked) = computer.install(&mut phone).unwrap() else {
+        panic!("not told");
+    };
+    assert!(picked.is_from_phone());
+    assert_eq!(picked.certificate(), Ok(&*hex(&STRANGER.certificate())));
+    assert_eq!(phone.asked("install"), 0);
+    assert_eq!(files_kept(&computer), 0);
+
+    let outcome = computer.run(|installer, run| installer.use_anyway(&mut phone, picked, run));
+    let Outcome::MustReplace(ready) = outcome.unwrap() else {
+        panic!("not asked");
+    };
+    computer.replace(&mut phone, &ready).unwrap();
+    assert!(matches!(
+        computer.install(&mut phone),
+        Ok(Outcome::Installed)
+    ));
+
+    // Another phone gets its own, not that one.
+    let mut other = twin(&mut phone);
+    let ready = computer.ready(&mut other);
+    let base = ready.original().apks().remove(0);
+    assert!(fs::read(base).unwrap() == other.app.as_ref().unwrap().files["base.apk"]);
+}
+
+/// Every APK counts, not the base alone.
+#[test]
+fn one_odd_apk_among_discords_is_enough_to_ask() {
+    let odd = [
+        apk(Some("config.arm64_v8a"), 359_024, &STRANGER),
+        apk(Some("config.arm64_v8a"), 359_023, &DISCORD),
+        fixtures::apk(&fixtures::about(&apk(None, 359_024, &DISCORD)), &[]),
+    ];
+    for bytes in odd {
+        let (mut computer, mut phone) = (Computer::new(), Fake::new());
+        phone.app.as_mut().unwrap().files.insert(ARM.into(), bytes);
+        let Outcome::Unknown(picked) = computer.install(&mut phone).unwrap() else {
+            panic!("not told");
+        };
+        let why = picked.certificate().unwrap_err();
+        assert!(why.starts_with(ARM), "{why}");
+    }
 }
 
 fn files_kept(computer: &Computer) -> usize {
@@ -1044,43 +1147,26 @@ fn files_kept(computer: &Computer) -> usize {
 #[test]
 fn files_the_user_agreed_to_stay_with_their_phone() {
     let (mut computer, mut phone) = patched();
-    fs::remove_dir_all(&computer.installer.data).unwrap();
-    let files = computer.pair(NEW, &DISCORD);
+    let files = computer.pair(NEW, &STRANGER);
     let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
         panic!("not asked");
     };
     phone.serial = OTHER_SERIAL;
-    let outcome = computer.run(|installer, run| installer.update_anyway(&mut phone, picked, run));
+    let outcome = computer.run(|installer, run| installer.use_anyway(&mut phone, picked, run));
     assert_eq!(outcome.unwrap_err(), Problem::Changed);
     assert_eq!(phone.asked("install"), 0);
 }
 
 #[test]
-fn the_certificate_outlives_the_originals() {
+fn files_of_the_version_on_the_phone_mend_a_lost_original() {
     let (mut computer, mut phone) = patched();
     fs::remove_dir_all(computer.originals()).unwrap();
-    let files = computer.pair(NEW, &STRANGER);
-    let bad = computer.bad(&mut phone, &files);
-    assert_eq!(bad, BadFiles::OtherCertificate);
-    // The files of the version on the phone mend a lost original.
     let problem = computer.problem(&mut phone);
     assert!(matches!(problem, Problem::NoOriginal { .. }));
     let files = computer.pair(359_024, &DISCORD);
     let outcome = computer.update_from(&mut phone, &files).unwrap();
     assert!(matches!(outcome, Outcome::Installed));
     computer.install(&mut phone).unwrap();
-}
-
-/// The list of certificates is gone, but an original from a phone is still there.
-#[test]
-fn the_certificate_is_read_from_a_kept_original() {
-    let (mut computer, mut phone) = patched();
-    let list = computer.installer.data.join("discord-certificates.json");
-    fs::remove_file(&list).unwrap();
-    let files = computer.pair(NEW, &STRANGER);
-    let bad = computer.bad(&mut phone, &files);
-    assert_eq!(bad, BadFiles::OtherCertificate);
-    assert!(list.is_file());
 }
 
 #[test]
@@ -1124,7 +1210,12 @@ fn a_cable_pulled_during_an_update_from_files_changes_nothing() {
         let files = computer.pair(NEW, &DISCORD);
         phone.trouble = Some(Trouble::Before(what));
         let problem = computer.update_from(&mut phone, &files).unwrap_err();
-        assert!(matches!(problem, Problem::Gone(_)), "{what}: {problem:?}");
+        let lost = if what == "install-commit" {
+            matches!(problem, Problem::Unclear(_))
+        } else {
+            matches!(problem, Problem::Gone(_))
+        };
+        assert!(lost, "{what}: {problem:?}");
         assert_eq!(phone.app.as_ref().unwrap().code, 359_024);
         assert_eq!(phone.state(), Some(Signer::Us));
         assert_eq!(computer.left(), 0);
@@ -1178,7 +1269,7 @@ fn the_original_goes_back_after_the_same_question() {
     // To the byte what was copied from the phone.
     let kept = Store::new(&computer.installer.data)
         .find(359_024, &["base.apk", ARM])
-        .unwrap();
+        .remove(0);
     for path in kept.apks() {
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(fs::read(&path).unwrap() == app.files[name], "{name}");
@@ -1276,7 +1367,233 @@ fn an_interrupted_way_back_is_finished_either_way() {
         computer.recover(&mut phone, put).unwrap();
         assert_eq!(phone.state(), Some(want));
         let store = Store::new(&computer.installer.data);
-        assert!(store.waiting(SERIAL).is_none());
+        assert!(store.waiting(IDENTITY).is_none());
         assert_eq!(computer.left(), 0);
+    }
+}
+
+/// Another phone that has the same serial number, or none.
+fn twin(phone: &mut Fake) -> Fake {
+    let mut other = Fake::new();
+    other.serial = phone.serial;
+    other.android_id = "fedcba9876543210";
+    other
+}
+
+#[test]
+fn an_uninstall_without_an_answer_is_not_nothing_removed() {
+    for trouble in [
+        Trouble::Cut("package uninstall"),
+        Trouble::After("package uninstall"),
+        Trouble::Says("package uninstall", ""),
+    ] {
+        let there = matches!(trouble, Trouble::Says(..));
+        let (mut computer, mut phone) = (Computer::new(), Fake::new());
+        let ready = computer.ready(&mut phone);
+        phone.trouble = Some(trouble);
+        let failure = computer.replace(&mut phone, &ready).unwrap_err();
+        assert!(matches!(failure.problem, Problem::Gone(_)), "{failure:?}");
+        // Only a Discord that was seen again is unchanged.
+        assert_eq!(failure.removed, !there);
+        assert_eq!(phone.app.is_some(), there);
+        (phone.trouble, phone.cut) = (None, false);
+        if !there {
+            let look = computer.look(&mut phone).unwrap();
+            assert!(matches!(look.state, Discord::Waiting(..)), "{look:?}");
+            computer.recover(&mut phone, Put::Original).unwrap();
+        }
+    }
+}
+
+#[test]
+fn an_empty_answer_is_no_answer() {
+    for what in ["install-create", "install-write", "install-commit"] {
+        let mut computer = Computer::new();
+        let mut phone = Fake::new().with(Trouble::Says(what, ""));
+        let problem = computer.problem(&mut phone);
+        let lost = matches!(problem, Problem::Gone(_) | Problem::Unclear(_));
+        assert!(lost, "{what}: {problem:?}");
+    }
+}
+
+#[test]
+fn a_discord_that_another_profile_keeps_is_told() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let ready = computer.ready(&mut phone);
+    phone.profile = Some(Signer::Discord);
+    let failure = computer.replace(&mut phone, &ready).unwrap_err();
+    let told = Failure {
+        problem: Problem::OtherProfile,
+        removed: true,
+    };
+    assert_eq!(failure, told);
+    let look = computer.look(&mut phone).unwrap();
+    assert!(matches!(look.state, Discord::Waiting(..)));
+    // PhoeCord can come only when the other profile has let go.
+    let failure = computer.recover(&mut phone, Put::PhoeCord).unwrap_err();
+    assert_eq!(failure, told);
+    phone.profile = None;
+    computer.recover(&mut phone, Put::PhoeCord).unwrap();
+}
+
+#[test]
+fn a_recovery_without_the_phone_does_not_say_unchanged() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let ready = computer.ready(&mut phone);
+    phone.trouble = Some(Trouble::After("package uninstall"));
+    computer.replace(&mut phone, &ready).unwrap_err();
+    for trouble in [
+        Trouble::Before("getprop"),
+        Trouble::Before("package path"),
+        Trouble::Before("install-create"),
+    ] {
+        phone.trouble = Some(trouble);
+        let failure = computer.recover(&mut phone, Put::PhoeCord).unwrap_err();
+        assert!(failure.removed, "{failure:?}");
+    }
+    // Another phone without Discord is not the one that waits.
+    let mut other = twin(&mut phone);
+    other.serial = OTHER_SERIAL;
+    other.app = None;
+    assert!(
+        computer
+            .recover(&mut other, Put::PhoeCord)
+            .unwrap_err()
+            .removed
+    );
+}
+
+#[test]
+fn files_for_one_phone_never_reach_another_phones_own_discord() {
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &STRANGER);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    computer
+        .run(|installer, run| installer.use_anyway(&mut phone, picked, run))
+        .unwrap();
+
+    let mut other = twin(&mut phone);
+    other.serial = OTHER_SERIAL;
+    other.app = Some(discord(NEW));
+    let own = other.app.as_ref().unwrap().files["base.apk"].clone();
+    let ready = computer.ready(&mut other);
+    assert!(other.asked("cat ") > 0, "it was not copied");
+    let base = ready.original().apks().remove(0);
+    assert!(fs::read(base).unwrap() == own);
+    // And the first phone still goes on with its own.
+    computer.install(&mut phone).unwrap();
+}
+
+#[test]
+fn phones_with_one_serial_number_are_not_one_phone() {
+    for serial in ["", "0123456789ABCDEF"] {
+        let (mut computer, mut phone) = (Computer::new(), Fake::new());
+        phone.serial = serial;
+        let mut other = twin(&mut phone);
+        let ready = computer.ready(&mut phone);
+        let failure = computer.replace(&mut other, &ready).unwrap_err();
+        assert_eq!(failure, Failure::from(Problem::Changed));
+        assert_eq!(other.state(), Some(Signer::Discord));
+
+        // A look at the other one does not make this one's note go.
+        phone.trouble = Some(Trouble::After("package uninstall"));
+        computer.replace(&mut phone, &ready).unwrap_err();
+        phone.trouble = None;
+        computer.look(&mut other).unwrap();
+        let look = computer.look(&mut phone).unwrap();
+        assert!(matches!(look.state, Discord::Waiting(..)), "{look:?}");
+    }
+}
+
+#[test]
+fn a_phone_that_cannot_be_told_from_others_keeps_its_discord() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    (phone.serial, phone.android_id) = ("", "null");
+    let result = computer.install(&mut phone);
+    assert!(matches!(result, Err(Problem::Nameless)), "{result:?}");
+    assert_eq!(phone.state(), Some(Signer::Discord));
+
+    // One that has PhoeCord already is updated, but leaves no note that others would share.
+    let (mut computer, mut phone) = patched();
+    (phone.serial, phone.android_id) = ("", "null");
+    assert!(matches!(
+        computer.install(&mut phone),
+        Ok(Outcome::Installed)
+    ));
+    let store = Store::new(&computer.installer.data);
+    assert!(store.original_of("").is_none());
+}
+
+/// The dialog promised that the original is kept.
+#[test]
+fn another_phones_updates_do_not_push_out_an_original() {
+    let (mut computer, mut phone) = patched();
+    let mut other = twin(&mut phone);
+    other.serial = OTHER_SERIAL;
+    for code in [360_001, 360_002, 360_003, 360_004] {
+        other.app = Some(discord(code));
+        let ready = computer.ready(&mut other);
+        computer.replace(&mut other, &ready).unwrap();
+    }
+    let outcome = computer.restore(&mut phone).unwrap();
+    assert!(matches!(outcome, Outcome::MustReplace(_)));
+    // What no phone has goes.
+    assert_eq!(
+        files_kept(&computer),
+        4,
+        "three, and the one that is needed"
+    );
+}
+
+#[test]
+fn a_note_goes_only_when_another_discord_is_there() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let ready = computer.ready(&mut phone);
+    // It is still there when it is looked at, and goes after that.
+    let app = phone.app.clone();
+    phone.trouble = Some(Trouble::After("package uninstall"));
+    computer.replace(&mut phone, &ready).unwrap_err();
+    phone.trouble = None;
+    phone.app = app;
+    computer.look(&mut phone).unwrap();
+    phone.app = None;
+    let look = computer.look(&mut phone).unwrap();
+    assert!(matches!(look.state, Discord::Waiting(..)), "{look:?}");
+    phone.app = Some(discord(359_024));
+    computer.look(&mut phone).unwrap();
+    phone.app = None;
+    let look = computer.look(&mut phone).unwrap();
+    assert_eq!(look.state, Discord::Missing);
+}
+
+#[test]
+fn a_lost_answer_to_an_update_is_not_unchanged() {
+    // The phone did it, and can be asked.
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &DISCORD);
+    phone.trouble = Some(Trouble::After("install-commit"));
+    let outcome = computer.update_from(&mut phone, &files);
+    assert!(matches!(outcome, Ok(Outcome::Installed)), "{outcome:?}");
+    // It can't be asked, or has the old one still: nobody knows.
+    for trouble in [
+        Trouble::Cut("install-commit"),
+        Trouble::Before("install-commit"),
+        Trouble::Says("install-commit", ""),
+    ] {
+        let (mut computer, mut phone) = patched();
+        let files = computer.pair(NEW, &DISCORD);
+        phone.trouble = Some(trouble);
+        let problem = computer.update_from(&mut phone, &files).unwrap_err();
+        assert!(matches!(problem, Problem::Unclear(_)), "{problem:?}");
+        // Whatever it did, the next look finds which original it has.
+        (phone.trouble, phone.cut) = (None, false);
+        let Discord::Installed { version, .. } = computer.look(&mut phone).unwrap().state else {
+            panic!("no Discord");
+        };
+        let store = Store::new(&computer.installer.data);
+        let original = store.original_of(IDENTITY).unwrap();
+        assert_eq!(original.version, version);
     }
 }

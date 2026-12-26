@@ -9,6 +9,10 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# Values for the window's tests; never in a build of ours.
+fixtures = []
+
 [dependencies]
 phoecord-android-patcher = { path = "../phoecord-android-patcher" }
 base64 = "0.23"

@@ -1,7 +1,7 @@
 //! Reading what the phone answers. None of it is trusted: numbers are numbers or nothing, and
 //! text that is shown is cut and cleaned first.
 
-use crate::command::{ApkPath, PACKAGE, Session};
+use crate::command::{ApkPath, END, PACKAGE, Session};
 
 /// Discord has four APKs or so.
 const MAX_APKS: usize = 64;
@@ -18,6 +18,19 @@ pub struct About {
     pub arm64: bool,
     /// The serial number; empty when there is none that can be used.
     pub serial: String,
+    /// The number Android made up when the phone was set up; empty when it does not tell.
+    pub android_id: String,
+}
+
+impl About {
+    /// What tells this phone from others. Cheap phones share a serial number or have none, so it
+    /// is not enough alone. Empty when there is nothing.
+    pub fn identity(&self) -> String {
+        if self.serial.is_empty() && self.android_id.is_empty() {
+            return String::new();
+        }
+        format!("{}\n{}", self.serial, self.android_id)
+    }
 }
 
 /// The installed Discord as Android describes it.
@@ -73,12 +86,20 @@ pub fn about(answer: &str) -> About {
         sdk: next().parse().unwrap_or(0),
         arm64: next().split(',').any(|abi| abi.trim() == "arm64-v8a"),
         serial: serial(next()).unwrap_or_default().to_owned(),
+        android_id: Some(next())
+            .filter(|id| (8..=32).contains(&id.len()))
+            .filter(|id| id.chars().all(|c| c.is_ascii_hexdigit()))
+            .unwrap_or_default()
+            .to_owned(),
     }
 }
 
 /// The APKs of the installed Discord; none when it is not installed, `None` when the answer is
-/// not one this program can work with.
+/// not one this program can work with, or is cut off.
 pub fn paths(answer: &str) -> Option<Vec<ApkPath>> {
+    if answer.lines().next_back().map(str::trim) != Some(END) {
+        return None;
+    }
     let mut paths: Vec<ApkPath> = Vec::new();
     for line in answer
         .lines()
@@ -172,11 +193,15 @@ mod tests {
 
     #[test]
     fn reads_the_phone() {
-        let phone = about("Google\nPixel 8\n15\n35\narm64-v8a,armeabi-v7a\n3A021FDH\n");
+        let phone =
+            about("Google\nPixel 8\n15\n35\narm64-v8a,armeabi-v7a\n3A021FDH\n0123456789abcdef\n");
         assert_eq!(phone.name, "Google Pixel 8");
         assert_eq!((phone.android.as_str(), phone.sdk), ("15", 35));
         assert!(phone.arm64);
         assert_eq!(phone.serial, "3A021FDH");
+        assert_eq!(phone.identity(), "3A021FDH\n0123456789abcdef");
+        let nameless = about("a\nb\n15\n35\narm64-v8a\n\nnull\n");
+        assert_eq!(nameless.identity(), "");
         assert_eq!(about("OnePlus\nOnePlus 12\n").name, "OnePlus 12");
 
         let odd = about("\u{202e}x\x1b[31m\ny\nfoo\nbar\narmeabi-v7a\n../../x\n");
@@ -187,17 +212,20 @@ mod tests {
 
     #[test]
     fn reads_the_paths() {
-        let answer = "package:/data/app/x==/base.apk\npackage:/data/app/x==/split_config.en.apk\n";
+        let answer =
+            "package:/data/app/x==/base.apk\npackage:/data/app/x==/split_config.en.apk\nend\n";
         let found = paths(answer).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].name(), "split_config.en.apk");
-        assert_eq!(paths("").unwrap(), []);
+        assert_eq!(paths("end\n").unwrap(), []);
+        assert!(paths("").is_none());
+        assert!(paths(answer.trim_end_matches("end\n")).is_none());
         for bad in [
             "package:/data/app/x/split_a.apk",
             "package:/data/app/x/base.apk\npackage:/data/app/y/base.apk",
             "package:/data/app/x/base.apk\npackage:/data/app/x/split_a'b.apk",
         ] {
-            assert!(paths(bad).is_none(), "{bad}");
+            assert!(paths(&format!("{bad}\nend\n")).is_none(), "{bad}");
         }
     }
 

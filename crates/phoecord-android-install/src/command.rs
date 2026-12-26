@@ -5,6 +5,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub(crate) const PACKAGE: &str = "com.discord";
+pub(crate) const END: &str = "end";
 /// How much of an APK's end is searched for our loader. The patcher adds it as the last entry, so
 /// its name is in the last kilobytes of the file.
 const TAIL: u32 = 64 * 1024;
@@ -35,15 +36,23 @@ impl ApkPath {
     }
 }
 
+impl fmt::Display for ApkPath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// One of the phone's install sessions: APKs it has been given but not installed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Session(pub u32);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Model, Android version, processors, serial number: one line each (`answers::about`).
+    /// Model, Android version, processors, serial number, and the number Android made up for this
+    /// phone when it was set up: one line each (`answers::about`).
     About,
-    /// Where Discord's APKs are; nothing when it is not installed.
+    /// Where Discord's APKs are; nothing when it is not installed. The last line says that the
+    /// answer is whole: an answer that was cut off must not look like "not installed".
     Paths,
     /// All Android knows about the package, its version among it.
     Package,
@@ -72,9 +81,10 @@ impl fmt::Display for Command {
             Self::About => f.write_str(
                 "getprop ro.product.manufacturer; getprop ro.product.model; \
                  getprop ro.build.version.release; getprop ro.build.version.sdk; \
-                 getprop ro.product.cpu.abilist; getprop ro.serialno",
+                 getprop ro.product.cpu.abilist; getprop ro.serialno; \
+                 settings get secure android_id",
             ),
-            Self::Paths => write!(f, "cmd package path {PACKAGE}"),
+            Self::Paths => write!(f, "cmd package path {PACKAGE}; echo {END}"),
             Self::Package => write!(f, "dumpsys package {PACKAGE}"),
             Self::Space => f.write_str("df -k /data"),
             Self::Size(path) => write!(f, "stat -c %s '{}'", path.0),

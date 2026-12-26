@@ -1,14 +1,14 @@
 //! What stays on this computer between runs: the original APKs, as they came from the phone or
 //! from the user's files, a note for each phone whose Discord was removed and not replaced yet, and
-//! who signed the Discord that phones had.
+//! one for each phone with PhoeCord, which original it has.
 //!
 //! ```text
-//! <folder>/originals/<versionCode>-<names' hash>/{base.apk, split_*.apk, kept.json}
-//! <folder>/waiting/<serial's hash>.json
-//! <folder>/discord-certificates.json
+//! <folder>/originals/<versionCode>-<contents' hash>/{base.apk, split_*.apk, kept.json}
+//! <folder>/waiting/<phone's hash>.json
+//! <folder>/phones/<phone's hash>.json
 //! ```
 //!
-//! Phones differ in the splits they get, hence the hash of the names. `kept.json` is written last
+//! Phones differ in the splits they get, and files may hold anything, hence the hash. `kept.json` is written last
 //! and the folder gets its name after that, so a copy that was cut short is never taken for one.
 
 use std::fs::{self, File};
@@ -25,7 +25,6 @@ use crate::command::ApkPath;
 use crate::steps::Put;
 
 const LIST: &str = "kept.json";
-const CERTIFICATES: &str = "discord-certificates.json";
 /// How many versions are kept; one is a quarter of a gigabyte.
 const KEEP: usize = 3;
 /// Unfinished folders older than this are of a run that ended badly.
@@ -51,6 +50,8 @@ pub enum Source {
 pub struct Kept {
     pub version: Version,
     pub source: Source,
+    /// The SHA-256 of the signer's certificate, if it could be told.
+    pub certificate: Option<String>,
     id: String,
     dir: PathBuf,
     files: Vec<KeptFile>,
@@ -68,6 +69,8 @@ struct List {
     version: Version,
     #[serde(default)]
     source: Source,
+    #[serde(default)]
+    certificate: Option<String>,
     files: Vec<KeptFile>,
 }
 
@@ -78,11 +81,44 @@ struct Waiting {
     /// What was to take its place.
     #[serde(default)]
     put: Put,
+    /// Where the Discord was that was to be removed.
+    #[serde(default)]
+    was: Vec<String>,
+}
+
+/// The note which original a phone with PhoeCord has.
+#[derive(Serialize, Deserialize)]
+struct Has {
+    original: String,
 }
 
 impl Kept {
+    #[cfg(feature = "fixtures")]
+    pub fn sample() -> Self {
+        Self {
+            version: Version {
+                code: 0,
+                name: String::new(),
+            },
+            source: Source::Phone,
+            certificate: None,
+            id: String::new(),
+            dir: PathBuf::new(),
+            files: Vec::new(),
+        }
+    }
+
     pub fn apks(&self) -> Vec<PathBuf> {
         self.files.iter().map(|f| self.dir.join(&f.name)).collect()
+    }
+
+    /// Whether it is of this version and has these APKs.
+    pub fn is_of(&self, version: u64, names: &[&str]) -> bool {
+        self.version.code == version
+            && self.files.len() == names.len()
+            && names
+                .iter()
+                .all(|name| self.files.iter().any(|f| f.name == *name))
     }
 
     pub fn size(&self) -> u64 {
@@ -105,10 +141,14 @@ fn short_hash(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes())[..8])
 }
 
-fn id(version: u64, names: &[&str]) -> String {
-    let mut names = names.to_vec();
-    names.sort_unstable();
-    format!("{version}-{}", short_hash(&names.join("\n")))
+/// The same version may come from two places with other contents: each has a folder of its own.
+fn id(version: u64, files: &[KeptFile]) -> String {
+    let mut parts: Vec<String> = files
+        .iter()
+        .map(|file| format!("{} {}", file.name, file.sha256))
+        .collect();
+    parts.sort_unstable();
+    format!("{version}-{}", short_hash(&parts.join("\n")))
 }
 
 fn describe(dir: &Path, name: &str) -> io::Result<KeptFile> {
@@ -181,9 +221,15 @@ impl Store {
         TempDir::new_in(dir)
     }
 
-    /// The copy of this version with these APKs, if there is a whole one.
-    pub fn find(&self, version: u64, names: &[&str]) -> Option<Kept> {
-        self.open(&id(version, names))
+    /// The whole copies of this version with these APKs.
+    pub fn find(&self, version: u64, names: &[&str]) -> Vec<Kept> {
+        fs::read_dir(self.originals())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| self.open(entry.file_name().to_str()?))
+            .filter(|kept| kept.is_of(version, names))
+            .collect()
     }
 
     fn open(&self, id: &str) -> Option<Kept> {
@@ -201,6 +247,7 @@ impl Store {
         whole.then(|| Kept {
             version: list.version,
             source: list.source,
+            certificate: list.certificate,
             id: id.to_owned(),
             dir,
             files: list.files,
@@ -214,21 +261,30 @@ impl Store {
         version: &Version,
         names: &[&str],
         source: Source,
+        certificate: Option<String>,
     ) -> io::Result<Kept> {
         let files = names
             .iter()
             .map(|name| describe(from.path(), name))
             .collect::<io::Result<Vec<_>>>()?;
+        let id = id(version.code, &files);
+        // The same bytes from a phone are worth more than from a file.
+        if let Some(kept) = self.open(&id)
+            && kept.source == Source::Phone
+            && kept.is_intact()
+        {
+            return Ok(kept);
+        }
         let list = List {
             version: version.clone(),
             source,
+            certificate,
             files,
         };
         write_json(&from.path().join(LIST), &list)?;
-        let id = id(version.code, names);
         let dir = self.originals().join(&id);
         fs::create_dir_all(self.originals())?;
-        // A damaged copy, or `find` had returned it.
+        // A damaged copy, or one from a file.
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
@@ -238,19 +294,23 @@ impl Store {
         Ok(Kept {
             version: list.version,
             source,
+            certificate: list.certificate,
             id,
             dir,
             files: list.files,
         })
     }
 
-    /// Removes the oldest copies, but never `current` nor one that a phone waits for.
+    /// Removes the oldest copies, but never `current` nor one that a phone waits for or
+    /// has with PhoeCord in it.
     pub fn prune(&self, current: &Kept) {
-        let needed: Vec<String> = fs::read_dir(self.dir.join("waiting"))
-            .into_iter()
+        // Both kinds of note name their original.
+        let needed: Vec<String> = ["waiting", "phones"]
+            .iter()
+            .filter_map(|kind| fs::read_dir(self.dir.join(kind)).ok())
             .flatten()
             .flatten()
-            .filter_map(|entry| Some(read_waiting(&entry.path())?.original))
+            .filter_map(|entry| Some(read::<Has>(&entry.path())?.original))
             .collect();
         let mut others: Vec<(SystemTime, PathBuf)> = fs::read_dir(self.originals())
             .into_iter()
@@ -275,61 +335,76 @@ impl Store {
         }
     }
 
-    fn waiting_path(&self, serial: &str) -> PathBuf {
-        let name = format!("{}.json", short_hash(serial));
-        self.dir.join("waiting").join(name)
+    /// The file of a phone's note. A phone without a name (`About::identity`) gets none, or it
+    /// would be the note of every such phone.
+    fn note(&self, kind: &str, phone: &str) -> PathBuf {
+        let name = format!("{}.json", short_hash(phone));
+        self.dir.join(kind).join(name)
     }
 
-    /// Notes that this phone's Discord is about to be removed.
-    pub fn set_waiting(&self, serial: &str, original: &Kept, put: Put) -> io::Result<()> {
+    fn write_note(&self, kind: &str, phone: &str, note: &impl Serialize) -> io::Result<()> {
+        if phone.is_empty() {
+            return Err(io::Error::other("the phone has no name"));
+        }
+        write_json(&self.note(kind, phone), note)
+    }
+
+    /// Notes that this phone's Discord, which is at `was`, is about to be removed.
+    pub fn set_waiting(
+        &self,
+        phone: &str,
+        original: &Kept,
+        put: Put,
+        was: &[ApkPath],
+    ) -> io::Result<()> {
         let note = Waiting {
             original: original.id.clone(),
             put,
+            was: was.iter().map(ToString::to_string).collect(),
         };
-        write_json(&self.waiting_path(serial), &note)
+        self.write_note("waiting", phone, &note)
     }
 
-    pub fn clear_waiting(&self, serial: &str) {
-        let _ = fs::remove_file(self.waiting_path(serial));
+    pub fn clear_waiting(&self, phone: &str) {
+        let _ = fs::remove_file(self.note("waiting", phone));
+    }
+
+    /// The same when a Discord was seen on the phone, but not when it is the one that was to be
+    /// removed: it may go yet.
+    pub fn clear_waiting_unless(&self, phone: &str, there: &[ApkPath]) {
+        let path = self.note("waiting", phone);
+        let same = read::<Waiting>(&path).is_some_and(|note| {
+            note.was.len() == there.len() && there.iter().all(|p| note.was.contains(&p.to_string()))
+        });
+        if !same {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// The original of the Discord this phone waits for, and what was to be put on it.
-    pub fn waiting(&self, serial: &str) -> Option<(Kept, Put)> {
-        let note = read_waiting(&self.waiting_path(serial))?;
+    pub fn waiting(&self, phone: &str) -> Option<(Kept, Put)> {
+        let note: Waiting = read(&self.note("waiting", phone))?;
         Some((self.open(&note.original)?, note.put))
     }
 
-    /// The certificates of the originals that phones had, as SHA-256 in hex: what files from
-    /// elsewhere are compared with. They outlive the originals.
-    pub fn certificates(&self) -> Vec<String> {
-        fs::read(self.dir.join(CERTIFICATES))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    /// Notes that this phone has PhoeCord in this original, which is kept as long as that is so.
+    pub fn set_original(&self, phone: &str, original: &Kept) -> io::Result<()> {
+        let note = Has {
+            original: original.id.clone(),
+        };
+        self.write_note("phones", phone, &note)
     }
 
-    pub fn add_certificate(&self, certificate: String) -> io::Result<()> {
-        let mut all = self.certificates();
-        if all.contains(&certificate) {
-            return Ok(());
-        }
-        all.push(certificate);
-        write_json(&self.dir.join(CERTIFICATES), &all)
+    pub fn clear_original(&self, phone: &str) {
+        let _ = fs::remove_file(self.note("phones", phone));
     }
 
-    /// Every whole copy that came from a phone.
-    pub fn phone_originals(&self) -> Vec<Kept> {
-        fs::read_dir(self.originals())
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| self.open(entry.file_name().to_str()?))
-            .filter(|kept| kept.source == Source::Phone)
-            .collect()
+    pub fn original_of(&self, phone: &str) -> Option<Kept> {
+        self.open(&read::<Has>(&self.note("phones", phone))?.original)
     }
 }
 
-fn read_waiting(path: &Path) -> Option<Waiting> {
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
@@ -352,7 +427,7 @@ mod tests {
             fs::write(dir.path().join(name), format!("{name}{code}")).unwrap();
         }
         store
-            .keep(dir, &version(code), &NAMES, Source::Phone)
+            .keep(dir, &version(code), &NAMES, Source::Phone, None)
             .unwrap()
     }
 
@@ -360,18 +435,19 @@ mod tests {
     fn a_kept_copy_is_found_whole_or_not_at_all() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
-        assert!(store.find(5, &NAMES).is_none());
+        let find = |code, names: &[&str]| store.find(code, names).pop();
+        assert!(find(5, &NAMES).is_none());
         let kept = keep(&store, 5);
-        assert_eq!(store.find(5, &[NAMES[1], NAMES[0]]).unwrap(), kept);
-        assert!(store.find(5, &NAMES[..1]).is_none());
-        assert!(store.find(6, &NAMES).is_none());
+        assert_eq!(find(5, &[NAMES[1], NAMES[0]]).unwrap(), kept);
+        assert!(find(5, &NAMES[..1]).is_none());
+        assert!(find(6, &NAMES).is_none());
         assert!(kept.is_intact());
 
         // The same length, other bytes.
         fs::write(&kept.apks()[0], "base.apk6").unwrap();
-        assert!(!store.find(5, &NAMES).unwrap().is_intact());
+        assert!(!find(5, &NAMES).unwrap().is_intact());
         fs::write(&kept.apks()[0], "").unwrap();
-        assert!(store.find(5, &NAMES).is_none());
+        assert!(find(5, &NAMES).is_none());
         // A new copy takes its place.
         assert!(keep(&store, 5).is_intact());
     }
@@ -384,56 +460,54 @@ mod tests {
         let list = kept.dir.join(LIST);
         let text = fs::read_to_string(&list).unwrap();
         fs::write(&list, text.replace("base.apk", "../../../base.apk")).unwrap();
-        assert!(store.find(5, &NAMES).is_none());
+        assert!(store.open(&kept.id).is_none());
         assert!(store.open("../originals").is_none());
     }
 
     #[test]
-    fn notes_of_part_two_are_read() {
+    fn the_same_version_with_other_contents_is_another_copy() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
-        let kept = keep(&store, 5);
-        let list = kept.dir.join(LIST);
-        let text = fs::read_to_string(&list).unwrap();
-        fs::write(&list, text.replace("\"source\": \"Phone\",", "")).unwrap();
-        assert_eq!(store.phone_originals(), std::slice::from_ref(&kept));
-        let note = format!("{{\"original\": \"{}\"}}", kept.id);
-        fs::create_dir_all(dir.path().join("waiting")).unwrap();
-        fs::write(store.waiting_path("serial"), note).unwrap();
-        assert_eq!(store.waiting("serial").unwrap(), (kept, Put::PhoeCord));
-    }
-
-    #[test]
-    fn a_certificate_is_kept_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path());
-        assert!(store.certificates().is_empty());
-        for name in ["a", "b", "a"] {
-            store.add_certificate(name.into()).unwrap();
+        let first = keep(&store, 5);
+        let other = store.work_dir().unwrap();
+        for name in NAMES {
+            fs::write(other.path().join(name), "other").unwrap();
         }
-        assert_eq!(store.certificates(), ["a", "b"]);
+        store
+            .keep(other, &version(5), &NAMES, Source::Files, None)
+            .unwrap();
+        assert_eq!(store.find(5, &NAMES).len(), 2);
+        assert!(first.is_intact());
     }
 
     #[test]
-    fn old_copies_go_but_not_one_a_phone_waits_for() {
+    fn old_copies_go_but_not_one_a_phone_needs() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
         let first = keep(&store, 1);
-        store.set_waiting("serial", &first, Put::Original).unwrap();
-        for code in 2..=6 {
+        store
+            .set_waiting("one", &first, Put::Original, &[])
+            .unwrap();
+        for code in 2..=7 {
             std::thread::sleep(Duration::from_millis(20));
-            keep(&store, code);
+            let kept = keep(&store, code);
+            if code == 2 {
+                store.set_original("two", &kept).unwrap();
+            }
         }
-        let last = store.find(6, &NAMES).unwrap();
+        let last = store.find(7, &NAMES).pop().unwrap();
         store.prune(&last);
-        let there = |code| store.find(code, &NAMES).is_some();
+        let there = |code| !store.find(code, &NAMES).is_empty();
         assert_eq!(
-            [1, 2, 3, 4, 5, 6].map(there),
-            [true, false, false, true, true, true]
+            [1, 2, 3, 4, 5, 6, 7].map(there),
+            [true, true, false, false, true, true, true]
         );
-        assert_eq!(store.waiting("serial").unwrap(), (first, Put::Original));
-        assert!(store.waiting("other").is_none());
-        store.clear_waiting("serial");
-        assert!(store.waiting("serial").is_none());
+        assert_eq!(store.waiting("one").unwrap(), (first, Put::Original));
+        assert!(store.waiting("two").is_none());
+        store.clear_waiting("one");
+        assert!(store.waiting("one").is_none());
+        assert_eq!(store.original_of("two").unwrap().version.code, 2);
+        store.clear_original("two");
+        assert!(store.original_of("two").is_none());
     }
 }

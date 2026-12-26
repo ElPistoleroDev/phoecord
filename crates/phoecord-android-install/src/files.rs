@@ -47,8 +47,8 @@ pub struct Checked {
     pub dir: TempDir,
     pub names: Vec<String>,
     pub version: Version,
-    /// The SHA-256 of the certificate all of them are signed with.
-    pub certificate: String,
+    /// The SHA-256 of the certificate all of them are signed with, or why it is not known.
+    pub certificate: Result<String, String>,
 }
 
 struct Apk {
@@ -101,7 +101,7 @@ pub fn check(
         }
         .into());
     }
-    let certificate = hex(&apks[0].about.certificate);
+    let certificate = Ok(hex(&apks[0].about.certificate));
     let chosen = fitting(apks, installed)?;
 
     let dir = store.work_dir().map_err(|e| Problem::file(&e))?;
@@ -232,6 +232,23 @@ fn copy(
         return Err(BadFiles::NoBase.into());
     }
     Ok(copies)
+}
+
+/// The certificate the APKs copied from a phone are signed with. The phone runs them, so whatever
+/// is odd about them is said and not refused here.
+pub fn signer_of(apks: &[PathBuf], version: u64) -> Result<String, String> {
+    let mut signer = None;
+    for path in apks {
+        let name = path.file_name().unwrap_or_default().display().to_string();
+        let about = patcher::inspect(path).map_err(|e| clean(&format!("{name}: {e}"), 200))?;
+        if about.version_code != version {
+            return Err(format!("{name}: another version"));
+        }
+        if *signer.get_or_insert(about.certificate) != about.certificate {
+            return Err(format!("{name}: another signer"));
+        }
+    }
+    signer.map(|signer| hex(&signer)).ok_or_else(String::new)
 }
 
 /// How Android names an installed APK; `None` for a split whose name is not one it could have.

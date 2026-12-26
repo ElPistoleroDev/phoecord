@@ -28,6 +28,8 @@ pub enum Problem {
     },
     /// The files the user picked are not taken. The phone was only asked what it has.
     Files(BadFiles),
+    /// The answer to an update in place was lost: it may or may not have gone through.
+    Unclear(String),
     /// The Discord on the phone is no longer the one the APKs were made for.
     Changed,
     /// Bytes needed, and free ones if the phone told them.
@@ -42,6 +44,10 @@ pub enum Problem {
     Patcher(String),
     /// The phone refused to install.
     Refused(Refusal),
+    /// Another profile of the phone still has a Discord with another key: Android lets no other in.
+    OtherProfile,
+    /// The phone tells neither a serial number nor anything else to know it by.
+    Nameless,
     /// The phone refused to uninstall; nothing has changed on it.
     NotRemoved(Refusal),
     /// The phone's answer is not one we know.
@@ -79,8 +85,6 @@ pub enum BadFiles {
         file: String,
         why: String,
     },
-    /// Not the certificate of the Discord that was copied from a phone.
-    OtherCertificate,
     /// The files are not all signed by the same one.
     MixedCertificates(String),
     MixedVersions,
