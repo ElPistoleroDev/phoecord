@@ -29,7 +29,7 @@ use crate::ops::{self, Edit, Op, Props, Value, find};
 use crate::{BATCH, Log, Ranged, Rest, Splice, view_event};
 
 /// Our views in menus are numbered from here, far above those of [`crate::Screens`].
-const FIRST_ID: i32 = 0x6000_0000;
+pub(crate) const FIRST_ID: i32 = 0x6000_0000;
 /// How long after the press the menu may come.
 const SCENE: Duration = Duration::from_secs(3);
 /// What the id of each row of the menu begins with.

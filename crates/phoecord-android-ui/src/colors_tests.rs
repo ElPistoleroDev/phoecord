@@ -303,7 +303,7 @@ fn a_colour_moves_the_greys_as_on_the_desktop() {
     }
 }
 
-const OURS: i32 = FIRST_ID + 5;
+const VIEW: i32 = FIRST_ID + 5;
 
 #[test]
 fn our_page_gets_a_new_colour_at_once_and_only_what_is_there() {
@@ -319,15 +319,15 @@ fn our_page_gets_a_new_colour_at_once_and_only_what_is_there() {
         ],
     };
     // Drawn with Discord's colours, with a view of Discord's beside it.
-    let batch = encode(&[page(OURS), page(OURS + 1), page(7)]);
+    let batch = encode(&[page(VIEW), page(VIEW + 1), page(7)]);
     assert_eq!(c.on_ops(Some(1), &batch, true), None);
     let delete = encode(&[Op::Delete {
-        ids: vec![OURS + 1],
+        ids: vec![VIEW + 1],
     }]);
     assert_eq!(c.on_ops(Some(1), &delete, true), None);
 
     let switch = encode(&[Op::Update {
-        id: OURS + 9,
+        id: VIEW + 9,
         props: Vec::new(),
     }]);
     assert_eq!(c.on_page(1, switch.clone()), switch, "nothing to change");
@@ -338,7 +338,7 @@ fn our_page_gets_a_new_colour_at_once_and_only_what_is_there() {
         (key("background"), long(0xff1c_1f26)),
         (key("color"), long(0xff57_6175)),
     ];
-    assert_eq!(owned(&got)[1..], [Op::Update { id: OURS, props }]);
+    assert_eq!(owned(&got)[1..], [Op::Update { id: VIEW, props }]);
     assert_eq!(c.on_page(1, switch.clone()), switch, "once");
 
     // And back.
@@ -349,7 +349,7 @@ fn our_page_gets_a_new_colour_at_once_and_only_what_is_there() {
     ];
     assert_eq!(
         owned(&c.on_page(1, switch.clone()))[1..],
-        [Op::Update { id: OURS, props }]
+        [Op::Update { id: VIEW, props }]
     );
     // Another guest's page, and one that is gone.
     c.set_paint(Paint::parse("midnight"));
@@ -440,4 +440,23 @@ fn what_a_large_batch_costs() {
         let each = from.elapsed() / rounds;
         println!("{name}: {} bytes, {} views: {each:?}", batch.len(), 2_000);
     }
+}
+
+/// Painted as Discord's views are, and never drawn on later: nobody may have seen the menu go.
+#[test]
+fn a_group_in_the_menu_of_a_message_is_painted_once() {
+    let mut c = colors("midnight");
+    let group = |argb| Op::Create {
+        id: menu::FIRST_ID + 5,
+        kind: "view",
+        props: vec![(key("background"), long(argb))],
+    };
+    let got = c.on_ops(Some(1), &encode(&[group(0xff24_2429)]), true);
+    assert_eq!(owned(&got.unwrap()), [group(0xff1c_1f26)]);
+    c.set_paint(None);
+    let switch = encode(&[Op::Update {
+        id: VIEW,
+        props: Vec::new(),
+    }]);
+    assert_eq!(c.on_page(1, switch.clone()), switch);
 }

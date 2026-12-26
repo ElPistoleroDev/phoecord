@@ -280,7 +280,8 @@ pub struct Calls {
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
-    /// ClientTheme (5.4.3), behind the settings page: it gets what that has made of a batch.
+    /// ClientTheme (5.4.3), behind the settings page and the menu entries: it gets what they have
+    /// made of a batch.
     painter: Painter,
     /// Entries of plugins in the menu of a message. Plugins only say which there are with it.
     menus: Mutex<Menus>,
@@ -562,7 +563,7 @@ impl Calls {
     }
 
     /// The batch of drawing operations behind `head` in the first `len` bytes of `frame` as a new
-    /// array with `head`, if the settings page or ClientTheme changes it.
+    /// array with `head`, if the settings page, the menu entries or ClientTheme change it.
     ///
     /// # Safety
     /// As [`Calls::on_invoke`], with no exception pending.

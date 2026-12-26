@@ -66,6 +66,8 @@ fn menu() -> Vec<u8> {
         out.extend(create(id + 1, "image", &[("uri", picture)]));
         let name = text(&format!("message.actions.{name}"));
         let props = [("accessibilityId", name), ("on", only("press"))];
+        let grey = 0xff24_2429_u32.cast_signed();
+        let props = [&props[..], &[("background", number(grey))]].concat();
         out.extend(create(id, "view", &props));
         out.extend(drawing::children(id, &[id + 1, id + 2]));
     }
@@ -252,4 +254,27 @@ fn message_loggers_entry_takes_a_kept_message_off() {
     engine.chain.set_enabled(Vec::new());
     assert!(!entries::any(&engine));
     std::fs::remove_dir_all(&files).unwrap();
+}
+
+/// ClientTheme comes last: the group is copied from Discord's own colours and painted with them.
+#[test]
+fn the_group_has_the_colours_of_client_theme() {
+    let count = |bytes: &[u8], argb: u32| {
+        let value = number(argb.cast_signed());
+        bytes.windows(value.len()).filter(|w| *w == value).count()
+    };
+    let s = setup();
+    let host = s.known_host(1);
+    *lock(&s.script.paint) = Paint::parse("midnight");
+    *lock(&s.script.entries) = vec![Offer {
+        plugin: "one".into(),
+        entry: "remove".into(),
+        waits: false,
+        label: "Remove".into(),
+        channel: 9,
+        picture: None,
+    }];
+    let got = opened(&s, host);
+    drawing::named(&got, "phoecord.message.remove");
+    assert_eq!((count(&got, 0xff24_2429), count(&got, 0xff1c_1f26)), (0, 3));
 }

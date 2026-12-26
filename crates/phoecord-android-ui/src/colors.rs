@@ -21,9 +21,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::FIRST_ID;
 use crate::ops::{self, Found, Op, Value};
 use crate::themes::THEMES;
+use crate::{FIRST_ID, menu};
+
+/// The views of our page. Those in the menu of a message are not remembered: a menu that is open
+/// does not outlive a change of the paint, and one that went unseen must not be drawn on.
+const OURS: std::ops::Range<i32> = FIRST_ID..menu::FIRST_ID;
 
 /// Where a colour may stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -249,7 +253,7 @@ impl Colors {
         for found in found {
             let (view, key, at) = match found {
                 Found::Made(view) | Found::Deleted(view) => {
-                    if let Some(page) = page.as_mut().filter(|_| view >= FIRST_ID) {
+                    if let Some(page) = page.as_mut().filter(|_| OURS.contains(&view)) {
                         page.remove(&view);
                     }
                     continue;
@@ -261,7 +265,7 @@ impl Colors {
                 continue;
             };
             let now = self.painted(*place, own);
-            if let Some(page) = page.as_mut().filter(|_| view >= FIRST_ID) {
+            if let Some(page) = page.as_mut().filter(|_| OURS.contains(&view)) {
                 let props = page.entry(view).or_default();
                 props.retain(|(known, _)| *known != key);
                 props.push((key, Shown { own, now }));
