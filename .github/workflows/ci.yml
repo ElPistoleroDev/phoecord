@@ -173,3 +173,49 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: cargo check --workspace
         if: steps.needs.outputs.code == 'true'
+
+  # 5.4.5: the workspace job runs the Android crates' tests on the host, where the loader is all but
+  # empty. Here its Android code is checked and libpcl.so is linked, so that a change for the
+  # desktop cannot break it unseen.
+  android:
+    name: Android loader (aarch64-linux-android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A PR of texts only: the job reports, its steps are skipped.
+      - uses: ./.github/actions/needs-build
+        id: needs
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.needs.outputs.code == 'true'
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        if: steps.needs.outputs.code == 'true'
+        with:
+          # Only main saves: PR caches pushed main's out of the 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The NDK is the runner image's own: scripts/android-clang.sh finds it by ANDROID_NDK_HOME.
+      - name: cargo clippy
+        if: steps.needs.outputs.code == 'true'
+        run: cargo clippy -p phoecord-loader-android --all-targets --target aarch64-linux-android -- -D warnings
+      - name: build libpcl.so
+        if: steps.needs.outputs.code == 'true'
+        run: cargo build -p phoecord-loader-android --target aarch64-linux-android
+      # An arm64 shared library that stands in for liblog.so. The alignment of its LOAD segments is
+      # only shown: 0x4000 is 16 KB pages, 0x1000 is 4 KB.
+      - name: check libpcl.so
+        if: steps.needs.outputs.code == 'true'
+        run: |
+          so=target/aarch64-linux-android/debug/libpcl.so
+          test -f "$so"
+          header=$(readelf -h "$so")
+          echo "$header"
+          grep -Eq 'Type: +DYN ' <<< "$header"
+          grep -Eq 'Machine: +AArch64' <<< "$header"
+          readelf --dyn-syms -W "$so" |
+            awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 ~ /^__android_log_write(@|$)/ { print; found = 1 } END { exit !found }'
+          echo "LOAD segment alignment:"
+          readelf -lW "$so" | awk '$1 == "LOAD" { print "  " $NF }'
