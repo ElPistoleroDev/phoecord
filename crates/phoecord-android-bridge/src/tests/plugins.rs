@@ -86,7 +86,7 @@ impl Test {
     }
 
     /// Discord's answer to a request, as Rust gets it.
-    fn answered(&self, path: &str, answered: &Value) -> Value {
+    pub fn answered(&self, path: &str, answered: &Value) -> Value {
         self.request(Some(GUEST), 1, TOKEN, "GET", path);
         let records = [answer(1, 200, answered.to_string().as_bytes())];
         body(&self.records(GUEST, &records)[0])

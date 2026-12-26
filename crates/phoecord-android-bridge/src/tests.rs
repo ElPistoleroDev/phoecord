@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 mod asks;
+mod badges;
 mod later;
 mod plugins;
 
