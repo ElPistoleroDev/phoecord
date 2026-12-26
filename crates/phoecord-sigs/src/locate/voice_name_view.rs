@@ -17,6 +17,7 @@
 
 use crate::{
     Found,
+    image::Image,
     index::{Index, Isa, Op, Reg, Step},
     locate::{
         stack_arity,
@@ -150,18 +151,41 @@ fn takes_colour(steps: &[Step], theme: usize, name_at: usize) -> bool {
 }
 
 /// [`takes_colour`] from Canary 2.0.102220 on: the palette comes from a picker of its own, asked
-/// once for each of the three colours the view keeps.
+/// once for each of the three colours the view keeps. Linux loads the picker's address once and
+/// calls it through that register.
 fn takes_picked_colour(ix: &Index<'_>, steps: &[Step], theme: usize, name_at: usize) -> bool {
     let Some(call) = steps.iter().position(|s| s.op == Op::Call(theme)) else {
         return false;
     };
     let after = &steps[call + 1..];
+    let after = through_registers(ix.image, &after[..after.len().min(PICK_REACH)]);
     returned(ix.isa).is_some_and(|ret| {
-        picked_reads(&after[..after.len().min(PICK_REACH)], ret, |callee| {
-            picks_palette(ix, callee)
-        })
-        .contains(&name_at)
+        picked_reads(&after, ret, |callee| picks_palette(ix, callee)).contains(&name_at)
     })
+}
+
+/// `steps` with each `call reg` as a call of the function whose address `reg` was last set to, from
+/// the ELF build's address table: `mov rbx, [rip + slot]; ..; call rbx`.
+fn through_registers(image: &Image<'_>, steps: &[Step]) -> Vec<Step> {
+    let mut out = steps.to_vec();
+    for (i, step) in out.iter_mut().enumerate() {
+        // `FF D0+r`, with `41` in front for r8 to r15.
+        let reg = match image.read(step.at, usize::from(step.len)) {
+            Some(&[0xFF, modrm @ 0xD0..=0xD7]) => modrm & 7,
+            Some(&[0x41, 0xFF, modrm @ 0xD0..=0xD7]) => 8 + (modrm & 7),
+            _ => continue,
+        };
+        let set = steps[..i].iter().rfind(|s| s.writes & (1 << reg) != 0);
+        if let Some(Op::Global {
+            target,
+            store: false,
+        }) = set.map(|s| s.op)
+            && let Some(callee) = image.read_usize(target).filter(|&at| image.is_code(at))
+        {
+            step.op = Op::Call(callee);
+        }
+    }
+    out
 }
 
 /// Whether the ids at [`USER_AT`] and [`SERVER_AT`] are read from the argument `this`, in the
@@ -184,7 +208,7 @@ fn holds_ids(steps: &[Step], this: Reg) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::{DataHits, Format, Image, Segment};
+    use crate::image::{DataHits, Format, Segment};
     use std::borrow::Cow;
 
     const TEXT: usize = 0x10_0000;
@@ -215,7 +239,11 @@ mod tests {
     fn steps_on(format: Format, isa: Isa, code: &[&[u8]]) -> Vec<Step> {
         let code = code.concat();
         let end = TEXT + code.len();
-        let image = Image {
+        crate::index::op::decode_head(&image(format, code), isa, TEXT, end, 100)
+    }
+
+    fn image(format: Format, code: Vec<u8>) -> Image<'static> {
+        Image {
             path: "mock.exe".into(),
             format,
             build_id: None,
@@ -231,8 +259,7 @@ mod tests {
             pointer_width: 8,
             function_starts: None,
             data_hits: DataHits::default(),
-        };
-        crate::index::op::decode_head(&image, isa, TEXT, end, 100)
+        }
     }
 
     fn arg(n: usize) -> Reg {
@@ -296,5 +323,27 @@ mod tests {
         third[8] = 0xD7;
         let third = steps_on(Format::Elf, isa, &[&third, PICKS, ids]);
         assert!(!asks_theme(&third, THEME, arg(0), arg(3)));
+    }
+
+    /// Linux Canary 2.0.102222: `mov rbx,[rip+slot]`, `mov rdi,r15`, `call rbx`,
+    /// `mov r12d,[rax+1FCh]`.
+    #[test]
+    fn a_picker_called_through_a_register_is_a_call() {
+        let isa = Isa::X86_64 { win64: false };
+        let mut code = vec![
+            0x48, 0x8B, 0x1D, 0x0E, 0, 0, 0, 0x4C, 0x89, 0xFF, 0xFF, 0xD3, //
+            0x44, 0x8B, 0xA0, 0xFC, 0x01, 0, 0, 0xCC, 0xCC,
+        ];
+        let end = code.len() - 2;
+        code.extend((TEXT + end).to_le_bytes());
+        let read = |code: &[u8]| {
+            let image = image(Format::Elf, code.to_vec());
+            let steps = crate::index::op::decode_head(&image, isa, TEXT, TEXT + end, 100);
+            picked_reads(&through_registers(&image, &steps), 0, |at| at == TEXT + end)
+        };
+        assert_eq!(read(&code), [0x1fc]);
+        // `mov rbx,r15` in between: what is called is not known.
+        code[7..10].copy_from_slice(&[0x4C, 0x89, 0xFB]);
+        assert!(read(&code).is_empty());
     }
 }
