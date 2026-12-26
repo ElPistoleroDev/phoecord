@@ -31,6 +31,12 @@ pub trait Network: Send + Sync {
     /// Whether the client's session is known, so `rest` can be made as the client.
     fn signed_in(&self) -> bool;
 
+    /// Why `rest` and `rest_files` cannot be called from this event at all, where a transport has
+    /// such events. Asked first, so that a call refused for it is not counted by the limits.
+    fn refusal(&self) -> Option<&'static str> {
+        None
+    }
+
     /// A Discord API call as the client's own session of `account`, never another account's;
     /// `None`: the account is unknown, the session seen last.
     fn rest(
@@ -1072,6 +1078,9 @@ impl Host for ProxyHost<'_> {
 impl ProxyHost<'_> {
     /// Sign-in and the per-plugin and global caps shared by `rest` and `rest_files`.
     fn rest_gate(&mut self, reactors: bool) -> Result<(), String> {
+        if let Some(why) = self.shared.net.refusal() {
+            return Err(why.into());
+        }
         if !self.shared.net.signed_in() {
             return Err("client not signed in yet".into());
         }
