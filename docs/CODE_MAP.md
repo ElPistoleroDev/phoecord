@@ -1035,6 +1035,7 @@ Phase 5: the loader inside Discord Phoenix on Android (5.1.3) with NoTrack and M
 
 | File | What | Easy to break |
 |:---|:---|:---|
+| `build.rs` | Aligns `libpcl.so` to 16 KB pages, whatever the NDK does by default | Without it phones with 16 KB pages refuse the library; CI checks it |
 | `src/lib.rs` | The modules, and which of them exist off Android | Dependencies stay under `cfg(target_os = "android")` |
 | `src/start.rs` | The `.init_array` constructor (no `ctor` crate needed), and the thread it starts: Java VM, `Application` (class loader, files folder, `base.apk`), names, engine, then `hooks::install`. Afterwards the same thread, attached as a daemon, fires the plugins' timers | The constructor runs under the linker's lock: it only logs and starts the thread. Nothing of Discord's is changed before the engine is ready |
 | `src/starts.rs` | 5.2.3: how the last starts ended, in `<files>/phoecord/starts.json`; after two crashes or hangs in a row the plugins go off | Only what Android saw counts (`start.rs` asks it): an app that was swiped away is no bad start |

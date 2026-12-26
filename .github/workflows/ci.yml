@@ -204,8 +204,8 @@ jobs:
       - name: build libpcl.so
         if: steps.needs.outputs.code == 'true'
         run: cargo build -p phoecord-loader-android --target aarch64-linux-android
-      # An arm64 shared library that stands in for liblog.so. The alignment of its LOAD segments is
-      # only shown: 0x4000 is 16 KB pages, 0x1000 is 4 KB.
+      # An arm64 shared library that stands in for liblog.so, with its LOAD segments aligned for
+      # phones with 16 KB pages.
       - name: check libpcl.so
         if: steps.needs.outputs.code == 'true'
         run: |
@@ -218,4 +218,5 @@ jobs:
           readelf --dyn-syms -W "$so" |
             awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" && $8 ~ /^__android_log_write(@|$)/ { print; found = 1 } END { exit !found }'
           echo "LOAD segment alignment:"
-          readelf -lW "$so" | awk '$1 == "LOAD" { print "  " $NF }'
+          readelf -lW "$so" |
+            awk '$1 == "LOAD" { print "  " $NF; n++; if ($NF != "0x4000") bad = 1 } END { exit !n || bad }'
