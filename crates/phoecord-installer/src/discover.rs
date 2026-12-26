@@ -327,7 +327,7 @@ const WINDOWS_CHANNELS: [(&str, &str, Channel); 3] = [
 ];
 
 /// `1.2.10` > `1.2.9`; anything that is not a number sorts lowest.
-fn version_key(v: &str) -> Vec<u64> {
+pub(crate) fn version_key(v: &str) -> Vec<u64> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 

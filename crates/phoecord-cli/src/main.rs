@@ -1743,18 +1743,14 @@ fn client_start_for(
         (None, None) => choose_in(&clients, want, l.restart_client.as_deref())?,
     };
     if is_early_access(&client) {
-        return early_access_start(l, cfg, &client, listen, paths, l10n);
+        let start = early_access_start(l, cfg, &client, listen, paths, l10n)?;
+        return Ok(keep_picked(start, l, &client.root));
     }
     if apply_staged_build(&paths.data, &client.root, l10n) {
         // The executable may have a new name or version: find it again.
         let clients = phoecord_installer::discover::discover_with(&cfg.clients);
         client = choose_in(&clients, want, Some(&client.root))?;
     }
-    let picked_root = l
-        .client
-        .as_ref()
-        .or(l.restart_client.as_ref())
-        .map(|_| client.root.clone());
     let migrated = phoenix_release::migrate(cfg, &client, paths, l10n);
     let cfg = migrated.as_ref().unwrap_or(cfg);
     let installed = client.clone();
@@ -1762,17 +1758,18 @@ fn client_start_for(
     restore_moved_data(&client, l10n);
     let asked = l.gate_only.or(picked.gate_only.then_some(true));
     let start = phoenix_start(l, asked, cfg, &client, listen, paths, l10n)?;
-    let mut start = with_build_env(start, &picked.build, cfg, &installed, &client);
-    if let Some(root) = picked_root {
+    let start = with_build_env(start, &picked.build, cfg, &installed, &client);
+    Ok(keep_picked(start, l, &installed.root))
+}
+
+/// Tells a client picked by its folder which folder that was ([`ENV_CLIENT`]), so its restart
+/// starts it again.
+fn keep_picked(mut start: ClientStart, l: &Launch, root: &Path) -> ClientStart {
+    if l.client.is_some() || l.restart_client.is_some() {
         let var = (ENV_CLIENT.to_string(), root.display().to_string());
-        match &mut start {
-            ClientStart::Injected(s) | ClientStart::InProcess(s) => s.env.push(var),
-            ClientStart::Command(cmd) => {
-                cmd.env(var.0, var.1);
-            }
-        }
+        add_env(&mut start, vec![var]);
     }
-    Ok(start)
+    start
 }
 
 /// The early-access Phoenix that ordinary Discord installs (`Discord\phoenix-x.y.z`), started in
@@ -3218,6 +3215,56 @@ mod tests {
             Ok(_) => panic!("in-process accepted for Canary"),
         };
         assert_eq!(e.to_string(), l10n.t("cli-err-transport-phoenix-only"));
+    }
+
+    /// Discord names Canary's early-access folders `phoenix-<version>` too, and a copy of one is
+    /// picked with `--client`: the restart has to be told about it (only the environment is looked
+    /// at here, nothing starts).
+    #[cfg(windows)]
+    #[test]
+    fn a_restart_comes_back_to_the_early_access_folder_picked_by_hand() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("Copy").join("phoenix-2.0.1");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("DiscordCanary.exe"), b"").unwrap();
+        let paths = Paths {
+            config: t.path().join("config.toml"),
+            data: t.path().to_path_buf(),
+        };
+        let l10n = Localizer::new("en");
+        let mut launch = Launch {
+            command: Vec::new(),
+            channel: Some(phoecord_installer::Channel::Phoenix),
+            transport: Some(PhoenixTransport::Proxy),
+            also_inject: Vec::new(),
+            gate_only: Some(false),
+            safe: false,
+            start: Default::default(),
+            build: None,
+            release: None,
+            client: Some(root.clone()),
+            restart_client: None,
+            dry_run: true,
+        };
+        // The first launch, and the one "Restart Discord" makes from its environment.
+        for which in ["--client", "restart"] {
+            let start = client_start_for(&launch, &Config::default(), &paths, "127.0.0.1:1", &l10n)
+                .unwrap_or_else(|e| panic!("{which}: {e:#}"));
+            let kept = match &start {
+                ClientStart::Injected(s) | ClientStart::InProcess(s) => s
+                    .env
+                    .iter()
+                    .find(|(k, _)| k == ENV_CLIENT)
+                    .map(|(_, v)| v.into()),
+                ClientStart::Command(cmd) => cmd
+                    .get_envs()
+                    .find(|(k, _)| *k == ENV_CLIENT)
+                    .and_then(|(_, v)| v.map(std::path::PathBuf::from)),
+            };
+            assert_eq!(kept.as_deref(), Some(root.as_path()), "{which}");
+            launch.client = None;
+            launch.restart_client = kept;
+        }
     }
 
     #[test]
