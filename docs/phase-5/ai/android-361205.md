@@ -95,7 +95,7 @@ What stays bound to a build, and fails as above when it changes:
 
 ### The settings of the plugins
 
-17 of the 31 plugins have settings, and all four forms are needed for them:
+19 of the 33 plugins have settings, and all four forms are needed for them:
 
 | Kind | On the page |
 |:--|:--|
@@ -104,7 +104,7 @@ What stays bound to a build, and fails as above when it changes:
 | Number | The number between a button for less and one for more: by 1 below 10, by 5 below 50, by 10 below 200, then by 50. None of these numbers declares limits; mine are those the plugins keep to in their code: 1 to 200 for the length of a random name, not below 0 for the rest |
 | Text, list of texts | Only shown, with the line "Cannot be changed here yet, only in PhoeCord's config.toml" |
 
-- **Typing is not built.** It needs the kind of view Discord types into, its properties, the events with the text, and what the keyboard and the focus want from it. None of that is in our notes, and names alone would not tell how they behave: it has to be read in the app first. `/phoecord` cannot set these either, but for the words of BlockKeywords (`/phoecord blockword`). The file is `<files>/phoecord/config.toml` in the app's private folder, which a user reaches only on a rooted phone. It is read at the start and whenever something is switched. So for most people 13 of the 14 texts stay at their defaults: AnonymiseFileNames (`consistent`, `prefix`), ClearURLs (`extra_rules`), FixEmbeds (three hosts of one's own, `customRules`), MessageLogger (`ignoreUsers`, `ignoreChannels`, `ignoreGuilds`), NoReplyMention (`user_list`, `role_list`), WriteUppercase (`skipWords`).
+- **Typing is not built.** It needs the kind of view Discord types into, its properties, the events with the text, and what the keyboard and the focus want from it. None of that is in our notes, and names alone would not tell how they behave: it has to be read in the app first. `/phoecord` cannot set these either, but for the words of BlockKeywords (`/phoecord blockword`) and the keywords and servers of KeywordNotify (`/phoecord keyword`). The file is `<files>/phoecord/config.toml` in the app's private folder, which a user reaches only on a rooted phone. It is read at the start and whenever something is switched. So for most people 13 of the 16 texts stay at their defaults: AnonymiseFileNames (`consistent`, `prefix`), ClearURLs (`extra_rules`), FixEmbeds (three hosts of one's own, `customRules`), MessageLogger (`ignoreUsers`, `ignoreChannels`, `ignoreGuilds`), NoReplyMention (`user_list`, `role_list`), WriteUppercase (`skipWords`).
 - **Left out**, because they do nothing here or do harm: `collapseDeleted` of MessageLogger (there are no rows of ours to fold up) and the option "Custom" of the mirrors of FixEmbeds, which is nothing without its text.
 - **In other words than on the desktop:** `deleteStyle` and `editHistory` of MessageLogger have two options each, since both looks of the desktop are one text here.
 - **Keys and passwords** are never shown, nor that there are any, by the desktop's list of words. No plugin here has one.

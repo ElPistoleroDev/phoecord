@@ -477,7 +477,7 @@ impl Plugins for Arc<Always> {
 fn requests_and_guests_that_go_away_do_not_meet() {
     let files = std::env::temp_dir().join(format!("phoecord-asks-race-{}", std::process::id()));
     let net = Arc::new(Asks::new(|_, _| true));
-    let engine = engine::new(&files, false, net.clone()).unwrap();
+    let engine = engine::new(&files, false, net.clone(), |_, _| {}).unwrap();
     let always = Arc::new(Always {
         bridge: Bridge::with_asks(names(), engine, net.clone()),
         net,

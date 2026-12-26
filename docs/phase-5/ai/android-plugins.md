@@ -8,8 +8,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 
 | | Count |
 |:--|--:|
-| Works over the bridge | 30 |
-| Needs something first | 8 |
+| Works over the bridge | 32 |
+| Needs something first | 6 |
 | Makes no sense on a phone | 1 |
 
 ## What a plugin has here
@@ -21,7 +21,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | `emit_dispatch` (events only this client sees), timers, `kv`, files, `config.toml`, `t` | yes |
 | `setting` | what is set on PhoeCord's page in Discord's settings (5.4.1), else the default. Texts and lists can only be read there: they come from `config.toml` |
 | `log` | nowhere: it goes to `tracing`, which nobody reads here |
-| `notify` | one line in the loader's log, with the title only. The user sees nothing |
+| `notify` | a notification of Android's, in a channel of its own ("Notices") |
 | `rest` | from a timer of a plugin that asks, and in a request or page that is held for the plugin ("Answered later"); from any other event an error at once ("Requests of our own to Discord") |
 | `fetch`, `fetch_with` | from the same places, by the desktop's rules ("Other sites") |
 | `rest_files` | an error |
@@ -36,7 +36,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 |:--|:--|:--|:--|:--|
 | NoTrack | req | nothing | works, **on** from the start | Its text says "analytics and crash reports". On Android the crash reports go to Sentry from Java, and AppsFlyer, Google's libraries and Mux go past the bridge too. The list of `/phoecord plugins` says so |
 | AnonymiseFileNames | req | settings | works, **on** | Only files that go up by Discord's two-step upload; the names in a form stay, as on the desktop |
-| AnsiColors | req | `notify`, `t` | works, **on** | When a message would get too long it is sent unchanged. The notice about it is not seen here |
+| AnsiColors | req | `notify`, `t` | works, **on** | When a message would get too long it is sent unchanged, and a notice says so |
 | BetterGifAltText | ans, gw | nothing | works, **on** | Whether TalkBack reads it is not known |
 | ClearURLs | req | settings | works, **on** | |
 | FakeProfileThemes | ans | settings | works, **on** | |
@@ -56,8 +56,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | BlockKeywords | ans, gw | settings, `notify`; `rest` to fill up a page | works, **on** | Without words it does nothing. They cannot be typed on the settings page yet, so `/phoecord blockword action:add word:…` keeps the list; the desktop does not have this command. Push notifications still come |
 | TextReplace | req | settings, `log` | needs its options | Without rules it does nothing |
 | FixImagesQuality | ans, gw | settings | works, **on** | Does something only with its option `originalImagesInChat`, which its text says. The default mode of the desktop is a hook of the desktop's. Whether Android shows a picture from `cdn.discordapp.com` as it does one from the proxy has to be seen live |
-| KeywordNotify | gw | settings, `notify`, `kv`, `t` | needs its options and notifications | Also the full `READY`, for the names of servers and channels |
-| RelationshipNotifier | req, gw | `notify`, `t`, settings | needs notifications | Only while the app runs: what happened while it was closed is not reported, on the desktop neither |
+| KeywordNotify | req, gw | settings, `notify`, `kv`, `t` | works, **on** | Only while Discord runs and is connected. Keywords and servers cannot be typed on the settings page yet, so `/phoecord keyword` keeps them; the desktop does not list this command. Without the full `READY` the notice says "server 123" and leaves the channel out, until an event brings the names |
+| RelationshipNotifier | req, gw | `notify`, `t`, settings | works, **on** | Only while Discord runs and is connected: what happened while it was closed is not reported, on the desktop neither. Friends and groups have their names from `READY`, so `/phoecord toggle` asks to open Discord again. A server may be named by its number only |
 | GifNames | req | `kv`, `t`, settings | works, **on** | `/phoecord gifname` keeps the list of names. With the plugin off the command only says so |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
@@ -84,7 +84,7 @@ MessageLogger and the command plugin are not network plugins by that table; both
 - a call of `GuestHost.invoke` that we make ourselves, in `phoecord-loader-android/src/calls.rs`, outside the lock under which plugins run, and never from inside a call of Rust's;
 - whether Java takes such a call on another thread than `wasm-guest`: plugins queue frames from a timer too.
 
-Seeing what the client sends needs less: `Bridge::wants` and `on_invoke` get every call already, so with the first point known `IDENTIFY` and the presence can be read and changed there. That gives the full `READY` as well, so I would do it first: it opens OverrideForumDefaults and the names in KeywordNotify, and `emit_send` after it VoiceRejoin.
+Seeing what the client sends needs less: `Bridge::wants` and `on_invoke` get every call already, so with the first point known `IDENTIFY` and the presence can be read and changed there. That gives the full `READY` as well, so I would do it first: it opens OverrideForumDefaults and the names in KeywordNotify and RelationshipNotifier, and `emit_send` after it VoiceRejoin.
 
 ## Requests of our own to Discord
 
@@ -150,6 +150,30 @@ Nothing here could be checked against the app's Java. The code does not need the
 3. **`@http`:** one event per request, or several? Which fields has a failed one? We wait for the first with a `status` and throw the others away.
 4. **The number:** does Java accept every number up to `0x7fff_ffff`, and does it keep the open requests per `GuestHost`? How does Rust count its own?
 5. **What `invoke` returns** when Java does not take a request: an exception, or a direct reply (kind 2)? A reply is ignored now, and the request runs into its time limit.
+
+## Notices
+
+`Host::notify` makes a real Android notification: channel "PhoeCord" (`phoecord`), title, text (a long one unfolds), and a tap opens Discord as its icon does. The code is `phoecord-loader-android/src/notices.rs`.
+
+I weighed three ways:
+
+| Way | Why, or why not |
+|:--|:--|
+| **A notification** | Chosen. It is seen in and outside Discord, stays until it is read, and the user can silence it by itself in Android's settings. It needs public classes of the SDK only |
+| A toast | Gone after a few seconds, two lines at most, and needs a thread with a `Looper` |
+| A message only this client sees (`emit_dispatch`) | Has to stand in some channel: `Host::notify` names none, and the user sees it only when that one is open |
+
+- **Threads.** Plugins speak on Discord's thread, with `Calls::order` held. There the notice only goes into a queue; a thread of ours, `phoecord-notes`, talks to Android. `NotificationManager` may be called from any thread.
+- **Limits.** 5 a minute for a plugin, as on the desktop, and 10 a minute for all together. Ten of ours stand in the shade at most, then the oldest is replaced: Android keeps 50 for the whole app. Titles are cut at 200 characters, texts at 1000. What is too much is counted in the log.
+- **Permission.** Discord's own: `areNotificationsEnabled()` is asked before each. Without it nothing is shown, with one line in the log. We never ask the user for it.
+- **The channel** is made anew before each notice, which does nothing when it is there: apps like to delete channels they do not know. Its importance is high, so a notice also shows on top of an open Discord; what the user changes there stays.
+- **The icon** is Android's own `stat_notify_chat`. With an icon that is not found Android ends the app, so I guess none of Discord's.
+- **Beside Discord's own:** our tag, our numbers and our request code cannot meet Discord's notifications.
+- **Failures.** Each JNI call clears its exception; the notice is lost, one line in the log names the step, the same one not twice in a row. Without the launch intent the notice comes, only a tap does nothing. The log never has a title or a text.
+
+**Checked** on a desktop only: the calls against a table of the SDK's own method list in which each call fails in turn, and once by hand in a real Java with `-Xcheck:jni` and stand-ins for Android's classes. **Not seen on Android yet.**
+
+**Known gaps.** A tap opens Discord, not the message: `Host::notify` has no link (`/phoecord keywords` lists the matches with links). The notices of a message that Discord notifies about too come twice. If Discord clears all its notifications when it is opened, ours go as well.
 
 ## Other sites
 
@@ -222,7 +246,7 @@ Everything else runs as before, on Discord's thread.
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
 
-1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 31 plugins, readable to the end.
+1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 33 plugins, readable to the end.
 2. **MessageLogger.** On the second device edit a message twice, then delete another. In the emulator leave the channel, open it again: the earlier versions and "Deleted" are still there. Close the app and open it: the kept messages are gone (`keepAcrossRestarts` is off), and nothing is shown twice. Edit a message of your own that has lines under it: the lines must not go out with it.
 3. **Text you send.** Switch on ClearURLs, NormalizeMessageLinks, Unindent, AnsiColors, WriteUppercase, FixEmbeds, one at a time. Send and then edit: `https://example.com/?utm_source=a&b=1`; a `canary.discord.com` message link; an indented code block; an `ansi` block with `[0;31mred`; `hello. you`; a link to a post on X. Look at the result on the **second device**. Send each once more with a picture attached: text changed, picture whole.
 4. **SendTimestamps.** Set the emulator to a time zone far from UTC, start Discord, send `` `12:30` ``: it must say 12:30 there. Change the time zone while Discord runs and send again.
@@ -250,4 +274,10 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Airplane mode, then a search with a filter: after 10 s at most the client shows its own error or empty result. Off again: the next search works.
     - Close the share window while a search with a filter runs in it: no crash.
 13. **Pictures and other sites.** FixImagesQuality with its option: an attached photo opens and shows in chat, a GIF moves. Dearrow: a YouTube link from the second device gets another title after a moment, and so do the ones on a loaded page. FixEmbeds with the option for received messages: a link to a post on X without a preview gets one.
-14. **All 31 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+14. **Notices.** `adb shell dumpsys notification --noredact | grep -A3 phoecord` shows them as well. The log says `notices given to Android: 1 so far`; `a notice was not shown: …` names what failed.
+    - KeywordNotify: switch it on, `/phoecord keyword action:add word:banana`: the answer says that no server is watched. In a test server `/phoecord keyword action:watch`: "Servers watched: 1". The second device writes `a banana 🍌` there: a notification drops down over Discord with a round or plain speech bubble as its icon, the text whole with its emoji. With Discord in the background (Home) once more: a tap opens Discord and the notification goes. `/phoecord keywords` lists both.
+    - On the plugin's page "Servers to watch" → "All servers": a match in another server comes too.
+    - Six matches within a minute: five notifications.
+    - RelationshipNotifier: switch it on, open Discord again, let the second account unfriend this one: "Friend removed" with its name. Remove this account from a test server: the notice names the server or its number. Leave another server yourself: no notice.
+    - Android's settings, Discord, Notifications: "PhoeCord" stands there. Switch it off: no notice, Discord's own still come. On again, then all of Discord's off (or `adb shell pm revoke com.discord android.permission.POST_NOTIFICATIONS`, which ends the app: start it again): no crash, one line `notifications are switched off for Discord`.
+15. **All 33 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.

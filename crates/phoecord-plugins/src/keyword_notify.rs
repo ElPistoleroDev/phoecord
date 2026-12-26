@@ -639,9 +639,11 @@ mod tests {
     fn the_list_command_keeps_keywords_and_servers() {
         let p = KeywordNotify::new();
         let cmd = p.list_command();
-        let mut h = Rec::default();
-        h.self_id = Some(99);
-        let mut run = |h: &mut Rec, action: &str, word: &str, guild: &str| {
+        let mut h = Rec {
+            self_id: Some(99),
+            ..Rec::default()
+        };
+        let run = |h: &mut Rec, action: &str, word: &str, guild: &str| {
             let mut body = j(&format!(
                 r#"{{"type":2,"channel_id":"10"{guild},"data":{{"name":"phoecord","options":[{{"type":1,"name":"keyword","options":[
                 {{"type":3,"name":"action","value":"{action}"}},{{"type":3,"name":"word","value":"{word}"}}]}}]}}}}"#
