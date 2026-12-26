@@ -25,6 +25,10 @@
 //! with its own, and Rust is not in the middle of a call. Never on the main thread, where Rust
 //! may be waited for.
 //!
+//! **Entries in the menu of a message** (5.4.3, `phoecord_android_ui::Menus`). They are put into
+//! Rust's own batch, so nothing has to be sent. A press is told to its plugin when Discord's
+//! `nativeDispatch`, which closes the menu, has returned.
+//!
 //! **Requests of plugins** (`Host::rest`, 5.4.2, `phoecord_android_bridge::Asks`). The plugins
 //! that ask Discord something run their timers on a thread of their own ([`Calls::run_asking`]),
 //! without [`Calls::order`]: they wait there for the answer, which arrives on Discord's thread.
@@ -52,12 +56,15 @@ use std::time::Instant;
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Due, Invoke, Ready, ToJava, waits_here, with_events};
-use phoecord_android_ui::{Change, Job, Paint, Plugin, Rest, Screens};
+use phoecord_android_ui::{
+    Change, Chosen, Job, Menus, Offer, Opened, Paint, Plugin, Rest, Screens,
+};
 
 use crate::alarm::Alarm;
 use crate::colors::{self, Painter};
 use crate::counts::{self, Counts};
 use crate::engine;
+use crate::entries;
 use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
 use crate::log;
@@ -132,6 +139,17 @@ pub trait Plugins: Send + Sync {
     /// The colours of ClientTheme, if it is on.
     fn paint(&self) -> Option<Paint> {
         None
+    }
+    /// Whether some plugin has entries for the menu of a message. By default none has.
+    fn has_entries(&self) -> bool {
+        false
+    }
+    /// Those for this message. Asked while Discord draws: it must not wait.
+    fn entries(&self, _opened: Opened) -> Vec<Offer> {
+        Vec::new()
+    }
+    fn chosen(&self, _guest: i64, _chosen: &Chosen) -> Result<(), String> {
+        Ok(())
     }
 }
 
@@ -222,6 +240,16 @@ impl Plugins for Bridge {
     fn paint(&self) -> Option<Paint> {
         colors::paint(&self.engine().cfg())
     }
+    fn has_entries(&self) -> bool {
+        entries::any(self.engine())
+    }
+    fn entries(&self, opened: Opened) -> Vec<Offer> {
+        entries::of(self.engine(), opened)
+    }
+    fn chosen(&self, guest: i64, chosen: &Chosen) -> Result<(), String> {
+        let Chosen { offer, message } = chosen;
+        self.menu_action(guest, &offer.plugin, &offer.entry, offer.channel, *message)
+    }
 }
 
 /// The functions of Discord and ART that ours stand in front of, and two methods of `GuestHost`.
@@ -253,6 +281,8 @@ pub struct Calls {
     screens: Mutex<Screens>,
     /// ClientTheme (5.4.3), behind the settings page: it gets what that has made of a batch.
     painter: Painter,
+    /// Entries of plugins in the menu of a message. Plugins only say which there are with it.
+    menus: Mutex<Menus>,
     /// The recorder of 5.4.3, off unless a system property asks for it.
     pub watch: Watch,
 }
@@ -315,6 +345,7 @@ impl Calls {
             counts: Mutex::new(Counts::new()),
             screens: Mutex::default(),
             painter: Painter::default(),
+            menus: Mutex::default(),
             watch: Watch::default(),
         }
     }
@@ -324,7 +355,31 @@ impl Calls {
         // They need no name the page needs.
         self.painter.start(names, self.watch.started());
         self.painter.set(self.plugins.paint());
+        let entries = {
+            let mut menus = lock(&self.menus);
+            if self.watch.started() {
+                menus.tell();
+            }
+            menus.set_names(names)
+        };
+        // The page does without.
+        if let Err(e) = entries {
+            log::line(&format!("no entries in the menu of a message: {e}"));
+        }
         lock(&self.screens).set_names(names)
+    }
+
+    /// As [`Calls::screens`], for the menu of a message.
+    fn menus<R>(&self, ask: impl FnOnce(&mut Menus) -> R) -> R {
+        let (result, lines) = {
+            let mut menus = lock(&self.menus);
+            let result = ask(&mut menus);
+            (result, menus.take_log())
+        };
+        for line in lines {
+            log::line(&line);
+        }
+        result
     }
 
     /// Asks the settings page something and logs what it has to say.
@@ -504,16 +559,25 @@ impl Calls {
         self.watch
             .see(|recorder| recorder.on_ops(guest, batch, Instant::now()));
         let paged = self.screens(|screens| screens.on_ops(guest, batch));
-        let batch = paged.as_deref().unwrap_or(batch);
-        let painted = self.painter.drawn(guest, batch, paged.is_some());
-        let changed = painted.as_deref().or(paged.as_deref())?;
+        let active = self.plugins.has_entries();
+        let entries = |opened| self.plugins.entries(opened);
+        let with_entries = self.menus(|menus| {
+            let batch = paged.as_deref().unwrap_or(batch);
+            menus.on_ops(guest, batch, Instant::now(), active, entries)
+        });
+        let ours = with_entries.or(paged);
+        // Last, so that what is copied for the menu is Discord's own and painted once.
+        let batch = ours.as_deref().unwrap_or(batch);
+        let painted = self.painter.drawn(guest, batch, ours.is_some());
+        let changed = painted.as_deref().or(ours.as_deref())?;
         // SAFETY: by the contract above.
         let array = unsafe { env::new_bytes(env, &[head, changed].concat()) };
         if array.is_err()
-            && paged.is_some()
+            && ours.is_some()
             && let Some(guest) = guest
         {
             self.screens(|screens| screens.failed(guest));
+            self.menus(|menus| menus.failed(guest));
         }
         array.ok()
     }
@@ -553,6 +617,32 @@ impl Calls {
                 _ => (self.originals.call_void)(env, host, method, args),
             }
         });
+    }
+
+    /// Tells the plugins what was pressed in the menu of a message during the `nativeDispatch` that
+    /// ends now.
+    ///
+    /// # Safety
+    /// `env` is the current thread's.
+    unsafe fn choose(&self, env: *mut JNIEnv, handle: jlong) {
+        for chosen in self.menus(|menus| menus.take_chosen(handle)) {
+            let (done, ask) = self.plugins(|plugins| {
+                let done = plugins.chosen(handle, &chosen);
+                (done, self.collect(plugins, handle))
+            });
+            let Offer { plugin, entry, .. } = &chosen.offer;
+            log::line(&match done {
+                Ok(()) => format!("message menu: {entry} of {plugin}"),
+                Err(e) => format!("message menu: {entry} of {plugin} did nothing: {e}"),
+            });
+            // SAFETY: ExceptionCheck may be called at any time, and the turn is asked for only
+            // without an exception. What is queued waits for the next one otherwise.
+            unsafe {
+                if ask && !jni!(env, ExceptionCheck) {
+                    self.ask_turn_of(env, handle);
+                }
+            }
+        }
     }
 
     /// Does what was pressed on the settings page during the `nativeDispatch` that ends now.
@@ -879,6 +969,7 @@ impl Calls {
         }
         // SAFETY: by the contract above; it calls nothing while an exception is pending.
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+            self.choose(env, handle);
             self.draw(env, handle, outer != 0);
             self.ask(env, handle, outer != 0);
             // `/phoecord` may have changed it.
@@ -913,6 +1004,16 @@ impl Calls {
             self.watch
                 .see(|recorder| recorder.on_dispatch(handle, &bytes, Instant::now()));
             let mut ours_out = false;
+            let active = self.plugins.has_entries();
+            // First: the settings page takes every view of ours for its own.
+            match self.menus(|menus| menus.on_dispatch(handle, &bytes, Instant::now(), active)) {
+                Rest::Same => {}
+                Rest::Changed(rest) => (bytes, ours_out) = (rest, true),
+                Rest::Nothing => {
+                    plan.original = false;
+                    return;
+                }
+            }
             match self.screens(|screens| screens.on_dispatch(handle, &bytes)) {
                 Rest::Same => {}
                 Rest::Changed(rest) => (bytes, ours_out) = (rest, true),
@@ -1045,6 +1146,7 @@ impl Calls {
             });
             lock(&self.screens).closed(handle);
             self.painter.closed(handle);
+            lock(&self.menus).closed(handle);
             self.watch.see(|recorder| recorder.closed(handle));
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host

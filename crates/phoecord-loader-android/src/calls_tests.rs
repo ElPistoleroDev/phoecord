@@ -14,6 +14,8 @@ use crate::fake_vm::{FakeVm, Task};
 mod asks;
 #[path = "colors_tests.rs"]
 mod colors;
+#[path = "menu_tests.rs"]
+mod menu;
 
 const REQUEST: &[u8; HEADER] = b"request.........";
 const METHOD: jmethodID = crate::fake_vm::INVOKE as jmethodID;
@@ -35,6 +37,11 @@ struct Script {
     switched: Mutex<Vec<(String, bool)>>,
     set: Mutex<Vec<(String, String, Change)>>,
     paint: Mutex<Option<Paint>>,
+    entries: Mutex<Vec<Offer>>,
+    opened: Mutex<Vec<Opened>>,
+    chosen: Mutex<Vec<Chosen>>,
+    /// Queued when an entry is chosen.
+    when_chosen: Mutex<Option<Vec<u8>>>,
 }
 
 impl Script {
@@ -121,6 +128,19 @@ impl Plugins for Arc<Script> {
     }
     fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String> {
         lock(&self.set).push((id.into(), key.into(), change));
+        Ok(())
+    }
+    fn has_entries(&self) -> bool {
+        !lock(&self.entries).is_empty()
+    }
+    fn entries(&self, opened: Opened) -> Vec<Offer> {
+        lock(&self.opened).push(opened);
+        lock(&self.entries).clone()
+    }
+    fn chosen(&self, guest: i64, chosen: &Chosen) -> Result<(), String> {
+        lock(&self.chosen).push(chosen.clone());
+        lock(&self.queue).extend(lock(&self.when_chosen).take());
+        self.seen(guest);
         Ok(())
     }
     fn switch(&self, id: &str, on: bool) -> Result<(), String> {
@@ -476,6 +496,7 @@ fn no_lock_of_ours_is_held_while_java_or_rust_runs() {
         assert!(calls.guests.try_lock().is_ok());
         assert!(calls.counts.try_lock().is_ok());
         assert!(calls.screens.try_lock().is_ok());
+        assert!(calls.menus.try_lock().is_ok());
     });
     let host = s.known_host(1);
     let entry = s.settings(host);

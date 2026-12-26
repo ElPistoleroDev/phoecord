@@ -255,6 +255,14 @@ impl Menus {
         std::mem::take(&mut self.log.lines)
     }
 
+    /// The last batch of [`Menus::on_ops`] did not reach Java, which got Rust's own instead.
+    pub fn failed(&mut self, guest: i64) {
+        if let Some(guest) = self.guests.get_mut(&guest) {
+            guest.menu = None;
+        }
+    }
+
+    /// The guest is destroyed, and its number may be given to another.
     pub fn closed(&mut self, guest: i64) {
         self.guests.remove(&guest);
     }

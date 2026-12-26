@@ -24,6 +24,8 @@ mod counts;
 #[cfg(any(target_os = "android", test))]
 mod engine;
 #[cfg(any(target_os = "android", test))]
+mod entries;
+#[cfg(any(target_os = "android", test))]
 mod env;
 #[cfg(test)]
 mod fake_vm;

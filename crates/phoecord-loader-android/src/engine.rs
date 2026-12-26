@@ -9,7 +9,7 @@ use phoecord_core::{EventKind, Plugin};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::commands::{Commands, PluginInfo, Subcommand};
 use phoecord_plugins::late;
-use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER};
+use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER, shared_marks};
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
@@ -89,7 +89,9 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(silent_typing::SilentTyping::new()),
         Box::new(clear_urls::ClearUrls::new()),
         Box::new(unindent::Unindent::new()),
-        Box::new(MessageLogger::new()),
+        // `entries.rs` and the gate of its entries read the shared marks. No window could ask
+        // before all is cleared.
+        Box::new(MessageLogger::with_marks(shared_marks()).clearing_one()),
         Box::new(i_love_spam::ILoveSpam::new()),
         Box::new(no_blocked_messages),
         Box::new(block_keywords),
@@ -223,7 +225,7 @@ fn register_strings(shared: &Shared) {
 /// `<files>/phoecord/config.toml`; NoTrack and MessageLogger are on at first. `all_off` switches
 /// them all off there, as the user would, so that they can be switched on again one by one.
 ///
-/// MessageLogger has marks of its own that no interface shows, so it writes "Deleted" and the
+/// No interface shows the marks of MessageLogger in the rows, so it writes "Deleted" and the
 /// earlier versions into the message's text. Phoenix's own message cache stays closed to it
 /// (`phoenix_store::set_data_dir`): a second SQLite in the process that opens and closes that
 /// file takes away the locks Discord's SQLite holds on it, since a process's `fcntl` locks end
