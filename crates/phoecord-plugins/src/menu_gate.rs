@@ -240,7 +240,9 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
     match (plugin, entry) {
         (voice_download::PLUGIN_ID, voice_download::MENU_DOWNLOAD) => Some(1),
         ("message_logger", message_logger::MENU_REMOVE_DELETED) => Some(2),
-        ("message_logger", message_logger::MENU_CLEAR_LOGS) => Some(3),
+        ("message_logger", message_logger::MENU_CLEAR_LOGS | message_logger::MENU_CLEAR_ONE) => {
+            Some(3)
+        }
         (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS)
         | (voice_channel_log::PLUGIN_ID, voice_channel_log::MENU_LOG) => Some(4),
         (status_presets::ID, status_presets::MENU) => Some(5),
@@ -304,6 +306,7 @@ mod tests {
             ("voice_download", "voice_download"),
             ("message_logger", "remove_deleted_message"),
             ("message_logger", "clear_message_logs"),
+            ("message_logger", "clear_message_history"),
             ("voice_chat_utilities", "voice_tools"),
             ("status_presets", "status_presets"),
             ("voice_channel_log", "voice_channel_log"),

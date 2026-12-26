@@ -21,6 +21,8 @@
 //! * The message menu has "Remove Deleted Message" (on a deleted message: takes it off the screen
 //!   and out of the log) and "Clear Message Logs" (on any message it kept something of: after a
 //!   confirmation, forgets everything, the saved history too).
+//! * Where no window can ask for that confirmation (Android) the second entry is "Clear This
+//!   Message's History" instead ([`MessageLogger::clearing_one`]): it forgets one message only.
 //! * `keepAcrossRestarts` saves what it kept, per account, in the plugin's `kv.json` and loads it
 //!   when that account signs in; `daysToKeep` days (0: until newer history pushes it out).
 //! * The ignore settings apply to what is already kept as well: a message they now skip is shown
@@ -106,6 +108,8 @@ pub const MENU_REMOVE_DELETED: &str = "remove_deleted_message";
 /// P.101, as Vencord's "Clear Deleted Messages" in a user's menu: every kept deleted message of
 /// that user in the channel the menu was opened from (all channels when it names none).
 pub const MENU_CLEAR_DELETED: &str = "clear_deleted_messages";
+/// Forgets what was kept of one message ([`MessageLogger::clearing_one`]).
+pub const MENU_CLEAR_ONE: &str = "clear_message_history";
 /// The plugin's id, for the loader's hover button on a deleted row.
 pub const PLUGIN_ID: &str = "message_logger";
 pub const MENU_CLEAR_LOGS: &str = "clear_message_logs";
@@ -606,6 +610,11 @@ impl Marks {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// Who wrote the marked message `id`, if that is known.
+    pub fn author(&self, id: u64) -> Option<u64> {
+        self.lock().authors.get(&id).copied()
     }
 
     /// Says who wrote message `id`, before its mark is set.
@@ -1211,6 +1220,17 @@ impl Default for MessageLogger {
 }
 
 impl MessageLogger {
+    /// With an entry that clears one message's history in the place of "Clear Message Logs", for
+    /// a client without a window that asks first: there one press would clear all of them.
+    pub fn clearing_one(mut self) -> Self {
+        for entry in &mut self.manifest.menu {
+            if entry.id == MENU_CLEAR_LOGS {
+                *entry = MenuEntry::new(MENU_CLEAR_ONE, "menu-clear-one").with_icon("Trash");
+            }
+        }
+        self
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -2360,6 +2380,16 @@ impl Plugin for MessageLogger {
                     let body = host.t("none-to-clear", &[]);
                     host.notify("MessageLogger", &body);
                 } else {
+                    self.save_soon(host, st);
+                }
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_CLEAR_ONE,
+                message_id,
+                ..
+            }) => {
+                if self.forget(host, &s, st, message_id) {
                     self.save_soon(host, st);
                 }
                 Verdict::Pass

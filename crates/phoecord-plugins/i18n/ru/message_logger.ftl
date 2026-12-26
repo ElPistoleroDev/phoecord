@@ -23,6 +23,7 @@ setting-write-log = Писать messages.jsonl
 # Message menu
 menu-remove-deleted = Убрать удалённое сообщение
 menu-clear-logs = Очистить журнал сообщений
+menu-clear-one = Очистить историю этого сообщения
 menu-clear-deleted = Очистить удалённые сообщения
 
 # "Clear Message Logs" confirmation

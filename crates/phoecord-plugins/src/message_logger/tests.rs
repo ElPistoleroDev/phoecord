@@ -1076,6 +1076,37 @@ fn remove_deleted_message_takes_it_off_the_screen() {
     assert!(marks.get(201).is_some());
 }
 
+/// On Android, where the message's text has the lines and no window can ask.
+#[test]
+fn clear_this_messages_history_forgets_one_and_leaves_the_others() {
+    let p = MessageLogger::new().clearing_one();
+    let ids: Vec<&str> = p.manifest().menu.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [MENU_REMOVE_DELETED, MENU_CLEAR_ONE, MENU_CLEAR_DELETED]
+    );
+    let mut h = host();
+    for id in [210, 211] {
+        create(&p, &mut h, id, 9, 2, "old");
+        let edit = format!(
+            r#"{{"op":0,"t":"MESSAGE_UPDATE","d":{{"id":"{id}","channel_id":"9","content":"new",
+                "edited_timestamp":"2026-12-25T00:00:00+00:00","author":{{"id":"2","username":"u"}}}}}}"#
+        );
+        dispatch(&p, &mut h, &edit);
+    }
+    assert_eq!(p.marks.ids(), [210, 211]);
+    h.local.clear();
+    menu(&p, &mut h, MENU_CLEAR_ONE, 210);
+    assert_eq!(p.marks.ids(), [211]);
+    // The client gets the text without the lines.
+    assert_eq!(h.local.len(), 1);
+    assert_eq!(h.local[0].str_at(&["t"]), Some("MESSAGE_UPDATE"));
+    assert_eq!(h.local[0].str_at(&["d", "content"]), Some("new"));
+    h.local.clear();
+    menu(&p, &mut h, MENU_CLEAR_ONE, 210);
+    assert!(h.local.is_empty(), "nothing is left of it");
+}
+
 fn user_menu(p: &MessageLogger, h: &mut TestHost, user_id: u64, channel_id: Option<u64>) {
     p.on_event(
         h,

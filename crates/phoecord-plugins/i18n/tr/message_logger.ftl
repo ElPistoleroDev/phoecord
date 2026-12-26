@@ -23,6 +23,7 @@ setting-write-log = messages.jsonl dosyasını yaz
 # Message menu
 menu-remove-deleted = Silinen mesajı kaldır
 menu-clear-logs = Mesaj günlüklerini temizle
+menu-clear-one = Bu mesajın geçmişini temizle
 menu-clear-deleted = Silinen mesajları temizle
 
 # "Clear Message Logs" confirmation

@@ -23,6 +23,7 @@ setting-write-log = Escribir messages.jsonl
 # Message menu
 menu-remove-deleted = Quitar mensaje eliminado
 menu-clear-logs = Borrar registros de mensajes
+menu-clear-one = Borrar el historial de este mensaje
 menu-clear-deleted = Borrar mensajes eliminados
 
 # "Clear Message Logs" confirmation
