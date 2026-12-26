@@ -49,7 +49,6 @@ fn opens_again(plugin: &str) -> bool {
 /// from the others (`calls.rs`), and nothing else of any plugin can ask.
 const ASKING: [&str; 4] = [BADGES, "new_guild_settings", "valid_reply", "valid_user"];
 
-/// On by default on the desktop, off here until it was seen on a phone and I decide (5.4.3).
 const BADGES: &str = global_badges::PLUGIN_ID;
 
 /// Whether this timer runs where it may ask. All timers of `late.rs` do, whatever their plugin:
@@ -253,7 +252,7 @@ fn register_strings(shared: &Shared) {
 
 /// The plugins of [`plugins`], with their files in `<files>/phoecord/plugins`, and `/phoecord
 /// plugins` and `/phoecord toggle` to switch them (5.2.3). What is on is kept in
-/// `<files>/phoecord/config.toml`; NoTrack and MessageLogger are on at first. `all_off` switches
+/// `<files>/phoecord/config.toml`; NoTrack, GlobalBadges and MessageLogger are on at first. `all_off` switches
 /// them all off there, as the user would, so that they can be switched on again one by one.
 ///
 /// No interface shows the marks of MessageLogger in the rows, so it writes "Deleted" and the
@@ -321,12 +320,6 @@ fn config(shared: &Shared, ids: &[String], all_off: bool) -> anyhow::Result<Conf
     let edit = |config: &mut Config, first: bool| -> anyhow::Result<()> {
         if first {
             config.set_enabled(MESSAGE_LOGGER, true)?;
-        }
-        // A file without a word on it would mean the desktop's default. That of a first start
-        // begins with all of the desktop's defaults written out.
-        let badges = config.plugins.get(BADGES);
-        if first || badges.is_none_or(|t| !t.contains_key("enabled")) {
-            config.set_enabled(BADGES, false)?;
         }
         config.set_enabled(COMMANDS, true)?;
         if all_off {
@@ -418,7 +411,7 @@ mod tests {
         assert_eq!(on(&new(&files, true).unwrap()), [false, false, true]);
         assert_eq!(on(&new(&files, false).unwrap()), [false, false, true]);
 
-        // Of a version that knew only the first two: the others are off.
+        // Of a version that knew only the first two: the others are as on the desktop.
         std::fs::write(
             files.join("phoecord/config.toml"),
             "[plugins.message_logger]\nenabled = false\n",
@@ -429,10 +422,14 @@ mod tests {
             let ids = plugins().into_iter().map(|p| p.manifest().id.clone());
             ids.filter(|id| engine.cfg().is_enabled(id)).collect()
         };
-        assert_eq!(enabled(&engine), ["no_track"]);
+        assert_eq!(enabled(&engine), ["no_track", BADGES]);
+        // Two bad starts turn it off too, and who switched it off keeps it off.
+        assert!(enabled(&new(&files, true).unwrap()).is_empty());
+        engine.shared.persist_enabled("no_track", true).unwrap();
         engine.shared.persist_enabled(BADGES, true).unwrap();
         assert_eq!(enabled(&new(&files, false).unwrap()), ["no_track", BADGES]);
         engine.shared.persist_enabled(BADGES, false).unwrap();
+        assert_eq!(enabled(&new(&files, false).unwrap()), ["no_track"]);
         // One that was switched on goes off with the rest after two bad starts, and only then.
         engine.shared.persist_enabled("clear_urls", true).unwrap();
         assert_eq!(
@@ -446,7 +443,7 @@ mod tests {
         assert!(files.join("phoecord/config.toml.bad").exists());
         assert_eq!(
             enabled(&new(&files, false).unwrap()),
-            ["no_track", MESSAGE_LOGGER]
+            ["no_track", MESSAGE_LOGGER, BADGES]
         );
         std::fs::remove_dir_all(&files).unwrap();
     }
@@ -641,7 +638,7 @@ mod tests {
             let was = engine.cfg().is_enabled(id);
             assert_eq!(
                 was,
-                ["no_track", MESSAGE_LOGGER].contains(&id.as_str()),
+                ["no_track", MESSAGE_LOGGER, BADGES].contains(&id.as_str()),
                 "{id}"
             );
             let said = run(&engine, "toggle", id);
