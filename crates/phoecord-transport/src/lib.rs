@@ -41,7 +41,7 @@ pub mod timers;
 use config::Config;
 use host::{ProxyHost, Shared};
 use phoecord_core::{
-    Event, EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, UiEvent, Val, message_facts,
+    Event, EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, UiEvent, Val, message_facts, route,
 };
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::{Chain, Outcome};
@@ -227,7 +227,7 @@ impl Engine {
     /// ([`phoecord_core::message_facts`]): history, pins and search results, when a running plugin
     /// has such an entry.
     fn wants_message_facts(&self, method: &str, route: &str) -> bool {
-        method == "GET" && message_facts::is_message_route(route) && self.needs_message_facts()
+        message_facts::brings_messages(method, route) && self.needs_message_facts()
     }
 
     /// Whether an entry in a message's menu needs to know something of the message: its
@@ -536,11 +536,15 @@ impl Engine {
         status: u16,
         body: &mut Val,
     ) -> (bool, Effects) {
+        if route::is_preload(method, route) && !route::is_preloaded(body) {
+            // Read in the documentation, not seen: in another form the client gets it as it is.
+            return (false, Effects::default());
+        }
         let cfg = self.cfg();
         if status < 300 && self.wants_message_facts(method, route) {
             let (channel, guild) = account::place_of_route(route);
             let me = session.or_else(|| self.place_account(channel, guild));
-            message_facts::see_response(route, body, me);
+            message_facts::see_response(method, route, body, me);
         }
         self.shared
             .dev
@@ -956,6 +960,53 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phoecord-test-engine-{}", std::process::id()));
         let chain = Chain::new(vec![Box::new(phoecord_plugins::no_track::NoTrack::new())]);
         Engine::new(chain, Shared::new(dir), Config::default())
+    }
+
+    /// Empties every list of preloaded messages it is shown.
+    struct Empties(phoecord_core::Manifest);
+
+    impl phoecord_core::Plugin for Empties {
+        fn manifest(&self) -> &phoecord_core::Manifest {
+            &self.0
+        }
+        fn wants(&self, event: &EventKind) -> bool {
+            matches!(event, EventKind::RestResponse { method, route } if route::is_preload(method, route))
+        }
+        fn on_event(
+            &self,
+            _: &mut dyn phoecord_core::Host,
+            event: Event<'_>,
+        ) -> phoecord_core::Verdict {
+            let Event::RestResponse { body, .. } = event else {
+                return phoecord_core::Verdict::Pass;
+            };
+            *body = Val::List(Vec::new());
+            phoecord_core::Verdict::Changed
+        }
+    }
+
+    #[test]
+    fn preloaded_messages_of_another_form_reach_no_plugin() {
+        let dir =
+            std::env::temp_dir().join(format!("phoecord-test-preload-{}", std::process::id()));
+        let empties = Empties(phoecord_core::Manifest::new("empties", "empties", "0", ""));
+        let mut cfg = Config::default();
+        cfg.set_enabled("empties", true).unwrap();
+        let e = Engine::new(Chain::new(vec![Box::new(empties)]), Shared::new(dir), cfg);
+        let preload = |json: &str| {
+            let mut body: Val = serde_json::from_str(json).unwrap();
+            let before = body.clone();
+            let (changed, _) = e.on_response("POST", "/channels/preload-messages", 200, &mut body);
+            assert_eq!(changed, body != before);
+            changed
+        };
+        assert!(preload(
+            r#"[{"id":"1","channel_id":"2","author":{"id":"3"}}]"#
+        ));
+        assert!(!preload(
+            r#"{"2":{"id":"1","channel_id":"2","author":{"id":"3"}}}"#
+        ));
+        assert!(!preload(r#"[{"channel_id":"2","messages":[]}]"#));
     }
 
     #[test]

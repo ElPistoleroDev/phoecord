@@ -396,11 +396,19 @@ pub fn is_message_route(route: &str) -> bool {
     )
 }
 
-/// Takes the messages in the body of a `GET` answer of `route` ([`is_message_route`]): a list, one
+/// Whether the answer of a call carries messages [`see_response`] reads: a `GET` of
+/// [`is_message_route`], or the last messages of private channels ([`route::is_preload`]).
+///
+/// [`route::is_preload`]: crate::route::is_preload
+pub fn brings_messages(method: &str, route: &str) -> bool {
+    (method == "GET" && is_message_route(route)) || crate::route::is_preload(method, route)
+}
+
+/// Takes the messages in the body of an answer of `route` ([`brings_messages`]): a list, one
 /// message, the `items` of the pins (each with its `message`), or the `messages` groups of a
 /// search.
-pub fn see_response(route: &str, body: &Val, me: Option<u64>) {
-    if !is_message_route(route) {
+pub fn see_response(method: &str, route: &str, body: &Val, me: Option<u64>) {
+    if !brings_messages(method, route) {
         return;
     }
     let store = shared();
@@ -660,6 +668,7 @@ mod tests {
         assert!(!is_message_route("/users/@me"));
         let (h, p, s) = (8_200_001u64, 8_200_002u64, 8_200_003u64);
         see_response(
+            "GET",
             "/channels/1/messages",
             &j(&format!(
                 r#"[{{"id":"{h}","author":{{"id":"1"}},"content":"<:e:2>"}}]"#
@@ -667,6 +676,7 @@ mod tests {
             None,
         );
         see_response(
+            "GET",
             "/channels/1/messages/pins",
             &j(&format!(
                 r#"{{"items":[{{"message":{{"id":"{p}","author":{{"id":"1"}}}}}}]}}"#
@@ -674,6 +684,7 @@ mod tests {
             None,
         );
         see_response(
+            "GET",
             "/guilds/1/messages/search",
             &j(&format!(
                 r#"{{"messages":[[{{"id":"{s}","author":{{"id":"1"}}}}]]}}"#
@@ -683,8 +694,11 @@ mod tests {
         assert!(shared().has(h, bit::EMOJI));
         assert_eq!(shared().flags(p), Some(0));
         assert_eq!(shared().flags(s), Some(0));
+        let last = r#"[{"id":"8200010","channel_id":"5","author":{"id":"1"}}]"#;
+        see_response("POST", "/channels/preload-messages", &j(last), None);
+        assert_eq!(shared().flags(8_200_010), Some(0));
         // Another route is ignored.
-        see_response("/users/@me", &j(r#"[{"id":"8200009"}]"#), None);
+        see_response("GET", "/users/@me", &j(r#"[{"id":"8200009"}]"#), None);
         assert_eq!(shared().flags(8_200_009), None);
     }
 
