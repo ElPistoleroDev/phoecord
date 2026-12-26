@@ -61,7 +61,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | GifNames | req | `kv`, `t`, settings | works, **on** | `/phoecord gifname` keeps the list of names. With the plugin off the command only says so |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
-| BetterSearch | req | `request_query`, `rest` | works, **on** | The search is held until Discord has answered the better one. The filters are typed; the search box does not offer them |
+| BetterSearch | req | `request_query`, `rest` | works, **on** | A search by tabs, which seems to be the only one of the app, is changed at once; a plain one is held until Discord has answered the better one ("Routes the app may not use"). The filters are typed; the search box does not offer them |
 | CustomCommands | req | `kv`, `t`, `rest` | works, **on** | `/phoecord tags` and `/phoecord tag` are held |
 | FriendInvites | req | `rest`, `t` | works, **on** | Its three commands are held. What the client itself sends to make an invite is not known, `{}` is assumed, as on the desktop |
 | NewGuildSettings | gw | `rest`, `kv`, timers, settings | works, **on** | Knows the servers you are in from `READY`: switched on, it starts to work after Discord is opened again, and `/phoecord toggle` says so. A request that fails is not repeated, as on the desktop. `/phoecord newguildsettings` is not there |
@@ -205,7 +205,7 @@ Some plugins have to ask Discord *inside* an event: BetterSearch gives the clien
 
 | Plugin | Held |
 |:--|:--|
-| BetterSearch | a message search with one of its filters in the text |
+| BetterSearch | a plain message search (`GET …/messages/search`) with one of its filters in the text; a search by tabs is changed and not held |
 | FriendInvites, CustomCommands, SpotifyShareCommands | a call of one of its own `/phoecord` commands |
 | NoBlockedMessages with `filter_history`, BlockKeywords | a full page of history that loses a message to them (not one loaded around a message, which is never filled up) |
 
@@ -242,6 +242,22 @@ Everything else runs as before, on Discord's thread.
 
 **Two at once.** Plugins on `phoecord-asks` run beside those on Discord's thread, as asking timers do. All commands of one plugin are held, `/phoecord tags` too, since they share one place for their answer.
 
+### Routes the app may not use
+
+The first run in the emulator (359024): Dearrow works, so HTTPS from inside the app does too. BetterSearch did nothing with `slop:3 hello`, and no request was held. It knew `GET …/messages/search` only, and the one search route found in Android's `libapp.so` is `/messages/search/tabs`.
+
+| What a plugin rests on | What is known | Seen on Android |
+|:--|:--|:--|
+| BetterSearch: `POST /guilds/{id}`, `/channels/{id}` or `/users/@me` + `/messages/search/tabs`, a body `{"tabs": {"messages": {"content": …}}, "include_nsfw": …}` | The community's API documentation (docs.discord.food, "Search Guild Messages by Tab") has the method, the route and every field. Phoenix 2.0.102223 for Windows, read and not run, has the same route, `POST`, `struct TabsBody` and `struct TabsMap`, and writes `content`, `mention_everyone`, `replied_to_user_id`, `mentions_role_id` and `include_nsfw` | **no.** The documentation also knows `contents`, a list of texts with their slop in front. Phoenix for Windows has no such name; if the app sends it, the search goes as typed |
+| BlockKeywords, NoBlockedMessages, FixImagesQuality, Dearrow: `GET /channels/{id}/messages` | Phoenix for Windows has this route with `limit`, `before`, `after`, `around` and `preload` | not told apart from the gateway yet: `pages held for a plugin` in the log is the proof |
+| The same and more: `MESSAGE_CREATE`, `MESSAGE_UPDATE` | | yes, MessageLogger and Dearrow |
+| Not covered: `POST /channels/preload-messages`, the last message of each private channel | In Phoenix for Windows, in no plugin of ours, on the desktop neither | no. If the app uses it, a hidden message may show as the preview of a private chat |
+| FixImagesQuality: `proxy_url` of a picture may name `cdn.discordapp.com` | Phoenix for Windows knows both hosts; which field the app loads a picture from is not known | no |
+| FriendInvites, CustomCommands, SpotifyShareCommands, `/phoecord blockword`: `POST /interactions` and the list of commands | | yes, by `/phoecord plugins` and `toggle`; that such a request can be held, not yet |
+| FriendInvites: `GET`, `POST`, `DELETE /users/@me/invites`, sent by us and not by the app | The documentation has all three. The one field of the `POST`, `code`, may be left out, so `{}` should do | no |
+
+**The log tells the form of a search.** For each form of a request with `/messages/search…` the log has one line, with or without BetterSearch: the method, the route with `?` for ids, the names of the fields and the kind of each, never what is in them, and what became of it. For example `a message search: POST /guilds/?/messages/search/tabs, body {tabs {messages {content text, limit number}}}: changed by a plugin`.
+
 ### Assumed about Discord
 
 1. A request may stay without an answer for up to 10 s. Whether Rust has a shorter limit of its own is not known.
@@ -272,14 +288,14 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Open the share window (share a picture from the gallery to Discord) and close it while ValidUser works: no crash, no message that hangs.
     - Two accounts in the account switcher: a mention in a server only one of them is in gets its name.
 12. **Held requests and pages.** The log says `requests held for a plugin` or `pages held for a plugin`; `held too long, gone on unchanged` must stay away.
-    - BetterSearch: search `slop:3 hello` in a channel: results come, and the log has one held request. `hello` alone is not held.
+    - BetterSearch: search `slop:3 hello` in a channel of a server, then in a private chat. The log has a line `a message search: …` that ends in `changed by a plugin` (by tabs) or `held for a plugin` (plain). `goes as it is` means that the app writes a search in another way: **send me that line**, it has all I need. Two messages, `one two three` and `one three`: `slop:0 "one three"` finds the second only.
+    - `hello` alone: `goes as it is`.
     - FriendInvites: `/phoecord view-friend-invites`, then `create-friend-invite`, then `revoke-friend-invites`: each answers after a moment, only for you, and no "thinking" row stays.
     - CustomCommands: `/phoecord tags action:create name:hi message:hello {{who}}`, then `/phoecord tag name:hi args:who=you`: the second device gets `hello you`, once.
     - SpotifyShareCommands: play a track on another device that shares its status, skip to the next one, `/phoecord track`: the link is sent.
     - BlockKeywords: `/phoecord blockword action:add word:banana`. The second device sends it: nothing shows. In a channel with more than 100 messages and a few of those, scroll up to the beginning: no gap at which loading stops. The same with NoBlockedMessages, "filter history" on, and a blocked account.
     - While such a page loads (leave the channel and come back) the second device sends a message and deletes another: the new one is there, the deleted one is not.
-    - Airplane mode, then a search with a filter: after 10 s at most the client shows its own error or empty result. Off again: the next search works.
-    - Close the share window while a search with a filter runs in it: no crash.
+    - Airplane mode, then `/phoecord view-friend-invites`: after 10 s at most it says that it did not work. Off again: the next one works.
 13. **Pictures and other sites.** FixImagesQuality with its option: an attached photo opens and shows in chat, a GIF moves. Dearrow: a YouTube link from the second device gets another title after a moment, and so do the ones on a loaded page. FixEmbeds with the option for received messages: a link to a post on X without a preview gets one.
 14. **Notices.** `adb shell dumpsys notification --noredact | grep -A3 phoecord` shows them as well. The log says `notices given to Android: 1 so far`; `a notice was not shown: …` names what failed.
     - KeywordNotify: switch it on, `/phoecord keyword action:add word:banana`: the answer says that no server is watched. In a test server `/phoecord keyword action:watch`: "Servers watched: 1". The second device writes `a banana 🍌` there: a notification drops down over Discord with a round or plain speech bubble as its icon, the text whole with its emoji. With Discord in the background (Home) once more: a tap opens Discord and the notification goes. `/phoecord keywords` lists both.
