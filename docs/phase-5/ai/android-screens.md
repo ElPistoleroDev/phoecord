@@ -21,6 +21,16 @@ The short answer: the way in is there, since every view Phoenix's Rust draws pas
 | **not known** | Whether anything on the screen does not come through these batches. A menu or a text field may be Android's own, drawn by Java |
 | **not known** | Whether chats and lists draw all their rows or only those on the screen (a "virtual" list, which the settings page refuses) |
 
+### Operation 12
+
+Seen on 359024 while a DM was scrolled, twice: `operation 12 after Some(10), last value kind None, at byte 1 of 25` (and `of 310`). The count begins at the 12 itself, so it stood in the same batch behind a readable change of children (10), and 25 bytes were left with it.
+
+- **read**: we know the operations 1 to 10 and the kinds of values 0 to 12, from an older build. Nothing I have here names an 11th or 12th operation.
+- **guess**: 12 is an operation newer than that build, and there is an 11 too. That a 10 is read wrongly and ends too early is less likely, since both times a 12 followed.
+- **not known**: its form. A batch with it cannot be read by us at all, and goes on to Java as it came; on-screen plugins would miss it. I do not let the decoder guess: a wrong length would make it read the rest of the batch as something else.
+
+**The question:** the line in the log now ends with `bytes …; before it …, the last …`: each byte below 16 as one hex digit, every other as `x`. Lengths, small numbers, the kinds of values and the next operations can be seen in it, letters and digits of a text never can.
+
 ## The four places
 
 ### The menu of a long press on a message
@@ -91,6 +101,7 @@ Names under `debug.` may be set by `adb shell` without root, and they are gone a
 | `event press on view message.#, with …` | What came from Java, on which view, and the form of what it carries. The next line says what the view is in |
 | `tree 3: 41 views, in …` | What was drawn within 3 seconds after it: the new views, one a line, children further in, neighbours of one shape only once. The same tree again is one line, `tree 3 again` |
 | `change of …` | Which properties changed on a view that was there before |
+| `not understood: …` | A batch that cannot be read, wherever it came: the operation, and the map of its bytes described under "Operation 12". At most four for each operation |
 | `after it: …` | Counts: batches, views made, changed, changed in colour, deleted, changes of the focus |
 | `colours: …` | How many colours, how many different ones, and how often each of eight known ones of the desktop's dark theme |
 
@@ -155,6 +166,7 @@ After each step wait 4 seconds and tap an empty place, so that the last `after i
 | 5 | Open Settings from the channel | The `colours:` and `colours by property:` lines of each press |
 | 6 | In Settings, Appearance: from dark to light and back | `after it:` and both `colours` lines after each of the two |
 | 7 | Scroll a busy channel for ten seconds | Pass or fail: no crash, no hang. How many `event` lines came, and the names of the events |
+| 7a | Open a DM with a long history, scroll up and down for 20 seconds, with the recorder on | All lines with `not understood` or `cannot be read`, whole: the `bytes` and `before it` parts are what I need. If none came: say so |
 | 8 | Look through the whole log once: `grep 'screens:'`, and search it for the names of both accounts, a word of a message and the numbers of the channel | Pass or fail only. If something is found: which kind of line it was in, **not the text**, and stop there |
 | 9 | Switch it off (below), start Discord, press something | Pass: no `screens:` line at all, and the PhoeCord page opens as before |
 

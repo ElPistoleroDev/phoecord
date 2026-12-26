@@ -87,7 +87,7 @@ A "PhoeCord" row in Discord's own Settings, behind it a page with a switch for e
 
 What stays bound to a build, and fails as above when it changes:
 
-- the format of the batches: the version byte 1, operations 1 to 10, value tags 0 to 12, and the form of view events;
+- the format of the batches: the version byte 1, operations 1 to 10, value tags 0 to 12, and the form of view events. 359024 sends at least one operation more, 12, whose form is not known yet: [`android-screens.md`](android-screens.md), "Operation 12";
 - the first two names of the table, and that one method loads all of it in order. This form is reported for 360208; I have **not checked** it on any build, 361205 and 359024 among them (`tests/android_names.rs` with `PHOECORD_PHOENIX_ANDROID_APK` tells);
 - the id `settings.row.logout`, three levels below the list, and a list that is not a virtual one;
 - `GuestHost.applyOps([BI)V` and `invoke`;
