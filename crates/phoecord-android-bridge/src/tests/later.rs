@@ -562,7 +562,39 @@ fn better_search_changes_a_search_by_tabs_at_once() {
     assert_eq!(plain, Invoke::Pass);
     let form =
         "POST /guilds/?/messages/search/tabs, body {tabs {messages {content text, limit number}}}";
-    let told = ["changed by a plugin", "goes as it is"].map(|what| format!("{form}: {what}"));
-    assert_eq!(test.bridge.take_searches(), told);
+    let told = ["changed by a plugin", "goes as it is"];
+    let told = told.map(|what| format!("a message search: {form}: {what}"));
+    assert_eq!(test.bridge.take_forms(), told);
+    test.is_done();
+}
+
+#[test]
+fn a_hidden_message_is_not_the_last_one_of_a_private_channel() {
+    let test = hiding();
+    let route = "/channels/preload-messages";
+    let ask = |id| {
+        let body = json!({"channel_ids": ["10", "11"]}).to_string();
+        let frame = call(id, "POST", route, &JSON, body.as_bytes());
+        assert_eq!(test.bridge.on_invoke(Some(GUEST), &frame), Invoke::Pass);
+    };
+    ask(2);
+    let list = json!([chat(10, 700, "bad"), chat(11, 701, "good")]).to_string();
+    let new = test.records(GUEST, &[answer(2, 200, list.as_bytes())]);
+    assert_eq!(ids(&body(&new[0])), ["701"]);
+    // In another form it goes on byte for byte.
+    ask(3);
+    let other = answer(
+        3,
+        200,
+        json!({"10": chat(10, 700, "bad")}).to_string().as_bytes(),
+    );
+    assert_eq!(test.records(GUEST, std::slice::from_ref(&other)), [other]);
+    let told = test.bridge.take_forms();
+    let request = "preloaded messages: POST /channels/preload-messages, body {channel_ids [text]}: \
+                   goes as it is";
+    assert_eq!((told.len(), &*told[0]), (3, request));
+    assert!(told[1].ends_with("known: changed by a plugin"), "{told:?}");
+    assert!(told[2].ends_with("not known: goes as it is"), "{told:?}");
+    assert!(!told.concat().contains("bad"));
     test.is_done();
 }

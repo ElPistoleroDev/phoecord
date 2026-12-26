@@ -10,7 +10,7 @@ use crate::wire::{self, Frame, HEADER, Reader};
 use crate::{Bridge, Invoke, Names, search};
 use phoecord_core::{
     Val,
-    route::{route_of, split_query},
+    route::{is_preload, is_preloaded, route_of, split_query},
 };
 use phoecord_transport::{
     Effects, Engine, RequestOutcome,
@@ -163,10 +163,15 @@ pub fn on_invoke(bridge: &Bridge, guest: Option<i64>, frame: &[u8]) -> Option<In
     let (path, query) = split_query(url);
     let route = route_of(path);
     let tell = |what: &str| {
-        if search::is_search(&route) {
-            let form = search::form(request.method, &route, query, call.body);
-            bridge.searches.saw(format!("{form}: {what}"));
-        }
+        let kind = if search::is_search(&route) {
+            "a message search"
+        } else if is_preload(request.method, &route) {
+            "preloaded messages"
+        } else {
+            return;
+        };
+        let form = search::form(request.method, &route, query, call.body);
+        bridge.forms.saw(format!("{kind}: {form}: {what}"));
     };
     let mut content = Content::read(engine, &request, &call, &route);
     if let Some(guest) = guest {
@@ -265,7 +270,7 @@ fn run(
         engine.on_request_as(request.account, request.method, route, query, &mut body);
     let wanted = matches!(outcome, RequestOutcome::Forward { .. })
         && route.len() + query.map_or(0, str::len) <= MAX_REMEMBERED
-        && engine.wants_response(request.method, route);
+        && (engine.wants_response(request.method, route) || is_preload(request.method, route));
     let asked = wanted.then(|| Asked {
         account: request.account,
         method: request.method.to_string(),
@@ -355,7 +360,20 @@ pub fn on_answer(bridge: &Bridge, guest: i64, record: &[u8], frame: &Frame<'_>) 
     let asked = bridge.guests.answered(guest, id?)?;
     // A request that failed has status 0.
     let status = u16::try_from(status?).ok()?;
-    if !(200..300).contains(&status) || !bridge.engine.wants_response(&asked.method, &asked.route) {
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let tell = |known: bool, what: &str| {
+        if is_preload(&asked.method, &asked.route) {
+            let form = || {
+                let form = search::list_form(frame.body);
+                format!("preloaded messages, the answer: {form}: {what}")
+            };
+            bridge.forms.saw_once(&format!("{known} {what}"), form);
+        }
+    };
+    if !bridge.engine.wants_response(&asked.method, &asked.route) {
+        tell(true, "no plugin wants it");
         return None;
     }
     let mut body: Val = serde_json::from_slice(frame.body).ok()?;
@@ -373,7 +391,14 @@ pub fn on_answer(bridge: &Bridge, guest: i64, record: &[u8], frame: &Frame<'_>) 
         bridge.later.hold_page(guest, id?, record, asked, status);
         return Some(held());
     }
+    let known = is_preloaded(&body);
     let (changed, effects) = run_answer(bridge, &asked, status, &mut body);
+    let what = if changed {
+        "changed by a plugin"
+    } else {
+        "goes as it is"
+    };
+    tell(known, what);
     bridge.lose_frames(effects.frames.len());
     let locals = effects.locals.into_iter();
     Some(Edit {

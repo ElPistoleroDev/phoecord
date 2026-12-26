@@ -1,10 +1,12 @@
-//! What a message search of the app's looks like, for the log: which route it takes and which
-//! fields it has, never what is in them. The way of a search on Android was read, not seen
-//! (5.4.2), and BetterSearch rests on it.
+//! What some requests of the app's look like, for the log: which route they take and which fields
+//! they have, never what is in them. They are message searches, which BetterSearch rests on, and
+//! the last messages of private channels (`route::is_preload`), whose form is read in the
+//! community's documentation and not seen (5.4.2).
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
+use phoecord_core::Val;
 use serde_json::Value;
 
 /// No more forms than this are told: a search has a handful.
@@ -67,6 +69,24 @@ pub fn form(method: &str, route: &str, query: Option<&str>, body: &[u8]) -> Stri
     form
 }
 
+/// The form of an answer that lists messages: the names in all of them together, and `known` if
+/// it is what plugins are shown.
+pub fn list_form(body: &[u8]) -> String {
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return "not read".into();
+    };
+    let known = phoecord_core::route::is_preloaded(&Val::from_json(value.clone()));
+    let form = match &value {
+        Value::Array(list) if list.iter().all(Value::is_object) => {
+            let maps = list.iter().filter_map(Value::as_object);
+            let names: BTreeSet<&str> = maps.flat_map(|m| m.keys()).map(|key| name(key)).collect();
+            format!("[{{{}}}]", Vec::from_iter(names).join(", "))
+        }
+        other => kinds(other, 3),
+    };
+    format!("{form}, {}", if known { "known" } else { "not known" })
+}
+
 /// The forms seen, each told once.
 #[derive(Default)]
 pub struct Forms(Mutex<Seen>);
@@ -82,6 +102,14 @@ impl Forms {
         let mut seen = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if seen.all.len() < MOST && seen.all.insert(form.clone()) {
             seen.new.push(form);
+        }
+    }
+
+    /// Tells `form` only if nothing was told under `key` before.
+    pub fn saw_once(&self, key: &str, form: impl FnOnce() -> String) {
+        let mut seen = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.all.len() < MOST && seen.all.insert(key.to_string()) {
+            seen.new.push(form());
         }
     }
 
@@ -113,6 +141,26 @@ mod tests {
             form("POST", "/users/@me/messages/search/tabs", None, b"\x1f\x8b"),
             "POST /users/@me/messages/search/tabs, body not read"
         );
+    }
+
+    #[test]
+    fn an_answer_has_the_names_of_all_its_messages() {
+        let one = r#"{"id":"1","channel_id":"2","author":{"id":"3"},"content":"my secret"}"#;
+        let two = r#"{"id":"4","channel_id":"5","author":{"id":"3"},"789":1}"#;
+        assert_eq!(
+            list_form(format!("[{one},{two}]").as_bytes()),
+            "[{?, author, channel_id, content, id}], known"
+        );
+        assert_eq!(list_form(b"[]"), "[{}], known");
+        assert_eq!(
+            list_form(format!(r#"{{"2":[{one}]}}"#).as_bytes()),
+            "{? [{author ..., channel_id text, content text, id text}]}, not known"
+        );
+        assert_eq!(list_form(b"<html>"), "not read");
+        let forms = Forms::default();
+        forms.saw_once("a", || "first".into());
+        forms.saw_once("a", || unreachable!());
+        assert_eq!(forms.take(), ["first"]);
     }
 
     #[test]

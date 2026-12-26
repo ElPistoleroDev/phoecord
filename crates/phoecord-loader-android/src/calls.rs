@@ -89,8 +89,8 @@ pub type Destroy = unsafe extern "system" fn(*mut JNIEnv, jclass, jlong);
 pub trait Plugins: Send + Sync {
     fn wants(&self, header: &[u8]) -> bool;
     fn on_invoke(&self, guest: Option<i64>, frame: &[u8]) -> Invoke;
-    /// The forms of message searches not told yet ([`Bridge::take_searches`]).
-    fn take_searches(&self) -> Vec<String> {
+    /// What some requests look like, not told yet ([`Bridge::take_forms`]).
+    fn take_forms(&self) -> Vec<String> {
         Vec::new()
     }
     fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>>;
@@ -166,8 +166,8 @@ impl Plugins for Bridge {
     fn on_invoke(&self, guest: Option<i64>, frame: &[u8]) -> Invoke {
         Bridge::on_invoke(self, guest, frame)
     }
-    fn take_searches(&self) -> Vec<String> {
-        Bridge::take_searches(self)
+    fn take_forms(&self) -> Vec<String> {
+        Bridge::take_forms(self)
     }
     fn on_dispatch(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
         Bridge::on_dispatch(self, guest, batch)
@@ -523,13 +523,13 @@ impl Calls {
             };
 
             counts::answered_route();
-            let (action, ask, searches) = self.plugins(|plugins| {
+            let (action, ask, forms) = self.plugins(|plugins| {
                 let action = plugins.on_invoke(guest, &bytes);
                 let ask = guest.filter(|&handle| self.collect(plugins, handle));
-                (action, ask, plugins.take_searches())
+                (action, ask, plugins.take_forms())
             });
-            for search in searches {
-                log::line(&format!("a message search: {search}"));
+            for form in forms {
+                log::line(&form);
             }
             // Before the answer, as they would be on the wire.
             if let Some(handle) = ask {

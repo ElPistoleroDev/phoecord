@@ -65,7 +65,7 @@ pub struct Bridge {
     guests: Guests,
     asks: Arc<Asks>,
     later: Later,
-    searches: search::Forms,
+    forms: search::Forms,
     lost_locals: AtomicU64,
     lost_frames: AtomicU64,
 }
@@ -85,7 +85,7 @@ impl Bridge {
             engine,
             guests: Guests::default(),
             later: Later::default(),
-            searches: search::Forms::default(),
+            forms: search::Forms::default(),
             lost_locals: AtomicU64::new(0),
             lost_frames: AtomicU64::new(0),
         }
@@ -206,9 +206,9 @@ impl Bridge {
         }
     }
 
-    /// The forms of the app's message searches not told yet, for the log: names, no values.
-    pub fn take_searches(&self) -> Vec<String> {
-        self.searches.take()
+    /// What some requests of the app look like, not told yet, for the log: names, no values.
+    pub fn take_forms(&self) -> Vec<String> {
+        self.forms.take()
     }
 
     /// The account that surely has the channel or server `local` is about.
