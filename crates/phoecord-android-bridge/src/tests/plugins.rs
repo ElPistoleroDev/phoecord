@@ -237,6 +237,51 @@ fn a_reply_does_not_ping() {
 }
 
 #[test]
+fn typing_is_answered_here_as_discord_answers_it() {
+    let test = on(p::silent_typing::SilentTyping::new());
+    // With a body and without one: which of them Android sends is not known.
+    for (id, body) in [(7, &b""[..]), (8, b"{}")] {
+        let frame = call(id, "POST", "/channels/10/typing", &[], body);
+        let args = record(&[(NAMES.id, number(id)), (NAMES.status, number(204))]);
+        let event = host_event(NAMES.http, &args, b"");
+        let answered = test.bridge.on_invoke(Some(GUEST), &frame);
+        assert_eq!(answered, Invoke::Answer { event });
+    }
+    assert!(test.bridge.take_events(GUEST).is_empty());
+    let sent = json!({"content": "hi"});
+    assert_eq!(test.sends("POST", "/channels/10/messages", &sent), None);
+}
+
+#[test]
+fn a_silent_message_has_its_flag_with_files_too() {
+    let plugin = p::silent_message_toggle::SilentMessageToggle::new();
+    let silent = plugin.command();
+    let test = on(plugin);
+    let arm = || {
+        let args = p::commands::Args { options: vec![] };
+        silent.run(&mut phoecord_plugin_runtime::NullHost::default(), &args);
+    };
+    let path = "/channels/10/messages";
+    let plain = json!({"content": "hi", "flags": 4});
+    arm();
+    let edit = json!({"content": "hi"});
+    assert_eq!(test.sends("PATCH", "/channels/10/messages/5", &edit), None);
+    let new = test.sends("POST", path, &plain).unwrap();
+    assert_eq!(new, json!({"content": "hi", "flags": 4 | 1 << 12}));
+    assert_eq!(test.sends("POST", path, &plain), None, "only one");
+
+    arm();
+    let form = b"--B\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n{\"content\":\"hi\"}\r\n--B--\r\n";
+    let kind = [("Content-Type", "multipart/form-data; boundary=B")];
+    let frame = call(1, "POST", path, &kind, form);
+    let Invoke::Replace(new) = test.bridge.on_invoke(Some(GUEST), &frame) else {
+        panic!("sent as it was");
+    };
+    let new = String::from_utf8_lossy(&new).into_owned();
+    assert!(new.contains(r#"{"content":"hi","flags":4096}"#), "{new}");
+}
+
+#[test]
 fn a_picked_sticker_waits_for_the_next_message() {
     let test = on(p::sticker_paste::StickerPaste::new());
     let pick = json!({"content": "", "sticker_ids": ["55"], "nonce": "77"}).to_string();

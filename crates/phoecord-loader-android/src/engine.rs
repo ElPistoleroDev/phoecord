@@ -16,7 +16,8 @@ use phoecord_plugins::{
     fix_images_quality, friend_invites, gif_names, history, i_love_spam, image_link,
     keyword_notify, new_guild_settings, no_profile_themes, no_reply_mention,
     normalize_message_links, one_ping_per_dm, relationship_notifier, send_timestamps,
-    spotify_share_commands, sticker_paste, unindent, valid_reply, valid_user, write_uppercase,
+    silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, unindent,
+    valid_reply, valid_user, write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
@@ -61,12 +62,14 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let custom_commands = custom_commands::CustomCommands::new();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
     let keyword_notify = keyword_notify::KeywordNotify::new();
+    let silent = silent_message_toggle::SilentMessageToggle::new();
     // The settings page cannot take a text yet.
     let mut commands = vec![
         gif_names.command(),
         block_keywords.command(),
         keyword_notify.command(),
         keyword_notify.list_command(),
+        silent.command(),
     ];
     commands.extend(friend_invites.commands());
     commands.extend(custom_commands.commands());
@@ -74,6 +77,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(NoTrack::new()),
         Box::new(sticker_paste::StickerPaste::new()),
+        Box::new(silent_typing::SilentTyping::new()),
         Box::new(clear_urls::ClearUrls::new()),
         Box::new(unindent::Unindent::new()),
         Box::new(MessageLogger::new()),
@@ -97,6 +101,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(valid_user::ValidUser::new()),
         Box::new(valid_reply::ValidReply::new()),
         Box::new(new_guild_settings::NewGuildSettings::new()),
+        Box::new(silent),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         Box::new(keyword_notify),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
@@ -135,6 +140,10 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
             "Notify you when you're unfriended or removed from a server or group, while Discord \
              runs: what happens while it is closed is not told. A server may be shown by its \
              number instead of its name"
+        }
+        "silent_message_toggle" => {
+            "Send messages without notifications: the next one after /phoecord silent, or all of \
+             them with the option on its page"
         }
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
@@ -501,6 +510,25 @@ mod tests {
         let told = take();
         assert_eq!(told[0], "Friend removed / bo is no longer your friend.");
         assert!(told[1].contains("server 10"), "{told:?}");
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    #[test]
+    fn silent_makes_the_next_message_silent_once() {
+        let files = std::env::temp_dir().join(format!("phoecord-silent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let engine = new(&files, false).unwrap();
+        let flags = || {
+            let mut body = Some(Val::from_json(serde_json::json!({"content": "hi"})));
+            engine.on_request("POST", "/channels/10/messages", &mut body);
+            body.unwrap().get("flags").and_then(Val::as_i64)
+        };
+        assert!(run(&engine, "silent", "").contains("is off"));
+        assert_eq!(flags(), None);
+        run(&engine, "toggle", "silent_message_toggle");
+        assert_eq!(flags(), None, "switched on it does nothing by itself");
+        assert!(run(&engine, "silent", "").contains("**on**"));
+        assert_eq!((flags(), flags()), (Some(1 << 12), None));
         std::fs::remove_dir_all(&files).unwrap();
     }
 
