@@ -1,0 +1,16 @@
+[package]
+name = "phoecord-android-ui"
+description = "Phase 5, 5.4.1: PhoeCord's page inside Discord's own settings on Android, drawn with Phoenix's drawing operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+memchr = "2"
+
+[lints]
+workspace = true

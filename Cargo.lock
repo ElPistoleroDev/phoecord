@@ -3720,6 +3720,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoecord-android-ui"
+version = "1.6.1"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "phoecord-bypass"
 version = "1.6.1"
 dependencies = [
