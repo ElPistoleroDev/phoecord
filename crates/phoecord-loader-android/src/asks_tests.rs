@@ -475,6 +475,7 @@ impl Plugins for Arc<Always> {
 /// is forgotten would hold the run up for its whole time limit.
 #[test]
 fn requests_and_guests_that_go_away_do_not_meet() {
+    let _alone = engine::events_alone();
     let files = std::env::temp_dir().join(format!("phoecord-asks-race-{}", std::process::id()));
     let net = Arc::new(Asks::new(|_, _| true));
     let engine = engine::new(&files, false, net.clone(), |_, _| {}).unwrap();
@@ -536,6 +537,7 @@ fn requests_and_guests_that_go_away_do_not_meet() {
 /// 5.4.3: entries in the menu of a message whose work takes as long as the network does.
 #[test]
 fn entries_of_a_message_wait_for_discord_and_for_another_site() {
+    let _alone = engine::events_alone();
     use phoecord_android_bridge::Fetched;
 
     let files = std::env::temp_dir().join(format!("phoecord-entries-{}", std::process::id()));

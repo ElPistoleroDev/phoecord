@@ -339,6 +339,14 @@ fn config(shared: &Shared, ids: &[String], all_off: bool) -> anyhow::Result<Conf
     }
 }
 
+/// For tests that give an engine gateway events: MessageLogger keeps one set of marks for the
+/// whole process, and an engine clears it at its first event.
+#[cfg(test)]
+pub fn events_alone() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +362,7 @@ mod tests {
 
     #[test]
     fn a_deleted_message_stays_with_a_text_mark_and_goes_into_the_apps_folder() {
+        let _alone = events_alone();
         let files = std::env::temp_dir().join(format!("phoecord-android-{}", std::process::id()));
         let engine = new(&files, false).unwrap();
         assert!(engine.wants_request("POST", "/science"), "NoTrack");
@@ -540,6 +549,7 @@ mod tests {
 
     #[test]
     fn keywords_and_lost_friends_become_notices() {
+        let _alone = events_alone();
         let files = std::env::temp_dir().join(format!("phoecord-notices-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&files);
         let notices = Arc::new(std::sync::Mutex::new(Vec::new()));

@@ -176,6 +176,7 @@ fn without_entries_the_menu_is_discords() {
 /// All of it with the real plugin: a message is deleted, stays, and is taken off by its entry.
 #[test]
 fn message_loggers_entry_takes_a_kept_message_off() {
+    let _alone = engine::events_alone();
     use phoecord_android_bridge::Asks;
     use phoecord_core::Val;
 
