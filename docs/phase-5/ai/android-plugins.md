@@ -74,7 +74,14 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | VoiceRejoin | gw, out | `emit_send`, timers, `kv`, settings | needs `emit_send` and `out` | |
 | GameActivityToggle | out | nothing | makes no sense | It takes "Playing" out of the presence this client sends. The desktop client finds running games, the phone has nothing to hide; what a PC sends is hidden on the PC. That a phone sends no game is my understanding, not read in the code |
 
-MessageLogger and the command plugin are not network plugins by that table; both run here since 5.2.
+MessageLogger and the command plugin are not network plugins by that table; both run here since 5.2. Two more are counted elsewhere since they have a button on the desktop, but do their work in requests:
+
+| Plugin | Sees | Here | Note |
+|:--|:--|:--|:--|
+| SilentTyping | req | works, **on** | `POST /channels/{id}/typing` is answered with 204 and no body, which is what Discord says itself. NoTrack answers `/science` the same way, and in the emulator nothing was repeated. If the answer cannot be queued the request goes out, as for every plugin: then the typing shows once. In a channel with slow mode Discord may answer with the time left instead; that is lost, as on the desktop. No button at the message box yet |
+| SilentMessageToggle | req | works, **on** | The flag `1 << 12` on `POST /channels/{id}/messages`, with files too. `/phoecord silent` for the next message, the option `always_silent` for all. The switch lives in memory: when Android closes the app, it is off. No button yet |
+
+That Android asks for typing on this route is not seen yet: Phoenix's Rust is the desktop's, and there it is this one.
 
 ## Frames to the gateway: not built
 
@@ -246,7 +253,7 @@ Everything else runs as before, on Discord's thread.
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
 
-1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 33 plugins, readable to the end.
+1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 35 plugins, readable to the end.
 2. **MessageLogger.** On the second device edit a message twice, then delete another. In the emulator leave the channel, open it again: the earlier versions and "Deleted" are still there. Close the app and open it: the kept messages are gone (`keepAcrossRestarts` is off), and nothing is shown twice. Edit a message of your own that has lines under it: the lines must not go out with it.
 3. **Text you send.** Switch on ClearURLs, NormalizeMessageLinks, Unindent, AnsiColors, WriteUppercase, FixEmbeds, one at a time. Send and then edit: `https://example.com/?utm_source=a&b=1`; a `canary.discord.com` message link; an indented code block; an `ansi` block with `[0;31mred`; `hello. you`; a link to a post on X. Look at the result on the **second device**. Send each once more with a picture attached: text changed, picture whole.
 4. **SendTimestamps.** Set the emulator to a time zone far from UTC, start Discord, send `` `12:30` ``: it must say 12:30 there. Change the time zone while Discord runs and send again.
@@ -280,4 +287,9 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Six matches within a minute: five notifications.
     - RelationshipNotifier: switch it on, open Discord again, let the second account unfriend this one: "Friend removed" with its name. Remove this account from a test server: the notice names the server or its number. Leave another server yourself: no notice.
     - Android's settings, Discord, Notifications: "PhoeCord" stands there. Switch it off: no notice, Discord's own still come. On again, then all of Discord's off (or `adb shell pm revoke com.discord android.permission.POST_NOTIFICATIONS`, which ends the app: start it again): no crash, one line `notifications are switched off for Discord`.
-15. **All 33 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+15. **SilentTyping, SilentMessageToggle.** Look at the second device.
+    - SilentTyping on, type for 15 seconds in a DM without sending: no "is typing" there, no error here, and the log counts `answered /channels/:id/typing` (`1`, `2`, `4` … `so far`). **How many in 15 seconds?** Two or three is what Discord sends anyway; many more would mean that it repeats the request. Then send the text: it arrives. Switched off: "is typing" shows.
+    - The same in a channel with slow mode: the countdown after a message is there as before.
+    - SilentMessageToggle on, `/phoecord silent`, a message to the second account in a DM: no sound or push there, a crossed-out bell beside the message. The next message pings. Once more with a picture attached.
+    - "Always send silently" on its page: every message has the bell. An edited message stays what it was.
+16. **All 35 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
