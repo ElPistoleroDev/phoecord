@@ -1,0 +1,27 @@
+# 359024 live in an emulator (5.1.4)
+
+The first run of PhoeCord's loader inside Discord Phoenix on Android, 26.12.2026. Discord 359.24 Stable (`versionCode` 359024) from the Play Store, patched with `phoecord-android-patcher`, in an Android 15 emulator (API 35, arm64-v8a, Google Play image) on an Apple Silicon Mac, which runs the ARM code directly. The account has Nitro and Phoenix was switched on in the settings.
+
+## What was seen
+
+| Question | Answer |
+|:--|:--|
+| Does the patched set install | Yes: `base.apk` and three splits, one V2 certificate, aligned to 16 KB |
+| Signed out | The old client reaches the sign-in screen. Neither `libapp.so` nor `libpcl.so` is loaded, as expected |
+| Does Phoenix start | Yes, its first screen 729 ms after the start |
+| Loader | `alive` about 0.5 s after the process starts; `engine ready, on the bridge` 28 ms later |
+| NoTrack | Answers `/science` itself, 8 requests in the first minute and a half |
+| Gateway | JSON. Discord takes the changed batches |
+| MessageLogger | Two messages deleted from another device stay in the chat, marked "Deleted" with the time |
+| Crashes | None from `DEBUG`, `AndroidRuntime` or `libc` in about three minutes |
+
+## Not checked
+
+- The history of edited messages.
+- Whether the start is slower than without the loader: there was no run to compare with.
+- A longer session, push notifications, calls, Discord's own update of `libapp.so`, phones and their makers' changes to Android.
+
+## Practical notes
+
+- The patcher finds `zipalign` and `apksigner` through `ANDROID_HOME`.
+- `apksigner verify` on a split needs `--min-sdk-version 24`: a split does not name one, and without it the check asks for a V1 signature.
