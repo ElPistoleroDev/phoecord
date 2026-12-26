@@ -8,6 +8,9 @@ use std::time::Duration;
 use super::*;
 use crate::fake_vm::{FakeVm, Task};
 
+#[path = "asks_tests.rs"]
+mod asks;
+
 const REQUEST: &[u8; HEADER] = b"request.........";
 const METHOD: jmethodID = crate::fake_vm::INVOKE as jmethodID;
 
@@ -93,12 +96,17 @@ struct Setup {
 fn setup() -> Setup {
     let script = Arc::new(Script::default());
     Setup {
+        script: script.clone(),
+        ..setup_with(Box::new(script))
+    }
+}
+
+/// With other plugins than those of the script.
+fn setup_with(plugins: Box<dyn Plugins>) -> Setup {
+    Setup {
         vm: FakeVm::new(),
-        calls: Box::leak(Box::new(Calls::new(
-            Box::new(script.clone()),
-            FakeVm::originals(),
-        ))),
-        script,
+        calls: Box::leak(Box::new(Calls::new(plugins, FakeVm::originals()))),
+        script: Arc::default(),
     }
 }
 

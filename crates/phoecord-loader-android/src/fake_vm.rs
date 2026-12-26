@@ -31,10 +31,13 @@ pub struct FakeVm {
     pub refuse_calls: AtomicBool,
     /// Runs inside Discord's `nativeDispatch` with the handle and the batch.
     pub in_dispatch: Mutex<Option<InDispatch>>,
+    /// What Java makes of a frame: a batch that goes into the queue of the host it came through.
+    pub java: Mutex<Option<Java>>,
     /// Runs whenever Java or Discord's Rust does, with none of the fake's locks held.
     pub outside: Mutex<Option<fn()>>,
 }
 
+type Java = fn(&[u8]) -> Option<Vec<u8>>;
 type InDispatch = Box<dyn FnMut(*mut JNIEnv, jlong, &[u8]) + Send>;
 
 // SAFETY: the raw pointer is to a table that is never freed or changed; the rest is locked.
@@ -156,6 +159,7 @@ impl FakeVm {
             refuse_turns: AtomicBool::new(false),
             refuse_calls: AtomicBool::new(false),
             in_dispatch: Mutex::new(None),
+            java: Mutex::new(None),
             outside: Mutex::new(None),
         }))
     }
@@ -451,7 +455,7 @@ unsafe extern "system" fn call_object(
     assert_eq!(method as usize, INVOKE);
     // SAFETY: see above; `args` holds one `byte[]`.
     let (mut state, vm, frame) = unsafe { (clean(env), vm(env), (*args).l) };
-    state.object(host);
+    let object = state.object(host);
     let bytes = state.bytes(frame).clone();
     state.received.push(bytes.clone());
     drop(state);
@@ -459,6 +463,12 @@ unsafe extern "system" fn call_object(
     if vm.refuse_calls.load(Ordering::Relaxed) {
         vm.throw();
         return ptr::null_mut();
+    }
+    let java = *vm.java.lock().unwrap();
+    if let Some(answer) = java.and_then(|java| java(&bytes)) {
+        let mut state = vm.state();
+        let queue = state.queues.get_mut(&object).unwrap();
+        queue.push_back(Task::Batch(answer));
     }
     vm.array(&bytes)
 }
