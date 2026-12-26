@@ -18,6 +18,7 @@
 //! fit, Settings laid out another way. One line for the log says which.
 
 mod colors;
+mod hide;
 mod keys;
 mod look;
 mod menu;
@@ -31,6 +32,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::thread::ThreadId;
 
 pub use colors::{Colors, Paint};
+pub use hide::{Hidden, Spot};
 use keys::Keys;
 use look::{Built, Drawn, Header, Look, Mark, Palette, build};
 use memchr::memmem;
