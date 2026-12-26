@@ -361,10 +361,9 @@ fn the_colours_of_a_profile_are_put_in_and_taken_out() {
     assert_eq!(none.answered("/users/900/profile", &mine), mine);
 }
 
-/// Why GifNames is not among them: `/phoecord gifname` runs as the plugin `commands`, so the
-/// library lands where GifNames does not look.
+/// `/phoecord gifname` saves where GifNames looks, and answers with a sentence.
 #[test]
-fn gif_names_does_not_find_what_its_command_saved() {
+fn gif_names_finds_what_its_command_saved() {
     let names = p::gif_names::GifNames::new();
     let commands = Commands::new(Vec::new()).with(names.command());
     let test = Test::with(vec![Box::new(names), Box::new(commands)]);
@@ -381,9 +380,7 @@ fn gif_names_does_not_find_what_its_command_saved() {
     let frame = call(1, "POST", "/interactions", &[], run.to_string().as_bytes());
     let answered = test.bridge.on_invoke(Some(GUEST), &frame);
     assert!(matches!(answered, Invoke::Answer { .. }));
-    eprintln!(
-        "{:?}",
-        test.bridge.take_events(GUEST).last().map(|e| body(e))
-    );
-    assert_eq!(test.text(":cat:"), ":cat:");
+    let shown = body(test.bridge.take_events(GUEST).last().unwrap());
+    assert_eq!(shown["d"]["content"], "Saved :cat:.");
+    assert_eq!(test.text(":cat:"), "https://a.com/cat");
 }

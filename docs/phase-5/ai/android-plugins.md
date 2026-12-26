@@ -56,7 +56,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | FixImagesQuality | ans, gw | settings | needs its options | Its network part is the option `originalImagesInChat`, off by default. The default mode is a hook of the desktop's |
 | KeywordNotify | gw | settings, `notify`, `kv`, `t` | needs its options and notifications | Also the full `READY`, for the names of servers and channels |
 | RelationshipNotifier | req, gw | `notify`, `t`, settings | needs notifications | Only while the app runs: what happened while it was closed is not reported, on the desktop neither |
-| GifNames | req | `kv`, `t`, settings | needs its command mended | `/phoecord gifname` runs as the plugin `commands`: the library is saved in that plugin's store, where GifNames does not look, and the answer shows the name of its text. A test keeps this (`gif_names_does_not_find_what_its_command_saved`). The code is shared, so the desktop has it too |
+| GifNames | req | `kv`, `t`, settings | needs switching on | Its command is mended: `/phoecord gifname` saves where GifNames looks. What is left is adding it to `engine.rs` |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
 | BetterSearch | req | `request_query`, `rest` | needs `rest` | |
