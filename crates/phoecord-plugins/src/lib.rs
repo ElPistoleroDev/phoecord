@@ -4728,4 +4728,82 @@ mod tests {
         }
         assert!(checked >= 5, "only {checked} plugins checked");
     }
+
+    const ROLES: &str = "it reads the members of a server, and private chats have none";
+
+    /// Plugins that keep to the page of a channel, and why the last messages of private channels
+    /// are none of their business.
+    const PAGES_ONLY: &[(&str, &str)] = &[
+        ("decor", "it knows the people in private chats from READY"),
+        (
+            "who_reacted",
+            "the preloaded ones come without their reactions",
+        ),
+        ("force_owner_crown", ROLES),
+        ("role_color_everywhere", ROLES),
+        ("irc_colors", ROLES),
+        ("staff_tags", ROLES),
+        ("read_receipts", "it reads who answered whom in one channel"),
+    ];
+
+    const PRELOAD: (&str, &str) = ("POST", "/channels/preload-messages");
+
+    #[test]
+    fn who_wants_a_page_of_messages_wants_the_preloaded_ones() {
+        let wants = |p: &dyn phoecord_core::Plugin, (method, route): (&str, &str)| {
+            p.wants(&phoecord_core::EventKind::RestResponse { method, route })
+        };
+        let (mut both, mut wrong) = (0, Vec::new());
+        for p in super::builtin() {
+            let id = p.manifest().id.clone();
+            let page = wants(&*p, ("GET", "/channels/1/messages"));
+            let left_out = PAGES_ONLY.iter().any(|(only, _)| *only == id);
+            if wants(&*p, PRELOAD) != (page && !left_out) {
+                wrong.push(id);
+            } else if page && !left_out {
+                both += 1;
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        assert!(both >= 20, "only {both}");
+    }
+
+    /// Nobody has opened these channels, and there can be a hundred of them.
+    #[test]
+    fn preloaded_messages_are_no_reason_to_ask_anybody() {
+        use crate::testutil::{Rec, j};
+        let (method, route) = PRELOAD;
+        let message = r#"[{"id":"9100001","channel_id":"9100002","type":19,
+            "author":{"id":"3","username":"a"},"mentions":[],"attachments":[],
+            "content":"<@9100055> https://discord.com/channels/@me/9100003/9100004 https://x.com/a/status/1",
+            "message_reference":{"type":0,"channel_id":"9100002","message_id":"9100005"},
+            "embeds":[{"provider":{"name":"YouTube"},"title":"WOW",
+                "video":{"url":"https://www.youtube.com/embed/abcdefghijk"}}]}]"#;
+        for p in super::builtin() {
+            let id = p.manifest().id.clone();
+            if !p.wants(&phoecord_core::EventKind::RestResponse { method, route }) {
+                continue;
+            }
+            let mut h = Rec {
+                self_id: Some(9),
+                ..Rec::default()
+            };
+            h.settings
+                .insert("fixReceived".into(), phoecord_core::Val::Bool(true));
+            let mut body = j(message);
+            let event = phoecord_core::Event::RestResponse {
+                method,
+                route,
+                status: 200,
+                body: &mut body,
+            };
+            assert!(!p.waits(&mut h, &event), "{id}");
+            p.on_event(&mut h, event);
+            assert!(h.rest_calls.is_empty() && h.fetch_calls.is_empty(), "{id}");
+            // TimezoneDb's tick comes after any event and asks about nobody by itself.
+            let later = !h.scheduled.is_empty() && id != "timezone_db";
+            assert!(!later, "{id} asks later");
+            assert!(phoecord_core::route::is_preloaded(&body), "{id}");
+        }
+    }
 }
