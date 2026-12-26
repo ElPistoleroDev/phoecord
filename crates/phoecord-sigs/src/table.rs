@@ -813,8 +813,12 @@ impl Layouts {
                 self.menu_icon
                     .as_ref()
                     .map(|i| {
+                        let second = i
+                            .second
+                            .map(|at| format!(" and {at:#x}"))
+                            .unwrap_or_default();
                         format!(
-                            "field {:#x}, none {:#x}, {} names",
+                            "field {:#x}{second}, none {:#x}, {} names",
                             i.field,
                             i.none,
                             i.names.len()
@@ -1079,7 +1083,7 @@ fn check_message_menu_image() {
     }
     assert!(component, "Win64 GPUI component ABI not verified");
     let pair = (menu.channel_id_offset, menu.message_id_offset);
-    if size == 0x220 {
+    if matches!(size, 0x220 | 0x270) {
         assert_eq!(pair, (0x90, 0x98));
     }
     let push = has("message_menu_push");
@@ -1092,7 +1096,7 @@ fn check_message_menu_image() {
         "menu-check size={size:#x} push={push} build={build} grows={grows:?} icon={icon} row={row} text={text}"
     );
     assert!(
-        matches!(size, 0x210 | 0x218 | 0x220)
+        matches!(size, 0x210 | 0x218 | 0x220 | 0x270)
             && push
             && build
             && grows.is_some()

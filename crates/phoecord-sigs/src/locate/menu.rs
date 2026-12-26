@@ -1416,6 +1416,10 @@ pub struct MenuIcon {
     /// The icon's `u16` in a record ([`MenuLayout::props`] plus its offset in
     /// the props).
     pub field: usize,
+    /// The `u16` of a second icon the entries of some builds also carry (Canary 2.0.102222), which
+    /// `props_new` leaves at [`MenuIcon::none`] too; `None` where records have one icon.
+    #[serde(default)]
+    pub second: Option<usize>,
     /// What `props_new` puts there: no icon.
     pub none: u16,
     /// Mana's icon names in id order ([`icon_names`]).
@@ -1490,20 +1494,23 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
     // 2.0.101652 picks the variant's props by the item's tag and stores the icon through an index
     // register, `mov word ptr [item + props + icon], reg` (props in `rax`, 0x20 for an Action):
     // that store, in `with_icon` itself, is the field.
-    let mut fields = decode(menu.with_icon)?
-        .into_iter()
-        .filter(|insn| {
-            insn.mnemonic() == Mnemonic::Mov
-                && insn.op0_kind() == OpKind::Memory
-                && insn.memory_size().size() == 2
-                && insn.memory_index() != Register::None
-                && insn.memory_index_scale() == 1
-                && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
-                && (8..props_size).contains(&insn.memory_displacement64())
-                && insn.op1_kind() == OpKind::Register
-        })
-        .map(|insn| insn.memory_displacement64())
-        .collect::<Vec<_>>();
+    let indexed = |start: usize| -> Found<Vec<u64>> {
+        Ok(decode(start)?
+            .into_iter()
+            .filter(|insn| {
+                insn.mnemonic() == Mnemonic::Mov
+                    && insn.op0_kind() == OpKind::Memory
+                    && insn.memory_size().size() == 2
+                    && insn.memory_index() != Register::None
+                    && insn.memory_index_scale() == 1
+                    && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
+                    && (8..props_size).contains(&insn.memory_displacement64())
+                    && insn.op1_kind() == OpKind::Register
+            })
+            .map(|insn| insn.memory_displacement64())
+            .collect())
+    };
+    let mut fields = indexed(menu.with_icon)?;
     let mut candidates = vec![menu.with_icon];
     candidates.extend(ix.func(menu.with_icon)?.calls());
     if !fields.is_empty() {
@@ -1555,8 +1562,38 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
             "MenuItemProps::new does not fill the icon at {offset:#x} with ones"
         ));
     }
+    // Canary 2.0.102222 hands some entries' icon to a second setter of the same shape as well.
+    let mut second = Vec::new();
+    for setter in same_icon_setters(ix, menu)? {
+        second.extend(indexed(setter)?.into_iter().filter(|&at| at != offset));
+    }
+    second.sort_unstable();
+    second.dedup();
+    let second = match second[..] {
+        [] => None,
+        [at] => {
+            let fills = decode(menu.props_new)?
+                .iter()
+                .any(|insn| fills_ones(insn, at));
+            if !fills {
+                return Err(format!(
+                    "MenuItemProps::new does not fill the second icon at {at:#x} with ones"
+                ));
+            }
+            Some(menu.layout.props + usize::try_from(at).map_err(|err| err.to_string())?)
+        }
+        _ => {
+            return Err(format!(
+                "the message menu's entries have more than two icons: {second:x?} in the props"
+            ));
+        }
+    };
+    if second.is_some_and(|at| at + 2 > menu.layout.size) {
+        return Err(format!("the second icon at {second:x?} is past the record"));
+    }
     let icon = MenuIcon {
         field: menu.layout.props + usize::try_from(offset).map_err(|err| err.to_string())?,
+        second,
         none: u16::MAX,
         names: icon_names(ix.image)?,
     };
@@ -1565,6 +1602,48 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
     }
     check_icon_ids(ix, menu, &icon)?;
     Ok(icon)
+}
+
+/// The functions the message menu's builder calls right after `with_icon` with the same constant.
+#[cfg(desktop_locators)]
+fn same_icon_setters(ix: &Index<'_>, menu: &MessageMenu) -> Found<Vec<usize>> {
+    let value = ix
+        .isa
+        .slot_arg(1)
+        .ok_or("ISA has no setter argument registers")?;
+    let steps = ix.func(menu.build_fn)?.flat_steps();
+    let regs = regs_of(ix, &steps);
+    let calls = call_steps(&steps);
+    let constant = |at: usize| match regs[at][usize::from(value)] {
+        Val::Imm(id) => Some(id),
+        _ => None,
+    };
+    let mut found = calls
+        .windows(2)
+        .filter(|pair| pair[0].1 == menu.with_icon && pair[1].1 != menu.with_icon)
+        .filter(|pair| constant(pair[0].0).is_some_and(|id| constant(pair[1].0) == Some(id)))
+        .map(|pair| pair[1].1)
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
+}
+
+/// Whether `insn` stores a constant of ones over the two bytes at `offset` of the struct in a
+/// register: `mov qword ptr [rax + 0x222], -1` over `+0x226`.
+#[cfg(desktop_locators)]
+fn fills_ones(insn: &iced_x86::Instruction, offset: u64) -> bool {
+    use iced_x86::{Mnemonic, OpKind, Register};
+    let at = insn.memory_displacement64();
+    let size = insn.memory_size().size() as u64;
+    insn.mnemonic() == Mnemonic::Mov
+        && insn.op0_kind() == OpKind::Memory
+        && !matches!(insn.op1_kind(), OpKind::Register | OpKind::Memory)
+        && insn.memory_index() == Register::None
+        && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
+        && at <= offset
+        && offset + 2 <= at.saturating_add(size)
+        && (insn.immediate(1) >> ((offset - at) * 8)) as u16 == u16::MAX
 }
 
 /// [`menu_icon`] on arm64 (macOS 2.0.101321), from the raw code: `with_icon` spills the icon
@@ -1629,6 +1708,7 @@ fn menu_icon_arm64(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
     }
     let icon = MenuIcon {
         field: menu.layout.props + offset,
+        second: None,
         none: u16::MAX,
         names: icon_names(ix.image)?,
     };
@@ -1707,12 +1787,28 @@ fn check_icon_ids(ix: &Index<'_>, menu: &MessageMenu, icon: &MenuIcon) -> Found<
 
 #[cfg(test)]
 mod icon_tests {
-    use super::MenuIcon;
+    use super::{MenuIcon, fills_ones};
+
+    #[test]
+    fn a_wide_constant_of_ones_fills_the_icons_it_covers() {
+        let insn = |code: &[u8]| iced_x86::Decoder::new(64, code, 0).decode();
+        // mov qword ptr [rax+222h], -1
+        let wide = insn(&[0x48, 0xC7, 0x80, 0x22, 0x02, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
+        assert!(fills_ones(&wide, 0x226));
+        assert!(fills_ones(&wide, 0x228));
+        assert!(!fills_ones(&wide, 0x229), "only half of it");
+        assert!(!fills_ones(&wide, 0x220));
+        // mov dword ptr [rax+22Ah], 0FFFF0000h
+        let half = insn(&[0xC7, 0x80, 0x2A, 0x02, 0, 0, 0, 0, 0xFF, 0xFF]);
+        assert!(!fills_ones(&half, 0x22a));
+        assert!(fills_ones(&half, 0x22c));
+    }
 
     #[test]
     fn an_icon_id_is_its_names_index_and_unknown_names_have_none() {
         let icon = MenuIcon {
             field: 0x1e8,
+            second: None,
             none: u16::MAX,
             names: ["Copy", "Download", "Link", "Trash"]
                 .map(str::to_owned)
