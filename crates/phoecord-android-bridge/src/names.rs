@@ -1,7 +1,7 @@
 //! The numbers of one build, from the table of names in its dex.
 
 use crate::dex;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
@@ -48,31 +48,9 @@ impl Names {
     /// From the app's `base.apk`. The dex files are unpacked one by one, in their order, up to
     /// the one that holds the table.
     pub fn from_apk(path: &Path) -> Result<Names> {
-        let file = File::open(path).context("base.apk cannot be opened")?;
-        let mut apk =
-            ZipArchive::new(BufReader::new(file)).context("base.apk is not a zip file")?;
-        for number in 1.. {
-            let name = match number {
-                1 => "classes.dex".to_string(),
-                n => format!("classes{n}.dex"),
-            };
-            let entry = match apk.by_name(&name) {
-                Ok(entry) => entry,
-                Err(ZipError::FileNotFound) => break,
-                Err(e) => return Err(e).context(name),
-            };
-            let size = entry.size();
-            ensure!(size <= MAX_DEX, "{name} is too large: {size} bytes");
-            let mut dex = Vec::with_capacity(size as usize);
-            entry
-                .take(MAX_DEX)
-                .read_to_end(&mut dex)
-                .with_context(|| format!("{name} cannot be unpacked"))?;
-            if let Some(table) = dex::names_table(&dex).with_context(|| name.clone())? {
-                return Names::from_table(&table).context(name);
-            }
-        }
-        bail!("no classes*.dex of base.apk has the table of names")
+        let table = find_in_dex_files(path, dex::names_table)?
+            .context("no classes*.dex of base.apk has the table of names")?;
+        Names::from_table(&table)
     }
 
     /// The number of a name is its line. Lines may be empty: names the app does not use.
@@ -122,6 +100,44 @@ impl Names {
             event,
         })
     }
+}
+
+/// The names of view properties and events in the app's `base.apk`, the number of each being its
+/// place: another table than that of [`Names`].
+pub fn view_names(apk: &Path) -> Result<Vec<String>> {
+    find_in_dex_files(apk, dex::view_names)?
+        .context("no classes*.dex of base.apk has the table of views")
+}
+
+/// What `find` finds in the first `classes*.dex` that has it.
+fn find_in_dex_files<T>(
+    path: &Path,
+    find: impl Fn(&[u8]) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let file = File::open(path).context("base.apk cannot be opened")?;
+    let mut apk = ZipArchive::new(BufReader::new(file)).context("base.apk is not a zip file")?;
+    for number in 1.. {
+        let name = match number {
+            1 => "classes.dex".to_string(),
+            n => format!("classes{n}.dex"),
+        };
+        let entry = match apk.by_name(&name) {
+            Ok(entry) => entry,
+            Err(ZipError::FileNotFound) => break,
+            Err(e) => return Err(e).context(name),
+        };
+        let size = entry.size();
+        ensure!(size <= MAX_DEX, "{name} is too large: {size} bytes");
+        let mut dex = Vec::with_capacity(size as usize);
+        entry
+            .take(MAX_DEX)
+            .read_to_end(&mut dex)
+            .with_context(|| format!("{name} cannot be unpacked"))?;
+        if let Some(found) = find(&dex).with_context(|| name.clone())? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

@@ -847,4 +847,19 @@ fn the_toggle_command_switches_a_plugin_and_never_leaves() {
         assert!(text.contains("message_logger"), "{text}");
         assert!(!text.contains("Ctrl"), "{text}");
     }
+
+    // The same from the settings page.
+    let on = || {
+        let all = bridge.plugins();
+        all.iter()
+            .find(|(m, _)| m.id == "message_logger")
+            .unwrap()
+            .1
+    };
+    for wanted in [false, true] {
+        bridge.switch("message_logger", wanted).unwrap();
+        assert_eq!(on(), wanted);
+        let saved = Config::load(&test.dir.join("config.toml")).unwrap();
+        assert_eq!(saved.is_enabled("message_logger"), wanted);
+    }
 }

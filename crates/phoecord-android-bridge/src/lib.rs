@@ -17,10 +17,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use guests::Guests;
-use phoecord_core::Val;
+use phoecord_core::{Manifest, Val};
 use phoecord_transport::{Effects, Engine, account, config::Config};
 
-pub use names::Names;
+pub use names::{Names, view_names};
 
 /// What to do with one `GuestHost.invoke([B)[B` call.
 #[derive(Debug, PartialEq)]
@@ -122,6 +122,24 @@ impl Bridge {
             }
         }
         self.guests.waiting()
+    }
+
+    /// Each plugin with its state, in the engine's order.
+    pub fn plugins(&self) -> Vec<(Manifest, bool)> {
+        let config = self.engine.cfg();
+        let all = self.engine.chain.manifests().into_iter();
+        all.map(|m| {
+            let on = config.is_enabled(&m.id);
+            (m, on)
+        })
+        .collect()
+    }
+
+    /// Switches a plugin, at once and for later starts. After an error it is as it was.
+    pub fn switch(&self, id: &str, on: bool) -> Result<(), String> {
+        self.engine.shared.persist_enabled(id, on)?;
+        self.follow_config();
+        Ok(())
     }
 
     /// The guest is destroyed, and its number may be given to another.

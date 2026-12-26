@@ -19,6 +19,7 @@ serde_json.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+phoecord-android-ui = { path = "../phoecord-android-ui" }
 phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 

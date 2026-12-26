@@ -55,6 +55,43 @@ pub fn names_table(dex: &[u8]) -> Result<Option<String>> {
     Ok(Some(table))
 }
 
+/// The first two names of the table of view properties and events.
+const FIRST_VIEW_NAMES: [&str; 2] = ["absolute", "accessibilityActions"];
+
+/// The names of view properties and events, the number of each being its place. One method loads
+/// them one by one, in their order; the longest that starts like the table is it. `None` when
+/// this dex has none.
+pub fn view_names(dex: &[u8]) -> Result<Option<Vec<String>>> {
+    ensure!(dex.starts_with(b"dex\n"), "not a dex file");
+    let dex = Dex(dex);
+    let (Some(first), Some(second)) = (
+        dex.number_of(FIRST_VIEW_NAMES[0]),
+        dex.number_of(FIRST_VIEW_NAMES[1]),
+    ) else {
+        return Ok(None);
+    };
+    let mut longest = Vec::new();
+    dex.each_method(|code| {
+        if loads(code, first) && loads(code, second) {
+            let strings = loaded(code);
+            let start = strings.windows(2).position(|two| two == [first, second]);
+            let table = start.map_or(&[][..], |at| &strings[at..]);
+            if table.len() > longest.len() {
+                longest = table.to_vec();
+            }
+        }
+    })
+    .context("the dex file's classes cannot be read")?;
+    if longest.is_empty() {
+        return Ok(None);
+    }
+    let names = longest.iter().map(|&at| dex.string(at).map(str::to_string));
+    let names: Option<Vec<String>> = names.collect();
+    names
+        .context("a name of the table of views cannot be read")
+        .map(Some)
+}
+
 struct Dex<'a>(&'a [u8]);
 
 impl<'a> Dex<'a> {
@@ -97,6 +134,16 @@ impl<'a> Dex<'a> {
         let end = memchr::memchr(0, data)?;
         let text = std::str::from_utf8(&data[..end]).ok()?;
         (text.is_ascii() && text.len() == length as usize).then_some(text)
+    }
+
+    /// The number of the string `text`.
+    fn number_of(&self, text: &str) -> Option<u32> {
+        let whole = [&[text.len() as u8], text.as_bytes(), &[0]].concat();
+        let at = self.string_ids()?.position(|start| {
+            let data = self.0.get(start..);
+            data.is_some_and(|data| data.starts_with(&whole))
+        })?;
+        u32::try_from(at).ok()
     }
 
     /// Gives `f` the instructions of every method that has some.
@@ -149,6 +196,27 @@ fn loads(code: &[u8], string: u32) -> bool {
         units[1] == bytes[..2]
             && (short && units[0][0] == CONST_STRING || units[0][0] == CONST_STRING_JUMBO)
     })
+}
+
+/// The strings this code loads, in the order of its instructions.
+fn loaded(code: &[u8]) -> Vec<u32> {
+    let (units, _) = code.as_chunks::<2>();
+    let unit = |at: usize| units.get(at).map(|u| u32::from(u16::from_le_bytes(*u)));
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(&[op, a]) = units.get(at) {
+        let Some(width) = width(op, a) else { break };
+        match op {
+            CONST_STRING => found.extend(unit(at + 1)),
+            CONST_STRING_JUMBO => {
+                let both = unit(at + 1).zip(unit(at + 2));
+                found.extend(both.map(|(low, high)| low | high << 16));
+            }
+            _ => {}
+        }
+        at += width;
+    }
+    found
 }
 
 /// The strings of every array this code fills with nothing but string constants, `anchor` among
@@ -304,6 +372,32 @@ pub mod tests {
             table.as_deref(),
             Some("-\nA\nNetworking.request\n\n@http\nid\nurl")
         );
+    }
+
+    #[test]
+    fn the_names_of_views_come_in_the_order_they_are_loaded() {
+        let strings = ["absolute", "accessibilityActions", "align", "é", "width"];
+        // `new-array`, then `const-string`, `const/4` and `aput-object` for each name.
+        let table = |names: &[u16]| {
+            let mut code = vec![0x0123, 7];
+            for name in names {
+                code.extend([0x021a, *name, 0x0312, 0x024d, 0x0301]);
+            }
+            code.push(0x000e);
+            code
+        };
+        let names = |codes: &[&[u16]]| view_names(&build(&strings, codes));
+        // A shorter method that names the same two, and one that has them the other way round.
+        let (short, long) = (table(&[0, 1]), table(&[2, 0, 1, 4, 2]));
+        let found = names(&[&short, &long, &table(&[1, 0, 4, 2, 4, 2])]).unwrap();
+        assert_eq!(
+            found.unwrap(),
+            ["absolute", "accessibilityActions", "width", "align"]
+        );
+        assert_eq!(names(&[&table(&[0, 2, 1])]).unwrap(), None);
+        assert!(names(&[&table(&[0, 1, 3])]).is_err(), "not ASCII");
+        assert_eq!(view_names(&build(&["other"], &[&short])).unwrap(), None);
+        assert!(view_names(b"PK").is_err());
     }
 
     #[test]
