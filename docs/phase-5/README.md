@@ -48,7 +48,7 @@ Split among people after 5.1.
 |:--|:--|:--|:--|
 | **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | ✅ closed (2026-12-25): [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | ken | open |
-| **5.2.3** | The simplest way to switch plugins on and off on the phone | after 5.1 | open |
+| **5.2.3** | The simplest way to switch plugins on and off on the phone. Two or three ways are proposed first, then I pick | Nanda | open |
 
 ### Stage 5.3. The decision
 
