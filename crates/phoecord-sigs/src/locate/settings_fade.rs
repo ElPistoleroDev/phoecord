@@ -122,15 +122,6 @@ pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 3]> {
         [0x74, _] => CodePatch::at(ix, found.sidebar, &[0xEB])?,
         other => return Err(format!("the sidebar branch {other:02x?} is no je")),
     };
-    for patch in [&open, &close, &sidebar] {
-        // The writer takes a patch inside one cache line.
-        if patch.site / 64 != (patch.site + patch.len - 1) / 64 {
-            return Err(format!(
-                "the patch at {:#x} crosses a cache line",
-                patch.site
-            ));
-        }
-    }
     Ok([open, close, sidebar])
 }
 

@@ -77,35 +77,29 @@ pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
             .image
             .read(site + CALL_X86, 1 + TEST_AL.len())
             .unwrap_or_default();
-        let (at, answer) = answer_x86(site, after)?;
+        let (at, answer) = answer_x86(site, after);
         CodePatch::at(ix, at, answer)
     };
     Ok([patch(found.arrival)?, patch(found.deletion)?])
 }
 
-/// Where the x86-64 call at `site` is made to answer true, and with which bytes. The writer takes
-/// a patch inside one cache line only: a call that crosses one is left alone, and the `test al, al`
-/// right after it (`after`) made `or al, 1` instead, which sets the flags as for true and leaves
-/// `al` at 1 (the arrival's call on Canary 2.0.102155).
-fn answer_x86(site: usize, after: &[u8]) -> Found<(usize, &'static [u8])> {
+/// Where the x86-64 call at `site` is made to answer true, and with which bytes. A patch inside one
+/// cache line needs no stop of the client's threads, so where the call crosses one and the `test
+/// al, al` right after it (`after`) does not, the call is left alone and the test made `or al, 1`
+/// instead, which sets the flags as for true and leaves `al` at 1 (the arrival's call on Canary
+/// 2.0.102155). Otherwise the call is patched, across the line or not.
+fn answer_x86(site: usize, after: &[u8]) -> (usize, &'static [u8]) {
     let inside = |at: usize, len: usize| at / 64 == (at + len - 1) / 64;
-    if inside(site, TRUE_X86.len()) {
-        return Ok((site, &TRUE_X86));
-    }
     // The compiler may put a `nop` between the call and the test.
     let gap = usize::from(after.first() == Some(&NOP));
     let test = site + CALL_X86 + gap;
-    if !after[gap..].starts_with(&TEST_AL) {
-        return Err(format!(
-            "the call at {site:#x} crosses a cache line and no test of its answer follows ({after:02x?})"
-        ));
+    if !inside(site, TRUE_X86.len())
+        && after[gap..].starts_with(&TEST_AL)
+        && inside(test, TRUE_AFTER_X86.len())
+    {
+        return (test, &TRUE_AFTER_X86);
     }
-    if !inside(test, TRUE_AFTER_X86.len()) {
-        return Err(format!(
-            "the call and the test at {site:#x} cross a cache line"
-        ));
-    }
-    Ok((test, &TRUE_AFTER_X86))
+    (site, &TRUE_X86)
 }
 
 /// The one hookable call to `target` in `func` whose boolean result is branched on right after.
@@ -200,17 +194,22 @@ mod tests {
     #[test]
     fn a_call_across_a_cache_line_is_answered_at_the_test_after_it() {
         let test = [0x84, 0xC0, 0x74];
-        assert_eq!(answer_x86(0x1000, &test), Ok((0x1000, &TRUE_X86[..])));
-        assert_eq!(answer_x86(0x103C, &[]), Ok((0x103C, &TRUE_X86[..])));
+        assert_eq!(answer_x86(0x1000, &test), (0x1000, &TRUE_X86[..]));
+        assert_eq!(answer_x86(0x103C, &[]), (0x103C, &TRUE_X86[..]));
         // Three bytes before the line's end, as Canary 2.0.102155's, which has a `nop` after it.
         let at = 0x1_4810_7EBD;
-        assert_eq!(answer_x86(at, &test), Ok((at + 5, &TRUE_AFTER_X86[..])));
+        assert_eq!(answer_x86(at, &test), (at + 5, &TRUE_AFTER_X86[..]));
         assert_eq!(
             answer_x86(at, &[0x90, 0x84, 0xC0]),
-            Ok((at + 6, &TRUE_AFTER_X86[..]))
+            (at + 6, &TRUE_AFTER_X86[..])
         );
-        assert!(answer_x86(at, &[0x89, 0xC3, 0x90]).is_err());
-        assert!(answer_x86(at, &[0x90]).is_err());
-        assert!(answer_x86(at, &[]).is_err());
+    }
+
+    #[test]
+    fn a_call_across_a_cache_line_with_no_test_after_it_is_patched_itself() {
+        let at = 0x1_4810_7EBD;
+        for after in [&[0x89, 0xC3, 0x90][..], &[0x90], &[]] {
+            assert_eq!(answer_x86(at, after), (at, &TRUE_X86[..]));
+        }
     }
 }
