@@ -101,7 +101,11 @@ pub fn check(
         }
         .into());
     }
-    let certificate = Ok(hex(&apks[0].about.certificate));
+    // A doubted signature is for the user to judge, with the reason.
+    let certificate = match apks.iter().find_map(|apk| apk.about.doubt.clone()) {
+        Some(why) => Err(why),
+        None => Ok(hex(&apks[0].about.certificate)),
+    };
     let chosen = fitting(apks, installed)?;
 
     let dir = store.work_dir().map_err(|e| Problem::file(&e))?;
@@ -241,6 +245,9 @@ pub fn signer_of(apks: &[PathBuf], version: u64) -> Result<String, String> {
     for path in apks {
         let name = path.file_name().unwrap_or_default().display().to_string();
         let about = patcher::inspect(path).map_err(|e| clean(&format!("{name}: {e}"), 200))?;
+        if let Some(why) = about.doubt {
+            return Err(format!("{name}: {why}"));
+        }
         if about.version_code != version {
             return Err(format!("{name}: another version"));
         }
@@ -389,6 +396,7 @@ mod tests {
                 version_code: 1,
                 version_name: None,
                 certificate: [0; 32],
+                doubt: None,
                 has_library: name.contains("arm64"),
             },
         }

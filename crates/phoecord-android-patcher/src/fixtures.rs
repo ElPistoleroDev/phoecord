@@ -6,7 +6,10 @@ use std::io::{Cursor, Read, Write};
 use std::ops::Range;
 use std::path::Path;
 
+use getrandom::SysRng;
 use ring::digest::{SHA256, digest};
+use rsa::pkcs1::EncodeRsaPublicKey;
+use rsa::{Pkcs1v15Sign, PrivateKey};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -127,8 +130,40 @@ pub fn about(apk: &[u8]) -> Manifest {
     crate::manifest::read(&bytes).unwrap()
 }
 
+/// What stands before a SHA-256 hash in a PKCS#1 v1.5 signature.
+const SHA256_PREFIX: [u8; 19] =
+    *b"\x30\x31\x30\x0d\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00\x04\x20";
+
 /// Somebody who signs APKs.
-pub struct Signer(Box<Pair>);
+pub struct Signer {
+    certificate: Vec<u8>,
+    public_key: Vec<u8>,
+    /// The number the scheme gives its signatures.
+    algorithm: u32,
+    key: Secret,
+}
+
+enum Secret {
+    Ours(Box<Pair>),
+    /// RSA with 1024 bits, which nothing of ours signs with.
+    Short(Box<rsa::PrivateKey>),
+}
+
+impl rcgen::PublicKeyData for Signer {
+    fn der_bytes(&self) -> &[u8] {
+        &self.public_key
+    }
+
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        &rcgen::PKCS_RSA_SHA256
+    }
+}
+
+impl rcgen::SigningKey for Signer {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        Ok(self.sign_bytes(message))
+    }
+}
 
 impl Signer {
     /// With a new key.
@@ -140,81 +175,108 @@ impl Signer {
 
     pub fn open(keystore: &Path) -> Self {
         match Key::open_or_make(keystore).unwrap().0 {
-            Key::Ours(pair) => Self(pair),
+            Key::Ours(pair) => Self {
+                certificate: pair.certificate().to_vec(),
+                public_key: pair.public_key().to_vec(),
+                algorithm: pair.algorithm_id(),
+                key: Secret::Ours(pair),
+            },
             Key::Sdk(_) => panic!("a key only apksigner can use"),
+        }
+    }
+
+    /// With a new RSA key of 1024 bits, as short as Discord's.
+    pub fn short() -> Self {
+        let key = PrivateKey::new_unchecked(&mut SysRng, 1024).unwrap();
+        let public = key.to_public_key().to_pkcs1_der().unwrap();
+        let mut signer = Self {
+            certificate: Vec::new(),
+            public_key: public.as_bytes().to_vec(),
+            algorithm: 0x0103,
+            key: Secret::Short(Box::new(key)),
+        };
+        let certificate = rcgen::CertificateParams::default()
+            .self_signed(&signer)
+            .unwrap();
+        signer.certificate = certificate.der().to_vec();
+        signer.public_key = rcgen::PublicKeyData::subject_public_key_info(&signer);
+        signer
+    }
+
+    fn sign_bytes(&self, message: &[u8]) -> Vec<u8> {
+        match &self.key {
+            Secret::Ours(pair) => pair.sign(message).unwrap(),
+            Secret::Short(key) => {
+                let hash = digest(&SHA256, message);
+                let prefix = Pkcs1v15Sign {
+                    hash_len: Some(32),
+                    prefix: SHA256_PREFIX.into(),
+                };
+                key.sign(prefix, hash.as_ref()).unwrap()
+            }
         }
     }
 
     /// The SHA-256 of the certificate.
     pub fn certificate(&self) -> [u8; 32] {
-        let digest = digest(&SHA256, self.0.certificate());
+        let digest = digest(&SHA256, &self.certificate);
         digest.as_ref().try_into().unwrap()
     }
 
     /// Signs with the scheme v2, in place.
     pub fn sign(&self, apk: &Path) {
-        sign::sign(apk, &self.0).unwrap();
+        match &self.key {
+            Secret::Ours(pair) => sign::sign(apk, pair).unwrap(),
+            Secret::Short(_) => self.scheme(apk, false, &self.certificate, &self.public_key),
+        }
     }
 
     /// Signs with this key, but names the certificate of `other`.
     pub fn sign_as(&self, other: &Self, apk: &Path) {
-        self.scheme(apk, false, other.0.certificate(), other.0.public_key());
+        self.scheme(apk, false, &other.certificate, &other.public_key);
     }
 
     /// Signs with the scheme v3 alone.
     pub fn sign_v3(&self, apk: &Path) {
-        self.scheme(apk, true, self.0.certificate(), self.0.public_key());
+        self.scheme(apk, true, &self.certificate, &self.public_key);
     }
 
     fn scheme(&self, apk: &Path, v3: bool, certificate: &[u8], key: &[u8]) {
-        let sign = |signed: &[u8]| self.0.sign(signed).unwrap();
-        sign_with(apk, v3, self.0.algorithm_id(), certificate, key, &sign);
+        let whole = fs::read(apk).unwrap();
+        let mut contents = sign::Contents::new(&SHA256);
+        let end = whole.len() - 22;
+        let central = word(&whole, end + 16);
+        for mut section in [&whole[..central], &whole[central..end], &whole[end..]] {
+            contents.add(&mut section).unwrap();
+        }
+        let p = |parts: &[&[u8]]| prefixed(parts).unwrap();
+        let id = self.algorithm.to_le_bytes();
+        let listed = |bytes: &[u8]| p(&[&p(&[&id, &p(&[bytes])])]);
+        // From Android 9 to all that will come.
+        let versions = [28u32, i32::MAX as u32].map(u32::to_le_bytes).concat();
+        let versions = if v3 { &versions[..] } else { &[] };
+        let signed = [
+            &listed(contents.finish().unwrap().as_ref())[..],
+            &p(&[&p(&[certificate])]),
+            versions,
+            &p(&[]),
+        ]
+        .concat();
+        let signature = listed(&self.sign_bytes(&signed));
+        let signers = p(&[&p(&[&p(&[&signed]), versions, &signature, &p(&[key])])]);
+        let scheme = if v3 { 0xF053_68C0 } else { sign::V2_ID };
+        let size = (signers.len() + 36) as u64;
+        let block = [
+            &size.to_le_bytes()[..],
+            &(signers.len() as u64 + 4).to_le_bytes(),
+            &scheme.to_le_bytes(),
+            &signers,
+            &size.to_le_bytes(),
+            sign::BLOCK_MAGIC,
+        ]
+        .concat();
+        fs::write(apk, insert_block(&whole, &block)).unwrap();
     }
-}
-
-/// Signs an APK in place with whatever `sign` does, which has the number `algorithm` and SHA-256.
-pub(crate) fn sign_with(
-    apk: &Path,
-    v3: bool,
-    algorithm: u32,
-    certificate: &[u8],
-    key: &[u8],
-    sign: &dyn Fn(&[u8]) -> Vec<u8>,
-) {
-    let whole = fs::read(apk).unwrap();
-    let mut contents = sign::Contents::new(&SHA256);
-    let end = whole.len() - 22;
-    let central = word(&whole, end + 16);
-    for mut section in [&whole[..central], &whole[central..end], &whole[end..]] {
-        contents.add(&mut section).unwrap();
-    }
-    let p = |parts: &[&[u8]]| prefixed(parts).unwrap();
-    let id = algorithm.to_le_bytes();
-    let listed = |bytes: &[u8]| p(&[&p(&[&id, &p(&[bytes])])]);
-    // From Android 9 to all that will come.
-    let versions = [28u32, i32::MAX as u32].map(u32::to_le_bytes).concat();
-    let versions = if v3 { &versions[..] } else { &[] };
-    let signed = [
-        &listed(contents.finish().unwrap().as_ref())[..],
-        &p(&[&p(&[certificate])]),
-        versions,
-        &p(&[]),
-    ]
-    .concat();
-    let signature = listed(&sign(&signed));
-    let signers = p(&[&p(&[&p(&[&signed]), versions, &signature, &p(&[key])])]);
-    let scheme = if v3 { 0xF053_68C0 } else { sign::V2_ID };
-    let size = (signers.len() + 36) as u64;
-    let block = [
-        &size.to_le_bytes()[..],
-        &(signers.len() as u64 + 4).to_le_bytes(),
-        &scheme.to_le_bytes(),
-        &signers,
-        &size.to_le_bytes(),
-        sign::BLOCK_MAGIC,
-    ]
-    .concat();
-    fs::write(apk, insert_block(&whole, &block)).unwrap();
 }
 
 fn word(bytes: &[u8], at: usize) -> usize {

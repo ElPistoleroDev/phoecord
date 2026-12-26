@@ -14,26 +14,29 @@ publish = false
 
 [features]
 # Small signed APKs for the tests of `phoecord-android-install`; never in a build of ours.
-fixtures = []
+fixtures = ["dep:getrandom", "dep:rsa"]
 
 [dependencies]
 anyhow = "1"
 dirs.workspace = true
+# With `fixtures` alone: short RSA keys, which ring checks but does not make.
+getrandom = { version = "0.4", features = ["sys_rng"], optional = true }
 object = { version = "0.41", default-features = false, features = ["elf", "read_core", "std"] }
 # The signing key's file, in the format of `keytool`.
 p12-keystore = "0.4"
 rcgen.workspace = true
 ring = "0.17"
+rsa = { version = "0.10", default-features = false, features = ["encoding", "getrandom", "hazmat", "pkcs1v15"], optional = true }
 tempfile = "3"
 x509-parser = "0.18"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
-# Short RSA keys, which ring checks but does not make.
+# As `fixtures`, which the tests here always have.
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rsa = { version = "0.10", default-features = false, features = ["encoding", "getrandom", "hazmat", "pkcs1v15"] }
 # The tests check signatures without the code that makes them.
-sha2 = { version = "0.11", features = ["oid"] }
+sha2 = "0.11"
 x509-parser = { version = "0.18", features = ["verify"] }
 
 [lints]

@@ -1694,3 +1694,27 @@ fn an_original_without_a_recorded_certificate_is_used() {
     let outcome = computer.install(&mut phone);
     assert!(matches!(outcome, Ok(Outcome::Installed)), "{outcome:?}");
 }
+
+/// Discord's own key is this short, so a stranger with one must not look like a damaged file.
+#[test]
+fn a_strangers_short_key_leads_to_the_question() {
+    let short = fixtures::Signer::short();
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &short);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    let why = picked.certificate().unwrap_err();
+    assert!(why.contains("1024 bits"), "{why}");
+
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let own = phone.app.as_mut().unwrap();
+    for (name, split) in [("base.apk", None), (ARM, Some("config.arm64_v8a"))] {
+        own.files.insert(name.into(), apk(split, 359_024, &short));
+    }
+    let Outcome::Unknown(picked) = computer.install(&mut phone).unwrap() else {
+        panic!("not told");
+    };
+    let why = picked.certificate().unwrap_err();
+    assert!(why.contains("1024 bits"), "{why}");
+}

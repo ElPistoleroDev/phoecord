@@ -387,7 +387,12 @@ impl App {
     }
 
     fn android_working(&self, ui: &mut egui::Ui, step: Step) -> Option<Act> {
-        self.android_step(ui, 3, putting_title(self.android.putting));
+        let title = if self.android.updating && self.android.putting == Put::PhoeCord {
+            "gui-android-update"
+        } else {
+            putting_title(self.android.putting)
+        };
+        self.android_step(ui, 3, title);
         let part = |done: u64, total: u64| match total {
             0 => None,
             _ => Some(done as f32 / total as f32),

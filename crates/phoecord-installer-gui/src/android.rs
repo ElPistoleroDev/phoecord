@@ -61,6 +61,8 @@ pub struct State {
     pub chosen: Option<PhoneId>,
     /// What the work puts on the phone, also after it failed.
     pub putting: Put,
+    /// The work is an update of the PhoeCord that is on the phone.
+    pub updating: bool,
     /// The page has just come to `Page::Replace`: the question is opened once.
     pub ask: bool,
     /// Discord went, or may have, and no phone has been looked at since.
@@ -93,6 +95,7 @@ impl State {
             list_problem: None,
             chosen: None,
             putting: Put::PhoeCord,
+            updating: false,
             ask: false,
             removed: false,
             cancel: Arc::default(),
@@ -253,6 +256,7 @@ impl State {
 
     pub fn install(&mut self, backend: &Backend) {
         self.putting = Put::PhoeCord;
+        self.updating = has_phoecord(&self.page);
         let first = Step::Copying { done: 0, total: 0 };
         self.work(
             backend,
@@ -267,6 +271,7 @@ impl State {
         // After a failure the phone may be in another port.
         self.find_again();
         self.putting = Put::PhoeCord;
+        self.updating = true;
         self.work(
             backend,
             Step::Reading,
@@ -307,6 +312,7 @@ impl State {
             return;
         };
         self.putting = ready.put;
+        self.updating = false;
         let first = Step::Sending { done: 0, total: 0 };
         self.work(
             backend,
@@ -322,6 +328,7 @@ impl State {
             return self.restart();
         }
         self.putting = put;
+        self.updating = false;
         let first = Step::Sending { done: 0, total: 0 };
         self.work(
             backend,
@@ -456,6 +463,13 @@ impl From<Problem> for Recovery {
             removed: true,
         })
     }
+}
+
+fn has_phoecord(page: &Page) -> bool {
+    let Page::Phone(look) = page else {
+        return false;
+    };
+    matches!(look.state, Discord::Installed { patched: true, .. })
 }
 
 /// A step worth drawing: another one, or a percent more of the same.
@@ -660,6 +674,13 @@ mod tests {
         state.handle(Event::Looked(Ok(demo_look(false))));
         state.handle(Event::Looked(Err(gone())));
         assert!(matches!(&state.page, Page::Failed(f) if !f.removed));
+    }
+
+    #[test]
+    fn an_update_is_told_from_an_install() {
+        assert!(has_phoecord(&Page::Phone(demo_look(true))));
+        assert!(!has_phoecord(&Page::Phone(demo_look(false))));
+        assert!(!has_phoecord(&Page::Connect));
     }
 
     #[test]

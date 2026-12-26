@@ -17,6 +17,8 @@ pub struct Original {
     pub version_name: Option<String>,
     /// The SHA-256 of the signer's certificate.
     pub certificate: [u8; 32],
+    /// Why the signature proves nothing, if so: the certificate is then only a claim.
+    pub doubt: Option<String>,
     /// It holds the 64-bit ARM library the loader goes next to.
     pub has_library: bool,
 }
@@ -67,7 +69,7 @@ pub fn inspect(path: &Path) -> Result<Original, Unfit> {
         return Err(Unfit::Patched);
     }
     let has_library = archive.index_for_name(TARGET_ENTRY).is_some();
-    let certificate = std::fs::File::open(path)
+    let signed = std::fs::File::open(path)
         .map_err(anyhow::Error::from)
         .and_then(|mut file| verify::certificate(&mut file, DISCORD_CERTIFICATE))
         .map_err(|error| Unfit::Signature(format!("{error:#}")))?;
@@ -75,7 +77,8 @@ pub fn inspect(path: &Path) -> Result<Original, Unfit> {
         split,
         version_code,
         version_name,
-        certificate,
+        certificate: signed.certificate,
+        doubt: signed.doubt,
         has_library,
     })
 }
@@ -124,6 +127,7 @@ mod tests {
             version_code: 361_205,
             version_name: None,
             certificate: signer.certificate(),
+            doubt: None,
             has_library: true,
         };
         assert_eq!(inspect(&path).unwrap(), original);
@@ -184,7 +188,7 @@ mod tests {
                 bytes[at] ^= 0x41;
                 // Bytes of the frame around the signatures may not matter; what they sign does.
                 if let Ok(signer) = certificate(&bytes) {
-                    assert_eq!(signer, good.certificate, "byte {at}");
+                    assert_eq!(signer.certificate, good.certificate, "byte {at}");
                     assert!(block.contains(&at), "byte {at} is not covered");
                 }
             }
