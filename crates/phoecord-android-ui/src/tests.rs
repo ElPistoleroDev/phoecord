@@ -116,6 +116,59 @@ fn plugin(id: &str, on: bool) -> Plugin {
         name: id.to_uppercase(),
         description: format!("does {id}"),
         on,
+        settings: Vec::new(),
+    }
+}
+
+/// What the loader makes of a press: a number goes from 1 to 3.
+fn set(control: &mut Control, change: Change) {
+    match (control, change) {
+        (Control::Switch(on), Change::Switch(new)) => *on = new,
+        (Control::Choice { chosen, .. }, Change::Choose(at)) => *chosen = Some(at),
+        (Control::Number { value, less, more }, Change::Less | Change::More) => {
+            let step = if change == Change::More { 1 } else { -1 };
+            let new = value.parse::<i32>().unwrap() + step;
+            (*value, *less, *more) = (new.to_string(), new > 1, new < 3);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// One setting of each kind.
+fn with_settings() -> Plugin {
+    let setting = |key: &str, control| Setting {
+        key: key.into(),
+        label: format!("the {key}"),
+        control,
+    };
+    let settings = vec![
+        setting("flag", Control::Switch(false)),
+        setting(
+            "size",
+            Control::Number {
+                value: "2".into(),
+                less: true,
+                more: true,
+            },
+        ),
+        setting(
+            "way",
+            Control::Choice {
+                options: vec!["First".into(), "Second".into()],
+                chosen: Some(0),
+            },
+        ),
+        setting(
+            "words",
+            Control::Fixed {
+                value: "a, b".into(),
+                note: "not here".into(),
+            },
+        ),
+    ];
+    Plugin {
+        settings,
+        ..plugin("three", false)
     }
 }
 
@@ -125,7 +178,7 @@ fn app() -> Setup {
         k: keys(),
         java: Java::default(),
         screens: Screens::default(),
-        plugins: vec![plugin("one", true), plugin("two", false)],
+        plugins: vec![plugin("one", true), plugin("two", false), with_settings()],
     };
     s.screens.set_names(&Keys::sample_table()).unwrap();
     let start = [
@@ -252,9 +305,15 @@ impl Setup {
     fn dispatch(&mut self, events: &[Vec<u8>]) -> Rest {
         let rest = self.screens.on_dispatch(GUEST, &batch(events));
         while let Some(job) = self.screens.next_job(GUEST) {
-            if let Job::Switch { id, on } = &job {
-                let plugin = self.plugins.iter_mut().find(|p| p.id == *id);
-                plugin.unwrap().on = *on;
+            let mut plugins = self.plugins.iter_mut();
+            match &job {
+                Job::Switch { id, on } => plugins.find(|p| p.id == *id).unwrap().on = *on,
+                Job::Set { id, key, change } => {
+                    let plugin = plugins.find(|p| p.id == *id).unwrap();
+                    let setting = plugin.settings.iter_mut().find(|s| s.key == *key);
+                    set(&mut setting.unwrap().control, *change);
+                }
+                _ => {}
             }
             if let Some(ops) = self.screens.run(GUEST, &job, &self.plugins) {
                 self.java.apply(&ops);
@@ -362,11 +421,11 @@ fn the_page_opens_switches_and_closes() {
     s.press("phoecord.two");
     s.press("phoecord.one");
     assert!(!on(&s, "phoecord.one") && on(&s, "phoecord.two"));
-    assert_eq!(s.plugins, [plugin("one", false), plugin("two", true)]);
+    assert_eq!(s.plugins[..2], [plugin("one", false), plugin("two", true)]);
     let knobs: Vec<_> = (s.java.views.values())
         .filter_map(|v| v.1.get(&s.k.translate_x).cloned())
         .collect();
-    assert_eq!(knobs, [Value::F64(0.0), Value::F64(28.0)]);
+    assert_eq!(knobs, [0.0, 28.0, 0.0].map(Value::F64));
 
     s.press("phoecord.back");
     assert_eq!(s.java.kids(NAV), [HOME, SETTINGS]);
@@ -374,6 +433,157 @@ fn the_page_opens_switches_and_closes() {
     // Opened anew it shows what is on now.
     s.press("phoecord.entry");
     assert!(!on(&s, "phoecord.one") && on(&s, "phoecord.two"));
+}
+
+/// With the page of the third plugin open.
+fn options() -> Setup {
+    let mut s = opened();
+    s.press("phoecord.options.three");
+    assert_eq!((s.java.kids(NAV).len(), s.index()), (4, 3));
+    s
+}
+
+impl Setup {
+    fn checked(&self, name: &str) -> bool {
+        self.java.prop(self.java.named(name), self.k.checked) == Some(&Value::Bool(true))
+    }
+
+    /// The texts in the view `id`, from left to right and from top to bottom.
+    fn texts(&self, id: i32) -> Vec<String> {
+        let own = self.java.prop(id, self.k.text).and_then(Value::str);
+        let kids = self.java.kids(id).iter().flat_map(|kid| self.texts(*kid));
+        own.map(String::from).into_iter().chain(kids).collect()
+    }
+}
+
+#[test]
+fn a_plugin_with_settings_is_switched_and_opened_at_two_places() {
+    let mut s = opened();
+    s.press("phoecord.three");
+    assert!(s.checked("phoecord.three") && s.plugins[2].on);
+    assert_eq!(s.java.kids(NAV).len(), 3);
+    let (open, switch) = ("phoecord.options.three", "phoecord.three");
+    let below = |s: &Setup, id: i32| s.java.kids(id).to_vec();
+    let (open, switch) = (s.java.named(open), s.java.named(switch));
+    assert!(!below(&s, open).contains(&switch) && !below(&s, switch).contains(&open));
+    // One without settings is a single button, as before.
+    assert!(
+        (s.java.views.values())
+            .all(|v| v.1.get(&s.k.a11y_id).and_then(Value::str) != Some("phoecord.options.one"))
+    );
+}
+
+#[test]
+fn settings_are_shown_and_changed() {
+    let mut s = options();
+    let page = s.java.kids(NAV)[3];
+    let texts = s.texts(page);
+    let expected = [
+        "does three",
+        "the flag",
+        "the size",
+        "\u{2212}",
+        "2",
+        "+",
+        "the way",
+        "First",
+        "Second",
+        "the words",
+        "a, b",
+        "not here",
+        "THREE",
+    ];
+    assert_eq!(texts, expected);
+
+    s.press("phoecord.three.flag");
+    assert!(s.checked("phoecord.three.flag"));
+    s.press("phoecord.three.way.1");
+    assert!(!s.checked("phoecord.three.way.0") && s.checked("phoecord.three.way.1"));
+
+    let number = |s: &Setup| s.texts(s.java.kids(NAV)[3])[4].clone();
+    s.press("phoecord.three.size.more");
+    assert_eq!(number(&s), "3");
+    // At the end the button does nothing.
+    s.press("phoecord.three.size.more");
+    assert_eq!(number(&s), "3");
+    s.press("phoecord.three.size.less");
+    s.press("phoecord.three.size.less");
+    assert_eq!(number(&s), "1");
+
+    // Opened anew it shows what is set now.
+    s.press("phoecord.options.back");
+    s.press("phoecord.options.three");
+    assert!(s.checked("phoecord.three.flag") && s.checked("phoecord.three.way.1"));
+    assert_eq!(number(&s), "1");
+}
+
+#[test]
+fn back_goes_from_a_plugin_to_the_list_and_then_to_discord() {
+    let mut s = options();
+    let ours = s.java.ours();
+    s.press("phoecord.options.back");
+    assert_eq!((s.java.kids(NAV).len(), s.index()), (3, 2));
+    assert!(s.java.ours() < ours, "its views are gone");
+    s.press("phoecord.back");
+    assert_eq!((s.java.kids(NAV), s.index()), (&[HOME, SETTINGS][..], 1));
+
+    // By the system's button, with and without the number of the page it goes to.
+    for index in [Some(2), None] {
+        let mut s = options();
+        assert_eq!(s.navigate(Some(3)), Rest::Nothing, "our own arrival");
+        assert_eq!(s.java.kids(NAV).len(), 4);
+        assert_eq!(s.navigate(index), Rest::Nothing);
+        assert_eq!((s.java.kids(NAV).len(), s.index()), (3, 2));
+        assert_eq!(s.navigate(index.map(|i| i - 1)), Rest::Nothing);
+        assert_eq!((s.java.kids(NAV), s.index()), (&[HOME, SETTINGS][..], 1));
+        assert_eq!(s.navigate(Some(0)), Rest::Same, "now it is Rust's");
+    }
+
+    // Both at once, and past them.
+    for (index, rest) in [(1, Rest::Nothing), (0, Rest::Same)] {
+        let mut s = options();
+        assert_eq!(s.navigate(Some(index)), rest);
+        assert_eq!(s.java.kids(NAV), [HOME, SETTINGS]);
+    }
+
+    // Two presses on the arrow before anything is drawn close one page.
+    let mut s = options();
+    let press = event(s.java.named("phoecord.options.back"), s.k.press, &[]);
+    s.dispatch(&[press.clone(), press]);
+    assert_eq!(s.java.kids(NAV).len(), 3);
+}
+
+#[test]
+fn rust_going_elsewhere_closes_both_pages() {
+    let k = keys();
+    let mut s = options();
+    s.rust(&push(&k, false));
+    assert_eq!((s.java.kids(NAV).len(), s.index()), (4, 3), "still open");
+    s.rust(&[
+        create(50, "view", vec![]),
+        children(NAV, &[HOME, SETTINGS, 50]),
+        index_op(&k, NAV, 2),
+    ]);
+    assert_eq!(s.java.kids(NAV), [HOME, SETTINGS, 50]);
+    assert_eq!(s.index(), 2);
+
+    let mut s = options();
+    s.rust(&[index_op(&k, NAV, 0)]);
+    assert_eq!((s.java.kids(NAV), s.index()), (&[HOME, SETTINGS][..], 0));
+
+    let mut s = options();
+    s.rust(&[children(SETTINGS, &[13]), Op::Delete { ids: vec![LIST] }]);
+    assert_eq!((s.java.kids(NAV), s.index()), (&[HOME, SETTINGS][..], 1));
+    assert_eq!(s.java.ours(), 0);
+
+    // After a batch that cannot be read both can still be left, and nothing opens.
+    let mut s = options();
+    assert_eq!(s.screens.on_ops(Some(GUEST), &[1, 99]), None);
+    s.press("phoecord.options.back");
+    s.press("phoecord.options.three");
+    assert_eq!(s.java.kids(NAV).len(), 3);
+    s.press("phoecord.back");
+    assert_eq!(s.java.kids(NAV), [HOME, SETTINGS]);
 }
 
 #[test]

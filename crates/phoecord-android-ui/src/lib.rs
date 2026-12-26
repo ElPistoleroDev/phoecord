@@ -1,12 +1,12 @@
 //! Phase 5, 5.4.1. PhoeCord's row in Discord's settings on Android and the page behind it, with a
-//! switch for each plugin.
+//! switch for each plugin and a page of its own for each that has settings.
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! Phoenix's Rust draws by batches of operations on numbered views ([`ops`]), and Java sends back
 //! what happens to them. [`Screens::on_ops`] puts our row into the batch that draws the list of
 //! settings, [`Screens::on_dispatch`] takes the events of our views out before Rust sees them,
-//! and [`Screens::run`] gives the batches that open, change and close the page.
+//! and [`Screens::run`] gives the batches that open, change and close the pages.
 //!
 //! Nothing here knows about JNI or threads of Android, so all of it is tested on a desktop.
 //!
@@ -45,14 +45,70 @@ pub struct Plugin {
     pub name: String,
     pub description: String,
     pub on: bool,
+    /// With any, its row opens a page for them.
+    pub settings: Vec<Setting>,
+}
+
+/// One setting of a plugin, as text: what the values are only the caller knows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    pub control: Control,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Control {
+    Switch(bool),
+    /// One of `options`; `None`: what is set is none of them.
+    Choice {
+        options: Vec<String>,
+        chosen: Option<usize>,
+    },
+    /// A number with a button for less and one for more, as far as there is.
+    Number {
+        value: String,
+        less: bool,
+        more: bool,
+    },
+    /// Only shown, with a line that says where it is changed.
+    Fixed {
+        value: String,
+        note: String,
+    },
+}
+
+/// What a press does to a setting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Switch(bool),
+    /// The option with this place.
+    Choose(usize),
+    Less,
+    More,
 }
 
 /// What a press on one of our views asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     Open,
-    Close,
-    Switch { id: String, on: bool },
+    /// The settings of a plugin.
+    Options {
+        id: String,
+    },
+    /// Of our pages the first `keep` stay.
+    Back {
+        keep: usize,
+    },
+    Switch {
+        id: String,
+        on: bool,
+    },
+    Set {
+        id: String,
+        key: String,
+        change: Change,
+    },
 }
 
 /// What is left of a `nativeDispatch` array.
@@ -99,7 +155,7 @@ struct Guest {
     navigators: Navigators,
     entry: Option<Entry>,
     /// Only while there is an entry.
-    page: Option<Page>,
+    shown: Option<Shown>,
     jobs: VecDeque<Job>,
     /// How many numbers from [`FIRST_ID`] on are used.
     used: i32,
@@ -120,11 +176,44 @@ struct Entry {
     palette: Palette,
 }
 
-struct Page {
+impl Entry {
+    fn look<'k>(&self, keys: &'k Keys) -> Look<'k> {
+        Look {
+            k: keys,
+            palette: self.palette,
+        }
+    }
+}
+
+/// Our pages, on top of Rust's.
+struct Shown {
     navigator: i32,
+    /// The plugins, then the settings of one. Never empty.
+    pages: Vec<Page>,
+}
+
+struct Page {
     built: Built,
-    /// Each plugin's id and the state its switch shows.
-    rows: Vec<(String, bool)>,
+    kind: PageKind,
+    /// As its views show them.
+    plugins: Vec<Plugin>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PageKind {
+    Plugins,
+    /// Of the only plugin in [`Page::plugins`].
+    Options,
+}
+
+impl Shown {
+    fn roots(&self) -> impl Iterator<Item = i32> {
+        self.pages.iter().map(|page| page.built.root)
+    }
+
+    fn ids(self) -> impl Iterator<Item = i32> {
+        self.pages.into_iter().flat_map(|page| page.built.ids)
+    }
 }
 
 /// A batch with some places changed and the rest as it stands.
@@ -193,7 +282,7 @@ impl Screens {
             Some(id) => self.guests.get_mut(&id)?,
         };
         let (keys, log) = (self.keys.as_ref(), &mut self.log);
-        let ours = g.entry.is_some() || g.page.is_some();
+        let ours = g.entry.is_some() || g.shown.is_some();
         let settings = keys.filter(|_| memmem::find(batch, LOGOUT.as_bytes()).is_some());
         let navigator = navigators::may_make_one(batch)
             || (g.navigators.ids()).any(|id| ops::may_change_children(batch, id));
@@ -210,7 +299,7 @@ impl Screens {
             log.say("settings page: a batch of drawing operations cannot be read".into());
             // What it did to the lists we follow is not known. The way back from our page is kept.
             g.navigators
-                .forget(g.page.as_ref().map(|page| page.navigator));
+                .forget(g.shown.as_ref().map(|shown| shown.navigator));
             g.off |= ours || settings.is_some();
             return None;
         };
@@ -243,7 +332,7 @@ impl Screens {
         let Some(keys) = &self.keys else {
             return Rest::Same;
         };
-        if g.entry.is_none() && g.page.is_none() {
+        if g.entry.is_none() && g.shown.is_none() {
             return Rest::Same;
         }
         let Some(records) = frame.strip_prefix(&BATCH) else {
@@ -294,19 +383,10 @@ impl Screens {
         let mut ops = Vec::new();
         match job {
             Job::Open => g.open(keys, plugins, &mut ops, &mut self.log),
-            Job::Close => {
-                if let Some(page) = g
-                    .page
-                    .take_if(|p| g.navigators.pages(p.navigator).is_some())
-                {
-                    ops.extend(g.back_to_rust(keys, &page));
-                    ops.push(Op::Delete {
-                        ids: page.built.ids,
-                    });
-                }
-            }
-            Job::Switch { .. } if g.off => {}
-            Job::Switch { .. } => g.show(keys, plugins, &mut ops),
+            Job::Options { id } => g.open_options(keys, id, plugins, &mut ops),
+            Job::Back { keep } => g.back(keys, *keep, &mut ops),
+            Job::Switch { .. } | Job::Set { .. } if g.off => {}
+            Job::Switch { .. } | Job::Set { .. } => g.show(keys, plugins, &mut ops),
         }
         (!ops.is_empty()).then(|| ops::encode(&ops))
     }
@@ -314,7 +394,7 @@ impl Screens {
     /// The last batch of [`Screens::run`] did not reach Java: what is on the screen is not known.
     pub fn failed(&mut self, guest: i64) {
         if let Some(g) = self.guests.get_mut(&guest) {
-            g.page = None;
+            g.shown = None;
             g.jobs.clear();
             g.off = true;
         }
@@ -491,14 +571,14 @@ impl Guest {
             out: Vec::new(),
         };
         for (range, op) in ops {
-            let page_on = self.page.as_ref().map(|page| page.navigator);
+            let ours_on = self.shown.as_ref().map(|shown| shown.navigator);
             match op {
                 Op::Children { id, .. } | Op::ChildEdits { id, .. }
                     if self.entry.as_ref().is_some_and(|e| e.list == *id) =>
                 {
                     self.list_changed(op, range, &mut fresh, &mut splice, log);
                 }
-                Op::Children { id, .. } | Op::ChildEdits { id, .. } if page_on == Some(*id) => {
+                Op::Children { id, .. } | Op::ChildEdits { id, .. } if ours_on == Some(*id) => {
                     let before = self.pages(*id).cloned();
                     self.navigators.follow(op);
                     let now = self.pages(*id).cloned();
@@ -508,32 +588,34 @@ impl Guest {
                         self.off = true;
                         continue;
                     };
-                    if let Some(page) = self.page.take_if(|_| !same) {
-                        dead.extend(page.built.ids);
+                    if let Some(shown) = self.shown.take_if(|_| !same) {
+                        dead.extend(shown.ids());
                     }
-                    ids.extend(self.page.as_ref().map(|page| page.built.root));
+                    ids.extend(self.shown.iter().flat_map(Shown::roots));
                     splice.put(range.start, range.end, &[Op::Children { id: *id, ids }]);
                     continue;
                 }
-                Op::Update { id, props } if page_on == Some(*id) => {
+                Op::Update { id, props } if ours_on == Some(*id) => {
                     let index = keys.and_then(|k| ops::find(props, k.index)?.int());
                     let count = self.pages(*id).map_or(0, Vec::len);
                     if let (Some(index), Some(keys)) = (index, keys) {
                         if usize::try_from(index).is_ok_and(|i| i + 1 == count) {
-                            // Rust says again where it is; we are one further.
-                            splice.put(range.end, range.end, &[index_op(keys, *id, count)]);
-                        } else if let Some(page) = self.page.take() {
-                            splice.put(range.start, range.start, &self.back_to_rust(keys, &page));
-                            dead.extend(page.built.ids);
+                            // Rust says again where it is; we are further.
+                            let ours = self.shown.as_ref().map_or(0, |shown| shown.pages.len());
+                            let last = index_op(keys, *id, (count + ours).saturating_sub(1));
+                            splice.put(range.end, range.end, &[last]);
+                        } else if let Some(shown) = self.shown.take() {
+                            let ops = self.on_top(keys, shown.navigator, []);
+                            splice.put(range.start, range.start, &ops);
+                            dead.extend(shown.ids());
                         }
                     }
                 }
                 Op::Delete { ids } => {
                     let entry = self.entry.take_if(|e| ids.contains(&e.list));
-                    let page = self.page.take_if(|p| ids.contains(&p.navigator));
-                    let gone = entry.map(|e| e.built).into_iter();
-                    let gone = gone.chain(page.map(|p| p.built));
-                    let gone: Vec<i32> = gone.flat_map(|built| built.ids).collect();
+                    let shown = self.shown.take_if(|s| ids.contains(&s.navigator));
+                    let mut gone = entry.map(|e| e.built.ids).unwrap_or_default();
+                    gone.extend(shown.into_iter().flat_map(Shown::ids));
                     if !gone.is_empty() {
                         let ids = ids.iter().copied().chain(gone).collect();
                         splice.put(range.start, range.end, &[Op::Delete { ids }]);
@@ -544,12 +626,12 @@ impl Guest {
             self.navigators.follow(op);
         }
         let end = batch.len();
-        // Without Settings there is nothing our page belongs to.
+        // Without Settings there is nothing our pages belong to.
         if let (Some(keys), None) = (keys, &self.entry)
-            && let Some(page) = self.page.take()
+            && let Some(shown) = self.shown.take()
         {
-            splice.put(end, end, &self.back_to_rust(keys, &page));
-            dead.extend(page.built.ids);
+            splice.put(end, end, &self.on_top(keys, shown.navigator, []));
+            dead.extend(shown.ids());
         }
         if !dead.is_empty() {
             splice.put(end, end, &[Op::Delete { ids: dead }]);
@@ -587,14 +669,39 @@ impl Guest {
         splice.put(range.start, range.end, &put);
     }
 
-    /// Takes the page off its navigator. Its views are still there afterwards.
-    fn back_to_rust(&self, keys: &Keys, page: &Page) -> Vec<Op<'static>> {
-        let id = page.navigator;
-        let Some(ids) = self.pages(id).cloned() else {
+    /// Puts `ours`, and no other page of ours, on top of Rust's pages and shows the last. Views
+    /// taken off the navigator are still there afterwards.
+    fn on_top(
+        &self,
+        keys: &Keys,
+        navigator: i32,
+        ours: impl IntoIterator<Item = i32>,
+    ) -> Vec<Op<'static>> {
+        let Some(mut ids) = self.pages(navigator).cloned() else {
             return Vec::new();
         };
+        ids.extend(ours);
         let index = ids.len().saturating_sub(1);
-        vec![Op::Children { id, ids }, index_op(keys, id, index)]
+        vec![
+            Op::Children { id: navigator, ids },
+            index_op(keys, navigator, index),
+        ]
+    }
+
+    fn back(&mut self, keys: &Keys, keep: usize, ops: &mut Vec<Op<'static>>) {
+        let Some(mut shown) = self.shown.take() else {
+            return;
+        };
+        if keep >= shown.pages.len() || self.pages(shown.navigator).is_none() {
+            self.shown = Some(shown);
+            return;
+        }
+        let gone = shown.pages.split_off(keep);
+        ops.extend(self.on_top(keys, shown.navigator, shown.roots()));
+        ops.push(Op::Delete {
+            ids: gone.into_iter().flat_map(|page| page.built.ids).collect(),
+        });
+        self.shown = Some(shown).filter(|shown| !shown.pages.is_empty());
     }
 
     /// Whether `frame` is an event of a view of ours, which Rust must not see.
@@ -609,90 +716,144 @@ impl Guest {
             }
             return true;
         }
-        let on = self.page.as_ref().map(|page| page.navigator);
-        if on != Some(view) || event != keys.navigate {
+        let shown = self.shown.as_ref().filter(|s| s.navigator == view);
+        let Some(ours) = shown.map(|s| s.pages.len()) else {
+            return false;
+        };
+        if event != keys.navigate {
             return false;
         }
-        // The user went back by a gesture. Our page is one behind Rust's last.
+        // The user went back by a gesture. Our pages are behind Rust's last.
         let count = self.pages(view).map_or(0, Vec::len);
+        let last = (count + ours).saturating_sub(1);
         let index = payload.field(keys.index).and_then(Value::int);
         let index = index.and_then(|i| usize::try_from(i).ok());
-        let index = index.unwrap_or(count.saturating_sub(1));
-        if index < count {
-            self.jobs.push_back(Job::Close);
+        let index = index.unwrap_or(last.saturating_sub(1));
+        if index < last {
+            let keep = (index + 1).saturating_sub(count);
+            self.jobs.push_back(Job::Back { keep });
         }
-        // Further back than one page: that part is Rust's.
+        // Further back than our pages: that part is Rust's.
         index + 1 >= count
     }
 
     fn pressed(&self, view: i32) -> Option<Job> {
-        let built = [
-            self.entry.as_ref().map(|e| &e.built),
-            self.page.as_ref().map(|p| &p.built),
-        ];
-        let mark = built.into_iter().flatten().find_map(|b| b.mark_of(view))?;
-        Some(match mark {
-            Mark::Entry => Job::Open,
-            Mark::Back => Job::Close,
-            Mark::Row(at) | Mark::Track(at) | Mark::Knob(at) => {
-                let (id, on) = self.page.as_ref()?.rows.get(at)?;
-                Job::Switch {
-                    id: id.clone(),
-                    on: !on,
-                }
+        if let Some(entry) = &self.entry
+            && entry.built.mark_of(view).is_some()
+        {
+            return Some(Job::Open);
+        }
+        let mut pages = self.shown.iter().flat_map(|s| &s.pages).enumerate();
+        let (keep, page, mark) =
+            pages.find_map(|(at, page)| Some((at, page, page.built.mark_of(view)?)))?;
+        if mark == Mark::Back {
+            return Some(Job::Back { keep });
+        }
+        if page.kind == PageKind::Plugins {
+            let plugin = page.plugins.get(mark.row()?)?;
+            let id = plugin.id.clone();
+            return Some(match mark {
+                Mark::Open(_) => Job::Options { id },
+                _ => Job::Switch { id, on: !plugin.on },
+            });
+        }
+        let plugin = page.plugins.first()?;
+        let setting = plugin.settings.get(mark.row()?)?;
+        let change = match (mark, &setting.control) {
+            (Mark::Option(_, at), Control::Choice { chosen, .. }) if *chosen != Some(at) => {
+                Change::Choose(at)
             }
+            (Mark::Less(_), Control::Number { less: true, .. }) => Change::Less,
+            (Mark::More(_), Control::Number { more: true, .. }) => Change::More,
+            (_, Control::Switch(on)) => Change::Switch(!on),
+            _ => return None,
+        };
+        Some(Job::Set {
+            id: plugin.id.clone(),
+            key: setting.key.clone(),
+            change,
         })
     }
 
     fn open(&mut self, keys: &Keys, plugins: &[Plugin], ops: &mut Vec<Op<'static>>, log: &mut Log) {
-        if self.off || self.page.is_some() {
+        if self.off || self.shown.is_some() {
             return;
         }
         let Some(entry) = &self.entry else { return };
         let navigator = entry.navigator;
-        let Some(mut ids) = self.pages(navigator).cloned() else {
+        if self.pages(navigator).is_none() {
             log.say("settings page: the pages under Settings are not known any more".into());
             return;
-        };
-        let look = Look {
-            k: keys,
-            palette: entry.palette,
-        };
-        let node = look.page(&entry.header, plugins);
+        }
+        let node = entry.look(keys).page(&entry.header, plugins);
         let built = self.build(node, ops);
-        let index = ids.len();
-        ids.push(built.root);
-        ops.push(Op::Children { id: navigator, ids });
-        ops.push(index_op(keys, navigator, index));
-        self.page = Some(Page {
-            navigator,
+        ops.extend(self.on_top(keys, navigator, [built.root]));
+        let page = Page {
             built,
-            rows: plugins.iter().map(|p| (p.id.clone(), p.on)).collect(),
+            kind: PageKind::Plugins,
+            plugins: plugins.to_vec(),
+        };
+        self.shown = Some(Shown {
+            navigator,
+            pages: vec![page],
         });
     }
 
-    /// Moves the switches that are not where `plugins` says.
-    fn show(&mut self, keys: &Keys, plugins: &[Plugin], ops: &mut Vec<Op<'static>>) {
-        let (Some(entry), Some(page)) = (&self.entry, &mut self.page) else {
+    /// The page with the settings of the plugin `id`, on top of the one with the plugins.
+    fn open_options(
+        &mut self,
+        keys: &Keys,
+        id: &str,
+        plugins: &[Plugin],
+        ops: &mut Vec<Op<'static>>,
+    ) {
+        let plugin = plugins.iter().find(|p| p.id == id);
+        let plugin = plugin.filter(|p| !self.off && !p.settings.is_empty());
+        let (Some(plugin), Some(entry)) = (plugin, &self.entry) else {
             return;
         };
-        let look = Look {
-            k: keys,
-            palette: entry.palette,
+        let shown = self.shown.as_ref().filter(|s| s.pages.len() == 1);
+        let Some(navigator) = shown.map(|s| s.navigator) else {
+            return;
         };
-        for (at, (id, shown)) in page.rows.iter_mut().enumerate() {
-            let Some(plugin) = plugins.iter().find(|p| p.id == *id && p.on != *shown) else {
-                continue;
-            };
-            *shown = plugin.on;
-            let parts = [
-                (Mark::Row(at), look.checked(plugin.on)),
-                (Mark::Track(at), look.track(plugin.on)),
-                (Mark::Knob(at), look.knob(plugin.on)),
-            ];
-            for (mark, props) in parts {
-                let id = page.built.id_of(mark);
-                ops.extend(id.map(|id| Op::Update { id, props }));
+        if self.pages(navigator).is_none() {
+            return;
+        }
+        let node = entry.look(keys).options(&entry.header, plugin);
+        let built = self.build(node, ops);
+        let Some(shown) = &mut self.shown else { return };
+        shown.pages.push(Page {
+            built,
+            kind: PageKind::Options,
+            plugins: vec![plugin.clone()],
+        });
+        let roots: Vec<i32> = shown.roots().collect();
+        ops.extend(self.on_top(keys, navigator, roots));
+    }
+
+    /// Changes what does not look as `plugins` says.
+    fn show(&mut self, keys: &Keys, plugins: &[Plugin], ops: &mut Vec<Op<'static>>) {
+        let (Some(entry), Some(shown)) = (&self.entry, &mut self.shown) else {
+            return;
+        };
+        let look = entry.look(keys);
+        for page in &mut shown.pages {
+            for (at, old) in page.plugins.iter_mut().enumerate() {
+                let Some(new) = plugins.iter().find(|p| p.id == old.id && *p != old) else {
+                    continue;
+                };
+                let state = |plugin: &Plugin| match page.kind {
+                    PageKind::Plugins => look.switched(at, plugin.on),
+                    PageKind::Options => look.state(&plugin.settings),
+                };
+                let before = state(old);
+                for (mark, props) in state(new) {
+                    if !before.contains(&(mark, props.clone())) {
+                        let id = page.built.id_of(mark);
+                        ops.extend(id.map(|id| Op::Update { id, props }));
+                    }
+                }
+                *old = new.clone();
             }
         }
     }

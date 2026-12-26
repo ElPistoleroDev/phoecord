@@ -6,9 +6,9 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::Plugin;
 use crate::keys::Keys;
 use crate::ops::{Op, Props, Value, find};
+use crate::{Control, Plugin, Setting};
 
 const TITLE: &str = "PhoeCord";
 
@@ -182,11 +182,45 @@ pub enum Mark {
     /// Opens the page.
     Entry,
     Back,
-    /// The row of the plugin with this place in the list, its switch, and the switch's knob.
+    /// Opens the settings of the plugin with this place in the list.
+    Open(usize),
+    /// What switches the plugin or setting with this place, its switch, and the switch's knob.
     Row(usize),
     Track(usize),
     Knob(usize),
+    /// Of the setting with this place: the option with that one, and the circle in front of it.
+    Option(usize, usize),
+    Circle(usize, usize),
+    /// The buttons beside a number, their signs, and the number.
+    Less(usize),
+    More(usize),
+    LessSign(usize),
+    MoreSign(usize),
+    Number(usize),
 }
+
+impl Mark {
+    /// The place of the plugin or setting it belongs to.
+    pub fn row(self) -> Option<usize> {
+        match self {
+            Mark::Entry | Mark::Back => None,
+            Mark::Open(at)
+            | Mark::Row(at)
+            | Mark::Track(at)
+            | Mark::Knob(at)
+            | Mark::Option(at, _)
+            | Mark::Circle(at, _)
+            | Mark::Less(at)
+            | Mark::More(at)
+            | Mark::LessSign(at)
+            | Mark::MoreSign(at)
+            | Mark::Number(at) => Some(at),
+        }
+    }
+}
+
+/// The properties of views of ours that change with what they show.
+pub type State = Vec<(Mark, Props<'static>)>;
 
 pub struct Node {
     kind: &'static str,
@@ -413,30 +447,242 @@ impl Look<'_> {
         vec![(self.k.checked, Value::Bool(on))]
     }
 
+    /// The views of a switch and what they look like.
+    pub fn switched(&self, at: usize, on: bool) -> State {
+        vec![
+            (Mark::Row(at), self.checked(on)),
+            (Mark::Track(at), self.track(on)),
+            (Mark::Knob(at), self.knob(on)),
+        ]
+    }
+
+    /// A name and what is said about it, in the space the rest of the row leaves.
+    fn texts(&self, name: &str, more: &[&str]) -> Node {
+        let k = self.k;
+        let mut kids = vec![self.label(name, 16.0, self.palette.text, Vec::new())];
+        let more = more.iter();
+        kids.extend(more.map(|text| self.label(text, 12.0, self.palette.muted, Vec::new())));
+        let props = vec![(k.flex, dp(1.0)), (k.align, word("stretch"))];
+        self.view("column", props, kids)
+    }
+
+    /// A row that switches something wherever it is pressed.
+    fn switch_row(&self, at: usize, id: &str, label: &str, texts: Node, on: bool) -> Node {
+        let margin = vec![(self.k.margin, Value::Rect([18.0, 0.0, 0.0, 0.0]))];
+        let switch = self.view("column", margin, vec![self.switch(at, on)]);
+        let mut row = self.row("switch", id, label, vec![texts, switch]);
+        row.props.extend(self.checked(on));
+        row.marked(Mark::Row(at))
+    }
+
+    /// A part of a row that is pressed by itself.
+    fn part(&self, role: &'static str, id: &str, label: &str, kids: Vec<Node>) -> Node {
+        let k = self.k;
+        let props = vec![
+            (k.padding, Value::Rect([12.0; 4])),
+            (k.min_height, dp(56.0)),
+            (k.align, word("center")),
+            (k.active_background, Value::I64(self.palette.row_active)),
+            (k.role, word(role)),
+            (k.a11y_label, text(label)),
+            (k.a11y_id, text(&format!("phoecord.{id}"))),
+            (k.on, Value::List(vec![word("press")])),
+        ];
+        self.view("row", props, kids)
+    }
+
+    /// A row that is no button itself.
+    fn still(&self, direction: &'static str, more: Props<'static>, kids: Vec<Node>) -> Node {
+        let k = self.k;
+        let mut props = vec![
+            (k.width, word("fill")),
+            (k.background, Value::I64(self.palette.row)),
+        ];
+        props.extend(more);
+        self.view(direction, props, kids)
+    }
+
     fn plugin(&self, at: usize, plugin: &Plugin) -> Node {
         let k = self.k;
-        let colors = self.palette;
-        let texts = self.view(
-            "column",
-            vec![(k.flex, dp(1.0)), (k.align, word("stretch"))],
-            vec![
-                self.label(&plugin.name, 16.0, colors.text, Vec::new()),
-                self.label(&plugin.description, 12.0, colors.muted, Vec::new()),
-            ],
-        );
-        let switch = self.view(
-            "column",
-            vec![(k.margin, Value::Rect([18.0, 0.0, 0.0, 0.0]))],
-            vec![self.switch(at, plugin.on)],
-        );
+        let texts = self.texts(&plugin.name, &[&plugin.description]);
         let label = format!("{}, {}", plugin.name, plugin.description);
-        let mut row = self.row("switch", &plugin.id, &label, vec![texts, switch]);
-        row.props.extend(self.checked(plugin.on));
-        row.marked(Mark::Row(at))
+        if plugin.settings.is_empty() {
+            return self.switch_row(at, &plugin.id, &label, texts, plugin.on);
+        }
+        // Side by side, not one in the other: a press is for one of them only.
+        let chevron = self.image(ICON_CHEVRON, 12.0, self.palette.muted, [8.0, 0.0, 0.0, 0.0]);
+        let id = format!("options.{}", plugin.id);
+        let mut open = self.part("button", &id, &label, vec![texts, chevron]);
+        open.props.push((k.flex, dp(1.0)));
+        let switch = self.switch(at, plugin.on);
+        let mut toggle = self.part("switch", &plugin.id, &plugin.name, vec![switch]);
+        toggle.props.extend(self.checked(plugin.on));
+        self.still(
+            "row",
+            vec![(k.align, word("center"))],
+            vec![open.marked(Mark::Open(at)), toggle.marked(Mark::Row(at))],
+        )
     }
 
     /// The page with a row for each plugin.
     pub fn page(&self, header: &Header, plugins: &[Plugin]) -> Node {
+        let rows = plugins.iter().enumerate();
+        let rows = rows.map(|(at, p)| self.plugin(at, p)).collect();
+        let sections = vec![self.section(Some("Plugins"), rows)];
+        self.screen(header, TITLE, "phoecord.back", sections)
+    }
+
+    /// The page with the settings of one plugin, in their order; a choice has a group of its own.
+    pub fn options(&self, header: &Header, plugin: &Plugin) -> Node {
+        let mut sections =
+            vec![self.label(&plugin.description, 14.0, self.palette.muted, Vec::new())];
+        let mut rows = Vec::new();
+        for (at, setting) in plugin.settings.iter().enumerate() {
+            let id = format!("{}.{}", plugin.id, setting.key);
+            let Setting { label, control, .. } = setting;
+            match control {
+                Control::Switch(on) => {
+                    rows.push(self.switch_row(at, &id, label, self.texts(label, &[]), *on));
+                }
+                Control::Number { value, less, more } => {
+                    rows.push(self.number(at, &id, label, value, [*less, *more]));
+                }
+                Control::Fixed { value, note } => {
+                    let texts = self.texts(label, &[value, note]);
+                    let padding = vec![(self.k.padding, Value::Rect([12.0; 4]))];
+                    rows.push(self.still("row", padding, vec![texts]));
+                }
+                Control::Choice { options, chosen } => {
+                    if !rows.is_empty() {
+                        sections.push(self.section(None, std::mem::take(&mut rows)));
+                    }
+                    let options = options.iter().enumerate();
+                    let options = options
+                        .map(|(n, name)| self.option((at, n), &id, name, *chosen == Some(n)));
+                    sections.push(self.section(Some(label), options.collect()));
+                }
+            }
+        }
+        if !rows.is_empty() {
+            sections.push(self.section(None, rows));
+        }
+        self.screen(header, &plugin.name, "phoecord.options.back", sections)
+    }
+
+    /// One option of a choice, with a circle that is full when it is the chosen one.
+    fn option(&self, (at, n): (usize, usize), id: &str, name: &str, chosen: bool) -> Node {
+        let k = self.k;
+        let mut circle = vec![
+            (k.margin, Value::Rect([0.0, 0.0, 12.0, 0.0])),
+            (k.width, dp(20.0)),
+            (k.height, dp(20.0)),
+            (k.radius, dp(10.0)),
+            (k.border_width, dp(2.0)),
+            (k.a11y_hidden, YES),
+        ];
+        circle.extend(self.circle(chosen));
+        let circle = self.view("row", circle, Vec::new());
+        let kids = vec![circle.marked(Mark::Circle(at, n)), self.texts(name, &[])];
+        let mut row = self.row("button", &format!("{id}.{n}"), name, kids);
+        row.props.extend(self.checked(chosen));
+        row.marked(Mark::Option(at, n))
+    }
+
+    fn circle(&self, chosen: bool) -> Props<'static> {
+        let (fill, border) = if chosen {
+            (SWITCH_ON, SWITCH_ON)
+        } else {
+            (0, self.palette.muted)
+        };
+        vec![
+            (self.k.background, Value::I64(fill)),
+            (self.k.border_color, Value::I64(border)),
+        ]
+    }
+
+    fn number(&self, at: usize, id: &str, label: &str, value: &str, may: [bool; 2]) -> Node {
+        let k = self.k;
+        let sign = |name: &str, sign: &str, may: bool, mark: Mark| {
+            let props = vec![
+                (k.width, dp(40.0)),
+                (k.height, dp(40.0)),
+                (k.radius, dp(20.0)),
+                (k.background, Value::I64(self.palette.row)),
+                (k.active_background, Value::I64(self.palette.row_active)),
+                (k.align, word("center")),
+                (k.justify, word("center")),
+                (k.role, word("button")),
+                (k.a11y_label, text(&format!("{name}, {label}"))),
+                (
+                    k.a11y_id,
+                    text(&format!("phoecord.{id}.{}", name.to_lowercase())),
+                ),
+                (k.on, Value::List(vec![word("press")])),
+            ];
+            let color = self.sign_color(may);
+            let sign = self.label(sign, 20.0, color, Vec::new()).marked(mark);
+            self.view("row", props, vec![sign])
+        };
+        let less = sign("Less", "\u{2212}", may[0], Mark::LessSign(at)).marked(Mark::Less(at));
+        let more = sign("More", "+", may[1], Mark::MoreSign(at)).marked(Mark::More(at));
+        let value = self.label(value, 16.0, self.palette.text, Vec::new());
+        let middle = vec![
+            (k.width, dp(56.0)),
+            (k.align, word("center")),
+            (k.justify, word("center")),
+        ];
+        let middle = self.view("row", middle, vec![value.marked(Mark::Number(at))]);
+        let props = vec![
+            (k.padding, Value::Rect([12.0; 4])),
+            (k.align, word("center")),
+        ];
+        let texts = self.texts(label, &[]);
+        self.still("row", props, vec![texts, less, middle, more])
+    }
+
+    /// A button at the end of what is allowed is pale.
+    fn sign_color(&self, may: bool) -> i64 {
+        if may {
+            self.palette.text
+        } else {
+            self.palette.muted & 0x00ff_ffff | 0x6000_0000
+        }
+    }
+
+    /// All that changes on a page of [`Look::options`].
+    pub fn state(&self, settings: &[Setting]) -> State {
+        let k = self.k;
+        let color = |may| vec![(k.color, Value::I64(self.sign_color(may)))];
+        let mut state = State::new();
+        for (at, setting) in settings.iter().enumerate() {
+            match &setting.control {
+                Control::Switch(on) => state.extend(self.switched(at, *on)),
+                Control::Choice { options, chosen } => {
+                    for n in 0..options.len() {
+                        let chosen = *chosen == Some(n);
+                        state.push((Mark::Option(at, n), self.checked(chosen)));
+                        state.push((Mark::Circle(at, n), self.circle(chosen)));
+                    }
+                }
+                Control::Number { value, less, more } => {
+                    state.push((Mark::Number(at), vec![(k.text, text(value))]));
+                    state.push((Mark::LessSign(at), color(*less)));
+                    state.push((Mark::MoreSign(at), color(*more)));
+                }
+                Control::Fixed { .. } => {}
+            }
+        }
+        state
+    }
+
+    /// A page of ours: `sections` that scroll under a header with an arrow and `title`.
+    fn screen(
+        &self,
+        header: &Header,
+        title: &str,
+        back: &'static str,
+        sections: Vec<Node>,
+    ) -> Node {
         let k = self.k;
         let colors = self.palette;
         let height = header.height.clone().unwrap_or(dp(64.0));
@@ -444,8 +690,6 @@ impl Look<'_> {
             .padding
             .clone()
             .unwrap_or(Value::Rect([6.0, 8.0, 6.0, 0.0]));
-        let rows = plugins.iter().enumerate();
-        let rows = rows.map(|(at, p)| self.plugin(at, p)).collect();
 
         // Under the header, which lies over the page.
         let space = self.column("stretch", vec![(k.height, height.clone())], Vec::new());
@@ -455,7 +699,7 @@ impl Look<'_> {
                 (k.padding, Value::Rect([16.0, 24.0, 16.0, 16.0])),
                 (k.gap, dp(24.0)),
             ],
-            vec![self.section(Some("Plugins"), rows)],
+            sections,
         );
         let scroll = Node {
             kind: "scroll",
@@ -473,15 +717,15 @@ impl Look<'_> {
                     (k.justify, word("center")),
                     (k.role, word("button")),
                     (k.a11y_label, word("Back")),
-                    (k.a11y_id, word("phoecord.back")),
+                    (k.a11y_id, word(back)),
                     (k.hit_slop, dp(8.0)),
                     (k.on, Value::List(vec![word("press")])),
                 ],
                 vec![self.image(ICON_BACK, 24.0, colors.muted, [0.0; 4])],
             )
             .marked(Mark::Back);
-        let title = self.label(
-            TITLE,
+        let name = self.label(
+            title,
             18.0,
             colors.text,
             vec![
@@ -504,7 +748,7 @@ impl Look<'_> {
                 (k.align, word("center")),
                 (k.background, Value::I64(colors.page)),
             ],
-            vec![back, title],
+            vec![back, name],
         );
         let body = self.column(
             "start",
@@ -520,7 +764,7 @@ impl Look<'_> {
             vec![
                 (k.full_screen_back, YES),
                 (k.uikit_push, YES),
-                (k.pane_title, word(TITLE)),
+                (k.pane_title, text(title)),
                 (k.width, word("fill")),
                 (k.height, word("fill")),
             ],
