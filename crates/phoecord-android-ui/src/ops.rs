@@ -319,27 +319,77 @@ pub fn decode(batch: &[u8]) -> Option<Vec<(Range<usize>, Op<'_>)>> {
     Some(ops)
 }
 
-/// Where [`decode`] stops in `batch`, for the log: numbers only, nothing of what is on the screen.
-pub fn stops_at(batch: &[u8]) -> String {
+/// What the bytes of an operation we do not know look like, enough to tell its form: those below
+/// 16 as one hex digit, which are operations, kinds of values, small numbers and the upper bytes
+/// of lengths and views; every other one as `x`. A letter or digit of a text is never below 16.
+fn map(bytes: &[u8]) -> String {
+    let shown = bytes.iter().map(|byte| match byte {
+        0..16 => char::from(b"0123456789abcdef"[usize::from(*byte)]),
+        _ => 'x',
+    });
+    shown.collect()
+}
+
+/// Bytes of the operation where a batch cannot be read, and of the one before it, in [`map`].
+const MAPPED: usize = 96;
+const MAPPED_BEFORE: usize = 32;
+
+/// Lines about batches that cannot be read: some for each operation they stop at, so that one
+/// that comes all the time does not keep the others out.
+#[derive(Default)]
+pub struct Unread(Vec<(Option<u8>, usize)>);
+
+impl Unread {
+    const EACH: usize = 4;
+    const OPERATIONS: usize = 6;
+
+    /// Where `batch` stops, if that is still worth a line.
+    pub fn line(&mut self, batch: &[u8]) -> Option<String> {
+        let (operation, text) = stops_at(batch);
+        let at = self.0.iter().position(|(known, _)| *known == operation);
+        let at = match at {
+            Some(at) => at,
+            None if self.0.len() < Self::OPERATIONS => {
+                self.0.push((operation, 0));
+                self.0.len() - 1
+            }
+            None => return None,
+        };
+        let times = &mut self.0[at].1;
+        *times += 1;
+        (*times <= Self::EACH).then_some(text)
+    }
+}
+
+/// Where [`decode`] stops in `batch`, for the log: the operation, and numbers and a [`map`] about
+/// it, nothing of what is on the screen.
+fn stops_at(batch: &[u8]) -> (Option<u8>, String) {
     let mut reader = Reader::new(batch);
     let version = reader.u8();
     if version != Some(VERSION) {
-        return format!("version {version:?}");
+        return (None, format!("version {version:?}"));
     }
-    let mut before = None;
+    let mut before: Option<Range<usize>> = None;
     while reader.left() > 0 {
         let from = reader.at;
         reader.kind = None;
         if reader.op().is_none() {
             let (op, value) = (batch[from], reader.kind);
             let (at, len) = (reader.at - from, batch.len() - from);
-            return format!(
-                "operation {op} after {before:?}, last value kind {value:?}, at byte {at} of {len}"
+            let last = before.map_or(&[][..], |range| &batch[range]);
+            let (number, size) = (last.first().copied(), last.len());
+            let end = &last[size.saturating_sub(MAPPED_BEFORE)..];
+            let text = format!(
+                "operation {op} after {number:?}, last value kind {value:?}, at byte {at} of \
+                 {len}; bytes {}; before it {size}, the last {}",
+                map(&batch[from..batch.len().min(from + MAPPED)]),
+                map(end),
             );
+            return (Some(op), text);
         }
-        before = Some(batch[from]);
+        before = Some(from..reader.at);
     }
-    "nowhere".into()
+    (None, "nowhere".into())
 }
 
 /// One value that takes all of `bytes`.
@@ -577,15 +627,17 @@ mod tests {
         assert_eq!(decode(&[]), None);
         assert_eq!(decode(&[2, 8]), None, "another version");
         assert_eq!(decode(&[1, 11]), None, "another operation");
-        assert_eq!(stops_at(&[2, 8]), "version Some(2)");
+        assert_eq!(stops_at(&[2, 8]), (None, "version Some(2)".into()));
         assert_eq!(
-            stops_at(&[1, 8, 11, 0]),
-            "operation 11 after Some(8), last value kind None, at byte 1 of 2"
+            stops_at(&[1, 8, 11, 0]).1,
+            "operation 11 after Some(8), last value kind None, at byte 1 of 2; bytes b0; before \
+             it 1, the last 8"
         );
         // An update of view 1 whose only value has a kind nobody knows.
         assert_eq!(
-            stops_at(&[1, 2, 1, 0, 0, 0, 1, 0, 5, 0, 99]),
-            "operation 2 after None, last value kind Some(99), at byte 10 of 10"
+            stops_at(&[1, 2, 1, 0, 0, 0, 1, 0, 5, 0, 99]).1,
+            "operation 2 after None, last value kind Some(99), at byte 10 of 10; bytes \
+             210001050x; before it 0, the last "
         );
         // Four thousand million children, and a value nested without end.
         assert_eq!(decode(&[1, 3, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f]), None);
@@ -593,6 +645,41 @@ mod tests {
         deep.extend([7, 1, 0, 0, 0].repeat(100_000));
         deep.push(0);
         assert_eq!(decode(&deep), None);
+    }
+
+    /// As it was seen live: a 12 behind a change of children.
+    #[test]
+    fn a_batch_with_an_unknown_operation_is_described_without_its_texts() {
+        let edits = vec![Edit {
+            keep: 3,
+            del: 0,
+            ins: vec![0x1234],
+        }];
+        let mut batch = encode(&[Op::ChildEdits { id: 0x2345, edits }]);
+        batch.push(12);
+        batch.extend(0x2345_i32.to_le_bytes());
+        batch.extend([6, 9, 0, 0, 0]);
+        batch.extend(b"Ann 1234\xc3");
+        assert_eq!(decode(&batch), None);
+        let mut unread = Unread::default();
+        assert_eq!(
+            unread.line(&batch).unwrap(),
+            "operation 12 after Some(10), last value kind None, at byte 1 of 19; bytes \
+             cxx0069000xxxxxxxxx; before it 25, the last axx001000300000001000xx00"
+        );
+        // Whatever stands in a text, only its length is seen.
+        let visible: Vec<u8> = (16..=255).collect();
+        assert!(map(&visible).bytes().all(|b| b == b'x'));
+
+        // One that comes all the time leaves room for another.
+        let more = (0..100).filter_map(|_| unread.line(&batch)).count();
+        assert_eq!(more, Unread::EACH - 1);
+        assert!(unread.line(&[1, 11, 0]).is_some());
+        let lines = (13..=255).filter_map(|op| unread.line(&[1, op])).count();
+        assert_eq!(lines, Unread::OPERATIONS - 2);
+        // A long one is cut.
+        batch.extend(vec![b'a'; 100_000]);
+        assert!(stops_at(&batch).1.len() < 300);
     }
 
     #[test]

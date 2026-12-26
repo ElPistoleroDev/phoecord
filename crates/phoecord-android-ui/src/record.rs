@@ -8,7 +8,8 @@
 //! **What may be written.** Names of kinds, properties and events as Discord's program has them,
 //! kinds of values, counts, colours of a list of our own, and of a few properties the words of
 //! [`crate::words`]. Every other text is the word `text`. Whatever goes into a line is put there
-//! by [`Recorder::shape`], [`Recorder::describe`] or a count; no value of Discord's is kept in
+//! by [`Recorder::shape`], [`Recorder::describe`], a count, or, for a batch that cannot be read,
+//! [`ops::Unread`], which shows only bytes below 16; no value of Discord's is kept in
 //! memory longer than the call that brought it, but for the numbers of views and colours.
 //!
 //! **How much.** Only what is drawn within [`SCENE`] after something was pressed, each tree once,
@@ -135,6 +136,7 @@ pub struct Recorder {
     once: HashSet<String>,
     /// Views that were pressed or told us something, with the event.
     events: HashSet<String>,
+    unread: ops::Unread,
     out: Out,
 }
 
@@ -151,6 +153,7 @@ impl Recorder {
             trees: HashMap::new(),
             once: HashSet::new(),
             events: HashSet::new(),
+            unread: ops::Unread::default(),
             out: Out::default(),
         };
         let count = recorder.names.len();
@@ -235,6 +238,10 @@ impl Recorder {
             None => {
                 if let Some(scene) = &mut screen.scene {
                     scene.unread += 1;
+                }
+                // Here every batch is read, so this sees more of them than the settings page.
+                if let Some(stops) = self.unread.line(batch) {
+                    self.out.say(format!("not understood: {stops}"));
                 }
             }
         }
