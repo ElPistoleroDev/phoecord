@@ -170,6 +170,8 @@ impl State {
                 self.page = Page::Replace(ready);
                 None
             }
+            // Not asked for yet.
+            Event::Installed(Ok(Outcome::Unknown(_))) => None,
             Event::Installed(Err(problem)) => self.fail(problem.into()),
             Event::Replaced(Ok(())) => self.done(Done::Installed),
             Event::Recovered(Put::PhoeCord, Ok(())) => self.done(Done::Installed),
@@ -344,7 +346,7 @@ impl State {
             "waiting" => {
                 let mut look = demo_look(false);
                 if let Discord::Installed { version, .. } = look.state {
-                    look.state = Discord::Waiting(version);
+                    look.state = Discord::Waiting(version, Put::PhoeCord);
                 }
                 Page::Phone(look)
             }

@@ -26,6 +26,8 @@ pub enum Problem {
         version: String,
         folder: PathBuf,
     },
+    /// The files the user picked are not taken. The phone was only asked what it has.
+    Files(BadFiles),
     /// The Discord on the phone is no longer the one the APKs were made for.
     Changed,
     /// Bytes needed, and free ones if the phone told them.
@@ -56,6 +58,49 @@ impl Problem {
         } else {
             Self::File(error.to_string())
         }
+    }
+}
+
+/// Why Discord's APKs from this computer are not taken. A `String` is the name of a file, cleaned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BadFiles {
+    /// Neither an APK nor a plain archive with some, or damaged.
+    NotApk {
+        file: String,
+        why: String,
+    },
+    TooLarge,
+    /// Another app.
+    NotDiscord(String),
+    /// PhoeCord is in it already.
+    Patched(String),
+    /// Not signed, or changed since.
+    Signature {
+        file: String,
+        why: String,
+    },
+    /// Not the certificate of the Discord that was copied from a phone.
+    OtherCertificate,
+    /// The files are not all signed by the same one.
+    MixedCertificates(String),
+    MixedVersions,
+    /// Two files are the same part.
+    Twice(String),
+    NoBase,
+    /// The split for 64-bit ARM processors is not there.
+    NoArm64,
+    /// The phone's Discord has this split, and the files do not.
+    Missing(String),
+    /// Older than what the phone has; both versions.
+    Older {
+        files: String,
+        phone: String,
+    },
+}
+
+impl From<BadFiles> for Problem {
+    fn from(bad: BadFiles) -> Self {
+        Self::Files(bad)
     }
 }
 

@@ -207,7 +207,7 @@ impl App {
                 let button = Button::new(&label, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE);
                 button_row(ui, vec![button]).map(|_| Act::Install)
             }
-            Discord::Waiting(v) => {
+            Discord::Waiting(v, _) => {
                 self.android_step(ui, 3, "gui-android-install");
                 fact(ui, icon::DEVICE_MOBILE, &phone);
                 ui.add_space(theme::S3);
@@ -273,6 +273,7 @@ impl App {
             ),
             Step::Installing => ("gui-android-installing", None, None),
             Step::Removing => ("gui-android-removing", None, None),
+            Step::Reading | Step::Checking { .. } => ("gui-android-opening", None, None),
         };
         let line = match &vars {
             Some((done, total)) => self.tr.f(key, &[("done", done), ("total", total)]),
@@ -374,6 +375,7 @@ impl App {
                 let vars = [("version", &**version), ("folder", &*folder)];
                 return self.tr.f("gui-android-err-no-original", &vars);
             }
+            Problem::Files(bad) => return why("gui-android-err-file", &format!("{bad:?}")),
             Problem::Changed => "gui-android-err-changed",
             Problem::PhoneSpace { need, free } => {
                 let need = need.div_ceil(MB).to_string();

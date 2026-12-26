@@ -1,9 +1,11 @@
-//! What stays on this computer between runs: the original APKs, as they came from the phone, and
-//! a note for each phone whose Discord was removed and not replaced yet.
+//! What stays on this computer between runs: the original APKs, as they came from the phone or
+//! from the user's files, a note for each phone whose Discord was removed and not replaced yet, and
+//! who signed the Discord that phones had.
 //!
 //! ```text
 //! <folder>/originals/<versionCode>-<names' hash>/{base.apk, split_*.apk, kept.json}
 //! <folder>/waiting/<serial's hash>.json
+//! <folder>/discord-certificates.json
 //! ```
 //!
 //! Phones differ in the splits they get, hence the hash of the names. `kept.json` is written last
@@ -20,8 +22,10 @@ use tempfile::TempDir;
 
 use crate::answers::Version;
 use crate::command::ApkPath;
+use crate::steps::Put;
 
 const LIST: &str = "kept.json";
+const CERTIFICATES: &str = "discord-certificates.json";
 /// How many versions are kept; one is a quarter of a gigabyte.
 const KEEP: usize = 3;
 /// Unfinished folders older than this are of a run that ended badly.
@@ -32,10 +36,21 @@ pub struct Store {
     dir: PathBuf,
 }
 
+/// Where an original came from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Source {
+    /// Copied from a phone that had it installed.
+    #[default]
+    Phone,
+    /// The user's files.
+    Files,
+}
+
 /// One original Discord.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
     pub version: Version,
+    pub source: Source,
     id: String,
     dir: PathBuf,
     files: Vec<KeptFile>,
@@ -51,6 +66,8 @@ struct KeptFile {
 #[derive(Serialize, Deserialize)]
 struct List {
     version: Version,
+    #[serde(default)]
+    source: Source,
     files: Vec<KeptFile>,
 }
 
@@ -58,6 +75,9 @@ struct List {
 #[derive(Serialize, Deserialize)]
 struct Waiting {
     original: String,
+    /// What was to take its place.
+    #[serde(default)]
+    put: Put,
 }
 
 impl Kept {
@@ -77,7 +97,7 @@ impl Kept {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -180,6 +200,7 @@ impl Store {
         let whole = !list.files.is_empty() && list.files.iter().all(|f| named(f) && there(f));
         whole.then(|| Kept {
             version: list.version,
+            source: list.source,
             id: id.to_owned(),
             dir,
             files: list.files,
@@ -187,13 +208,20 @@ impl Store {
     }
 
     /// Keeps the APKs that lie in `from`, which is one of [`Store::work_dir`].
-    pub fn keep(&self, from: TempDir, version: &Version, names: &[&str]) -> io::Result<Kept> {
+    pub fn keep(
+        &self,
+        from: TempDir,
+        version: &Version,
+        names: &[&str],
+        source: Source,
+    ) -> io::Result<Kept> {
         let files = names
             .iter()
             .map(|name| describe(from.path(), name))
             .collect::<io::Result<Vec<_>>>()?;
         let list = List {
             version: version.clone(),
+            source,
             files,
         };
         write_json(&from.path().join(LIST), &list)?;
@@ -209,6 +237,7 @@ impl Store {
         let _ = from.keep();
         Ok(Kept {
             version: list.version,
+            source,
             id,
             dir,
             files: list.files,
@@ -221,7 +250,7 @@ impl Store {
             .into_iter()
             .flatten()
             .flatten()
-            .filter_map(|entry| read_waiting(&entry.path()))
+            .filter_map(|entry| Some(read_waiting(&entry.path())?.original))
             .collect();
         let mut others: Vec<(SystemTime, PathBuf)> = fs::read_dir(self.originals())
             .into_iter()
@@ -252,9 +281,10 @@ impl Store {
     }
 
     /// Notes that this phone's Discord is about to be removed.
-    pub fn set_waiting(&self, serial: &str, original: &Kept) -> io::Result<()> {
+    pub fn set_waiting(&self, serial: &str, original: &Kept, put: Put) -> io::Result<()> {
         let note = Waiting {
             original: original.id.clone(),
+            put,
         };
         write_json(&self.waiting_path(serial), &note)
     }
@@ -263,15 +293,44 @@ impl Store {
         let _ = fs::remove_file(self.waiting_path(serial));
     }
 
-    /// The original of the Discord this phone waits for.
-    pub fn waiting(&self, serial: &str) -> Option<Kept> {
-        self.open(&read_waiting(&self.waiting_path(serial))?)
+    /// The original of the Discord this phone waits for, and what was to be put on it.
+    pub fn waiting(&self, serial: &str) -> Option<(Kept, Put)> {
+        let note = read_waiting(&self.waiting_path(serial))?;
+        Some((self.open(&note.original)?, note.put))
+    }
+
+    /// The certificates of the originals that phones had, as SHA-256 in hex: what files from
+    /// elsewhere are compared with. They outlive the originals.
+    pub fn certificates(&self) -> Vec<String> {
+        fs::read(self.dir.join(CERTIFICATES))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn add_certificate(&self, certificate: String) -> io::Result<()> {
+        let mut all = self.certificates();
+        if all.contains(&certificate) {
+            return Ok(());
+        }
+        all.push(certificate);
+        write_json(&self.dir.join(CERTIFICATES), &all)
+    }
+
+    /// Every whole copy that came from a phone.
+    pub fn phone_originals(&self) -> Vec<Kept> {
+        fs::read_dir(self.originals())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| self.open(entry.file_name().to_str()?))
+            .filter(|kept| kept.source == Source::Phone)
+            .collect()
     }
 }
 
-fn read_waiting(path: &Path) -> Option<String> {
-    let note: Waiting = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    Some(note.original)
+fn read_waiting(path: &Path) -> Option<Waiting> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
 #[cfg(test)]
@@ -292,7 +351,9 @@ mod tests {
         for name in NAMES {
             fs::write(dir.path().join(name), format!("{name}{code}")).unwrap();
         }
-        store.keep(dir, &version(code), &NAMES).unwrap()
+        store
+            .keep(dir, &version(code), &NAMES, Source::Phone)
+            .unwrap()
     }
 
     #[test]
@@ -328,11 +389,37 @@ mod tests {
     }
 
     #[test]
+    fn notes_of_part_two_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let kept = keep(&store, 5);
+        let list = kept.dir.join(LIST);
+        let text = fs::read_to_string(&list).unwrap();
+        fs::write(&list, text.replace("\"source\": \"Phone\",", "")).unwrap();
+        assert_eq!(store.phone_originals(), std::slice::from_ref(&kept));
+        let note = format!("{{\"original\": \"{}\"}}", kept.id);
+        fs::create_dir_all(dir.path().join("waiting")).unwrap();
+        fs::write(store.waiting_path("serial"), note).unwrap();
+        assert_eq!(store.waiting("serial").unwrap(), (kept, Put::PhoeCord));
+    }
+
+    #[test]
+    fn a_certificate_is_kept_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        assert!(store.certificates().is_empty());
+        for name in ["a", "b", "a"] {
+            store.add_certificate(name.into()).unwrap();
+        }
+        assert_eq!(store.certificates(), ["a", "b"]);
+    }
+
+    #[test]
     fn old_copies_go_but_not_one_a_phone_waits_for() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
         let first = keep(&store, 1);
-        store.set_waiting("serial", &first).unwrap();
+        store.set_waiting("serial", &first, Put::Original).unwrap();
         for code in 2..=6 {
             std::thread::sleep(Duration::from_millis(20));
             keep(&store, code);
@@ -344,7 +431,7 @@ mod tests {
             [1, 2, 3, 4, 5, 6].map(there),
             [true, false, false, true, true, true]
         );
-        assert_eq!(store.waiting("serial").unwrap(), first);
+        assert_eq!(store.waiting("serial").unwrap(), (first, Put::Original));
         assert!(store.waiting("other").is_none());
         store.clear_waiting("serial");
         assert!(store.waiting("serial").is_none());
