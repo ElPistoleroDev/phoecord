@@ -327,7 +327,17 @@ async fn a_frozen_connection_does_not_pass_for_a_good_one() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn no_internet_and_a_sick_discord_are_not_a_block() {
     let (root, tls) = certificate(&NAMES);
-    let net_ = |d, r| net(root.clone(), d, r);
+    // Nothing here waits for a limit to run out. A loaded runner can take over `net`'s 1.5 s to
+    // answer, and one part that then fails beside two that are down reads as a block.
+    let net_ = |d, r| {
+        let mut net = net(root.clone(), d, r);
+        net.limits = Limits {
+            open: Duration::from_secs(30),
+            silence: Duration::from_secs(30),
+            whole: Duration::from_secs(60),
+        };
+        net
+    };
     // A port nobody listens on, kept by a socket that never will.
     let closed = tokio::net::TcpSocket::new_v4().unwrap();
     closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
