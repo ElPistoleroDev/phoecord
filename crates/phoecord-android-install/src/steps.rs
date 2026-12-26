@@ -52,16 +52,6 @@ const SPARE: u64 = 256 << 20;
 const OTHER_KEY: &str = "INSTALL_FAILED_UPDATE_INCOMPATIBLE";
 const NO_SPACE: &str = "INSTALL_FAILED_INSUFFICIENT_STORAGE";
 
-/// The SHA-256 of the certificate Discord signs its Android app with. Both the APKs of 359.24 from
-/// a phone and <https://discord.com/.well-known/assetlinks.json> name it.
-///
-/// That file names a second one for `com.discord`:
-/// `9903caadd39cb40b6a3ecb33c42cb885651dc4a8eaae27cc66569de86bddfc62`. I have never seen an APK
-/// signed with it, so it is not taken for Discord's here. An APK with it ends in the same question
-/// as any other: Discord may change its certificate one day, and nobody is locked out by that.
-pub const DISCORD_CERTIFICATE: &str =
-    "3c39d23cf9367849a5c699395647fe0e5bfea5a1f1f40d8c717ddc70f8bfa113";
-
 /// Where things are on this computer, and whose Discord is taken without a question.
 #[derive(Debug, Clone)]
 pub struct Installer {

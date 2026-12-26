@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::manifest::{self, Manifest};
-use crate::{ADDED_ENTRY, TARGET_ENTRY, apk, verify};
+use crate::{ADDED_ENTRY, DISCORD_CERTIFICATE, TARGET_ENTRY, apk, verify};
 
 /// An APK of `com.discord` that nobody changed since it was signed. By whom is for the caller to
 /// judge.
@@ -69,7 +69,7 @@ pub fn inspect(path: &Path) -> Result<Original, Unfit> {
     let has_library = archive.index_for_name(TARGET_ENTRY).is_some();
     let certificate = std::fs::File::open(path)
         .map_err(anyhow::Error::from)
-        .and_then(|mut file| verify::certificate(&mut file))
+        .and_then(|mut file| verify::certificate(&mut file, DISCORD_CERTIFICATE))
         .map_err(|error| Unfit::Signature(format!("{error:#}")))?;
     Ok(Original {
         split,
@@ -177,7 +177,7 @@ mod tests {
             }
             let good = inspect(&path).unwrap();
             let whole = fs::read(&path).unwrap();
-            let certificate = |bytes: &[u8]| verify::certificate(&mut Cursor::new(bytes));
+            let certificate = |bytes: &[u8]| verify::certificate(&mut Cursor::new(bytes), "");
             let block = fixtures::block(&whole);
             for at in 0..whole.len() {
                 let mut bytes = whole.clone();

@@ -4025,10 +4025,12 @@ version = "1.6.1"
 dependencies = [
  "anyhow",
  "dirs",
+ "getrandom 0.4.3",
  "object 0.41.1",
  "p12-keystore",
  "rcgen",
  "ring",
+ "rsa",
  "sha2",
  "tempfile",
  "x509-parser",

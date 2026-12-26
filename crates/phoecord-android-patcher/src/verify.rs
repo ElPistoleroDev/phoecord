@@ -12,6 +12,7 @@ use anyhow::{Context, bail, ensure};
 use ring::digest::{self, SHA256, SHA512};
 use ring::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
 use x509_parser::prelude::{FromDer, X509Certificate};
+use x509_parser::public_key::PublicKey;
 
 use crate::sign::{BLOCK_MAGIC, Contents, END_LEN, END_MAGIC, V2_ID};
 
@@ -21,7 +22,11 @@ const MAX_BLOCK: u64 = 16 << 20;
 const MAX_CENTRAL: u64 = 256 << 20;
 
 /// The SHA-256 of the certificate of the one who signed this APK.
-pub fn certificate<F: Read + Seek>(file: &mut F) -> anyhow::Result<[u8; 32]> {
+///
+/// RSA keys under 2048 bits can be broken with enough money and are not taken, except the one of
+/// the certificate `short_key_of` (SHA-256 in hex): Android itself goes on trusting such a key, and
+/// an app can hardly change it. A stranger's short key gets no such trust.
+pub fn certificate<F: Read + Seek>(file: &mut F, short_key_of: &str) -> anyhow::Result<[u8; 32]> {
     let end_at = file
         .seek(SeekFrom::End(0))?
         .checked_sub(END_LEN)
@@ -56,19 +61,29 @@ pub fn certificate<F: Read + Seek>(file: &mut F) -> anyhow::Result<[u8; 32]> {
 
     // The end record is digested as it was before the block moved the central directory.
     end[16..20].copy_from_slice(&u32::try_from(block_at)?.to_le_bytes());
+    let digest = digest::digest(&SHA256, signer.certificate);
+    let name: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let short = signer.rsa_bits.filter(|bits| *bits < 2048);
+    if let Some(bits) = short.filter(|bits| *bits < 1024 || name != short_key_of) {
+        bail!("its key is too short to be sure of: RSA with {bits} bits");
+    }
     let mut known = 0;
     for (id, bytes) in &signer.signatures {
-        let Some((algorithm, hash)) = algorithm(*id, &signer.key) else {
+        let Some((algorithm, hash)) = algorithm(*id, &signer.key, short.is_some()) else {
             continue;
         };
         ensure!(
             UnparsedPublicKey::new(algorithm, &signer.key)
                 .verify(signer.signed, bytes)
                 .is_ok(),
-            "its signature is wrong"
+            "its signature is wrong (algorithm {id:#06x}, {})",
+            match signer.rsa_bits {
+                Some(bits) => format!("RSA with {bits} bits"),
+                None => format!("a key of {} bytes", signer.key.len()),
+            }
         );
-        let digest = signer.digests.iter().find(|(of, _)| of == id);
-        let (_, digest) = digest.context("its signature is damaged")?;
+        let of_contents = signer.digests.iter().find(|(of, _)| of == id);
+        let (_, of_contents) = of_contents.context("its signature is damaged")?;
         let mut contents = Contents::new(hash);
         file.rewind()?;
         contents.add(&mut (&mut *file).take(block_at))?;
@@ -76,7 +91,7 @@ pub fn certificate<F: Read + Seek>(file: &mut F) -> anyhow::Result<[u8; 32]> {
         contents.add(&mut (&mut *file).take(central_len))?;
         contents.add(&mut &end[..])?;
         ensure!(
-            contents.finish()?.as_ref() == *digest,
+            contents.finish()?.as_ref() == *of_contents,
             "it was changed after it was signed"
         );
         known += 1;
@@ -91,9 +106,7 @@ pub fn certificate<F: Read + Seek>(file: &mut F) -> anyhow::Result<[u8; 32]> {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    Ok(digest::digest(&SHA256, signer.certificate)
-        .as_ref()
-        .try_into()?)
+    Ok(digest.as_ref().try_into()?)
 }
 
 fn read_at<F: Read + Seek>(file: &mut F, at: u64, bytes: &mut [u8]) -> anyhow::Result<()> {
@@ -140,6 +153,7 @@ struct Signer<'a> {
     certificate: &'a [u8],
     /// The certificate's public key without its frame.
     key: Vec<u8>,
+    rsa_bits: Option<usize>,
 }
 
 impl<'a> Signer<'a> {
@@ -176,6 +190,10 @@ impl<'a> Signer<'a> {
             digests,
             certificate,
             key: subject.subject_public_key.data.to_vec(),
+            rsa_bits: match subject.parsed() {
+                Ok(PublicKey::RSA(key)) => Some(key.key_size()),
+                _ => None,
+            },
         })
     }
 }
@@ -208,6 +226,7 @@ fn by_algorithm(mut list: &[u8]) -> anyhow::Result<Vec<(u32, &[u8])>> {
 fn algorithm(
     id: u32,
     key: &[u8],
+    short: bool,
 ) -> Option<(
     &'static dyn VerificationAlgorithm,
     &'static digest::Algorithm,
@@ -215,6 +234,16 @@ fn algorithm(
     /// A point on P-384, not compressed; one on P-256 has 65 bytes.
     const P384: usize = 97;
     Some(match id {
+        // Ring has no PSS for such keys.
+        0x0103 if short => (
+            &signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
+            &SHA256,
+        ),
+        0x0104 if short => (
+            &signature::RSA_PKCS1_1024_8192_SHA512_FOR_LEGACY_USE_ONLY,
+            &SHA512,
+        ),
+        0x0101 | 0x0102 if short => return None,
         0x0101 => (&signature::RSA_PSS_2048_8192_SHA256, &SHA256),
         0x0102 => (&signature::RSA_PSS_2048_8192_SHA512, &SHA512),
         0x0103 => (&signature::RSA_PKCS1_2048_8192_SHA256, &SHA256),
@@ -223,4 +252,93 @@ fn algorithm(
         0x0201 => (&signature::ECDSA_P256_SHA256_ASN1, &SHA256),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::Cursor;
+
+    use getrandom::SysRng;
+    use rsa::pkcs1::EncodeRsaPublicKey;
+    use rsa::{Pkcs1v15Sign, PrivateKey};
+    use sha2::{Digest, Sha256};
+
+    use super::*;
+    use crate::fixtures::{self, Manifest};
+
+    /// An RSA key that ring would not sign with.
+    struct Short {
+        key: PrivateKey,
+        public: Vec<u8>,
+    }
+
+    impl Short {
+        fn new(bits: usize) -> Self {
+            let key = PrivateKey::new_unchecked(&mut SysRng, bits).unwrap();
+            let public = key.to_public_key().to_pkcs1_der().unwrap();
+            let public = public.as_bytes().to_vec();
+            Self { key, public }
+        }
+
+        fn sign(&self, message: &[u8]) -> Vec<u8> {
+            let hash = Sha256::digest(message);
+            self.key.sign(Pkcs1v15Sign::new::<Sha256>(), &hash).unwrap()
+        }
+    }
+
+    impl rcgen::PublicKeyData for Short {
+        fn der_bytes(&self) -> &[u8] {
+            &self.public
+        }
+
+        fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+            &rcgen::PKCS_RSA_SHA256
+        }
+    }
+
+    impl rcgen::SigningKey for Short {
+        fn sign(&self, message: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+            Ok(self.sign(message))
+        }
+    }
+
+    #[test]
+    fn a_short_key_is_taken_only_of_the_one_certificate_that_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.apk");
+        let about = Manifest {
+            package: "com.discord".into(),
+            split: None,
+            version_code: 1,
+            version_name: None,
+        };
+        for bits in [1024, 768] {
+            let key = Short::new(bits);
+            let params = rcgen::CertificateParams::default();
+            let issued = params.self_signed(&key).unwrap();
+            let spki = rcgen::PublicKeyData::subject_public_key_info(&key);
+            fs::write(&path, fixtures::apk(&about, &[])).unwrap();
+            let sign = |message: &[u8]| key.sign(message);
+            fixtures::sign_with(&path, true, 0x0103, issued.der(), &spki, &sign);
+            let whole = fs::read(&path).unwrap();
+            let signer: [u8; 32] = Sha256::digest(issued.der()).into();
+            let name: String = signer.iter().map(|b| format!("{b:02x}")).collect();
+
+            let check = |bytes: &[u8], known: &str| {
+                certificate(&mut Cursor::new(bytes), known).map_err(|e| e.to_string())
+            };
+            let error = check(&whole, crate::DISCORD_CERTIFICATE).unwrap_err();
+            assert!(error.contains(&format!("{bits} bits")), "{error}");
+            if bits < 1024 {
+                assert!(check(&whole, &name).is_err());
+                continue;
+            }
+            assert_eq!(check(&whole, &name), Ok(signer));
+            // Trusted is the key, not any bytes that name it.
+            let mut changed = whole.clone();
+            changed[40] ^= 1;
+            assert!(check(&changed, &name).is_err());
+        }
+    }
 }

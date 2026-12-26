@@ -17,6 +17,8 @@ mod steps;
 mod tests;
 
 pub use adb::Adb;
+/// What the window gives [`Installer`] as Discord's certificate.
+pub use phoecord_android_patcher::DISCORD_CERTIFICATE;
 /// Where the signing key is kept, unless somebody asks for another place.
 pub use phoecord_android_patcher::default_keystore;
 
@@ -24,6 +26,4 @@ pub use answers::{Refusal, Version};
 pub use command::{ApkPath, Command, Session};
 pub use phone::{Cancel, Found, Phone, PhoneId, Phones};
 pub use problem::{BadFiles, Failure, Problem};
-pub use steps::{
-    DISCORD_CERTIFICATE, Discord, Installer, Look, Outcome, Picked, Put, Ready, Run, Step,
-};
+pub use steps::{Discord, Installer, Look, Outcome, Picked, Put, Ready, Run, Step};

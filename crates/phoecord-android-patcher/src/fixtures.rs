@@ -167,41 +167,54 @@ impl Signer {
     }
 
     fn scheme(&self, apk: &Path, v3: bool, certificate: &[u8], key: &[u8]) {
-        let whole = fs::read(apk).unwrap();
-        let mut contents = sign::Contents::new(&SHA256);
-        let end = whole.len() - 22;
-        let central = word(&whole, end + 16);
-        for mut section in [&whole[..central], &whole[central..end], &whole[end..]] {
-            contents.add(&mut section).unwrap();
-        }
-        let p = |parts: &[&[u8]]| prefixed(parts).unwrap();
-        let id = self.0.algorithm_id().to_le_bytes();
-        let listed = |bytes: &[u8]| p(&[&p(&[&id, &p(&[bytes])])]);
-        // From Android 9 to all that will come.
-        let versions = [28u32, i32::MAX as u32].map(u32::to_le_bytes).concat();
-        let versions = if v3 { &versions[..] } else { &[] };
-        let signed = [
-            &listed(contents.finish().unwrap().as_ref())[..],
-            &p(&[&p(&[certificate])]),
-            versions,
-            &p(&[]),
-        ]
-        .concat();
-        let signature = listed(&self.0.sign(&signed).unwrap());
-        let signers = p(&[&p(&[&p(&[&signed]), versions, &signature, &p(&[key])])]);
-        let scheme = if v3 { 0xF053_68C0 } else { sign::V2_ID };
-        let size = (signers.len() + 36) as u64;
-        let block = [
-            &size.to_le_bytes()[..],
-            &(signers.len() as u64 + 4).to_le_bytes(),
-            &scheme.to_le_bytes(),
-            &signers,
-            &size.to_le_bytes(),
-            sign::BLOCK_MAGIC,
-        ]
-        .concat();
-        fs::write(apk, insert_block(&whole, &block)).unwrap();
+        let sign = |signed: &[u8]| self.0.sign(signed).unwrap();
+        sign_with(apk, v3, self.0.algorithm_id(), certificate, key, &sign);
     }
+}
+
+/// Signs an APK in place with whatever `sign` does, which has the number `algorithm` and SHA-256.
+pub(crate) fn sign_with(
+    apk: &Path,
+    v3: bool,
+    algorithm: u32,
+    certificate: &[u8],
+    key: &[u8],
+    sign: &dyn Fn(&[u8]) -> Vec<u8>,
+) {
+    let whole = fs::read(apk).unwrap();
+    let mut contents = sign::Contents::new(&SHA256);
+    let end = whole.len() - 22;
+    let central = word(&whole, end + 16);
+    for mut section in [&whole[..central], &whole[central..end], &whole[end..]] {
+        contents.add(&mut section).unwrap();
+    }
+    let p = |parts: &[&[u8]]| prefixed(parts).unwrap();
+    let id = algorithm.to_le_bytes();
+    let listed = |bytes: &[u8]| p(&[&p(&[&id, &p(&[bytes])])]);
+    // From Android 9 to all that will come.
+    let versions = [28u32, i32::MAX as u32].map(u32::to_le_bytes).concat();
+    let versions = if v3 { &versions[..] } else { &[] };
+    let signed = [
+        &listed(contents.finish().unwrap().as_ref())[..],
+        &p(&[&p(&[certificate])]),
+        versions,
+        &p(&[]),
+    ]
+    .concat();
+    let signature = listed(&sign(&signed));
+    let signers = p(&[&p(&[&p(&[&signed]), versions, &signature, &p(&[key])])]);
+    let scheme = if v3 { 0xF053_68C0 } else { sign::V2_ID };
+    let size = (signers.len() + 36) as u64;
+    let block = [
+        &size.to_le_bytes()[..],
+        &(signers.len() as u64 + 4).to_le_bytes(),
+        &scheme.to_le_bytes(),
+        &signers,
+        &size.to_le_bytes(),
+        sign::BLOCK_MAGIC,
+    ]
+    .concat();
+    fs::write(apk, insert_block(&whole, &block)).unwrap();
 }
 
 fn word(bytes: &[u8], at: usize) -> usize {
