@@ -313,6 +313,36 @@ impl<'a> Reader<'a> {
             _ => return None,
         })
     }
+
+    /// One operation, for [`numbers`].
+    fn numbers(&mut self, want: &impl Fn(u16) -> bool, found: &mut Vec<Found>) -> Option<()> {
+        let kind = *self.bytes.get(self.at)?;
+        if !matches!(kind, CREATE | UPDATE) {
+            if let Op::Delete { ids } = self.op()? {
+                found.extend(ids.into_iter().map(Found::Deleted));
+            }
+            return Some(());
+        }
+        self.u8()?;
+        let view = self.i32()?;
+        if kind == CREATE {
+            found.push(Found::Made(view));
+            let len = usize::from(self.u16()?);
+            self.str(len)?;
+        }
+        for _ in 0..self.u16()? {
+            let key = self.u16()?;
+            // Behind the byte with the kind of the value.
+            let from = self.at + 1;
+            let value = self.value(0)?;
+            if want(key) {
+                let whole = value.int().is_some();
+                let at = whole.then_some(from..self.at);
+                found.push(Found::Prop { view, key, at });
+            }
+        }
+        Some(())
+    }
 }
 
 /// The operations of a batch, each with the bytes it takes there. `None`: not one we understand
@@ -329,6 +359,40 @@ pub fn decode(batch: &[u8]) -> Option<Vec<(Range<usize>, Op<'_>)>> {
         ops.push((from..reader.at, op));
     }
     Some(ops)
+}
+
+/// What [`numbers`] finds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    /// A view is made, or its number is used again.
+    Made(i32),
+    Deleted(i32),
+    /// A property of `view` for which `want` said yes. `at`: where the four or eight bytes of a
+    /// whole number stand, and how many; `None` for a value of another kind.
+    Prop {
+        view: i32,
+        key: u16,
+        at: Option<Range<usize>>,
+    },
+}
+
+/// The properties `want` names in what creates and changes views, in the batch's order, up to
+/// the first operation that cannot be read: of that one and of all behind it nothing is told.
+/// `true`: it was read to its end.
+pub fn numbers(batch: &[u8], want: impl Fn(u16) -> bool) -> (Vec<Found>, bool) {
+    let mut reader = Reader::new(batch);
+    let mut found = Vec::new();
+    if reader.u8() != Some(VERSION) {
+        return (found, false);
+    }
+    while reader.left() > 0 {
+        let sure = found.len();
+        if reader.numbers(&want, &mut found).is_none() {
+            found.truncate(sure);
+            return (found, false);
+        }
+    }
+    (found, true)
 }
 
 /// What the bytes of an operation we do not know look like, enough to tell its form: those below

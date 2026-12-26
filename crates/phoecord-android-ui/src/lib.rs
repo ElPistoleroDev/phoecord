@@ -17,16 +17,19 @@
 //! **When in doubt, nothing is drawn**: a batch we cannot read, a table of names that does not
 //! fit, Settings laid out another way. One line for the log says which.
 
+mod colors;
 mod keys;
 mod look;
 mod navigators;
 mod ops;
 mod record;
+mod themes;
 mod words;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::thread::ThreadId;
 
+pub use colors::{Colors, Paint};
 use keys::Keys;
 use look::{Built, Drawn, Header, Look, Mark, Palette, build};
 use memchr::memmem;

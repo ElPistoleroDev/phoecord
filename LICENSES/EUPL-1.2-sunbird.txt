@@ -25,7 +25,7 @@ PhoeCord files and modules are:
     server_row,svg,voice_join}.rs, and the locate.rs item marked as third-party code
   crates/phoecord-transport/src/phoenix_store.rs
   crates/phoecord-android-patcher/src/needed.rs
-  crates/phoecord-android-ui/src/{lib,look,ops}.rs
+  crates/phoecord-android-ui/src/{colors,lib,look,ops}.rs
   crates/phoecord-loader-android/src/{calls,env,hooks,image,jvm}.rs
 
 ----------------------------------------------------------------------------
