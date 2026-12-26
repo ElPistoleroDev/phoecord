@@ -703,6 +703,32 @@ fn a_row_is_hidden_beside_ours_until_java_has_no_memory() {
     assert_eq!(s.vm.references(), (1, 1));
 }
 
+/// Only who changed a batch that Java did not get gives up.
+#[test]
+fn a_lost_batch_is_told_to_those_who_changed_it() {
+    let s = setup();
+    let host = s.known_host(1);
+    lock(&s.script.hidden).push(Spot {
+        id: "gift",
+        in_settings: false,
+    });
+    let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+    s.calls.show_page(&names).unwrap();
+    let gift = drawing::create(20, "view", Some(("accessibilityId", "gift")));
+    let batch = [&[1][..], &gift, &drawing::children(7, &[20])].concat();
+    s.vm.no_memory.store(true, Ordering::Relaxed);
+    assert!(s.invoke(host, &[&DRAWING, &batch[..]].concat()));
+    s.vm.no_memory.store(false, Ordering::Relaxed);
+    s.vm.received();
+    // Hiding has given up, the settings page has not.
+    assert!(s.invoke(host, &[&DRAWING, &batch[..]].concat()));
+    assert!(s.vm.received()[0].ends_with(&batch));
+    let entry = s.settings(host);
+    let press = with_events(&[], &[drawing::press(entry)]).unwrap();
+    s.dispatch(1, &press);
+    assert_eq!(s.vm.received().len(), 1, "the page opens");
+}
+
 /// ClientTheme gets what is left of a batch, and Java gets both changes.
 #[test]
 fn what_hiding_left_is_painted() {
