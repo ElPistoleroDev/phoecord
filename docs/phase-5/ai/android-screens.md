@@ -68,12 +68,20 @@ I looked at the two candidates.
 
 ## The recorder
 
-`phoecord-android-ui/src/record.rs` and `words.rs`, called by `phoecord-loader-android/src/watch.rs`. It is off unless `<files>/phoecord/config.toml` has this when Discord starts:
+`phoecord-android-ui/src/record.rs` and `words.rs`, called by `phoecord-loader-android/src/watch.rs`. It is off unless this was typed at a computer before Discord started:
 
-```toml
-[android]
-record_screens = true
+```bash
+adb shell setprop debug.phoecord.record_screens 1
 ```
+
+Names under `debug.` may be set by `adb shell` without root, and they are gone after a restart of the phone. The property is read once, at the start, and only exactly `1` switches the recorder on. **Not checked:** that an app may read such a property on Android 15. So the log says which it is, and says nothing to anybody who has not set it:
+
+| In the log | Meaning |
+|:--|:--|
+| `screens: recording, … names …` | On |
+| `screens: off` | The property could be read and is something else than `1` |
+| `screens: off, the drawing cannot be watched …` | It is `1`, but what the recorder needs was not found; the line `no settings page: …` before it says what |
+| No `screens:` line, though it was set | The app cannot read the property (or `engine ready` is missing too, then PhoeCord did not start) |
 
 **What it writes** (all lines begin with `screens: `):
 
@@ -122,14 +130,12 @@ In the order I would take them. The names are those of [`../../PLUGINS.md`](../.
 
 ## The test plan for the Mac
 
-**Before.** `config.toml` lies in the app's private folder, and a Google **Play** image has no `adb root`. So this needs an emulator with a "Google APIs" image (arm64, API 35), Discord patched as before and signed in there, with Phoenix on. That Discord runs there as it does on the Play image is a guess. The chat to test in is a private channel or a DM of two test accounts.
+**Before.** The emulator as it is (Google Play image, no root), with a build of this branch. The chat to test in is a private channel or a DM of two test accounts.
 
 ```bash
-adb root
-C=/data/data/com.discord/files/phoecord/config.toml
-adb shell am force-stop com.discord
-# Once, after PhoeCord has run at least once. Appending keeps the owner of the file.
-adb shell "printf '\n[android]\nrecord_screens = true\n' >> $C"
+# Once after each start of the emulator:
+adb shell setprop debug.phoecord.record_screens 1
+adb shell getprop debug.phoecord.record_screens   # must say 1
 # Before each step:
 adb shell am force-stop com.discord; adb logcat -c
 adb shell monkey -p com.discord 1
@@ -141,7 +147,7 @@ After each step wait 4 seconds and tap an empty place, so that the last `after i
 
 | | Step | Send back |
 |--:|:--|:--|
-| 0 | Start with the lines above in `config.toml` | `screens: recording, … names` and all `screens: names:` lines. If the first is missing: the lines that begin with `settings page` or `no settings page` |
+| 0 | Start Discord with the property set | `screens: recording, … names` and all `screens: names:` lines. If the first is missing: whether there is a `screens: off` line or none, and the lines `engine ready`, `settings page` or `no settings page`; the steps 1 to 8 fall away then |
 | 1 | Open the channel, long-press a message of the other account, wait | The last `event` line before the menu with the line `it is in`, the first `tree` line after it and its first 25 lines, `after it:`. If no `tree` line came: say so |
 | 2 | Close the menu, long-press one of your own messages, press "Copy text" | Pass or fail: is it `tree … again`? If not, only the lines that differ. Then the `event` line of the press and `after it:` |
 | 3 | Tap the picture of the other account beside a message | The `event` line, how many `tree` lines, for each its first line, and all lines in them with an id after the kind (`view user.…`) |
@@ -155,7 +161,8 @@ After each step wait 4 seconds and tap an empty place, so that the last `after i
 Switching off:
 
 ```bash
-adb shell "sed 's/record_screens = true/record_screens = false/' $C > /data/local/tmp/c && cat /data/local/tmp/c > $C && rm /data/local/tmp/c"
+adb shell "setprop debug.phoecord.record_screens ''"
+adb shell am force-stop com.discord
 ```
 
 If a line is mostly `?`, send only how many ids were like that; I add words to the list and ask again.
