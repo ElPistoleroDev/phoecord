@@ -1,6 +1,7 @@
 //! Test helpers shared by the plugins' unit tests.
 
-use phoecord_core::{Host, Val};
+use crate::commands::{Args, Subcommand};
+use phoecord_core::{Event, EventKind, Host, Plugin, Val};
 use std::collections::HashMap;
 
 /// A [`Host`] with settings, a log and a plugin on/off table, nothing else.
@@ -75,6 +76,93 @@ pub fn tr(lang: &str, key: &str, args: &[(&str, &str)]) -> String {
         }
     }
     key.to_string()
+}
+
+/// The `POST /interactions` body of `/phoecord <sub>`.
+pub fn interaction(sub: &str, args: &Args) -> Val {
+    let options: Vec<_> = args
+        .options
+        .iter()
+        .map(|(k, v)| serde_json::json!({"type": 3, "name": k, "value": v}))
+        .collect();
+    Val::from_json(serde_json::json!({
+        "type": 2,
+        "data": {"name": "phoecord", "options": [{"type": 1, "name": sub, "options": options}]},
+    }))
+}
+
+/// `/phoecord <cmd>` as the client runs it: `plugin` reads `POST /interactions` and does the work
+/// as itself (unless it is off), then the command shows its answer.
+pub fn slash(
+    plugin: &dyn Plugin,
+    cmd: &dyn Subcommand,
+    host: &mut dyn Host,
+    args: &Args,
+) -> String {
+    assert!(plugin.wants(&EventKind::RestRequest {
+        method: "POST",
+        route: "/interactions",
+    }));
+    let mut body = interaction(cmd.name(), args);
+    if host.plugin_enabled(&plugin.manifest().id) != Some(false) {
+        plugin.on_event(
+            host,
+            Event::RestRequest {
+                method: "POST",
+                route: "/interactions",
+                body: Some(&mut body),
+            },
+        );
+    }
+    cmd.run(host, args)
+}
+
+/// A host that scopes the store and the strings to the plugin the chain is running, as the real
+/// one does ([`Rec`] has one store for all, and finds a string in any bundle).
+#[derive(Default)]
+pub struct Scoped {
+    plugin: String,
+    kv: HashMap<(String, String), Val>,
+    /// Every frame passed to `emit_dispatch`.
+    pub dispatched: Vec<Val>,
+}
+
+impl Host for Scoped {
+    fn setting(&self, _: &str) -> Option<Val> {
+        None
+    }
+    fn kv_get(&self, key: &str) -> Option<Val> {
+        self.kv.get(&(self.plugin.clone(), key.into())).cloned()
+    }
+    fn kv_set(&mut self, key: &str, value: Val) {
+        self.kv.insert((self.plugin.clone(), key.into()), value);
+    }
+    fn self_id(&self) -> Option<u64> {
+        None
+    }
+    fn notify(&mut self, _: &str, _: &str) {}
+    fn log(&mut self, _: &str) {}
+    fn emit_send(&mut self, _: i64, _: Val) {}
+    fn emit_dispatch(&mut self, payload: Val) {
+        self.dispatched.push(payload);
+    }
+    fn guild_emojis(&self, _: u64) -> Vec<u64> {
+        Vec::new()
+    }
+    fn channel_guild(&self, _: u64) -> Option<u64> {
+        None
+    }
+    fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
+        let strings = phoecord_i18n::PluginStrings::new();
+        crate::register_strings(&strings);
+        strings.t(&self.plugin, "en", key, args)
+    }
+}
+
+impl phoecord_core::ChainHost for Scoped {
+    fn begin_plugin(&mut self, id: &str) {
+        self.plugin = id.into();
+    }
 }
 
 /// A value from JSON text.

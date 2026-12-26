@@ -11,11 +11,12 @@
 //!
 //! `[plugins.gif_names]`, off by default.
 
-use crate::commands::{Args, FnCmd, Subcommand};
+use crate::commands::{Args, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 const PLUGIN_ID: &str = "gif_names";
+const SUB: &str = "gifname";
 const KV_GIFS: &str = "gifs";
 const LONGEST_NAME: usize = 32;
 
@@ -120,6 +121,7 @@ fn is_message_send(method: &str, route: &str) -> bool {
 
 pub struct GifNames {
     manifest: Manifest,
+    kept: Kept,
 }
 
 impl GifNames {
@@ -131,16 +133,19 @@ impl GifNames {
             "Name your GIFs so :name: in a message sends them",
         );
         m.authors = vec!["Cheterin Group".into()];
-        GifNames { manifest: m }
+        GifNames {
+            manifest: m,
+            kept: Kept::default(),
+        }
     }
 
     /// `/phoecord gifname`. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
-            "gifname",
+            SUB,
             "Name your GIFs so :name: in a message sends them",
-            manage,
+            &self.kept,
         )
         .option("action", "save, remove, list or show", true)
         .option("name", "the GIF's name", false)
@@ -219,7 +224,8 @@ impl Plugin for GifNames {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::RestRequest { method, route } if is_message_send(method, route))
+        matches!(event, EventKind::RestRequest { method, route }
+            if is_message_send(method, route) || is_interaction(method, route))
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
@@ -231,6 +237,17 @@ impl Plugin for GifNames {
         else {
             return Verdict::Pass;
         };
+        if is_interaction(method, route) {
+            if let Some(inv) = invocation(body)
+                && inv.sub == SUB
+            {
+                let args = Args {
+                    options: inv.options,
+                };
+                *self.kept.lock() = Some(manage(host, &args));
+            }
+            return Verdict::Pass;
+        }
         if !is_message_send(method, route)
             || host.setting("replace").and_then(|v| v.as_bool()) == Some(false)
         {
@@ -257,7 +274,7 @@ impl Plugin for GifNames {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, Scoped, j, slash};
 
     fn library() -> Library {
         vec![
@@ -322,16 +339,12 @@ mod tests {
         let p = GifNames::new();
         let mut h = Rec::default();
         let run = |h: &mut Rec, action: &str, name: &str, url: &str| {
-            p.command().run(
-                h,
-                &Args {
-                    options: vec![
-                        ("action".into(), action.into()),
-                        ("name".into(), name.into()),
-                        ("url".into(), url.into()),
-                    ],
-                },
-            )
+            let options = [("action", action), ("name", name), ("url", url)]
+                .map(|(k, v)| (k.to_string(), v.to_string()));
+            let args = Args {
+                options: options.into(),
+            };
+            slash(&p, &*p.command(), h, &args)
         };
         assert_eq!(
             run(&mut h, "save", "Jolly", "nope"),
@@ -348,5 +361,32 @@ mod tests {
         assert_eq!(run(&mut h, "remove", "jolly", ""), "Removed :jolly:.");
         let (v, text) = send(&p, &mut h, "/channels/9/messages", "hi :jolly:");
         assert_eq!((v, text.as_str()), (Verdict::Pass, "hi :jolly:"));
+    }
+
+    #[test]
+    fn a_name_saved_with_the_command_is_replaced_when_you_send_it() {
+        let gifs = GifNames::new();
+        let commands = crate::commands::Commands::empty().with(gifs.command());
+        let chain = phoecord_plugin_runtime::Chain::new(vec![
+            Box::new(gifs) as Box<dyn Plugin>,
+            Box::new(commands),
+        ]);
+        let mut h = Scoped::default();
+        let mut body = j(
+            r#"{"type":2,"channel_id":"9","data":{"name":"phoecord","options":[{"type":1,"name":"gifname","options":[
+                {"type":3,"name":"action","value":"save"},
+                {"type":3,"name":"name","value":"jolly"},
+                {"type":3,"name":"url","value":"https://tenor.com/jolly"}]}]}}"#,
+        );
+        chain.rest_request(&mut h, "POST", "/interactions", Some(&mut body));
+        let answer = h.dispatched.last().expect("an answer");
+        assert_eq!(answer.str_at(&["d", "content"]), Some("Saved :jolly:."));
+
+        let mut body = j(r#"{"content":"hi :jolly:"}"#);
+        chain.rest_request(&mut h, "POST", "/channels/9/messages", Some(&mut body));
+        assert_eq!(
+            body.str_at(&["content"]),
+            Some("hi https://tenor.com/jolly")
+        );
     }
 }
