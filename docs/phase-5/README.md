@@ -66,7 +66,7 @@ From the trial to something a user can install.
 | **5.4.1** | PhoeCord's page inside Discord's own settings, with a switch for each plugin and its options. `/phoecord` stays as the way in when the page breaks | Nanda | in work |
 | **5.4.2** | The network plugins: which of the 39 work over the bridge as they are, switched on in groups, each group tried live. First what they lack here: requests of our own to Discord and frames to the gateway | Nanda | in work |
 | **5.4.3** | What on-screen plugins need: message menu, profile, message box, colours. Then a list of the plugins worth writing anew | free, after 5.4.1 | open |
-| **5.4.4** | Installing without a command line: the user's own Discord is patched, signed and installed on the user's side, and updated without signing in again | free | open |
+| **5.4.4** | Installing without a command line: the user's own Discord is patched, signed and installed on the user's side, and updated without signing in again | Nanda; the check on a real phone: matvee | in work |
 | **5.4.5** | CI builds the Android loader and patcher and runs their checks, so that desktop work cannot break them unseen | Nanda | ✅ closed (2026-12-26): the job "Android loader" in `ci.yml` |
-| **5.4.6** | A new Discord build on Android: how we notice it, what is checked, what a user sees when we do not know the build yet | free, after 5.4.1 | open |
+| **5.4.6** | A new Discord build on Android: how we notice it, what is checked, what a user sees when we do not know the build yet | matvee, after 5.4.1 | open |
 | **5.4.7** | The guide, the FAQ and the site in three languages, and the first release with Android in it | Nanda, last | open |
