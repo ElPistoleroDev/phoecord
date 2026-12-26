@@ -370,6 +370,9 @@ pub struct Shared {
     /// each deletion as it came, and whether the frame was dropped. A host that runs the built-in
     /// plugins puts `phoecord_plugins::late::saw_frame` here.
     pub messages: fn(&str, &Val, bool),
+    /// The menu of a message does not say its channel here (Android), so the engine remembers the
+    /// channels while a plugin has entries in that menu (`message_facts::MessageFacts::place`).
+    pub menu_needs_places: bool,
     /// The account whose event opened each window, by plugin and window id.
     modal_accounts: Mutex<HashMap<(String, String), u64>>,
     /// Where `Host::message_command` sends the client's own reply and edit commands (task
@@ -545,6 +548,7 @@ impl Shared {
             os_lang: OnceLock::new(),
             modals: Arc::new(NoModals),
             messages: |_, _, _| {},
+            menu_needs_places: false,
             modal_accounts: Mutex::default(),
             message_commands: Arc::new(NoMessageCommands),
             client_links: Arc::new(NoClientLinks),

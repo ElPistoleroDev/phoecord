@@ -227,9 +227,17 @@ impl Engine {
     /// ([`phoecord_core::message_facts`]): history, pins and search results, when a running plugin
     /// has such an entry.
     fn wants_message_facts(&self, method: &str, route: &str) -> bool {
-        method == "GET"
-            && message_facts::is_message_route(route)
-            && self.chain.has_menu_conditions()
+        method == "GET" && message_facts::is_message_route(route) && self.needs_message_facts()
+    }
+
+    /// Whether an entry in a message's menu needs to know something of the message: its
+    /// condition does, or the client does not say the channel ([`Shared::menu_needs_places`]).
+    fn needs_message_facts(&self) -> bool {
+        self.chain.has_menu_conditions()
+            || self.shared.menu_needs_places
+                && self.chain.wants(&EventKind::Ui {
+                    name: "menu_action",
+                })
     }
 
     /// An account a connection proved (its token) is one of this client's accounts.
@@ -628,7 +636,7 @@ impl Engine {
                 let me = session.or(account.user_id);
                 account.brought(me, &name, d);
             }
-            if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
+            if name.starts_with("MESSAGE_") && self.needs_message_facts() {
                 let (channel, guild) = account::place_of(&name, d);
                 let me = session.or_else(|| self.place_account(channel, guild));
                 message_facts::see_dispatch(&name, d, me);

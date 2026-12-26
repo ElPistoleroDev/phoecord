@@ -337,6 +337,13 @@ impl MessageFacts {
         self.lock().seen.get(&id).map(|s| s.flags)
     }
 
+    /// The channel message `id` is in and who wrote it, as far as each was told.
+    pub fn place(&self, id: u64) -> (Option<u64>, Option<u64>) {
+        let seen = self.lock().seen.get(&id).copied().unwrap_or_default();
+        let told = |id: u64| (id != 0).then_some(id);
+        (told(seen.channel), told(seen.author))
+    }
+
     /// The ids of the messages with flag `mask`, oldest first.
     pub fn ids(&self, mask: u16) -> Vec<u64> {
         let g = self.lock();
