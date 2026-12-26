@@ -9,7 +9,9 @@ use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Id};
 use egui_phosphor::regular as icon;
-use phoecord_android_install::{Discord, Failure, Look, Problem, Put, Refusal, Step, Version};
+use phoecord_android_install::{
+    BadFiles, Discord, Failure, Look, Picked, Problem, Put, Refusal, Step, Version,
+};
 use phoecord_installer::system::Os;
 
 const MB: u64 = 1 << 20;
@@ -19,6 +21,10 @@ enum Act {
     Open(phoecord_android_install::PhoneId),
     Restart,
     Install,
+    /// Discord's APKs from this computer.
+    PickFiles,
+    FilesAnyway,
+    Restore,
     Recover(Put),
     Ask,
     Cancel,
@@ -67,9 +73,14 @@ impl App {
             }
             Page::Phone(look) => self.android_phone(ui, look),
             Page::Working(step) => self.android_working(ui, *step),
-            Page::Replace(_) => {
-                self.android_step(ui, 3, "gui-android-install");
-                widgets::body(ui, self.tr.t("gui-android-ready"));
+            Page::Unknown(picked) => self.android_unknown(ui, picked),
+            Page::Replace(ready) => {
+                let (title, body) = match ready.put {
+                    Put::PhoeCord => ("gui-android-install", "gui-android-ready"),
+                    Put::Original => ("gui-android-put-back", "gui-android-back-ready"),
+                };
+                self.android_step(ui, 3, title);
+                widgets::body(ui, self.tr.t(body));
                 ui.add_space(theme::S4);
                 let go = self.tr.t("gui-android-replace-open");
                 let cancel = self.tr.t("gui-cancel");
@@ -90,6 +101,17 @@ impl App {
             Some(Act::Open(id)) => self.android.open(&self.backend, id),
             Some(Act::Restart) => self.android.restart(),
             Some(Act::Install) => self.android.install(&self.backend),
+            Some(Act::PickFiles) => {
+                let files = rfd::FileDialog::new()
+                    .set_title(self.tr.t("gui-android-files-pick"))
+                    .add_filter("APK", &["apk", "apks", "xapk", "apkm"])
+                    .pick_files();
+                if let Some(files) = files {
+                    self.android.update_from(&self.backend, files);
+                }
+            }
+            Some(Act::FilesAnyway) => self.android.update_anyway(&self.backend),
+            Some(Act::Restore) => self.android.restore(&self.backend),
             Some(Act::Recover(put)) => self.android.recover(&self.backend, put),
             Some(Act::Ask) => self.open_dialog(Dialog::AndroidReplace),
             Some(Act::Cancel) => {
@@ -205,17 +227,36 @@ impl App {
                 ui.add_space(theme::S4);
                 let label = self.tr.t(action);
                 let button = Button::new(&label, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE);
-                button_row(ui, vec![button]).map(|_| Act::Install)
+                let act = button_row(ui, vec![button]).map(|_| Act::Install);
+                if !patched {
+                    return act;
+                }
+                act.or(self.android_section(
+                    ui,
+                    "gui-android-files",
+                    "gui-android-files-hint",
+                    Button::new(&self.tr.t("gui-android-files-choose"), Kind::Secondary)
+                        .icon(icon::FOLDER_OPEN),
+                    Act::PickFiles,
+                ))
+                .or(self.android_section(
+                    ui,
+                    "gui-android-back",
+                    "gui-android-back-hint",
+                    Button::new(&self.tr.t("gui-android-back-open"), Kind::Secondary)
+                        .icon(icon::ARROW_COUNTER_CLOCKWISE),
+                    Act::Restore,
+                ))
             }
-            Discord::Waiting(v, _) => {
-                self.android_step(ui, 3, "gui-android-install");
+            Discord::Waiting(v, put) => {
+                self.android_step(ui, 3, putting_title(*put));
                 fact(ui, icon::DEVICE_MOBILE, &phone);
                 ui.add_space(theme::S3);
                 let text = self
                     .tr
                     .f("gui-android-waiting", &[("version", &version(v))]);
                 widgets::text(ui, text, theme::regular(theme::T_BODY), color::WARN);
-                self.android_recovery(ui)
+                self.android_recovery(ui, *put)
             }
             Discord::Missing => {
                 self.android_step(ui, 2, "gui-android-find");
@@ -227,18 +268,87 @@ impl App {
         }
     }
 
-    fn android_recovery(&self, ui: &mut egui::Ui) -> Option<Act> {
+    /// Something else that can be done with this phone, under the main thing.
+    fn android_section(
+        &self,
+        ui: &mut egui::Ui,
+        title: &str,
+        hint: &str,
+        button: Button<'_>,
+        act: Act,
+    ) -> Option<Act> {
+        ui.add_space(theme::S5);
+        widgets::text(
+            ui,
+            self.tr.t(title),
+            theme::semibold(theme::T_BODY),
+            color::TEXT,
+        );
+        ui.add_space(theme::S1);
+        widgets::muted(ui, self.tr.t(hint));
+        ui.add_space(theme::S3);
+        button_row(ui, vec![button]).map(|_| act)
+    }
+
+    /// Files signed by nobody knows whom.
+    fn android_unknown(&self, ui: &mut egui::Ui, picked: &Picked) -> Option<Act> {
+        widgets::banner(
+            ui,
+            Tone::Warn,
+            icon::WARNING_CIRCLE,
+            &self.tr.t("gui-android-unknown"),
+            &self.tr.t("gui-android-unknown-body"),
+            None,
+        );
+        ui.add_space(theme::S3);
+        let version = [("version", &*picked.version().name)];
+        fact(
+            ui,
+            icon::FILE,
+            &self.tr.f("gui-android-unknown-files", &version),
+        );
+        ui.add_space(theme::S1);
+        widgets::caption(ui, self.tr.t("gui-android-unknown-certificate"));
+        widgets::text(
+            ui,
+            picked.certificate(),
+            egui::FontId::monospace(theme::T_CAPTION),
+            color::MUTED,
+        );
+        ui.add_space(theme::S4);
+        let cancel = self.tr.t("gui-cancel");
+        let go = self.tr.t("gui-android-unknown-go");
+        let buttons = vec![
+            Button::new(&cancel, Kind::Primary),
+            Button::new(&go, Kind::Ghost),
+        ];
+        match button_row(ui, buttons)? {
+            0 => Some(Act::Restart),
+            _ => Some(Act::FilesAnyway),
+        }
+    }
+
+    /// First what was being done.
+    fn android_recovery(&self, ui: &mut egui::Ui, first: Put) -> Option<Act> {
         ui.add_space(theme::S4);
         let finish = self.tr.t("gui-android-finish");
         let back = self.tr.t("gui-android-put-back");
-        let buttons = vec![
-            Button::new(&finish, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE),
-            Button::new(&back, Kind::Secondary).icon(icon::ARROW_COUNTER_CLOCKWISE),
-        ];
-        match button_row(ui, buttons)? {
-            0 => Some(Act::Recover(Put::PhoeCord)),
-            _ => Some(Act::Recover(Put::Original)),
+        let mut puts = [Put::PhoeCord, Put::Original];
+        if first == Put::Original {
+            puts.reverse();
         }
+        let buttons = puts.iter().enumerate().map(|(i, put)| {
+            let kind = if i == 0 {
+                Kind::Primary
+            } else {
+                Kind::Secondary
+            };
+            match put {
+                Put::PhoeCord => Button::new(&finish, kind).icon(icon::DOWNLOAD_SIMPLE),
+                Put::Original => Button::new(&back, kind).icon(icon::ARROW_COUNTER_CLOCKWISE),
+            }
+        });
+        button_row(ui, buttons.collect()).map(|i| Act::Recover(puts[i]))
     }
 
     fn android_again(&self, ui: &mut egui::Ui) -> Option<Act> {
@@ -249,7 +359,7 @@ impl App {
     }
 
     fn android_working(&self, ui: &mut egui::Ui, step: Step) -> Option<Act> {
-        self.android_step(ui, 3, "gui-android-install");
+        self.android_step(ui, 3, putting_title(self.android.putting));
         let part = |done: u64, total: u64| match total {
             0 => None,
             _ => Some(done as f32 / total as f32),
@@ -260,6 +370,12 @@ impl App {
                 "gui-android-copying",
                 part(done, total),
                 Some((mb(done), mb(total))),
+            ),
+            Step::Reading => ("gui-android-reading", None, None),
+            Step::Checking { done, total } => (
+                "gui-android-checking",
+                part(done as u64, total as u64),
+                Some((done.to_string(), total.to_string())),
             ),
             Step::Patching { done, total } => (
                 "gui-android-patching",
@@ -273,7 +389,6 @@ impl App {
             ),
             Step::Installing => ("gui-android-installing", None, None),
             Step::Removing => ("gui-android-removing", None, None),
-            Step::Reading | Step::Checking { .. } => ("gui-android-opening", None, None),
         };
         let line = match &vars {
             Some((done, total)) => self.tr.f(key, &[("done", done), ("total", total)]),
@@ -344,7 +459,24 @@ impl App {
         if failure.removed {
             ui.add_space(theme::S3);
             widgets::body(ui, self.tr.t("gui-android-failed-removed-body"));
-            return self.android_recovery(ui);
+            return self.android_recovery(ui, self.android.putting);
+        }
+        // What files can mend, or other files.
+        if matches!(
+            failure.problem,
+            Problem::NoOriginal { .. } | Problem::Files(_)
+        ) {
+            ui.add_space(theme::S4);
+            let choose = self.tr.t("gui-android-files-choose");
+            let again = self.tr.t("gui-check-again");
+            let buttons = vec![
+                Button::new(&choose, Kind::Secondary).icon(icon::FOLDER_OPEN),
+                Button::new(&again, Kind::Secondary).icon(icon::ARROWS_CLOCKWISE),
+            ];
+            return button_row(ui, buttons).map(|i| match i {
+                0 => Act::PickFiles,
+                _ => Act::Restart,
+            });
         }
         self.android_again(ui)
     }
@@ -375,7 +507,7 @@ impl App {
                 let vars = [("version", &**version), ("folder", &*folder)];
                 return self.tr.f("gui-android-err-no-original", &vars);
             }
-            Problem::Files(bad) => return why("gui-android-err-file", &format!("{bad:?}")),
+            Problem::Files(bad) => return self.android_bad_files(bad),
             Problem::Changed => "gui-android-err-changed",
             Problem::PhoneSpace { need, free } => {
                 let need = need.div_ceil(MB).to_string();
@@ -405,6 +537,32 @@ impl App {
             Problem::Cancelled => "gui-android-err-cancelled",
         };
         self.tr.t(key)
+    }
+
+    /// Why the user's files are not taken.
+    fn android_bad_files(&self, bad: &BadFiles) -> String {
+        let file = |key: &str, file: &str| self.tr.f(key, &[("file", file)]);
+        let (key, name, why) = match bad {
+            BadFiles::NotApk { file, why } => ("gui-android-bad-not-apk", file, why),
+            BadFiles::Signature { file, why } => ("gui-android-bad-signature", file, why),
+            BadFiles::NotDiscord(name) => return file("gui-android-bad-package", name),
+            BadFiles::Patched(name) => return file("gui-android-bad-patched", name),
+            BadFiles::MixedCertificates(name) => {
+                return file("gui-android-bad-mixed-signers", name);
+            }
+            BadFiles::Twice(name) => return file("gui-android-bad-twice", name),
+            BadFiles::Missing(name) => return file("gui-android-bad-missing", name),
+            BadFiles::TooLarge => return self.tr.t("gui-android-bad-large"),
+            BadFiles::OtherCertificate => return self.tr.t("gui-android-bad-certificate"),
+            BadFiles::MixedVersions => return self.tr.t("gui-android-bad-mixed-versions"),
+            BadFiles::NoBase => return self.tr.t("gui-android-bad-no-base"),
+            BadFiles::NoArm64 => return self.tr.t("gui-android-bad-no-arm64"),
+            BadFiles::Older { files, phone } => {
+                let vars = [("files", &**files), ("phone", &**phone)];
+                return self.tr.f("gui-android-bad-older", &vars);
+            }
+        };
+        self.tr.f(key, &[("file", name), ("why", why)])
     }
 
     /// Where the signing key is, and a copy of it for the user.
@@ -457,35 +615,51 @@ impl App {
             _ => None,
         };
         let (version, other_key) = ready.unwrap_or_default();
+        let back = match &self.android.page {
+            Page::Replace(ready) => ready.put,
+            _ => self.android.putting,
+        } == Put::Original;
+        let (body, kept, go) = if back {
+            (
+                "gui-android-back-body",
+                "gui-android-back-kept",
+                "gui-android-back-go",
+            )
+        } else if other_key {
+            (
+                "gui-android-replace-other-key",
+                "gui-android-replace-kept",
+                "gui-android-replace-go",
+            )
+        } else {
+            (
+                "gui-android-replace-body",
+                "gui-android-replace-kept",
+                "gui-android-replace-go",
+            )
+        };
         widgets::title(ui, self.tr.t("gui-android-replace-title"));
         ui.add_space(theme::S2);
-        widgets::body(
-            ui,
-            self.tr.t(if other_key {
-                "gui-android-replace-other-key"
-            } else {
-                "gui-android-replace-body"
-            }),
-        );
+        widgets::body(ui, self.tr.t(body));
         ui.add_space(theme::S2);
-        for key in [
+        let mut lost = vec![
             "gui-android-replace-signed-out",
             "gui-android-replace-data",
             "gui-android-replace-profiles",
-            "gui-android-replace-store",
-        ] {
+        ];
+        if !back {
+            lost.push("gui-android-replace-store");
+        }
+        for key in lost {
             ui.horizontal_top(|ui| {
                 widgets::body(ui, "•");
                 widgets::body(ui, self.tr.t(key));
             });
         }
         ui.add_space(theme::S3);
-        let kept = self
-            .tr
-            .f("gui-android-replace-kept", &[("version", &version)]);
-        widgets::muted(ui, kept);
+        widgets::muted(ui, self.tr.f(kept, &[("version", &version)]));
         ui.add_space(theme::S5);
-        let go = self.tr.t("gui-android-replace-go");
+        let go = self.tr.t(go);
         let cancel = self.tr.t("gui-cancel");
         match button_row(
             ui,
@@ -515,6 +689,14 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
             add(ui)
         })
         .inner
+}
+
+/// The headline of the work.
+fn putting_title(put: Put) -> &'static str {
+    match put {
+        Put::PhoeCord => "gui-android-install",
+        Put::Original => "gui-android-put-back",
+    }
 }
 
 /// Something that was found: an icon and a line.

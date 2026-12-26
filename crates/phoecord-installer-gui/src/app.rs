@@ -317,7 +317,7 @@ impl App {
         {
             if let Some(what) = crate::devshot::android() {
                 app.android.pretend(&what);
-                if what == "replace" {
+                if what == "replace" || what == "replace-back" {
                     app.dialog = Some(Dialog::AndroidReplace);
                 }
             }

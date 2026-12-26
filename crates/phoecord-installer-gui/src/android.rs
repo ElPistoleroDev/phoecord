@@ -3,8 +3,8 @@
 
 use crate::backend::{Backend, Mode, Msg};
 use phoecord_android_install::{
-    Adb, Cancel, Discord, Failure, Found, Installer, Look, Outcome, PhoneId, Phones, Problem, Put,
-    Ready, Run, Step, default_keystore,
+    Adb, Cancel, Discord, Failure, Found, Installer, Look, Outcome, PhoneId, Phones, Picked,
+    Problem, Put, Ready, Run, Step, default_keystore,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,6 +24,8 @@ pub enum Page {
     Opening,
     Phone(Look),
     Working(Step),
+    /// The user's files are in order, but nobody here can tell whether they are Discord's.
+    Unknown(Picked),
     /// Patched and accepted by the phone, but Discord has to be removed first.
     Replace(Ready),
     Done(Done),
@@ -45,8 +47,8 @@ pub enum Event {
     Looked(Result<Look, Problem>),
     Step(Step),
     Installed(Result<Outcome, Problem>),
+    /// After the user agreed, now or in an earlier run that was interrupted.
     Replaced(Result<(), Failure>),
-    Recovered(Put, Result<(), Failure>),
 }
 
 pub struct State {
@@ -57,6 +59,8 @@ pub struct State {
     /// The phones could not be listed.
     pub list_problem: Option<Problem>,
     pub chosen: Option<PhoneId>,
+    /// What the work puts on the phone, also after it failed.
+    pub putting: Put,
     pub cancel: Arc<Cancel>,
     installer: Installer,
     phones: Option<Arc<dyn Phones>>,
@@ -84,6 +88,7 @@ impl State {
             found: Vec::new(),
             list_problem: None,
             chosen: None,
+            putting: Put::PhoeCord,
             cancel: Arc::default(),
             phones: (!mode.is_dry()).then(|| Arc::new(Adb::new(&data)) as Arc<dyn Phones>),
             installer: Installer {
@@ -165,18 +170,24 @@ impl State {
                 }
                 None
             }
-            Event::Installed(Ok(Outcome::Installed)) => self.done(Done::Updated),
+            Event::Installed(Ok(Outcome::Installed)) => self.done(match self.putting {
+                Put::PhoeCord => Done::Updated,
+                Put::Original => Done::PutBack,
+            }),
             Event::Installed(Ok(Outcome::MustReplace(ready))) => {
                 self.page = Page::Replace(ready);
                 None
             }
-            // Not asked for yet.
-            Event::Installed(Ok(Outcome::Unknown(_))) => None,
+            Event::Installed(Ok(Outcome::Unknown(picked))) => {
+                self.page = Page::Unknown(picked);
+                None
+            }
             Event::Installed(Err(problem)) => self.fail(problem.into()),
-            Event::Replaced(Ok(())) => self.done(Done::Installed),
-            Event::Recovered(Put::PhoeCord, Ok(())) => self.done(Done::Installed),
-            Event::Recovered(Put::Original, Ok(())) => self.done(Done::PutBack),
-            Event::Replaced(Err(failure)) | Event::Recovered(_, Err(failure)) => self.fail(failure),
+            Event::Replaced(Ok(())) => self.done(match self.putting {
+                Put::PhoeCord => Done::Installed,
+                Put::Original => Done::PutBack,
+            }),
+            Event::Replaced(Err(failure)) => self.fail(failure),
         }
     }
 
@@ -225,11 +236,50 @@ impl State {
     }
 
     pub fn install(&mut self, backend: &Backend) {
+        self.putting = Put::PhoeCord;
         let first = Step::Copying { done: 0, total: 0 };
         self.work(
             backend,
             first,
             |installer, phone, run| installer.install(phone, run),
+            Event::Installed,
+        );
+    }
+
+    /// A newer Discord from the user's files.
+    pub fn update_from(&mut self, backend: &Backend, files: Vec<PathBuf>) {
+        // After a failure the phone may be in another port.
+        self.find_again();
+        self.putting = Put::PhoeCord;
+        self.work(
+            backend,
+            Step::Reading,
+            move |installer, phone, run| installer.update_from(phone, &files, run),
+            Event::Installed,
+        );
+    }
+
+    /// The user says that the files are Discord's own.
+    pub fn update_anyway(&mut self, backend: &Backend) {
+        self.find_again();
+        let Page::Unknown(picked) = std::mem::take(&mut self.page) else {
+            return;
+        };
+        self.work(
+            backend,
+            Step::Patching { done: 0, total: 0 },
+            move |installer, phone, run| installer.update_anyway(phone, picked, run),
+            Event::Installed,
+        );
+    }
+
+    /// Discord's own copy in place of PhoeCord's: up to the question.
+    pub fn restore(&mut self, backend: &Backend) {
+        self.putting = Put::Original;
+        self.work(
+            backend,
+            Step::Sending { done: 0, total: 0 },
+            |installer, phone, run| installer.restore(phone, run),
             Event::Installed,
         );
     }
@@ -240,6 +290,7 @@ impl State {
         let Page::Replace(ready) = std::mem::take(&mut self.page) else {
             return;
         };
+        self.putting = ready.put;
         let first = Step::Sending { done: 0, total: 0 };
         self.work(
             backend,
@@ -254,12 +305,13 @@ impl State {
             // The user has to say which; the note on the disk says what it waits for.
             return self.restart();
         }
+        self.putting = put;
         let first = Step::Sending { done: 0, total: 0 };
         self.work(
             backend,
             first,
             move |installer, phone, run| installer.recover(phone, put, run),
-            move |result| Event::Recovered(put, result),
+            Event::Replaced,
         );
     }
 
@@ -318,7 +370,7 @@ impl State {
     /// Debug pictures (`crate::devshot`): the page in a state that needs a real phone.
     #[cfg(debug_assertions)]
     pub fn pretend(&mut self, what: &str) {
-        use phoecord_android_install::Refusal;
+        use phoecord_android_install::{BadFiles, Refusal};
         self.available = true;
         // No list may change the page.
         self.listing = true;
@@ -332,6 +384,9 @@ impl State {
             done: 131_000_000,
             total: 262_000_000,
         };
+        if matches!(what, "back" | "replace-back") {
+            self.putting = Put::Original;
+        }
         self.page = match what {
             "several" => {
                 let mut other = demo_phone();
@@ -350,7 +405,16 @@ impl State {
                 }
                 Page::Phone(look)
             }
+            "back" => {
+                let mut look = demo_look(true);
+                if let Discord::Installed { version, .. } = look.state {
+                    look.state = Discord::Waiting(version, Put::Original);
+                }
+                Page::Phone(look)
+            }
             "working" => Page::Working(half),
+            "checking" => Page::Working(Step::Checking { done: 2, total: 4 }),
+            "files" => Page::Failed(Problem::Files(BadFiles::OtherCertificate).into()),
             "removing" => Page::Working(Step::Removing),
             "done" => Page::Done(Done::Installed),
             "refused" => Page::Failed(refused("INSTALL_FAILED_USER_RESTRICTED").into()),
@@ -522,6 +586,21 @@ mod tests {
         state.page = Page::Opening;
         state.handle(Event::Step(Step::Removing));
         assert!(matches!(state.page, Page::Opening));
+    }
+
+    #[test]
+    fn the_end_says_what_was_put_on_the_phone() {
+        let (_dir, mut state) = state();
+        for (put, installed, replaced) in [
+            (Put::PhoeCord, Done::Updated, Done::Installed),
+            (Put::Original, Done::PutBack, Done::PutBack),
+        ] {
+            state.putting = put;
+            state.handle(Event::Installed(Ok(Outcome::Installed)));
+            assert!(matches!(state.page, Page::Done(done) if done == installed));
+            state.handle(Event::Replaced(Ok(())));
+            assert!(matches!(state.page, Page::Done(done) if done == replaced));
+        }
     }
 
     #[test]
