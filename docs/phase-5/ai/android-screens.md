@@ -101,7 +101,7 @@ Names under `debug.` may be set by `adb shell` without root, and they are gone a
 | `event press on view message.#, with …` | What came from Java, on which view, and the form of what it carries. The next line says what the view is in |
 | `tree 3: 41 views, in …` | What was drawn within 3 seconds after it: the new views, one a line, children further in, neighbours of one shape only once. The same tree again is one line, `tree 3 again` |
 | `change of …` | Which properties changed on a view that was there before |
-| `not understood: …` | A batch that cannot be read, wherever it came: the operation, and the map of its bytes described under "Operation 12". At most four for each operation |
+| `not understood: …` | A batch that cannot be read, wherever it came: the operation, and the map of its bytes described under "Operation 12". At most three for one operation and six for a start |
 | `after it: …` | Counts: batches, views made, changed, changed in colour, deleted, changes of the focus |
 | `colours: …` | How many colours, how many different ones, and how often each of eight known ones of the desktop's dark theme |
 

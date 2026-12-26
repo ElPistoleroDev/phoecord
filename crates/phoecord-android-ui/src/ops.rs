@@ -334,30 +334,27 @@ fn map(bytes: &[u8]) -> String {
 const MAPPED: usize = 96;
 const MAPPED_BEFORE: usize = 32;
 
-/// Lines about batches that cannot be read: some for each operation they stop at, so that one
-/// that comes all the time does not keep the others out.
+/// Lines about batches that cannot be read, a few for each start: one operation that comes all the
+/// time does not take them all.
 #[derive(Default)]
-pub struct Unread(Vec<(Option<u8>, usize)>);
+pub struct Unread(Vec<Option<u8>>);
 
 impl Unread {
-    const EACH: usize = 4;
-    const OPERATIONS: usize = 6;
+    const EACH: usize = 3;
+    const ALL: usize = 6;
 
     /// Where `batch` stops, if that is still worth a line.
     pub fn line(&mut self, batch: &[u8]) -> Option<String> {
+        if self.0.len() >= Self::ALL {
+            return None;
+        }
         let (operation, text) = stops_at(batch);
-        let at = self.0.iter().position(|(known, _)| *known == operation);
-        let at = match at {
-            Some(at) => at,
-            None if self.0.len() < Self::OPERATIONS => {
-                self.0.push((operation, 0));
-                self.0.len() - 1
-            }
-            None => return None,
-        };
-        let times = &mut self.0[at].1;
-        *times += 1;
-        (*times <= Self::EACH).then_some(text)
+        let before = self.0.iter().filter(|known| **known == operation).count();
+        if before >= Self::EACH {
+            return None;
+        }
+        self.0.push(operation);
+        Some(text)
     }
 }
 
@@ -676,7 +673,7 @@ mod tests {
         assert_eq!(more, Unread::EACH - 1);
         assert!(unread.line(&[1, 11, 0]).is_some());
         let lines = (13..=255).filter_map(|op| unread.line(&[1, op])).count();
-        assert_eq!(lines, Unread::OPERATIONS - 2);
+        assert_eq!(lines, Unread::ALL - Unread::EACH - 1);
         // A long one is cut.
         batch.extend(vec![b'a'; 100_000]);
         assert!(stops_at(&batch).1.len() < 300);
