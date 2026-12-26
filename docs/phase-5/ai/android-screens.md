@@ -23,13 +23,12 @@ The short answer: the way in is there, since every view Phoenix's Rust draws pas
 
 ### Operation 12
 
-Seen on 359024 while a DM was scrolled, twice: `operation 12 after Some(10), last value kind None, at byte 1 of 25` (and `of 310`). The count begins at the 12 itself, so it stood in the same batch behind a readable change of children (10), and 25 bytes were left with it.
+Seen on 359024 only while a chat's history was scrolled, never when a menu, a profile or the message box opened. The build our table of operations comes from is older and has 1 to 10.
 
-- **read**: we know the operations 1 to 10 and the kinds of values 0 to 12, from an older build. Nothing I have here names an 11th or 12th operation.
-- **guess**: 12 is an operation newer than that build, and there is an 11 too. That a 10 is read wrongly and ends too early is less likely, since both times a 12 followed.
-- **not known**: its form. A batch with it cannot be read by us at all, and goes on to Java as it came; on-screen plugins would miss it. I do not let the decoder guess: a wrong length would make it read the rest of the batch as something else.
-
-**The question:** the line in the log now ends with `bytes …; before it …, the last …`: each byte below 16 as one hex digit, every other as `x`. Lengths, small numbers, the kinds of values and the next operations can be seen in it, letters and digits of a text never can.
+- **read** from four batches of the live log: the view (4 bytes), a count (4 bytes), then that many views (4 bytes each). All four end where this form says; behind the longest stands an animation (9), whose 24 numbers end exactly with the batch. These four are the tests.
+- **likely**: the named views are the first of those the change of children (10) right before it has put in. In all four the bytes that could be seen agree with that, the count is the same or smaller. The recorder now says it outright: `operation 12 on list …: all the children just put in`.
+- **not known**: what Java does with it (a guess: rows that came in front, so that the chat does not jump), and whether it changes the order of children. So a list with a 12 on it is no longer taken as known: with our row or page on it nothing new is drawn, the way back stays, and the log says so. For lists without ours nothing changes.
+- **guess**: there is an operation 11 too. A batch with one is not read and goes on to Java as it came. The log line about it ends with `bytes …; before it …, the last …`: each byte below 16 as one hex digit, every other as `x`, so that lengths, small numbers and kinds of values can be seen, letters and digits of a text never.
 
 ## The four places
 
@@ -102,6 +101,7 @@ Names under `debug.` may be set by `adb shell` without root, and they are gone a
 | `tree 3: 41 views, in …` | What was drawn within 3 seconds after it: the new views, one a line, children further in, neighbours of one shape only once. The same tree again is one line, `tree 3 again` |
 | `change of …` | Which properties changed on a view that was there before |
 | `not understood: …` | A batch that cannot be read, wherever it came: the operation, and the map of its bytes described under "Operation 12". At most three for one operation and six for a start |
+| `operation 12 on …` | Which view it names, and whether the others are the children just put in |
 | `after it: …` | Counts: batches, views made, changed, changed in colour, deleted, changes of the focus |
 | `colours: …` | How many colours, how many different ones, and how often each of eight known ones of the desktop's dark theme |
 
@@ -116,7 +116,7 @@ A property is written `name:kind of value`. Only nine properties whose values ar
 
 `record_tests.rs` puts names, tokens, ids, addresses and messages into every property, into lists and records, into updates and events, and looks for each of them in the log.
 
-**Its limits.** 500 lines of about 300 letters until Discord is started again, 60 lines a tree, 12 `change of` lines an event. Only what follows an event is written. It gets the batches to read and gives nothing back, and after a panic it is off, so Discord's drawing stays what it was. While it is on every batch is read, so scrolling may be slower; it is not for users.
+**Its limits.** 500 lines of about 300 letters until Discord is started again (a view with many properties goes on in up to four lines more, which begin with `+`), 60 lines a tree and 200 for one with a sheet, 12 `change of` lines an event. Only what follows an event is written. It gets the batches to read and gives nothing back, and after a panic it is off, so Discord's drawing stays what it was. While it is on every batch is read, so scrolling may be slower; it is not for users.
 
 If too much is `?`, the missing words are added to `words.rs`, not the texts let through.
 
@@ -166,7 +166,7 @@ After each step wait 4 seconds and tap an empty place, so that the last `after i
 | 5 | Open Settings from the channel | The `colours:` and `colours by property:` lines of each press |
 | 6 | In Settings, Appearance: from dark to light and back | `after it:` and both `colours` lines after each of the two |
 | 7 | Scroll a busy channel for ten seconds | Pass or fail: no crash, no hang. How many `event` lines came, and the names of the events |
-| 7a | Open a DM with a long history, scroll up and down for 20 seconds, with the recorder on | All lines with `not understood` or `cannot be read`, whole: the `bytes` and `before it` parts are what I need. If none came: say so |
+| 7a | Open a DM with a long history, scroll up and down for 20 seconds, with the recorder on | Pass: no line with `not understood` or `cannot be read`. All `operation 12 on …` lines. If a batch is still not read: that line whole |
 | 8 | Look through the whole log once: `grep 'screens:'`, and search it for the names of both accounts, a word of a message and the numbers of the channel | Pass or fail only. If something is found: which kind of line it was in, **not the text**, and stop there |
 | 9 | Switch it off (below), start Discord, press something | Pass: no `screens:` line at all, and the PhoeCord page opens as before |
 
