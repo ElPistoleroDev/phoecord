@@ -6,11 +6,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- Android: ClientTheme, the first plugin there that changes what Discord draws: a colour of your choice, or the colours of a PhoeCord theme (Midnight, Catppuccin, system24 and others). Off by default, for Discord's own theme Dark; close Discord and open it again after a change. `/phoecord clienttheme` takes any colour. Not seen on a phone yet.
+- Android: ClientTheme, the first plugin there that changes what Discord draws: a colour of your choice, or the colours of a PhoeCord theme (Midnight, Catppuccin, system24 and others). Off by default, for Discord's own theme Dark; close Discord and open it again after a change. `/phoecord clienttheme` takes any colour. Quieter texts are made lighter where a theme's own would be hard to read. Seen in the emulator, not on a phone yet.
 - **PhoeCord on Android, a very early beta.** It is raw and may not work on your phone at all. It needs Discord Phoenix, and so Nitro for now. 41 plugins can be switched on, in Discord's settings or with `/phoecord`; MessageLogger, KeywordNotify, Dearrow and GifNames are among them. MessageLogger, Translate and ViewRaw put entries into the menu that opens when you hold a message. PhoeCord's badges on profiles (GlobalBadges) are on by default, as on the desktop: their list comes from GitHub, once an hour at most.
 
 ### Fixed
 
+- `/phoecord` commands understand an option whose name was typed by hand once more (`color:color:1b2a4a`, also for `blockword`, `tag` and all others). They answered with how the command is used.
 - macOS and Linux: a Discord download or a PhoeCord update is no longer now and then refused with "another Phoenix download is running" (or taken as still being put in) right after the one before it finished.
 - MessageLogger: the earlier versions of an edited message stay when the channel is loaded again.
 - `/phoecord` commands for keywords, sessions, follow, experiments, reactions, newguildsettings and pauseinvites work with the settings and data of their own plugin.
