@@ -49,9 +49,10 @@ Send structure only, no names or texts of people. A profile with a PhoeCord badg
 
 ## ReviewDB and ShowConnections
 
-Not built. Each needs a section of its own in the profile, so views of ours at a known place. Known is the list `profile-scroll`; what is missing:
+**ShowConnections is not needed**: Discord on Android shows "Connections" in the profile itself (seen on 359024, 26.12.2026).
+
+ReviewDB is not built. It needs a section of its own in the profile, so views of ours at a known place. Known is the list `profile-scroll`; what is missing:
 
 1. The direct children of `profile-scroll` in their order, with kind and properties, and which of them holds the badges. The recorder cut its tree at 60 lines of 75 views. The `tree` lines after `profile-scroll`, with the limit raised for that one run, answer it.
 2. Whether `profile-scroll` is a virtual list, which the code of the settings page refuses.
-3. Whether the profile already shows connected accounts on Android. If it does, ShowConnections is not needed.
-4. Whether the profile's answer comes before or after its first drawing, and whether any view has the user's number in its id. Without one of the two, two profiles opened quickly could get each other's section.
+3. Whether the profile's answer comes before or after its first drawing, and whether any view has the user's number in its id. Without one of the two, two profiles opened quickly could get each other's section.
