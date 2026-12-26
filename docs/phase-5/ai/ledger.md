@@ -30,3 +30,6 @@ Ruling: matvee checks the installation without a command line (5.4.4) on his pho
 2026-12-26 02:54 | 5.2.3 | checked in an emulator | Nanda | on 359024: `/phoecord` is in the list, the switches work at once and stay after a restart, two crashes switch the plugins off. The same two crashes make Discord go back to its old client, where our loader does not run. Details: `ai/android-359024-live.md`
 2026-12-26 03:08 | 5.4.1 | checked in an emulator | Nanda | the page in Discord's settings with a switch for each plugin, on 359024 (#1382). Plugin options are the next part
 2026-12-26 03:08 | 5.4.2 | checked in an emulator | Nanda | requests of plugins to Discord on 359024: ValidUser asked twice and got both answers (#1385). Not checked: airplane mode, two guests, two accounts, NewGuildSettings, ValidReply
+2026-12-26 04:20 | 5.4.1 | closed | Nanda | plugin options and GifNames (#1391). In the emulator: a switch, a text, a choice and a number are kept after a restart, back works, after 48 links into Discord the row is still in Settings
+2026-12-26 04:20 | 5.4.4 | checked in an emulator | Nanda | the patcher without the SDK and Java (#1380) on Discord's real 359024 APKs, with the key made before: installs as an update, still signed in
+2026-12-26 04:20 | 5.2.2 | closed | ken | NoTrack and MessageLogger are in main and were seen working in the emulator on 359024

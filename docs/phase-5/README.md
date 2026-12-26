@@ -6,7 +6,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 
 ## Status
 
-25.12.2026: **16 tasks, 7 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
+25.12.2026: **16 tasks, 9 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
 
 ## Decisions
 
@@ -48,7 +48,7 @@ Split among people after 5.1.
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
 | **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | ✅ closed (2026-12-25): [`ai/android-361205.md`](ai/android-361205.md) |
-| **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | ken | open |
+| **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | ken | ✅ closed (2026-12-26): both work in the emulator, [`ai/android-359024-live.md`](ai/android-359024-live.md) |
 | **5.2.3** | The simplest way to switch plugins on and off on the phone: `/phoecord plugins` and `/phoecord toggle` in any chat, as on the desktop; after two starts in a row that crashed, the plugins go off by themselves | Nanda | ✅ closed (2026-12-26), works in the emulator: [`ai/android-359024-live.md`](ai/android-359024-live.md) |
 
 ### Stage 5.3. The decision
@@ -63,10 +63,10 @@ From the trial to something a user can install.
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **5.4.1** | PhoeCord's page inside Discord's own settings, with a switch for each plugin and its options. `/phoecord` stays as the way in when the page breaks | Nanda | in work: the page and the switches are in and work in the emulator (#1382), the options are not there yet |
-| **5.4.2** | The network plugins: which of the 39 work over the bridge as they are, switched on in groups, each group tried live. First what they lack here: requests of our own to Discord and frames to the gateway | Nanda | in work: 22 plugins can be switched on, requests to Discord work in the emulator (#1385); frames to the gateway, other sites and notifications are open |
-| **5.4.3** | What on-screen plugins need: message menu, profile, message box, colours. Then a list of the plugins worth writing anew | free, after 5.4.1 | open |
-| **5.4.4** | Installing without a command line: the user's own Discord is patched, signed and installed on the user's side, and updated without signing in again | Nanda; the check on a real phone: matvee | in work |
+| **5.4.1** | PhoeCord's page inside Discord's own settings, with a switch for each plugin and its options. `/phoecord` stays as the way in when the page breaks | Nanda | ✅ closed (2026-12-26): the page and the switches (#1382), the options (#1391); both work in the emulator |
+| **5.4.2** | The network plugins: which of the 39 work over the bridge as they are, switched on in groups, each group tried live. First what they lack here: requests of our own to Discord and frames to the gateway | Nanda | in work: 24 plugins can be switched on, requests to Discord work in the emulator (#1385); frames to the gateway, other sites and notifications are open |
+| **5.4.3** | What on-screen plugins need: message menu, profile, message box, colours. Then a list of the plugins worth writing anew | free | open |
+| **5.4.4** | Installing without a command line: the user's own Discord is patched, signed and installed on the user's side, and updated without signing in again | Nanda; the check on a real phone: matvee | in work: the patcher signs by itself, without the Android SDK and Java (#1380); the installer page waits for a live check (#1386, #1399) |
 | **5.4.5** | CI builds the Android loader and patcher and runs their checks, so that desktop work cannot break them unseen | Nanda | ✅ closed (2026-12-26): the job "Android loader" in `ci.yml` |
-| **5.4.6** | A new Discord build on Android: how we notice it, what is checked, what a user sees when we do not know the build yet | matvee, after 5.4.1 | open |
+| **5.4.6** | A new Discord build on Android: how we notice it, what is checked, what a user sees when we do not know the build yet | matvee | open |
 | **5.4.7** | The guide, the FAQ and the site in three languages, and the first release with Android in it | Nanda, last | open |
