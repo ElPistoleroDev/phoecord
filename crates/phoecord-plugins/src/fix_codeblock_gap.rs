@@ -17,6 +17,7 @@
 //! without that line break, which renders the same everywhere. No settings.
 
 use crate::state::dispatch_data_mut;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 pub const PLUGIN_ID: &str = "fix_codeblock_gap";
@@ -153,13 +154,6 @@ fn fix_content(message: &mut Val) -> bool {
     true
 }
 
-/// `GET /channels/{id}/messages`: a page of history.
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or(route);
-    let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 impl Plugin for FixCodeblockGap {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -168,7 +162,7 @@ impl Plugin for FixCodeblockGap {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => EVENTS.contains(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -187,7 +181,7 @@ impl Plugin for FixCodeblockGap {
                 route,
                 status: 200..=299,
                 body,
-            } if is_history(method, route) => body
+            } if lists_messages(method, route) => body
                 .as_list_mut()
                 .map(|list| list.iter_mut().fold(false, |c, m| fix_message(m) | c))
                 .unwrap_or(false),

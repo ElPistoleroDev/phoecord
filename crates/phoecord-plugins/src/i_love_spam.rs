@@ -7,6 +7,7 @@
 //! receives: message authors, mentioned users, replied-to authors, guild members and message
 //! history.
 
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 /// `UserFlags.LIKELY_SPAMMER`, the bit Vencord's patch clears.
@@ -50,12 +51,6 @@ fn dispatch_matches(name: &str) -> bool {
             | "GUILD_MEMBER_UPDATE"
             | "GUILD_MEMBERS_CHUNK"
     )
-}
-
-/// `GET /channels/{id}/messages`: message history.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
 /// Clear the bit in one numeric field; true if it was set.
@@ -123,7 +118,7 @@ impl Plugin for ILoveSpam {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => dispatch_matches(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -142,7 +137,7 @@ impl Plugin for ILoveSpam {
                 route,
                 body: Val::List(list),
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 list.iter_mut().fold(false, |c, m| clean_message(m) | c)
             }
             _ => false,
@@ -175,9 +170,9 @@ mod tests {
         assert!(dispatch_matches("MESSAGE_CREATE"));
         assert!(dispatch_matches("GUILD_MEMBERS_CHUNK"));
         assert!(!dispatch_matches("TYPING_START"));
-        assert!(is_history("GET", "/channels/9/messages"));
-        assert!(!is_history("POST", "/channels/9/messages"));
-        assert!(!is_history("GET", "/channels/9/messages/1"));
+        assert!(lists_messages("GET", "/channels/9/messages"));
+        assert!(!lists_messages("POST", "/channels/9/messages"));
+        assert!(!lists_messages("GET", "/channels/9/messages/1"));
         let p = ILoveSpam::new();
         assert!(p.wants(&EventKind::Dispatch {
             name: "MESSAGE_UPDATE"

@@ -13,6 +13,7 @@
 //! is not affected. A link that already has a fragment is left. No settings.
 
 use crate::state::dispatch_data_mut;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 pub const PLUGIN_ID: &str = "image_link";
@@ -78,16 +79,6 @@ pub fn keep_links(message: &mut Val) -> bool {
     changed
 }
 
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or_default();
-    let mut parts = path.trim_matches('/').split('/');
-    method == "GET"
-        && parts.next() == Some("channels")
-        && parts.next().is_some()
-        && parts.next() == Some("messages")
-        && parts.next().is_none()
-}
-
 impl Plugin for ImageLink {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -96,7 +87,7 @@ impl Plugin for ImageLink {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => EVENTS.contains(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -115,7 +106,7 @@ impl Plugin for ImageLink {
                 route,
                 status: 200..=299,
                 body,
-            } if is_history(method, route) => body
+            } if lists_messages(method, route) => body
                 .as_list_mut()
                 .map(|list| list.iter_mut().fold(false, |c, m| keep_links(m) | c))
                 .unwrap_or(false),

@@ -17,6 +17,7 @@
 //! embeds. Unverified against a live client.
 
 use crate::state::dispatch_data_mut;
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 const PROXY: &str = "https://media.discordapp.net/attachments/";
@@ -48,11 +49,6 @@ impl Default for FixImagesQuality {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
 fn is_message_event(name: &str) -> bool {
@@ -127,7 +123,7 @@ impl Plugin for FixImagesQuality {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_message_event(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -146,7 +142,7 @@ impl Plugin for FixImagesQuality {
                 route,
                 status: 200,
                 body,
-            } if is_history(method, route) && on(host) => {
+            } if lists_messages(method, route) && on(host) => {
                 let mut any = false;
                 for message in body.as_list_mut().into_iter().flatten() {
                     any |= fix_message(message);
@@ -199,7 +195,7 @@ mod tests {
             name: "MESSAGE_CREATE"
         }));
         assert!(!p.wants(&EventKind::Dispatch { name: "READY" }));
-        assert!(!is_history("GET", "/channels/1/pins"));
+        assert!(!lists_messages("GET", "/channels/1/pins"));
     }
 
     #[test]

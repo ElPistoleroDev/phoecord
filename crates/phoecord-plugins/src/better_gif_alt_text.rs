@@ -18,6 +18,7 @@
 //! whose links do not end in a file's name.
 
 use crate::state::{dispatch_data_mut, is_one_of};
+use phoecord_core::route::lists_messages;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
 const PLUGIN_ID: &str = "better_gif_alt_text";
@@ -195,15 +196,6 @@ pub fn apply(message: &mut Val) -> bool {
     changed
 }
 
-fn is_history(method: &str, route: &str) -> bool {
-    method == "GET"
-        && route.starts_with("/channels/")
-        && route
-            .split('?')
-            .next()
-            .is_some_and(|p| p.ends_with("/messages"))
-}
-
 pub struct BetterGifAltText {
     manifest: Manifest,
 }
@@ -236,7 +228,7 @@ impl Plugin for BetterGifAltText {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_one_of(name, &["MESSAGE_CREATE", "MESSAGE_UPDATE"]),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
