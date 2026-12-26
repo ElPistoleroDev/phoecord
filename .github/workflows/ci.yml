@@ -220,3 +220,8 @@ jobs:
           echo "LOAD segment alignment:"
           readelf -lW "$so" |
             awk '$1 == "LOAD" { print "  " $NF; n++; if ($NF != "0x4000") bad = 1 } END { exit !n || bad }'
+      # Small APKs signed by our code with a new key and with keytool's; the image's own apksigner
+      # and zipalign have to take them.
+      - name: sign test APKs, check them with apksigner
+        if: steps.needs.outputs.code == 'true'
+        run: cargo test -p phoecord-android-patcher apksigner_accepts_the_results -- --ignored --nocapture
