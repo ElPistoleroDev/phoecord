@@ -15,6 +15,20 @@ The first run of PhoeCord's loader inside Discord Phoenix on Android, 26.12.2026
 | MessageLogger | Two messages deleted from another device stay in the chat, marked "Deleted" with the time |
 | Crashes | None from `DEBUG`, `AndroidRuntime` or `libc` in about three minutes |
 
+## The switches (5.2.3)
+
+A second session in the same emulator, 26.12.2026, in a private channel:
+
+| Question | Answer |
+|:--|:--|
+| Is the command there | Yes: typing `/` lists `/phoecord plugins` and `/phoecord toggle` under "PhoeCord" |
+| The reply | Only the user sees it, and it can be dismissed |
+| `/phoecord toggle` | Takes effect at once: with MessageLogger off a deleted message goes without a trace, switched on again the next one stays, marked "Deleted" |
+| After a restart | The switches are as they were left |
+| Two crashes in a row (`am crash`) | At the third start the log says "two bad starts in a row: all plugins are off", and the list shows it |
+
+**Discord has a guard of its own.** After the same two crashes it went back to its old client by itself (`PhoenixCrashTakeover`) and stayed there, start after start. Our loader does not run there, so nothing of PhoeCord shows and the log has no `alive` line. Settings, Phoenix, "Switch to Phoenix" brings it back. In a check of crashes look there first; for users it belongs in the FAQ (5.4.7): "PhoeCord is gone after a crash".
+
 ## Not checked
 
 - The history of edited messages.

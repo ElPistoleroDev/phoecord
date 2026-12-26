@@ -49,7 +49,7 @@ Split among people after 5.1.
 |:--|:--|:--|:--|
 | **5.2.1** | The shared code (Plugin API, network plugins) builds for Android without the desktop's interface | ken | ✅ closed (2026-12-25): [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.2.2** | Three to five plugins, first NoTrack and MessageLogger | ken | open |
-| **5.2.3** | The simplest way to switch plugins on and off on the phone: `/phoecord plugins` and `/phoecord toggle` in any chat, as on the desktop; after two starts in a row that crashed, the plugins go off by themselves | Nanda | ✅ closed (2026-12-26), not run on Android yet: [`ai/android-361205.md`](ai/android-361205.md) |
+| **5.2.3** | The simplest way to switch plugins on and off on the phone: `/phoecord plugins` and `/phoecord toggle` in any chat, as on the desktop; after two starts in a row that crashed, the plugins go off by themselves | Nanda | ✅ closed (2026-12-26), works in the emulator: [`ai/android-359024-live.md`](ai/android-359024-live.md) |
 
 ### Stage 5.3. The decision
 
