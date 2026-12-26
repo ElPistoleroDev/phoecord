@@ -8,8 +8,8 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 
 | | Count |
 |:--|--:|
-| Works over the bridge | 22 |
-| Needs something first | 16 |
+| Works over the bridge | 23 |
+| Needs something first | 15 |
 | Makes no sense on a phone | 1 |
 
 ## What a plugin has here
@@ -57,7 +57,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | FixImagesQuality | ans, gw | settings | needs its options | Its network part is the option `originalImagesInChat`, off by default. The default mode is a hook of the desktop's |
 | KeywordNotify | gw | settings, `notify`, `kv`, `t` | needs its options and notifications | Also the full `READY`, for the names of servers and channels |
 | RelationshipNotifier | req, gw | `notify`, `t`, settings | needs notifications | Only while the app runs: what happened while it was closed is not reported, on the desktop neither |
-| GifNames | req | `kv`, `t`, settings | needs switching on | Its command is mended: `/phoecord gifname` saves where GifNames looks. What is left is adding it to `engine.rs` |
+| GifNames | req | `kv`, `t`, settings | works, **on** | `/phoecord gifname` keeps the list of names. With the plugin off the command only says so |
 | FavoriteEmojiFirst | req, ans, gw | `self_id`, `log` | needs its raised scores kept in a file | It raises the scores the client gets and lowers them when the client saves. What it raised is in memory only. Android closes apps often; if the client then saves from its own cache, the raised scores would go to the account. Nothing of the bridge is missing |
 | OverrideForumDefaults | ans, gw | settings | needs the full `READY` | It would change only the forums of servers the client has no cache of |
 | BetterSearch | req | `request_query`, `rest` | needs a request that is answered later | It answers the client's search with Discord's answer to another one |
@@ -153,10 +153,11 @@ Nothing here could be checked against the app's Java. The code does not need the
 
 Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a second account on another device. Watch `adb logcat -s PhoeCord` all the time. The options are the defaults.
 
-1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 23 plugins, readable to the end.
+1. **The start.** Install over the version with 5.2.3 that has a `config.toml`: only NoTrack and MessageLogger may be on, or what was on before. `/phoecord plugins` lists 24 plugins, readable to the end.
 2. **MessageLogger.** On the second device edit a message twice, then delete another. In the emulator leave the channel, open it again: the earlier versions and "Deleted" are still there. Close the app and open it: the kept messages are gone (`keepAcrossRestarts` is off), and nothing is shown twice. Edit a message of your own that has lines under it: the lines must not go out with it.
 3. **Text you send.** Switch on ClearURLs, NormalizeMessageLinks, Unindent, AnsiColors, WriteUppercase, FixEmbeds, one at a time. Send and then edit: `https://example.com/?utm_source=a&b=1`; a `canary.discord.com` message link; an indented code block; an `ansi` block with `[0;31mred`; `hello. you`; a link to a post on X. Look at the result on the **second device**. Send each once more with a picture attached: text changed, picture whole.
 4. **SendTimestamps.** Set the emulator to a time zone far from UTC, start Discord, send `` `12:30` ``: it must say 12:30 there. Change the time zone while Discord runs and send again.
+   **GifNames.** Switch it on, `/phoecord gifname action:save name:cat url:` with a link to a GIF, send `look :cat:`: the second device gets the link with its GIF. Restart Discord and send `:cat:` again. A custom emoji stays an emoji.
 5. **AnonymiseFileNames.** Send a picture, a video and a file with a spoiler mark. On the second device the names are random, the endings stay, the spoiler stays one.
 6. **NoReplyMention.** Reply to the second account in a channel: no ping there.
 7. **StickerPaste.** Pick a sticker: nothing goes out, a notice shows, no grey copy of the sticker stays. Send a text: it has the sticker, the notice is gone.
@@ -170,4 +171,4 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Before a request is answered: switch the network off (`adb shell cmd connectivity airplane-mode enable`), open a channel with such a mention, press Home, wait a minute, come back, switch it on. Discord never stands still, and the name comes within a few seconds.
     - Open the share window (share a picture from the gallery to Discord) and close it while ValidUser works: no crash, no message that hangs.
     - Two accounts in the account switcher: a mention in a server only one of them is in gets its name.
-12. **All 23 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.
+12. **All 24 on together.** Ten minutes of normal use: scrolling a busy server, sending, a call, the app in the background and back. No crash, no message that hangs grey, no visible slowdown. Then `adb shell am crash com.discord` twice right after a start: at the third start all are off, and `/phoecord toggle` brings one back.

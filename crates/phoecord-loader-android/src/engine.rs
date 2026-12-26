@@ -6,13 +6,13 @@ use std::sync::{Arc, OnceLock};
 use phoecord_android_bridge::{Asks, Bridge, Names};
 use phoecord_core::{EventKind, Plugin};
 use phoecord_plugin_runtime::Chain;
-use phoecord_plugins::commands::{Commands, PluginInfo};
+use phoecord_plugins::commands::{Commands, PluginInfo, Subcommand};
 use phoecord_plugins::late;
 use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER};
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, clear_urls, fake_profile_themes,
-    fix_codeblock_gap, fix_embeds, i_love_spam, image_link, new_guild_settings,
+    fix_codeblock_gap, fix_embeds, gif_names, i_love_spam, image_link, new_guild_settings,
     no_blocked_messages, no_profile_themes, no_reply_mention, normalize_message_links,
     one_ping_per_dm, send_timestamps, sticker_paste, unindent, valid_reply, valid_user,
     write_uppercase,
@@ -23,7 +23,7 @@ use phoecord_transport::host::Shared;
 
 use crate::{counts, log};
 
-/// The plugin behind `/phoecord`, the only switch there is here.
+/// The plugin behind `/phoecord`, the way in when the settings page breaks.
 const COMMANDS: &str = "commands";
 
 /// They know whom you block, or which servers are new, only from the gateway's `READY`, which
@@ -45,7 +45,14 @@ fn asks(plugin: &str, tag: &str) -> bool {
 /// settings (5.4.2, `docs/phase-5/ai/android-plugins.md`), in the desktop's order (`builtin()`):
 /// what reads a text runs behind what changes it.
 fn plugins() -> Vec<Box<dyn Plugin>> {
-    vec![
+    with_commands().0
+}
+
+/// [`plugins`] with the `/phoecord` commands some of them have.
+fn with_commands() -> (Vec<Box<dyn Plugin>>, Vec<Box<dyn Subcommand>>) {
+    let gif_names = gif_names::GifNames::new();
+    let commands = vec![gif_names.command()];
+    let plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(NoTrack::new()),
         Box::new(sticker_paste::StickerPaste::new()),
         Box::new(clear_urls::ClearUrls::new()),
@@ -61,6 +68,7 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
         Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(write_uppercase::WriteUppercase::new()),
+        Box::new(gif_names),
         Box::new(valid_user::ValidUser::new()),
         Box::new(valid_reply::ValidReply::new()),
         Box::new(new_guild_settings::NewGuildSettings::new()),
@@ -69,7 +77,8 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
-    ]
+    ];
+    (plugins, commands)
 }
 
 /// A plugin as `/phoecord plugins` lists it here, where some do less than their text says.
@@ -162,10 +171,13 @@ pub fn new(files: &Path, all_off: bool, net: Arc<Asks>) -> anyhow::Result<Engine
     register_strings(&shared);
     // Left unset, the engine asks the way a desktop is asked.
     shared.set_os_language(Some("en".into()));
-    let mut plugins = plugins();
+    let (mut plugins, own) = with_commands();
     let switches: Vec<PluginInfo> = plugins.iter().map(|p| listed(&**p)).collect();
     let ids: Vec<String> = switches.iter().map(|p| p.id.clone()).collect();
-    plugins.push(Box::new(Commands::new(switches)));
+    let commands = own
+        .into_iter()
+        .fold(Commands::new(switches), Commands::with);
+    plugins.push(Box::new(commands));
     let chain = Chain::new(plugins);
     let config = config(&shared, &ids, all_off)?;
     let engine = Engine::new(chain, shared, config);
@@ -322,7 +334,12 @@ mod tests {
 
     /// What `/phoecord <sub> [id]` shows.
     fn run(engine: &Engine, sub: &str, id: &str) -> String {
-        let options = serde_json::json!([{"type": 3, "name": "id", "value": id}]);
+        run_with(engine, sub, &[("id", id)])
+    }
+
+    fn run_with(engine: &Engine, sub: &str, options: &[(&str, &str)]) -> String {
+        let option = |(name, value): &(&str, &str)| serde_json::json!({"type": 3, "name": name, "value": value});
+        let options: Vec<_> = options.iter().map(option).collect();
         let mut body = Some(Val::from_json(serde_json::json!({
             "type": 2, "channel_id": "10", "nonce": "77",
             "data": {"name": "phoecord", "options": [{"type": 1, "name": sub, "options": options}]},
@@ -332,6 +349,36 @@ mod tests {
         engine.apply(config);
         let shown = effects.locals.last().unwrap();
         shown.str_at(&["d", "content"]).unwrap().to_string()
+    }
+
+    #[test]
+    fn gif_names_is_off_at_first_and_its_command_fills_its_list() {
+        let files = std::env::temp_dir().join(format!("phoecord-gifs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let engine = new(&files, false).unwrap();
+        let save = [
+            ("action", "save"),
+            ("name", "cat"),
+            ("url", "https://a.com/cat"),
+        ];
+        let sent = |engine: &Engine| {
+            let mut body = Some(Val::from_json(serde_json::json!({"content": ":cat:"})));
+            engine.on_request("POST", "/channels/10/messages", &mut body);
+            body.unwrap()
+                .str_at(&["content"])
+                .map(String::from)
+                .unwrap()
+        };
+        let off = run_with(&engine, "gifname", &save);
+        assert!(off.contains("gif_names"), "says what is off: {off}");
+        assert_eq!(sent(&engine), ":cat:");
+        run(&engine, "toggle", "gif_names");
+        assert_eq!(run_with(&engine, "gifname", &save), "Saved :cat:.");
+        assert_eq!(sent(&engine), "https://a.com/cat");
+        // Still there after the next start.
+        drop(engine);
+        assert_eq!(sent(&new(&files, false).unwrap()), "https://a.com/cat");
+        std::fs::remove_dir_all(&files).unwrap();
     }
 
     #[test]
