@@ -636,6 +636,21 @@ pub fn kept_answer(
     })
 }
 
+/// Whether `event` is a call of one of the `/phoecord` commands `subs`: for [`Plugin::waits`]. All
+/// commands with one [`Kept`] belong in `subs`, so that they run one after the other.
+pub fn calls_one_of(event: &Event<'_>, subs: &[&str]) -> bool {
+    let Event::RestRequest {
+        method,
+        route,
+        body: Some(body),
+    } = event
+    else {
+        return false;
+    };
+    is_interaction(method, route)
+        && invocation(body).is_some_and(|inv| subs.contains(&inv.sub.as_str()))
+}
+
 /// A snowflake typed as digits or as a mention (`<@1>`, `<@!1>`, `<#1>`, `<@&1>`).
 pub fn snowflake_arg(s: &str) -> Option<u64> {
     let s = s.trim();
@@ -761,6 +776,45 @@ impl Plugin for Commands {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_plugins_that_ask_inside_a_command_say_so() {
+        use crate::{custom_commands, friend_invites, spotify_share_commands};
+        let plugins: [(Box<dyn Plugin>, &[&str]); 3] = [
+            (
+                Box::new(friend_invites::FriendInvites::new()),
+                &[
+                    "create-friend-invite",
+                    "view-friend-invites",
+                    "revoke-friend-invites",
+                ],
+            ),
+            (
+                Box::new(custom_commands::CustomCommands::new()),
+                &["tag", "tags"],
+            ),
+            (
+                Box::new(spotify_share_commands::SpotifyShareCommands::new()),
+                &["track", "album", "artist"],
+            ),
+        ];
+        for (plugin, subs) in &plugins {
+            for sub in ["plugins", "toggle"].iter().chain(*subs) {
+                for name in ["phoecord", "other"] {
+                    let mut body = crate::testutil::j(&format!(
+                        r#"{{"data":{{"name":"{name}","options":[{{"type":1,"name":"{sub}"}}]}}}}"#
+                    ));
+                    let event = Event::RestRequest {
+                        method: "POST",
+                        route: "/interactions",
+                        body: Some(&mut body),
+                    };
+                    let waits = plugin.waits(&mut crate::testutil::Rec::default(), &event);
+                    assert_eq!(waits, name == "phoecord" && subs.contains(sub), "{sub}");
+                }
+            }
+        }
+    }
+
     use super::*;
     use phoecord_plugin_runtime::{Chain, NullHost, Outcome};
 

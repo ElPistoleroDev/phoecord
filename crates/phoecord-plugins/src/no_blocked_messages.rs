@@ -100,6 +100,17 @@ impl NoBlockedMessages {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Reads the settings the history filter uses; what [`NoBlockedMessages::combined_hide`]
+    /// needs: the signed-in user, and whether `block_keywords` runs.
+    fn look(&self, host: &dyn Host) -> (Option<u64>, bool) {
+        let mut st = self.lock();
+        st.filter_history = filter_history(host);
+        st.with_ignored = with_ignored(host);
+        drop(st);
+        let other = crate::history::runs(host, crate::block_keywords::PLUGIN_ID);
+        (host.self_id(), other)
+    }
+
     /// Whether `message` is hidden from history by this plugin or by `block_keywords` (the other
     /// history-filtering plugin): both run on the same event, in some order, and only cover each
     /// other's criteria when combined like this — otherwise a short page from one stops the
@@ -242,6 +253,25 @@ impl Plugin for NoBlockedMessages {
         true
     }
 
+    fn waits(&self, host: &mut dyn Host, event: &Event<'_>) -> bool {
+        let Event::RestResponse {
+            method,
+            route,
+            body,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        if !is_history(method, route) {
+            return false;
+        }
+        let (me, other) = self.look(host);
+        let page = body.as_list();
+        let kept = page.iter().filter(|m| !self.combined_hide(m, me, other));
+        crate::history::is_short(host.request_query().as_deref(), page.len(), kept.count())
+    }
+
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name, payload, .. } if dispatch_matches(name) => {
@@ -273,13 +303,7 @@ impl Plugin for NoBlockedMessages {
                 body,
                 ..
             } if is_history(method, route) => {
-                {
-                    let mut st = self.lock();
-                    st.filter_history = filter_history(host);
-                    st.with_ignored = with_ignored(host);
-                }
-                let me = host.self_id();
-                let other = crate::history::runs(host, crate::block_keywords::PLUGIN_ID);
+                let (me, other) = self.look(host);
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };

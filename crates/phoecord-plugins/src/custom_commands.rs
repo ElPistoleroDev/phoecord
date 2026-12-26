@@ -19,7 +19,9 @@
 //! Tags live in the plugin's kv store under `tagsList` (Vencord's setting name), as
 //! `{ "<name>": { "name": …, "message": … } }`. Not ported: answering the reply you were writing.
 
-use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
+use crate::commands::{
+    Invocation, Kept, Subcommand, calls_one_of, invocation, is_interaction, kept_answer,
+};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
@@ -277,6 +279,10 @@ impl Plugin for CustomCommands {
 
     fn wants(&self, event: &EventKind) -> bool {
         matches!(event, EventKind::RestRequest { method, route } if is_interaction(method, route))
+    }
+
+    fn waits(&self, _: &mut dyn Host, event: &Event<'_>) -> bool {
+        calls_one_of(event, &["tags", "tag"])
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {

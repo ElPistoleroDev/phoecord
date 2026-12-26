@@ -205,6 +205,23 @@ impl Default for BetterSearch {
     }
 }
 
+/// The search to ask Discord for in the place of this one, if it has filters.
+fn better(host: &dyn Host, event: &Event<'_>) -> Option<String> {
+    let Event::RestRequest {
+        method: "GET",
+        route,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    // The route of an event comes without its query.
+    match host.request_query() {
+        Some(query) if !route.contains('?') => rewrite(&format!("{route}?{query}")),
+        _ => rewrite(route),
+    }
+}
+
 impl Plugin for BetterSearch {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -215,21 +232,12 @@ impl Plugin for BetterSearch {
             if *method == "GET" && is_search(split_query(route).0))
     }
 
+    fn waits(&self, host: &mut dyn Host, event: &Event<'_>) -> bool {
+        better(host, event).is_some()
+    }
+
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        let Event::RestRequest {
-            method: "GET",
-            route,
-            ..
-        } = event
-        else {
-            return Verdict::Pass;
-        };
-        // The route of an event comes without its query.
-        let asked = match host.request_query() {
-            Some(query) if !route.contains('?') => format!("{route}?{query}"),
-            _ => route.to_string(),
-        };
-        let Some(better) = rewrite(&asked) else {
+        let Some(better) = better(host, &event) else {
             return Verdict::Pass;
         };
         match host.rest("GET", &better, None) {
@@ -327,6 +335,12 @@ mod tests {
         // As the engine hands a request over: the query apart from the route.
         let route = "/channels/5/messages/search";
         host.query = Some("content=slop%3A3".into());
+        let event = Event::RestRequest {
+            method: "GET",
+            route,
+            body: None,
+        };
+        assert!(p.waits(&mut host, &event) && host.rest_calls.is_empty());
         assert!(p.wants(&EventKind::RestRequest {
             method: "GET",
             route
@@ -353,6 +367,7 @@ mod tests {
         }
         assert_eq!(host.rest_calls[0].0, format!("GET {better}"));
         host.query = Some("content=cats".into());
+        assert!(!p.waits(&mut host, &event));
         let plain = p.on_event(
             &mut host,
             Event::RestRequest {

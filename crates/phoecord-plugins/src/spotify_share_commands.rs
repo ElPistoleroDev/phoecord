@@ -19,7 +19,9 @@
 //! Unverified against a live client: the field names of the Spotify activity (taken from the
 //! activities other users' presences carry).
 
-use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
+use crate::commands::{
+    Invocation, Kept, Subcommand, calls_one_of, invocation, is_interaction, kept_answer,
+};
 use crate::spotify_controls::{Sessions, update};
 use crate::state::{Shared, dispatch_data};
 use phoecord_core::plugin::HostResponse;
@@ -168,6 +170,10 @@ impl Plugin for SpotifyShareCommands {
 
     fn wants_gateway(&self) -> bool {
         true
+    }
+
+    fn waits(&self, _: &mut dyn Host, event: &Event<'_>) -> bool {
+        calls_one_of(event, &SUBS)
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
