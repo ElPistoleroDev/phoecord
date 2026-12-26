@@ -4016,6 +4016,7 @@ dependencies = [
  "sha1",
  "sha2",
  "tempfile",
+ "windows-sys 0.101.0",
  "zip",
 ]
 

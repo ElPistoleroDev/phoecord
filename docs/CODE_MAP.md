@@ -1129,11 +1129,12 @@ Phase 5, 5.4.4: PhoeCord put into the Discord on a phone from the desktop. The i
 | `src/kept.rs` | `<data>/android/originals/<versionCode>-<hash of contents>/` (the APKs as they came, `kept.json` with their SHA-256, the signer and whether a phone or files gave them), `waiting/<hash of phone>.json` (Discord was removed from this phone and is not back; what was to be put on it) and `phones/<hash of phone>.json` (which original the PhoeCord on this phone is made from) | An update of PhoeCord needs the original of the version on the phone, because the patcher refuses patched APKs. The last three are kept, and every one a phone needs. The phone is its serial number with its `android_id`, because serial numbers are shared; a phone with neither gets no note. A waiting note is also offered to a phone with only the same serial number |
 | `src/phone.rs` | `Phone`, `Phones`, `Found`, and `Cancel`, which can be held | |
 | `src/problem.rs` | `Problem`, one for each thing the window words; `Failure` says whether Discord may be gone | |
-| `src/adb/mod.rs` | `Adb`: the phones of an ADB server on `127.0.0.1:5037`, else those on USB | Only one program can hold a phone's USB |
+| `src/adb/mod.rs` | `Adb`: the phones of an ADB server on `127.0.0.1:5037`, else those on USB; `<data>/android/last-connection.txt`, one line about the way the last phone was opened | Only one program can hold a phone's USB. The line never has the serial number |
 | `src/adb/server.rs` | The ADB server's protocol: the list, `exec:` | |
 | `src/adb/link.rs`, `src/adb/link/tests.rs` | ADB's messages over USB: the handshake with its key, one `exec:` stream at a time | Reading stops only between messages, or the next one is not found |
 | `src/adb/key.rs` | `<data>/android/adb-key.der`, the RSA key phones know this computer by, and the form Android wants its public half in | Not the signing key: losing it only means to be asked on the phone again |
-| `src/adb/usb.rs` | Finds and opens the ADB interface (class `FF/42/01`) | Windows: the interface needs the WinUSB driver |
+| `src/adb/usb.rs` | Finds and opens the ADB interface (class `FF/42/01`) with `nusb`; `Pipes`, the reading for both ways to open it | Never ask for more packets than the message has: a phone sends no empty packet after a full last one, and waits for our answer |
+| `src/adb/usb/winusb.rs` | Windows, when `nusb` refuses: the ADB interface below a maker's own driver (Samsung's `dg_ssudbus`), opened with WinUSB | The interface needs the WinUSB driver. A read stays with Windows until it is over: its buffer is not touched or freed before |
 | `src/tests.rs` | The steps on a made-up phone and Discord, with every refusal and interruption | |
 
 ## 4. Scripts
@@ -1237,7 +1238,7 @@ Planned in 1.1; the table is filled as each item lands.
 | `install.log` | data folder | created by the installer | `phoecord-installer` rollback |
 | `discord/` | data folder | created by the app's "Download Discord" | `phoecord-installer::discord_build`: `<version>.distro.part` (a download in progress, resumed), `<version>/` (a checked, unpacked build waiting to be installed; removed once it is) |
 | `updates/` | data folder | created by the first update check | `phoecord-installer::update`: `state.json` (last check, pending and applied update, last error, Discord's toast marks `applied.toast_shown` and `ready_toast`), `relaunch.json` (the launch to start again after the setup, 15 min) and the downloaded installer until it is installed |
-| `android/` | data folder | created by the Android page | `phoecord-android-install`: `originals/`, `waiting/`, `phones/`, `work/` (unfinished, removed by itself), `adb-key.der`. The signing key is not here but in the local data folder (`phoecord-android-patcher`) |
+| `android/` | data folder | created by the Android page | `phoecord-android-install`: `originals/`, `waiting/`, `phones/`, `work/` (unfinished, removed by itself), `adb-key.der`, `last-connection.txt`. The signing key is not here but in the local data folder (`phoecord-android-patcher`) |
 | `phoenix-install-adopted` | data folder | written once by `run` / `launch` / `setup` (Windows) | `phoecord-installer::early_access::adopt_phoecord_install`: `DiscordPhoenix\app` was added to `clients` (or there was none); never asked again |
 | `app-icon/` | data folder | written by `run` / `launch` with AppIcon on (Windows) | `phoecord_plugins::app_icon`: the made `.ico` files and `applied.json`; `uninstall` removes it |
 | `phoenix-shortcuts` | data folder | written by `early_access::ensure_shortcuts` | the shortcut state last made (`early`, or `early+client=<path>`), so a shortcut is not rewritten (a PowerShell start) on every start; removed by `uninstall` |

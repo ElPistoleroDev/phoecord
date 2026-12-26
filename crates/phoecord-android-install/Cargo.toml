@@ -29,6 +29,10 @@ tempfile = "3"
 # Archives with Discord's APKs that the user picks; the same as the patcher's.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+# WinUSB for phones whose maker has a driver of its own above it (Samsung); nusb refuses those.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Devices_Usb", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Threading"] }
+
 [dev-dependencies]
 phoecord-android-patcher = { path = "../phoecord-android-patcher", features = ["fixtures"] }
 

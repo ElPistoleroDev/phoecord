@@ -39,6 +39,15 @@ impl Adb {
             server: (Ipv4Addr::LOCALHOST, 5037).into(),
         }
     }
+
+    /// Keeps one line about the last phone for a bug report, next to the key: which way it was
+    /// opened. It has no serial number in it.
+    fn note(&self, way: &str) {
+        let line = format!("PhoeCord {}: {way}\n", env!("CARGO_PKG_VERSION"));
+        // Nothing depends on it.
+        let _ = std::fs::create_dir_all(self.key.parent().unwrap_or(Path::new("")));
+        let _ = std::fs::write(self.key.with_file_name("last-connection.txt"), line);
+    }
 }
 
 impl Phones for Adb {
@@ -53,10 +62,19 @@ impl Phones for Adb {
 
     fn open(&self, id: &PhoneId, cancel: &Cancel) -> Result<Box<dyn Phone>, Problem> {
         match id {
-            PhoneId::Server(serial) => Ok(Box::new(server::Remote::new(self.server, serial))),
+            PhoneId::Server(serial) => {
+                self.note("an ADB server");
+                Ok(Box::new(server::Remote::new(self.server, serial)))
+            }
             PhoneId::Usb { port, serial } => {
                 let key = key::Key::open_or_make(&self.key).map_err(|e| Problem::file(&e))?;
-                let wire = usb::open(port, serial)?;
+                let mut way = String::new();
+                let wire = usb::open(port, serial, &mut way);
+                if let Err(problem) = &wire {
+                    way = format!("not opened, {problem:?}; {way}");
+                }
+                self.note(&way);
+                let wire = wire?;
                 Ok(Box::new(link::Link::connect(wire, &key, cancel)?))
             }
         }
@@ -99,6 +117,24 @@ fn wait(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_the_way_without_the_serial_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let adb = Adb::new(&dir.path().join("android"));
+        let note = || std::fs::read_to_string(dir.path().join("android/last-connection.txt"));
+        let id = PhoneId::Server("R5CX1234567".into());
+        assert!(adb.open(&id, &Cancel::default()).is_ok());
+        assert!(note().unwrap().ends_with(": an ADB server\n"));
+        let id = PhoneId::Usb {
+            port: "nowhere/1".into(),
+            serial: "R5CX1234567".into(),
+        };
+        assert!(adb.open(&id, &Cancel::default()).is_err());
+        let note = note().unwrap();
+        assert!(note.contains("not opened"), "{note}");
+        assert!(!note.contains("R5CX1234567"), "{note}");
+    }
 
     /// Only looks at what is connected to this computer; it opens nothing.
     #[test]

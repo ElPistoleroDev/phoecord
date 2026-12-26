@@ -45,6 +45,16 @@ pub trait Wire {
     fn send(&mut self, bytes: &[u8]) -> io::Result<()>;
 }
 
+impl<W: Wire + ?Sized> Wire for Box<W> {
+    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        (**self).receive(buffer)
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        (**self).send(bytes)
+    }
+}
+
 struct Message {
     command: u32,
     first: u32,

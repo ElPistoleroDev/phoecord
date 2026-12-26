@@ -11,7 +11,10 @@ pub enum Problem {
     NotAuthorized,
     /// Another program on this computer uses the phone.
     Busy,
-    /// The system does not let us at the phone's USB: no driver (Windows), no rights (Linux).
+    /// The phone's ADB interface has no driver we can use (Windows).
+    NoDriver(String),
+    /// The system does not let us at the phone's USB: no rights (Linux), or a way of the driver's
+    /// that we do not know (Windows).
     NoAccess(String),
     /// The phone was unplugged or stopped answering.
     Gone(String),

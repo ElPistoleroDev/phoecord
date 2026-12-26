@@ -528,6 +528,7 @@ impl App {
         let key = match problem {
             Problem::NotAuthorized => "gui-android-err-not-authorized",
             Problem::Busy => "gui-android-err-busy",
+            Problem::NoDriver(e) => return why("gui-android-err-driver", e),
             Problem::NoAccess(e) => {
                 let key = match Os::current() {
                     Os::Windows => "gui-android-err-access-windows",
