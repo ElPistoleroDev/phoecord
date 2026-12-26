@@ -25,12 +25,12 @@ cargo build --release --target aarch64-linux-android -p phoecord-loader-android
 
 ## Checking the signature by hand
 
-The patcher checks every APK it signs. To repeat that check:
+The patcher aligns and signs by itself (5.4.4). For that it needs neither the Android SDK nor Java. To check an APK it made with Google's own tool:
 
 ```powershell
 & "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --verbose --min-sdk-version 28 split_config.arm64_v8a.apk
 ```
 
-Without `--min-sdk-version 28` a correctly signed configuration split fails with `DOES NOT VERIFY` and `Missing META-INF/MANIFEST.MF`. Such a split names no minimum Android version, so `apksigner` also asks for the old V1 signature, which the patcher leaves out on purpose. 28 is Android 9, the oldest version Phase 5 supports and the number the patcher itself passes. `base.apk` passes either way.
+Without `--min-sdk-version 28` a correctly signed configuration split fails with `DOES NOT VERIFY` and `Missing META-INF/MANIFEST.MF`. Such a split names no minimum Android version, so `apksigner` also asks for the old V1 signature, which the patcher leaves out on purpose. 28 is Android 9, the oldest version Phase 5 supports. `base.apk` passes either way.
 
-`apksigner` needs Java: set `JAVA_HOME` to a JDK. The patcher also calls `keytool`, so that JDK's `bin` has to be on `PATH`.
+`apksigner` comes with the SDK's build-tools and needs Java: set `JAVA_HOME` to a JDK. The patcher calls it only for a signing key made with Java 8's `keytool`.
