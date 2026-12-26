@@ -13,8 +13,8 @@
 //! **The same view may become something else** (a button that records with an empty box and sends
 //! with a full one): with its new id it comes back at once, at its place.
 //!
-//! **When in doubt everything is shown**: a batch that cannot be read gets the views back in
-//! front of it, and nothing is hidden any more.
+//! **When in doubt everything is shown**: a batch that cannot be read, or one with operation 12 on
+//! what we follow, gets the views back in front of it, and nothing is hidden any more.
 
 use std::collections::{HashMap, HashSet};
 
@@ -131,25 +131,18 @@ impl Hidden {
         if !new && !known && !g.differs(wanted) {
             return None;
         }
+        // What makes Java's lists the ones Rust believes in.
+        let back = g.flipped(&[]);
+        let Some(ops) = ops::decode(batch) else {
+            if back.is_empty() {
+                return None;
+            }
+            return self.give_up(guest, batch, &back, "a batch cannot be read");
+        };
         let mut splice = Splice {
             batch,
             done: 0,
             out: Vec::new(),
-        };
-        let Some(ops) = ops::decode(batch) else {
-            let back = g.flips(&[]);
-            if back.is_empty() {
-                return None;
-            }
-            // Behind the version byte. Java then has what Rust believes, whatever follows.
-            splice.put(1, 1, &back);
-            *g = Guest {
-                off: true,
-                ..Guest::default()
-            };
-            self.log
-                .push("hide: a batch cannot be read, nothing is hidden any more".into());
-            return splice.finish();
         };
         // What the user has switched since the last batch.
         let switched = g.flips(wanted);
@@ -216,7 +209,13 @@ impl Hidden {
                         g.partly.remove(id);
                     }
                 }
-                Op::Other => {}
+                // What Java does with it is not known. The whole batch then goes as Rust meant it:
+                // it may be about the operations before it.
+                Op::Named { id, ids } if g.follows(*id, ids, wanted) => {
+                    let why = "operation 12 on a list with a view we hide";
+                    return self.give_up(guest, batch, &back, why);
+                }
+                Op::Named { .. } | Op::Other => {}
             }
         }
         let gone = (g.lists.values().flatten()).filter(|kid| kid.gone);
@@ -228,9 +227,57 @@ impl Hidden {
         }
         splice.finish()
     }
+
+    /// `batch` behind `back`, which puts all views back, and nothing is hidden any more.
+    fn give_up(
+        &mut self,
+        guest: Option<i64>,
+        batch: &[u8],
+        back: &[Op<'_>],
+        why: &str,
+    ) -> Option<Vec<u8>> {
+        *self.guest(guest) = Guest {
+            off: true,
+            ..Guest::default()
+        };
+        self.log
+            .push(format!("hide: {why}, nothing is hidden any more"));
+        let mut splice = Splice {
+            batch,
+            done: 0,
+            out: Vec::new(),
+        };
+        if !back.is_empty() {
+            // Behind the version byte.
+            splice.put(1, 1, back);
+        }
+        splice.finish()
+    }
 }
 
 impl Guest {
+    /// Whether `list` has one of our views in it, or one of `ids` is a view to be left out.
+    fn follows(&self, list: i32, ids: &[i32], wanted: &[Spot]) -> bool {
+        let hidden = |id: &i32| {
+            let spot = self.views.get(id).copied().flatten();
+            let gone = |kid: &Child| kid.gone && kid.id == *id;
+            spot.is_some_and(|spot| wanted.contains(&spot))
+                || self.lists.values().flatten().any(gone)
+        };
+        self.lists.contains_key(&list) || ids.iter().any(hidden)
+    }
+
+    /// The operations of [`Guest::flips`], with nothing changed here.
+    fn flipped(&self, wanted: &[Spot]) -> Vec<Op<'static>> {
+        let mut copy = Guest {
+            views: self.views.clone(),
+            lists: self.lists.clone(),
+            partly: self.partly.clone(),
+            off: self.off,
+        };
+        copy.flips(wanted)
+    }
+
     /// Whether the view is to be hidden in `list`; `None` for one that is not there any more.
     fn hides(&self, list: i32, view: i32, wanted: &[Spot]) -> Option<bool> {
         let spot = self.views.get(&view)?;

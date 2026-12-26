@@ -85,7 +85,7 @@ impl Views {
                         self.lists.remove(&id);
                     }
                 }
-                Op::Other => {}
+                Op::Named { .. } | Op::Other => {}
             }
         }
     }
@@ -264,6 +264,81 @@ fn before_a_batch_that_cannot_be_read_all_comes_back() {
     assert_eq!(p.hidden.take_log().len(), 1);
     // And stays.
     assert!(!p.send(&[GIFT, VOICE], &composer()));
+}
+
+/// Nobody knows what Java does with operation 12.
+#[test]
+fn operation_12_on_what_is_hidden_brings_all_back() {
+    let named = |id, ids: &[i32]| Op::Named {
+        id,
+        ids: ids.to_vec(),
+    };
+    let fresh = [view(9, "composer.gift"), edits(BAR, &[edit(0, 0, &[9])])];
+    let on = [
+        // On the list, whatever it names.
+        vec![named(BAR, &[3])],
+        // On another one, about a hidden view.
+        vec![named(200, &[3, 2])],
+        // About one this batch brings, behind a change of the same list.
+        [&fresh[..], &[named(200, &[9])]].concat(),
+        // Behind a switch of the user's.
+        vec![edits(BAR, &[edit(4, 0, &[])]), named(BAR, &[])],
+    ];
+    for (at, ops) in on.iter().enumerate() {
+        let mut p = Pair::new();
+        p.send(&[GIFT, VOICE], &composer());
+        p.hidden.take_log();
+        let batch = encode(ops);
+        let wanted = if at == 3 {
+            vec![GIFT]
+        } else {
+            vec![GIFT, VOICE]
+        };
+        let new = p.hidden.on_ops(GUEST, &batch, &wanted).unwrap();
+        // Rust's own batch, whole, behind the views.
+        assert!(new.ends_with(&batch[1..]), "{at}");
+        let front = &new[..new.len() - batch.len() + 1];
+        p.java.draw(front);
+        assert_eq!(p.bar(), [1, 2, 3, 4], "{at}");
+        let log = p.hidden.take_log();
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert!(log[0].contains("operation 12"), "{log:?}");
+        // Nothing more in this guest, and another one has its own.
+        p.java.draw(&batch);
+        p.rust.draw(&batch);
+        assert!(!p.send(&[GIFT, VOICE], &composer()));
+        let other = p.hidden.on_ops(Some(8), &encode(&composer()), &[GIFT]);
+        assert!(other.is_some());
+    }
+
+    // The first batch already: there is nothing to put back.
+    let mut p = Pair::new();
+    let ops = [composer(), vec![named(BAR, &[1, 2, 3, 4])]].concat();
+    assert!(!p.send(&[GIFT], &ops));
+    assert_eq!(p.bar(), [1, 2, 3, 4]);
+    assert_eq!(p.hidden.take_log().len(), 1);
+}
+
+#[test]
+fn another_operation_12_goes_by() {
+    let named = |id, ids: &[i32]| Op::Named {
+        id,
+        ids: ids.to_vec(),
+    };
+    let mut p = Pair::new();
+    p.send(&[GIFT], &composer());
+    p.hidden.take_log();
+    // The chat's list, and views of the bar that are not hidden.
+    assert!(!p.send(&[GIFT], &[named(200, &[201, 202])]));
+    assert!(!p.send(&[GIFT], &[named(200, &[1, 3])]));
+    // In one batch with a change of the bar it stays as it is.
+    let one = named(200, &[201]);
+    let ops = [edits(BAR, &[edit(3, 1, &[])]), one.clone()];
+    let new = p.hidden.on_ops(GUEST, &encode(&ops), &[GIFT]).unwrap();
+    assert!(new.ends_with(&encode(&[one])[1..]));
+    p.java.draw(&new);
+    assert_eq!(p.bar(), [1, 3]);
+    assert!(p.hidden.take_log().is_empty());
 }
 
 #[test]
