@@ -27,7 +27,7 @@
 //! Not ported: the link in the client's own invites dialog (not located) and Vencord's
 //! permission check before showing it (the window shows for every server; Discord decides).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Args, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Guilds, Shared, dispatch_data, is_one_of};
 use phoecord_core::{
     ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
@@ -46,6 +46,7 @@ const CLOSE: &str = "close";
 
 pub struct PauseInvitesForever {
     manifest: Manifest,
+    kept: Kept,
     guilds: Shared<Guilds>,
     /// The server the open window is about.
     window: Mutex<Option<u64>>,
@@ -54,6 +55,7 @@ pub struct PauseInvitesForever {
 impl PauseInvitesForever {
     pub fn new() -> PauseInvitesForever {
         PauseInvitesForever {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -138,24 +140,11 @@ impl PauseInvitesForever {
 
     /// `/phoecord pauseinvites`. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        let guilds = self.guilds.clone();
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "pauseinvites",
             "Pause, resume or check invites of a server",
-            move |host, args| {
-                let query = args.get("guild").unwrap_or("").trim().to_string();
-                let action = args
-                    .get("action")
-                    .unwrap_or("pause")
-                    .trim()
-                    .to_ascii_lowercase();
-                let id = match pick_guild(&guilds, &query) {
-                    Ok(id) => id,
-                    Err(e) => return e,
-                };
-                run(host, id, &action)
-            },
+            &self.kept,
         )
         .option("guild", "Server id or part of its name", true)
         .option("action", "pause (default), resume or status", false)
@@ -336,6 +325,21 @@ fn ui_text(host: &dyn Host, outcome: &Outcome) -> String {
     }
 }
 
+/// `/phoecord pauseinvites`.
+fn run_command(host: &mut dyn Host, guilds: &Shared<Guilds>, args: &Args) -> String {
+    let query = args.get("guild").unwrap_or("").trim().to_string();
+    let action = args
+        .get("action")
+        .unwrap_or("pause")
+        .trim()
+        .to_ascii_lowercase();
+    let id = match pick_guild(guilds, &query) {
+        Ok(id) => id,
+        Err(e) => return e,
+    };
+    run(host, id, &action)
+}
+
 impl Plugin for PauseInvitesForever {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -344,6 +348,7 @@ impl Plugin for PauseInvitesForever {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_one_of(name, Guilds::EVENTS),
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Ui { name } => matches!(
                 *name,
                 "server_menu_action" | "modal_action" | "modal_closed"
@@ -357,6 +362,24 @@ impl Plugin for PauseInvitesForever {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "pauseinvites"
+            {
+                let args = Args {
+                    options: inv.options,
+                };
+                let answer = run_command(host, &self.guilds, &args);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         match event {
             Event::Dispatch { name, payload, .. } => {
                 self.guilds.lock().observe(name, dispatch_data(payload));
@@ -385,7 +408,7 @@ impl Plugin for PauseInvitesForever {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, interaction, j, slash};
 
     fn args(guild: &str, action: Option<&str>) -> Args {
         let mut options = vec![("guild".to_string(), guild.to_string())];
@@ -407,7 +430,7 @@ mod tests {
             200,
             "{}",
         );
-        let out = p.command().run(&mut h, &args("7", None));
+        let out = slash(&p, &*p.command(), &mut h, &args("7", None));
         assert!(out.contains("paused indefinitely"), "{out}");
         let body = h.rest_calls[1].1.clone().unwrap();
         let f: Vec<_> = body
@@ -426,12 +449,12 @@ mod tests {
         let mut h = Rec::default()
             .answer("GET", "/guilds/7", 200, PAUSED)
             .answer("PATCH", "/guilds/7", 200, "{}");
-        let out = p.command().run(&mut h, &args("7", Some("status")));
+        let out = slash(&p, &*p.command(), &mut h, &args("7", Some("status")));
         assert!(out.contains("are paused"));
         assert_eq!(h.rest_calls.len(), 1, "status does not write");
-        let out = p.command().run(&mut h, &args("7", Some("pause")));
+        let out = slash(&p, &*p.command(), &mut h, &args("7", Some("pause")));
         assert!(out.contains("already paused"));
-        let out = p.command().run(&mut h, &args("7", Some("resume")));
+        let out = slash(&p, &*p.command(), &mut h, &args("7", Some("resume")));
         assert!(out.contains("open again"), "{out}");
         let body = h.rest_calls.last().unwrap().1.clone().unwrap();
         assert_eq!(body.get("features").unwrap().as_list().len(), 1);
@@ -452,19 +475,10 @@ mod tests {
             },
         );
         let cmd = p.command();
-        assert!(
-            cmd.run(&mut h, &args("club", None))
-                .contains("Manage Server")
-        );
-        assert!(
-            cmd.run(&mut h, &args("nothing", None))
-                .contains("No server")
-        );
-        assert!(cmd.run(&mut h, &args("", None)).contains("Give a server"));
-        assert!(
-            cmd.run(&mut h, &args("7", Some("zap")))
-                .contains("Unknown action")
-        );
+        assert!(slash(&p, &*cmd, &mut h, &args("club", None)).contains("Manage Server"));
+        assert!(slash(&p, &*cmd, &mut h, &args("nothing", None)).contains("No server"));
+        assert!(slash(&p, &*cmd, &mut h, &args("", None)).contains("Give a server"));
+        assert!(slash(&p, &*cmd, &mut h, &args("7", Some("zap"))).contains("Unknown action"));
         assert_eq!(h.rest_calls.len(), 1, "only the first GET went out");
     }
 
@@ -479,10 +493,10 @@ mod tests {
             r#"{"op":0,"t":"GUILD_CREATE","s":1,"d":{"id":"7","name":"Club House","channels":[]}}"#,
         );
         chain.dispatch(&mut h, "GUILD_CREATE", &mut frame, &mut Vec::new());
-        assert!(
-            cmd.run(&mut h, &args("club", None))
-                .contains("Manage Server")
-        );
+        let asked = args("club", None);
+        let mut body = interaction("pauseinvites", &asked);
+        chain.rest_request(&mut h, "POST", "/interactions", Some(&mut body));
+        assert!(cmd.run(&mut h, &asked).contains("Manage Server"));
     }
 
     fn ui(p: &PauseInvitesForever, h: &mut Rec, event: UiEvent<'_>) {

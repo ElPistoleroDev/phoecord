@@ -30,7 +30,7 @@
 //! (`burst`) are left out. Not ported: `clickableAvatars` (a click on an avatar cannot open a
 //! profile from here).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Args, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::Bounded;
 use phoecord_core::plugin::{HostResponse, TIMER_EVENT};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
@@ -533,6 +533,7 @@ const LIVE: &[&str] = &[
 
 pub struct WhoReacted {
     manifest: Manifest,
+    kept: Kept,
     reactors: Arc<Reactors>,
 }
 
@@ -545,6 +546,7 @@ impl WhoReacted {
     pub fn with_reactors(reactors: Arc<Reactors>) -> WhoReacted {
         WhoReacted {
             reactors,
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -562,22 +564,11 @@ impl WhoReacted {
 
     /// The `/phoecord reactions` command. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "reactions",
             "List the reactions of a message, or who reacted with one emoji",
-            |host, args| {
-                let (Some(channel), Some(message)) = (
-                    args.get("channel_id").and_then(digits),
-                    args.get("message_id").and_then(digits),
-                ) else {
-                    return "Give a numeric channel id and message id.".into();
-                };
-                match args.get("emoji").map(str::trim).filter(|e| !e.is_empty()) {
-                    None => list_reactions(host, channel, message),
-                    Some(emoji) => list_reactors(host, channel, message, emoji),
-                }
-            },
+            &self.kept,
         )
         .option("channel_id", "Channel id", true)
         .option("message_id", "Message id", true)
@@ -712,6 +703,20 @@ fn list_reactors(host: &mut dyn Host, channel: &str, message: &str, emoji: &str)
     out
 }
 
+/// `/phoecord reactions`.
+fn run_command(host: &mut dyn Host, args: &Args) -> String {
+    let (Some(channel), Some(message)) = (
+        args.get("channel_id").and_then(digits),
+        args.get("message_id").and_then(digits),
+    ) else {
+        return "Give a numeric channel id and message id.".into();
+    };
+    match args.get("emoji").map(str::trim).filter(|e| !e.is_empty()) {
+        None => list_reactions(host, channel, message),
+        Some(emoji) => list_reactors(host, channel, message, emoji),
+    }
+}
+
 impl Plugin for WhoReacted {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -724,6 +729,7 @@ impl Plugin for WhoReacted {
                     || *name == TIMER_EVENT
                     || LIVE.contains(name)
             }
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::RestResponse { method, route } => history_channel(method, route).is_some(),
             _ => false,
         }
@@ -734,6 +740,24 @@ impl Plugin for WhoReacted {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "reactions"
+            {
+                let args = Args {
+                    options: inv.options,
+                };
+                let answer = run_command(host, &args);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         match event {
             Event::Dispatch { name, .. } if name == TIMER_EVENT => {
                 *self.reactors.ticking() = None;
@@ -776,10 +800,13 @@ impl Plugin for WhoReacted {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::Rec;
+    use crate::testutil::{Rec, slash};
 
     fn run(h: &mut Rec, opts: &[(&str, &str)]) -> String {
-        WhoReacted::new().command().run(
+        let p = WhoReacted::new();
+        slash(
+            &p,
+            &*p.command(),
             h,
             &Args {
                 options: opts

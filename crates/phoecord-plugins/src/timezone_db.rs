@@ -28,7 +28,7 @@
 //! `use24Hour` (true), `lookUp` (true; off keeps to your own list and never calls the service).
 
 use crate::bounded::Bounded;
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Args, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::header_marks::{HeaderMark, Mark, author_names};
 use crate::state::Shared;
 use phoecord_core::plugin::TIMER_EVENT;
@@ -327,6 +327,7 @@ pub fn shared_zones() -> Zones {
 
 pub struct TimezoneDb {
     manifest: Manifest,
+    kept: Kept,
     state: Shared<State>,
 }
 
@@ -342,6 +343,7 @@ impl TimezoneDb {
 
     fn with_state(state: Shared<State>) -> TimezoneDb {
         TimezoneDb {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -452,79 +454,77 @@ impl TimezoneDb {
     }
 
     /// The `/phoecord timezone` command. Register it with `Commands::with`.
-    pub fn command(&self) -> Box<dyn Subcommand> {
-        let plugin = TimezoneDb {
-            manifest: self.manifest.clone(),
-            state: self.state.clone(),
+    /// `/phoecord timezone`.
+    fn run_command(&self, host: &mut dyn Host, args: &Args) -> String {
+        let mine = read_mine(host);
+        self.state.lock().mine = mine.clone();
+        let Some(typed) = args.get("user") else {
+            if mine.is_empty() {
+                return "No timezones of your own yet. `/phoecord timezone user:<id> \
+                            zone:Europe/Berlin` sets one, `zone:clear` removes it."
+                    .into();
+            }
+            let now = jiff::Timestamp::now();
+            let h24 = Opts::read(host).h24;
+            let mut out = format!("**{} timezones of your own**", mine.len());
+            for (id, zone) in &mine {
+                let time = clock_text(zone, now, h24).unwrap_or_default();
+                out.push_str(&format!("\n- <@{id}> {zone} ({time})"));
+            }
+            return out;
         };
-        FnCmd::new(
+        let Some(user) = user_id(typed) else {
+            return "`user` must be a user id or a mention.".into();
+        };
+        if let Some(zone) = args.get("zone") {
+            let mut mine = mine;
+            if zone.trim().eq_ignore_ascii_case("clear") {
+                mine.retain(|(id, _)| *id != user);
+                write_mine(host, &mine);
+                self.state.lock().mine = mine;
+                return format!("Removed the timezone of <@{user}>.");
+            }
+            let Some(zone) = valid_zone(zone) else {
+                return format!(
+                    "`{}` is not a timezone name. Use one like `Europe/Berlin` or `America/New_York`.",
+                    zone.trim()
+                );
+            };
+            mine.retain(|(id, _)| *id != user);
+            mine.push((user, zone.clone()));
+            mine.sort();
+            write_mine(host, &mine);
+            self.state.lock().mine = mine;
+            return format!("<@{user}> is now in {zone}.");
+        }
+        let opts = Opts::read(host);
+        let own = mine
+            .iter()
+            .find(|(id, _)| *id == user)
+            .map(|(_, z)| z.clone());
+        let (zone, from) = match own {
+            Some(z) => (Some(z), "your list"),
+            None if opts.look_up => (self.look_up(host, user), "TimezoneDB"),
+            None => (None, "your list"),
+        };
+        match zone {
+            Some(z) => format!(
+                "<@{user}>: {z}, {} now (from {from}).",
+                clock_text(&z, jiff::Timestamp::now(), opts.h24).unwrap_or_default()
+            ),
+            None => format!("No timezone known for <@{user}>."),
+        }
+    }
+
+    pub fn command(&self) -> Box<dyn Subcommand> {
+        kept_answer(
             PLUGIN_ID,
             "timezone",
             "Show or set the timezone of a user (your own list wins over TimezoneDB)",
-            move |host, args| {
-                let mine = read_mine(host);
-                plugin.state.lock().mine = mine.clone();
-                let Some(typed) = args.get("user") else {
-                    if mine.is_empty() {
-                        return "No timezones of your own yet. `/phoecord timezone user:<id> \
-                                zone:Europe/Berlin` sets one, `zone:clear` removes it."
-                            .into();
-                    }
-                    let now = jiff::Timestamp::now();
-                    let h24 = Opts::read(host).h24;
-                    let mut out = format!("**{} timezones of your own**", mine.len());
-                    for (id, zone) in &mine {
-                        let time = clock_text(zone, now, h24).unwrap_or_default();
-                        out.push_str(&format!("\n- <@{id}> {zone} ({time})"));
-                    }
-                    return out;
-                };
-                let Some(user) = user_id(typed) else {
-                    return "`user` must be a user id or a mention.".into();
-                };
-                if let Some(zone) = args.get("zone") {
-                    let mut mine = mine;
-                    if zone.trim().eq_ignore_ascii_case("clear") {
-                        mine.retain(|(id, _)| *id != user);
-                        write_mine(host, &mine);
-                        plugin.state.lock().mine = mine;
-                        return format!("Removed the timezone of <@{user}>.");
-                    }
-                    let Some(zone) = valid_zone(zone) else {
-                        return format!(
-                            "`{}` is not a timezone name. Use one like `Europe/Berlin` or `America/New_York`.",
-                            zone.trim()
-                        );
-                    };
-                    mine.retain(|(id, _)| *id != user);
-                    mine.push((user, zone.clone()));
-                    mine.sort();
-                    write_mine(host, &mine);
-                    plugin.state.lock().mine = mine;
-                    return format!("<@{user}> is now in {zone}.");
-                }
-                let opts = Opts::read(host);
-                let own = mine.iter().find(|(id, _)| *id == user).map(|(_, z)| z.clone());
-                let (zone, from) = match own {
-                    Some(z) => (Some(z), "your list"),
-                    None if opts.look_up => (plugin.look_up(host, user), "TimezoneDB"),
-                    None => (None, "your list"),
-                };
-                match zone {
-                    Some(z) => format!(
-                        "<@{user}>: {z}, {} now (from {from}).",
-                        clock_text(&z, jiff::Timestamp::now(), opts.h24).unwrap_or_default()
-                    ),
-                    None => format!("No timezone known for <@{user}>."),
-                }
-            },
+            &self.kept,
         )
         .option("user", "User id or mention", false)
-        .option(
-            "zone",
-            "Timezone name, like Europe/Berlin, or clear",
-            false,
-        )
+        .option("zone", "Timezone name, like Europe/Berlin, or clear", false)
         .boxed()
     }
 }
@@ -543,6 +543,7 @@ impl Plugin for TimezoneDb {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => matches!(*name, "MESSAGE_CREATE" | TIMER_EVENT),
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::RestResponse { method, route } => {
                 crate::anti_rickroll::is_history(method, route)
             }
@@ -558,6 +559,24 @@ impl Plugin for TimezoneDb {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         let opts = Opts::read(host);
         self.state.lock().opts = opts;
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "timezone"
+            {
+                let args = Args {
+                    options: inv.options,
+                };
+                let answer = self.run_command(host, &args);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         match event {
             Event::Dispatch {
                 name: TIMER_EVENT, ..
@@ -613,7 +632,7 @@ impl Plugin for TimezoneDb {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, j, slash};
 
     fn at(s: &str) -> jiff::Timestamp {
         s.parse().unwrap()
@@ -652,7 +671,9 @@ mod tests {
     }
 
     fn run(p: &TimezoneDb, h: &mut Rec, options: &[(&str, &str)]) -> String {
-        p.command().run(
+        slash(
+            p,
+            &*p.command(),
             h,
             &Args {
                 options: options

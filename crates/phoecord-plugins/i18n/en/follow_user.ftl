@@ -18,3 +18,8 @@ menu-follow-user = Follow / Unfollow User
 follow_user-menu-following = Following this user into voice channels.
 follow_user-menu-unfollowed = No longer following this user.
 setting-follow-account-id = Account id that follows (several accounts; empty = the one that last used voice)
+# The `/phoecord` answers.
+follow_user-following = Following user `{ $id }`.
+follow_user-trigger = Joining the followed user's channel.
+follow_user-unfollowed = No longer following anyone.
+follow_user-bad-user = `{ $user }` is not a user id or mention.

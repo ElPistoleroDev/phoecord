@@ -18,3 +18,16 @@ voice_chat_utilities-button-move = Przenieś wszystkich na…
 voice_chat_utilities-no-target = Ten serwer nie ma innego kanału głosowego.
 voice_chat_utilities-not-voice-menu = To nie jest kanał głosowy.
 voice_chat_utilities-window-close = Zamknij
+# The `/phoecord` answers.
+voice_chat_utilities-started = Rozpoczęto { $action } dla członków <#{ $channel }>: { $count }.
+voice_chat_utilities-stopped = Zatrzymano trwające zadania: { $count }.
+voice_chat_utilities-idle = Żadna akcja na kanale głosowym nie trwa.
+voice_chat_utilities-status-line = { $action } na <#{ $channel }>: wykonano { $done } z { $count }.
+voice_chat_utilities-bad-action = Nieznana akcja `{ $action }`. Użyj disconnect, mute, unmute, deafen, undeafen, move, stop lub status.
+voice_chat_utilities-need-channel = Podaj kanał głosowy jako identyfikator lub wzmiankę.
+voice_chat_utilities-unknown-channel = Kanał `{ $channel }` jest nieznany.
+voice_chat_utilities-not-voice = <#{ $channel }> nie jest kanałem głosowym ani sceną.
+voice_chat_utilities-need-target = Przeniesienie wymaga docelowego kanału głosowego.
+voice_chat_utilities-bad-target = `{ $channel }` nie jest innym kanałem głosowym tego samego serwera.
+voice_chat_utilities-empty = Na <#{ $channel }> nikogo nie ma.
+voice_chat_utilities-nobody = Na <#{ $channel }> nie ma nikogo poza tobą.

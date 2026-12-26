@@ -1,5 +1,5 @@
-# Команда /phoecord. Ответ любой подкоманды `/phoecord <имя>` собирается, пока работает этот
-# плагин, поэтому тексты подкоманд других плагинов тоже лежат здесь, с id плагина в начале ключа.
+# Команда /phoecord. Текст, который собирается в самом теле подкоманды `/phoecord <имя>`, строится от имени
+# этого плагина, поэтому такие тексты других плагинов лежат здесь, с id плагина в начале ключа.
 plugins-header = Плагины PhoeCord
 plugin-off = Плагин `{ $id }` выключен. Включите его командой `/phoecord toggle { $id }`.
 unknown-command = Неизвестная команда `{ $name }`.
@@ -14,31 +14,12 @@ owned-no-reply = Команда `/phoecord { $name }` не сработала. �
 fake_deafen-on = Fake deafen **включён**: остальные видят вас с выключенными микрофоном и звуком.
 fake_deafen-off = Fake deafen **выключен**.
 fake_deafen-unknown-state = Неизвестное состояние `{ $state }`. Используйте `on` или `off`.
-# follow_user
-follow_user-following = Слежу за пользователем `{ $id }`.
-follow_user-trigger = Захожу в канал отслеживаемого пользователя.
-follow_user-unfollowed = Больше ни за кем не слежу.
-follow_user-bad-user = `{ $user }` не похоже на id или упоминание пользователя.
 
 # AntiRickroll: `/phoecord rickrolls`.
 anti_rickroll-none = Рикроллов в ссылках пока не замечено.
 anti_rickroll-header = Сообщения со ссылками на рикролл: { $count }
 anti_rickroll-line-known = { $channel } сообщение { $message }: `{ $url }` это известный рикролл.
 anti_rickroll-line-custom = { $channel } сообщение { $message }: `{ $url }` подходит под один из ваших фильтров на рикроллы.
-
-# VoiceChatUtilities: `/phoecord vcu`.
-voice_chat_utilities-started = Запущено «{ $action }» для { $count } участников <#{ $channel }>.
-voice_chat_utilities-stopped = Остановлено заданий: { $count }.
-voice_chat_utilities-idle = Сейчас ни одно действие над голосовым каналом не выполняется.
-voice_chat_utilities-status-line = { $action } в <#{ $channel }>: { $done } из { $count }.
-voice_chat_utilities-bad-action = Неизвестное действие `{ $action }`. Доступно: disconnect, mute, unmute, deafen, undeafen, move, stop, status.
-voice_chat_utilities-need-channel = Укажите голосовой канал: id или упоминание.
-voice_chat_utilities-unknown-channel = Канал `{ $channel }` неизвестен.
-voice_chat_utilities-not-voice = <#{ $channel }> не голосовой и не трибуна.
-voice_chat_utilities-need-target = Для move нужен целевой голосовой канал.
-voice_chat_utilities-bad-target = `{ $channel }` не другой голосовой канал этого сервера.
-voice_chat_utilities-empty = В <#{ $channel }> никого нет.
-voice_chat_utilities-nobody = В <#{ $channel }> никого, кроме вас.
 
 # rmcord: команда запущена, но плагин не обработал взаимодействие (показывает плагин команд).
 rmcord-no-reply = Команда rmcord не сработала. Плагин включён? Включите: `/phoecord toggle rmcord`.

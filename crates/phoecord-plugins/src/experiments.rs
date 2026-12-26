@@ -33,7 +33,7 @@
 //! button is not located, and the menu is the client's staff-only UI), `forceStagingBanner`, and
 //! the variants' descriptions (the client's definitions are not read).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::experiment_data::{
     self as data, NOT_ELIGIBLE, Overrides, Seen, apply_ready, apply_rest, hash_of, names,
 };
@@ -542,12 +542,14 @@ fn staff_on(host: &dyn Host) -> bool {
 
 pub struct Experiments {
     manifest: Manifest,
+    kept: Kept,
     state: Shared<State>,
 }
 
 impl Experiments {
     pub fn new() -> Experiments {
         Experiments {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -570,12 +572,11 @@ impl Experiments {
 
     /// The `/phoecord experiments` command. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        let st = self.state.clone();
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "experiments",
             "Show your Discord experiment assignments",
-            move |host, args| st.lock().render(args.get("filter"), staff_on(host)),
+            &self.kept,
         )
         .option("filter", "Part of an experiment id or name", false)
         .boxed()
@@ -739,6 +740,7 @@ impl Plugin for Experiments {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_one_of(name, EVENTS),
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::RestResponse { method, route } => is_experiments_route(method, route),
             EventKind::Ui { name } => matches!(
                 *name,
@@ -753,6 +755,22 @@ impl Plugin for Experiments {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "experiments"
+            {
+                let staff = staff_on(host);
+                let answer = self.state.lock().render(inv.get("filter"), staff);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         match event {
             Event::Ui(ui) => {
                 self.on_ui(host, ui);
@@ -816,7 +834,7 @@ impl Plugin for Experiments {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, j, slash};
     use phoecord_plugin_runtime::{Chain, Outcome};
 
     const READY: &str = r#"{"op":0,"t":"READY","d":{"user":{"id":"5","flags":0},
@@ -828,6 +846,7 @@ mod tests {
         let probe = Experiments {
             manifest: p.manifest.clone(),
             state: p.state.clone(),
+            kept: p.kept.clone(),
         };
         (Chain::new(vec![Box::new(p)]), probe)
     }
@@ -844,7 +863,7 @@ mod tests {
                 .map(|f| vec![("filter".to_string(), f.to_string())])
                 .unwrap_or_default(),
         };
-        probe.command().run(h, &args)
+        slash(probe, &*probe.command(), h, &args)
     }
 
     #[test]

@@ -28,7 +28,7 @@
 //! state (the Friends page is not located; to find in RE: the Friends page's tab bar and list
 //! render), the avatars (no pictures in the loader's UI on 0.1.0.2498, #438).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Shared, Users, is_one_of};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalItem, Plugin, UiEvent, Val,
@@ -62,12 +62,14 @@ fn interesting(name: &str) -> bool {
 
 pub struct ImplicitRelationships {
     manifest: Manifest,
+    kept: Kept,
     state: Shared<State>,
 }
 
 impl ImplicitRelationships {
     pub fn new() -> ImplicitRelationships {
         ImplicitRelationships {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -89,12 +91,11 @@ impl ImplicitRelationships {
 
     /// The `/phoecord implicit` command. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        let state = self.state.clone();
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "implicit",
             "List people you talk to a lot but are not friends with",
-            move |host, _| run(host, &state),
+            &self.kept,
         )
         .boxed()
     }
@@ -292,6 +293,7 @@ impl Plugin for ImplicitRelationships {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => interesting(name),
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Ui { name } => *name == "settings_page_action",
             _ => false,
         }
@@ -302,6 +304,21 @@ impl Plugin for ImplicitRelationships {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "implicit"
+            {
+                let answer = run(host, &self.state);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         if let Event::Ui(UiEvent::SettingsPageAction { entry: BUTTON }) = event {
             show(host, &self.state);
             return Verdict::Pass;
@@ -320,7 +337,7 @@ impl Plugin for ImplicitRelationships {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, j, slash};
 
     fn feed(p: &ImplicitRelationships, name: &str, json: &str) -> Verdict {
         let mut payload = j(json);
@@ -340,7 +357,7 @@ mod tests {
         "inverse_user_affinities":[]}"#;
 
     fn run_cmd(p: &ImplicitRelationships, h: &mut Rec) -> String {
-        p.command().run(h, &Args { options: vec![] })
+        slash(p, &*p.command(), h, &Args { options: vec![] })
     }
 
     #[test]

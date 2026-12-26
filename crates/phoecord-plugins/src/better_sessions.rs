@@ -36,7 +36,7 @@
 //! Left out: the badge, icons and rename button inside the client's own devices page (needs the
 //! page's render located), and real platform icons (the window draws text, so a glyph stands in).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::late::SOON_MS;
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{
@@ -70,6 +70,7 @@ const CHECK_TAG: &str = "check";
 
 pub struct BetterSessions {
     manifest: Manifest,
+    kept: Kept,
     /// Each account's last check, in Unix milliseconds.
     last_check: LastCheck,
     /// The sessions window while it is open.
@@ -88,6 +89,7 @@ struct Window {
 impl BetterSessions {
     pub fn new() -> BetterSessions {
         BetterSessions {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -111,18 +113,11 @@ impl BetterSessions {
 
     /// The `/phoecord sessions` command. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        let last = self.last_check.clone();
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "sessions",
             "List your logged-in sessions with exact times and flag new ones",
-            move |host, _| {
-                last.note(&*host);
-                match check(host) {
-                    Ok(report) => render(host, &report),
-                    Err(e) => host.t("sessions-error", &[("error", &e)]),
-                }
-            },
+            &self.kept,
         )
         .boxed()
     }
@@ -565,6 +560,7 @@ impl Plugin for BetterSessions {
             EventKind::Dispatch { name } => {
                 matches!(*name, "READY" | "MESSAGE_CREATE" | TIMER_EVENT)
             }
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Ui { name } => matches!(
                 *name,
                 "settings_page_action" | "modal_field" | "modal_action" | "modal_closed"
@@ -578,6 +574,25 @@ impl Plugin for BetterSessions {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "sessions"
+            {
+                self.last_check.note(&*host);
+                let answer = match check(host) {
+                    Ok(report) => render(host, &report),
+                    Err(e) => host.t("sessions-error", &[("error", &e)]),
+                };
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         if let Event::Ui(ui) = event {
             match ui {
                 UiEvent::SettingsPageAction { entry: BUTTON } => self.open(host),
@@ -650,7 +665,7 @@ fn watch(host: &mut dyn Host) {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, j, slash};
 
     const TWO: &str = r#"{"user_sessions":[
         {"id_hash":"a","approx_last_used_time":"2026-11-24T10:00:00.123456+00:00",
@@ -760,7 +775,7 @@ mod tests {
         let cmd = p.command();
         let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
         h.kv.insert(KV_KNOWN.into(), Val::List(vec![Val::Str("b".into())]));
-        let out = cmd.run(&mut h, &Args { options: vec![] });
+        let out = slash(&p, &*cmd, &mut h, &Args { options: vec![] });
         assert!(out.contains("Windows \u{b7} Discord Client \u{b7} Almaty, Kazakhstan, last used 2026-11-24 10:00:00 UTC **NEW**"), "{out}");
         assert!(out.contains("2026-11-20 08:30:00 UTC"));
         assert!(!out.contains("Astana, last used 2026-11-20 08:30:00 UTC **NEW**"));
@@ -772,7 +787,7 @@ mod tests {
         let cmd = p.command();
         let mut h = Rec::default();
         h.plugins.insert(PLUGIN_ID.into(), false);
-        let out = cmd.run(&mut h, &Args { options: vec![] });
+        let out = slash(&p, &*cmd, &mut h, &Args { options: vec![] });
         assert!(out.contains("is off"));
         assert!(h.rest_calls.is_empty());
     }
@@ -969,7 +984,7 @@ mod tests {
             "\u{25b8} \u{1f4f1} My phone"
         );
         // The command shows the name too.
-        let out = p.command().run(&mut h, &Args { options: vec![] });
+        let out = slash(&p, &*p.command(), &mut h, &Args { options: vec![] });
         assert!(
             out.contains("My phone (Android \u{b7} Discord Android \u{b7} Astana)"),
             "{out}"

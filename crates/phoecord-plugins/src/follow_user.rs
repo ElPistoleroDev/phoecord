@@ -40,7 +40,7 @@
 //! not written back to `followUserId` (a plugin cannot write its own settings). The commands
 //! queue their op 4 themselves and it goes out at once.
 
-use crate::commands::{Args, FnCmd, Subcommand};
+use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Shared, VoiceChange, VoiceStates, is_one_of};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
@@ -310,12 +310,14 @@ impl State {
 
 pub struct FollowUser {
     manifest: Manifest,
+    kept: Kept,
     state: Shared<State>,
 }
 
 impl FollowUser {
     pub fn new() -> FollowUser {
         FollowUser {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -340,30 +342,11 @@ impl FollowUser {
     /// The `/phoecord follow` and `/phoecord unfollow` commands, sharing this plugin's state.
     /// Register both with `Commands::with`.
     pub fn commands(&self) -> Vec<Box<dyn Subcommand>> {
-        let on = self.state.clone();
-        let follow = FnCmd::new(
+        let follow = kept_answer(
             PLUGIN_ID,
             "follow",
             "Follow a user into voice channels (no user: join them now)",
-            move |host, args: &Args| {
-                let mut st = on.lock();
-                match args.get("user").map(str::trim).filter(|s| !s.is_empty()) {
-                    None => {
-                        st.trigger_now(host);
-                        host.t("follow_user-trigger", &[])
-                    }
-                    Some(raw) => match parse_user(raw) {
-                        Some(id) => {
-                            st.target = Some(id.to_string());
-                            if flag(&*host, "executeOnFollow", true) {
-                                st.trigger_now(host);
-                            }
-                            host.t("follow_user-following", &[("id", &id.to_string())])
-                        }
-                        None => host.t("follow_user-bad-user", &[("user", raw)]),
-                    },
-                }
-            },
+            &self.kept,
         )
         .option(
             "user",
@@ -371,18 +354,8 @@ impl FollowUser {
             false,
         )
         .boxed();
-        let off = self.state.clone();
-        let unfollow = FnCmd::new(
-            PLUGIN_ID,
-            "unfollow",
-            "Stop following the user",
-            move |host, _: &Args| {
-                let mut st = off.lock();
-                st.target = Some(String::new());
-                host.t("follow_user-unfollowed", &[])
-            },
-        )
-        .boxed();
+        let unfollow =
+            kept_answer(PLUGIN_ID, "unfollow", "Stop following the user", &self.kept).boxed();
         vec![follow, unfollow]
     }
 }
@@ -397,6 +370,27 @@ fn wanted(name: &str) -> bool {
     is_one_of(name, VoiceStates::EVENTS) || is_one_of(name, CHANNEL_EVENTS)
 }
 
+/// `/phoecord follow`.
+fn follow_command(state: &Shared<State>, host: &mut dyn Host, user: Option<&str>) -> String {
+    let mut st = state.lock();
+    match user {
+        None => {
+            st.trigger_now(host);
+            host.t("follow_user-trigger", &[])
+        }
+        Some(raw) => match parse_user(raw) {
+            Some(id) => {
+                st.target = Some(id.to_string());
+                if flag(&*host, "executeOnFollow", true) {
+                    st.trigger_now(host);
+                }
+                host.t("follow_user-following", &[("id", &id.to_string())])
+            }
+            None => host.t("follow_user-bad-user", &[("user", raw)]),
+        },
+    }
+}
+
 impl Plugin for FollowUser {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -405,6 +399,7 @@ impl Plugin for FollowUser {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => wanted(name),
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
             EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,
@@ -416,6 +411,26 @@ impl Plugin for FollowUser {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && matches!(inv.sub.as_str(), "follow" | "unfollow")
+            {
+                let answer = if inv.sub == "follow" {
+                    follow_command(&self.state, host, inv.get("user"))
+                } else {
+                    self.state.lock().target = Some(String::new());
+                    host.t("follow_user-unfollowed", &[])
+                };
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         match event {
             Event::Dispatch { name, payload, .. } if wanted(name) => {
                 // A gateway frame is `{"op","t","d"}`; accept a bare `d` too.
@@ -459,7 +474,8 @@ impl Plugin for FollowUser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Rec, j};
+    use crate::commands::Args;
+    use crate::testutil::{Rec, interaction, j};
     use phoecord_plugin_runtime::Chain;
 
     const ME: u64 = 1;
@@ -597,21 +613,21 @@ mod tests {
                 .map(|u| vec![("user".into(), u.into())])
                 .unwrap_or_default(),
         };
-        assert!(cmds[0].run(&mut h, &args(Some("nope"))).contains("nope"));
+        assert!(run(&chain, &mut h, &*cmds[0], &args(Some("nope"))).contains("nope"));
         let mut h2 = Rec {
             self_id: Some(ME),
             ..Rec::default()
         };
         voice(&chain, &mut h2, 8, Some(20));
-        cmds[0].run(&mut h2, &args(Some("<@!8>")));
+        run(&chain, &mut h2, &*cmds[0], &args(Some("<@!8>")));
         assert!(joined(&h2, "20"), "the command queues its op 4 itself");
         assert_eq!(h2.sent.len(), 1);
         // Cleared: the target no longer counts, even though the setting names one.
-        cmds[1].run(&mut h, &args(None));
+        run(&chain, &mut h, &*cmds[1], &args(None));
         voice(&chain, &mut h, BOB, Some(20));
         assert!(h.sent.is_empty());
         // Manual trigger with no user, nothing followed: nothing happens.
-        cmds[0].run(&mut h, &args(None));
+        run(&chain, &mut h, &*cmds[0], &args(None));
         assert!(h.sent.is_empty());
         // Manual trigger with a target in voice joins at once, even with executeOnFollow off.
         let mut off = Rec {
@@ -620,13 +636,19 @@ mod tests {
         }
         .with("executeOnFollow", Val::Bool(false));
         voice(&chain, &mut off, 8, Some(20));
-        cmds[0].run(&mut off, &args(Some("8")));
+        run(&chain, &mut off, &*cmds[0], &args(Some("8")));
         assert!(
             off.sent.is_empty(),
             "executeOnFollow off: following does not join"
         );
-        cmds[0].run(&mut off, &args(None));
+        run(&chain, &mut off, &*cmds[0], &args(None));
         assert!(joined(&off, "20"));
+    }
+
+    fn run(chain: &Chain, h: &mut Rec, cmd: &dyn Subcommand, args: &Args) -> String {
+        let mut body = interaction(cmd.name(), args);
+        chain.rest_request(h, "POST", "/interactions", Some(&mut body));
+        cmd.run(h, args)
     }
 
     fn menu(chain: &Chain, h: &mut Rec, user_id: u64) {
@@ -800,5 +822,27 @@ mod tests {
         }
         chain.send(&mut h, 4, &mut j(r#"{"op":4,"d":7}"#));
         assert!(h.sent.is_empty());
+    }
+
+    #[test]
+    fn the_answer_is_a_sentence_in_the_plugins_own_bundle() {
+        let p = FollowUser::new();
+        let cmd = p.commands().remove(0);
+        let commands = crate::commands::Commands::empty().with(cmd);
+        let chain = phoecord_plugin_runtime::Chain::new(vec![
+            Box::new(p) as Box<dyn Plugin>,
+            Box::new(commands),
+        ]);
+        let mut h = crate::testutil::Scoped::default();
+        let args = Args {
+            options: vec![("user".into(), "nope".into())],
+        };
+        let mut body = crate::testutil::interaction("follow", &args);
+        chain.rest_request(&mut h, "POST", "/interactions", Some(&mut body));
+        let answer = h.dispatched.last().expect("an answer");
+        assert_eq!(
+            answer.str_at(&["d", "content"]),
+            Some("`nope` is not a user id or mention.")
+        );
     }
 }

@@ -1,5 +1,5 @@
-# The /phoecord command. Every `/phoecord <name>` answer is rendered while this plugin runs, so
-# the answers of other plugins' subcommands live here too, with the plugin id as key prefix.
+# The /phoecord command. Text built inside a `/phoecord <name>` subcommand's body runs as this
+# plugin, so such texts of other plugins live here, with the plugin id as key prefix.
 plugins-header = PhoeCord eklentileri
 plugin-off = `{ $id }` eklentisi kapalı. Açmak için `/phoecord toggle { $id }` kullan.
 unknown-command = Bilinmeyen komut `{ $name }`.
@@ -14,31 +14,12 @@ owned-no-reply = `/phoecord { $name }` komutu çalışmadı. Eklenti açık mı?
 fake_deafen-on = Sahte sağırlaştırma **açık**: başkaları seni susturulmuş ve sağırlaştırılmış görür.
 fake_deafen-off = Sahte sağırlaştırma **kapalı**.
 fake_deafen-unknown-state = Bilinmeyen durum `{ $state }`. `on` veya `off` kullan.
-# follow_user
-follow_user-following = `{ $id }` ID'li kullanıcı takip ediliyor.
-follow_user-trigger = Takip edilen kullanıcının kanalına katılınıyor.
-follow_user-unfollowed = Artık kimse takip edilmiyor.
-follow_user-bad-user = `{ $user }` bir kullanıcı ID'si veya bahsetme değil.
 
 # AntiRickroll: `/phoecord rickrolls`.
 anti_rickroll-none = Henüz rickroll bağlantısı görülmedi.
 anti_rickroll-header = Rickroll bağlantısı içeren mesajlar: { $count }
 anti_rickroll-line-known = { $channel } kanalı, { $message } mesajı: `{ $url }` bilinen bir rickroll.
 anti_rickroll-line-custom = { $channel } kanalı, { $message } mesajı: `{ $url }` rickroll filtrelerinden biriyle eşleşiyor.
-
-# VoiceChatUtilities: `/phoecord vcu`.
-voice_chat_utilities-started = <#{ $channel }> kanalındaki { $count } üye için { $action } başlatıldı.
-voice_chat_utilities-stopped = Çalışan { $count } iş durduruldu.
-voice_chat_utilities-idle = Çalışan bir ses kanalı işlemi yok.
-voice_chat_utilities-status-line = <#{ $channel }> kanalında { $action }: { $done }/{ $count } tamamlandı.
-voice_chat_utilities-bad-action = Bilinmeyen işlem `{ $action }`. Şunlardan birini kullan: disconnect, mute, unmute, deafen, undeafen, move, stop, status.
-voice_chat_utilities-need-channel = Ses kanalını ID veya bahsetme olarak belirt.
-voice_chat_utilities-unknown-channel = `{ $channel }` kanalı bilinmiyor.
-voice_chat_utilities-not-voice = <#{ $channel }> bir ses veya sahne kanalı değil.
-voice_chat_utilities-need-target = Taşımak için bir hedef ses kanalı gerekli.
-voice_chat_utilities-bad-target = `{ $channel }` aynı sunucuda başka bir ses kanalı değil.
-voice_chat_utilities-empty = <#{ $channel }> kanalında kimse yok.
-voice_chat_utilities-nobody = <#{ $channel }> kanalında senden başka kimse yok.
 
 # rmcord: the command ran without the plugin handling the interaction (shown by the command plugin).
 rmcord-no-reply = rmcord komutu çalışmadı. Eklenti açık mı? Açmak için `/phoecord toggle rmcord` kullan.

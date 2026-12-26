@@ -18,3 +18,8 @@ menu-follow-user = Следовать / не следовать
 follow_user-menu-following = Теперь вы следуете за этим пользователем по голосовым каналам.
 follow_user-menu-unfollowed = Вы больше не следуете за этим пользователем.
 setting-follow-account-id = Id аккаунта, который следует (если их несколько; пусто = тот, что последним заходил в голос)
+# The `/phoecord` answers.
+follow_user-following = Слежу за пользователем `{ $id }`.
+follow_user-trigger = Захожу в канал отслеживаемого пользователя.
+follow_user-unfollowed = Больше ни за кем не слежу.
+follow_user-bad-user = `{ $user }` не похоже на id или упоминание пользователя.

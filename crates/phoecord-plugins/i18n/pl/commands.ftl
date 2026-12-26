@@ -1,5 +1,5 @@
-# The /phoecord command. Every `/phoecord <name>` answer is rendered while this plugin runs, so
-# the answers of other plugins' subcommands live here too, with the plugin id as key prefix.
+# The /phoecord command. Text built inside a `/phoecord <name>` subcommand's body runs as this
+# plugin, so such texts of other plugins live here, with the plugin id as key prefix.
 plugins-header = Wtyczki PhoeCord
 plugin-off = Wtyczka `{ $id }` jest wyłączona. Włącz ją poleceniem `/phoecord toggle { $id }`.
 unknown-command = Nieznane polecenie `{ $name }`.
@@ -14,31 +14,12 @@ owned-no-reply = Polecenie `/phoecord { $name }` się nie wykonało. Czy wtyczka
 fake_deafen-on = Udawane wyłączenie dźwięku jest **włączone**: inni widzą cię z wyciszonym mikrofonem i wyłączonym dźwiękiem.
 fake_deafen-off = Udawane wyłączenie dźwięku jest **wyłączone**.
 fake_deafen-unknown-state = Nieznany stan `{ $state }`. Użyj `on` lub `off`.
-# follow_user
-follow_user-following = Podążanie za użytkownikiem `{ $id }`.
-follow_user-trigger = Dołączanie do kanału obserwowanego użytkownika.
-follow_user-unfollowed = Nie podążasz już za nikim.
-follow_user-bad-user = `{ $user }` nie jest identyfikatorem ani wzmianką użytkownika.
 
 # AntiRickroll: `/phoecord rickrolls`.
 anti_rickroll-none = Nie znaleziono jeszcze żadnych linków z rickrollem.
 anti_rickroll-header = Wiadomości z linkami z rickrollem: { $count }
 anti_rickroll-line-known = { $channel }, wiadomość { $message }: `{ $url }` to znany rickroll.
 anti_rickroll-line-custom = { $channel }, wiadomość { $message }: `{ $url }` pasuje do jednego z twoich filtrów rickrolli.
-
-# VoiceChatUtilities: `/phoecord vcu`.
-voice_chat_utilities-started = Rozpoczęto { $action } dla członków <#{ $channel }>: { $count }.
-voice_chat_utilities-stopped = Zatrzymano trwające zadania: { $count }.
-voice_chat_utilities-idle = Żadna akcja na kanale głosowym nie trwa.
-voice_chat_utilities-status-line = { $action } na <#{ $channel }>: wykonano { $done } z { $count }.
-voice_chat_utilities-bad-action = Nieznana akcja `{ $action }`. Użyj disconnect, mute, unmute, deafen, undeafen, move, stop lub status.
-voice_chat_utilities-need-channel = Podaj kanał głosowy jako identyfikator lub wzmiankę.
-voice_chat_utilities-unknown-channel = Kanał `{ $channel }` jest nieznany.
-voice_chat_utilities-not-voice = <#{ $channel }> nie jest kanałem głosowym ani sceną.
-voice_chat_utilities-need-target = Przeniesienie wymaga docelowego kanału głosowego.
-voice_chat_utilities-bad-target = `{ $channel }` nie jest innym kanałem głosowym tego samego serwera.
-voice_chat_utilities-empty = Na <#{ $channel }> nikogo nie ma.
-voice_chat_utilities-nobody = Na <#{ $channel }> nie ma nikogo poza tobą.
 
 # rmcord: the command ran without the plugin handling the interaction (shown by the command plugin).
 rmcord-no-reply = Polecenie rmcord się nie wykonało. Czy wtyczka jest włączona? Włącz ją poleceniem `/phoecord toggle rmcord`.

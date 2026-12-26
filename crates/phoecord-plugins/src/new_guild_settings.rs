@@ -24,7 +24,7 @@
 //! Not ported: `showAllChannels` (the "show all channels" toggle of community servers goes through
 //! the client's onboarding module; there is no stable REST call for it).
 
-use crate::commands::{FnCmd, Subcommand};
+use crate::commands::{Args, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Shared, dispatch_data, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
@@ -46,12 +46,14 @@ struct State {
 
 pub struct NewGuildSettings {
     manifest: Manifest,
+    kept: Kept,
     state: Shared<State>,
 }
 
 impl NewGuildSettings {
     pub fn new() -> NewGuildSettings {
         NewGuildSettings {
+            kept: Kept::default(),
             manifest: {
                 let mut m = Manifest::new(
                     PLUGIN_ID,
@@ -69,19 +71,11 @@ impl NewGuildSettings {
 
     /// `/phoecord newguildsettings <guild_id>`. Register it with `Commands::with`.
     pub fn command(&self) -> Box<dyn Subcommand> {
-        FnCmd::new(
+        kept_answer(
             PLUGIN_ID,
             "newguildsettings",
             "Apply your new-server notification settings to a server now",
-            |host, args| {
-                let Some(id) = args.get("guild").and_then(|g| g.trim().parse::<u64>().ok()) else {
-                    return "Give the server id: `/phoecord newguildsettings guild:<id>`.".into();
-                };
-                match apply(host, id) {
-                    Ok(()) => format!("Applied your new-server settings to {id}."),
-                    Err(e) => format!("Could not apply the settings to {id}: {e}"),
-                }
-            },
+            &self.kept,
         )
         .option("guild", "Server id", true)
         .boxed()
@@ -172,13 +166,28 @@ fn handle_join(host: &mut dyn Host, guild: u64) {
     }
 }
 
+/// `/phoecord newguildsettings`.
+fn run_command(host: &mut dyn Host, args: &Args) -> String {
+    let Some(id) = args.get("guild").and_then(|g| g.trim().parse::<u64>().ok()) else {
+        return "Give the server id: `/phoecord newguildsettings guild:<id>`.".into();
+    };
+    match apply(host, id) {
+        Ok(()) => format!("Applied your new-server settings to {id}."),
+        Err(e) => format!("Could not apply the settings to {id}: {e}"),
+    }
+}
+
 impl Plugin for NewGuildSettings {
     fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if is_one_of(name, EVENTS) || *name == TIMER_EVENT)
+        match event {
+            EventKind::Dispatch { name } => is_one_of(name, EVENTS) || *name == TIMER_EVENT,
+            EventKind::RestRequest { method, route } => is_interaction(method, route),
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
@@ -186,6 +195,24 @@ impl Plugin for NewGuildSettings {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::RestRequest {
+            method,
+            route,
+            body: Some(body),
+        } = &event
+            && is_interaction(method, route)
+        {
+            if let Some(inv) = invocation(body)
+                && inv.sub == "newguildsettings"
+            {
+                let args = Args {
+                    options: inv.options,
+                };
+                let answer = run_command(host, &args);
+                *self.kept.lock() = Some(answer);
+            }
+            return Verdict::Pass;
+        }
         let Event::Dispatch { name, payload, .. } = event else {
             return Verdict::Pass;
         };
@@ -244,7 +271,7 @@ impl Plugin for NewGuildSettings {
 mod tests {
     use super::*;
     use crate::commands::Args;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{Rec, j, slash};
 
     fn dispatch(p: &NewGuildSettings, h: &mut Rec, name: &str, payload: &str) {
         let mut payload = j(payload);
@@ -378,10 +405,7 @@ mod tests {
         let a = Args {
             options: vec![("guild".into(), "9".into())],
         };
-        assert!(cmd.run(&mut h, &a).contains("403"));
-        assert!(
-            cmd.run(&mut h, &Args { options: vec![] })
-                .contains("server id")
-        );
+        assert!(slash(&p, &*cmd, &mut h, &a).contains("403"));
+        assert!(slash(&p, &*cmd, &mut h, &Args { options: vec![] }).contains("server id"));
     }
 }

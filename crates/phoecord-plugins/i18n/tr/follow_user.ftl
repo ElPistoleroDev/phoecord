@@ -18,3 +18,8 @@ menu-follow-user = Kullanıcıyı takip et / takibi bırak
 follow_user-menu-following = Bu kullanıcı ses kanallarında takip ediliyor.
 follow_user-menu-unfollowed = Bu kullanıcı artık takip edilmiyor.
 setting-follow-account-id = Takip eden hesabın ID'si (birden çok hesap varsa; boş = sesi en son kullanan hesap)
+# The `/phoecord` answers.
+follow_user-following = `{ $id }` ID'li kullanıcı takip ediliyor.
+follow_user-trigger = Takip edilen kullanıcının kanalına katılınıyor.
+follow_user-unfollowed = Artık kimse takip edilmiyor.
+follow_user-bad-user = `{ $user }` bir kullanıcı ID'si veya bahsetme değil.

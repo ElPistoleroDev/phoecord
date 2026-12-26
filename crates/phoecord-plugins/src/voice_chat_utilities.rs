@@ -1079,4 +1079,28 @@ mod tests {
         assert_eq!(h.rest_calls.len(), 1);
         assert!(h.logs.iter().any(|l| l.contains('2')), "done: {:?}", h.logs);
     }
+
+    #[test]
+    fn the_answer_is_a_sentence_in_the_plugins_own_bundle() {
+        let p = VoiceChatUtilities::new();
+        let cmd = p.command();
+        let commands = crate::commands::Commands::empty().with(cmd);
+        let chain = phoecord_plugin_runtime::Chain::new(vec![
+            Box::new(p) as Box<dyn Plugin>,
+            Box::new(commands),
+        ]);
+        let mut h = crate::testutil::Scoped::default();
+        let args = Args {
+            options: vec![("action".into(), "nope".into())],
+        };
+        let mut body = crate::testutil::interaction("vcu", &args);
+        chain.rest_request(&mut h, "POST", "/interactions", Some(&mut body));
+        let answer = h.dispatched.last().expect("an answer");
+        assert_eq!(
+            answer.str_at(&["d", "content"]),
+            Some(
+                "Unknown action `nope`. Use disconnect, mute, unmute, deafen, undeafen, move, stop or status."
+            )
+        );
+    }
 }

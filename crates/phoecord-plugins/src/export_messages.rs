@@ -297,7 +297,9 @@ impl ExportMessages {
             move |host: &mut dyn Host, _: &Args| {
                 let account = host.self_id();
                 let said = state.lock().replies.remove(&account);
-                said.unwrap_or_else(|| host.t("export-none", &[]))
+                said.unwrap_or_else(|| {
+                    host.t("owned-no-reply", &[("id", PLUGIN_ID), ("name", "export")])
+                })
             },
         )
         .option(
