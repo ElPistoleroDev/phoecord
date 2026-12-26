@@ -17,9 +17,8 @@ On Android a profile comes as Discord's answer to `GET /users/{id}/profile`, ove
 
 ## What is different from the desktop
 
-`GlobalBadges::on_android()`:
+It is on by default, as there. Different in `GlobalBadges::on_android()`:
 
-- **Off** at first, on the desktop on. Whether it is on by default here is still to be decided. It should be decided before the release: the first start writes `enabled = false` into `config.toml`, and a later default does not change that.
 - **The list is kept** in the plugin's store and is asked for again when it is an hour old. The desktop fetches it at each start; Android ends apps so often that this would be many times an hour. After a failure it is tried again five minutes later, as on the desktop.
 - **No badges of other mods.** Their pictures are not on Discord's CDN, so somebody would have to draw them. The two settings for them are not on the page, and written into `config.toml` by hand they do nothing.
 - **No card** that asks whether you want a badge: there is nothing to show it with.
@@ -30,7 +29,7 @@ Off means no request. The server of the list sees the phone's address and never 
 
 ## What the tests show
 
-`phoecord-android-bridge/src/tests/badges.rs`: the list is fetched on the thread that may wait, a profile answer in the bridge's own format comes out with our badges behind Discord's and nothing else changed, a profile of somebody not listed is untouched, and switched off nothing is asked. `global_badges.rs`: the kept list, a clock that was set back, no card. `phoecord-loader-android/src/engine.rs`: off after a first start and with an older file that says nothing about it.
+`phoecord-android-bridge/src/tests/badges.rs`: the list is fetched on the thread that may wait, a profile answer in the bridge's own format comes out with our badges behind Discord's and nothing else changed, a profile of somebody not listed is untouched, and switched off nothing is asked. `global_badges.rs`: the kept list, a clock that was set back, no card. `phoecord-loader-android/src/engine.rs`: on after a first start and with an older file that says nothing about it, off for those who switched it off and after two bad starts in a row.
 
 ## Steps for the Mac
 
@@ -38,7 +37,7 @@ Send structure only, no names or texts of people. A profile with a PhoeCord badg
 
 | | Step | Send back |
 |--:|:--|:--|
-| 1 | `/phoecord plugins` | Is `global_badges` there and off. In an emulator that had an older test build it may be on, since those wrote the desktop's defaults into the file: then switch it off |
+| 1 | `/phoecord plugins` | Is `global_badges` there and on, without having been touched. Then switch it off for step 2. If it is off from the start, a test build of 26.12. wrote that into the file |
 | 2 | Open the profile with the badge while the plugin is off | How many badges the row has |
 | 3 | `/phoecord toggle id:global_badges`, open that profile, close it, wait 5 seconds, open it again | How many badges now. **Ours: picture, empty place, or nothing** |
 | 4 | Only if it is an empty place: `adb logcat -d \| grep -E 'badge-icons\|1586160'` | The lines, without anything about users: the address and the error or status |

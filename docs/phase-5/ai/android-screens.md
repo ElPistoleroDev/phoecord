@@ -172,7 +172,7 @@ In the order I would take them. The names are those of [`../../PLUGINS.md`](../.
 | 4 | MessageLogger's menu entries | the message menu | The plugin is there already and the entries (remove a kept message, clear the history) only change its own data |
 | 5 | Translate | the message menu, requests to other sites (5.4.2) | The most useful entry on a phone, where text is harder to copy into another app. The result can be shown in the message, as MessageLogger does |
 | 6 | CopyUserURLs, ViewRaw, CopyFileContents | the message menu or profile; Android's clipboard, which we do not reach yet | Small entries on the same way as 4 and 5 |
-| 7 | GlobalBadges (PhoeCord's badges), then ReviewDB, ShowConnections | the profile | Our own badges should be seen on phones too: they need no drawing and are in, off by default ([`android-badges.md`](android-badges.md)). The sections of a profile come after that |
+| 7 | GlobalBadges (PhoeCord's badges), then ReviewDB, ShowConnections | the profile | Our own badges should be seen on phones too: they need no drawing and are in, on by default ([`android-badges.md`](android-badges.md)). The sections of a profile come after that |
 | 8 | CharacterCounter, SplitLargeMessages, PreviewMessage | the message box | A long message is refused on a phone as well. The counter needs the text at each change |
 | 9 | ShowMeYourName, PlatformIndicators, TypingIndicator | the rows of chats, members and channels, and whose row it is | Useful, but they touch lists that are drawn all the time, so mistakes and slowness show most there |
 | 10 | RoleColorEverywhere, IrcColors, PinDMs, WhoReacted | the same rows, more of each | After 9 has shown that lists can be followed |

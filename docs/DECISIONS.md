@@ -331,7 +331,7 @@ Source: `docs/phase-4/ai/ledger.md`, decisions: 9.
 
 ## Phase 5. PhoeCord on Android
 
-Source: `docs/phase-5/ai/ledger.md`, decisions: 17.
+Source: `docs/phase-5/ai/ledger.md`, decisions: 18.
 
 - Ruling: Phase 5 is a trial of PhoeCord on Android with our own code, in the same repository (owner Nanda, 2026-12-25, "сделаем фазу 5 где будет тестировать android с нашим кодом phoecord / phoenix. Репозиторий думаю будем использовать тот же" (translated: "we make phase 5, where we test Android with our phoecord / phoenix code. I think we use the same repository")) — why: users ask for it and the network plugins are shared — risk: a second platform to repair after each Discord update
 - Ruling: Phase 5 runs beside Phase 4, not after 1.6.0; ken starts it after 3.5.2 (owner Nanda, 2026-12-25, "Ок делай новые доки и в фазе" (translated: "OK, make the new docs and the phase")) — why: the two touch different files — risk: shared code changed from two sides, so it is agreed with Nanda first
@@ -350,3 +350,4 @@ Source: `docs/phase-5/ai/ledger.md`, decisions: 17.
 - Ruling: there is no 1.7 for now; Android goes out in the next 1.6 release and is announced as a very early beta that may not work (owner Nanda, 2026-12-26, "версию 1.7 пока не делаем, продолжаем с 1.6" (translated: "we are not doing 1.7 yet, we go on with 1.6")) — why: it is raw, and nobody should expect more — risk: people who skip the notice are disappointed
 - Ruling: that release waits for the on-screen plugins (5.4.3) too (owner Nanda, 2026-12-26, "ждем" (translated: "we wait")) — why: Android without them shows little of PhoeCord — risk: their size is not known yet, so there is no date
 - Ruling: PhoeCord on Android is also installed without a computer, by a page that patches in the phone's browser; Discord's files come from tracker.vendetta.rocks through a proxy of ours, their signature is checked, and everybody has a signing key of their own (owner Nanda, 2026-12-26, "нужно сделать установку без ПК", "да, берём" (translated: "installing without a PC has to be made", "yes, we take it")) — why: most people with a phone will not connect it to a computer — risk: the tracker or the proxy can go away, then the files are picked by hand
+- Ruling: PhoeCord's badges (GlobalBadges) are on by default on Android, as on the desktop (owner Nanda, 2026-12-26, "Да включай" (translated: "Yes, switch it on")) — why: users see each other on phones too, without looking for a switch — risk: every phone with PhoeCord asks GitHub for the list, once an hour at most

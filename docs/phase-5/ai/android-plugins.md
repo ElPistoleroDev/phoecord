@@ -77,7 +77,7 @@ Read from the code of each plugin on 26.12.2026. **Nothing here was run on Andro
 | VoiceRejoin | gw, out | `emit_send`, timers, `kv`, settings | needs `emit_send` and `out` | |
 | GameActivityToggle | out | nothing | makes no sense | It takes "Playing" out of the presence this client sends. The desktop client finds running games, the phone has nothing to hide; what a PC sends is hidden on the PC. That a phone sends no game is my understanding, not read in the code |
 
-MessageLogger and the command plugin are not network plugins by that table; both run here since 5.2. Neither is GlobalBadges, which works here without its drawn part: [`android-badges.md`](android-badges.md). Two more are counted elsewhere since they have a button on the desktop, but do their work in requests:
+MessageLogger and the command plugin are not network plugins by that table; both run here since 5.2. Neither is GlobalBadges, which is on from the start and works here without its drawn part: [`android-badges.md`](android-badges.md). Two more are counted elsewhere since they have a button on the desktop, but do their work in requests:
 
 | Plugin | Sees | Here | Note |
 |:--|:--|:--|:--|
