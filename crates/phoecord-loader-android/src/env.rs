@@ -2,8 +2,10 @@
 //!
 //! Third-party code (EUPL-1.2): see LICENSES/.
 
+use std::ffi::CStr;
+
 use anyhow::{Context as _, anyhow, bail};
-use jni_sys::{JNIEnv, jbyteArray, jsize};
+use jni_sys::{JNIEnv, jbyteArray, jclass, jmethodID, jobject, jsize, jvalue};
 
 /// Calls one function of the JNI table: `jni!(env, NewByteArray, 3)`.
 macro_rules! jni {
@@ -86,4 +88,50 @@ pub unsafe fn read_bytes(
         }
     }
     Ok(bytes)
+}
+
+/// A class of the system, which is all a thread of ours can find by name.
+///
+/// # Safety
+/// `env` is the current thread's, with no exception pending.
+pub unsafe fn system_class(env: *mut JNIEnv, name: &CStr) -> anyhow::Result<jclass> {
+    // SAFETY: by the contract above; the name is NUL-terminated.
+    unsafe {
+        let class = jni!(env, FindClass, name.as_ptr());
+        checked(env, class, &name.to_string_lossy())
+    }
+}
+
+/// # Safety
+/// `env` is the current thread's, with no exception pending, and `class` a live class.
+pub unsafe fn method(
+    env: *mut JNIEnv,
+    class: jclass,
+    name: &CStr,
+    signature: &CStr,
+) -> anyhow::Result<jmethodID> {
+    // SAFETY: by the contract above; both strings are NUL-terminated.
+    unsafe {
+        let method = jni!(env, GetMethodID, class, name.as_ptr(), signature.as_ptr());
+        checked(env, method, &format!("method {}", name.to_string_lossy()))
+    }
+}
+
+/// Calls a method that returns an object; null counts as a miss.
+///
+/// # Safety
+/// `env` is the current thread's, with no exception pending; `method` is one of `object`'s, takes
+/// exactly `args` and returns an object.
+pub unsafe fn call(
+    env: *mut JNIEnv,
+    object: jobject,
+    method: jmethodID,
+    args: &[jvalue],
+    what: &str,
+) -> anyhow::Result<jobject> {
+    // SAFETY: by the contract above.
+    unsafe {
+        let result = jni!(env, CallObjectMethodA, object, method, args.as_ptr());
+        checked(env, result, what)
+    }
 }

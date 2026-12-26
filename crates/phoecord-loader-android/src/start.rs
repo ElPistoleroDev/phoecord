@@ -11,10 +11,10 @@ use jni_sys::{JNIEnv, jobject, jvalue};
 use phoecord_android_bridge::{Names, view_names};
 
 use crate::calls::Calls;
-use crate::env::{checked, clear_exception, jni};
+use crate::env::{self, checked, clear_exception, jni};
 use crate::jvm::{self, Attached};
 use crate::starts::{self, Exit};
-use crate::{engine, hooks, log};
+use crate::{engine, hooks, log, notices};
 
 /// How long the app may take to make its `Application` object.
 const APPLICATION_WAIT: Duration = Duration::from_secs(30);
@@ -101,6 +101,9 @@ fn start() -> anyhow::Result<()> {
     if let Err(e) = start_asking(calls) {
         log::line(&format!("plugins cannot ask Discord: {e:#}"));
     }
+    if let Err(e) = start_notices() {
+        log::line(&format!("notices of plugins are not shown: {e:#}"));
+    }
     // SAFETY: as above. The thread stays attached: `attached` lives as long as the loop does.
     unsafe { calls.run_timers(env) }
 }
@@ -120,6 +123,29 @@ fn start_asking(calls: &'static Calls) -> anyhow::Result<()> {
             Ok(Ok(())) => {}
             Ok(Err(e)) => log::line(&format!("plugins cannot ask Discord: {e:#}")),
             Err(_) => log::line("plugins cannot ask Discord: panic"),
+        }
+    })?;
+    Ok(())
+}
+
+/// Starts the thread that shows what plugins say as notifications (5.4.2).
+fn start_notices() -> anyhow::Result<()> {
+    let started = std::thread::Builder::new().name("phoecord-notes".into());
+    started.spawn(|| {
+        let run = || -> anyhow::Result<()> {
+            // SAFETY: this is the process's VM, and the thread is new.
+            let attached = unsafe { Attached::new(jvm::vm()?) }?;
+            // SAFETY: `env` is this thread's, with no exception pending. It stays attached, and
+            // the reference to the application live, for as long as the loop runs.
+            unsafe {
+                let app = application(attached.env)?;
+                notices::run(attached.env, app)
+            }
+        };
+        match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => log::line(&format!("notices of plugins are not shown: {e:#}")),
+            Err(_) => log::line("notices of plugins are not shown: panic"),
         }
     })?;
     Ok(())
@@ -154,16 +180,15 @@ struct App {
     base_apk: PathBuf,
 }
 
-/// Asks the running `Application`, once there is one.
+/// The running `Application`, once there is one, as a local reference.
 ///
 /// # Safety
 /// `env` is the current thread's, with no exception pending.
-unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
-    // SAFETY: every id is looked up on the class it is used with and has the signature it is
-    // called by, and each helper leaves no exception behind. The local references are few and go
-    // when the thread detaches.
+unsafe fn application(env: *mut JNIEnv) -> anyhow::Result<jobject> {
+    // SAFETY: the method is looked up on the class it is used with and takes nothing, and no
+    // exception stays behind.
     unsafe {
-        let activity_thread = jvm::system_class(env, c"android/app/ActivityThread")?;
+        let activity_thread = env::system_class(env, c"android/app/ActivityThread")?;
         let current = jni!(
             env,
             GetStaticMethodID,
@@ -175,7 +200,7 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
             bail!("no method currentApplication");
         }
         let asked = Instant::now();
-        let application = loop {
+        loop {
             let found = jni!(
                 env,
                 CallStaticObjectMethodA,
@@ -184,18 +209,30 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
                 std::ptr::null()
             );
             if !clear_exception(env) && !found.is_null() {
-                break found;
+                return Ok(found);
             }
             if asked.elapsed() > APPLICATION_WAIT {
                 bail!("none after {} s", APPLICATION_WAIT.as_secs());
             }
             std::thread::sleep(Duration::from_millis(20));
-        };
+        }
+    }
+}
 
-        let context = jvm::system_class(env, c"android/content/Context")?;
+/// Asks the running `Application`, once there is one.
+///
+/// # Safety
+/// `env` is the current thread's, with no exception pending.
+unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
+    // SAFETY: every id is looked up on the class it is used with and has the signature it is
+    // called by, and each helper leaves no exception behind. The local references are few and go
+    // when the thread detaches.
+    unsafe {
+        let application = application(env)?;
+        let context = env::system_class(env, c"android/content/Context")?;
         let get = |name, signature, what| {
-            let method = jvm::method(env, context, name, signature)?;
-            jvm::call(env, application, method, &[], what)
+            let method = env::method(env, context, name, signature)?;
+            env::call(env, application, method, &[], what)
         };
         let loader = get(
             c"getClassLoader",
@@ -204,9 +241,9 @@ unsafe fn app(env: *mut JNIEnv) -> anyhow::Result<App> {
         )?;
         let files = get(c"getFilesDir", c"()Ljava/io/File;", "files folder")?;
         let base_apk = get(c"getPackageCodePath", c"()Ljava/lang/String;", "APK path")?;
-        let file = jvm::system_class(env, c"java/io/File")?;
-        let path = jvm::method(env, file, c"getPath", c"()Ljava/lang/String;")?;
-        let files = jvm::call(env, files, path, &[], "files folder path")?;
+        let file = env::system_class(env, c"java/io/File")?;
+        let path = env::method(env, file, c"getPath", c"()Ljava/lang/String;")?;
+        let files = env::call(env, files, path, &[], "files folder path")?;
         Ok(App {
             object: application,
             loader,
@@ -228,23 +265,23 @@ unsafe fn exits(env: *mut JNIEnv, application: jobject) -> anyhow::Result<Vec<Ex
     // called by, and no exception stays behind. The local references are few and go when the
     // thread detaches.
     unsafe {
-        let context = jvm::system_class(env, c"android/content/Context")?;
-        let manager = jvm::system_class(env, c"android/app/ActivityManager")?;
-        let ask = jvm::method(
+        let context = env::system_class(env, c"android/content/Context")?;
+        let manager = env::system_class(env, c"android/app/ActivityManager")?;
+        let ask = env::method(
             env,
             manager,
             c"getHistoricalProcessExitReasons",
             c"(Ljava/lang/String;II)Ljava/util/List;",
         )?;
-        let info = jvm::system_class(env, c"android/app/ApplicationExitInfo")?;
-        let pid = jvm::method(env, info, c"getPid", c"()I")?;
-        let reason = jvm::method(env, info, c"getReason", c"()I")?;
-        let at = jvm::method(env, info, c"getTimestamp", c"()J")?;
-        let list = jvm::system_class(env, c"java/util/List")?;
-        let size = jvm::method(env, list, c"size", c"()I")?;
-        let get = jvm::method(env, list, c"get", c"(I)Ljava/lang/Object;")?;
+        let info = env::system_class(env, c"android/app/ApplicationExitInfo")?;
+        let pid = env::method(env, info, c"getPid", c"()I")?;
+        let reason = env::method(env, info, c"getReason", c"()I")?;
+        let at = env::method(env, info, c"getTimestamp", c"()J")?;
+        let list = env::system_class(env, c"java/util/List")?;
+        let size = env::method(env, list, c"size", c"()I")?;
+        let get = env::method(env, list, c"get", c"(I)Ljava/lang/Object;")?;
 
-        let service = jvm::method(
+        let service = env::method(
             env,
             context,
             c"getSystemService",
@@ -252,7 +289,7 @@ unsafe fn exits(env: *mut JNIEnv, application: jobject) -> anyhow::Result<Vec<Ex
         )?;
         let name = jni!(env, NewStringUTF, c"activity".as_ptr());
         let name = checked(env, name, "string")?;
-        let service = jvm::call(env, application, service, &[jvalue { l: name }], "manager")?;
+        let service = env::call(env, application, service, &[jvalue { l: name }], "manager")?;
         // A null package name means our own.
         let args = [
             jvalue {
@@ -261,14 +298,14 @@ unsafe fn exits(env: *mut JNIEnv, application: jobject) -> anyhow::Result<Vec<Ex
             jvalue { i: 0 },
             jvalue { i: ASKED },
         ];
-        let found = jvm::call(env, service, ask, &args, "list of exits")?;
+        let found = env::call(env, service, ask, &args, "list of exits")?;
         let count = jni!(env, CallIntMethodA, found, size, std::ptr::null());
         if clear_exception(env) {
             bail!("the list of exits has no size");
         }
         let mut exits = Vec::new();
         for i in 0..count {
-            let one = jvm::call(env, found, get, &[jvalue { i }], "exit")?;
+            let one = env::call(env, found, get, &[jvalue { i }], "exit")?;
             let exit = Exit {
                 pid: jni!(env, CallIntMethodA, one, pid, std::ptr::null()),
                 reason: jni!(env, CallIntMethodA, one, reason, std::ptr::null()),

@@ -14,22 +14,26 @@ use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
     custom_commands, dearrow, fake_profile_themes, fix_codeblock_gap, fix_embeds,
     fix_images_quality, friend_invites, gif_names, history, i_love_spam, image_link,
-    new_guild_settings, no_profile_themes, no_reply_mention, normalize_message_links,
-    one_ping_per_dm, send_timestamps, spotify_share_commands, sticker_paste, unindent, valid_reply,
-    valid_user, write_uppercase,
+    keyword_notify, new_guild_settings, no_profile_themes, no_reply_mention,
+    normalize_message_links, one_ping_per_dm, relationship_notifier, send_timestamps,
+    spotify_share_commands, sticker_paste, unindent, valid_reply, valid_user, write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::Shared;
 
-use crate::{counts, fetch, log};
+use crate::{counts, fetch, log, notices};
 
 /// The plugin behind `/phoecord`, the way in when the settings page breaks.
 const COMMANDS: &str = "commands";
 
-/// They know whom you block, or which servers are new, only from the gateway's `READY`, which
-/// comes when Discord connects.
-const NEEDS_READY: [&str; 2] = ["no_blocked_messages", "new_guild_settings"];
+/// They know whom you block, which servers are new, or the names of your friends only from the
+/// gateway's `READY`, which comes when Discord connects.
+const NEEDS_READY: [&str; 3] = [
+    "no_blocked_messages",
+    "new_guild_settings",
+    "relationship_notifier",
+];
 
 /// The plugins whose timers ask Discord something (`Host::rest`). These run apart from the others
 /// (`calls.rs`), and nothing else of any plugin can ask.
@@ -56,8 +60,14 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let friend_invites = friend_invites::FriendInvites::new();
     let custom_commands = custom_commands::CustomCommands::new();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
+    let keyword_notify = keyword_notify::KeywordNotify::new();
     // The settings page cannot take a text yet.
-    let mut commands = vec![gif_names.command(), block_keywords.command()];
+    let mut commands = vec![
+        gif_names.command(),
+        block_keywords.command(),
+        keyword_notify.command(),
+        keyword_notify.list_command(),
+    ];
     commands.extend(friend_invites.commands());
     commands.extend(custom_commands.commands());
     commands.extend(spotify_share_commands.commands());
@@ -88,6 +98,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(valid_reply::ValidReply::new()),
         Box::new(new_guild_settings::NewGuildSettings::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
+        Box::new(keyword_notify),
+        Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
@@ -113,6 +125,16 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         }
         "block_keywords" => {
             "Hide messages that contain words you choose. Add them with /phoecord blockword"
+        }
+        "keyword_notify" => {
+            "Notify you when someone says one of your keywords in a server you watch, while \
+             Discord runs. Add them with /phoecord keyword. A server or channel may be missing \
+             its name"
+        }
+        "relationship_notifier" => {
+            "Notify you when you're unfriended or removed from a server or group, while Discord \
+             runs: what happens while it is closed is not told. A server may be shown by its \
+             number instead of its name"
         }
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
@@ -182,11 +204,18 @@ fn register_strings(shared: &Shared) {
 /// (`phoenix_store::set_data_dir`): a second SQLite in the process that opens and closes that
 /// file takes away the locks Discord's SQLite holds on it, since a process's `fcntl` locks end
 /// with the first descriptor closed.
-pub fn new(files: &Path, all_off: bool, net: Arc<Asks>) -> anyhow::Result<Engine> {
+///
+/// `notifier` gets what plugins say through `Host::notify`, on Discord's thread.
+pub fn new(
+    files: &Path,
+    all_off: bool,
+    net: Arc<Asks>,
+    notifier: impl Fn(&str, &str) + Send + Sync + 'static,
+) -> anyhow::Result<Engine> {
     let mut shared = Shared::with_network_and_notifier(
         files.join("phoecord").join("plugins"),
         net,
-        Box::new(|title, _| log::line(&format!("notice: {title}"))),
+        Box::new(notifier),
     );
     shared.config_path = files.join("phoecord").join("config.toml");
     // A late update builds on the message as the client has it by then.
@@ -217,7 +246,7 @@ pub fn new(files: &Path, all_off: bool, net: Arc<Asks>) -> anyhow::Result<Engine
 /// The engine behind the bridge, with Discord as its network.
 pub fn bridge(names: Names, files: &Path, all_off: bool) -> anyhow::Result<Bridge> {
     let net = Arc::new(Asks::new(asks).with_fetch(fetch::fetch()));
-    let engine = new(files, all_off, net.clone())?;
+    let engine = new(files, all_off, net.clone(), notices::put)?;
     Ok(Bridge::with_asks(names, engine, net))
 }
 
@@ -259,7 +288,7 @@ mod tests {
     use phoecord_core::Val;
 
     fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
-        super::new(files, all_off, Arc::new(Asks::new(asks)))
+        super::new(files, all_off, Arc::new(Asks::new(asks)), |_, _| {})
     }
 
     fn dispatch(name: &str, data: serde_json::Value) -> Val {
@@ -417,6 +446,61 @@ mod tests {
         let config = Config::load(&files.join("phoecord/config.toml")).unwrap();
         let words = config.plugins["block_keywords"].get("blockedWords");
         assert_eq!(words.and_then(|w| w.as_str()), Some("spoiler"));
+        std::fs::remove_dir_all(&files).unwrap();
+    }
+
+    #[test]
+    fn keywords_and_lost_friends_become_notices() {
+        let files = std::env::temp_dir().join(format!("phoecord-notices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&files);
+        let notices = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = notices.clone();
+        let notifier = move |title: &str, body: &str| {
+            kept.lock().unwrap().push(format!("{title} / {body}"));
+        };
+        let net = Arc::new(Asks::new(asks));
+        let engine = super::new(&files, false, net, notifier).unwrap();
+        let take = || std::mem::take(&mut *notices.lock().unwrap());
+        for id in ["keyword_notify", "relationship_notifier"] {
+            run(&engine, "toggle", id);
+        }
+        // As a client with a cache gets it: the server without its name.
+        engine.on_dispatch(dispatch(
+            "READY",
+            serde_json::json!({
+                "user": {"id": "1", "username": "me"},
+                "guilds": [{"id": "10", "data_mode": "partial"}],
+                "relationships": [{"id": "3", "type": 1, "user": {"id": "3", "username": "bo"}}],
+            }),
+        ));
+        let message = |id: &str| {
+            let author = serde_json::json!({"id": "3", "username": "bo"});
+            let data = serde_json::json!({
+                "id": id, "guild_id": "10", "channel_id": "20", "content": "a cat", "author": author,
+            });
+            engine.on_dispatch(dispatch("MESSAGE_CREATE", data));
+        };
+        let add = [("action", "add"), ("word", "cat")];
+        let said = run_with(&engine, "keyword", &add);
+        assert!(said.contains("`cat`") && said.contains("No server is watched"));
+        message("5");
+        assert!(take().is_empty());
+        // The page's choice, as a press on it saves it.
+        let all = |c: &mut Config| {
+            c.set_plugin_setting("keyword_notify", "scope", "all".into())
+                .map_err(|e| e.to_string())
+        };
+        engine.apply(engine.shared.persist(all).unwrap());
+        message("6");
+        assert_eq!(take(), ["\"cat\" in server 10 / bo: a cat"]);
+        assert!(run(&engine, "keywords", "").contains("/channels/10/20/6"));
+
+        let gone = serde_json::json!({"id": "3", "type": 1});
+        engine.on_dispatch(dispatch("RELATIONSHIP_REMOVE", gone));
+        engine.on_dispatch(dispatch("GUILD_DELETE", serde_json::json!({"id": "10"})));
+        let told = take();
+        assert_eq!(told[0], "Friend removed / bo is no longer your friend.");
+        assert!(told[1].contains("server 10"), "{told:?}");
         std::fs::remove_dir_all(&files).unwrap();
     }
 

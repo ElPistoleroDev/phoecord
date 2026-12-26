@@ -52,11 +52,23 @@ const LIMITS: [(&str, &str, i64, i64); 1] = [("anonymise_file_names", "randomise
 
 const FIXED: &str = "Cannot be changed here yet, only in PhoeCord's config.toml";
 /// Texts another way changes.
-const ELSEWHERE: [(&str, &str, &str); 1] = [(
-    "block_keywords",
-    "blockedWords",
-    "Changed with /phoecord blockword in any chat",
-)];
+const ELSEWHERE: [(&str, &str, &str); 3] = [
+    (
+        "block_keywords",
+        "blockedWords",
+        "Changed with /phoecord blockword in any chat",
+    ),
+    (
+        "keyword_notify",
+        "keywords",
+        "Changed with /phoecord keyword in any chat",
+    ),
+    (
+        "keyword_notify",
+        "servers",
+        "Changed with /phoecord keyword action:watch in a chat of the server",
+    ),
+];
 const EMPTY: &str = "Empty";
 /// A long list is cut on the page.
 const LONGEST: usize = 300;
@@ -347,6 +359,8 @@ mod tests {
             "write_uppercase skipWords",
             "anonymise_file_names consistent",
             "anonymise_file_names prefix",
+            "keyword_notify keywords",
+            "keyword_notify servers",
         ];
         assert_eq!(fixed, texts);
         for (plugin, key) in LEFT_OUT {

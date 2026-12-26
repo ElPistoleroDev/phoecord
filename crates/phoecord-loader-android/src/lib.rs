@@ -40,6 +40,8 @@ mod log {
 }
 
 #[cfg(any(target_os = "android", test))]
+mod notices;
+#[cfg(any(target_os = "android", test))]
 mod options;
 
 #[cfg(target_os = "android")]

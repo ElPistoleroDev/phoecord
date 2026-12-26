@@ -19,18 +19,23 @@
 //! - `scope` (`picked` or `all`; default `picked`): only the servers in `servers`, or every one.
 //! - `servers` (list of server ids, `[]`).
 //!
+//! Where settings cannot be typed (Android) `/phoecord keyword action:add|remove|list word:…` keeps
+//! the keywords and `action:watch|unwatch` the servers ([`KeywordNotify::list_command`]); the
+//! desktop does not list it.
+//!
 //! Not ported: catching up on missed messages through Discord's search (an automated search as
 //! your account, which the original also left off by default), and the clickable list in the
 //! settings page (the command shows it).
 
 use crate::block_keywords::Matcher;
-use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
+use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Guilds, Shared, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use regex::RegexBuilder;
 use std::collections::VecDeque;
 
 const PLUGIN_ID: &str = "keyword_notify";
+const LIST_SUB: &str = "keyword";
 const HISTORY: usize = 50;
 const SEEN: usize = 2000;
 const SNIPPET: usize = 140;
@@ -202,13 +207,83 @@ fn list_setting(host: &dyn Host, key: &str, split_on: &[char]) -> Vec<String> {
     }
 }
 
-fn watched(host: &dyn Host, guild: u64) -> bool {
+fn watches_all(host: &dyn Host) -> bool {
     host.setting("scope")
-        .and_then(|v| v.as_str().map(|s| s == "all"))
-        .unwrap_or(false)
-        || list_setting(host, "servers", &[',', '\n'])
-            .iter()
-            .any(|s| s.trim().parse::<u64>() == Ok(guild))
+        .is_some_and(|v| v.as_str() == Some("all"))
+}
+
+fn servers(host: &dyn Host) -> Vec<u64> {
+    let ids = list_setting(host, "servers", &[',', '\n']);
+    ids.iter().filter_map(|s| s.trim().parse().ok()).collect()
+}
+
+fn watched(host: &dyn Host, guild: u64) -> bool {
+    watches_all(host) || servers(host).contains(&guild)
+}
+
+/// What `/phoecord keyword` does and says.
+fn manage(host: &mut dyn Host, inv: &Invocation) -> String {
+    let mut words: Vec<String> = list_setting(host, "keywords", &['\n'])
+        .iter()
+        .flat_map(|entry| entry.lines())
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect();
+    let mut servers = servers(host);
+    let action = inv.get("action").unwrap_or("").to_ascii_lowercase();
+    let changed = match (action.as_str(), inv.get("word")) {
+        ("list", _) => None,
+        ("add", Some(word)) => {
+            // A comment, or a regular expression that does not compile, would never match.
+            if parse(&[word.to_string()], true).0.is_empty() {
+                return host.t("keyword_notify-bad", &[("word", word)]);
+            }
+            if !words.iter().any(|w| w == word) {
+                words.push(word.into());
+            }
+            Some("keywords")
+        }
+        ("remove", Some(word)) => {
+            let before = words.len();
+            words.retain(|w| w != word);
+            if words.len() == before {
+                return host.t("keyword_notify-missing", &[("word", word)]);
+            }
+            Some("keywords")
+        }
+        ("watch" | "unwatch", _) => {
+            let Some(guild) = inv.guild_id else {
+                return host.t("keyword_notify-no-server", &[]);
+            };
+            servers.retain(|s| *s != guild);
+            if action == "watch" {
+                servers.push(guild);
+            }
+            Some("servers")
+        }
+        _ => return host.t("keyword_notify-usage", &[]),
+    };
+    if let Some(key) = changed {
+        let list = match key {
+            "servers" => servers.iter().map(|s| Val::Str(s.to_string())).collect(),
+            _ => words.iter().cloned().map(Val::Str).collect(),
+        };
+        if let Err(e) = host.set_setting(key, Val::List(list)) {
+            return host.t("keyword_notify-not-saved", &[("error", &e)]);
+        }
+    }
+    let said = if words.is_empty() {
+        host.t("keyword_notify-no-words", &[])
+    } else {
+        let words: Vec<String> = words.iter().map(|w| format!("`{w}`")).collect();
+        host.t("keyword_notify-words", &[("words", &words.join(", "))])
+    };
+    let place = match servers.len() {
+        _ if watches_all(host) => host.t("keyword_notify-watch-all", &[]),
+        0 => host.t("keyword_notify-watch-none", &[]),
+        n => host.t("keyword_notify-watch-some", &[("count", &n.to_string())]),
+    };
+    format!("{said}\n{place}")
 }
 
 fn snippet(content: &str) -> String {
@@ -277,7 +352,7 @@ impl State {
             .guild(guild)
             .map(|g| g.name.clone())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| guild.to_string());
+            .unwrap_or_else(|| host.t("keyword_notify-server", &[("id", &guild.to_string())]));
         let place = match self.guilds.channel(channel) {
             Some(c) if !c.name.is_empty() => format!("{server} · #{}", c.name),
             _ => server,
@@ -360,6 +435,20 @@ impl KeywordNotify {
         )
         .boxed()
     }
+
+    /// `/phoecord keyword`, for where `keywords` and `servers` cannot be typed into settings
+    /// (Android).
+    pub fn list_command(&self) -> Box<dyn Subcommand> {
+        let about = "The keywords KeywordNotify looks for, and where";
+        kept_answer(PLUGIN_ID, LIST_SUB, about, &self.kept)
+            .option(
+                "action",
+                "add, remove or list; watch or unwatch this server",
+                true,
+            )
+            .option("word", "the keyword (add, remove)", false)
+            .boxed()
+    }
 }
 
 impl Default for KeywordNotify {
@@ -397,10 +486,12 @@ impl Plugin for KeywordNotify {
         } = &event
             && is_interaction(method, route)
         {
-            if let Some(inv) = invocation(body)
-                && inv.sub == "keywords"
-            {
-                let answer = self.state.lock().report(host);
+            if let Some(inv) = invocation(body) {
+                let answer = match inv.sub.as_str() {
+                    "keywords" => self.state.lock().report(host),
+                    LIST_SUB => manage(host, &inv),
+                    _ => return Verdict::Pass,
+                };
                 *self.kept.lock() = Some(answer);
             }
             return Verdict::Pass;
@@ -542,6 +633,56 @@ mod tests {
         assert_eq!(h.notes.len(), 1);
         let out = slash(&p, &*cmd, &mut h, &Args { options: vec![] });
         assert!(out.contains("https://discord.com/channels/7/10/5"), "{out}");
+    }
+
+    #[test]
+    fn the_list_command_keeps_keywords_and_servers() {
+        let p = KeywordNotify::new();
+        let cmd = p.list_command();
+        let mut h = Rec::default();
+        h.self_id = Some(99);
+        let mut run = |h: &mut Rec, action: &str, word: &str, guild: &str| {
+            let mut body = j(&format!(
+                r#"{{"type":2,"channel_id":"10"{guild},"data":{{"name":"phoecord","options":[{{"type":1,"name":"keyword","options":[
+                {{"type":3,"name":"action","value":"{action}"}},{{"type":3,"name":"word","value":"{word}"}}]}}]}}}}"#
+            ));
+            let event = Event::RestRequest {
+                method: "POST",
+                route: "/interactions",
+                body: Some(&mut body),
+            };
+            assert_eq!(p.on_event(h, event), Verdict::Pass);
+            if let Some((key, value)) = h.written.pop() {
+                h.settings.insert(key, value);
+            }
+            cmd.run(h, &Args { options: vec![] })
+        };
+        let here = r#","guild_id":"1""#;
+        let said = run(&mut h, "list", "", here);
+        assert!(said.contains("No keywords") && said.contains("action:watch"));
+        assert!(run(&mut h, "add", "cat", here).starts_with("Keywords: `cat`\n"));
+        assert!(run(&mut h, "add", "cat", here).starts_with("Keywords: `cat`\n"));
+        for bad in ["# a comment", "/(open/i"] {
+            assert!(run(&mut h, "add", bad, here).contains("cannot be a keyword"));
+        }
+        // Nothing is watched yet.
+        send(&p, &mut h, "MESSAGE_CREATE", &msg(5, 1, 2, "a cat"));
+        assert!(h.notes.is_empty());
+        assert!(run(&mut h, "watch", "", "").contains("in a server"), "a DM");
+        assert!(run(&mut h, "watch", "", here).ends_with("Servers watched: 1"));
+        assert!(run(&mut h, "watch", "", here).ends_with("Servers watched: 1"));
+        send(&p, &mut h, "MESSAGE_CREATE", &msg(6, 1, 2, "a cat"));
+        assert_eq!(h.notes.len(), 1);
+        assert_eq!(
+            h.notes[0].0, "\"cat\" in server 1",
+            "a server whose name is not known"
+        );
+        assert!(run(&mut h, "unwatch", "", here).contains("No server is watched"));
+        assert!(run(&mut h, "remove", "dog", here).contains("not on the list"));
+        assert!(run(&mut h, "remove", "cat", here).contains("No keywords"));
+        assert!(run(&mut h, "add", "", here).contains("action:list"));
+        h.settings.insert("scope".into(), Val::Str("all".into()));
+        assert!(run(&mut h, "list", "", here).contains("every server"));
     }
 
     #[test]

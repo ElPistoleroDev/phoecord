@@ -26,7 +26,7 @@ use jni_sys::{
 use phoecord_android_bridge::Bridge;
 
 use crate::calls::{Calls, Destroy, Dispatch, Originals};
-use crate::env::{clear_exception, jni};
+use crate::env::{self, clear_exception, jni};
 use crate::{image, jvm, log};
 
 const HOST_LIBRARY: &str = "liblibdiscord_wasm_host.so";
@@ -59,8 +59,8 @@ pub unsafe fn install(
             loader,
             c"com.discord.nativeapp.leyline.bridge.WasmRuntime",
         )?;
-        let invoke = jvm::method(env, guest_host, c"invoke", c"([B)[B")?;
-        let turn_failed = jvm::method(env, guest_host, c"turnFailed", c"()V")?;
+        let invoke = env::method(env, guest_host, c"invoke", c"([B)[B")?;
+        let turn_failed = env::method(env, guest_host, c"turnFailed", c"()V")?;
         let dispatch = jvm::library_symbol(
             HOST_LIBRARY,
             c"Java_com_discord_nativeapp_leyline_bridge_WasmRuntime_nativeDispatch",
@@ -115,7 +115,7 @@ pub unsafe fn watch_drawing(env: *mut JNIEnv, loader: jobject) -> anyhow::Result
     // passes everything on until APPLY_OPS is set.
     unsafe {
         let guest_host = app_class(env, loader, GUEST_HOST)?;
-        let apply_ops = jvm::method(env, guest_host, c"applyOps", c"([BI)V")?;
+        let apply_ops = env::method(env, guest_host, c"applyOps", c"([BI)V")?;
         let slot = slot(env, offset_of!(JNINativeInterface__1_6, CallVoidMethodA));
         swap_slot(slot, original, call_void_method_a as *const () as usize)?;
         APPLY_OPS.store(apply_ops as usize, Ordering::Release);
@@ -139,8 +139,8 @@ unsafe fn slot(env: *mut JNIEnv, offset: usize) -> *mut usize {
 unsafe fn app_class(env: *mut JNIEnv, loader: jobject, name: &CStr) -> anyhow::Result<jclass> {
     // SAFETY: by the contract above; `loadClass` takes one string and returns a class.
     unsafe {
-        let class = jvm::system_class(env, c"java/lang/ClassLoader")?;
-        let load = jvm::method(
+        let class = env::system_class(env, c"java/lang/ClassLoader")?;
+        let load = env::method(
             env,
             class,
             c"loadClass",
@@ -150,7 +150,7 @@ unsafe fn app_class(env: *mut JNIEnv, loader: jobject, name: &CStr) -> anyhow::R
         if clear_exception(env) || text.is_null() {
             bail!("no room for a class name");
         }
-        jvm::call(
+        env::call(
             env,
             loader,
             load,
