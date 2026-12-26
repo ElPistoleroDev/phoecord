@@ -690,15 +690,15 @@ mod tests {
     #[test]
     fn a_restart_takes_the_build_discord_updated_to() {
         let t = tempfile::tempdir().unwrap();
-        let build = |at: &str| {
-            let root = t.path().join(at);
+        let build = |channel: &str, name: &str| {
+            let root = t.path().join(channel).join(name);
             std::fs::create_dir_all(&root).unwrap();
             std::fs::write(root.join("Discord.exe"), b"").unwrap();
             root
         };
-        let old = build(r"DiscordCanary\phoenix-2.0.9");
-        let new = build(r"DiscordCanary\phoenix-2.0.10");
-        let elsewhere = build(r"Discord\phoenix-2.0.11");
+        let old = build("DiscordCanary", "phoenix-2.0.9");
+        let new = build("DiscordCanary", "phoenix-2.0.10");
+        let elsewhere = build("Discord", "phoenix-2.0.11");
         let listed = |root: &Path| {
             let exe = root.join("Discord.exe");
             Client {
