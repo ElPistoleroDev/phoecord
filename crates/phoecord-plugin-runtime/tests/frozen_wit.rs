@@ -10,9 +10,10 @@ mod common;
 use common::compat_guest_wasm;
 use phoecord_core::plugin::API_VERSION;
 use phoecord_core::{Plugin, UiEvent, Val};
-use phoecord_plugin_runtime::wasm::WasmPlugin;
+use phoecord_plugin_runtime::wasm::{WasmLimits, WasmPlugin, WasmRuntime};
 use phoecord_plugin_runtime::{Chain, NullHost, Outcome};
 use std::path::PathBuf;
+use std::time::Duration;
 
 fn wit(path: &str) -> String {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -100,7 +101,14 @@ fn host_functions_only_grow() {
 
 #[test]
 fn a_plugin_built_against_the_frozen_wit_still_works() {
-    let rt = common::runtime();
+    // This is about the contract, not about speed: a loaded CI runner must not turn a slow event
+    // into a strike (three of them disable a plugin) or into an interrupted guest.
+    let rt = WasmRuntime::with_limits(WasmLimits {
+        event_timeout: Duration::from_secs(10),
+        hard_timeout: Duration::from_secs(30),
+        ..Default::default()
+    })
+    .unwrap();
     let plugin = WasmPlugin::from_bytes(&rt, compat_guest_wasm()).expect("the v1 guest loads");
     assert_eq!(plugin.manifest().id, "compat_guest");
     assert_eq!(plugin.manifest().api, API_VERSION);
@@ -136,6 +144,8 @@ fn a_plugin_built_against_the_frozen_wit_still_works() {
         chain.ui_to(&mut host, "compat_guest", click),
         Some(Outcome::Untouched)
     );
+    // The chain adds a line of its own for a run over `SLOW_PLUGIN` (5 ms): not the guest's.
+    host.logs.retain(|line| !line.starts_with("slow: "));
     assert_eq!(
         host.logs,
         vec![
