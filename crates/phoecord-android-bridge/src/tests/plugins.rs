@@ -15,8 +15,20 @@ fn batch(message: &Value) -> Vec<u8> {
     with_events(&[], &[ws(SOCKET, message)]).unwrap()
 }
 
-fn call(id: u32, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
-    let headers = [("Authorization", TOKEN)].iter().chain(headers);
+pub fn call(id: u32, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+    with_token(TOKEN, id, method, path, headers, body)
+}
+
+fn with_token(
+    token: &str,
+    id: u32,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Vec<u8> {
+    let token = [("Authorization", token)];
+    let headers = token.iter().chain(headers);
     let headers: Vec<_> = headers
         .map(|(name, value)| list(&[string(name), string(value)]))
         .collect();
@@ -359,6 +371,121 @@ fn the_colours_of_a_profile_are_put_in_and_taken_out() {
     assert_eq!(new, profile(Value::Null));
     let mine = profile(colors);
     assert_eq!(none.answered("/users/900/profile", &mine), mine);
+}
+
+/// A bridge with a plugin that asks Discord from its timers, signed in as `account`: each test
+/// has its own, as the plugins share the store of the messages that wait. The client has sent
+/// something with a body.
+fn asking(plugin: impl Plugin + 'static, account: u64, token: &str) -> Test {
+    let test = Test::asking(vec![Box::new(plugin)], Asks::new(|_, _| true));
+    test.passes(ready(account, 10));
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("User-Agent", "agent"),
+        ("X-Discord-Locale", "tr"),
+    ];
+    let sent = with_token(token, 1, "POST", "/channels/10/typing", &headers, b"{}");
+    assert_eq!(test.bridge.on_invoke(Some(GUEST), &sent), Invoke::Pass);
+    test
+}
+
+/// The one message that waits for the client.
+fn late_update(test: &Test) -> Value {
+    let events = test.bridge.take_events(GUEST);
+    assert_eq!(events.len(), 1);
+    let update = body(&events[0]);
+    assert_eq!(update["t"], "MESSAGE_UPDATE");
+    update["d"].clone()
+}
+
+/// A loaded page of history; it goes on as it came.
+fn loads(test: &Test, token: &str, page: &Value) {
+    test.request(Some(GUEST), 2, token, "GET", HISTORY);
+    let batch = with_events(&[], &[answer(2, 200, page.to_string().as_bytes())]).unwrap();
+    assert_eq!(test.bridge.on_dispatch(GUEST, &batch), None);
+}
+
+#[test]
+fn a_new_server_gets_its_settings_once() {
+    let plugin = p::new_guild_settings::NewGuildSettings::new();
+    let test = asking(plugin, 910, "OTEw.x.y");
+    let joined = json!({"id": "55", "owner_id": "7", "properties": {"owner_id": "7"}});
+    test.passes(event("GUILD_CREATE", 2, joined.clone()));
+    test.while_asking(|turns| {
+        let asked = test.asked(turns);
+        assert_eq!(asked.method, "PATCH");
+        let url = "https://discord.com/api/v9/users/@me/guilds/55/settings";
+        assert_eq!(asked.url, url);
+        assert_eq!(asked.header("authorization"), Some("OTEw.x.y"));
+        assert_eq!(asked.header("user-agent"), Some("agent"));
+        assert_eq!(asked.header("x-discord-locale"), Some("tr"));
+        assert_eq!(asked.header("content-type"), Some("application/json"));
+        let body: Value = serde_json::from_slice(&asked.body).unwrap();
+        assert_eq!(body["muted"], true);
+        test.answers(&asked, 200, &json!({}));
+    });
+    test.passes(event("GUILD_CREATE", 3, joined));
+    assert_eq!(test.bridge.next_asking(), None);
+}
+
+#[test]
+fn a_reply_gets_the_message_it_answers() {
+    let test = asking(p::valid_reply::ValidReply::new(), 911, "OTEx.x.y");
+    let reply = |id: u64, to: &str| {
+        let mut reply = chat(10, id, "yes");
+        reply["type"] = json!(19);
+        reply["message_reference"] = json!({"channel_id": "10", "message_id": to});
+        reply
+    };
+    let answered = |to: &str| {
+        test.while_asking(|turns| {
+            let asked = test.asked(turns);
+            let route = format!("/channels/10/messages?limit=1&around={to}");
+            assert!(asked.url.ends_with(&route), "{}", asked.url);
+            // Discord's thread goes on meanwhile, and the same plugin with it.
+            test.passes(event("MESSAGE_CREATE", 3, chat(10, 999, "a")));
+            test.answers(&asked, 200, &json!([{"id": to, "content": "first"}]));
+        });
+        late_update(&test)
+    };
+    test.passes(event("MESSAGE_CREATE", 2, reply(9110, "50")));
+    let update = answered("50");
+    assert_eq!(update["id"], "9110");
+    assert_eq!(update["referenced_message"]["content"], "first");
+
+    loads(&test, "OTEx.x.y", &json!([reply(9111, "51")]));
+    let update = answered("51");
+    assert_eq!(update["id"], "9111");
+    assert_eq!(update["referenced_message"]["id"], "51");
+    assert!(update.get("content").is_none(), "nothing else is touched");
+}
+
+#[test]
+fn a_mentioned_user_gets_a_name() {
+    let test = asking(p::valid_user::ValidUser::new(), 912, "OTEy.x.y");
+    let mention = |id: u64, user: &str| {
+        let mut message = chat(10, id, &format!("<@{user}>"));
+        message["mentions"] = json!([]);
+        message
+    };
+    let answered = |user: &str| {
+        test.while_asking(|turns| {
+            let asked = test.asked(turns);
+            assert!(asked.url.contains(&format!("/users/{user}/profile?")));
+            test.passes(event("MESSAGE_CREATE", 3, chat(10, 999, "a")));
+            let user = json!({"id": user, "username": "ann"});
+            test.answers(&asked, 200, &json!({"user": user}));
+        });
+        late_update(&test)
+    };
+    test.passes(event("MESSAGE_CREATE", 2, mention(9120, "61")));
+    let update = answered("61");
+    assert_eq!(update["mentions"][0]["username"], "ann");
+
+    loads(&test, "OTEy.x.y", &json!([mention(9121, "62")]));
+    let update = answered("62");
+    assert_eq!(update["id"], "9121");
+    assert_eq!(update["mentions"][0]["id"], "62");
 }
 
 /// `/phoecord gifname` saves where GifNames looks, and answers with a sentence.

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, anyhow, bail};
 use jni_sys::{JNIEnv, jobject, jvalue};
-use phoecord_android_bridge::{Bridge, Names, view_names};
+use phoecord_android_bridge::{Names, view_names};
 
 use crate::calls::Calls;
 use crate::env::{checked, clear_exception, jni};
@@ -84,8 +84,7 @@ fn start() -> anyhow::Result<()> {
         );
     }
 
-    let engine = engine::new(&app.files, all_off).context("engine")?;
-    let bridge = Bridge::new(names, engine);
+    let bridge = engine::bridge(names, &app.files, all_off).context("engine")?;
     log::line("start: engine");
 
     // SAFETY: `env` is this thread's, with no exception pending; `loader` is a live reference
@@ -99,8 +98,31 @@ fn start() -> anyhow::Result<()> {
         Ok(()) => "settings page: ready".to_string(),
         Err(e) => format!("no settings page: {e:#}"),
     });
+    if let Err(e) = start_asking(calls) {
+        log::line(&format!("plugins cannot ask Discord: {e:#}"));
+    }
     // SAFETY: as above. The thread stays attached: `attached` lives as long as the loop does.
     unsafe { calls.run_timers(env) }
+}
+
+/// Starts the thread on which plugins wait for Discord's answers (5.4.2).
+fn start_asking(calls: &'static Calls) -> anyhow::Result<()> {
+    let started = std::thread::Builder::new().name("phoecord-asks".into());
+    started.spawn(|| {
+        let run = || -> anyhow::Result<()> {
+            // SAFETY: this is the process's VM, and the thread is new.
+            let attached = unsafe { Attached::new(jvm::vm()?) }?;
+            // SAFETY: `env` is this thread's, which stays attached: `attached` lives as long as
+            // the loop does.
+            unsafe { calls.run_asking(attached.env) }
+        };
+        match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => log::line(&format!("plugins cannot ask Discord: {e:#}")),
+            Err(_) => log::line("plugins cannot ask Discord: panic"),
+        }
+    })?;
+    Ok(())
 }
 
 /// Lets PhoeCord into Discord's settings (5.4.1).

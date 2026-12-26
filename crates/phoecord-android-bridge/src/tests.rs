@@ -1,7 +1,7 @@
 //! The bridge with a real engine and MessageLogger in it. Every frame is made here.
 
 use crate::wire::{self, Frame};
-use crate::{Bridge, Invoke, Names, with_events};
+use crate::{Asks, Bridge, Invoke, Names, with_events};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::commands::{Commands, PluginInfo};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+mod asks;
 mod plugins;
 
 const NAMES: Names = Names {
@@ -99,6 +100,11 @@ impl Test {
 
     /// With these plugins, all switched on.
     fn with(plugins: Vec<Box<dyn Plugin>>) -> Test {
+        Test::asking(plugins, Asks::new(|_, _| false))
+    }
+
+    /// With plugins that may ask Discord, as `net` says.
+    fn asking(plugins: Vec<Box<dyn Plugin>>, net: Asks) -> Test {
         static NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let name = format!("phoecord-test-gateway-{}-{number}", std::process::id());
@@ -110,12 +116,16 @@ impl Test {
         for plugin in &plugins {
             cfg.set_enabled(&plugin.manifest().id, true).unwrap();
         }
-        let engine = Engine::new(Chain::new(plugins), Shared::new(dir.clone()), cfg);
+        let net = Arc::new(net);
+        let mut shared =
+            Shared::with_network_and_notifier(dir.clone(), net.clone(), Box::new(|_, _| ()));
+        shared.messages = phoecord_plugins::late::saw_frame;
+        let engine = Engine::new(Chain::new(plugins), shared, cfg);
         phoecord_plugins::register_strings(&engine.shared.strings);
         // The tests read English text, whatever language the computer is in.
         engine.shared.set_os_language(Some("en".into()));
         Test {
-            bridge: Bridge::new(NAMES, engine),
+            bridge: Bridge::with_asks(NAMES, engine, net),
             marks: Arc::default(),
             dir,
         }

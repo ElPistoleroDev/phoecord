@@ -3,30 +3,45 @@
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+use phoecord_android_bridge::{Asks, Bridge, Names};
 use phoecord_core::{EventKind, Plugin};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugins::commands::{Commands, PluginInfo};
+use phoecord_plugins::late;
 use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGER};
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, clear_urls, fake_profile_themes,
-    fix_codeblock_gap, fix_embeds, i_love_spam, image_link, no_blocked_messages, no_profile_themes,
-    no_reply_mention, normalize_message_links, one_ping_per_dm, send_timestamps, sticker_paste,
-    unindent, write_uppercase,
+    fix_codeblock_gap, fix_embeds, i_love_spam, image_link, new_guild_settings,
+    no_blocked_messages, no_profile_themes, no_reply_mention, normalize_message_links,
+    one_ping_per_dm, send_timestamps, sticker_paste, unindent, valid_reply, valid_user,
+    write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
-use phoecord_transport::host::{NoNetwork, Shared};
+use phoecord_transport::host::Shared;
 
 use crate::{counts, log};
 
 /// The plugin behind `/phoecord`, the only switch there is here.
 const COMMANDS: &str = "commands";
 
-/// Knows whom you block only from the gateway's `READY`, which comes when Discord connects.
-const NEEDS_READY: &str = "no_blocked_messages";
+/// They know whom you block, or which servers are new, only from the gateway's `READY`, which
+/// comes when Discord connects.
+const NEEDS_READY: [&str; 2] = ["no_blocked_messages", "new_guild_settings"];
 
-/// The network plugins that need nothing the bridge lacks and do something with their default
+/// The plugins whose timers ask Discord something (`Host::rest`). These run apart from the others
+/// (`calls.rs`), and nothing else of any plugin can ask.
+const ASKING: [&str; 3] = ["new_guild_settings", "valid_reply", "valid_user"];
+
+/// Whether this timer runs where it may ask. All timers of `late.rs` do, whatever their plugin:
+/// they have to run one after the other.
+fn asks(plugin: &str, tag: &str) -> bool {
+    ASKING.contains(&plugin) || tag.starts_with(late::TAG)
+}
+
+/// The network plugins that need nothing the bridge lacks (requests of their own only from a
+/// timer) and do something with their default
 /// settings (5.4.2, `docs/phase-5/ai/android-plugins.md`), in the desktop's order (`builtin()`):
 /// what reads a text runs behind what changes it.
 fn plugins() -> Vec<Box<dyn Plugin>> {
@@ -46,6 +61,9 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
         Box::new(ansi_colors::AnsiColors::new()),
         Box::new(send_timestamps::SendTimestamps::new()),
         Box::new(write_uppercase::WriteUppercase::new()),
+        Box::new(valid_user::ValidUser::new()),
+        Box::new(valid_reply::ValidReply::new()),
+        Box::new(new_guild_settings::NewGuildSettings::new()),
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
@@ -58,7 +76,7 @@ fn plugins() -> Vec<Box<dyn Plugin>> {
 fn listed(plugin: &dyn Plugin) -> PluginInfo {
     let mut info = PluginInfo::of(plugin);
     // The bridge reads the gateway from the start, so no other switch waits for a new connection.
-    info.gateway = info.id == NEEDS_READY;
+    info.gateway = NEEDS_READY.contains(&info.id.as_str());
     let here = match info.id.as_str() {
         "no_track" => {
             "Block Discord's own analytics. Crash reports and the statistics of the Google and \
@@ -86,7 +104,7 @@ pub fn shown() -> &'static [PluginInfo] {
     })
 }
 
-/// What `/phoecord toggle` says of [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
+/// What `/phoecord toggle` says of those in [`NEEDS_READY`], in the place of the desktop's Ctrl+R.
 const RESTART: [(&str, &str); 5] = [
     (
         "en",
@@ -132,13 +150,15 @@ fn register_strings(shared: &Shared) {
 /// (`phoenix_store::set_data_dir`): a second SQLite in the process that opens and closes that
 /// file takes away the locks Discord's SQLite holds on it, since a process's `fcntl` locks end
 /// with the first descriptor closed.
-pub fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
+pub fn new(files: &Path, all_off: bool, net: Arc<Asks>) -> anyhow::Result<Engine> {
     let mut shared = Shared::with_network_and_notifier(
         files.join("phoecord").join("plugins"),
-        Arc::new(NoNetwork),
+        net,
         Box::new(|title, _| log::line(&format!("notice: {title}"))),
     );
     shared.config_path = files.join("phoecord").join("config.toml");
+    // A late update builds on the message as the client has it by then.
+    shared.messages = late::saw_frame;
     register_strings(&shared);
     // Left unset, the engine asks the way a desktop is asked.
     shared.set_os_language(Some("en".into()));
@@ -157,6 +177,13 @@ pub fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
         }
     })));
     Ok(engine)
+}
+
+/// The engine behind the bridge, with Discord as its network.
+pub fn bridge(names: Names, files: &Path, all_off: bool) -> anyhow::Result<Bridge> {
+    let net = Arc::new(Asks::new(asks));
+    let engine = new(files, all_off, net.clone())?;
+    Ok(Bridge::with_asks(names, engine, net))
 }
 
 /// The saved switches, written back with what this start changes in them. Without a file that can
@@ -195,6 +222,10 @@ fn config(shared: &Shared, ids: &[String], all_off: bool) -> anyhow::Result<Conf
 mod tests {
     use super::*;
     use phoecord_core::Val;
+
+    fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
+        super::new(files, all_off, Arc::new(Asks::new(asks)))
+    }
 
     fn dispatch(name: &str, data: serde_json::Value) -> Val {
         Val::from_json(serde_json::json!({"op": 0, "s": 1, "t": name, "d": data}))
@@ -310,8 +341,10 @@ mod tests {
         assert!(!ids.contains(&COMMANDS));
         let text = |id| &shown().iter().find(|p| p.id == id).unwrap().description;
         assert!(text("no_track").contains("still go out on Android"));
-        let restart = text(NEEDS_READY);
-        assert!(restart.contains("opened again") && !restart.contains(".."));
+        for id in NEEDS_READY {
+            let restart = text(id);
+            assert!(restart.contains("opened again") && !restart.contains(".."));
+        }
     }
 
     #[test]
@@ -332,7 +365,8 @@ mod tests {
             );
             let said = run(&engine, "toggle", id);
             assert_eq!(engine.cfg().is_enabled(id), !was, "{said}");
-            assert_eq!(said.contains("opened again"), id == NEEDS_READY, "{said}");
+            let waits = NEEDS_READY.contains(&id.as_str());
+            assert_eq!(said.contains("opened again"), waits, "{said}");
             assert!(!said.contains("Ctrl"), "{said}");
         }
         for (lang, text) in RESTART {

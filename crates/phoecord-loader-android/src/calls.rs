@@ -25,6 +25,12 @@
 //! with its own, and Rust is not in the middle of a call. Never on the main thread, where Rust
 //! may be waited for.
 //!
+//! **Requests of plugins** (`Host::rest`, 5.4.2, `phoecord_android_bridge::Asks`). The plugins
+//! that ask Discord something run their timers on a thread of their own ([`Calls::run_asking`]),
+//! without [`Calls::order`]: they wait there for the answer, which arrives on Discord's thread.
+//! A request goes to Java where drawing does, at the end of a `nativeDispatch`. Its answer is
+//! taken out of its batch first of all, before a lock is needed that a plugin may be under.
+//!
 //! **A guest that goes away.** We never call a native with a handle of our own: the only handles
 //! Discord's functions get are the ones Java has just passed. A `GuestHost` is kept as a weak
 //! reference, which is made strong while the list is locked, and freed only after it was taken
@@ -40,7 +46,7 @@ use std::time::Instant;
 
 use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
-use phoecord_android_bridge::{Bridge, Invoke, with_events};
+use phoecord_android_bridge::{Bridge, Due, Invoke, waits_here, with_events};
 use phoecord_android_ui::{Job, Plugin, Rest, Screens};
 
 use crate::alarm::Alarm;
@@ -71,6 +77,26 @@ pub trait Plugins: Send + Sync {
     fn next_timer(&self) -> Option<Instant>;
     fn fire_timers(&self, now: Instant) -> Vec<i64>;
     fn closed(&self, guest: i64);
+    /// See [`Bridge::take_answers`] and the methods after it there. By default nobody asks.
+    fn take_answers(&self, _guest: i64, _batch: &[u8]) -> Option<Vec<u8>> {
+        None
+    }
+    fn has_asks(&self, _guest: i64) -> bool {
+        false
+    }
+    fn take_ask(&self, _guest: i64) -> Option<(u32, Vec<u8>)> {
+        None
+    }
+    fn ask_failed(&self, _guest: i64, _id: u32) {}
+    fn next_asking(&self) -> Option<Instant> {
+        None
+    }
+    fn take_asking(&self, _now: Instant) -> Vec<Due> {
+        Vec::new()
+    }
+    fn fire_asking(&self, _timer: Due) -> Vec<i64> {
+        Vec::new()
+    }
     /// The plugins a user can switch.
     fn list(&self) -> Vec<Plugin>;
     fn switch(&self, id: &str, on: bool) -> Result<(), String>;
@@ -97,6 +123,27 @@ impl Plugins for Bridge {
     }
     fn closed(&self, guest: i64) {
         Bridge::closed(self, guest);
+    }
+    fn take_answers(&self, guest: i64, batch: &[u8]) -> Option<Vec<u8>> {
+        Bridge::take_answers(self, guest, batch)
+    }
+    fn has_asks(&self, guest: i64) -> bool {
+        Bridge::has_asks(self, guest)
+    }
+    fn take_ask(&self, guest: i64) -> Option<(u32, Vec<u8>)> {
+        Bridge::take_ask(self, guest)
+    }
+    fn ask_failed(&self, guest: i64, id: u32) {
+        Bridge::ask_failed(self, guest, id);
+    }
+    fn next_asking(&self) -> Option<Instant> {
+        Bridge::next_asking(self)
+    }
+    fn take_asking(&self, now: Instant) -> Vec<Due> {
+        Bridge::take_asking(self, now)
+    }
+    fn fire_asking(&self, timer: Due) -> Vec<i64> {
+        Bridge::fire_asking(self, timer)
     }
     fn list(&self) -> Vec<Plugin> {
         let config = self.engine().cfg();
@@ -130,12 +177,15 @@ pub struct Originals {
 pub struct Calls {
     pub originals: Originals,
     plugins: Box<dyn Plugins>,
-    /// Held while plugins run and what they queued is put away. No JNI function is called with it.
+    /// Held while plugins run and what they queued is put away, but for the timers of plugins that
+    /// wait for Discord. No JNI function is called with it.
     order: Mutex<()>,
     /// Hosts as weak global references, answers as global references to a `byte[]` with a whole
     /// batch. JNI functions that run no Java are called with it, Java and Discord's Rust never.
     guests: Mutex<Guests<usize, usize>>,
     alarm: Alarm,
+    /// For the timers of the plugins that ask Discord.
+    asking: Alarm,
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
@@ -195,6 +245,7 @@ impl Calls {
             order: Mutex::new(()),
             guests: Mutex::new(Guests::new()),
             alarm: Alarm::new(),
+            asking: Alarm::new(),
             counts: Mutex::new(Counts::new()),
             screens: Mutex::default(),
         }
@@ -218,12 +269,13 @@ impl Calls {
         result
     }
 
-    /// Everything the plugins are asked goes through here, one call at a time, and the alarm is
-    /// set to what they want next.
+    /// Everything the plugins are asked goes through here, one call at a time, and the alarms are
+    /// set to what they want next. Only [`Calls::next_asking`] runs plugins beside it.
     fn plugins<R>(&self, call: impl FnOnce(&dyn Plugins) -> R) -> R {
         let _order = lock(&self.order);
         let result = call(&*self.plugins);
         self.alarm.set(self.plugins.next_timer());
+        self.asking.set(self.plugins.next_asking());
         result
     }
 
@@ -448,7 +500,7 @@ impl Calls {
                 let list = self.plugins(|plugins| plugins.list());
                 let batch = self.screens(|screens| screens.run(handle, &job, &list));
                 if let Some(batch) = batch
-                    && !self.send(env, host, &batch)
+                    && !self.send(env, host, &[&DRAWING, &batch[..]].concat())
                 {
                     self.screens(|screens| screens.failed(handle));
                 }
@@ -457,15 +509,70 @@ impl Calls {
         }
     }
 
-    /// Gives Java drawing operations of ours, as Rust gives it its own.
+    /// Gives Java the requests of plugins for `handle`, at the end of its `nativeDispatch`.
+    /// `nested`: it ran inside another one.
+    ///
+    /// # Safety
+    /// `env` is the current thread's.
+    unsafe fn ask(&self, env: *mut JNIEnv, handle: jlong, nested: bool) {
+        // SAFETY: ExceptionCheck may be called at any time.
+        if !self.plugins.has_asks(handle) || unsafe { jni!(env, ExceptionCheck) } {
+            return;
+        }
+        // Inside a call of Rust's the turn asked for here comes after it.
+        let later = nested || CALLING.try_with(Cell::get).unwrap_or(1) > 0;
+        // SAFETY: by the contract above, and no exception is pending.
+        if later && unsafe { self.turn(env, handle) } {
+            return;
+        }
+        // SAFETY: as above; the strong reference is deleted once, here.
+        unsafe {
+            let host = if later { None } else { self.host(env, handle) };
+            let (mut sent, mut lost) = (0, 0);
+            while let Some((id, frame)) = self.plugins.take_ask(handle) {
+                if host.is_some_and(|host| self.send(env, host, &frame)) {
+                    sent += 1;
+                } else {
+                    lost += 1;
+                    self.plugins.ask_failed(handle, id);
+                }
+            }
+            if let Some(host) = host {
+                jni!(env, DeleteLocalRef, host);
+            }
+            self.count("plugin requests sent", sent);
+            self.count("plugin requests Java did not take", lost);
+        }
+    }
+
+    /// Asks the guest behind `handle` for a turn that carries nothing yet; `false`: none comes.
+    ///
+    /// # Safety
+    /// `env` is the current thread's, with no exception pending.
+    unsafe fn turn(&self, env: *mut JNIEnv, handle: jlong) -> bool {
+        let turn_failed = self.originals.turn_failed as jmethodID;
+        // SAFETY: by the contract above; `turnFailed` takes no arguments and returns nothing, and
+        // the strong reference is deleted once, here.
+        unsafe {
+            let Some(host) = self.host(env, handle) else {
+                return false;
+            };
+            jni!(env, CallVoidMethodA, host, turn_failed, ptr::null());
+            let refused = clear_exception(env);
+            jni!(env, DeleteLocalRef, host);
+            !refused
+        }
+    }
+
+    /// Gives Java a frame of ours, as Rust gives it its own.
     ///
     /// # Safety
     /// As [`Calls::on_invoke`], with no exception pending.
-    unsafe fn send(&self, env: *mut JNIEnv, host: jobject, batch: &[u8]) -> bool {
+    unsafe fn send(&self, env: *mut JNIEnv, host: jobject, frame: &[u8]) -> bool {
         // SAFETY: by the contract above; `invoke` takes one `byte[]` and returns an object, and
         // both references are our own.
         unsafe {
-            let Ok(array) = env::new_bytes(env, &[&DRAWING, batch].concat()) else {
+            let Ok(array) = env::new_bytes(env, frame) else {
                 return false;
             };
             let (method, args) = (self.originals.invoke as jmethodID, jvalue { l: array });
@@ -664,6 +771,7 @@ impl Calls {
         // SAFETY: by the contract above; it calls nothing while an exception is pending.
         let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
             self.draw(env, handle, outer != 0);
+            self.ask(env, handle, outer != 0);
         }));
         handled
     }
@@ -698,6 +806,14 @@ impl Calls {
                     plan.original = false;
                     return;
                 }
+            }
+            match self.plugins.take_answers(handle, &bytes) {
+                None => {}
+                Some(rest) if rest.is_empty() => {
+                    plan.original = false;
+                    return;
+                }
+                Some(rest) => (bytes, ours_out) = (rest, true),
             }
             // Taken in the same step in which the plugins see the batch: whatever they queue on
             // another thread is either ahead of it here, or behind it in a later turn.
@@ -817,6 +933,57 @@ impl Calls {
         if fired.is_err() {
             self.count("timer rounds that panicked", 1);
         }
+    }
+
+    /// As [`Calls::run_timers`], for the plugins that ask Discord: `Host::rest` waits on this
+    /// thread and on no other.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`]; this is another thread than that one.
+    pub unsafe fn run_asking(&'static self, env: *mut JNIEnv) -> ! {
+        // SAFETY: by the contract above.
+        unsafe { self.may_ask(env) };
+        loop {
+            // SAFETY: by the contract above.
+            unsafe { self.next_asking(env) };
+        }
+    }
+
+    /// Lets `Host::rest` wait on this thread.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`], for as long as the thread lives.
+    unsafe fn may_ask(&'static self, env: *mut JNIEnv) {
+        // SAFETY: the bridge calls this on the thread it was given on, inside a timer of a plugin,
+        // where no exception is pending; `env` is that thread's by the contract above.
+        waits_here(Box::new(move |guest| unsafe { self.turn(env, guest) }));
+    }
+
+    /// Waits for one round of the asking plugins' timers and fires it.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`].
+    unsafe fn next_asking(&self, env: *mut JNIEnv) {
+        let now = self.asking.wait();
+        for timer in self.plugins.take_asking(now) {
+            let fired = catch_unwind(AssertUnwindSafe(|| {
+                // Without `order`: Discord's thread has to go on while this one waits.
+                let mut guests = self.plugins.fire_asking(timer);
+                let ask = self.plugins(|plugins| {
+                    guests.retain(|&handle| self.collect(plugins, handle));
+                    guests
+                });
+                for handle in ask {
+                    // SAFETY: by the contract above; the call leaves no exception behind.
+                    unsafe { self.ask_turn_of(env, handle) };
+                }
+            }));
+            if fired.is_err() {
+                self.count("timer rounds that panicked", 1);
+            }
+        }
+        // What was set while this round ran.
+        self.plugins(|_| ());
     }
 }
 

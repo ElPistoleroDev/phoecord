@@ -53,8 +53,9 @@ impl Names {
         Names::from_table(&table)
     }
 
-    /// The number of a name is its line. Lines may be empty: names the app does not use.
-    fn from_table(table: &str) -> Result<Names> {
+    /// From the table itself. The number of a name is its line. Lines may be empty: names the app
+    /// does not use.
+    pub fn from_table(table: &str) -> Result<Names> {
         let mut found: [Vec<usize>; WANTED.len()] = Default::default();
         for (line, name) in table.split('\n').enumerate() {
             if let Some(i) = WANTED.iter().position(|w| *w == name) {
