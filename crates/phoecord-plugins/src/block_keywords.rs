@@ -39,7 +39,7 @@ use regex::{Regex, RegexBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub(crate) const PLUGIN_ID: &str = "block_keywords";
+pub const PLUGIN_ID: &str = "block_keywords";
 const SUB: &str = "blockword";
 const EVENTS: &[&str] = &["MESSAGE_CREATE", "MESSAGE_UPDATE"];
 /// Your own message ids remembered, for embed-only updates without an author.
