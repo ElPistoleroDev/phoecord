@@ -257,7 +257,7 @@ mod tests {
         g.keep_first(1, vec![vec![2], vec![3]]);
         assert_eq!(g.take(1), [Kept(vec![2]), Kept(vec![3]), Answer('a')]);
         assert!(g.turn(1) && !g.turn(1) && !g.keep(1, event(4)));
-        assert_eq!(g.forget(1).unwrap().answers, []);
+        assert!(g.forget(1).unwrap().answers.is_empty());
         assert!(!g.keep(1, event(4)) && !g.turn(1));
     }
 
