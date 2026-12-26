@@ -34,6 +34,8 @@ mod fetch;
 #[cfg(any(target_os = "android", test))]
 mod guests;
 #[cfg(any(target_os = "android", test))]
+mod hide;
+#[cfg(any(target_os = "android", test))]
 mod image;
 #[cfg(target_os = "android")]
 mod log;

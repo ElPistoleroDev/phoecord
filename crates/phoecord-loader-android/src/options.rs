@@ -5,7 +5,6 @@
 use phoecord_android_ui::{Change, Control, Setting};
 use phoecord_core::{SettingKind, SettingSpec, Val};
 use phoecord_plugins::client_theme::PLUGIN_ID as CLIENT_THEME;
-use phoecord_plugins::settings::specs;
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 
@@ -17,6 +16,12 @@ const LANG: &str = "en";
 /// Whether this is the setting whose values are in [`colors::choices`].
 fn is_color(plugin: &str, key: &str) -> bool {
     (plugin, key) == (CLIENT_THEME, colors::SETTING)
+}
+
+/// The settings the plugin has here.
+fn specs(plugin: &str) -> Vec<SettingSpec> {
+    let own = crate::hide::specs(plugin);
+    own.unwrap_or_else(|| phoecord_plugins::settings::specs(plugin))
 }
 
 /// What does nothing on Android, or harm.

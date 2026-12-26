@@ -58,7 +58,7 @@ use anyhow::{Context as _, bail};
 use jni_sys::{JNIEnv, jbyteArray, jclass, jlong, jmethodID, jobject, jvalue};
 use phoecord_android_bridge::{Bridge, Due, Invoke, Ready, ToJava, waits_here, with_events};
 use phoecord_android_ui::{
-    Change, Chosen, Job, Menus, Offer, Opened, Paint, Plugin, Rest, Screens,
+    Change, Chosen, Job, Menus, Offer, Opened, Paint, Plugin, Rest, Screens, Spot,
 };
 
 use crate::alarm::Alarm;
@@ -68,6 +68,7 @@ use crate::engine;
 use crate::entries;
 use crate::env::{self, clear_exception, jni};
 use crate::guests::{Guests, Left, Waiting};
+use crate::hide::{self, Hiding};
 use crate::log;
 use crate::options;
 use crate::watch::Watch;
@@ -151,6 +152,10 @@ pub trait Plugins: Send + Sync {
     }
     fn chosen(&self, _guest: i64, _chosen: &Chosen) -> Result<(), String> {
         Ok(())
+    }
+    /// The views of Discord's to leave out (5.4.3). Asked at every drawing.
+    fn hidden(&self) -> Vec<Spot> {
+        Vec::new()
     }
 }
 
@@ -251,6 +256,9 @@ impl Plugins for Bridge {
         let Chosen { offer, message } = chosen;
         self.menu_action(guest, &offer.plugin, &offer.entry, offer.channel, *message)
     }
+    fn hidden(&self) -> Vec<Spot> {
+        hide::wanted(&self.engine().cfg())
+    }
 }
 
 /// The functions of Discord and ART that ours stand in front of, and two methods of `GuestHost`.
@@ -280,6 +288,8 @@ pub struct Calls {
     counts: Mutex<Counts>,
     /// PhoeCord's page in Discord's settings. Neither Java nor plugins are called with it.
     screens: Mutex<Screens>,
+    /// HideComposerButtons and HideNitroClutter (5.4.3), before the settings page.
+    hiding: Hiding,
     /// ClientTheme (5.4.3), behind the settings page and the menu entries: it gets what they have
     /// made of a batch.
     painter: Painter,
@@ -366,6 +376,7 @@ impl Calls {
             menus: Mutex::default(),
             pressed: Mutex::default(),
             asks_run: AtomicBool::new(false),
+            hiding: Hiding::default(),
             watch: Watch::default(),
         }
     }
@@ -386,6 +397,7 @@ impl Calls {
         if let Err(e) = entries {
             log::line(&format!("no entries in the menu of a message: {e}"));
         }
+        self.hiding.start(names);
         lock(&self.screens).set_names(names)
     }
 
@@ -580,26 +592,39 @@ impl Calls {
         let batch = bytes.get(head.len()..)?;
         self.watch
             .see(|recorder| recorder.on_ops(guest, batch, Instant::now()));
+        // First: what follows then sees the lists as Java gets them.
+        let less = self.hiding.on_ops(guest, batch, &self.plugins.hidden());
+        let batch = less.as_deref().unwrap_or(batch);
         let paged = self.screens(|screens| screens.on_ops(guest, batch));
+        let paged_now = paged.is_some();
         let active = self.plugins.has_entries();
         let entries = |opened| self.plugins.entries(opened);
         let with_entries = self.menus(|menus| {
             let batch = paged.as_deref().unwrap_or(batch);
             menus.on_ops(guest, batch, Instant::now(), active, entries)
         });
+        let entered = with_entries.is_some();
         let ours = with_entries.or(paged);
         // Last, so that what is copied for the menu is Discord's own and painted once.
         let batch = ours.as_deref().unwrap_or(batch);
         let painted = self.painter.drawn(guest, batch, ours.is_some());
-        let changed = painted.as_deref().or(ours.as_deref())?;
+        // The last that changed something had what the others made.
+        let changed = (painted.as_deref())
+            .or(ours.as_deref())
+            .or(less.as_deref())?;
         // SAFETY: by the contract above.
         let array = unsafe { env::new_bytes(env, &[head, changed].concat()) };
-        if array.is_err()
-            && ours.is_some()
-            && let Some(guest) = guest
-        {
-            self.screens(|screens| screens.failed(guest));
-            self.menus(|menus| menus.failed(guest));
+        if array.is_err() {
+            // Java gets Discord's own batch: each that changed it has to know.
+            if less.is_some() {
+                self.hiding.failed(guest);
+            }
+            if let Some(guest) = guest.filter(|_| paged_now) {
+                self.screens(|screens| screens.failed(guest));
+            }
+            if let Some(guest) = guest.filter(|_| entered) {
+                self.menus(|menus| menus.failed(guest));
+            }
         }
         array.ok()
     }
@@ -1176,6 +1201,7 @@ impl Calls {
             self.painter.closed(handle);
             lock(&self.menus).closed(handle);
             lock(&self.pressed).retain(|p| p.1 != handle);
+            self.hiding.closed(handle);
             self.watch.see(|recorder| recorder.closed(handle));
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host

@@ -42,6 +42,7 @@ struct Script {
     chosen: Mutex<Vec<Chosen>>,
     /// Queued when an entry is chosen.
     when_chosen: Mutex<Option<Vec<u8>>>,
+    hidden: Mutex<Vec<Spot>>,
 }
 
 impl Script {
@@ -125,6 +126,9 @@ impl Plugins for Arc<Script> {
                 settings: vec![flag],
             },
         ]
+    }
+    fn hidden(&self) -> Vec<Spot> {
+        lock(&self.hidden).clone()
     }
     fn change(&self, id: &str, key: &str, change: Change) -> Result<(), String> {
         lock(&self.set).push((id.into(), key.into(), change));
@@ -661,6 +665,41 @@ fn the_settings_page_is_drawn_after_the_dispatch_that_asked_for_it() {
     assert_eq!(*lock(&s.script.set), [set]);
     assert_eq!(s.vm.received().len(), 1, "its switch moves");
     assert!(s.vm.dispatched().is_empty());
+    assert_eq!(s.vm.references(), (1, 1));
+}
+
+#[test]
+fn a_row_is_hidden_beside_ours_until_java_has_no_memory() {
+    let s = setup();
+    let host = s.known_host(1);
+    let spot = Spot {
+        id: "Shop",
+        in_settings: true,
+    };
+    lock(&s.script.hidden).push(spot);
+    let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+    s.calls.show_page(&names).unwrap();
+    s.vm.received();
+    let draw = |s: &Setup| {
+        // One more row, in the group of the last one.
+        let shop = drawing::create(20, "view", Some(("accessibilityId", "Shop")));
+        let both = drawing::children(7, &[20, 8]);
+        s.invoke(
+            host,
+            &[&DRAWING, &drawing::settings()[..], &shop, &both].concat(),
+        );
+        s.vm.received().remove(0)
+    };
+    let has = |batch: &[u8], part: &[u8]| batch.windows(part.len()).any(|w| w == part);
+    let (all, less) = (drawing::children(7, &[20, 8]), drawing::children(7, &[8]));
+    let drawn = draw(&s);
+    drawing::named(&drawn, "phoecord.entry");
+    assert!(drawn.ends_with(&less) && !has(&drawn, &all));
+    // Java gets Discord's own batch now, and ours would not fit it any more.
+    s.vm.no_memory.store(true, Ordering::Relaxed);
+    assert!(draw(&s).ends_with(&all));
+    s.vm.no_memory.store(false, Ordering::Relaxed);
+    assert!(draw(&s).ends_with(&all));
     assert_eq!(s.vm.references(), (1, 1));
 }
 

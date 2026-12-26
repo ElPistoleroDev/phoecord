@@ -20,6 +20,7 @@ use phoecord_plugins::{
     silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, translate,
     unindent, valid_reply, valid_user, view_raw, write_uppercase,
 };
+use phoecord_plugins::{hide_composer_buttons, hide_nitro_clutter};
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
 use phoecord_transport::host::Shared;
@@ -30,8 +31,9 @@ use crate::{counts, fetch, log, notices};
 const COMMANDS: &str = "commands";
 
 /// They know whom you block, which servers are new, or the names of your friends only from the
-/// gateway's `READY`, which comes when Discord connects.
-const NEEDS_READY: [&str; 3] = [
+/// gateway's `READY`, which comes when Discord connects. The message box is drawn once.
+const NEEDS_READY: [&str; 4] = [
+    "hide_composer_buttons",
     "no_blocked_messages",
     "new_guild_settings",
     "relationship_notifier",
@@ -127,6 +129,9 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(client_theme),
         Box::new(translate),
         Box::new(view_raw),
+        // Switches only: `hide.rs` does their work.
+        Box::new(hide_composer_buttons::HideComposerButtons::new()),
+        Box::new(hide_nitro_clutter::HideNitroClutter::new()),
     ];
     (plugins, commands)
 }
@@ -169,6 +174,12 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         "view_raw" => {
             "Show a message as Discord sends it (JSON): hold it and tap View Raw. Only you see \
              the answer, below the chat"
+        }
+        "hide_composer_buttons" => {
+            "Hide the gift button beside the message box, and the others there you choose"
+        }
+        "hide_nitro_clutter" => {
+            "Hide Shop and Quests in Discord's settings. Discord's other offers are still there"
         }
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
