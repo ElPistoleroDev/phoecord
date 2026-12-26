@@ -6,9 +6,10 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use getrandom::SysRng;
+use rsa::PrivateKey;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey};
 use rsa::traits::PublicKeyParts;
-use rsa::{Generate, PrivateKey};
 use sha1::Sha1;
 
 /// 2048 bits, the only size phones take.
@@ -26,7 +27,7 @@ impl Key {
         {
             return Ok(Self(key));
         }
-        let key = PrivateKey::try_generate().map_err(|e| io::Error::other(e.to_string()))?;
+        let key = PrivateKey::new(&mut SysRng, WORDS * 32).map_err(io::Error::other)?;
         let bytes = key.to_pkcs8_der().map_err(io::Error::other)?;
         let dir = path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(dir)?;

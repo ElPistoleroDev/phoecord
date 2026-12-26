@@ -80,7 +80,10 @@ pub fn about(answer: &str) -> About {
 /// not one this program can work with.
 pub fn paths(answer: &str) -> Option<Vec<ApkPath>> {
     let mut paths: Vec<ApkPath> = Vec::new();
-    for line in answer.lines().filter_map(|l| l.trim().strip_prefix("package:")) {
+    for line in answer
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("package:"))
+    {
         let path = ApkPath::new(line)?;
         let twice = paths
             .iter()
@@ -142,7 +145,9 @@ pub fn session(answer: &str) -> Result<Session, Refusal> {
 
 /// Whether the package manager says that it did it.
 pub fn success(answer: &str) -> Result<(), Refusal> {
-    let done = answer.lines().any(|line| line.trim().starts_with("Success"));
+    let done = answer
+        .lines()
+        .any(|line| line.trim().starts_with("Success"));
     if done { Ok(()) } else { Err(refusal(answer)) }
 }
 
@@ -241,12 +246,17 @@ mod tests {
         assert_eq!(no.code, "INSTALL_FAILED_UPDATE_INCOMPATIBLE");
         assert!(no.text.contains("signatures do not match"));
         assert_eq!(
-            success("Failure [DELETE_FAILED_INTERNAL_ERROR]").unwrap_err().code,
+            success("Failure [DELETE_FAILED_INTERNAL_ERROR]")
+                .unwrap_err()
+                .code,
             "DELETE_FAILED_INTERNAL_ERROR"
         );
         let odd = success("Exception occurred\njava.lang.SecurityException: no").unwrap_err();
         assert_eq!(odd.code, "");
-        assert_eq!(odd.text, "Exception occurred java.lang.SecurityException: no");
+        assert_eq!(
+            odd.text,
+            "Exception occurred java.lang.SecurityException: no"
+        );
         assert!(success(&"x".repeat(9000)).unwrap_err().text.len() <= 300);
         assert!(success("").is_err());
     }

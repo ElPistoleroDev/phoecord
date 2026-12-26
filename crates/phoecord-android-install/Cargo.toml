@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 phoecord-android-patcher = { path = "../phoecord-android-patcher" }
 base64 = "0.23"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 # USB without a C library and without Google's tools.
 nusb = "0.2"
 # The key a phone knows this computer by: RSA 2048 with SHA-1, as ADB wants it.

@@ -71,9 +71,9 @@ impl Kept {
 
     /// Whether the files are still what was kept.
     pub fn is_intact(&self) -> bool {
-        self.files.iter().all(|file| {
-            describe(&self.dir, &file.name).is_ok_and(|now| now == *file)
-        })
+        self.files
+            .iter()
+            .all(|file| describe(&self.dir, &file.name).is_ok_and(|now| now == *file))
     }
 }
 
@@ -160,7 +160,7 @@ impl Store {
         }
         let dir = self.originals().join(id);
         let list: List = serde_json::from_slice(&fs::read(dir.join(LIST)).ok()?).ok()?;
-        let named = |file: &KeptFile| ApkPath::new(&format!("/{}", file.name)).is_some();
+        let named = |file: &KeptFile| ApkPath::new(&format!("/x/{}", file.name)).is_some();
         let there = |file: &KeptFile| {
             fs::metadata(dir.join(&file.name)).is_ok_and(|m| m.is_file() && m.len() == file.size)
         };
@@ -219,7 +219,10 @@ impl Store {
                 name != *current.id && !needed.iter().any(|id| name == **id)
             })
             .filter_map(|entry| {
-                let made = fs::metadata(entry.path().join(LIST)).ok()?.modified().ok()?;
+                let made = fs::metadata(entry.path().join(LIST))
+                    .ok()?
+                    .modified()
+                    .ok()?;
                 Some((made, entry.path()))
             })
             .collect();
@@ -324,7 +327,10 @@ mod tests {
         let last = store.find(6, &NAMES).unwrap();
         store.prune(&last);
         let there = |code| store.find(code, &NAMES).is_some();
-        assert_eq!([1, 2, 3, 4, 5, 6].map(there), [true, false, false, true, true, true]);
+        assert_eq!(
+            [1, 2, 3, 4, 5, 6].map(there),
+            [true, false, false, true, true, true]
+        );
         assert_eq!(store.waiting("serial").unwrap(), first);
         assert!(store.waiting("other").is_none());
         store.clear_waiting("serial");

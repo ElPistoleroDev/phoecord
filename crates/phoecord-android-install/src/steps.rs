@@ -158,8 +158,8 @@ impl Installer {
             return Err(Problem::NotArm64);
         }
         let answer = ask(phone, &Command::Paths, cancel)?;
-        let apks = answers::paths(&answer)
-            .ok_or_else(|| Problem::Answer(answers::clean(&answer, 200)))?;
+        let apks =
+            answers::paths(&answer).ok_or_else(|| Problem::Answer(answers::clean(&answer, 200)))?;
         let mut installed = None;
         let state = if apks.is_empty() {
             match self.store().waiting(&about.serial) {
@@ -167,6 +167,8 @@ impl Installer {
                 None => Discord::Missing,
             }
         } else {
+            // An install that went through after its connection broke.
+            self.store().clear_waiting(&about.serial);
             let answer = ask(phone, &Command::Package, cancel)?;
             let (version, system) = answers::package(&answer)
                 .ok_or_else(|| Problem::Answer("no version of Discord".into()))?;
@@ -213,7 +215,6 @@ impl Installer {
         run.cancel.release();
         match answer {
             Ok(()) => {
-                store.clear_waiting(&seen.serial);
                 store.prune(&original);
                 Ok(Outcome::Installed)
             }
@@ -236,26 +237,23 @@ impl Installer {
         ready: &Ready,
         run: &mut Run<'_>,
     ) -> Result<(), Failure> {
-        let seen = self.see(phone, run.cancel)?;
-        // The phone may be another one by now, or its Discord updated itself.
-        let same = seen.installed.is_some_and(|now| {
-            now.version.code == ready.original.version.code && now.patched == ready.other_key
-        });
-        if !same {
-            return Err(Problem::Changed.into());
-        }
+        self.still_that(phone, ready, run.cancel)?;
         // The way back has to be there before Discord goes.
         if !ready.original.is_intact() {
             return Err(Problem::File("the kept original is damaged".into()).into());
         }
         let store = self.store();
         let session = send(phone, &ready.apks, run)?;
+        // Again, because sending takes a while and Discord may have updated itself.
+        let serial = self
+            .still_that(phone, ready, run.cancel)
+            .inspect_err(|_| abandon(phone, session))?;
         store
-            .set_waiting(&seen.serial, &ready.original)
+            .set_waiting(&serial, &ready.original)
             .map_err(|e| Problem::file(&e))
             .and_then(|()| run.cancel.hold())
             .inspect_err(|_| {
-                store.clear_waiting(&seen.serial);
+                store.clear_waiting(&serial);
                 abandon(phone, session);
             })?;
 
@@ -266,7 +264,7 @@ impl Installer {
             removed: true,
         })?;
         if let Err(refusal) = answers::success(&answer) {
-            store.clear_waiting(&seen.serial);
+            store.clear_waiting(&serial);
             abandon(phone, session);
             run.cancel.release();
             return Err(Problem::NotRemoved(refusal).into());
@@ -276,9 +274,28 @@ impl Installer {
             problem,
             removed: true,
         })?;
-        store.clear_waiting(&seen.serial);
+        store.clear_waiting(&serial);
         store.prune(&ready.original);
         Ok(())
+    }
+
+    /// Checks that the phone still has the Discord the APKs were made for, and returns the phone's
+    /// serial number.
+    fn still_that(
+        &self,
+        phone: &mut dyn Phone,
+        ready: &Ready,
+        cancel: &Cancel,
+    ) -> Result<String, Problem> {
+        let seen = self.see(phone, cancel)?;
+        let same = seen.installed.is_some_and(|now| {
+            now.version.code == ready.original.version.code && now.patched == ready.other_key
+        });
+        if same {
+            Ok(seen.serial)
+        } else {
+            Err(Problem::Changed)
+        }
     }
 
     /// Goes on after a [`Failure`] that left the phone without Discord, now or weeks later.
@@ -291,8 +308,6 @@ impl Installer {
         let seen = self.see(phone, run.cancel)?;
         let store = self.store();
         if seen.installed.is_some() {
-            // It was not removed, or the install went through after all.
-            store.clear_waiting(&seen.serial);
             return Err(Problem::Changed.into());
         }
         let gone = |problem| Failure {

@@ -23,11 +23,7 @@ fn connect(server: SocketAddr) -> io::Result<TcpStream> {
     Ok(stream)
 }
 
-fn fill(
-    stream: &mut TcpStream,
-    mut buffer: &mut [u8],
-    cancel: Option<&Cancel>,
-) -> io::Result<()> {
+fn fill(stream: &mut TcpStream, mut buffer: &mut [u8], cancel: Option<&Cancel>) -> io::Result<()> {
     while !buffer.is_empty() {
         let count = wait(SOON, cancel, || stream.read(buffer))?;
         if count == 0 {
@@ -74,7 +70,10 @@ fn request(stream: &mut TcpStream, what: &str, cancel: Option<&Cancel>) -> io::R
     fill(stream, &mut status, cancel)?;
     match &status {
         b"OKAY" => Ok(()),
-        b"FAIL" => Err(io::Error::other(answers::clean(&text(stream, cancel)?, 200))),
+        b"FAIL" => Err(io::Error::other(answers::clean(
+            &text(stream, cancel)?,
+            200,
+        ))),
         _ => Err(io::Error::other("not an ADB server")),
     }
 }
@@ -130,7 +129,11 @@ impl Phone for Remote {
     ) -> io::Result<()> {
         let mut stream = connect(self.server)?;
         let some = Some(cancel);
-        request(&mut stream, &format!("host:transport:{}", self.serial), some)?;
+        request(
+            &mut stream,
+            &format!("host:transport:{}", self.serial),
+            some,
+        )?;
         request(&mut stream, &format!("exec:{command}"), some)?;
 
         let mut buffer = vec![0; 256 * 1024];
@@ -189,8 +192,10 @@ mod tests {
         assert!(!found[0].unauthorized && found[1].unauthorized);
     }
 
+    type Answer = Box<dyn FnOnce(&mut TcpStream) + Send>;
+
     /// A server that answers one connection after another as told.
-    fn serve(answers: Vec<Box<dyn FnOnce(&mut TcpStream) + Send>>) -> SocketAddr {
+    fn serve(answers: Vec<Answer>) -> SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         thread::spawn(move || {
@@ -270,12 +275,7 @@ mod tests {
             assert!(other.cancel());
         });
         let mut phone = Remote::new(server, "x");
-        let result = phone.run(
-            &Command::About,
-            &mut io::empty(),
-            &mut Vec::new(),
-            &cancel,
-        );
+        let result = phone.run(&Command::About, &mut io::empty(), &mut Vec::new(), &cancel);
         assert_eq!(result.unwrap_err().to_string(), "cancelled");
     }
 }

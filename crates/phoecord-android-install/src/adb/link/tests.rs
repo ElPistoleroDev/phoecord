@@ -90,7 +90,9 @@ fn a_new_computer_is_allowed_by_the_user() {
         thread::sleep(TICK * 2);
         link.send(CNXN, VERSION, 4096, b"device::\0").unwrap();
     });
-    let link = Link::connect(pipe, &key(), &Cancel::default()).ok().unwrap();
+    let link = Link::connect(pipe, &key(), &Cancel::default())
+        .ok()
+        .unwrap();
     assert_eq!(link.piece, 4096);
 }
 
@@ -195,7 +197,10 @@ fn a_command_that_ends_early_still_says_why() {
 #[test]
 fn an_impossible_length_is_refused() {
     let mut header = [0; HEADER];
-    for (i, word) in [WRTE, 1, 1, MAX_PAYLOAD as u32 + 1, 0, !WRTE].iter().enumerate() {
+    for (i, word) in [WRTE, 1, 1, MAX_PAYLOAD as u32 + 1, 0, !WRTE]
+        .iter()
+        .enumerate()
+    {
         header[i * 4..][..4].copy_from_slice(&word.to_le_bytes());
     }
     assert!(parse(&header).is_none());

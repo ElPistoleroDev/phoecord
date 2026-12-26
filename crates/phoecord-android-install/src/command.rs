@@ -152,7 +152,10 @@ mod tests {
     fn commands_are_what_the_phone_expects() {
         let path = ApkPath::new("/data/app/x==/base.apk").unwrap();
         for (command, want) in [
-            (Command::Read(path.clone()), "cat '/data/app/x==/base.apk' 2>/dev/null"),
+            (
+                Command::Read(path.clone()),
+                "cat '/data/app/x==/base.apk' 2>/dev/null",
+            ),
             (
                 Command::Patched(path),
                 "tail -c 65536 '/data/app/x==/base.apk' | grep -c libpcl.so",

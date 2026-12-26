@@ -195,10 +195,12 @@ impl<W: Wire> Link<W> {
     }
 
     fn send(&mut self, command: u32, first: u32, second: u32, data: &[u8]) -> io::Result<()> {
-        let sum = data.iter().fold(0, |sum: u32, b| sum.wrapping_add((*b).into()));
+        let sum = data
+            .iter()
+            .fold(0, |sum: u32, b| sum.wrapping_add((*b).into()));
         let mut header = [0; HEADER];
         let words = [command, first, second, data.len() as u32, sum, !command];
-        for (place, word) in header.chunks_exact_mut(4).zip(words) {
+        for (place, word) in header.chunks_mut(4).zip(words) {
             place.copy_from_slice(&word.to_le_bytes());
         }
         self.wire.send(&header)?;
