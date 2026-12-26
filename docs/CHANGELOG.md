@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS and Linux: a Discord download or a PhoeCord update is no longer now and then refused with "another Phoenix download is running" (or taken as still being put in) right after the one before it finished.
 - MessageLogger: the earlier versions of an edited message stay when the channel is loaded again.
 - `/phoecord` commands for keywords, sessions, follow, experiments, reactions, newguildsettings and pauseinvites work with the settings and data of their own plugin.
 - `/phoecord gifname` and `/phoecord timezone` save into the plugin they belong to. Until now GifNames and Timezones never saw what was saved, so names and time zones have to be set again.

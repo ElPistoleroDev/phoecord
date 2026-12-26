@@ -379,6 +379,10 @@ impl Drop for Lock {
     fn drop(&mut self) {
         // Closed first: Windows cannot remove a file that is open without sharing. Elsewhere the
         // file stays: another download may have it open already, about to lock it.
+        #[cfg(unix)]
+        if let Some(file) = &self.held {
+            crate::apply_lock::unlock(file);
+        }
         drop(self.held.take());
         #[cfg(windows)]
         let _ = fs::remove_file(&self.path);

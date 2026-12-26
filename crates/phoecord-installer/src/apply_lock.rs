@@ -59,6 +59,22 @@ impl ApplyLock {
     }
 }
 
+#[cfg(unix)]
+impl Drop for ApplyLock {
+    fn drop(&mut self) {
+        unlock(&self.0);
+    }
+}
+
+/// Lets go of the lock of `file` before it is closed. `flock` belongs to the open file, not to
+/// this descriptor of it: a program that another thread is starting has a copy until it runs, and
+/// closing ours alone left the lock held that long.
+#[cfg(unix)]
+pub(crate) fn unlock(file: &File) {
+    // Closing still frees it, only later.
+    let _ = rustix::fs::flock(file, rustix::fs::FlockOperation::Unlock);
+}
+
 /// `file` opened and locked; `None` when another process holds it.
 #[cfg(windows)]
 pub(crate) fn open(file: &Path) -> io::Result<Option<File>> {
