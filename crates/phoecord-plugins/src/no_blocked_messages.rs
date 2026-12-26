@@ -26,6 +26,7 @@
 //!
 //! Vencord's `ignoreMessages` has no separate switch here: dropping the live message is always on.
 
+use phoecord_core::route::{is_history, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -150,12 +151,6 @@ fn dispatch_matches(name: &str) -> bool {
     )
 }
 
-/// `GET /channels/{id}/messages`: message history.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 /// The user a relationship entry is about: `id`, else `user_id`, else `user.id`.
 pub(crate) fn relationship_user(r: &Val) -> Option<u64> {
     r.id_at(&["id"])
@@ -244,7 +239,7 @@ impl Plugin for NoBlockedMessages {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => dispatch_matches(name),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -302,7 +297,7 @@ impl Plugin for NoBlockedMessages {
                 route,
                 body,
                 ..
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let (me, other) = self.look(host);
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;

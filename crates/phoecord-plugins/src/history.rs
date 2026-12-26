@@ -9,7 +9,7 @@
 
 use crate::block_keywords::BlockKeywords;
 use crate::no_blocked_messages::NoBlockedMessages;
-use phoecord_core::route::query_pairs;
+use phoecord_core::route::{is_history, query_pairs};
 use phoecord_core::{Host, HostResponse, Val};
 use std::sync::Arc;
 
@@ -52,7 +52,8 @@ pub fn filters() -> (NoBlockedMessages, BlockKeywords) {
 /// The messages to answer with: `kept` (what is left of the `raw` page of `route` after the
 /// filter) topped up from the next pages, each message of which `hide` may refuse. `query` is the
 /// client's own query string ([`Host::request_query`]). A page that was not full, or one asked
-/// for `around` a message, is returned as it is.
+/// for `around` a message, is returned as it is, and so are preloaded messages: one of each channel,
+/// they have no next page.
 pub fn refill(
     host: &mut dyn Host,
     route: &str,
@@ -62,7 +63,7 @@ pub fn refill(
     hide: &mut dyn FnMut(&Val) -> bool,
 ) -> Vec<Val> {
     let page_len = raw.len();
-    if !is_short(query, page_len, kept.len()) {
+    if !is_history("GET", route) || !is_short(query, page_len, kept.len()) {
         return kept;
     }
     let pairs = query.map(query_pairs).unwrap_or_default();
@@ -280,5 +281,49 @@ mod tests {
         );
         assert_eq!(out, kept);
         assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    #[test]
+    fn hidden_messages_leave_the_preloaded_ones_and_nothing_is_asked() {
+        use crate::testutil::{Rec, j};
+        use phoecord_core::{Event, EventKind, Plugin, Verdict};
+        let (_, words) = filters();
+        let mut h = Rec {
+            self_id: Some(9),
+            ..Rec::default()
+        };
+        h.settings
+            .insert("blockedWords".into(), Val::Str("banana".into()));
+        let list = |texts: &[&str]| {
+            let one = |(n, text): (usize, &&str)| {
+                format!(
+                    r#"{{"id":"{n}1","channel_id":"{n}2","author":{{"id":"3"}},"content":"{text}"}}"#
+                )
+            };
+            let all: Vec<String> = texts.iter().enumerate().map(one).collect();
+            j(&format!("[{}]", all.join(",")))
+        };
+        let (method, route) = ("POST", "/channels/preload-messages");
+        assert!(words.wants(&EventKind::RestResponse { method, route }));
+        // As many as a page has, so that a page would be filled up.
+        let mut texts = vec!["fine"; DEFAULT_LIMIT];
+        let mut answer = |body: &mut Val| {
+            let event = Event::RestResponse {
+                method,
+                route,
+                status: 200,
+                body,
+            };
+            assert!(!words.waits(&mut h, &event));
+            words.on_event(&mut h, event)
+        };
+        assert_eq!(answer(&mut list(&texts)), Verdict::Pass);
+        texts[1] = "a banana";
+        let mut body = list(&texts);
+        assert_eq!(answer(&mut body), Verdict::Changed);
+        assert_eq!(body.as_list().len(), DEFAULT_LIMIT - 1);
+        let mut left = body.as_list().iter();
+        assert!(left.all(|m| m.str_at(&["content"]) == Some("fine")));
+        assert!(h.rest_calls.is_empty());
     }
 }

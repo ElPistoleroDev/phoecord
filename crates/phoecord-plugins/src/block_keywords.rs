@@ -34,6 +34,7 @@
 
 use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::{Bounded, dispatch_data, is_one_of};
+use phoecord_core::route::{is_history, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use regex::{Regex, RegexBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -275,12 +276,6 @@ fn rewrite(payload: &mut Val, name: &str, data: Val) {
     payload.set("d", data);
 }
 
-/// `GET /channels/{id}/messages`.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 pub struct BlockKeywords {
     manifest: Manifest,
     state: Arc<Mutex<State>>,
@@ -414,7 +409,7 @@ impl Plugin for BlockKeywords {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_one_of(name, EVENTS),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             EventKind::RestRequest { method, route } => {
                 self.has_command.load(Ordering::Relaxed) && is_interaction(method, route)
             }
@@ -490,7 +485,7 @@ impl Plugin for BlockKeywords {
                 route,
                 status: 200..=299,
                 body,
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let me = host.self_id();
                 drop(self.refreshed(host));
                 let other = crate::history::runs(host, "no_blocked_messages");
