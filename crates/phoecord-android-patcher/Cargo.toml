@@ -1,6 +1,6 @@
 [package]
 name = "phoecord-android-patcher"
-description = "Phase 5, 5.1.3: patches our loader into the user's own Discord for Android and signs base and splits with one key"
+description = "Phase 5: patches our loader into the user's own Discord for Android, aligns and signs base and splits with one key"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,7 +16,18 @@ publish = false
 anyhow = "1"
 dirs.workspace = true
 object = { version = "0.41", default-features = false, features = ["elf", "read_core", "std"] }
-zip = { version = "9", default-features = false }
+# The signing key's file, in the format of `keytool`.
+p12-keystore = "0.4"
+rcgen.workspace = true
+ring = "0.17"
+tempfile = "3"
+x509-parser = "0.18"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+# The tests check signatures without the code that makes them.
+sha2 = "0.11"
+x509-parser = { version = "0.18", features = ["verify"] }
 
 [lints]
 workspace = true
