@@ -14,7 +14,7 @@ use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
     client_theme, custom_commands, dearrow, fake_profile_themes, fix_codeblock_gap, fix_embeds,
-    fix_images_quality, friend_invites, gif_names, history, i_love_spam, image_link,
+    fix_images_quality, friend_invites, gif_names, global_badges, history, i_love_spam, image_link,
     keyword_notify, new_guild_settings, no_profile_themes, no_reply_mention,
     normalize_message_links, one_ping_per_dm, relationship_notifier, send_timestamps,
     silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, translate,
@@ -45,9 +45,12 @@ fn opens_again(plugin: &str) -> bool {
     NEEDS_READY.contains(&plugin) || plugin == client_theme::PLUGIN_ID
 }
 
-/// The plugins whose timers ask Discord something (`Host::rest`). These run apart from the others
-/// (`calls.rs`), and nothing else of any plugin can ask.
-const ASKING: [&str; 3] = ["new_guild_settings", "valid_reply", "valid_user"];
+/// The plugins whose timers ask Discord (`Host::rest`) or another site something. These run apart
+/// from the others (`calls.rs`), and nothing else of any plugin can ask.
+const ASKING: [&str; 4] = [BADGES, "new_guild_settings", "valid_reply", "valid_user"];
+
+/// On by default on the desktop, off here until it was seen on a phone and I decide (5.4.3).
+const BADGES: &str = global_badges::PLUGIN_ID;
 
 /// Whether this timer runs where it may ask. All timers of `late.rs` do, whatever their plugin:
 /// they have to run one after the other.
@@ -102,6 +105,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(fake_profile_themes::FakeProfileThemes::new()),
         Box::new(no_profile_themes::NoProfileThemes::new()),
+        Box::new(global_badges::GlobalBadges::on_android()),
         Box::new(no_reply_mention::NoReplyMention::new()),
         Box::new(normalize_message_links::NormalizeMessageLinks::new()),
         Box::new(ansi_colors::AnsiColors::new()),
@@ -180,6 +184,10 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         }
         "hide_nitro_clutter" => {
             "Hide Shop and Quests in Discord's settings. Discord's other offers are still there"
+        }
+        BADGES => {
+            "Show PhoeCord's badges in the profiles of people who asked for one. The list comes \
+             from GitHub, once an hour at most"
         }
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
@@ -314,6 +322,12 @@ fn config(shared: &Shared, ids: &[String], all_off: bool) -> anyhow::Result<Conf
         if first {
             config.set_enabled(MESSAGE_LOGGER, true)?;
         }
+        // A file without a word on it would mean the desktop's default. That of a first start
+        // begins with all of the desktop's defaults written out.
+        let badges = config.plugins.get(BADGES);
+        if first || badges.is_none_or(|t| !t.contains_key("enabled")) {
+            config.set_enabled(BADGES, false)?;
+        }
         config.set_enabled(COMMANDS, true)?;
         if all_off {
             config.turn_all_off(ids.iter().map(String::as_str))?;
@@ -416,6 +430,9 @@ mod tests {
             ids.filter(|id| engine.cfg().is_enabled(id)).collect()
         };
         assert_eq!(enabled(&engine), ["no_track"]);
+        engine.shared.persist_enabled(BADGES, true).unwrap();
+        assert_eq!(enabled(&new(&files, false).unwrap()), ["no_track", BADGES]);
+        engine.shared.persist_enabled(BADGES, false).unwrap();
         // One that was switched on goes off with the rest after two bad starts, and only then.
         engine.shared.persist_enabled("clear_urls", true).unwrap();
         assert_eq!(
