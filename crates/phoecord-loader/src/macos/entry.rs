@@ -339,12 +339,8 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
         }
         let mut sites = Vec::new();
         let mut failed = None;
-        // FakeNitro's stream gates are rows of a data table, not instructions: no thread runs
-        // them, and the Go Live check reads them long after start, so a row on a cache line's
-        // edge (the Mach-O table's rows are not line-aligned as the PE's are) is written anyway.
-        let data = switch == crate::hooks::tweaks::Switch::StreamQuality;
         for patch in &patches {
-            if let Err(e) = apply_tweak(base, patch, data) {
+            if let Err(e) = apply_tweak(base, patch) {
                 failed = Some(e);
                 break;
             }
@@ -381,21 +377,12 @@ fn shipped_at(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(), 
     Ok(())
 }
 
-/// Writes one tweak patch at `base + site` (`data`: a row of a data table, which may cross a cache
-/// line), after checking the entry still holds the shipped bytes
-/// the locator saw, and reads it back.
-fn apply_tweak(
-    base: usize,
-    patch: &phoecord_sigs::targets::Patch,
-    data: bool,
-) -> Result<(), String> {
+/// Writes one tweak patch at `base + site`, after checking the entry still holds the shipped bytes
+/// the locator saw, and reads it back. `patch_code` writes with every other thread held and none
+/// inside the bytes, so a patch may lie across a cache line.
+fn apply_tweak(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(), String> {
     let at = base + patch.site;
     let (want, len) = (patch.patched(), patch.patched().len());
-    // Only a write inside one 64-byte cache line is seen whole by another thread; a patch that
-    // crosses one is refused rather than written torn (as the x86/Linux `apply_all` does).
-    if !data && at / 64 != (at + len - 1) / 64 {
-        return Err(format!("rva {:#x} crosses a cache line", patch.site));
-    }
     let mut live = [0u8; 8];
     if !crate::macos::memory::ProcessMemory.read(at, &mut live[..len]) {
         return Err(format!("rva {:#x} unreadable", patch.site));
