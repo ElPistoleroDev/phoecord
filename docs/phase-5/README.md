@@ -19,6 +19,7 @@ Does PhoeCord's code run inside Discord Phoenix on Android, and is it worth maki
 ## What is known
 
 - The app's layout, the bridge and how to get in: [`ai/android-facts.md`](ai/android-facts.md), checked against build 361205 in [`ai/android-361205.md`](ai/android-361205.md).
+- What on-screen plugins need, the recorder that finds it out, and which plugins are worth bringing: [`ai/android-screens.md`](ai/android-screens.md).
 - Building the Phase 5 crates on Windows: [`ai/android-build-windows.md`](ai/android-build-windows.md).
 - Requests and the gateway pass through a bridge between Rust and Java. NoTrack needs no address in Discord's library; MessageLogger is better served by the table of gateway events inside it. Read from the code, not run yet.
 

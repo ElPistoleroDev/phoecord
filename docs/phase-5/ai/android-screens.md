@@ -45,7 +45,7 @@ The short answer: the way in is there, since every view Phoenix's Rust draws pas
 
 | | |
 |:--|:--|
-| Known (**read**) | What is sent passes the bridge as a request and can be changed there; 24 plugins work like this. For that the box is not needed |
+| Known (**read**) | What is sent passes the bridge as a request and can be changed there, as ClearURLs or SendTimestamps do. For that the box is not needed |
 | Guess | Its kind is a text field of Android's; Java sends its text to Rust as an event at each change |
 | Not known | The kind, the properties, the events with text; whether Rust writes the text back (then two sides write into one field); what keyboard and focus need. The same is missing for typing into fields of our own (`android-361205.md`, "Typing is not built") |
 | The smallest question | Tap into the box and type one letter: which events come, on which kind of view, with which fields, and is there a `change of` line for that view |
@@ -54,7 +54,7 @@ The short answer: the way in is there, since every view Phoenix's Rust draws pas
 
 | | |
 |:--|:--|
-| Known (**read**) | `background`, `activeBackground`, `borderColor`, `color` and `tint` hold colours as numbers (ARGB). A number can be replaced by another in its place, the batch keeps its length. In our tests and in the page's own fallback the dark page is `#242429`, which is also a grey of the desktop's dark theme |
+| Known (**read**) | `background`, `activeBackground`, `borderColor`, `color` and `tint` hold colours as numbers (ARGB). A number can be replaced by another in its place, the batch keeps its length: that follows from the format, I have not tried it on Discord's own views. In our tests and in the page's own fallback the dark page is `#242429`, which is also a grey of the desktop's dark theme |
 | Guess | The other screens use the same few dark greys as the desktop (`#121214`, `#1a1a1e`, `#2c2d32`) |
 | Not known | Whether they do; whether colours are also set by Java, by pictures or by gradients; whether a change of the theme repaints views or draws them anew; whether an animation brings a colour of its own (its program is stepped over, never read) |
 | The smallest question | Open a chat and Settings: what do the lines `colours:` say; then change the theme: is it "changed (… in colour)" or "views made" |
