@@ -338,7 +338,11 @@ impl App {
         }
         ui.add_space(theme::S4);
         let cancel = self.tr.t("gui-cancel");
-        let go = self.tr.t("gui-android-unknown-go");
+        let go = self.tr.t(if picked.is_from_phone() {
+            "gui-android-strange-go"
+        } else {
+            "gui-android-unknown-go"
+        });
         let buttons = vec![
             Button::new(&cancel, Kind::Primary),
             Button::new(&go, Kind::Ghost),
@@ -358,6 +362,7 @@ impl App {
         if first == Put::Original {
             puts.reverse();
         }
+        let again = self.tr.t("gui-check-again");
         let buttons = puts.iter().enumerate().map(|(i, put)| {
             let kind = if i == 0 {
                 Kind::Primary
@@ -369,7 +374,9 @@ impl App {
                 Put::Original => Button::new(&back, kind).icon(icon::ARROW_COUNTER_CLOCKWISE),
             }
         });
-        button_row(ui, buttons.collect()).map(|i| Act::Recover(puts[i]))
+        let again = Button::new(&again, Kind::Ghost).icon(icon::ARROWS_CLOCKWISE);
+        let buttons = buttons.chain([again]).collect();
+        button_row(ui, buttons).map(|i| puts.get(i).map_or(Act::Restart, |put| Act::Recover(*put)))
     }
 
     fn android_again(&self, ui: &mut egui::Ui) -> Option<Act> {
@@ -636,10 +643,20 @@ impl App {
     pub(crate) fn android_replace_dialog(&mut self, ui: &mut egui::Ui) -> bool {
         // The closing dialog is drawn a few more times after the work began.
         let ready = match &self.android.page {
-            Page::Replace(ready) => Some((ready.version().name.clone(), ready.other_key)),
+            Page::Replace(ready) => {
+                let kept = if ready.is_discords {
+                    "gui-android-replace-kept"
+                } else if ready.is_from_phone() {
+                    "gui-android-replace-kept-strange"
+                } else {
+                    "gui-android-replace-kept-files"
+                };
+                Some((ready.version().name.clone(), ready.other_key, kept))
+            }
             _ => None,
         };
-        let (version, other_key) = ready.unwrap_or_default();
+        let (version, other_key, replace_kept) =
+            ready.unwrap_or((String::new(), false, "gui-android-replace-kept"));
         let back = match &self.android.page {
             Page::Replace(ready) => ready.put,
             _ => self.android.putting,
@@ -653,13 +670,13 @@ impl App {
         } else if other_key {
             (
                 "gui-android-replace-other-key",
-                "gui-android-replace-kept",
+                replace_kept,
                 "gui-android-replace-go",
             )
         } else {
             (
                 "gui-android-replace-body",
-                "gui-android-replace-kept",
+                replace_kept,
                 "gui-android-replace-go",
             )
         };

@@ -28,7 +28,7 @@ pub enum Problem {
     },
     /// The files the user picked are not taken. The phone was only asked what it has.
     Files(BadFiles),
-    /// The answer to an update in place was lost: it may or may not have gone through.
+    /// The answer to an update in place or an uninstall was lost: it may or may not go through.
     Unclear(String),
     /// The Discord on the phone is no longer the one the APKs were made for.
     Changed,

@@ -153,6 +153,8 @@ struct Fake {
     /// Behind an ADB server that lost it: every answer is empty.
     cut: bool,
     android_id: &'static str,
+    /// The same of the user in front, when that is not the first one.
+    front_id: Option<&'static str>,
     /// Who signed the Discord another profile of the phone has.
     profile: Option<Signer>,
     /// What it was asked, without the arguments.
@@ -184,6 +186,7 @@ impl Fake {
             trouble: None,
             cut: false,
             android_id: ANDROID_ID,
+            front_id: None,
             profile: None,
             log: Vec::new(),
         }
@@ -206,7 +209,9 @@ impl Fake {
                 self.sdk,
                 self.abis,
                 self.serial,
-                self.android_id
+                self.front_id
+                    .filter(|_| !command.to_string().contains("--user 0"))
+                    .unwrap_or(self.android_id)
             ),
             Command::Paths => {
                 let mut all = String::new();
@@ -475,7 +480,7 @@ fn the_first_install_asks_before_it_removes_anything() {
     assert_eq!((version.code, patched), (359_024, false));
 
     let ready = computer.ready(&mut phone);
-    assert!(!ready.other_key);
+    assert!(!ready.other_key && ready.is_discords);
     assert_eq!(ready.version().name, "359.24 - Stable");
     // Discord is untouched, its copy is on the computer, and nothing is left on the phone.
     assert_eq!(phone.state(), Some(Signer::Discord));
@@ -1108,6 +1113,7 @@ fn a_changed_discord_on_the_phone_is_told_first() {
     let Outcome::MustReplace(ready) = outcome.unwrap() else {
         panic!("not asked");
     };
+    assert!(!ready.is_discords && ready.is_from_phone());
     computer.replace(&mut phone, &ready).unwrap();
     assert!(matches!(
         computer.install(&mut phone),
@@ -1392,8 +1398,9 @@ fn an_uninstall_without_an_answer_is_not_nothing_removed() {
         let ready = computer.ready(&mut phone);
         phone.trouble = Some(trouble);
         let failure = computer.replace(&mut phone, &ready).unwrap_err();
-        assert!(matches!(failure.problem, Problem::Gone(_)), "{failure:?}");
-        // Only a Discord that was seen again is unchanged.
+        // It may go yet when it was seen again, so that is not "unchanged" either.
+        let unclear = matches!(failure.problem, Problem::Unclear(_));
+        assert_eq!(unclear, there, "{failure:?}");
         assert_eq!(failure.removed, !there);
         assert_eq!(phone.app.is_some(), there);
         (phone.trouble, phone.cut) = (None, false);
@@ -1596,4 +1603,94 @@ fn a_lost_answer_to_an_update_is_not_unchanged() {
         let original = store.original_of(IDENTITY).unwrap();
         assert_eq!(original.version, version);
     }
+}
+
+/// Files the user agreed to, in place on the phone.
+fn with_agreed_files() -> (Computer, Fake) {
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &STRANGER);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    computer
+        .run(|installer, run| installer.use_anyway(&mut phone, picked, run))
+        .unwrap();
+    (computer, phone)
+}
+
+#[test]
+fn a_cut_answer_does_not_make_a_discord_unpatched() {
+    for words in ["", "grep: closed"] {
+        let (mut computer, mut phone) = with_agreed_files();
+        phone.trouble = Some(Trouble::Says("grep -c", words));
+        let look = computer.look(&mut phone);
+        assert!(look.is_err(), "{look:?}");
+        // The note of the agreed original is still there, or this would not find it.
+        phone.trouble = None;
+        let outcome = computer.install(&mut phone);
+        assert!(matches!(outcome, Ok(Outcome::Installed)), "{outcome:?}");
+    }
+}
+
+#[test]
+fn a_look_that_breaks_keeps_the_waiting_note() {
+    let (mut computer, mut phone) = patched();
+    let files = computer.pair(NEW, &STRANGER);
+    let Outcome::Unknown(picked) = computer.update_from(&mut phone, &files).unwrap() else {
+        panic!("not asked");
+    };
+    // The phone does it, and nobody hears.
+    phone.trouble = Some(Trouble::Cut("install-commit"));
+    computer
+        .run(|installer, run| installer.use_anyway(&mut phone, picked, run))
+        .unwrap_err();
+    phone.cut = false;
+    for what in ["dumpsys", "grep -c"] {
+        phone.trouble = Some(Trouble::Before(what));
+        computer.look(&mut phone).unwrap_err();
+    }
+    phone.trouble = None;
+    let outcome = computer.install(&mut phone);
+    assert!(matches!(outcome, Ok(Outcome::Installed)), "{outcome:?}");
+}
+
+#[test]
+fn another_user_in_front_does_not_hide_a_waiting_phone() {
+    let (mut computer, mut phone) = (Computer::new(), Fake::new());
+    let ready = computer.ready(&mut phone);
+    phone.trouble = Some(Trouble::After("package uninstall"));
+    computer.replace(&mut phone, &ready).unwrap_err();
+    phone.trouble = None;
+    phone.front_id = Some("1111222233334444");
+    let look = computer.look(&mut phone).unwrap();
+    assert!(matches!(look.state, Discord::Waiting(..)), "{look:?}");
+
+    // The number is another one after all, or not told: the serial number is enough to offer it.
+    for id in ["1111222233334444", "null"] {
+        phone.android_id = id;
+        let look = computer.look(&mut phone).unwrap();
+        assert!(matches!(look.state, Discord::Waiting(..)), "{look:?}");
+    }
+    let mut other = twin(&mut phone);
+    (other.serial, other.app) = ("", None);
+    let look = computer.look(&mut other).unwrap();
+    assert_eq!(look.state, Discord::Missing);
+
+    computer.recover(&mut phone, Put::Original).unwrap();
+    phone.app = None;
+    let look = computer.look(&mut phone).unwrap();
+    assert_eq!(look.state, Discord::Missing, "the note is gone");
+}
+
+#[test]
+fn an_original_without_a_recorded_certificate_is_used() {
+    let (mut computer, mut phone) = patched();
+    let set = fs::read_dir(computer.originals()).unwrap().next().unwrap();
+    let list = set.unwrap().path().join("kept.json");
+    let mut text: serde_json::Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+    text.as_object_mut().unwrap().remove("certificate").unwrap();
+    fs::write(&list, text.to_string()).unwrap();
+    fs::remove_dir_all(computer.installer.data.join("phones")).unwrap();
+    let outcome = computer.install(&mut phone);
+    assert!(matches!(outcome, Ok(Outcome::Installed)), "{outcome:?}");
 }

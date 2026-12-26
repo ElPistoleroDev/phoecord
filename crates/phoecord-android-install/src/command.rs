@@ -49,7 +49,7 @@ pub struct Session(pub u32);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Model, Android version, processors, serial number, and the number Android made up for this
-    /// phone when it was set up: one line each (`answers::about`).
+    /// phone (for its first user, whoever is in front) when it was set up: one line each (`answers::about`).
     About,
     /// Where Discord's APKs are; nothing when it is not installed. The last line says that the
     /// answer is whole: an answer that was cut off must not look like "not installed".
@@ -82,7 +82,7 @@ impl fmt::Display for Command {
                 "getprop ro.product.manufacturer; getprop ro.product.model; \
                  getprop ro.build.version.release; getprop ro.build.version.sdk; \
                  getprop ro.product.cpu.abilist; getprop ro.serialno; \
-                 settings get secure android_id",
+                 settings --user 0 get secure android_id",
             ),
             Self::Paths => write!(f, "cmd package path {PACKAGE}; echo {END}"),
             Self::Package => write!(f, "dumpsys package {PACKAGE}"),

@@ -78,6 +78,9 @@ struct List {
 #[derive(Serialize, Deserialize)]
 struct Waiting {
     original: String,
+    /// The hash of the phone's serial number, if it has one.
+    #[serde(default)]
+    serial: Option<String>,
     /// What was to take its place.
     #[serde(default)]
     put: Put,
@@ -139,6 +142,12 @@ pub fn hex(bytes: &[u8]) -> String {
 
 fn short_hash(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes())[..8])
+}
+
+/// Of `About::identity`, whose first line is the serial number.
+fn serial_hash(phone: &str) -> Option<String> {
+    let serial = phone.split('\n').next()?;
+    (!serial.is_empty()).then(|| short_hash(serial))
 }
 
 /// The same version may come from two places with other contents: each has a folder of its own.
@@ -359,6 +368,7 @@ impl Store {
     ) -> io::Result<()> {
         let note = Waiting {
             original: original.id.clone(),
+            serial: serial_hash(phone),
             put,
             was: was.iter().map(ToString::to_string).collect(),
         };
@@ -367,6 +377,30 @@ impl Store {
 
     pub fn clear_waiting(&self, phone: &str) {
         let _ = fs::remove_file(self.note("waiting", phone));
+    }
+
+    /// Clears the note that [`Store::waiting`] found.
+    pub fn clear_waited(&self, phone: &str) {
+        if let Some((path, _)) = self.waiting_note(phone) {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// This phone's note. Its `android_id` may be another one now, or not be told: then the one
+    /// note with its serial number.
+    fn waiting_note(&self, phone: &str) -> Option<(PathBuf, Waiting)> {
+        let own = self.note("waiting", phone);
+        if let Some(note) = read(&own) {
+            return Some((own, note));
+        }
+        let serial = Some(serial_hash(phone)?);
+        let mut same = fs::read_dir(self.dir.join("waiting"))
+            .ok()?
+            .flatten()
+            .filter_map(|entry| Some((entry.path(), read::<Waiting>(&entry.path())?)))
+            .filter(|(_, note)| note.serial == serial);
+        let one = same.next()?;
+        same.next().is_none().then_some(one)
     }
 
     /// The same when a Discord was seen on the phone, but not when it is the one that was to be
@@ -383,7 +417,7 @@ impl Store {
 
     /// The original of the Discord this phone waits for, and what was to be put on it.
     pub fn waiting(&self, phone: &str) -> Option<(Kept, Put)> {
-        let note: Waiting = read(&self.note("waiting", phone))?;
+        let (_, note) = self.waiting_note(phone)?;
         Some((self.open(&note.original)?, note.put))
     }
 

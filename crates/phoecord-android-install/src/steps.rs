@@ -178,6 +178,8 @@ pub struct Ready {
     pub put: Put,
     /// The Discord on the phone is a patched one, signed with a key this computer does not have.
     pub other_key: bool,
+    /// The original is signed by Discord. If not, the user agreed to it.
+    pub is_discords: bool,
     apks: Vec<PathBuf>,
     /// Where they are, unless they are the kept originals.
     _dir: Option<Arc<TempDir>>,
@@ -202,6 +204,7 @@ impl Ready {
             original: Kept::sample(),
             put,
             other_key: false,
+            is_discords: true,
             apks: Vec::new(),
             _dir: None,
         }
@@ -209,6 +212,11 @@ impl Ready {
 
     pub fn version(&self) -> &Version {
         &self.original.version
+    }
+
+    /// The original was copied from a phone, not taken from files.
+    pub fn is_from_phone(&self) -> bool {
+        self.original.source == Source::Phone
     }
 }
 
@@ -301,9 +309,6 @@ impl Installer {
                 None => Discord::Missing,
             }
         } else {
-            // An install that went through after its connection broke.
-            let waited = store.waiting(&id);
-            store.clear_waiting_unless(&id, &apks);
             let answer = ask(phone, &Command::Package, cancel)?;
             let (version, system) = answers::package(&answer)
                 .ok_or_else(|| Problem::Answer("no version of Discord".into()))?;
@@ -313,18 +318,30 @@ impl Installer {
             let mut patched = false;
             for apk in &apks {
                 let answer = ask(phone, &Command::Patched(apk.clone()), cancel)?;
-                patched |= answers::number(&answer).is_some_and(|lines| lines > 0);
+                // `grep -c` always says a number. Anything else is a cut answer, not a "no".
+                let lines = answers::number(&answer)
+                    .ok_or_else(|| Problem::Answer(answers::clean(&answer, 200)))?;
+                patched |= lines > 0;
             }
             let now = Installed {
                 version: version.clone(),
                 apks,
                 patched,
             };
+            // All is known now. An install that went through after its connection broke has its
+            // original in the note, so that is written down before the note goes.
+            let waited = store
+                .waiting(&id)
+                .filter(|(original, _)| patched && now.is_from(original));
+            let noted = match waited {
+                Some((original, _)) => store.set_original(&id, &original).is_ok(),
+                None => true,
+            };
             if !patched {
                 store.clear_original(&id);
-            } else if let Some((original, _)) = waited.filter(|(original, _)| now.is_from(original))
-            {
-                let _ = store.set_original(&id, &original);
+            }
+            if noted {
+                store.clear_waiting_unless(&id, &now.apks);
             }
             installed = Some(now);
             Discord::Installed { version, patched }
@@ -412,7 +429,13 @@ impl Installer {
 
     /// Whether a kept original is Discord's own, so that any phone may get it.
     fn is_discords(&self, kept: &Kept) -> bool {
-        kept.certificate.as_ref() == Some(&self.certificate)
+        match &kept.certificate {
+            Some(certificate) => *certificate == self.certificate,
+            // Kept before it was written down, or it could not be told.
+            None => {
+                files::signer_of(&kept.apks(), kept.version.code).as_ref() == Ok(&self.certificate)
+            }
+        }
     }
 
     /// The kept original of a Discord with PhoeCord: the one this phone was given, or else any
@@ -446,6 +469,7 @@ impl Installer {
         let (dir, apks) = self.patch(&original, loader, run)?;
         let ready = Ready {
             other_key: now.patched,
+            is_discords: self.is_discords(&original),
             now,
             original,
             put: Put::PhoeCord,
@@ -464,6 +488,7 @@ impl Installer {
         let ready = Ready {
             now,
             apks: original.apks(),
+            is_discords: self.is_discords(&original),
             original,
             put: Put::Original,
             other_key: false,
@@ -596,7 +621,8 @@ impl Installer {
                 Problem::NotRemoved(refusal) if there.is_none() => {
                     gone(Problem::Gone(refusal.text))
                 }
-                // After a lost answer the note stays: it may go yet, and `see` sorts it out.
+                // It may go yet. The note stays, and `see` sorts it out.
+                Problem::Gone(why) if there == Some(true) => Problem::Unclear(why).into(),
                 problem => Failure {
                     problem,
                     removed: there != Some(true),
@@ -672,7 +698,7 @@ impl Installer {
             }
             Put::Original => store.clear_original(&seen.phone),
         }
-        store.clear_waiting(&seen.phone);
+        store.clear_waited(&seen.phone);
         Ok(())
     }
 
