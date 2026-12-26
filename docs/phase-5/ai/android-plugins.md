@@ -288,7 +288,7 @@ Android emulator on the Apple Silicon Mac, the patched Discord with Phoenix, a s
     - Open the share window (share a picture from the gallery to Discord) and close it while ValidUser works: no crash, no message that hangs.
     - Two accounts in the account switcher: a mention in a server only one of them is in gets its name.
 12. **Held requests and pages.** The log says `requests held for a plugin` or `pages held for a plugin`; `held too long, gone on unchanged` must stay away.
-    - BetterSearch: search `slop:3 hello` in a channel of a server, then in a private chat. The log has a line `a message search: …` that ends in `changed by a plugin` (by tabs) or `held for a plugin` (plain). `goes as it is` means that the app writes a search in another way: **send me that line**, it has all I need. Two messages, `one two three` and `one three`: `slop:0 "one three"` finds the second only.
+    - BetterSearch: search `slop:3 hello` in a channel of a server, then in a private chat. The log has a line `a message search: …` that ends in `changed by a plugin` (by tabs) or `held for a plugin` (plain). `goes as it is` means that the app writes a search in another way: **send me that line**, it has all I need. Two messages, `one two three` and `one three`: `slop:0 one three` should find the second only, `one three` both.
     - `hello` alone: `goes as it is`.
     - FriendInvites: `/phoecord view-friend-invites`, then `create-friend-invite`, then `revoke-friend-invites`: each answers after a moment, only for you, and no "thinking" row stays.
     - CustomCommands: `/phoecord tags action:create name:hi message:hello {{who}}`, then `/phoecord tag name:hi args:who=you`: the second device gets `hello you`, once.
