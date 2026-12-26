@@ -14,7 +14,7 @@ const en = {
   title: "PhoeCord: plugins for Discord's native client",
   description:
     "PhoeCord brings Vencord-style plugins to Discord's native Phoenix client and to today's Discord. Free, open source, GPL-3.0.",
-  nav: { home: "Home", plugins: "Plugins", download: "Download", guides: "Guides", wiki: "Wiki", credits: "Credits", source: "Source", discord: "Discord", about: "About", menu: "Menu", main: "Main" },
+  nav: { home: "Home", plugins: "Plugins", download: "Download", guides: "Guides", wiki: "Wiki", credits: "Credits", source: "Source", discord: "Discord", about: "About", badge: "Badge", menu: "Menu", main: "Main" },
   skip: "Skip to content",
   switchLang: "Language",
   // What a search result shows, where the page's own heading says too little.
@@ -208,7 +208,7 @@ const ru: typeof en = {
   title: "PhoeCord: плагины для нативного клиента Discord",
   description:
     "PhoeCord добавляет плагины в стиле Vencord в нативный клиент Discord Phoenix и в нынешний Discord. Бесплатно, открытый код, GPL-3.0.",
-  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", guides: "Инструкции", wiki: "Вики", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", menu: "Меню", main: "Основное" },
+  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", guides: "Инструкции", wiki: "Вики", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", badge: "Значок", menu: "Меню", main: "Основное" },
   skip: "К содержимому",
   switchLang: "Язык",
   heads: {
@@ -401,7 +401,7 @@ const tr: typeof en = {
   title: "PhoeCord: Discord'un yerel istemcisi için eklentiler",
   description:
     "PhoeCord, Discord'un yerel istemcisi Phoenix'e ve bugünkü Discord'a Vencord tarzı eklentiler ekler. Ücretsiz, açık kaynak, GPL-3.0.",
-  nav: { home: "Ana sayfa", plugins: "Eklentiler", download: "İndir", guides: "Rehberler", wiki: "Wiki", credits: "Ekip", source: "Kaynak kodu", discord: "Discord", about: "Hakkında", menu: "Menü", main: "Ana menü" },
+  nav: { home: "Ana sayfa", plugins: "Eklentiler", download: "İndir", guides: "Rehberler", wiki: "Wiki", credits: "Ekip", source: "Kaynak kodu", discord: "Discord", about: "Hakkında", badge: "Rozet", menu: "Menü", main: "Ana menü" },
   skip: "İçeriğe geç",
   switchLang: "Dil",
   heads: {

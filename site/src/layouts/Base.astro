@@ -142,6 +142,7 @@ const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
           {links.map((l) => <a href={l.href}>{l.label}</a>)}
           <a href={REPO} rel="noopener">GitHub</a>
           <a href={DISCORD} rel="noopener">Discord</a>
+          <a href={link("/badge")}>{s.nav.badge}</a>
         </nav>
       </div>
     </footer>
