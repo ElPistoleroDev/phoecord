@@ -57,6 +57,8 @@ const MAX_VIEWS: usize = 50_000;
 pub struct Offer {
     pub plugin: String,
     pub entry: String,
+    /// Its work may take as long as the network does. For who runs it.
+    pub waits: bool,
     /// In the user's language.
     pub label: String,
     pub channel: u64,

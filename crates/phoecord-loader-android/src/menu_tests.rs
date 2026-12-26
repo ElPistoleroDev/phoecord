@@ -110,6 +110,7 @@ fn a_press_closes_the_menu_and_then_its_plugin_hears_of_it() {
     let offer = Offer {
         plugin: "one".into(),
         entry: "remove".into(),
+        waits: false,
         label: "Remove".into(),
         channel: 9,
         picture: None,
@@ -133,7 +134,37 @@ fn a_press_closes_the_menu_and_then_its_plugin_hears_of_it() {
 }
 
 #[test]
-fn without_entries_or_memory_the_menu_is_discords() {
+fn an_entry_that_waits_does_not_hold_up_discords_thread() {
+    let s = setup();
+    let host = s.known_host(1);
+    let (env, calls) = (s.vm.env() as usize, s.calls);
+    // SAFETY: the fake's env serves every thread.
+    std::thread::spawn(move || unsafe { calls.run_asking(env as *mut JNIEnv) });
+    while !s.calls.asks_run.load(Ordering::Acquire) {
+        std::thread::yield_now();
+    }
+    *lock(&s.script.entries) = vec![Offer {
+        plugin: "one".into(),
+        entry: "ask".into(),
+        waits: true,
+        label: "Ask".into(),
+        channel: 9,
+        picture: None,
+    }];
+    let row = drawing::named(&opened(&s, host), "phoecord.message.ask");
+    // The plugin cannot go on until this is given back.
+    let chosen = lock(&s.script.chosen);
+    s.dispatch(1, &batch(&[&event(row, "press", &[])]));
+    drop(chosen);
+    let end = Instant::now() + Duration::from_secs(20);
+    while lock(&s.script.chosen).is_empty() {
+        assert!(Instant::now() < end, "nobody runs it");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn without_entries_the_menu_is_discords() {
     let s = setup();
     let host = s.known_host(1);
     assert_eq!(opened(&s, host), [&DRAWING, &menu()[..]].concat());

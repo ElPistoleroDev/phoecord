@@ -20,9 +20,15 @@ fn is_color(plugin: &str, key: &str) -> bool {
 }
 
 /// What does nothing on Android, or harm.
-const LEFT_OUT: [(&str, &str); 2] = [
+const LEFT_OUT: [(&str, &str); 7] = [
     // There are no rows of ours to fold up.
     ("message_logger", "collapseDeleted"),
+    // Nor to put a translation or a button into, and what is sent is not translated.
+    ("translate", "replaceText"),
+    ("translate", "quickTranslate"),
+    ("translate", "showButton"),
+    ("translate", "sentInput"),
+    ("translate", "sentOutput"),
     // Nor a button of ours at the message box.
     ("silent_typing", "showIcon"),
 ];
@@ -384,6 +390,8 @@ mod tests {
             "anonymise_file_names prefix",
             "keyword_notify keywords",
             "keyword_notify servers",
+            "translate receivedInput",
+            "translate receivedOutput",
         ];
         assert_eq!(fixed, texts);
         for (plugin, key) in LEFT_OUT {

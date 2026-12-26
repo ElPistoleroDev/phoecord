@@ -23,8 +23,8 @@ const STATUS: u16 = 9;
 const EVENT: u16 = 10;
 /// The accounts of the tests, 920 and on, as the first part of a token: the store of messages that
 /// wait is one for the process, and sets one timer for an account.
-const TOKENS: [&str; 7] = [
-    "OTIw.x.y", "OTIx.x.y", "OTIy.x.y", "OTIz.x.y", "OTI0.x.y", "OTI1.x.y", "OTI2.x.y",
+const TOKENS: [&str; 8] = [
+    "OTIw.x.y", "OTIx.x.y", "OTIy.x.y", "OTIz.x.y", "OTI0.x.y", "OTI1.x.y", "OTI2.x.y", "OTI3.x.y",
 ];
 
 fn names() -> Names {
@@ -531,4 +531,62 @@ fn requests_and_guests_that_go_away_do_not_meet() {
     assert!(always.answered.load(Ordering::Relaxed) > 0);
     assert_eq!(s.vm.references(), (400, 0));
     let _ = std::fs::remove_dir_all(&files);
+}
+
+/// 5.4.3: entries in the menu of a message whose work takes as long as the network does.
+#[test]
+fn entries_of_a_message_wait_for_discord_and_for_another_site() {
+    use phoecord_android_bridge::Fetched;
+
+    let files = std::env::temp_dir().join(format!("phoecord-entries-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&files);
+    let net = Asks::new(|_, _| false).with_fetch(Box::new(|call| {
+        assert!(call.url.starts_with("https://translate-pa.googleapis.com/"));
+        assert!(call.url.contains("query.text=hola"));
+        let body = r#"{"translation":"hello","sourceLanguage":"es"}"#;
+        Ok(Fetched {
+            status: 200,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: body.into(),
+        })
+    }));
+    let net = Arc::new(net);
+    let engine = engine::new(&files, false, net.clone(), |_, _| {}).unwrap();
+    let setup = setup_with(Box::new(Bridge::with_asks(names(), engine, net)));
+    let real = Real { setup, files };
+    let s = &real.setup;
+    let (env, calls) = (s.vm.env() as usize, s.calls);
+    // SAFETY: the fake's env serves every thread.
+    std::thread::spawn(move || unsafe { calls.run_asking(env as *mut JNIEnv) });
+    *s.vm.java.lock().unwrap() = Some(java);
+    for plugin in ["translate", "view_raw"] {
+        s.calls.plugins.switch(plugin, true).unwrap();
+    }
+    let host = s.signed_in(7, 1);
+
+    let (message, own) = (50, false);
+    let entries = |own| s.calls.plugins.entries(Opened { message, own });
+    assert_eq!(entries(own), [], "its channel is not known");
+    let d = r#"{"id":"50","channel_id":"10","content":"hola","author":{"id":"7"}}"#;
+    s.dispatch(1, &gateway("MESSAGE_CREATE", d));
+    let offers = entries(own);
+    let ids: Vec<_> = offers
+        .iter()
+        .map(|o| (o.entry.as_str(), o.channel))
+        .collect();
+    assert_eq!(ids, [("translate", 10), ("view_raw", 10)]);
+    assert!(offers.iter().all(|o| o.waits));
+    assert_eq!(entries(true), [], "not a message of this account");
+
+    for (offer, answer) in offers.into_iter().zip(["hello", "first"]) {
+        s.vm.dispatched();
+        lock(&s.calls.pressed).push_back((Instant::now(), 1, Chosen { offer, message }));
+        s.calls.plugins(|_| ());
+        // A message only this client has, in the chat of the menu.
+        s.run_until(host, 1, || {
+            let got = s.vm.dispatched();
+            got.iter()
+                .any(|(_, b)| holds(b, answer) && holds(b, r#""flags":64"#))
+        });
+    }
 }

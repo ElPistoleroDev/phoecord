@@ -19,6 +19,8 @@ impl Bridge {
             channel_id,
             message_id,
         };
+        // Where it may wait for Discord, for as long as a timer does.
+        self.asks.event_starts();
         let effects = self.engine.menu_action(plugin, entry, click)?;
         self.keep(Some(guest), effects);
         Ok(())

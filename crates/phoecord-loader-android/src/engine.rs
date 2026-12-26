@@ -17,8 +17,8 @@ use phoecord_plugins::{
     fix_images_quality, friend_invites, gif_names, history, i_love_spam, image_link,
     keyword_notify, new_guild_settings, no_profile_themes, no_reply_mention,
     normalize_message_links, one_ping_per_dm, relationship_notifier, send_timestamps,
-    silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, unindent,
-    valid_reply, valid_user, write_uppercase,
+    silent_message_toggle, silent_typing, spotify_share_commands, sticker_paste, translate,
+    unindent, valid_reply, valid_user, view_raw, write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
@@ -71,6 +71,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
     let keyword_notify = keyword_notify::KeywordNotify::new();
     let silent = silent_message_toggle::SilentMessageToggle::new();
     let client_theme = client_theme::ClientTheme::new();
+    let translate = translate::Translate::new();
+    let view_raw = view_raw::ViewRaw::new();
     // The settings page cannot take a text yet.
     let mut commands = vec![
         gif_names.command(),
@@ -123,6 +125,8 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(fix_images_quality::FixImagesQuality::new()),
         // Not from the traffic: `colors.rs` does it.
         Box::new(client_theme),
+        Box::new(translate),
+        Box::new(view_raw),
     ];
     (plugins, commands)
 }
@@ -157,6 +161,14 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         "silent_message_toggle" => {
             "Send messages without notifications: the next one after /phoecord silent, or all of \
              them with the option on its page"
+        }
+        "translate" => {
+            "Translate a message: hold it and tap Translate message. Only you see the answer, below the \
+             chat. Google gets the text of that message"
+        }
+        "view_raw" => {
+            "Show a message as Discord sends it (JSON): hold it and tap View Raw. Only you see \
+             the answer, below the chat"
         }
         "fix_images_quality" => {
             "Load attached images as they were uploaded, once the option on its page is on. They \
@@ -246,6 +258,7 @@ pub fn new(
     shared.config_path = files.join("phoecord").join("config.toml");
     // A late update builds on the message as the client has it by then.
     shared.messages = late::saw_frame;
+    shared.menu_needs_places = true;
     register_strings(&shared);
     // Left unset, the engine asks the way a desktop is asked.
     shared.set_os_language(Some("en".into()));

@@ -113,6 +113,7 @@ fn offer(entry: &str, picture: Option<&'static str>) -> Offer {
     Offer {
         plugin: "logger".into(),
         entry: entry.into(),
+        waits: false,
         label: format!("Do {entry}"),
         channel: 9,
         picture,

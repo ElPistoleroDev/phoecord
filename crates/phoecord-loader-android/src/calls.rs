@@ -47,6 +47,7 @@
 //! Discord's own case: its queue is closed, or its task finds no guest.
 
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -283,6 +284,11 @@ pub struct Calls {
     painter: Painter,
     /// Entries of plugins in the menu of a message. Plugins only say which there are with it.
     menus: Mutex<Menus>,
+    /// Entries that were pressed and may ask Discord or another site: they run on the thread of
+    /// [`Calls::run_asking`], the oldest first, with the moment of the press.
+    pressed: Mutex<VecDeque<(Instant, jlong, Chosen)>>,
+    /// Whether that thread runs.
+    asks_run: AtomicBool,
     /// The recorder of 5.4.3, off unless a system property asks for it.
     pub watch: Watch,
 }
@@ -304,6 +310,17 @@ fn calling<R>(call: impl FnOnce() -> R) -> R {
     let result = call();
     let _ = CALLING.try_with(|c| c.set(c.get() - 1));
     result
+}
+
+/// So many presses may wait, then the next does nothing.
+const MAX_PRESSED: usize = 8;
+
+fn say_chosen(chosen: &Chosen, done: Result<(), String>) {
+    let Offer { plugin, entry, .. } = &chosen.offer;
+    log::line(&match done {
+        Ok(()) => format!("message menu: {entry} of {plugin}"),
+        Err(e) => format!("message menu: {entry} of {plugin} did nothing: {e}"),
+    });
 }
 
 enum Decision {
@@ -346,6 +363,8 @@ impl Calls {
             screens: Mutex::default(),
             painter: Painter::default(),
             menus: Mutex::default(),
+            pressed: Mutex::default(),
+            asks_run: AtomicBool::new(false),
             watch: Watch::default(),
         }
     }
@@ -401,7 +420,9 @@ impl Calls {
         let _order = lock(&self.order);
         let result = call(&*self.plugins);
         self.alarm.set(self.plugins.next_timer());
-        self.asking.set(self.plugins.next_asking());
+        let pressed = lock(&self.pressed).front().map(|p| p.0);
+        self.asking
+            .set(self.plugins.next_asking().into_iter().chain(pressed).min());
         result
     }
 
@@ -626,15 +647,21 @@ impl Calls {
     /// `env` is the current thread's.
     unsafe fn choose(&self, env: *mut JNIEnv, handle: jlong) {
         for chosen in self.menus(|menus| menus.take_chosen(handle)) {
+            if chosen.offer.waits && self.asks_run.load(Ordering::Acquire) {
+                let mut pressed = lock(&self.pressed);
+                if pressed.len() < MAX_PRESSED {
+                    pressed.push_back((Instant::now(), handle, chosen));
+                }
+                drop(pressed);
+                // Sets the alarm of that thread.
+                self.plugins(|_| ());
+                continue;
+            }
             let (done, ask) = self.plugins(|plugins| {
                 let done = plugins.chosen(handle, &chosen);
                 (done, self.collect(plugins, handle))
             });
-            let Offer { plugin, entry, .. } = &chosen.offer;
-            log::line(&match done {
-                Ok(()) => format!("message menu: {entry} of {plugin}"),
-                Err(e) => format!("message menu: {entry} of {plugin} did nothing: {e}"),
-            });
+            say_chosen(&chosen, done);
             // SAFETY: ExceptionCheck may be called at any time, and the turn is asked for only
             // without an exception. What is queued waits for the next one otherwise.
             unsafe {
@@ -1147,6 +1174,7 @@ impl Calls {
             lock(&self.screens).closed(handle);
             self.painter.closed(handle);
             lock(&self.menus).closed(handle);
+            lock(&self.pressed).retain(|p| p.1 != handle);
             self.watch.see(|recorder| recorder.closed(handle));
         }));
         // SAFETY: `env` is this thread's by the contract above, `left` is ours alone, and the host
@@ -1216,6 +1244,32 @@ impl Calls {
         // where no exception is pending; `env` is that thread's by the contract above.
         waits_here(Box::new(move |guest| unsafe { self.turn(env, guest) }));
         self.plugins.may_hold();
+        self.asks_run.store(true, Ordering::Release);
+    }
+
+    /// Runs the entries of a message's menu that were pressed and may ask.
+    ///
+    /// # Safety
+    /// As [`Calls::run_timers`].
+    unsafe fn run_pressed(&self, env: *mut JNIEnv) {
+        loop {
+            // A statement of its own: the lock is not held while the plugin runs.
+            let next = lock(&self.pressed).pop_front();
+            let Some((_, handle, chosen)) = next else {
+                return;
+            };
+            let ran = catch_unwind(AssertUnwindSafe(|| {
+                // Without `order`, as the timers.
+                say_chosen(&chosen, self.plugins.chosen(handle, &chosen));
+                if self.plugins(|plugins| self.collect(plugins, handle)) {
+                    // SAFETY: by the contract above; the call leaves no exception behind.
+                    unsafe { self.ask_turn_of(env, handle) };
+                }
+            }));
+            if ran.is_err() {
+                self.count("menu entries that panicked", 1);
+            }
+        }
     }
 
     /// Runs the plugins on all that is held, one after the other.
@@ -1240,7 +1294,10 @@ impl Calls {
     unsafe fn next_asking(&self, env: *mut JNIEnv) {
         let now = self.asking.wait();
         // SAFETY: by the contract above.
-        let held = || unsafe { self.run_held(env) };
+        let held = || unsafe {
+            self.run_held(env);
+            self.run_pressed(env);
+        };
         for timer in self.plugins.take_asking(now) {
             held();
             let fired = catch_unwind(AssertUnwindSafe(|| {
