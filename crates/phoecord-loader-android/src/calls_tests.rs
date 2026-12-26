@@ -703,6 +703,44 @@ fn a_row_is_hidden_beside_ours_until_java_has_no_memory() {
     assert_eq!(s.vm.references(), (1, 1));
 }
 
+/// ClientTheme gets what is left of a batch, and Java gets both changes.
+#[test]
+fn what_hiding_left_is_painted() {
+    let sent = |paint: Option<Paint>| {
+        let s = setup();
+        let host = s.known_host(1);
+        lock(&s.script.hidden).push(Spot {
+            id: "gift",
+            in_settings: false,
+        });
+        *lock(&s.script.paint) = paint;
+        let names: Vec<String> = Screens::wanted_names().map(String::from).collect();
+        s.calls.show_page(&names).unwrap();
+        s.vm.received();
+        // An update with a background in Discord's dark grey.
+        let grey = [
+            &[2, 21, 0, 0, 0, 1, 0][..],
+            &drawing::key("background").to_le_bytes(),
+            &[3],
+            &0xff24_2429_u32.to_le_bytes(),
+        ];
+        let made = [20, 21].map(|id| {
+            let name = if id == 20 { "gift" } else { "other" };
+            drawing::create(id, "view", Some(("accessibilityId", name)))
+        });
+        let list = drawing::children(7, &[20, 21]);
+        let batch = [&made.concat()[..], &grey.concat(), &list].concat();
+        s.invoke(host, &[&DRAWING, &[1][..], &batch].concat());
+        (s.vm.received().remove(0), grey.concat())
+    };
+    let less = drawing::children(7, &[21]);
+    let (plain, grey) = sent(None);
+    assert!(plain.ends_with(&[&grey[..], &less].concat()));
+    let (painted, _) = sent(Paint::parse("midnight"));
+    assert!(painted.ends_with(&less) && painted.len() == plain.len());
+    assert!(!painted.windows(grey.len()).any(|w| w == grey));
+}
+
 #[test]
 fn drawing_through_apply_ops_is_seen_too() {
     let s = setup();

@@ -575,7 +575,7 @@ impl Calls {
     }
 
     /// The batch of drawing operations behind `head` in the first `len` bytes of `frame` as a new
-    /// array with `head`, if the settings page, the menu entries or ClientTheme change it.
+    /// array with `head`, if hiding, the settings page, the menu entries or ClientTheme change it.
     ///
     /// # Safety
     /// As [`Calls::on_invoke`], with no exception pending.
