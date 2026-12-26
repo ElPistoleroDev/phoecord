@@ -29,6 +29,22 @@ A second session in the same emulator, 26.12.2026, in a private channel:
 
 **Discord has a guard of its own.** After the same two crashes it went back to its old client by itself (`PhoenixCrashTakeover`) and stayed there, start after start. Our loader does not run there, so nothing of PhoeCord shows and the log has no `alive` line. Settings, Phoenix, "Switch to Phoenix" brings it back. In a check of crashes look there first; for users it belongs in the FAQ (5.4.7): "PhoeCord is gone after a crash".
 
+## The settings page (5.4.1) and requests of plugins (5.4.2)
+
+The same emulator and Discord, 26.12.2026:
+
+| Question | Answer |
+|:--|:--|
+| The row in Settings | There, in the look of Discord's own rows |
+| The page | Nothing cut off, scrolls, turns with the screen |
+| A switch | Moves at once, `/phoecord plugins` agrees, kept after a restart |
+| Back | The arrow and the system's button work. The swipe from the edge could not be tried: `adb shell input swipe` makes no back gesture there |
+| Home and return | No crash; Discord comes back to the list of settings instead of our page |
+| A link into Discord with the page open | No crash |
+| ValidUser asks Discord | Two requests sent, two batches with answers. Whether the name on the screen changed could not be told: the number belonged to a real account |
+
+Once, on the way back to the list of settings, the log said "the pages under Settings are not known, no PhoeCord in Settings". Then the row is missing until Settings are drawn anew; `/phoecord` works all the same.
+
 ## Not checked
 
 - The history of edited messages.
