@@ -20,9 +20,13 @@ impl Counts {
         (before != count.checked_ilog2()).then(|| format!("{what}: {count} so far"))
     }
 
-    /// Counts one answer to `route`.
+    /// Counts one answer to `route`, without its query and with `:id` for the numbers in it: they
+    /// say who wrote where, and each would be counted by itself.
     pub fn answered(&mut self, route: &str) -> Option<String> {
         let route = route.split(['?', '#']).next().unwrap_or_default();
+        let is_id = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let parts = route.split('/').map(|p| if is_id(p) { ":id" } else { p });
+        let route = parts.collect::<Vec<_>>().join("/");
         self.add(&format!("answered {route}"), 1)
     }
 }
@@ -65,6 +69,19 @@ mod tests {
         assert_eq!(
             c.answered("/metrics").as_deref(),
             Some("answered /metrics: 1 so far")
+        );
+    }
+
+    #[test]
+    fn routes_are_counted_without_their_numbers() {
+        let mut c = Counts::new();
+        assert_eq!(
+            c.answered("/channels/123/typing").as_deref(),
+            Some("answered /channels/:id/typing: 1 so far")
+        );
+        assert_eq!(
+            c.answered("/channels/456/typing").as_deref(),
+            Some("answered /channels/:id/typing: 2 so far")
         );
     }
 

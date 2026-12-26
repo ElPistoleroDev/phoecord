@@ -1056,7 +1056,7 @@ Phase 5: the loader inside Discord Phoenix on Android (5.1.3) with NoTrack and M
 | `src/fetch.rs` | 5.4.2: HTTPS to the sites plugins name (`Host::fetch`): `ureq` and `rustls` with `ring` and built-in certificates, no redirects, cookies or added headers | The rules are checked before, in `asks.rs` of the bridge. Not `ureq`'s feature `rustls`: it brings `aws-lc` |
 | `src/image.rs` | An export's address from a loaded library's GNU hash table; a mapping's protection from `/proc/self/maps` | Bionic leaves the addresses in the dynamic section unrelocated |
 | `src/log.rs` | `/data/data/com.discord/files/phoecord_loader.log` and logcat (`PhoeCord`); `__android_log_write`, forwarded by `dlopen`/`dlsym` to the system `liblog.so` (the one symbol `libapp.so` imports from the name `phoecord-android-patcher` takes away from it) | No headers, bodies, tokens or full URLs; a missing log file is swallowed, never fatal to Discord's own start |
-| `src/counts.rs` | Answered requests by route, changed batches and plugin events; a log line at 1, 2, 4, 8 and so on | Routes without their query |
+| `src/counts.rs` | Answered requests by route, changed batches and plugin events; a log line at 1, 2, 4, 8 and so on | Routes without their query and the numbers in them |
 
 ### `phoecord-android-bridge`
 
