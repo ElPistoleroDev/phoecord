@@ -734,21 +734,15 @@ fn server_handoff(ix: &Index<'_>, builder: usize) -> Found<Handoff> {
 /// at `builder` names the same size (its record copies).
 fn record_pass_size(ix: &Index<'_>, records: usize, builder: usize) -> Found<usize> {
     const PROLOGUE: usize = 0x60;
-    const LEN: u64 = 0x10;
     let code = ix
         .image
         .read(records, PROLOGUE)
         .ok_or("the record pass is not readable")?;
-    let mut decoder =
-        iced_x86::Decoder::with_ip(64, code, records as u64, iced_x86::DecoderOptions::NONE);
-    let size = std::iter::from_fn(|| decoder.can_decode().then(|| decoder.decode()))
-        .find(|insn| {
-            insn.mnemonic() == iced_x86::Mnemonic::Imul
-                && insn.op_count() == 3
-                && insn.op1_kind() == iced_x86::OpKind::Memory
-                && insn.memory_displacement64() == LEN
-        })
-        .map(|insn| insn.immediate32() as usize)
+    let vec = match ix.isa {
+        crate::index::Isa::X86_64 { win64: true } => iced_x86::Register::RDX,
+        _ => iced_x86::Register::RSI,
+    };
+    let size = crate::x86::vec_stride(code, vec)
         .ok_or("the record pass multiplies no Vec length by a record size")?;
     let named = ix
         .func(builder)?

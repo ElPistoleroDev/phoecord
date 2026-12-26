@@ -3,7 +3,10 @@
 use std::ops::Range;
 
 pub use iced_x86::Register;
-use iced_x86::{Decoder, DecoderOptions, FlowControl, Formatter as _, Instruction, IntelFormatter};
+use iced_x86::{
+    Decoder, DecoderOptions, FlowControl, Formatter as _, Instruction, IntelFormatter, Mnemonic,
+    OpKind,
+};
 
 use crate::image::Image;
 
@@ -694,9 +697,122 @@ pub fn literal_loads(image: &Image<'_>, at: usize) -> Vec<CodeRef> {
     loads
 }
 
+/// The record size a pass over a `Vec` turns its length into the end of its records with: `code`
+/// is the function's opening and `vec` the register it is handed the `Vec` in.
+///
+/// ```text
+/// imul r10, [rdx + 0x10], 0x4b0        ; add r10, ptr
+/// mov rdx, [rdx + 0x10]; lea r10, [rdx + rdx*4]; shl r10, 8; add r10, ptr   ; 0x500
+/// ```
+///
+/// The compiler writes the second form for a size that is a small product (Canary 2.0.102222).
+/// There the size counts only once the records' pointer is added to it.
+#[must_use]
+pub fn vec_stride(code: &[u8], vec: Register) -> Option<usize> {
+    const LEN: u64 = 0x10;
+    // How many times the length each 64-bit register holds.
+    let mut times = [None::<u64>; 16];
+    let mut of_vec = true;
+    let slot = |reg: Register| (reg.is_gpr64()).then(|| reg.number());
+    let mut decoder = Decoder::with_ip(64, code, 0, DecoderOptions::NONE);
+    while decoder.can_decode() {
+        let insn = decoder.decode();
+        if insn.is_invalid() || insn.flow_control() != FlowControl::Next {
+            return None;
+        }
+        let held = |reg: Register| slot(reg).and_then(|n| times[n]);
+        let is_len = of_vec
+            && insn.memory_base() == vec
+            && insn.memory_index() == Register::None
+            && insn.memory_displacement64() == LEN
+            && insn.memory_size().size() == 8;
+        let to = if insn.op0_kind() == OpKind::Register {
+            slot(insn.op0_register())
+        } else {
+            None
+        };
+        let value = match insn.mnemonic() {
+            Mnemonic::Imul if insn.op_count() == 3 => {
+                let by = u64::from(insn.immediate32());
+                if insn.op1_kind() == OpKind::Memory {
+                    if is_len && to.is_some() {
+                        return usize::try_from(by).ok();
+                    }
+                    None
+                } else {
+                    held(insn.op1_register()).and_then(|n| n.checked_mul(by))
+                }
+            }
+            Mnemonic::Mov if insn.op1_kind() == OpKind::Memory => is_len.then_some(1),
+            Mnemonic::Mov if insn.op1_kind() == OpKind::Register => held(insn.op1_register()),
+            Mnemonic::Lea if insn.memory_displacement64() == 0 => {
+                let index = held(insn.memory_index())
+                    .and_then(|n| n.checked_mul(u64::from(insn.memory_index_scale())));
+                match insn.memory_base() {
+                    Register::None => index,
+                    base => held(base).zip(index).and_then(|(a, b)| a.checked_add(b)),
+                }
+            }
+            Mnemonic::Shl if insn.op1_kind() == OpKind::Immediate8 => {
+                held(insn.op0_register()).and_then(|n| n.checked_mul(1 << (insn.immediate8() & 63)))
+            }
+            Mnemonic::Add
+                if insn.op0_kind() == OpKind::Register && insn.op1_kind() == OpKind::Register =>
+            {
+                match (held(insn.op0_register()), held(insn.op1_register())) {
+                    (Some(a), Some(b)) => a.checked_add(b),
+                    (Some(size), None) | (None, Some(size)) => return usize::try_from(size).ok(),
+                    (None, None) => None,
+                }
+            }
+            // A register these leave alone keeps its count; any other instruction drops it.
+            Mnemonic::Push | Mnemonic::Cmp | Mnemonic::Test => continue,
+            _ => None,
+        };
+        if let Some(to) = to {
+            times[to] = value;
+            of_vec &= Some(to) != slot(vec);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vec_s_stride_is_read_from_an_imul_and_from_a_product_of_two_steps() {
+        let size = |code: &[u8]| vec_stride(code, Register::RDX);
+        // mov r8, [rdx]; mov r9, [rdx+8]; imul r10, [rdx+0x10], 0x4b0; add r10, r9
+        let imul = [
+            0x4C, 0x8B, 0x02, 0x4C, 0x8B, 0x4A, 0x08, 0x4C, 0x69, 0x52, 0x10, 0xB0, 0x04, 0x00,
+            0x00, 0x4D, 0x01, 0xCA,
+        ];
+        assert_eq!(size(&imul), Some(0x4B0));
+        assert_eq!(vec_stride(&imul, Register::RSI), None, "another argument");
+        // Canary 2.0.102222: mov r9, [rdx+8]; mov rdx, [rdx+0x10]; lea r10, [rdx+rdx*4];
+        // shl r10, 8; add r10, r9
+        let lea = [
+            0x4C, 0x8B, 0x4A, 0x08, 0x48, 0x8B, 0x52, 0x10, 0x4C, 0x8D, 0x14, 0x92, 0x49, 0xC1,
+            0xE2, 0x08, 0x4D, 0x01, 0xCA,
+        ];
+        assert_eq!(size(&lea), Some(0x500));
+        assert_eq!(size(&lea[..16]), None, "the pointer is not added yet");
+        // The length read after rdx was set to something else is no length.
+        let moved = [&[0x48, 0x89, 0xCA], &lea[..]].concat(); // mov rdx, rcx
+        assert_eq!(size(&moved), None);
+        // Nor is one past a call.
+        let called = [&[0xE8, 0, 0, 0, 0], &lea[..]].concat();
+        assert_eq!(size(&called), None);
+        // Linux: mov rdi, [rsi+8]; mov rsi, [rsi+0x10]; lea r8, [rsi+rsi*4]; shl r8, 8;
+        // add r8, rdi
+        let linux = [
+            0x48, 0x8B, 0x7E, 0x08, 0x48, 0x8B, 0x76, 0x10, 0x4C, 0x8D, 0x04, 0xB6, 0x49, 0xC1,
+            0xE0, 0x08, 0x49, 0x01, 0xF8,
+        ];
+        assert_eq!(vec_stride(&linux, Register::RSI), Some(0x500));
+    }
 
     #[test]
     fn sret_stores_follow_the_return_pointer() {
