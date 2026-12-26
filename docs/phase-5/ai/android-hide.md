@@ -36,6 +36,7 @@ The view is made, changed and deleted as Rust says. Only the list of children it
 - **Places.** Rust counts the hidden view in its list, and `ChildEdits` names places in it (keep 3, delete 1, insert these). Each is written anew with the places Java has. For that only the places of the hidden views are remembered, not the list. A test plays 300 random runs of edits, new names and switches against a model of Java's lists.
 - **A view that becomes another.** If the button for voice messages turns into `send` by a new id, it comes back at once, at its place.
 - **A batch that cannot be read** gets the hidden views back in front of it, and nothing is hidden any more until Discord starts again. One line in the log says so.
+- **Operation 12** (a view and a list of views, seen while a chat was scrolled) does something in Java that is not known. On a list with a view we follow, or about a view that is left out, it counts like a batch that cannot be read: the views come back in front of the batch, which goes on whole. The line is `hide: operation 12 on a list with a view we hide, nothing is hidden any more`. Any other one passes.
 - **Lists that draw a part of their rows** (property `first`) are left alone, if they are made while something is hidden.
 - **Switched off, nothing is read.** Switched on, a batch is read when it names one of the ids or a view we follow.
 - **When a switch takes effect.** Off: at the next drawing. On: when the place is drawn anew. That is each opening of Settings, and for the message box perhaps only a new start, so `/phoecord toggle` asks for one there.
@@ -73,4 +74,4 @@ The recorder writes only words of its list. If the ids come out as `?` or `text`
 | 6 | Hide the voice button too, start again; type and send | `send` appears with the text and works; with an empty box no voice button |
 | 7 | Hide all four, start again; type and send | Only the field, and `send` with a text |
 | 8 | Switch HideComposerButtons off, go back to the channel | The buttons are back, without a new start |
-| 9 | Change channels twenty times, open the emoji picker, turn the screen, go Home and return | No crash, no line `hide: a batch cannot be read` |
+| 9 | Change channels twenty times, open the emoji picker, turn the screen, go Home and return | No crash, no line that ends with `nothing is hidden any more` |
