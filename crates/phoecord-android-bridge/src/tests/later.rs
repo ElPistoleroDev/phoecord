@@ -512,3 +512,28 @@ fn blockword_changes_what_is_hidden_at_once() {
     assert!(matches!(done, Invoke::Answer { .. }), "{done:?}");
     assert!(!arrives(3));
 }
+
+#[test]
+fn original_images_come_from_the_cdn_once_the_option_is_on() {
+    let plugin = p::fix_images_quality::FixImagesQuality::new();
+    let mut test = holding(vec![Box::new(plugin)], Vec::new());
+    let mut message = chat(10, 20, "look");
+    message["attachments"] = json!([{
+        "id": "1", "content_type": "image/png",
+        "url": "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1",
+        "proxy_url": "https://media.discordapp.net/attachments/1/2/a.png?ex=1",
+    }]);
+    let shown = event("MESSAGE_CREATE", 2, message);
+    let url = |test: &Test| {
+        let new = test.gateway(shown.clone());
+        let url = &new[0]["d"]["attachments"][0]["proxy_url"];
+        url.as_str().unwrap().split('/').nth(2).unwrap().to_string()
+    };
+    assert_eq!(url(&test), "media.discordapp.net");
+    test.set(
+        "fix_images_quality",
+        "originalImagesInChat",
+        Val::Bool(true),
+    );
+    assert_eq!(url(&test), "cdn.discordapp.com");
+}

@@ -12,10 +12,10 @@ use phoecord_plugins::message_logger::{MessageLogger, PLUGIN_ID as MESSAGE_LOGGE
 use phoecord_plugins::no_track::NoTrack;
 use phoecord_plugins::{
     anonymise_file_names, ansi_colors, better_gif_alt_text, better_search, clear_urls,
-    custom_commands, fake_profile_themes, fix_codeblock_gap, fix_embeds, friend_invites, gif_names,
-    history, i_love_spam, image_link, new_guild_settings, no_profile_themes, no_reply_mention,
-    normalize_message_links, one_ping_per_dm, send_timestamps, spotify_share_commands,
-    sticker_paste, unindent, valid_reply, valid_user, write_uppercase,
+    custom_commands, fake_profile_themes, fix_codeblock_gap, fix_embeds, fix_images_quality,
+    friend_invites, gif_names, history, i_love_spam, image_link, new_guild_settings,
+    no_profile_themes, no_reply_mention, normalize_message_links, one_ping_per_dm, send_timestamps,
+    spotify_share_commands, sticker_paste, unindent, valid_reply, valid_user, write_uppercase,
 };
 use phoecord_transport::Engine;
 use phoecord_transport::config::Config;
@@ -90,6 +90,7 @@ fn with_commands() -> (Vec<Box<dyn Plugin>>, OwnCommands) {
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
+        Box::new(fix_images_quality::FixImagesQuality::new()),
     ];
     (plugins, commands)
 }
@@ -110,6 +111,10 @@ fn listed(plugin: &dyn Plugin) -> PluginInfo {
         }
         "block_keywords" => {
             "Hide messages that contain words you choose. Add them with /phoecord blockword"
+        }
+        "fix_images_quality" => {
+            "Load attached images as they were uploaded, once the option on its page is on. They \
+             load slower and use more data"
         }
         _ => return info,
     };
