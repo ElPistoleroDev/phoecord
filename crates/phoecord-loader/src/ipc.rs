@@ -48,6 +48,8 @@
 //! | `names.value` | proxy → loader | `id`, `facts` (`phoecord_plugins::names::Fact`: accounts, servers with roles and owner, members, users), `more` (another `names.value` with this `id` follows) |
 //! | `members.get` | loader → proxy | `id`, `guild` |
 //! | `members.value` | proxy → loader | `id`, `guild`, `members?`, `online?` (MemberCount's counts of a server) |
+//! | `favorites.get` | loader → proxy | `id` |
+//! | `favorites.value` | proxy → loader | `id`, `emojis?` (the account's favourite emoji, for FavoriteEmojiFirst) |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //! | `pictures.sub` | loader → proxy | `banner`, `decoration` (that detour of the picture URL hook is in); the proxy keeps this connection and pushes `pictures.push` lines on it until it closes |
 //! | `pictures.push` | proxy → loader | `reset?`, `banners` (pairs of user id and URL, put), `remove` (user ids that no longer have one); see [`pictures_lines`] |
@@ -307,6 +309,17 @@ pub enum Msg {
         members: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         online: Option<u64>,
+    },
+    /// Ask for the account's favourite emoji (FavoriteEmojiFirst): the proxy reads its settings.
+    #[serde(rename = "favorites.get")]
+    FavoritesGet { id: u64 },
+    /// The proxy's answer to `favorites.get`: a custom emoji's id, a Unicode one's name; absent
+    /// while the settings were not read.
+    #[serde(rename = "favorites.value")]
+    FavoritesValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emojis: Option<Vec<String>>,
     },
     /// Ask how long you have been in the voice call (CallTimer), where the loader cannot read
     /// the gateway itself and the plugin runs in the proxy (macOS).
@@ -1972,6 +1985,24 @@ mod tests {
         let wire = super::encode_line(&none).unwrap();
         assert!(!String::from_utf8_lossy(&wire).contains("millis"));
         assert_eq!(super::decode_line(&wire).unwrap(), none);
+    }
+
+    #[test]
+    fn favourite_emoji_cross_the_pipe_and_unread_ones_are_left_out() {
+        for msg in [
+            super::Msg::FavoritesGet { id: 1 },
+            super::Msg::FavoritesValue {
+                id: 1,
+                emojis: Some(vec!["fire".into(), "1234".into()]),
+            },
+            super::Msg::FavoritesValue {
+                id: 1,
+                emojis: None,
+            },
+        ] {
+            let wire = super::encode_line(&msg).unwrap();
+            assert_eq!(super::decode_line(&wire).unwrap(), msg);
+        }
     }
 
     #[test]

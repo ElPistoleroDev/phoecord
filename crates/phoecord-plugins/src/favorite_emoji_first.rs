@@ -5,8 +5,9 @@
 //! 2023 Vendicated and contributors; authors Aria, Ven). Vencord sorts the results of the `:`
 //! autocomplete in the client's code, the user's favourite emoji before the rest.
 //!
-//! Phoenix's autocomplete is native code with no hook, so the plugin works on the data it ranks
-//! by instead (P.11). The emoji the user marked as favourite and how often each emoji is used
+//! On Windows the loader sorts Phoenix's autocomplete the same way (`hooks::no_server_emojis`),
+//! with the favourites this plugin read ([`shared_favorites`]). Everywhere the plugin also works on
+//! the data the client ranks by (P.11). The emoji the user marked as favourite and how often each emoji is used
 //! come from the account's frecency settings (`FrecencyUserSettings`, settings-proto type 2:
 //! `favorite_emojis` field 5, `emoji_frecency` field 6, a map of `FrecencyItem`s with `frecency`
 //! field 3 and `score` field 4; field numbers as published in dolfies/discord-protos, MIT). In
@@ -44,7 +45,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const PLUGIN_ID: &str = "favorite_emoji_first";
+pub const PLUGIN_ID: &str = "favorite_emoji_first";
 const ROUTE: &str = "/users/@me/settings-proto/2";
 /// `FrecencyUserSettings.favorite_emojis`, `FavoriteEmojis.emojis`.
 const FAVORITE_EMOJIS: u64 = 5;
@@ -78,6 +79,36 @@ pub struct Raised {
     pub key: String,
     pub was: [Option<i32>; 2],
     pub set: i32,
+}
+
+/// The favourite emoji of each account whose settings were read, for the loader's sort of the
+/// autocomplete.
+#[derive(Default)]
+pub struct Favorites(Mutex<HashMap<u64, Vec<String>>>);
+
+impl Favorites {
+    /// `account`'s favourites in their order (a custom emoji's id, a Unicode one's name); `None`
+    /// before its settings were read.
+    pub fn of(&self, account: u64) -> Option<Vec<String>> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&account)
+            .cloned()
+    }
+
+    fn put(&self, account: u64, favorites: Vec<String>) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(account, favorites);
+    }
+}
+
+/// The one [`Favorites`] of this process.
+pub fn shared_favorites() -> &'static Favorites {
+    static SHARED: std::sync::OnceLock<Favorites> = std::sync::OnceLock::new();
+    SHARED.get_or_init(Favorites::default)
 }
 
 /// What the plugin last saw come in.
@@ -491,6 +522,7 @@ impl FavoriteEmojiFirst {
             None if partial => seen.favorites.clone(),
             None => Vec::new(),
         };
+        shared_favorites().put(host.self_id().unwrap_or(0), favs.clone());
         let floor = if partial { seen.top } else { 0 };
         let Some((new, top, raised)) = raise(&settings, &favs, floor, partial) else {
             return false;
@@ -1006,7 +1038,7 @@ mod tests {
             Some(base64::encode(&account).as_str())
         );
         // The other account's favourites do not touch what this one saves.
-        h.self_id = Some(2);
+        h.self_id = Some(0x5eed_0002);
         let other = settings(
             Some(&["fire"]),
             Some(&[
@@ -1025,6 +1057,12 @@ mod tests {
             },
         );
         h.self_id = None;
+        // The loader is told each account's own.
+        assert_eq!(
+            shared_favorites().of(0x5eed_0002),
+            Some(vec!["fire".to_string()])
+        );
+        assert_eq!(shared_favorites().of(0x5eed_0003), None);
         body.set("settings", Val::Str(base64::encode(&shown)));
         assert_eq!(patch(&p, &mut h, &mut body), Verdict::Changed);
         assert_eq!(

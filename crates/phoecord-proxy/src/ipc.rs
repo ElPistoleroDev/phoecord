@@ -409,6 +409,18 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::FavoritesGet { id } => {
+                let account = UI.get().and_then(|ui| ui.account_id()).unwrap_or(0);
+                let emojis = phoecord_plugins::favorite_emoji_first::shared_favorites().of(account);
+                let reply = Msg::FavoritesValue {
+                    id,
+                    // One line holds them; nobody has near as many.
+                    emojis: emojis.map(|all| all.into_iter().take(1000).collect()),
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::CallGet { id } => {
                 let call = phoecord_plugins::call_timer::shared_call();
                 let reply = Msg::CallValue {
@@ -669,6 +681,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::NamesValue { .. }
             | Msg::OwnerValue { .. }
             | Msg::MembersValue { .. }
+            | Msg::FavoritesValue { .. }
             | Msg::CallValue { .. }
             | Msg::ModalOp { .. }
             | Msg::TimeoutValue { .. }

@@ -39,6 +39,8 @@ pub const AT_START: &[&str] = &[
     tweaks::PLAYBACK_SPEED_ID,
     crate::hooks::no_mosaic::ID,
     crate::hooks::no_server_emojis::ID,
+    // The same detour sorts the autocomplete.
+    phoecord_plugins::favorite_emoji_first::PLUGIN_ID,
     // The detour on the quick switcher's search (`hooks::quick_switcher`); its setting is live.
     crate::hooks::quick_switcher::ID,
     // The detours on the Friends page (`hooks::friends_page`); its settings are live.

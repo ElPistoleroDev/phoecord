@@ -2200,33 +2200,36 @@ fn install_super_reaction(log: &Logger) -> bool {
     }
 }
 
-/// NoServerEmojis, if the user switched it on, from the structural `autocomplete` target.
-/// Returns whether it is in place.
+/// NoServerEmojis and FavoriteEmojiFirst, those the user switched on, from the structural
+/// `autocomplete` target: one hook for both. Returns whether it is in place.
 fn install_no_server_emojis(log: &Logger) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        use crate::hooks::no_server_emojis::{self as hook, Shown};
+        use crate::hooks::no_server_emojis::{self as hook, Shown, Wanted};
+        use phoecord_plugins::favorite_emoji_first::PLUGIN_ID as FAVORITES;
         use phoecord_transport::config::{Config, Paths, same_setting};
         let id = hook::ID;
         let Ok(cfg) = Config::load(&Paths::resolve().config) else {
             return false;
         };
-        if !cfg.is_enabled(id) {
-            return false;
-        }
         let shown = Shown::parse(cfg.plugins.get(id).and_then(|table| {
             table
                 .iter()
                 .find(|(key, _)| same_setting(key, hook::SHOWN))
                 .and_then(|(_, value)| value.as_str())
         }));
-        match shown {
-            Shown::OnlyUnicode | Shown::CurrentServer => {}
-            Shown::All => {
-                log.log(&format!("{id}: off (shownEmojis = all keeps every emoji)"));
-                return false;
-            }
+        let mut hide = cfg.is_enabled(id).then_some(shown);
+        if hide == Some(Shown::All) {
+            log.log(&format!("{id}: off (shownEmojis = all keeps every emoji)"));
+            hide = None;
         }
+        let favorites = cfg.is_enabled(FAVORITES);
+        let id = match (hide, favorites) {
+            (None, false) => return false,
+            (Some(_), false) => id.to_string(),
+            (None, true) => FAVORITES.to_string(),
+            (Some(_), true) => format!("{id}, {FAVORITES}"),
+        };
         let found = match structural().map(|s| &s.targets.autocomplete) {
             Some(Ok(v)) => v.clone(),
             Some(Err(e)) => {
@@ -2246,6 +2249,7 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             emoji: found.emoji,
             id: found.id,
         };
+        let wanted = Wanted { hide, favorites };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
@@ -2254,7 +2258,7 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             // step under the autocomplete builder, and the offsets come from its own loop and the
             // emoji id helper its converter calls.
             Ok(mut set) => set
-                .install_new(|set| unsafe { hook::prepare(set, base + found.collect, at, shown) }),
+                .install_new(|set| unsafe { hook::prepare(set, base + found.collect, at, wanted) }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2262,13 +2266,20 @@ fn install_no_server_emojis(log: &Logger) -> bool {
         };
         match installed {
             Ok(()) => {
-                let kept = match shown {
-                    Shown::CurrentServer => " but the current server's",
-                    _ => "",
-                };
-                log.log(&format!(
-                    "{id}: server emoji{kept} are left out of the emoji autocomplete"
-                ));
+                if favorites {
+                    crate::favorites_fetch::start();
+                    log.log("favorite_emoji_first: the emoji autocomplete is sorted");
+                }
+                if let Some(shown) = hide {
+                    let kept = match shown {
+                        Shown::CurrentServer => " but the current server's",
+                        _ => "",
+                    };
+                    log.log(&format!(
+                        "{}: server emoji{kept} are left out of the emoji autocomplete",
+                        hook::ID
+                    ));
+                }
                 true
             }
             Err(e) => {

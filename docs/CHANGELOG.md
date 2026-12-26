@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- FavoriteEmojiFirst on Windows: your favourite emoji really come first in the `:` list, as in Vencord. Only their scores were raised until now, which did not always put them on top. Needs a client restart.
+
 ## [1.6.18] - 2026-12-29
 
 ### Added
