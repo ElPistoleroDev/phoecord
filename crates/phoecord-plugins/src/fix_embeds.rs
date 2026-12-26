@@ -37,6 +37,7 @@ mod received;
 use crate::hide_media::{HiddenStore, shared_hidden};
 use crate::state::{dispatch_data_mut, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
+use phoecord_core::route::{is_preload, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use received::Received;
 pub use received::shown_channel_with;
@@ -221,12 +222,6 @@ fn is_message_send(method: &str, route: &str) -> bool {
     )
 }
 
-/// `GET /channels/{id}/messages`: a page of history.
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
-}
-
 pub struct FixEmbeds {
     manifest: Manifest,
     received: Received,
@@ -274,7 +269,7 @@ impl Plugin for FixEmbeds {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::RestRequest { method, route } => is_message_send(method, route),
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             EventKind::Dispatch { name } => {
                 is_one_of(name, &["MESSAGE_CREATE", "MESSAGE_UPDATE", TIMER_EVENT])
             }
@@ -298,8 +293,11 @@ impl Plugin for FixEmbeds {
                 route,
                 status: 200,
                 body,
-            } if is_history(method, route) => {
-                return changed(self.received.history(host, body));
+            } if lists_messages(method, route) => {
+                return changed(
+                    self.received
+                        .history(host, body, !is_preload(method, route)),
+                );
             }
             Event::Dispatch { name, payload, .. } if name == TIMER_EVENT => {
                 if self.received.is_due(host, name, payload) {

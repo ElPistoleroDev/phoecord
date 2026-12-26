@@ -27,6 +27,7 @@
 use crate::late::{self, Late};
 use crate::state::{Shared, dispatch_data_mut};
 use phoecord_core::plugin::TIMER_EVENT;
+use phoecord_core::route::{is_preload, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -102,11 +103,6 @@ impl Default for Dearrow {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn is_history(method: &str, route: &str) -> bool {
-    let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
 fn is_message_event(name: &str) -> bool {
@@ -362,7 +358,7 @@ impl Plugin for Dearrow {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_message_event(name) || *name == TIMER_EVENT,
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -396,10 +392,14 @@ impl Plugin for Dearrow {
                 route,
                 status: 200,
                 body,
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let Some(replace) = what_to_replace(host) else {
                     return Verdict::Pass;
                 };
+                if is_preload(method, route) {
+                    // Nobody has opened these channels: only what is known.
+                    budget.left = 0;
+                }
                 let mut any = false;
                 for message in body.as_list_mut().into_iter().flatten() {
                     any |= self.message(host, message, replace, &mut budget);
@@ -555,9 +555,9 @@ mod tests {
         assert!(!p.wants(&EventKind::Dispatch {
             name: "MESSAGE_DELETE"
         }));
-        assert!(is_history("GET", "/channels/1/messages"));
-        assert!(!is_history("POST", "/channels/1/messages"));
-        assert!(!is_history("GET", "/channels/1/messages/2"));
+        assert!(lists_messages("GET", "/channels/1/messages"));
+        assert!(!lists_messages("POST", "/channels/1/messages"));
+        assert!(!lists_messages("GET", "/channels/1/messages/2"));
         assert_eq!(p.manifest().fetch, ["sponsor.ajay.app"]);
     }
 

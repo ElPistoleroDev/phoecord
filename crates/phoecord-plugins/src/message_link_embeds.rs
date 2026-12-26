@@ -39,6 +39,7 @@ use crate::commands::{FnCmd, Subcommand};
 use crate::late::{self, Late};
 use crate::state::{Bounded, Guilds, Shared, dispatch_data, dispatch_data_mut, is_one_of};
 use phoecord_core::plugin::TIMER_EVENT;
+use phoecord_core::route::{is_preload, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -269,12 +270,6 @@ impl Default for MessageLinkEmbeds {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or("");
-    let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
 fn is_message_event(name: &str) -> bool {
@@ -751,7 +746,7 @@ impl Plugin for MessageLinkEmbeds {
             EventKind::Dispatch { name } => {
                 is_message_event(name) || is_one_of(name, Guilds::EVENTS) || *name == TIMER_EVENT
             }
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -793,15 +788,18 @@ impl Plugin for MessageLinkEmbeds {
                 route,
                 status: 200,
                 body,
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };
                 let rows = self.previews.in_rows();
                 let mut changed = false;
                 for msg in list.iter_mut() {
-                    let links = links_of(host, rows, msg).unwrap_or_default();
-                    ask(host, &self.state, &links);
+                    // Preloaded: nobody has opened these channels, only what is known.
+                    if !is_preload(method, route) {
+                        let links = links_of(host, rows, msg).unwrap_or_default();
+                        ask(host, &self.state, &links);
+                    }
                     changed |= fix_message(host, &self.state.lock(), &self.previews, msg).0;
                 }
                 if changed {

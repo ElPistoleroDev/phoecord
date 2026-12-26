@@ -254,7 +254,9 @@ fn has_messages(method: &str, route: &str) -> bool {
         // The pins of a channel (new and old form) and the mentions inbox.
         | ("GET", ["channels", _, "messages", "pins"])
         | ("GET", ["channels", _, "pins"])
-        | ("GET", ["users", "@me", "mentions"]) => true,
+        | ("GET", ["users", "@me", "mentions"])
+        // The last message of each private channel.
+        | ("POST", ["channels", "preload-messages"]) => true,
         // One message (a jump target, a refetch).
         ("GET", ["channels", _, "messages", id]) => *id != "search",
         _ => false,
@@ -791,7 +793,14 @@ impl Plugin for ValidUser {
                 // Authors first: a message often mentions someone who wrote on the same page.
                 each_message(body, &mut |msg| self.state.lock().learn_message(msg));
                 let mut changed = false;
-                each_message(body, &mut |msg| changed |= self.fix_loaded(host, msg));
+                if phoecord_core::route::is_preload(method, route) {
+                    // Nobody has opened these channels: only the users that are known.
+                    each_message(body, &mut |msg| {
+                        changed |= resolve(host, &mut self.state.lock(), msg).changed;
+                    });
+                } else {
+                    each_message(body, &mut |msg| changed |= self.fix_loaded(host, msg));
+                }
                 if changed {
                     Verdict::Changed
                 } else {

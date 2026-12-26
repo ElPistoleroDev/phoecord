@@ -249,8 +249,9 @@ impl Received {
         changed
     }
 
-    /// A page of history; whether it changed.
-    pub fn history(&self, host: &mut dyn Host, body: &mut Val) -> bool {
+    /// A list of messages; whether it changed. With `open` it is a page of a channel, and mirrors
+    /// may be asked about it.
+    pub fn history(&self, host: &mut dyn Host, body: &mut Val, open: bool) -> bool {
         if !Received::on(host) {
             return false;
         }
@@ -264,7 +265,7 @@ impl Received {
         for message in body.as_list_mut().into_iter().flatten() {
             let (put, asks) = self.put(host, message, &o);
             changed |= put;
-            if asks && newest && waiting < PER_PAGE {
+            if asks && open && newest && waiting < PER_PAGE {
                 waiting += 1;
                 self.wait(host, message, self.grace.min(LOADED));
             }

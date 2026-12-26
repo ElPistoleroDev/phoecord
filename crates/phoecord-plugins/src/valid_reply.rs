@@ -25,6 +25,7 @@
 use crate::late::{self, Late};
 use crate::state::{Shared, dispatch_data_mut};
 use phoecord_core::plugin::TIMER_EVENT;
+use phoecord_core::route::{is_preload, lists_messages};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -114,12 +115,6 @@ impl Default for ValidReply {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn is_history(method: &str, route: &str) -> bool {
-    let path = route.split('?').next().unwrap_or("");
-    let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
-    method == "GET" && matches!(seg.as_slice(), ["channels", _, "messages"])
 }
 
 fn is_message_event(name: &str) -> bool {
@@ -256,7 +251,7 @@ impl Plugin for ValidReply {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => is_message_event(name) || *name == TIMER_EVENT,
-            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::RestResponse { method, route } => lists_messages(method, route),
             _ => false,
         }
     }
@@ -288,7 +283,7 @@ impl Plugin for ValidReply {
                 route,
                 status: 200,
                 body,
-            } if is_history(method, route) => {
+            } if lists_messages(method, route) => {
                 let Some(list) = body.as_list_mut() else {
                     return Verdict::Pass;
                 };
@@ -296,7 +291,12 @@ impl Plugin for ValidReply {
                     .iter()
                     .filter_map(|m| m.id_at(&["id"]).map(|id| (id, m.clone())))
                     .collect();
-                let per_message = limit(host, "max_per_message", DEFAULT_PER_MESSAGE);
+                let per_message = if is_preload(method, route) {
+                    // Nobody has opened these channels: only what is known.
+                    0
+                } else {
+                    limit(host, "max_per_message", DEFAULT_PER_MESSAGE)
+                };
                 let mut changed = false;
                 let mut lookups = 0;
                 for msg in list.iter_mut() {
