@@ -117,6 +117,19 @@ mod tests {
         assert!(ApplyLock::take(&dir).unwrap().is_some());
     }
 
+    /// A program that another thread is starting holds a copy of every open file until it runs.
+    /// The lock is free when its holder lets go, copy or not.
+    #[cfg(unix)]
+    #[test]
+    fn letting_go_frees_the_lock_while_a_starting_program_has_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        let lock = ApplyLock::take(t.path()).unwrap().unwrap();
+        let copy = lock.0.try_clone().unwrap();
+        drop(lock);
+        assert!(ApplyLock::take(t.path()).unwrap().is_some());
+        drop(copy);
+    }
+
     /// The process that started the setup is gone, the setup still holds the lock.
     #[cfg(windows)]
     #[test]

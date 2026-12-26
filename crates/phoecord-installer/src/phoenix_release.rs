@@ -797,6 +797,19 @@ mod tests {
         assert!(Lock::take(&data).unwrap().is_some(), "free when let go");
     }
 
+    /// As `apply_lock`'s: a copy of the open file, as a starting program has, keeps nothing held.
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_download_frees_the_lock_while_a_starting_program_has_the_file() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let lock = Lock::take(&data).unwrap().unwrap();
+        let copy = lock.held.as_ref().unwrap().try_clone().unwrap();
+        drop(lock);
+        assert!(Lock::take(&data).unwrap().is_some());
+        drop(copy);
+    }
+
     #[test]
     fn only_old_automatic_builds_are_pruned() {
         let (_t, app) = phoenix(&[("2.0.1", "Discord.exe")]);
