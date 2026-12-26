@@ -161,17 +161,28 @@ fn fill(msg: &mut Val, found: Option<Val>) {
     msg.set("referenced_message", found.unwrap_or(Val::Null));
 }
 
-/// Asks Discord for the referenced message, unless it is known: whether another try later may
-/// help (a limit). Asks without holding `state`: the gateway must not wait for it.
-fn ask(host: &mut dyn Host, state: &Shared<State>, cid: u64, mid: u64) -> bool {
+/// What a lookup came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Asked {
+    /// The message is known now, or will not be.
+    Done,
+    /// Another try later may help (a limit).
+    Limited,
+    /// This event may not ask, a timer may ([`late::asks_later`]).
+    NotHere,
+}
+
+/// Asks Discord for the referenced message, unless it is known. Asks without holding `state`: the
+/// gateway must not wait for it.
+fn ask(host: &mut dyn Host, state: &Shared<State>, cid: u64, mid: u64) -> Asked {
     let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
     {
         let mut st = state.lock();
         if st.cache.contains_key(&mid) {
-            return false;
+            return Asked::Done;
         }
         if !st.budget.take(per_minute) {
-            return true;
+            return Asked::Limited;
         }
     }
     match host.rest(
@@ -183,13 +194,23 @@ fn ask(host: &mut dyn Host, state: &Shared<State>, cid: u64, mid: u64) -> bool {
             let first = r.body.as_ref().and_then(|b| b.as_list().first().cloned());
             let found = first.filter(|m| m.id_at(&["id"]) == Some(mid));
             state.lock().remember(mid, found);
-            false
+            Asked::Done
         }
+        Ok(r) if r.status == 429 => Asked::Limited,
         // Without access to the channel (403, 404) the reply stays as the client has it.
-        Ok(r) => r.status == 429,
+        Ok(_) => Asked::Done,
+        Err(e) if late::asks_later(&e) => {
+            // Nothing was asked.
+            state.lock().budget.used -= 1;
+            Asked::NotHere
+        }
         Err(e) => {
             host.log(&format!("reply lookup skipped: {e}"));
-            e.starts_with("rate limited")
+            if e.starts_with("rate limited") {
+                Asked::Limited
+            } else {
+                Asked::Done
+            }
         }
     }
 }
@@ -209,7 +230,8 @@ impl ValidReply {
     fn look_up_late(&self, host: &mut dyn Host) {
         let mut again = false;
         for (id, msg) in self.late.of(host, PLUGIN_ID) {
-            let retry = needs_fill(&msg).is_some_and(|(cid, mid)| ask(host, &self.state, cid, mid));
+            let retry = needs_fill(&msg)
+                .is_some_and(|(cid, mid)| ask(host, &self.state, cid, mid) != Asked::Done);
             self.late.settle(PLUGIN_ID, id, |msg| {
                 if fix_message(&self.state.lock(), msg) {
                     let keys = ["type", "message_reference", "referenced_message"];
@@ -292,7 +314,9 @@ impl Plugin for ValidReply {
                             continue;
                         }
                         lookups += 1;
-                        ask(host, &self.state, cid, mid);
+                        if ask(host, &self.state, cid, mid) == Asked::NotHere {
+                            self.late.wait(host, PLUGIN_ID, msg, late::SOON_MS);
+                        }
                     }
                     changed |= fix_message(&self.state.lock(), msg);
                 }
@@ -388,6 +412,33 @@ mod tests {
         let mut again = j(REPLY);
         assert_eq!(create(&p, &mut h, &mut again), Verdict::Changed);
         assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    #[test]
+    fn where_a_page_may_not_ask_a_timer_does() {
+        let p = ValidReply::new();
+        let route = "/channels/7/messages?limit=1&around=50";
+        let mut h = Rec::default().answer("GET", route, 200, r#"[{"id":"50"}]"#);
+        h.settings.insert("max_per_minute".into(), Val::Int(1));
+        h.rest_refused = Some("only a timer can wait for it".into());
+        let mut page = j(&format!("[{REPLY}]"));
+        let v = p.on_event(
+            &mut h,
+            Event::RestResponse {
+                method: "GET",
+                route: "/channels/7/messages",
+                status: 200,
+                body: &mut page,
+            },
+        );
+        assert_eq!((v, page), (Verdict::Pass, j(&format!("[{REPLY}]"))));
+        assert_eq!(h.scheduled, [(late::SOON_MS, "late:0".to_string())]);
+        // The refusal has used nothing of the minute's budget.
+        h.rest_refused = None;
+        tick(&p, &mut h);
+        let update = h.dispatched.pop().unwrap();
+        assert_eq!(update.id_at(&["d", "referenced_message", "id"]), Some(50));
+        assert!(p.late.is_empty());
     }
 
     #[test]

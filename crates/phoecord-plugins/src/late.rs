@@ -31,6 +31,15 @@ const LOST: Duration = Duration::from_secs(2);
 /// result the newer one has to go last.
 pub const TAG: &str = "late:";
 
+/// How `Host::rest` begins its refusal where only a timer may ask (Android: the answer comes on the
+/// thread the event runs on). On the desktop it never does.
+const ONLY_A_TIMER: &str = "only a timer can wait";
+
+/// Whether the error of `Host::rest` says to ask again from a timer.
+pub fn asks_later(error: &str) -> bool {
+    error.starts_with(ONLY_A_TIMER)
+}
+
 struct Waiting {
     id: u64,
     /// The account whose gateway brought it: the lookups leave as that one.
